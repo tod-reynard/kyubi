@@ -26746,3 +26746,907 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   actor command asks for newer rows.
 - **Notes**: none for the specifier. No gap in the specification was
   noticed while proving.
+
+### 2026-12-15, Gate evaluation (the status words that count), not verified
+
+- **Component and properties**:
+  [8. Gate evaluation](verification.md#8-gate-evaluation), in
+  `kyubi-core::gate`, its submodule `gate::wiring`. Attempted: GT-15
+  (whether a status word that one of a module's services reported counts
+  when it arrives). Specified and frozen; not proved. The change is
+  additive: `status_counts`, one specification function
+  (`spec_status_counts`) and two lemmas are new, and GT-1 to GT-14 keep
+  their statements and their proofs.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own: milestone M6, task 21C (plan spec batch S3), the first of five
+  specifications of one session. The session was a delegated task told
+  to read the agent definition and act as it, so the definition's effort
+  (xhigh) did not apply: the harness ran it with a reasoning-effort
+  setting of 80. No switch of model. The harness's advisor tool was
+  called once before this entry was written: before the first edit, with
+  the five TODO.md items, the design passages, the shell's code for each
+  of the five decisions and Q315 to Q322 read. For this specification it
+  said: to write the property from the design's sentences and to list
+  where the shell differs; to state two rules, that a word which arrives
+  counts while the account-level resolution is active and that a stop
+  drops the words; and to walk a word that arrives late through the rule
+  for when the shell asks. All of it was taken up: the second rule is
+  GT-11's `stop_services`, which the relational lemma joins to this one.
+
+- **Size**: 6 spec lines, 87 proof lines and 5 exec lines in
+  `gate/wiring.rs`, and 1 exec line in `gate.rs` (the re-export),
+  counted by a script over the formatted source as the lines that are
+  neither blank nor comments: a line is spec inside a `spec fn`, proof
+  inside a `proof fn` or in the contract of an exec function, and exec
+  otherwise (the script is not committed). The proof lines are the
+  clauses of `status_counts` and the two lemmas' statements, whose
+  bodies are empty.
+
+- **Effort**: one session for the five specifications of task 21C. It
+  began on 2026-12-14 with the reading and the advisor's first call
+  (when was not read from a clock). Before any edit of the tree the five
+  rules were drafted outside it and run through the standalone `verus`
+  binary on a copy of `kyubi-core`'s sources (`--verify-only-module`,
+  about half a minute a run): for this one `gate::wiring` gave 25
+  verified and 1 error, the stub's two postconditions, and the two
+  lemmas were accepted with empty bodies. The first edit of the tree was
+  this specification's, at about 00:00 UTC on 2026-12-15. Runs in the
+  tree:
+  - the erasure build of `kyubi-core` with warnings denied, 00:02 to
+    00:04, passed, into a target directory that was new;
+  - `just fmt`, 00:05 to 00:08;
+  - `just quick`, 00:08 to 00:31: `just fast` and clippy on the root
+    workspace with warnings denied passed, clippy in 18 minutes since
+    the directory held no build of the workspace, and the gate on
+    `kyubi-core` gave 4,058 verified and 1 error, where the run stopped;
+  - the stages `just quick` chose and did not reach, apiece in the same
+    target directory, 00:31 to 00:35: passed;
+  - `origin/master` had moved by then (spec batch S2 landed), so the
+    change was moved onto it before the commit and everything was run
+    again: `just fmt`, 00:36 to 00:37; `just quick`, 00:37 to 00:43, the
+    same stages with the same outcomes (Notes); the remaining stages
+    apiece, 00:43 to 00:45, passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: GT-15 is defined by `spec_status_counts`, which
+  the first clause of `status_counts`'s contract names. It is stated
+  again in that contract in literal terms: the word counts exactly when
+  the module has services and its account-level resolution is there and
+  active; with no resolution it does not count; for a module without
+  services it does not count. In values by `lemma_gt15_cases`, eight
+  cases: an active resolution at two tiers, an inactive one for three
+  reasons (the flag, the server, the network policy), no resolution with
+  and without services, and an active resolution of a module without
+  services. And beside GT-11 by
+  `lemma_gt15_a_word_counts_exactly_while_the_services_run`, over a
+  change of the resolution: if the services ran exactly while the
+  earlier resolution was active and a word was held only while they ran,
+  then a word counted exactly while they ran, a word counts exactly
+  while they run after the change, a word is still held only while they
+  run once the shell dropped the module's words on `stop_services`, and
+  a word that arrives after a stop does not count.
+
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84); the specifier ran none but the first, which is the stub.
+  Slips, each a change to `status_counts`'s body once it is written: (1)
+  it never counts, which is the body as it stands; (2) it always counts,
+  which is what `kyubi-ui`'s `before_event` did on 2026-12-14; (3) it
+  does not read `has_services`; (4) it counts when there is no
+  resolution; (5) it reads the tier (anything but `Unsupported`) in
+  place of `active`; (6) it counts under an inactive resolution and not
+  under an active one. Misreadings, each applied to `spec_status_counts`
+  and the body together: (7) a word counts whenever the module has a
+  resolution, active or not, which the three inactive cases of
+  `lemma_gt15_cases`, the contract's literal clause and the relational
+  lemma's last clause (no count after a stop) must reject; (8) a word
+  counts under an active resolution whether or not the module has
+  services, which the eighth case, the clause for `!has_services` and
+  the relational lemma's first two clauses (equal to `running`, which
+  `has_services` bounds) must reject; (9) a module that is not resolved
+  yet counts as running, which the sixth case and the clause for no
+  resolution must reject; (10) a word counts while the module's flag is
+  on, whatever the server and the network policy say (`reason` is not
+  `Flag`), which the cases of `Server` and `NetworkPolicy` and the
+  literal clause must reject.
+
+- **Second check**: none yet for GT-15. The row "Status words of a
+  module's services (GT-15)" of verification.md's
+  *Property tests in the shell* says so, and the test that does not come
+  from this specification is an open part of [TODO.md](../TODO.md)'s
+  "The rest of the module UI", for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. Component 8 is not on the
+  high-stakes list. Checked against features-and-mscs.md's "Background
+  services" (a status word is one "which the Features view shows until
+  the services stop"), ui-and-keyboard.md's Features view ("a module's
+  are dropped when its services stop"), TODO.md's item (whether a word
+  counts only while the module's account-level resolution is active)
+  and, after the property was written, against the code that will call
+  it, `kyubi-ui`'s `FeatureState::before_event`, and the sender,
+  `kyubi-matrix`'s `ServiceCtx::report`. One difference from the caller
+  is in verification.md: it keeps every word it is given. Three orders
+  were walked through the rule for when the shell asks (when a word
+  arrives, before it is kept): a word sent before a stop that arrives
+  after it does not count; no word can arrive for a module that was
+  never resolved, and none would count; a word of an earlier run that
+  arrives after a stop and a start counts, since the event names no run,
+  which verification.md lists as a limit. No Q-number, and no reading of
+  the specifier's.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body of `status_counts`, the verus-prover's;
+  and the shell's part: the call, that a word is kept exactly on a
+  `true` answer, and that a module's words go on being dropped when
+  `gate_change` answers `stop_services`. All open in
+  [TODO.md](../TODO.md).
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose. On
+  the rebased tree the gate on `kyubi-core` gives 4,101 verified and 1
+  error, two reported postconditions, both clauses of `status_counts`'s
+  stub. After it, apiece, the gates of `kyubi-settings` and
+  `kyubi-media` (each prints 0 verified, 0 errors) and the erasure build
+  of `kyubi-core` with warnings denied passed; `tor/` and `kyubi-socks`
+  were skipped, as nothing changed reads them. The rule was first
+  drafted as a module of its own; there the relational lemma could not
+  be proved against GT-11, whose specification functions are closed to
+  every other module, so it is in `gate::wiring`, beside GT-11.
+  features-and-mscs.md and ui-and-keyboard.md are unchanged: they change
+  with the shell's call. The four entries below are the same session's.
+
+### 2026-12-15, Gate evaluation (the actions a space browser installs), not verified
+
+- **Component and properties**:
+  [8. Gate evaluation](verification.md#8-gate-evaluation), in
+  `kyubi-core::gate`, the new submodule `gate::install`. Attempted:
+  GT-16 (which of the modules' registered actions a space browser
+  installs). Specified and frozen; not proved. The change is additive:
+  `browser_installs`, one specification function
+  (`spec_browser_installs`) and two lemmas are new, and GT-1 to GT-15
+  keep their statements.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: as the entry "Gate evaluation (the status words
+  that count), not verified" above: `claude-fable-5-2` as the
+  verus-specifier in the same session, at the harness's reasoning-effort
+  setting of 80; the second of its five specifications, committed with
+  the third (the entry below). The advisor's one call said of the three
+  choices of M6 task 12A: to specify each as the shell has it, since the
+  owner has not answered; to give each unconfirmed reading a literal
+  clause of its own in the contract, so that an answer changes one
+  clause; and to name the navigator's and a room panel's filters as
+  decisions still in the shell without specifying them. All of it was
+  taken up.
+
+- **Size**: 7 spec lines, 75 proof lines and 15 exec lines in the new
+  `gate/install.rs`, and 2 exec lines in `gate.rs` (the module and its
+  re-export), counted as in the entry above. The proof lines are the
+  clauses of `browser_installs` and the two lemmas' statements, whose
+  bodies are empty.
+
+- **Effort**: drafted before the first edit of the tree and run through
+  the standalone `verus` binary on a copy of the sources:
+  `gate::install` gave 2 verified and 1 error, the stub's
+  postconditions, and with the rule written as the body, in the copy
+  alone, 3 verified and 0 errors, so the contract can be met. In the
+  tree, with the entry below's files: `just fmt`, 00:50 to 00:52;
+  `just quick`, 00:52 to 00:57: `just fast` and clippy on the root
+  workspace with warnings denied passed, and the gate on `kyubi-core`
+  gave 4,112 verified and 4 errors, where the run stopped; the stages
+  `just quick` chose and did not reach, apiece in the same target
+  directory, 00:57 to 00:59: passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: GT-16 is defined by `spec_browser_installs`,
+  which the first clause of `browser_installs`'s contract names. It is
+  stated again in that contract in literal terms: the handler is
+  installed exactly when the action is the browser's own module's or is
+  meant for the browser, and the module's account-level resolution is
+  there and active; never without a resolution and never under an
+  inactive one; an action of the browser's own module under an active
+  resolution always, which is the first reading and a clause of its own;
+  and another module's action exactly when it is meant for the browser
+  under an active resolution. In values by `lemma_gt16_cases`, twelve
+  cases: the four kinds of action under an active resolution, an
+  inactive one and none. And by
+  `lemma_gt16_the_account_level_resolution_decides`: nothing is
+  installed without an active resolution; under one, an action is left
+  out exactly when it is another module's and not meant for the browser;
+  and for the browser's own module the answer does not depend on
+  `meant_for`.
+
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84); the specifier ran none but the first, which is the stub.
+  Slips, each a change to `browser_installs`'s body once it is written:
+  (1) it installs nothing, which is the body as it stands; (2) it
+  installs everything; (3) it does not read the resolution; (4) it
+  installs when there is no resolution; (5) it installs under an
+  inactive resolution; (6) it asks for both `own_module` and
+  `meant_for`; (7) it does not read `own_module`. Misreadings, each
+  applied to `spec_browser_installs` and the body together: (8) the
+  browser's own module's actions are installed whatever the resolution
+  says, which the fifth, sixth, ninth and tenth cases, the two clauses
+  for a missing and an inactive resolution and the lemma's first clause
+  must reject; (9) only actions meant for the browser are installed, its
+  own module's too, which is the design's other sentence and which the
+  second case, the clause for `own_module` and the lemma's third clause
+  must reject, so an owner's answer for that reading changes exactly
+  those; (10) another module's action is installed whatever its `when`,
+  which the fourth case and the last clause of the contract must reject;
+  (11) a module with no account-level resolution yet is taken as active,
+  which the ninth to eleventh cases and the clause for no resolution
+  must reject.
+
+- **Second check**: none yet for GT-16. The row "The actions a space
+  browser installs (GT-16)" of verification.md's
+  *Property tests in the shell* says so, and the test that does not come
+  from this specification is an open part of [TODO.md](../TODO.md)'s
+  "Three choices M6 task 12A left in the shell", for neither Verus role
+  (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. Component 8 is not on the
+  high-stakes list. The owner has not confirmed what M6 task 12A built
+  in (the owner's open decisions on 12A's readings, since filed as Q323
+  to Q325), so the rule is written as `kyubi-ui`'s
+  `space_browser::browser_keeps` and `Modules::install_actions_where`
+  have it, and checked against features-and-mscs.md's "Actions and
+  palette entries". Two readings are built in and listed in
+  verification.md: an action of the browser's own module is installed
+  whatever its `when`, where one sentence of the design has the browser
+  take "only the spaces module's actions meant for" it; and the
+  account-level resolution decides for every action, one whose handler
+  wants a room too. The second has no input: nothing marks such an
+  action as data. No Q-number: the specifier files none, and proposes
+  the question's text in its report.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body of `browser_installs`, the
+  verus-prover's; the shell's call; which actions the navigator and a
+  room panel install, which `kyubi-ui` still decides itself. Open in
+  [TODO.md](../TODO.md).
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose; the
+  gate's count is in the entry below, which is the same commit's.
+
+### 2026-12-15, Renderer choice and fallback row (formatted text and the source panel), not verified
+
+- **Component and properties**:
+  [31. Renderer choice and fallback row](verification.md#31-renderer-choice-and-fallback-row),
+  in `kyubi-core::renderer`, the new submodules `renderer::text` and
+  `renderer::source`. Attempted: RN-12 (what a fallback row shows of the
+  representation it names) and RN-13 (which source a source panel
+  shows). Specified and frozen; not proved. The change is additive:
+  `formatted_text` with `TextKind`, `ParsedText` and `FormattedText`,
+  `source_shown` with `MirrorRow` and `SourceShown`, two specification
+  functions and four lemmas are new, and RN-1 to RN-11 keep their
+  statements and their proofs.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: as the entry above, of the same commit; the
+  third of the session's five specifications. Of these two the advisor
+  said: to answer the source panel's question as an enum of three, with
+  "the mirror holds the row and the row has no source" a case of its
+  own; and to answer the formatted text as an enum the shell maps to
+  what it draws, not as text. Both were taken up.
+
+- **Size**: 19 spec lines, 44 proof lines and 20 exec lines in the new
+  `renderer/source.rs`; 18, 50 and 30 in the new `renderer/text.rs`; 4
+  exec lines in `renderer.rs` (the two modules and their re-exports) and
+  27 in `fmt.rs` (the five `Debug` impls), counted as in the first entry
+  of the session. The proof lines are the clauses of the two functions
+  and the four lemmas' statements, whose bodies are empty.
+
+- **Effort**: drafted before the first edit of the tree and run through
+  the standalone `verus` binary on a copy of the sources:
+  `renderer::source` gave 4 verified and 1 error, and `renderer::text`
+  as first drafted, with the next entry's two functions, 9 verified and
+  3 errors, each error a stub's postconditions; with the rules written
+  as the bodies, in the copy alone, 5 and 12 verified and 0 errors. In
+  the tree: the runs of the entry above, which were of both entries'
+  files.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: RN-12 is defined by `spec_formatted_text`,
+  which the first clause of `formatted_text`'s contract names. It is
+  stated again in that contract as one condition for each of the five
+  answers, in the inputs alone: as it is exactly for a `text/plain`
+  representation; the first placeholder exactly for a formatted one
+  whose parse is not in; the second exactly when the sanitizer kept
+  nothing; masked exactly when the kept text holds a spoiler and the
+  panel has not revealed the row; in the clear exactly when the kept
+  text holds no spoiler or the row is revealed; and a representation of
+  another `mimetype` as an HTML one, which is the first reading and a
+  clause of its own. In values by `lemma_rn12_cases`, twelve cases. And
+  by `lemma_rn12_a_spoiler_is_clear_only_when_revealed`: a text that
+  holds a spoiler is in the clear only when revealed; a reveal changes
+  the answer exactly for a formatted representation whose kept text
+  holds a spoiler; no formatted representation is shown as it is. RN-13
+  is defined by `spec_source_shown` and stated again in `source_shown`'s
+  contract: the mirror's source exactly when the account is held and the
+  mirror holds the row with one; the taken source exactly when the
+  account is held, the mirror does not hold the row and the panel took
+  one; nothing for an account that is gone, nothing for a held row
+  without a source, nothing where neither holds one. In values by
+  `lemma_rn13_cases`, all twelve cases, and by
+  `lemma_rn13_a_source_is_shown_only_where_one_is_held`.
+
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84); the specifier ran none but the first of each function,
+  which is its stub. Slips in `formatted_text`'s body: (1) it always
+  answers the first placeholder, which is the body as it stands; (2) it
+  never masks; (3) it masks whatever the reveal; (4) it swaps the two
+  placeholders; (5) it shows a representation of another `mimetype` as
+  it is; (6) it masks a text that holds no spoiler; (7) it shows a plain
+  representation through the parse. Misreadings, applied to
+  `spec_formatted_text` and the body together: (8) a spoiler is in the
+  clear until the panel masks it, which the seventh and eighth cases,
+  the conditions for `Masked` and `Clear` and the lemma's first clause
+  must reject; (9) only `text/html` is read as HTML and any other
+  `mimetype` is shown as it is, the other reading, which the last two
+  cases, the clause for `Other` and the lemma's last two clauses must
+  reject, so an owner's answer changes exactly those; (10) the
+  representation's own text stands in while the parse is not in, which
+  the third case, the condition for `Pending` and the lemma's third
+  clause must reject; (11) a text the sanitizer kept nothing of is shown
+  as it is, which the fifth case and the condition for `Empty` must
+  reject. Slips in `source_shown`'s body: (12) it always shows nothing,
+  which is the body as it stands; (13) it does not read `account_held`;
+  (14) it shows the taken source while the mirror holds the row; (15) it
+  answers `Mirror` for a held row without a source; (16) it answers
+  `Taken` when the panel took none. Misreadings, applied to
+  `spec_source_shown` and the body together: (17) the taken source wins
+  over the mirror's, which the first case, the condition for `Taken` and
+  the lemma's second and third clauses must reject; (18) a held row
+  without a source shows the taken one, which the third case and the
+  clause for `WithoutSource` must reject, the other reading of that
+  clause; (19) a panel whose account is removed goes on showing what it
+  took, which the eleventh case and the clause for `!account_held` must
+  reject; (20) nothing is shown once the mirror lets the row go, which
+  the fifth case and the condition for `Taken` must reject.
+
+- **Second check**: none yet for either. The rows "A fallback row's
+  formatted text (RN-12)" and "The source a source panel shows (RN-13)"
+  of verification.md's *Property tests in the shell* say so, and the
+  tests that do not come from these specifications are open parts of
+  [TODO.md](../TODO.md)'s "Three choices M6 task 12A left in the shell",
+  for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. Component 31 is not on the
+  high-stakes list; RN-12 decides whether a spoiler's text is shown in
+  the clear, and whether that puts it there is the owner's to say. The
+  owner has not confirmed what M6 task 12A built in (the owner's open
+  decisions on 12A's readings, since filed as Q323 to Q325), so both
+  rules are written as `kyubi-ui`'s `rich_rows::formatted_text` and
+  `source::shown_source` have them, and checked against the "Built"
+  sentences of features-and-mscs.md's "The generic fallback and view
+  source". The readings are listed in verification.md, two for RN-12 and
+  three for RN-13, each a clause of its own. One choice is the
+  specifier's and no user can see it: `Masked` is the answer only for a
+  text that holds a spoiler, where the shell masks every formatted text
+  and one without a spoiler comes out the same. A truthful call of
+  `formatted_text` needs the representation's kind, which
+  `kyubi-matrix`'s `FallbackText` does not carry yet. No Q-number: the
+  specifier proposes the question's text in its report.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies of `formatted_text` and
+  `source_shown`, the verus-prover's; the shell's two calls; and what a
+  message the core timeline draws shows of its own formatted body, which
+  `kyubi-ui` still decides itself. Open in [TODO.md](../TODO.md).
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose. The
+  gate on `kyubi-core` gives 4,112 verified and 4 errors, each the
+  postconditions of a stub: `status_counts` (the entry before these
+  two), `browser_installs`, `formatted_text` and `source_shown`. The
+  eleven more verified than before are the six lemmas and, going by the
+  focused runs' counts, one item for each of the five new enums (their
+  derived impls; not looked into). After it, apiece, the gates of
+  `kyubi-settings` and `kyubi-media` (each prints 0 verified, 0 errors)
+  and the erasure build of `kyubi-core` with warnings denied passed;
+  `tor/` and `kyubi-socks` were skipped, as nothing changed reads them.
+  features-and-mscs.md is unchanged: it changes with the shell's calls.
+
+### 2026-12-15, Renderer choice and fallback row (the rows that take the spoiler toggle), not verified
+
+- **Component and properties**:
+  [31. Renderer choice and fallback row](verification.md#31-renderer-choice-and-fallback-row),
+  in `kyubi-core::renderer`, its submodule `renderer::text`. Attempted:
+  RN-14 (which text of a row `timeline::ToggleSpoilers` reads) and RN-15
+  (whether the row takes the toggle). Specified and frozen; not proved.
+  The change is additive: `spoiler_text` and `toggle_taken` with
+  `RowDrawer` and `SpoilerText`, two specification functions and two
+  lemmas are new, and RN-1 to RN-13 keep their statements.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: as the entry "Gate evaluation (the status words
+  that count), not verified" above: `claude-fable-5-2` as the
+  verus-specifier in the same session, at the harness's reasoning-effort
+  setting of 80; the fourth of the session's six entries. Of this one
+  the advisor's first call said that the core should make the pick of
+  which text is read, not only say yes or no once the shell has picked.
+  It was taken up: `spoiler_text` names the text, and `toggle_taken`
+  answers once the shell has parsed it.
+
+- **Size**: 30 spec lines, 93 proof lines and 31 exec lines added to
+  `renderer/text.rs`, 4 exec lines in `renderer.rs` (the re-exports) and
+  22 in `fmt.rs` (the two `Debug` impls), counted as in that entry. The
+  proof lines are the clauses of the two functions and the two lemmas'
+  statements, whose bodies are empty.
+
+- **Effort**: drafted before the first edit of the tree, in one file
+  with RN-12, and run through the standalone `verus` binary on a copy of
+  the sources: `renderer::text` gave 9 verified and 3 errors, each a
+  stub's postconditions, and with the rules written as the bodies, in
+  the copy alone, 12 verified and 0 errors. In the tree: `just fmt`,
+  01:01 to 01:03; `just quick`, 01:03 to 01:10: `just fast` and clippy
+  on the root workspace with warnings denied passed, and the gate on
+  `kyubi-core` gave 4,116 verified and 6 errors, where the run stopped;
+  the stages `just quick` chose and did not reach, apiece in the same
+  target directory, 01:10 to 01:12: passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: RN-14 is defined by `spec_spoiler_text`, which
+  the first clause of `spoiler_text`'s contract names. It is stated
+  again in that contract in the inputs alone: the formatted body exactly
+  for a row of a timeline panel that the core timeline draws and that
+  has one; a representation exactly for a row of a timeline panel that
+  the fallback draws by its `m.text` row, for another reason than a
+  failed parse, when the representation is not `text/plain`; the place
+  the answer names is the place of the fallback's row; and none off a
+  timeline panel, none for a row a renderer holds, none after a failed
+  parse, each a clause of its own. In values by `lemma_rn14_cases`,
+  twelve cases. RN-15 is defined by `spec_toggle_taken` and stated again
+  in `toggle_taken`'s contract in literal terms, with a clause for a row
+  without a text and one for each parse that holds no spoiler; and
+  beside RN-12 by `lemma_rn15_a_toggle_changes_what_the_row_shows`: for
+  a row the fallback draws on a timeline panel, the toggle is taken
+  exactly when a reveal changes what `spec_formatted_text` gives.
+
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84); the specifier ran none but the first of each function,
+  which is its stub. Slips in `spoiler_text`'s body: (1) it never names
+  a text, which is the body as it stands; (2) it does not read
+  `timeline_panel`; (3) it names a representation for the fallback's
+  `body` row or a stub; (4) it names another place than the fallback's
+  row has; (5) it names a `text/plain` representation; (6) it names the
+  formatted body of a row a renderer or the fallback draws; (7) it names
+  a representation after a failed parse. Slips in `toggle_taken`'s body:
+  (8) never, the body as it stands; (9) always when the row has a text;
+  (10) it does not read `text`; (11) it takes a text whose parse is not
+  in. Misreadings, each applied to the specification function and the
+  body together: (12) every panel that shows the row reveals, which the
+  last two cases of `lemma_rn14_cases` and the clause for
+  `!timeline_panel` must reject; (13) the fallback standing in after a
+  failed parse takes the toggle like any other fallback row, the other
+  reading, which the eighth case and the clause for `ParseFailed` must
+  reject, so an owner's answer changes exactly those and the hypothesis
+  of the RN-15 lemma; (14) a row takes the toggle whenever it has a
+  formatted text, spoiler or not, which the contract's literal clause of
+  `toggle_taken`, its clause for a text without a spoiler and the
+  lemma's fourth and last clauses must reject; (15) the fallback's
+  `body` row takes the toggle when the event also has a formatted
+  `m.text`, which the ninth case and the condition for `Representation`
+  must reject; (16) a row with a formatted body takes the toggle
+  whatever draws it, which the third and ninth cases and the condition
+  for `FormattedBody` must reject; (17) the toggle is taken while the
+  parse is not in and applies once it is, which the clause for `NotIn`
+  and the lemma's second clause must reject.
+
+- **Second check**: none yet. The row "The rows that take the spoiler
+  toggle (RN-14 and RN-15)" of verification.md's
+  *Property tests in the shell* says so, and the test that does not come
+  from this specification is an open part of [TODO.md](../TODO.md)'s
+  "Which rows take `timeline::ToggleSpoilers`", for neither Verus role
+  (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. Component 31 is not on the
+  high-stakes list. Checked against the design's sentence on the toggle
+  in features-and-mscs.md's "The generic fallback and view source",
+  ui-and-keyboard.md's "Spoilers", TODO.md's item and, after the
+  property was written, against the code that will call it, `kyubi-ui`'s
+  `Workspace::find_spoilers` and `fallback_html`. Three readings are
+  listed in verification.md: no toggle for a row whose key a renderer
+  holds, also after a failed parse; no panel but a timeline panel
+  reveals; and a text the sanitizer kept no spoiler of takes none. The
+  first two are clauses of their own. One order was walked through the
+  rule for when the shell asks (when the action runs, with the row as
+  the panel holds it then): a row whose renderer fails to parse it is
+  `Renderer` before it is drawn and the fallback's row after, and takes
+  no toggle in either state, so the answer does not depend on whether
+  the row was drawn. Whether a reveal outlives a change of its row's
+  text is not decided. No Q-number: the specifier proposes the
+  question's text in its report.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies of `spoiler_text` and `toggle_taken`,
+  the verus-prover's; the shell's call; and what a message the core
+  timeline draws shows of a formatted body that names a spoiler, which
+  `kyubi-ui` still decides itself. Open in [TODO.md](../TODO.md).
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose. The
+  gate on `kyubi-core` gives 4,116 verified and 6 errors, each the
+  postconditions of a stub: the four of the three entries above,
+  `spoiler_text` and `toggle_taken`. After it, apiece, the gates of
+  `kyubi-settings` and `kyubi-media` (each prints 0 verified, 0 errors)
+  and the erasure build of `kyubi-core` with warnings denied passed;
+  `tor/` and `kyubi-socks` were skipped, as nothing changed reads them.
+  features-and-mscs.md and ui-and-keyboard.md are unchanged: they change
+  with the shell's call.
+
+### 2026-12-15, Registry duplicates (the modules' key contexts and key groups), not verified
+
+- **Component and properties**:
+  [29. Registry duplicates](verification.md#29-registry-duplicates), in
+  `kyubi-core::registry`, the new submodule `registry::contexts`.
+  Attempted: RG-13 (a declared key context or a key-group prefix given a
+  second time), RG-14 (a declared context the core defines), RG-15 (an
+  identifier a fragment's predicate names that neither the core nor the
+  fragment's module defines) and RG-16 (the reports and what startup
+  does with them). Specified and frozen; not proved. The change is
+  additive: `check_contexts` and `contexts_outcome` with `ModuleName`,
+  `Twice`, `CoreDefined`, `ContextCheck` and `ContextOutcome`, eight
+  specification functions and five lemmas are new, and RG-1 to RG-12
+  keep their statements and their proofs. No `KeyKind` is added: the
+  duplicate check of RG-1 to RG-8 is untouched.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: as the entry "Gate evaluation (the status words
+  that count), not verified" above: `claude-fable-5-2` as the
+  verus-specifier in the same session, at the harness's reasoning-effort
+  setting of 80; the fifth of the session's six entries, in its fourth
+  commit. Of this one the advisor's first call said: to add no variant
+  to `KeyKind` and to put the check in a submodule of its own that
+  reports positions; to say that the core's own list of key contexts has
+  no source in code yet; that a module's group prefix which the core
+  also names is no fault, since KT-3 already picks the core's name; and
+  that what a release build does with an unknown context is a reading to
+  list. All of it was taken up.
+
+- **Size**: 57 spec lines, 235 proof lines and 49 exec lines in the new
+  `registry/contexts.rs`, 4 exec lines in `registry.rs` (the module and
+  its re-exports) and 39 in `fmt.rs` (the five `Debug` impls), counted
+  as in that entry. The proof lines are the clauses of the two functions
+  and the five lemmas' statements, whose bodies are empty.
+
+- **Effort**: drafted before the first edit of the tree and run through
+  the standalone `verus` binary on a copy of the sources:
+  `registry::contexts` gave 7 verified and 3 errors, the two stubs'
+  postconditions and `lemma_rg15_cases`, which wants witnesses for its
+  literal sequences; the other four lemmas were accepted with empty
+  bodies. With the entries of its sequences and three witnesses
+  asserted, in the copy only, `lemma_rg15_cases` was accepted too (8
+  verified, 2 errors), so its statement holds; the frozen file keeps its
+  body empty, for the prover. No body was tried for `check_contexts`,
+  whose literal clauses are argued from its predicate clauses and not
+  run. In the tree: `just fmt`, 01:14 to 01:16; `just quick`, 01:16 to
+  01:23: `just fast` and clippy on the root workspace with warnings
+  denied passed, and the gate on `kyubi-core` gave 4,123 verified and 9
+  errors, where the run stopped; the stages `just quick` chose and did
+  not reach, apiece in the same target directory, 01:23 to 01:26:
+  passed. One case of `lemma_rg15_cases` changed between the copy's
+  first run and its run with hints: the fragment that names the core's
+  identifier was given to the module that declares only its own, so that
+  the case rejects mutant (16); the run with hints and the runs in the
+  tree are of the statement as frozen.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: each of RG-13 to RG-15 is defined by a
+  specification predicate over a position (`spec_named_twice` over
+  `spec_first_named`, `spec_core_defined` over `spec_core_defines`,
+  `spec_unknown` over `spec_core_defines` and `spec_module_declares`),
+  and `check_contexts`'s contract says of each of the four lists that
+  every entry satisfies its predicate, that every position which
+  satisfies it is reported, and that the reported positions ascend, so
+  each is reported once and in registration order. Each is stated again
+  in the contract over the texts themselves: a reported second naming
+  names two entries of one text, the first before the second, and every
+  later entry of a text is reported, whichever module gave either; a
+  list reports nothing exactly when no two of its entries have one text;
+  a reported declaration has the text of the core's identifier it names,
+  and every declaration with the text of one of the core's identifiers
+  is reported; no identifier of the core and no declaration of the
+  fragment's own module has the text of a reported named identifier, and
+  every named identifier of which that holds is reported, whatever
+  another module declares; and with nothing named, nothing is unknown.
+  In values by `lemma_rg13_cases` (three and four names, one given twice
+  and three times) and `lemma_rg15_cases` (a core identifier, a module
+  that declares its own, a module that declares the core's, and four
+  fragments); and by `lemma_rg13_one_first_naming` and
+  `lemma_rg15_known_by_the_core_or_its_own_module`. RG-16's outcome is
+  defined by `spec_contexts_outcome` and stated again in
+  `contexts_outcome`'s contract as one condition for each answer over
+  the four lists' lengths, and by `lemma_rg16_outcome`.
+
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84); the specifier ran none but the first of each function,
+  which is its stub. Slips in `check_contexts`'s body: (1) it reports
+  nothing, which is the body as it stands; (2) it reports a second
+  naming against the entry just before it, not the first; (3) it reports
+  the first naming too; (4) it reports a third naming twice; (5) it
+  compares the module too, so two modules that declare one identifier
+  are not reported; (6) it reports the groups from the declared contexts
+  and the contexts from the groups; (7) it names the last of the core's
+  identifiers of a text, not the first; (8) it looks a named identifier
+  up among every module's declarations; (9) it stops at the first
+  unknown identifier; (10) it reports in reverse order. Slips in
+  `contexts_outcome`'s body: (11) always `Clean`, the body as it stands;
+  (12) it refuses a release build; (13) it does not read one of the four
+  lists. Misreadings, each applied to the specification functions and
+  the body together: (14) a name is given twice only when two different
+  modules give it, which the seventh and eighth clauses of
+  `lemma_rg13_cases` (one entry twice), the contract's literal clause
+  that every later entry of a text is reported and its clause that a
+  list is empty exactly when no two entries share a text must reject;
+  (15) any module's declaration makes an identifier known, the other
+  reading of RG-15, which the seventh clause of `lemma_rg15_cases`, the
+  last clause of `lemma_rg15_known_by_the_core_or_its_own_module` and
+  the contract's last literal clause for `unknown` must reject, so an
+  owner's answer changes exactly those and `spec_module_declares`; (16)
+  an identifier the core defines is unknown to a module that does not
+  declare it, which the fifth clause of `lemma_rg15_cases` (a fragment
+  of the module that declares only its own identifier names the core's),
+  the first clause of the other RG-15 lemma and the contract's literal
+  clause that no identifier of the core has a reported identifier's text
+  must reject; (17) a context the core defines may be declared by a
+  module, so nothing is reported for it, which the third clause of
+  `lemma_rg15_cases` and the contract's literal clause that every
+  declaration with the text of a core identifier is reported must
+  reject; (18) a release build refuses on an unknown context, which
+  `lemma_rg16_outcome`'s last clause and the condition for `Refuse` must
+  reject; (19) a debug build starts with a diagnostic, which the lemma's
+  third clause must reject; (20) two group prefixes are one only in one
+  module, which the literal clause that every later group of a prefix is
+  reported, whichever module gave either, must reject.
+
+- **Second check**: none yet. The row "The modules' key contexts and key
+  groups (RG-13 to RG-16)" of verification.md's
+  *Property tests in the shell* says so, and the test that does not come
+  from this specification is an open part of [TODO.md](../TODO.md)'s
+  "Module key contexts and key groups in the startup check", for neither
+  Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `String` equality is stated
+  through views (`name@`), as RG-1's keys are; the exec comparison is
+  the prover's to choose.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. Component 29 is not on the
+  high-stakes list. The design has no rule for this check: it was
+  written from features-and-mscs.md's "Key binding fragments",
+  ui-and-keyboard.md's "Feature-module bindings" and TODO.md's item,
+  which names the three reports, and read against the code that will
+  call it, `kyubi-feature-api`'s `Modules::check`, `key_contexts` and
+  `key_groups`, and `gpui-pre` 0.3.14's `KeyBindingContextPredicate` for
+  what a predicate names. Five readings are listed in verification.md.
+  Two differ from TODO.md's item and are the specifier's to defend: the
+  core's group prefixes are no input, since a module's group that the
+  core also names is no fault; and one module that gives a name twice is
+  reported like two. One input has no source in code: the core's own key
+  contexts, which `kyubi-ui`'s views set as literals. No Q-number: the
+  specifier proposes the question's text in its report.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies of `check_contexts` and
+  `contexts_outcome` and the proof of `lemma_rg15_cases`, the
+  verus-prover's; and the shell's part: the list of the core's key
+  contexts, reading a predicate's identifiers, the call and what startup
+  does with each outcome. Open in [TODO.md](../TODO.md).
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose. The
+  gate on `kyubi-core` gives 4,123 verified and 9 errors: the
+  postconditions of eight stubs, the six of the entries above with
+  `check_contexts` and `contexts_outcome`, and the statement of
+  `lemma_rg15_cases`. After it, apiece, the gates of `kyubi-settings`
+  and `kyubi-media` (each prints 0 verified, 0 errors) and the erasure
+  build of `kyubi-core` with warnings denied passed; `tor/` and
+  `kyubi-socks` were skipped, as nothing changed reads them.
+  features-and-mscs.md and ui-and-keyboard.md are unchanged: they change
+  with the shell's call.
+
+### 2026-12-15, Gate evaluation (the answers kept for a room), not verified
+
+- **Component and properties**:
+  [8. Gate evaluation](verification.md#8-gate-evaluation), in
+  `kyubi-core::gate`, the new submodule `gate::answers`. Attempted:
+  GT-17 (which of the facts and settings an account's actor sends for a
+  room the feature state keeps). Specified and frozen; not proved. The
+  change is additive: `answer_kept`, two specification functions
+  (`spec_answer_kept`, `spec_kept_after`) and three lemmas are new, and
+  GT-1 to GT-16 keep their statements.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: as the entry "Gate evaluation (the status words
+  that count), not verified" above: `claude-fable-5-2` as the
+  verus-specifier in the same session, at the harness's reasoning-effort
+  setting of 80; the last of the session's six entries. The task has
+  five items and its second has two entries, so where the entries above
+  say five specifications, and the first says four entries below, read
+  six and five. Of this one the advisor's first call said that the
+  membership test is not the worth of the specification: the rule for
+  when the shell asks is, with a relational lemma that ties it to GT-14.
+  Both were taken up. The advisor was called a second time at about
+  01:05 UTC, while the fourth entry's checks ran, with three commits
+  made and the drafts of the last two specifications in view. It found
+  no rule to change. It said to compare the two clauses of GT-14 that
+  this entry's last lemma assumes with `rooms_dropped`'s contract as it
+  stands since its restatement of 2026-12-14 (done: the contract's
+  clauses for `unwatch` and `tell_hooks` say the same over the lists'
+  places, and the restatement touched three other clauses); to take each
+  commit's failing set from its own gate log (done); to fetch
+  `origin/master` and rebase while the tree was clean; and to count the
+  session's entries, which are six.
+
+- **Size**: 10 spec lines, 62 proof lines and 10 exec lines in the new
+  `gate/answers.rs`, and 2 exec lines in `gate.rs` (the module and its
+  re-export), counted as in that entry. The proof lines are the clauses
+  of `answer_kept` and the three lemmas' statements, whose bodies are
+  empty.
+
+- **Effort**: drafted before the first edit of the tree and run through
+  the standalone `verus` binary on a copy of the sources:
+  `gate::answers` gave 2 verified and 2 errors, the stub's
+  postconditions and `lemma_gt17_nothing_is_kept_for_an_unwatched_room`,
+  which wants hints about a sequence that grew by one; with a loop as
+  the body and those hints, in the copy alone, 5 verified and 0 errors.
+  In the tree: `origin/master` had moved once more (M6 task 21B's tests,
+  which touch no file of `kyubi-core`), so the session's four commits
+  were rebased onto it before this change was applied, with no conflict,
+  and the runs below are of all six specifications on the new base:
+  `just fmt`, 01:29 to 01:32; `just quick`, 01:32 to 01:38: `just fast`
+  and clippy on the root workspace with warnings denied passed, and the
+  gate on `kyubi-core` gave 4,125 verified and 11 errors, where the run
+  stopped; the stages `just quick` chose and did not reach, apiece in
+  the same target directory, 01:38 to 01:40: passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+  Writing the rule for when the shell asks showed a defect of the caller
+  as it stands, which TODO.md's item already names: `kyubi-ui`'s
+  `FeatureState::before_event` keeps an answer for any room, so one that
+  arrives after its room's drop makes a resolution for a room no panel
+  shows.
+
+- **Second statements**: GT-17 is defined by `spec_answer_kept`, which
+  the first clause of `answer_kept`'s contract names. It is stated again
+  in that contract over the list's places (kept exactly when some place
+  of `watched` holds the room) and for the empty list. In values by
+  `lemma_gt17_cases`, seven cases. And by two relational lemmas over
+  what the feature state holds: `spec_kept_after` models the rooms
+  something is kept for once an answer has arrived, and
+  `lemma_gt17_nothing_is_kept_for_an_unwatched_room` says that "every
+  room something is kept for is watched" survives every arrival;
+  `lemma_gt17_an_answer_after_a_drop_is_not_kept` says that an answer
+  for a room whose watch ended is not kept, that the drop changes
+  nothing for another room, and that with it GT-14 tells the hooks of a
+  room only when it also ends the room's watch.
+
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84); the specifier ran none but the first, which is the stub.
+  Slips, each a change to `answer_kept`'s body once it is written: (1)
+  it keeps nothing, which is the body as it stands; (2) it keeps
+  everything, which is what `before_event` did on 2026-12-14; (3) it
+  reads only the first watched room; (4) it reads all but the last; (5)
+  it keeps an answer when some room is watched, whichever; (6) it
+  answers the opposite. Misreadings, each applied to `spec_answer_kept`
+  and the body together: (7) an answer is kept for any room while the
+  account watches some room, which the third case and the contract's
+  clause over the places must reject; (8) an answer is kept unless the
+  room is watched, which the first three cases must reject; (9) an
+  answer for a room that was dropped is kept for the next watch, which
+  the first clause of `lemma_gt17_an_answer_after_a_drop_is_not_kept`
+  must reject; (10) only a room watched once counts, so a list that
+  names a room twice does not watch it, which the fifth case must
+  reject; (11) an answer that is not kept still has its room evaluated,
+  which `spec_kept_after` and the third clause of
+  `lemma_gt17_nothing_is_kept_for_an_unwatched_room` must reject.
+
+- **Second check**: none yet for GT-17. The row "The answers kept for a
+  room (GT-17)" of verification.md's *Property tests in the shell* says
+  so, and the test that does not come from this specification is an open
+  part of [TODO.md](../TODO.md)'s item on GT-14's wiring, for neither
+  Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: not reviewed by a person. Component 8 is not on the
+  high-stakes list. The rule is the one GT-14's "Not proved" asks of the
+  shell and TODO.md's item states; the design has no sentence on it.
+  Checked against the code that will call it, `kyubi-ui`'s
+  `FeatureState::before_event`, `keep_rooms` and `settings_changed`, and
+  the sender, `kyubi-matrix`'s `Command::WatchRoomFacts`, which answers
+  a watch at once and again on every change, with the settings of the
+  watched rooms alone. Three orders were walked through the rule for
+  when the shell asks (for each `RoomFacts` and `RoomSettings`, before
+  anything is stored): an answer sent before the drop that arrives after
+  it is dropped; an answer for a room never watched is dropped; a room
+  dropped and shown again keeps a late answer of the first watch until
+  the second watch's own answer, which follows it on the account's one
+  channel, replaces it. The last is a limit and not a reading: an answer
+  names no watch. No Q-number.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body of `answer_kept` and the proof of
+  `lemma_gt17_nothing_is_kept_for_an_unwatched_room`, the
+  verus-prover's; and the shell's part: the call, that an answer is
+  stored and its room evaluated exactly on a `true` answer, and the
+  order of an actor's answers. Open in [TODO.md](../TODO.md).
+
+- **Notes**: the frozen-spec commit fails `just verify` on purpose. The
+  gate on `kyubi-core` gives 4,125 verified and 11 errors: the
+  postconditions of nine stubs, the eight of the entries above and
+  `answer_kept`, and the statements of two lemmas, `lemma_rg15_cases` of
+  the entry above and
+  `lemma_gt17_nothing_is_kept_for_an_unwatched_room`. After it, apiece,
+  the gates of `kyubi-settings` and `kyubi-media` (each prints 0
+  verified, 0 errors) and the erasure build of `kyubi-core` with
+  warnings denied passed; `tor/` and `kyubi-socks` were skipped, as
+  nothing changed reads them. features-and-mscs.md is unchanged: it
+  changes with the shell's call. This is the last entry of the session's
+  six.

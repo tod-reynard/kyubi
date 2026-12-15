@@ -2459,6 +2459,72 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, the navigator's selection when its list reorders]
 
+- **Q323. Which module actions a space browser installs.** Spec batch S3
+  (plan task 21C, 2026-12-15) froze GT-16 (`gate::browser_installs`) as
+  M6 task 12A built it, with two readings the owner has not confirmed:
+  the spaces module's own actions are installed on a browser whatever
+  their `when` predicate says, where features-and-mscs.md has browsers
+  take "only the spaces module's actions meant for them"; and another
+  module's action whose handler wants a room is installed on a browser,
+  which has an account and no room, by the module's account-level
+  resolution. A "no" to the second needs an input marking such actions,
+  which nothing has today. Keep each, or say what to do instead?
+
+  [TODO.md, the three choices 12A left in the shell; verification.md §8]
+
+- **Q324. What a source panel shows when its row changes or goes.** S3
+  froze RN-13 (`renderer::source_shown`) as 12A built it: once the
+  timeline drops the row, the panel shows the source it took when it
+  opened; while the account mirror holds the row, the mirror's source
+  wins, so a later edit replaces what was taken, and a held row without
+  a source shows nothing; after the account is removed the panel shows
+  nothing. Keep each, or say what to do instead (for instance, nothing
+  once the row is dropped, or the taken source until the panel closes)?
+
+  [TODO.md, the three choices 12A left in the shell; verification.md
+  §31]
+
+- **Q325. How the fallback shows a representation that is not
+  `text/plain`.** S3 froze RN-12 (`renderer::formatted_text`) as 12A
+  built it: every such representation of an unknown event's `m.text` is
+  read as HTML whatever its `mimetype`, and while its parse is not in
+  the row shows the placeholder "Formatted text", not the raw text or
+  the event's `body`. Keep each, or say what to do instead (only
+  `text/html` as HTML; `body` while pending)?
+
+  [TODO.md, the three choices 12A left in the shell; verification.md
+  §31]
+
+- **Q326. Which rows take `timeline::ToggleSpoilers`.** S3 froze RN-14
+  and RN-15 (`renderer::spoiler_text`, `toggle_taken`) with readings the
+  design does not state: a row whose key a module's renderer holds takes
+  no toggle, also when the fallback stands in after a failed parse, so
+  its formatted representation stays masked; only a timeline panel
+  reveals (the design says so of a thread panel alone, so the event
+  panel and the pinned list do not either); and a text with no kept
+  spoiler takes none, also a message whose spoiler markup the sanitizer
+  dropped. Not decided by the spec: whether a reveal is forgotten when
+  the row's text changes. Keep each, and say whether a spoiler shown in
+  the clear only by a reveal (RN-12, RN-15) belongs on the high-stakes
+  list of verification.md?
+
+  [TODO.md, which rows take the spoiler toggle; verification.md §31]
+
+- **Q327. What the startup check of module key contexts reports and
+  does.** S3 froze RG-13 to RG-16 (`registry::check_contexts`,
+  `contexts_outcome`) with readings the design does not state: one
+  module giving a name twice is reported like two modules; a fragment
+  may not name a context only another module declares (it is reported
+  unknown); a module's group prefix that the core also names is not a
+  fault (the core's prefixes are no input); identifiers are compared as
+  given; and a debug build refuses to start on any report while a
+  release build starts with everything as given and writes a diagnostic.
+  Keep each, or say what to do instead (for instance, drop the offending
+  fragment or group in a release build)?
+
+  [TODO.md, module key contexts and key groups in the startup check;
+  verification.md §29]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

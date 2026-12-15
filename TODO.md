@@ -1341,7 +1341,25 @@ What M6 built is under Done. What is left of the rules in
     drop makes a resolution, the hooks hear of a gate change for a room
     no panel shows, and the next frame drops it again with the hooks;
     facts or settings that arrive alone are in none of the three lists,
-    so `rooms_dropped` never drops them.
+    so `rooms_dropped` never drops them. Specified 2026-12-15 by the
+    verus-specifier and frozen, not proved (M6 task 21C):
+    `kyubi_core::gate::answer_kept`
+    ([verification.md §8](docs/verification.md#8-gate-evaluation),
+    GT-17; ledger entry "Gate evaluation (the answers kept for a
+    room)"). Asked when a `RoomFacts` or a `RoomSettings` arrives,
+    before anything of it is stored, with the answer's room and the
+    account's watched rooms, it keeps the answer exactly when the room
+    is watched; an answer that is not kept is dropped whole, and its
+    room is not evaluated. A call builds in no unconfirmed reading. A
+    room that is dropped and shown again keeps a late answer of its
+    first watch until the second watch's own answer replaces it, since
+    an answer names no watch. Open: the proof, the verus-prover's; the
+    call in `FeatureState::before_event`; and a test that does not come
+    from the specification, by neither Verus role
+    ([D77](docs/architecture.md#decision-records)): a run with an answer
+    that arrives after its room's drop, one for a room never watched and
+    one for a room shown again, checked against what the feature state
+    holds and what the hooks heard.
 
     Built 2026-12-14 (M6 task 20A), by neither Verus role
     ([D77](docs/architecture.md#decision-records)): `kyubi-ui`'s
@@ -4424,7 +4442,38 @@ What is left:
       is shown again until the next stop; whether a word counts only
       while the module's account-level resolution is active is a choice
       over plain data, for the verus-specifier beside GT-11 before the
-      shell filters it. Done when each has its view test.
+      shell filters it. Specified 2026-12-15 by the verus-specifier and
+      frozen, not proved (M6 task 21C, spec batch S3):
+      `kyubi_core::gate::status_counts`
+      ([verification.md §8](docs/verification.md#8-gate-evaluation),
+      GT-15; ledger entry "Gate evaluation (the status words that
+      count)"). Asked with the module's account-level resolution when
+      the word arrives, or none, and whether the module has services, it
+      says the word counts exactly when the module has services and that
+      resolution is active, which by GT-11 is exactly while its services
+      run. The rule is the design's and rests on no open question, and a
+      call builds in no unconfirmed reading. One limit is not a reading:
+      `AccountEvent::ServiceStatus` names no run, so a word of an
+      earlier run that arrives after the services were stopped and
+      started again counts; a run number in the event, which is
+      `kyubi-matrix`'s, would tell them apart. Open for the
+      verus-prover: the body of `status_counts`; the two lemmas are
+      accepted as they stand. Open for the shell, after the proof:
+      `FeatureState::before_event` asks `status_counts` before it keeps
+      a `ServiceStatus` word, with the module's resolution in the
+      account-level list at that moment and the `has_services` it gives
+      `gate_change`, and keeps the word only when it counts; it goes on
+      dropping a module's words on `stop_services`. Open, by neither
+      Verus role ([D77](docs/architecture.md#decision-records)): a test
+      in `kyubi-ui`'s feature tests whose expected values are written
+      from the two design sentences (features-and-mscs.md, Background
+      services; ui-and-keyboard.md, Features view) and not from
+      `spec_status_counts`: no resolution, an inactive one for each
+      check that can fail and an active one at each tier, each with and
+      without services, as a `match` with no wildcard arm; and a run in
+      which a service reports, the module's flag is turned off and a
+      second word arrives, which must not be shown. Done when each has
+      its view test, and `status_counts` is proved, asked and tested.
 
 - [ ] Which rows take `timeline::ToggleSpoilers`, for the
       verus-specifier (plan spec batch S3) and then a shell task. Since
@@ -4441,9 +4490,35 @@ What is left:
       beside the renderer choice. The protocol's `RichSnapshot` doc
       comment still says "What a timeline row draws of its HTML body",
       while a fallback row now carries `rich.spoilers` too; fix it with
-      the shell call. Done when the rule is a proved core function, the
-      shell asks it, and a view test checks a refused and an accepted
-      row of each kind.
+      the shell call. Specified 2026-12-15 by the verus-specifier and
+      frozen, not proved (M6 task 21C):
+      `kyubi_core::renderer::spoiler_text`, which says which text of a
+      row the toggle reads (none, the message's formatted body, or the
+      representation the fallback shows), and `toggle_taken`, which says
+      whether the row takes the toggle once that text is parsed
+      ([verification.md §31](docs/verification.md#31-renderer-choice-and-fallback-row),
+      RN-14 and RN-15; ledger entry "Renderer choice and fallback row
+      (the rows that take the spoiler toggle)"). Readings a shell call
+      builds in, not confirmed by the owner
+      ([Q326](docs/open-questions.md#for-the-user)): a row whose key a
+      module's renderer holds takes no toggle also when the fallback
+      stands in after a failed parse, so a formatted representation that
+      such a row shows stays masked; no panel but a timeline panel
+      reveals, the event panel and the pinned list included; and a text
+      the sanitizer kept no spoiler of takes none. What rests on none: a
+      row the fallback shows by `body` or as a stub takes none, and a
+      row the fallback draws takes the toggle exactly when a reveal
+      changes what it shows (RN-12). Not decided by it: whether a reveal
+      is forgotten when its row's text changes, and what a message the
+      core timeline draws shows of a formatted body that names a spoiler
+      (`rich_rows::masked` and `shown_body`), which is still the
+      shell's. Open: the proof, the verus-prover's; the shell's call;
+      and a test that does not come from the specification, by neither
+      Verus role ([D77](docs/architecture.md#decision-records)), which
+      the view test below is if its expected rows are written from the
+      design. Done when the rule is a proved core function, the shell
+      asks it, and a view test checks a refused and an accepted row of
+      each kind.
 
 - [ ] Module key contexts and key groups in the startup check, for the
       verus-specifier and then a shell task. Since 2026-12-13 (M6 task
@@ -4464,14 +4539,52 @@ What is left:
       predicate names; wanted, each of the three reported with the
       registrations involved, as RG-11 reports a binding. The keymap
       loader, which would read the same identifiers from user files, is
-      not built. Done when the startup check calls it and a test with a
-      module that declares each case passes.
+      not built. Specified 2026-12-15 by the verus-specifier and frozen,
+      not proved (M6 task 21C): `kyubi_core::registry::check_contexts`
+      and `contexts_outcome`
+      ([verification.md §29](docs/verification.md#29-registry-duplicates),
+      RG-13 to RG-16; ledger entry "Registry duplicates (the modules'
+      key contexts and key groups)"). The check takes the core's
+      key-context identifiers, every module's declared contexts and
+      group prefixes, and every identifier a fragment's predicate names,
+      each with its module, and reports four lists by position: declared
+      contexts given a second time, declared contexts the core defines,
+      group prefixes given a second time, and named identifiers that
+      neither the core nor the fragment's own module defines. Readings a
+      shell call builds in, not confirmed by the owner
+      ([Q327](docs/open-questions.md#for-the-user)): one module that
+      gives a name twice is reported like two modules; a context only
+      another module declares is unknown to a fragment; a module's group
+      prefix that the core also names is not reported, so the core's
+      group prefixes are not an input; and a debug build refuses to
+      start on any report, while a release build writes a diagnostic and
+      drops nothing. What rests on none: the three reports this item
+      asks for. For the shell task: the core's key contexts have no list
+      in code, so it adds one and a test that the list holds what the
+      views set; it passes each identifier a predicate tests and the key
+      of each comparison; and it passes group prefixes as `kyubi-ui`
+      spells them for the which-key overlay. Open: the proof, the
+      verus-prover's; the shell's call; and a test that does not come
+      from the specification, by neither Verus role
+      ([D77](docs/architecture.md#decision-records)). Done when the
+      startup check calls it and a test with a module that declares each
+      case passes.
 
 - [ ] Three choices M6 task 12A left in the shell, for the verus-specifier
   and then a shell task (D15). Each decides over plain data in
   `kyubi-ui` today; each wants a `kyubi-core` function with `ensures`
   that state the rule, and the shell calling it. Done when the shell
-  calls all three and their tests pass.
+  calls all three and their tests pass. All three were specified on
+  2026-12-15 by the verus-specifier and frozen, not proved (plan spec
+  batch S3, M6 task 21C), each with the readings listed under it as the
+  shell has them and each reading a clause of its own, so that an answer
+  from the owner ([Q323](docs/open-questions.md#for-the-user) to
+  [Q325](docs/open-questions.md#for-the-user)) changes a clause and not
+  the rule. A shell call builds those readings in, as the shell's own
+  code does today. Open for each: the proof, the verus-prover's; the
+  shell's call; and a test that does not come from the specification, by
+  neither Verus role ([D77](docs/architecture.md#decision-records)),
+  which verification.md's "Property tests in the shell" names.
   - Which module actions a space browser installs
     (`space_browser::browser_keeps`). Inputs: the entry's module, the
     browser's own module (`spaces`), whether the entry's `when`
@@ -4479,20 +4592,43 @@ What is left:
     match, done in the shell), and the module's account-level
     resolution. Answer now: install when the entry is the browser's own
     module's or its predicate matches, under the account-level
-    resolution. Readings built in, not confirmed by the owner: a module
-    whose action wants a room is installed on a browser by its
-    account-level resolution, with no room in its `ActionCx`; the spaces
-    module's own entries are installed whatever their `when`.
+    resolution. Readings built in, not confirmed by the owner
+    ([Q323](docs/open-questions.md#for-the-user)): a module whose action
+    wants a room is installed on a browser by its account-level
+    resolution, with no room in its `ActionCx`; the spaces module's own
+    entries are installed whatever their `when`. Specified:
+    `kyubi_core::gate::browser_installs`
+    ([verification.md §8](docs/verification.md#8-gate-evaluation),
+    GT-16; ledger entry "Gate evaluation (the actions a space browser
+    installs)"), asked with whether the action is the browser's own
+    module's, whether its `when` matches, and the module's account-level
+    resolution or none. A call builds in both readings. What rests on
+    neither: nothing of a module that is inactive for the account, or
+    not resolved yet, is installed. The second reading has no input to
+    change: nothing marks an action that wants a room, so an answer of
+    "no" adds one. The navigator's filter (the spaces module's actions
+    meant for it) and a room panel's (every module's but `spaces`) are
+    the same kind of choice and are still the shell's.
   - What a source panel shows (`source::shown_source`). Inputs: whether
     the panel's account is present and not removed, the account mirror's
     row for the panel's row key if it holds one (with its source, which
     may be absent), and the source the panel took when it opened. Answer
     now: nothing once the account is gone; the mirror's source while the
     mirror holds the row, even when that source is absent; otherwise the
-    taken one. Readings built in, not confirmed: the panel keeps showing
-    what it took after the timeline drops the row; the mirror's copy
-    wins while it is held, so a later edit replaces what was taken; the
-    panel forgets it on account removal.
+    taken one. Readings built in, not confirmed
+    ([Q324](docs/open-questions.md#for-the-user)): the panel keeps
+    showing what it took after the timeline drops the row; the mirror's
+    copy wins while it is held, so a later edit replaces what was taken;
+    the panel forgets it on account removal. Specified:
+    `kyubi_core::renderer::source_shown`
+    ([verification.md §31](docs/verification.md#31-renderer-choice-and-fallback-row),
+    RN-13; ledger entry "Renderer choice and fallback row (formatted
+    text and the source panel)"), asked with whether the account is
+    held, whether the mirror holds the row and with a source, and
+    whether the panel took one. A call builds in the three readings,
+    each a clause of the contract. What rests on none: the mirror's
+    source is shown while the mirror holds the row with one, and nothing
+    where neither holds a source.
   - What a fallback row's formatted text is
     (`rich_rows::formatted_text`, with `module_rows::fallback_text`'s
     choice of representation). Inputs: whether the chosen representation
@@ -4504,9 +4640,21 @@ What is left:
     it is; a non-plain one as the sanitizer's text with spoilers masked,
     or in the clear when revealed, "Formatted text with nothing to show"
     when the sanitizer keeps nothing, and "Formatted text" while the
-    parse is not in. Readings built in, not confirmed: every non-plain
+    parse is not in. Readings built in, not confirmed
+    ([Q325](docs/open-questions.md#for-the-user)): every non-plain
     representation is read as HTML whatever its `mimetype`; the
     placeholder, not `body`, stands in while the parse is pending.
+    Specified: `kyubi_core::renderer::formatted_text` (the same section
+    and entry, RN-12), asked with the representation's kind
+    (`text/plain`, `text/html`, any other), what its parse gave and
+    whether the panel revealed the row. A call builds in both readings;
+    the first only for a representation that is neither `text/plain` nor
+    `text/html`, which the shell must report as `TextKind::Other`, so
+    `FallbackText` has to carry the kind and not only whether it is
+    plain. What rests on neither: a `text/plain` representation is shown
+    as it is, and a spoiler is in the clear only when the panel revealed
+    the row. Which representation is shown is `fallback_row`'s already
+    (RN-6).
 
 - [ ] Spaces: the rest of the module
   ([Spaces](docs/features-and-mscs.md#spaces)). Built 2026-12-03:

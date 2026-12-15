@@ -4,9 +4,9 @@
 //! shell made itself while it carried the gate out.
 //!
 //! Component 8 of [verification.md](../../../../docs/verification.md),
-//! properties GT-8 to GT-13. `kyubi-ui`'s feature state and the account actor
-//! gather a context's facts and ask [`resolve`](super::resolve). Around that
-//! call they ask here (D15, D18):
+//! properties GT-8 to GT-13 and GT-15. `kyubi-ui`'s feature state and the
+//! account actor gather a context's facts and ask [`resolve`](super::resolve).
+//! Around that call they ask here (D15, D18):
 //!
 //! - [`flag_value`]: whether a module's flag is on, from what reading
 //!   `features.<id>` gave. Only a value read as `true` is on (GT-8);
@@ -18,6 +18,9 @@
 //!   generation and never twice for the same ones (GT-10);
 //! - [`gate_change`]: what a new resolution of a module does: its services
 //!   start or stop, and its hook is told (GT-11);
+//! - [`status_counts`]: whether a status word that one of a module's services
+//!   reported counts when it arrives, which is while those services run
+//!   (GT-15);
 //! - [`ready_step`]: when a module's `on_ready` hooks run, which is once
 //!   (GT-12);
 //! - [`refresh_due`]: whether a change of sync state asks for the server
@@ -105,6 +108,16 @@ pub closed spec fn spec_services_after(running: bool, change: GateChange) -> boo
     } else {
         running
     }
+}
+
+/// GT-15. Whether a status word that arrives for a module counts: the module
+/// has services, and its account-level resolution is there and active. A
+/// module that has no account-level resolution yet has no service running.
+pub closed spec fn spec_status_counts(
+    account_level: Option<Resolution>,
+    has_services: bool,
+) -> bool {
+    has_services && (account_level matches Some(r) && r.active)
 }
 
 /// GT-12. One step of an account's readiness: the `on_ready` hooks run when
@@ -370,6 +383,26 @@ pub fn gate_change(
     }
 }
 
+/// Decides whether a status word that one of a module's services reported
+/// counts when it arrives, from the module's resolution in the account-level
+/// list as the feature state holds it then (`None` when it has none) and
+/// whether the module has services.
+///
+/// GT-15: the word counts exactly when the module has services and its
+/// account-level resolution is active, which by GT-11 is exactly while its
+/// services run. A word that does not count is neither kept nor shown. No
+/// precondition and no panic.
+pub fn status_counts(account_level: Option<Resolution>, has_services: bool) -> (counts: bool)
+    ensures
+        counts == spec_status_counts(account_level, has_services),
+        counts <==> has_services && (account_level matches Some(r) && r.active),
+        account_level is None ==> !counts,
+        !has_services ==> !counts,
+{
+    let _ = (account_level, has_services);
+    false
+}
+
 /// Decides one step of an account's readiness: `ready` says whether the
 /// modules' `on_ready` hooks have run, `resolved` whether the account has
 /// its first account-level resolution, and `syncing` whether its sync is
@@ -490,6 +523,103 @@ pub proof fn lemma_gt11_services_run_exactly_while_active(
         }),
         spec_was_active(before) <==> (before matches Some(b) && b.active),
         !spec_was_active(None),
+{
+}
+
+/// GT-15, in values: a word counts under an active resolution at any tier,
+/// and under no inactive one, whichever check failed; it counts for no
+/// module without a resolution, and for none without services.
+pub proof fn lemma_gt15_cases()
+    ensures
+        spec_status_counts(
+            Some(
+                Resolution {
+                    active: true,
+                    tier: ServerTier::Spec,
+                    reason: GateReason::Active(ServerTier::Spec),
+                },
+            ),
+            true,
+        ),
+        spec_status_counts(
+            Some(
+                Resolution {
+                    active: true,
+                    tier: ServerTier::Unstable,
+                    reason: GateReason::Active(ServerTier::Unstable),
+                },
+            ),
+            true,
+        ),
+        !spec_status_counts(
+            Some(Resolution { active: false, tier: ServerTier::Spec, reason: GateReason::Flag }),
+            true,
+        ),
+        !spec_status_counts(
+            Some(
+                Resolution {
+                    active: false,
+                    tier: ServerTier::Unsupported,
+                    reason: GateReason::Server,
+                },
+            ),
+            true,
+        ),
+        !spec_status_counts(
+            Some(
+                Resolution {
+                    active: false,
+                    tier: ServerTier::StableFlag,
+                    reason: GateReason::NetworkPolicy,
+                },
+            ),
+            true,
+        ),
+        !spec_status_counts(None, true),
+        !spec_status_counts(None, false),
+        !spec_status_counts(
+            Some(
+                Resolution {
+                    active: true,
+                    tier: ServerTier::Spec,
+                    reason: GateReason::Active(ServerTier::Spec),
+                },
+            ),
+            false,
+        ),
+{
+}
+
+/// GT-15 beside GT-11. A word counts exactly while the module's services
+/// run. `running` says whether they ran before a change of the module's
+/// account-level resolution from `before` to `now`, and `held` whether the
+/// feature state held a word of the module then. If the services ran exactly
+/// while the earlier resolution was active, and a word was held only while
+/// they ran, then: a word that arrived before the change counted exactly
+/// while they ran; one that arrives after it counts exactly while they run;
+/// with the module's words dropped when `gate_change` answers
+/// `stop_services`, a word is still held only while they run; and a word
+/// that arrives after a stop does not count.
+pub proof fn lemma_gt15_a_word_counts_exactly_while_the_services_run(
+    before: Option<Resolution>,
+    now: Resolution,
+    has_services: bool,
+    running: bool,
+    held: bool,
+)
+    requires
+        running == (has_services && (before matches Some(b) && b.active)),
+        held ==> running,
+    ensures
+        ({
+            let change = spec_gate_change(GateScope::Account, before, now, has_services);
+            let running_after = spec_services_after(running, change);
+            let held_after = held && !change.stop_services;
+            &&& spec_status_counts(before, has_services) == running
+            &&& spec_status_counts(Some(now), has_services) == running_after
+            &&& held_after ==> running_after
+            &&& change.stop_services ==> !spec_status_counts(Some(now), has_services)
+        }),
 {
 }
 

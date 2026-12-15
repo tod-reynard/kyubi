@@ -4107,6 +4107,52 @@ debug_variants!(crate::registry::RegistryOutcome {
     Refuse,
 });
 
+// The modules' key contexts and key groups (RG-13 to RG-16): positions and
+// a name's length, never the name.
+impl fmt::Debug for crate::registry::ModuleName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ModuleName")
+            .field("module", &self.module)
+            .field("name_len", &self.name.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::registry::Twice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Twice")
+            .field("at", &self.at)
+            .field("first", &self.first)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::registry::CoreDefined {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CoreDefined")
+            .field("at", &self.at)
+            .field("core", &self.core)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::registry::ContextCheck {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ContextCheck")
+            .field("declared_twice", &self.declared_twice)
+            .field("core_defined", &self.core_defined)
+            .field("groups_twice", &self.groups_twice)
+            .field("unknown", &self.unknown)
+            .finish()
+    }
+}
+
+debug_variants!(crate::registry::ContextOutcome {
+    Clean,
+    Diagnostic,
+    Refuse,
+});
+
 // The timeline filter (EF-1 to EF-10). An event's type may come from the
 // wire: lengths and counts are written, never a type string.
 debug_variants!(crate::timeline::EventRole {
@@ -4227,6 +4273,63 @@ impl fmt::Debug for crate::renderer::FallbackRow {
             Self::MessageStub => f.write_str("MessageStub"),
             Self::StateStub => f.write_str("StateStub"),
             Self::Hidden => f.write_str("Hidden"),
+        }
+    }
+}
+
+// A fallback row's formatted text and the source panel (RN-12 and RN-13):
+// kinds and flags, never a text or a source.
+debug_variants!(crate::renderer::TextKind { Plain, Html, Other });
+
+impl fmt::Debug for crate::renderer::ParsedText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotIn => f.write_str("NotIn"),
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Text { spoiler } => f.debug_struct("Text").field("spoiler", spoiler).finish(),
+        }
+    }
+}
+
+debug_variants!(crate::renderer::FormattedText {
+    AsIs,
+    Pending,
+    Empty,
+    Masked,
+    Clear,
+});
+debug_variants!(crate::renderer::MirrorRow {
+    Absent,
+    WithoutSource,
+    WithSource,
+});
+debug_variants!(crate::renderer::SourceShown {
+    Nothing,
+    Mirror,
+    Taken,
+});
+
+// The rows that take the spoiler toggle (RN-14 and RN-15).
+impl fmt::Debug for crate::renderer::RowDrawer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Timeline => f.write_str("Timeline"),
+            Self::Renderer => f.write_str("Renderer"),
+            Self::Fallback { reason, row } => f
+                .debug_struct("Fallback")
+                .field("reason", reason)
+                .field("row", row)
+                .finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::renderer::SpoilerText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::None => f.write_str("None"),
+            Self::FormattedBody => f.write_str("FormattedBody"),
+            Self::Representation(index) => f.debug_tuple("Representation").field(index).finish(),
         }
     }
 }
