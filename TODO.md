@@ -813,8 +813,8 @@ What M6 built is under Done. What is left of the rules in
       handler asks `after_edits` in place of its own comparison of
       revisions, all at the moments the section's "When the endpoint
       asks" gives, with a view test of each run walked there. Readings a
-      shell call builds in, not confirmed by the owner, with no Q-number
-      yet (the two questions below are the owner's to file): by calling
+      shell call builds in, not confirmed by the owner, filed as
+      [Q331](docs/open-questions.md#for-the-user): by calling
       `after_edits`, that an action which made an edit or moved the
       focus answers `dispatched` whatever text it left, a failure as
       much as a refusal, which is what the endpoint does today; by
