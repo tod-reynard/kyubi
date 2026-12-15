@@ -56,7 +56,18 @@ pub fn answer_kept(room: u64, watched: &[u64]) -> (kept: bool)
         kept <==> exists|i: int| 0 <= i < watched@.len() && watched@[i] == room,
         watched@.len() == 0 ==> !kept,
 {
-    let _ = (room, watched);
+    let mut at: usize = 0;
+    while at < watched.len()
+        invariant
+            at <= watched@.len(),
+            forall|t: int| 0 <= t < at ==> watched@[t] != room,
+        decreases watched@.len() - at,
+    {
+        if watched[at] == room {
+            return true;
+        }
+        at += 1;
+    }
     false
 }
 
@@ -97,6 +108,9 @@ pub proof fn lemma_gt17_nothing_is_kept_for_an_unwatched_room(
         forall|r: u64| #[trigger]
             kept.contains(r) ==> spec_kept_after(kept, room, watched).contains(r),
 {
+    // What a sequence grown by one holds: what it held, and the new room.
+    broadcast use vstd::seq_lib::lemma_seq_contains_after_push;
+
 }
 
 /// GT-17 beside GT-14. An answer that arrives after its room's drop is not

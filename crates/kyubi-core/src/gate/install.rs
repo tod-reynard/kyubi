@@ -68,8 +68,11 @@ pub fn browser_installs(
         // Another module's action, exactly when it is meant for the browser.
         !own_module ==> (installs <==> meant_for && (account_level matches Some(r) && r.active)),
 {
-    let _ = (own_module, meant_for, account_level);
-    false
+    let active = match account_level {
+        Some(r) => r.active,
+        None => false,
+    };
+    (own_module || meant_for) && active
 }
 
 /// GT-16, in values, for an active and an inactive account-level resolution
