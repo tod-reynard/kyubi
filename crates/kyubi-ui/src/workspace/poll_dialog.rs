@@ -40,6 +40,7 @@ use kyubi_core::poll::check_poll_draft;
 use kyubi_matrix::account::polls::PollError;
 
 use super::Workspace;
+use super::status::StatusLine;
 
 /// The dialog's actions, bound in its two fields.
 pub mod actions {
@@ -218,7 +219,10 @@ impl Workspace {
         }
         // PL-17: the same check the actor asks before it builds the event.
         if let Err(fault) = check_poll_draft(&question, &answers, draft.max_selections) {
-            self.status = Some(format!("Poll not sent: {}", PollError::Draft(fault)).into());
+            self.status = Some(StatusLine::refused(format!(
+                "Poll not sent: {}",
+                PollError::Draft(fault)
+            )));
             self.data_revision += 1;
             cx.notify();
             return;
@@ -240,7 +244,9 @@ impl Workspace {
             Ok(action) => window.defer(cx, move |window, cx| {
                 handle.dispatch_action(action.as_ref(), window, cx);
             }),
-            Err(_) => self.status = Some("Poll not sent: polls are off here".into()),
+            Err(_) => {
+                self.status = Some(StatusLine::refused("Poll not sent: polls are off here"));
+            }
         }
     }
 

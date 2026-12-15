@@ -61,6 +61,7 @@ use kyubi_core::ids::MatrixUri;
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::links::{LinkCommand, permalink_reply};
 
+use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::clipboard;
 use crate::settings::SettingsGlobal;
@@ -412,7 +413,7 @@ impl Workspace {
             let outcome = answer.await;
             let _updated = this.update(cx, |this, cx| {
                 this.status = Some(match outcome {
-                    Ok(Ok(link)) => clipboard::message("Permalink", clipboard::copy(&link, cx)),
+                    Ok(Ok(link)) => StatusLine::copied("Permalink", clipboard::copy(&link, cx)),
                     Ok(Err(e)) => format!("Refused: {e}").into(),
                     Err(_gone) => "Refused: the account has stopped".into(),
                 });
@@ -425,7 +426,7 @@ impl Workspace {
     /// Puts `href` on the clipboard, as `timeline::CopySource` puts a
     /// row's source, and says whether it got there.
     fn copy_link(&mut self, href: &str, cx: &mut Context<'_, Self>) {
-        self.status = Some(clipboard::message("Link", clipboard::copy(href, cx)));
+        self.status = Some(StatusLine::copied("Link", clipboard::copy(href, cx)));
     }
 
     /// Whether timeline panel `panel` waits for an answer to a link's

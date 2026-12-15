@@ -103,6 +103,7 @@ mod slash;
 mod source;
 mod space_browser;
 mod space_edit;
+mod status;
 mod thread_rows;
 mod threads;
 mod timeline_list;
@@ -130,6 +131,8 @@ use row_actions::{Act, TimelineUi};
 pub use source::actions as source_actions;
 use space_browser::BrowserUi;
 pub use space_browser::actions as space_browser_actions;
+pub use status::ActionError;
+use status::StatusLine;
 pub use threads::actions as thread_select_actions;
 pub use verification::actions as verification_actions;
 
@@ -206,8 +209,8 @@ pub struct Workspace {
     /// The resolved theme mode (AP-1).
     mode: ThemeMode,
     tokens: Tokens,
-    /// The last refused edit, shown in the status line.
-    status: Option<SharedString>,
+    /// What the last action said, refused or not, shown in the status line.
+    status: Option<StatusLine>,
     /// A notice that is not a refusal (the screen-capture notice, D42),
     /// shown in the status line while no refusal is, until the next
     /// successful edit. The automation endpoint never reports it as a
@@ -320,7 +323,7 @@ impl Workspace {
             Ok(layout) => (layout, None),
             Err(err) => (
                 Layout::single(ViewKind::Start.key(), profile),
-                Some(SharedString::from(format!(
+                Some(StatusLine::failed(format!(
                     "The classic layout did not load: {err:?}"
                 ))),
             ),
@@ -475,11 +478,6 @@ impl Workspace {
     /// automation endpoint's `do --panel`.
     pub fn panel_focus_handle(&self, panel: u64) -> Option<FocusHandle> {
         self.focus_handles.get(&panel).cloned()
-    }
-
-    /// Why the last edit was refused, if the last edit was refused.
-    pub fn refusal(&self) -> Option<String> {
-        self.status.as_ref().map(ToString::to_string)
     }
 
     /// The homeservers of the accounts in this window, as they were
@@ -3116,7 +3114,8 @@ impl Render for Workspace {
         let centre = centre_root.map(|root| self.render_node(root, win, cx));
         let status: SharedString = self
             .status
-            .clone()
+            .as_ref()
+            .map(StatusLine::text)
             .or_else(|| self.notice.clone())
             .unwrap_or_else(|| {
                 let region = self

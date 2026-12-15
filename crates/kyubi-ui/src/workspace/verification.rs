@@ -64,6 +64,7 @@ use kyubi_matrix::account::crypto::{
 };
 use kyubi_matrix::account::rows::UserKey;
 
+use super::status::StatusLine;
 use super::{PanelKind, Workspace, move_in};
 use crate::secret_clipboard::{self, ClipboardError};
 
@@ -914,7 +915,7 @@ impl Workspace {
                     ClipboardError::Unsupported => "refused",
                     ClipboardError::Os => "failed",
                 });
-                self.status = Some(format!("Not copied: {e}").into());
+                self.status = Some(StatusLine::failed(format!("Not copied: {e}")));
             }
         }
         self.data_revision += 1;

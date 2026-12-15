@@ -1708,6 +1708,7 @@ mod links;
 
 /// What the status line says of a copy that was made, refused or never
 /// answered for (`view_tests/copies.rs`).
+mod action_answers;
 mod copies;
 
 /// A row's rich text: the background parse and the spoilers
