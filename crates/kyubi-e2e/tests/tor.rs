@@ -152,7 +152,7 @@ async fn login_through_the_helper(name: &str, homeserver: &str, harness: &[UrlPa
     // public network in `tor-live`.
     let outcome = match tokio::time::timeout(
         Duration::from_secs(600),
-        login_password(&spec, &user.localpart, &user.password),
+        login_password(&spec, &user.localpart, &user.password, &|_host| {}),
     )
     .await
     {

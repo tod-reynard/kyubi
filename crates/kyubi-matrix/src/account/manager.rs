@@ -361,7 +361,10 @@ impl Manager {
         &self.shared.key_pool
     }
 
-    /// Calls `hook` with the server names of every account added.
+    /// Calls `hook` with the hosts of every account's servers, without a
+    /// port and each before the first request to it: the host a login
+    /// contacts first, the homeserver discovery names, and the server part
+    /// of the account's user ID, as soon as each is known.
     #[must_use]
     pub fn with_known_servers(mut self, hook: KnownServerHook) -> Self {
         self.shared.known_servers = Some(hook);
@@ -617,6 +620,16 @@ async fn restore_all(
             profile: entry.profile.clone(),
             network: entry.network.clone(),
         });
+        // Before any client is built: a request's log records hold its URL
+        // (privacy-and-security.md, Logs and the verified redactor).
+        if let Some(hook) = &shared.known_servers {
+            if let Ok(parts) = super::url_parts(&entry.homeserver, "homeserver") {
+                hook(&parts.host);
+            }
+            if let Some((_key, session)) = &keys {
+                hook(session_user(session).server_name().host());
+            }
+        }
         // Every account whose session was read is one of the profile's
         // own users from now on, whether or not it starts in this run.
         if let Some((_key, session)) = &keys {
@@ -767,14 +780,6 @@ async fn start_restored(
             return;
         }
     };
-    if let Some(hook) = &shared.known_servers {
-        if let Ok(parts) = super::url_parts(&entry.homeserver, "homeserver") {
-            hook(&parts.host);
-        }
-        if let Some(user) = client.user_id() {
-            hook(user.server_name().as_str());
-        }
-    }
     let writer = SessionWriter {
         store: Arc::clone(&shared.store),
         data: shared.data.clone(),
@@ -854,21 +859,18 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         threading,
         versions: Versions::Discover,
     };
-    let (client, session) = login_password(&spec, &login.user, &login.password)
+    let tell = |host: &str| {
+        if let Some(hook) = &known {
+            hook(host);
+        }
+    };
+    let (client, session) = login_password(&spec, &login.user, &login.password, &tell)
         .await
         .map_err(AddError::Login)?;
     drop(login.password);
     // The homeserver the typed server name or URL resolved to, which the
     // core admitted: the registry records it and every later start uses it.
     let resolved = super::resolved_homeserver(&login.homeserver, &client);
-    if let Some(hook) = known {
-        if let Ok(parts) = super::url_parts(&resolved, "homeserver") {
-            hook(&parts.host);
-        }
-        if let Some(user) = client.user_id() {
-            hook(user.server_name().as_str());
-        }
-    }
     let persist_store = Arc::clone(&store);
     let persist_key = Arc::clone(&key);
     let persist_data = data.clone();

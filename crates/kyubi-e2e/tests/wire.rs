@@ -336,9 +336,10 @@ fn first_of_each(seen: &[Captured]) -> BTreeMap<String, Captured> {
 async fn login_requests_match_a_plain_sdk_client_and_the_golden_headers() {
     let (kyubi_url, kyubi_seen) = raw_server().await;
     let account = Account::new("login", &kyubi_url);
-    let (client, _session) = login_password(&account.spec(), "wire", "synthetic-password")
-        .await
-        .expect("kyubi logs in against the raw server");
+    let (client, _session) =
+        login_password(&account.spec(), "wire", "synthetic-password", &|_host| {})
+            .await
+            .expect("kyubi logs in against the raw server");
     let png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
     client
         .media()

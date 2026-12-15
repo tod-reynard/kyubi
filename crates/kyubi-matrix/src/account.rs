@@ -484,17 +484,33 @@ async fn admit(spec: &ClientSpec<'_>, homeserver: &UrlParts) -> Result<Admitted,
 /// no, for the host first contacted or the one discovery names;
 /// [`BuildError::Unsupported`] when the server lacks simplified sliding
 /// sync; the other variants when a library fails.
+pub async fn build_client(spec: &ClientSpec<'_>) -> Result<Client, BuildError> {
+    build_client_telling(spec, &|_host| {}).await
+}
+
+/// Hears the host of every server an account is about to talk to or turns
+/// out to belong to: the log redactor's, which replaces only the names it
+/// knows (privacy-and-security.md, Logs and the verified redactor).
+pub type TellHost<'a> = &'a (dyn Fn(&str) + Send + Sync);
+
+/// [`build_client`], telling `tell` each host before the client's first
+/// request to it, since the request's own log records hold its URL: the
+/// host first contacted, then the one discovery names.
 #[expect(
     clippy::disallowed_methods,
     reason = "the one sanctioned matrix_sdk::Client constructor; it always calls .http_client(..)"
 )]
-pub async fn build_client(spec: &ClientSpec<'_>) -> Result<Client, BuildError> {
+async fn build_client_telling(
+    spec: &ClientSpec<'_>,
+    tell: TellHost<'_>,
+) -> Result<Client, BuildError> {
     let discover = spec.stage == Stage::Onboarding;
     let first = if discover {
         first_contact(spec.homeserver)?
     } else {
         url_parts(spec.homeserver, "homeserver")?
     };
+    tell(&first.host);
     let admitted = admit(spec, &first).await?;
     // A `tor` account's slots are its lease's; a `tor-external` account's
     // are the caller's.
@@ -568,6 +584,7 @@ pub async fn build_client(spec: &ClientSpec<'_>) -> Result<Client, BuildError> {
         // it. Its permits are not kept; the client already holds the
         // route's.
         let resolved = url_parts(client.homeserver().as_str(), "homeserver")?;
+        tell(&resolved.host);
         let _admitted = decide(spec, &resolved)?;
     }
     if discover || spec.versions == Versions::Stored {
@@ -636,6 +653,9 @@ pub fn resolved_homeserver(typed: &str, client: &Client) -> String {
 /// (D23), and finishes the SDK's encryption setup; it is then dropped, and
 /// the account's client is built from the same stores on the account stage
 /// and restores the session.
+/// `tell` hears each host before the first request to it, the server part
+/// of `user` when it is a whole user ID, and the server part of the user ID
+/// the server answered with, each without a port.
 ///
 /// # Errors
 ///
@@ -645,7 +665,11 @@ pub async fn login_password(
     spec: &ClientSpec<'_>,
     user: &str,
     password: &str,
+    tell: TellHost<'_>,
 ) -> Result<(Client, StoredSession), LoginError> {
+    if let Ok(typed) = ruma::UserId::parse(user) {
+        tell(typed.server_name().host());
+    }
     // The onboarding client has no store of its own yet to read versions
     // from: it discovers them.
     let onboarding = ClientSpec {
@@ -653,7 +677,9 @@ pub async fn login_password(
         versions: Versions::Discover,
         ..*spec
     };
-    let client = build_client(&onboarding).await.map_err(LoginError::Build)?;
+    let client = build_client_telling(&onboarding, tell)
+        .await
+        .map_err(LoginError::Build)?;
     client
         .matrix_auth()
         .login_username(user, password)
@@ -662,6 +688,7 @@ pub async fn login_password(
     let Some(AuthSession::Matrix(session)) = client.session() else {
         return Err(LoginError::NoSession);
     };
+    tell(session.meta.user_id.server_name().host());
     // The SDK's encryption setup runs in a task it spawned at login: the
     // cross-signing bootstrap, with the only copy of the password it can
     // answer the server's challenge with, then the backup and recovery

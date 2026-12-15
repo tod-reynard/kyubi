@@ -253,7 +253,7 @@ impl Kyubi {
             threading,
             versions: kyubi_matrix::account::Versions::Discover,
         };
-        let (client, session) = login_password(&spec, localpart, password)
+        let (client, session) = login_password(&spec, localpart, password, &|_host| {})
             .await
             .expect("kyubi logs in to the harness through its own constructors");
         let place = kyubi_matrix::storage::session::persist(

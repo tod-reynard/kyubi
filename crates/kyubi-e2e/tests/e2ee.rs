@@ -187,9 +187,10 @@ impl Account {
             threading: kyubi_matrix::account::Threading::Off,
             versions: kyubi_matrix::account::Versions::Discover,
         };
-        let (client, _session) = login_password(&spec, &user.localpart, &user.password)
-            .await
-            .expect("kyubi logs in to the harness through its own constructors");
+        let (client, _session) =
+            login_password(&spec, &user.localpart, &user.password, &|_host| {})
+                .await
+                .expect("kyubi logs in to the harness through its own constructors");
         let writer = SessionWriter {
             store,
             data: dirs.data.clone(),
