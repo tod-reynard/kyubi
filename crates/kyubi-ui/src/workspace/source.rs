@@ -41,6 +41,7 @@ use gpui::{
 use kyubi_core::layout::{AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelRole};
 use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, Shield, TimelineRow};
 
+use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::clipboard;
 use crate::snapshot::ModelSnap;
@@ -338,7 +339,7 @@ impl Workspace {
             self.refuse("Refused: no source to copy", cx);
             return;
         };
-        self.status = Some(clipboard::message(
+        self.status = Some(StatusLine::copied(
             "Source",
             clipboard::copy(&source_text(&source), cx),
         ));

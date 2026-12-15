@@ -37,8 +37,8 @@ use kyubi_automation_proto::{
     SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
 };
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
-use kyubi_ui::Workspace;
 use kyubi_ui::snapshot::{ModelSnap, NodeSnap, WorkspaceSnap};
+use kyubi_ui::{ActionError, Workspace};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 
@@ -540,6 +540,9 @@ async fn handle(
                 window
                     .update(cx, |_, window, cx| {
                         window.draw(cx).clear(cx);
+                        // What the status line holds is an earlier
+                        // action's, or the window's own.
+                        workspace.update(cx, |ws, _| ws.before_action());
                         match handle {
                             None => {
                                 window.dispatch_action(action, cx);
@@ -572,16 +575,23 @@ async fn handle(
             match dispatched {
                 Err(response) => response,
                 Ok(before) => {
-                    settle(window, cx).await;
-                    let (after, refusal) = cx.update(|cx| {
+                    // The action ran as that update ended. Read before any
+                    // task runs, so an earlier action's late result is not
+                    // taken for this one's.
+                    let answer = cx.update(|cx| {
                         let ws = workspace.read(cx);
-                        (ws.revision(), ws.refusal())
+                        ws.action_answer().filter(|_| ws.revision() == before)
                     });
-                    match refusal {
-                        Some(reason) if after == before => error(ErrorCode::Refused, &reason),
-                        _ => Response::Dispatched {
-                            revision_changed: after != before,
-                        },
+                    settle(window, cx).await;
+                    match answer {
+                        Some(ActionError::Refused(why)) => error(ErrorCode::Refused, &why),
+                        Some(ActionError::Failed(why)) => error(ErrorCode::Failed, &why),
+                        None => {
+                            let after = cx.update(|cx| workspace.read(cx).revision());
+                            Response::Dispatched {
+                                revision_changed: after != before,
+                            }
+                        }
                     }
                 }
             }
@@ -1695,6 +1705,80 @@ mod tests {
         });
         let _gone = std::fs::remove_dir_all(&dir);
         assert!(same, "a client of the same user must pass");
+    }
+}
+
+/// What `do` answers for the action it dispatched, through [`handle`] on a
+/// workspace under GPUI's test platform.
+#[cfg(test)]
+mod do_tests {
+    use gpui::{AnyWindowHandle, Entity, TestAppContext};
+    use kyubi_automation_proto::{ErrorCode, Request, Response};
+    use kyubi_core::dirs::RootSource;
+    use kyubi_ui::Workspace;
+
+    use super::{RevealInputs, handle};
+
+    /// Sends `do` with `action` and gives the endpoint's answer.
+    fn dispatch(
+        cx: &mut TestAppContext,
+        window: AnyWindowHandle,
+        workspace: &Entity<Workspace>,
+        action: &str,
+    ) -> Response {
+        let request = Request::Do {
+            action: action.to_owned(),
+            args: serde_json::Value::Null,
+            panel: None,
+        };
+        let workspace = workspace.clone();
+        let mut app = cx.to_async();
+        let task = cx.foreground_executor().spawn(async move {
+            let reveal = RevealInputs {
+                root: RootSource::PlatformDefaults,
+                harness: Vec::new(),
+            };
+            let screenshots = std::path::Path::new("unused");
+            handle(request, window, &workspace, screenshots, &reveal, &mut app).await
+        });
+        cx.run_until_parked();
+        // `settle` waits a millisecond for the tasks the action started.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(5));
+        cx.run_until_parked();
+        cx.foreground_executor().block_test(task)
+    }
+
+    /// A refused action answers `Refused` with its text, each time it is
+    /// refused; one that refuses nothing does not answer for the refusal
+    /// still in the status line.
+    #[expect(
+        clippy::default_trait_access,
+        reason = "the preset's type is of kyubi-settings, which this crate does not depend on"
+    )]
+    #[gpui::test]
+    fn do_answers_refused_only_for_its_own_action(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            kyubi_ui::init(cx, kyubi_ui::notify::Delivery::Withheld, Default::default());
+        });
+        let (window, workspace) = cx
+            .update(|cx| kyubi_ui::open_main_window(cx, kyubi_ui::WindowPresence::Shown))
+            .expect("a window");
+        cx.run_until_parked();
+        for _ in 0..2 {
+            let Response::Error { code, message } =
+                dispatch(cx, window.into(), &workspace, "timeline::CopySource")
+            else {
+                panic!("a source copied with nothing selected");
+            };
+            assert!(matches!(code, ErrorCode::Refused), "{message}");
+            assert_eq!(message, "Refused: no source to copy");
+        }
+        let answer = dispatch(cx, window.into(), &workspace, "palette::Open");
+        assert!(
+            matches!(answer, Response::Dispatched { .. }),
+            "the palette opens, whatever was refused before"
+        );
     }
 }
 

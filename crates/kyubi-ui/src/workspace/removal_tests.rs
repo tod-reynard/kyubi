@@ -135,7 +135,7 @@ fn the_removal_dialog_asks_through_the_selected_account_alone(cx: &mut TestAppCo
     );
     let refused = removal_snap(&workspace, cx).expect("the dialog stays");
     assert_eq!(refused.stage, "confirm");
-    let status = cx.update(|_, cx| workspace.read(cx).refusal());
+    let status = cx.update(|_, cx| workspace.read(cx).status.clone());
     assert_eq!(
         status.as_deref(),
         Some("Refused: no account manager in this build")
@@ -405,7 +405,7 @@ fn a_removed_account_leaves_the_settings_store(cx: &mut TestAppContext) {
     let _clean = std::fs::remove_dir_all(&dir);
     assert!(gone, "the removed account's context resolves nothing");
     assert!(kept, "the other account's context stays");
-    let status = cx.update(|_, cx| workspace.read(cx).refusal());
+    let status = cx.update(|_, cx| workspace.read(cx).status.clone());
     assert_eq!(
         status, None,
         "the markers are read again for the live accounts alone, without a failed read"

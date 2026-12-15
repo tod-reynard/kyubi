@@ -37,6 +37,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
 use super::Workspace;
 use super::row_actions::Act;
+use super::status::StatusLine;
 use crate::snapshot::ReportSnap;
 
 /// The dialog's actions, bound in `ReportDialog > Input`.
@@ -379,7 +380,9 @@ impl Workspace {
         let handle = self.handle_for(panel, cx);
         window.focus(&handle, cx);
         if !sent {
-            self.status = Some("Report not sent: the account has stopped".into());
+            self.status = Some(StatusLine::refused(
+                "Report not sent: the account has stopped",
+            ));
             cx.notify();
             return;
         }

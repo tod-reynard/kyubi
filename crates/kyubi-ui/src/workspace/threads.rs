@@ -54,6 +54,7 @@ use kyubi_matrix::account::threads::{
 
 use super::row_actions::Act;
 use super::send_as::{PendingSend, SEND_WAITS};
+use super::status::StatusLine;
 use super::{PanelKind, Workspace, move_in};
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{ModelSnap, RowSnap, SendAsSnap, ThreadEntrySnap};
@@ -1855,7 +1856,9 @@ impl Workspace {
                 }
                 self.sync_focus(window, cx);
             }
-            Err(e) => self.status = Some(format!("Send failed: {e}").into()),
+            Err(e) => {
+                self.status = Some(StatusLine::failed(format!("Send failed: {e}")));
+            }
         }
         self.data_revision += 1;
         cx.notify();

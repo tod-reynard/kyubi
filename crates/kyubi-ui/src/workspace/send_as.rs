@@ -39,6 +39,7 @@ use kyubi_matrix::account::attachments::AttachmentSend;
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 use kyubi_matrix::account::send_as::{SendAs, Target};
 
+use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 
 /// A send from a timeline panel, kept while it waits for the user.
@@ -268,7 +269,7 @@ impl Workspace {
             }
             Err(e) => {
                 self.give_reply_back(panel, &pending);
-                self.status = Some(format!("Send failed: {e}").into());
+                self.status = Some(StatusLine::failed(format!("Send failed: {e}")));
             }
         }
         self.data_revision += 1;

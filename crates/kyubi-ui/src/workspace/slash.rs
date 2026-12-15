@@ -20,6 +20,7 @@ use kyubi_core::composer::{Draft, split_draft};
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::Workspace;
+use super::status::StatusLine;
 use crate::features::ModulesGlobal;
 
 /// What became of a draft.
@@ -88,9 +89,9 @@ impl Workspace {
         let ran = outcome == CommandOutcome::Run;
         self.status = match outcome {
             CommandOutcome::Run => None,
-            CommandOutcome::Unavailable => {
-                Some(format!("/{name} is not available in this room").into())
-            }
+            CommandOutcome::Unavailable => Some(StatusLine::refused(format!(
+                "/{name} is not available in this room"
+            ))),
             CommandOutcome::Empty => Some("Refused: a command needs a name".into()),
             CommandOutcome::Unknown => Some(format!("Refused: there is no command /{name}").into()),
             CommandOutcome::Arguments(why) => Some(format!("Refused: /{name}: {why}").into()),
