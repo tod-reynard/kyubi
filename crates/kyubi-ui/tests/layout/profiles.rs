@@ -13,12 +13,32 @@
 //! Since 2026-12-12 (D79) a workspace holds its profile, so each window
 //! here is made with its own and `open_within` is not handed one; and no
 //! edit moves a panel between windows, so the tests of `transfer_within`
-//! went with it. The checked edits and loaders that LT-48 to LT-51 add are
-//! not tested here yet (TODO.md).
+//! went with it.
+//!
+//! The checked edits and loaders that LT-48 to LT-51 add are tested by
+//! neither Verus role ([D77](../../../../docs/architecture.md#decision-records)),
+//! from the owner's answer to Q195 (D79): the workspace holds its window's
+//! profile, and every edit that adds a panel, the loaders among them, is
+//! checked against it, refusing a panel of an account not at home. Each
+//! checked edit is compared with the plain edit on a twin window made the
+//! same way, and each checked loader with the plain loader. Left out until
+//! the owner answers [Q267](../../../../docs/open-questions.md#for-the-user):
+//! what a loader answers for a description that holds a panel of an
+//! account not at home (1), refused whole or with the panel dropped, so for
+//! such a description the tests ask only that no workspace a loader gives
+//! holds the panel; whether a pruned panel, a replaced region or an unused
+//! fallback is asked about (2), and whether the four edits beside `open`
+//! ask the profile before their own refusals, so a stale target with a
+//! panel of another profile is only refused; and `replace_context_within`
+//! and `open_thread_tab_within` with a context that is open already (5),
+//! so their contexts here are always new. The comparisons call the plain
+//! forms, which Q267 (4) asks whether to make private to the crate.
 
 use kyubi_core::layout::{
-    AccountHome, AcctRef, Axis, ContextKey, EditError, Layout, NodeView, OpenKind, PanelAccounts,
-    PanelFacts, PanelId, PanelRole, ProfileError, ProfileRef, Side, admits,
+    AccountHome, AcctRef, Axis, ContextKey, DOCK_MIN_EM, DOCK_MIN_LINES, EditError, Layout,
+    LayoutDesc, NodeDesc, NodeId, NodeRef, NodeView, OpenKind, PanelAccounts, PanelDesc,
+    PanelFacts, PanelId, PanelRef, PanelRole, ProfileError, ProfileLoadError, ProfileRef, Region,
+    RegionDesc, SessionCase, Side, Visibility, admits,
 };
 
 const START: u64 = 1;
@@ -370,4 +390,603 @@ fn lt46_a_moved_accounts_panels_close_and_stay_closed() {
             );
         }
     }
+}
+
+/// The choices of [`ACCOUNTS`] a window of profile `P` admits by the
+/// test's table, and the accounts it does not.
+const AT_HOME_IN_P: [Option<u32>; 4] = [None, Some(0), Some(A1), Some(A2)];
+const NOT_AT_HOME_IN_P: [u32; 3] = [B1, TWICE, UNLISTED];
+
+/// A navigator's facts: a view that lists rooms and names none.
+fn navigator(context: u64, choice: Option<u32>) -> PanelFacts {
+    PanelFacts {
+        context: ContextKey::new(context),
+        role: PanelRole::Navigation,
+        accounts: accounts(choice),
+        per_room: false,
+    }
+}
+
+/// A workspace's whole value, to compare two.
+fn whole(layout: &Layout) -> String {
+    format!("{layout:?}")
+}
+
+/// A window of profile `P` made through checked opens only: a navigator
+/// of `A2`, and beside it a timeline of `A1`. Returns the window, the
+/// timeline and the navigator. Made the same way twice, two windows are
+/// twins.
+fn base() -> (Layout, PanelId, PanelId) {
+    let rows = homes();
+    let mut layout = Layout::single(ContextKey::new(START), ProfileRef::new(P));
+    let start = layout.focused_panel();
+    let nav = layout
+        .open_within(start, navigator(200, Some(A2)), OpenKind::Target, &rows)
+        .expect("the navigator opens");
+    let line = layout
+        .open_within(
+            nav,
+            timeline(201, Some(A1)),
+            OpenKind::Beside(Axis::Horizontal, Side::After),
+            &rows,
+        )
+        .expect("the timeline opens");
+    (layout, line, nav)
+}
+
+/// The four checked edits beside `open_within`.
+#[derive(Clone, Copy, Debug)]
+enum Adding {
+    Insert,
+    Split,
+    Replace,
+    ThreadTab,
+}
+
+const ADDING: [Adding; 4] = [
+    Adding::Insert,
+    Adding::Split,
+    Adding::Replace,
+    Adding::ThreadTab,
+];
+
+/// Runs `edit` with `facts` on `layout`, checked with `rows` or plain
+/// without, at `panel` (replace, thread tab) or `group` (insert, split).
+/// A plain edit's refusal comes back as `ProfileError::Edit`.
+fn add(
+    layout: &mut Layout,
+    edit: Adding,
+    (panel, group, index): (PanelId, NodeId, usize),
+    facts: PanelFacts,
+    rows: Option<&[AccountHome]>,
+) -> Result<PanelId, ProfileError> {
+    let (axis, side) = (Axis::Vertical, Side::Before);
+    match (edit, rows) {
+        (Adding::Insert, Some(rows)) => layout.insert_within(facts, group, index, rows),
+        (Adding::Insert, None) => layout
+            .insert(facts, group, index)
+            .map_err(ProfileError::Edit),
+        (Adding::Split, Some(rows)) => layout.split_within(group, axis, side, facts, rows),
+        (Adding::Split, None) => layout
+            .split(group, axis, side, facts)
+            .map_err(ProfileError::Edit),
+        (Adding::Replace, Some(rows)) => layout.replace_context_within(panel, facts, rows),
+        (Adding::Replace, None) => layout
+            .replace_context(panel, facts)
+            .map_err(ProfileError::Edit),
+        (Adding::ThreadTab, Some(rows)) => layout.open_thread_tab_within(panel, facts, rows),
+        (Adding::ThreadTab, None) => layout
+            .open_thread_tab(panel, facts)
+            .map_err(ProfileError::Edit),
+    }
+}
+
+/// LT-49: each of the four edits beside `open_within`, with a new context
+/// of every kind of panel, at a live target: a panel the test's table
+/// admits in the window is made exactly as the plain edit makes it on a
+/// twin, and any other is refused for the profile with nothing changed.
+/// The profile stays `P` either way (LT-48).
+#[test]
+fn lt49_each_checked_edit_follows_the_table() {
+    let rows = homes();
+    let mut made = 0_u32;
+    for edit in ADDING {
+        for (context, choice) in (300_u64..).zip(ACCOUNTS) {
+            let facts = timeline(context, choice);
+            let (mut checked, line, _) = base();
+            let (mut plain, _, _) = base();
+            let group = checked.group_of(line).expect("the timeline's group");
+            let before = whole(&checked);
+            let answer = add(&mut checked, edit, (line, group, 0), facts, Some(&rows));
+            if belongs(facts.accounts, P) {
+                let wanted = add(&mut plain, edit, (line, group, 0), facts, None);
+                let new = wanted.expect("the plain edit makes the panel");
+                assert_eq!(answer, wanted, "{edit:?} of {facts:?}");
+                assert_eq!(whole(&checked), whole(&plain), "{edit:?} of {facts:?}");
+                assert_eq!(checked.facts(new), Some(facts));
+                made += 1;
+            } else {
+                assert_eq!(
+                    answer,
+                    Err(ProfileError::OtherProfile),
+                    "{edit:?} of {facts:?}"
+                );
+                assert_eq!(whole(&checked), before, "a refusal changes nothing");
+            }
+            assert_eq!(checked.profile(), ProfileRef::new(P));
+        }
+    }
+    assert_eq!(made, 16, "four admitted kinds of panel for each edit");
+}
+
+/// LT-49: with a panel the window admits, a checked edit passes the plain
+/// edit's refusal on: at a closed panel and its group, at an index past
+/// the end, and a thread tab from a panel that is not a timeline. With a
+/// panel of another profile at the closed target the edit is refused and
+/// nothing changes; which of the two refusals it gives is Q267's.
+#[test]
+fn lt49_checked_edits_pass_the_plain_edits_refusals_on() {
+    let rows = homes();
+    // The navigator closed: it and its group are gone.
+    let closed = |layout: &mut Layout, nav: PanelId| {
+        let group = layout.group_of(nav).expect("the navigator's group");
+        layout.close(nav).expect("the navigator closes");
+        (nav, group)
+    };
+    for edit in ADDING {
+        let mine = timeline(400, Some(A2));
+        let (mut checked, _, nav) = base();
+        let (mut plain, _, _) = base();
+        let (panel, group) = closed(&mut checked, nav);
+        let _same = closed(&mut plain, nav);
+        let before = whole(&checked);
+        let answer = add(&mut checked, edit, (panel, group, 0), mine, Some(&rows));
+        let wanted = add(&mut plain, edit, (panel, group, 0), mine, None);
+        assert!(matches!(wanted, Err(ProfileError::Edit(_))), "{edit:?}");
+        assert_eq!(answer, wanted, "{edit:?} at a closed target");
+        assert_eq!(whole(&checked), before);
+        for foreign in NOT_AT_HOME_IN_P {
+            let theirs = timeline(401, Some(foreign));
+            let answer = add(&mut checked, edit, (panel, group, 0), theirs, Some(&rows));
+            let _refusal = answer.expect_err("a panel of another profile is refused");
+            assert_eq!(whole(&checked), before);
+        }
+    }
+    // An index past the end of the group.
+    let (mut checked, line, _) = base();
+    let (mut plain, _, _) = base();
+    let group = checked.group_of(line).expect("the timeline's group");
+    let mine = timeline(402, Some(A1));
+    let answer = checked.insert_within(mine, group, 9, &rows);
+    let wanted = plain.insert(mine, group, 9);
+    assert_eq!(wanted, Err(EditError::OutOfRange));
+    assert_eq!(answer, Err(ProfileError::Edit(EditError::OutOfRange)));
+    // A thread tab from the navigator, which is not a timeline.
+    let (mut checked, _, nav) = base();
+    let (mut plain, _, _) = base();
+    let answer = checked.open_thread_tab_within(nav, mine, &rows);
+    let wanted = plain.open_thread_tab(nav, mine);
+    let _refusal = wanted.expect_err("a navigator opens no thread tab");
+    assert_eq!(answer, wanted.map_err(ProfileError::Edit));
+    assert_eq!(whole(&checked), whole(&plain));
+    // And the same edits with nothing wrong succeed.
+    let (mut checked, line, _) = base();
+    let group = checked.group_of(line).expect("the timeline's group");
+    let made = checked.insert_within(mine, group, 1, &rows);
+    let _made = made.expect("the insert succeeds");
+    let made = checked.open_thread_tab_within(line, timeline(403, Some(A1)), &rows);
+    let _made = made.expect("the thread tab opens");
+}
+
+/// LT-49, LT-51, LT-48: over random runs of all five checked edits, with
+/// closes, undos, redos, reopens, jumps and `close_account`, in two windows
+/// of profile `P` and one of `Q`: a panel the table admits is never
+/// refused for the profile, any other is refused with nothing changed, no
+/// window ever holds a panel of another profile's account, and every
+/// window keeps the profile it was made with.
+#[test]
+fn lt51_checked_edits_keep_every_window_within_its_profile() {
+    let rows = homes();
+    let profiles = [P, P, Q];
+    let mut made = [0_u32; 5];
+    let mut refused = 0_u32;
+    for seed in 0..40_u64 {
+        let mut dice = Dice(1000 + seed);
+        let mut windows = profiles
+            .map(|profile| Layout::single(ContextKey::new(START), ProfileRef::new(profile)));
+        let mut next_context = 2000_u64;
+        for step in 0..150 {
+            let at = dice.roll(3);
+            let window = &mut windows[at];
+            let roll = dice.roll(14);
+            if roll < 10 {
+                let choice = ACCOUNTS[dice.roll(ACCOUNTS.len())];
+                next_context += 1;
+                let facts = timeline(next_context, choice);
+                let panels = window.panels();
+                let panel = panels[dice.roll(panels.len())];
+                let group = window.group_of(panel).expect("a panel is in a group");
+                let before = whole(window);
+                let which = dice.roll(5);
+                let answer = match which {
+                    0 => {
+                        let kind = if dice.roll(3) == 0 {
+                            OpenKind::Beside(Axis::Horizontal, Side::After)
+                        } else {
+                            OpenKind::Target
+                        };
+                        window.open_within(panel, facts, kind, &rows)
+                    }
+                    k => add(window, ADDING[k - 1], (panel, group, 0), facts, Some(&rows)),
+                };
+                if belongs(facts.accounts, profiles[at]) {
+                    assert_ne!(
+                        answer,
+                        Err(ProfileError::OtherProfile),
+                        "seed {seed} step {step}: {facts:?}"
+                    );
+                    if answer.is_ok() {
+                        made[which] += 1;
+                    }
+                } else {
+                    let _refusal = answer.expect_err("a panel of another profile is refused");
+                    assert_eq!(whole(window), before, "seed {seed} step {step}");
+                    refused += 1;
+                }
+            } else if roll == 10 {
+                let panels = window.panels();
+                let pick = panels[dice.roll(panels.len())];
+                let _refused = window.close(pick);
+            } else if roll == 11 {
+                let _refused = if dice.roll(2) == 0 {
+                    window.undo()
+                } else {
+                    window.redo()
+                };
+            } else if roll == 12 {
+                if dice.roll(2) == 0 {
+                    let _refused = window.reopen_closed();
+                } else {
+                    let _refused = window.jump(dice.roll(2) == 0);
+                }
+            } else {
+                let account = [A1, A2, B1][dice.roll(3)];
+                let _refused = window.close_account(AcctRef::new(account));
+            }
+            for (window, profile) in windows.iter().zip(profiles) {
+                let found = strangers(window, profile);
+                assert!(
+                    found.is_empty(),
+                    "seed {seed} step {step}: a window of profile {profile} holds {found:?}"
+                );
+                assert_eq!(window.profile(), ProfileRef::new(profile));
+            }
+        }
+    }
+    assert!(
+        made.iter().all(|count| *count > 20),
+        "each checked edit made panels: {made:?}"
+    );
+    assert!(refused > 100, "the profile check refused often: {refused}");
+}
+
+/// A region whose tree is one tab group holding `panels`, the first one
+/// active.
+fn one_group(panels: &[PanelFacts], size: u32) -> RegionDesc {
+    RegionDesc {
+        nodes: vec![NodeDesc::Tabs {
+            parent: None,
+            depth: 0,
+            panels: (0..panels.len()).collect(),
+            active: 0,
+            collapsed: false,
+        }],
+        root: Some(0),
+        panels: panels
+            .iter()
+            .map(|facts| PanelDesc {
+                facts: *facts,
+                group: 0,
+                thread_of: None,
+            })
+            .collect(),
+        size,
+        visibility: Visibility::Shown,
+    }
+}
+
+/// A hidden dock with no tree.
+fn empty_dock(size: u32) -> RegionDesc {
+    RegionDesc {
+        nodes: Vec::new(),
+        root: None,
+        panels: Vec::new(),
+        size,
+        visibility: Visibility::Hidden,
+    }
+}
+
+/// A description built by hand: the centre's panels in one group, the
+/// left dock's in another, focus on the centre.
+fn described(centre: &[PanelFacts], left: &[PanelFacts]) -> LayoutDesc {
+    LayoutDesc {
+        centre: one_group(centre, 0),
+        left: if left.is_empty() {
+            empty_dock(DOCK_MIN_EM)
+        } else {
+            one_group(left, DOCK_MIN_EM)
+        },
+        right: empty_dock(DOCK_MIN_EM),
+        bottom: empty_dock(DOCK_MIN_LINES),
+        links: Vec::new(),
+        focus: NodeRef {
+            region: Region::Centre,
+            index: 0,
+        },
+        mru: None,
+    }
+}
+
+/// A description whose centre has no tree to load.
+fn broken(mut d: LayoutDesc) -> LayoutDesc {
+    d.centre.root = Some(9);
+    d
+}
+
+/// A description whose left dock is not well formed: its group's active
+/// tab is past its end.
+fn broken_dock(mut d: LayoutDesc) -> LayoutDesc {
+    if let Some(NodeDesc::Tabs { active, .. }) = d.left.nodes.first_mut() {
+        *active = 9;
+    }
+    d
+}
+
+/// A description of panels the window admits: three timelines, of `A1`,
+/// of no account and of all, and a navigator of `second` in the dock.
+fn admitted(second: Option<u32>) -> LayoutDesc {
+    described(
+        &[
+            timeline(500, Some(A1)),
+            timeline(501, None),
+            timeline(502, Some(0)),
+        ],
+        &[navigator(503, second)],
+    )
+}
+
+/// LT-50, LT-48: each checked loader, over descriptions built by hand whose
+/// panels the window admits, gives what the plain loader gives, of the
+/// profile it was asked for: `from_nested_within`, `prune_within` with
+/// panels pruned, `restore_session_within` with a whole session, a session
+/// whose dock is replaced and a session that does not load, and
+/// `apply_layout_within` carrying the focused timeline over. A loader's own
+/// refusal is passed on.
+#[test]
+fn lt50_a_loader_of_admitted_panels_is_the_plain_loader() {
+    let rows = homes();
+    let start = ContextKey::new(START);
+    let mine = ProfileRef::new(P);
+    for second in AT_HOME_IN_P {
+        let d = admitted(second);
+        let fallback = described(&[timeline(510, Some(A2))], &[navigator(511, Some(0))]);
+
+        let checked = Layout::from_nested_within(&d, start, mine, &rows).expect("it loads");
+        let plain = Layout::from_nested(&d, start, mine).expect("it loads");
+        assert_eq!(whole(&checked), whole(&plain), "{second:?}");
+        assert_eq!(checked.profile(), mine);
+        assert_eq!(
+            Layout::from_nested_within(&broken(admitted(second)), start, mine, &rows).err(),
+            Layout::from_nested(&broken(admitted(second)), start, mine)
+                .err()
+                .map(ProfileLoadError::Load),
+        );
+
+        for unavailable in [
+            vec![],
+            vec![PanelRef {
+                region: Region::Centre,
+                index: 1,
+            }],
+            vec![
+                PanelRef {
+                    region: Region::Left,
+                    index: 0,
+                },
+                PanelRef {
+                    region: Region::Centre,
+                    index: 0,
+                },
+            ],
+        ] {
+            let checked =
+                Layout::prune_within(&d, &unavailable, start, mine, &rows).expect("it loads");
+            let plain = Layout::prune(&d, &unavailable, start, mine).expect("it loads");
+            assert_eq!(whole(&checked), whole(&plain), "{unavailable:?}");
+            assert_eq!(checked.profile(), mine);
+        }
+
+        for session in [
+            admitted(second),
+            broken_dock(admitted(second)),
+            broken(admitted(second)),
+        ] {
+            let (checked, checked_report) =
+                Layout::restore_session_within(&session, &fallback, start, mine, &rows)
+                    .expect("an admitted session restores");
+            let (plain, plain_report) = Layout::restore_session(&session, &fallback, start, mine);
+            assert_eq!(whole(&checked), whole(&plain));
+            assert_eq!(format!("{checked_report:?}"), format!("{plain_report:?}"));
+            assert_eq!(checked.profile(), mine);
+        }
+
+        let (window, _, _) = base();
+        let checked = window.apply_layout_within(&d, &rows).expect("it applies");
+        let plain = window.apply_layout(&d).expect("it applies");
+        assert_eq!(whole(&checked), whole(&plain));
+        assert_eq!(checked.profile(), mine);
+        assert!(
+            checked
+                .panels()
+                .into_iter()
+                .any(|p| checked.facts(p) == Some(timeline(201, Some(A1)))),
+            "the focused timeline was carried over"
+        );
+        assert_eq!(
+            window
+                .apply_layout_within(&broken(admitted(second)), &rows)
+                .err(),
+            window
+                .apply_layout(&broken(admitted(second)))
+                .err()
+                .map(ProfileLoadError::Load),
+        );
+    }
+}
+
+/// LT-50, LT-51: a panel of another profile's account, or of one listed
+/// twice or not at all, in each place a loader meets one (a centre tab,
+/// the dock, among the pruned panels, in a session's dock that
+/// `restore_session` replaces, in a fallback it does not use, and as the
+/// panel `apply_layout` carries over), never reaches a window a checked
+/// loader gives, and the window is of the profile asked for. The same
+/// description with an admitted account in that place loads as the plain
+/// loader loads it. The plain loaders show that each place does what it
+/// says: they keep the panel, prune it, replace the dock, use the fallback
+/// or not, and carry the panel over. Whether such a description is refused
+/// whole is Q267's.
+#[test]
+fn lt50_no_loader_gives_a_window_another_profiles_panel() {
+    let rows = homes();
+    let start = ContextKey::new(START);
+    let mine = ProfileRef::new(P);
+    let fine = |layout: &Layout| {
+        assert_eq!(strangers(layout, P), Vec::new());
+        assert_eq!(layout.profile(), mine);
+    };
+    let fallback_with = |choice: Option<u32>| described(&[timeline(610, choice)], &[]);
+    // The panel in question as the centre's second tab, or in the dock.
+    let places: [fn(Option<u32>) -> LayoutDesc; 2] = [centre_tab, admitted];
+    for foreign in NOT_AT_HOME_IN_P {
+        for place in places {
+            // The admitted twin loads as the plain loader loads it.
+            let twin = place(Some(A2));
+            let checked = Layout::from_nested_within(&twin, start, mine, &rows).expect("loads");
+            let plain = Layout::from_nested(&twin, start, mine).expect("loads");
+            assert_eq!(whole(&checked), whole(&plain));
+
+            let d = place(Some(foreign));
+            // The plain loaders keep the panel: the description holds it.
+            let plain = Layout::from_nested(&d, start, mine).expect("the plain loader loads it");
+            assert!(
+                !strangers(&plain, P).is_empty(),
+                "the plain loader keeps it"
+            );
+            let (window, _, _) = base();
+            let plain = window
+                .apply_layout(&d)
+                .expect("the plain loader applies it");
+            assert!(
+                !strangers(&plain, P).is_empty(),
+                "the plain loader keeps it"
+            );
+            if let Ok(layout) = Layout::from_nested_within(&d, start, mine, &rows) {
+                fine(&layout);
+            }
+            if let Ok(layout) = Layout::prune_within(&d, &Vec::new(), start, mine, &rows) {
+                fine(&layout);
+            }
+            if let Ok((layout, _)) =
+                Layout::restore_session_within(&d, &fallback_with(None), start, mine, &rows)
+            {
+                fine(&layout);
+            }
+            let (window, _, _) = base();
+            if let Ok(layout) = window.apply_layout_within(&d, &rows) {
+                fine(&layout);
+            }
+        }
+        // Among the pruned panels: the centre's second tab.
+        let pruned = vec![PanelRef {
+            region: Region::Centre,
+            index: 1,
+        }];
+        let plain = Layout::prune(&centre_tab(Some(foreign)), &pruned, start, mine)
+            .expect("the plain loader prunes it");
+        assert_eq!(strangers(&plain, P), Vec::new(), "the panel is pruned");
+        if let Ok(layout) =
+            Layout::prune_within(&centre_tab(Some(foreign)), &pruned, start, mine, &rows)
+        {
+            fine(&layout);
+        }
+        // In a session's dock that is replaced by the fallback's.
+        let session = broken_dock(admitted(Some(foreign)));
+        let fallback = described(&[timeline(611, None)], &[navigator(612, Some(A1))]);
+        let (plain, report) = Layout::restore_session(&session, &fallback, start, mine);
+        assert!(
+            report
+                .rejected
+                .iter()
+                .any(|(region, _)| *region == Region::Left),
+            "the session's dock is replaced: {report:?}"
+        );
+        assert_eq!(strangers(&plain, P), Vec::new(), "with the fallback's dock");
+        if let Ok((layout, _)) =
+            Layout::restore_session_within(&session, &fallback, start, mine, &rows)
+        {
+            fine(&layout);
+        }
+        // In a fallback that is not used, and one that is.
+        for (session, used) in [
+            (admitted(Some(A2)), false),
+            (broken(admitted(Some(A2))), true),
+        ] {
+            let (plain, report) =
+                Layout::restore_session(&session, &fallback_with(Some(foreign)), start, mine);
+            assert_eq!(
+                !strangers(&plain, P).is_empty(),
+                used,
+                "the fallback is used: {report:?}"
+            );
+            assert_eq!(matches!(report.case, SessionCase::AsWritten), !used);
+            if let Ok((layout, _)) = Layout::restore_session_within(
+                &session,
+                &fallback_with(Some(foreign)),
+                start,
+                mine,
+                &rows,
+            ) {
+                fine(&layout);
+            }
+        }
+        // As the focused panel `apply_layout` carries over.
+        let (window, panels) = window_with(&[Some(A1), Some(foreign)], 620);
+        assert_eq!(window.focused_panel(), panels[1]);
+        let plain = window
+            .apply_layout(&admitted(None))
+            .expect("the plain loader applies it");
+        assert!(
+            !strangers(&plain, P).is_empty(),
+            "the panel is carried over"
+        );
+        if let Ok(layout) = window.apply_layout_within(&admitted(None), &rows) {
+            fine(&layout);
+        }
+        let (window, _) = window_with(&[Some(A1), Some(A2)], 620);
+        let checked = window
+            .apply_layout_within(&admitted(None), &rows)
+            .expect("the admitted twin applies");
+        let plain = window.apply_layout(&admitted(None)).expect("it applies");
+        assert_eq!(whole(&checked), whole(&plain));
+        fine(&checked);
+    }
+}
+
+/// A description of a timeline of `A1` and one of `choice` as the centre's
+/// two tabs, and a navigator of no account in the dock.
+fn centre_tab(choice: Option<u32>) -> LayoutDesc {
+    described(
+        &[timeline(600, Some(A1)), timeline(601, choice)],
+        &[navigator(602, None)],
+    )
 }

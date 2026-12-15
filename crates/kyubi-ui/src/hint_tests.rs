@@ -9,6 +9,24 @@
 //! in ui-and-keyboard.md: target counts and alphabets with the label length
 //! worked out apart, reading order against a sort, and every way of typing
 //! a label.
+//!
+//! Reading order by rows (KT-19, D79) is tested by neither Verus role
+//! ([D77](../../../docs/architecture.md#decision-records)), from the
+//! owner's answer to Q145: "targets whose vertical extents overlap read as
+//! one row, rows go top to bottom, and targets go left to right within a
+//! row". The rows are grouped here apart from the core's definition, by
+//! sorting the targets by top edge and merging extents that overlap. The
+//! targets hold only what that answer decides. Left out until the owner
+//! answers [Q263](../../../docs/open-questions.md#for-the-user): a chain of
+//! targets each overlapping the next but not all overlapping one another
+//! (1), a staircase and a tall target beside two stacked ones among them;
+//! edges that touch (2); a target of no height (3); and two targets of one
+//! row with one left edge (4). So every target here has a height, the
+//! targets of a row all cross one line, a row's last bottom edge is above
+//! the next row's first top edge, and the left edges in a row differ.
+//!
+//! The file reads `kyubi_core` and the standard library only, so the same
+//! tests can be run against `kyubi-core` as any commit left it.
 
 use std::collections::BTreeSet;
 
@@ -22,7 +40,8 @@ fn letters(text: &str) -> Vec<u32> {
 
 /// Targets at places that repeat rows, columns and whole corners. Each is
 /// 20 pixels high and the rows are 25 apart, so no two rows overlap and the
-/// order by top and left edge is the order by rows too (KT-19).
+/// order by top and left edge is the order by rows too (KT-19). The tests
+/// of rows with tops that differ are the `kt19_` ones below.
 fn targets(count: usize) -> Vec<HintTarget> {
     (0..count)
         .map(|n| {
@@ -222,4 +241,184 @@ fn a_single_target_gets_one_letter() {
         hint_narrow(&labels, &[], HintKey::Letter(u32::from('a'))),
         HintState::Completed { target: 1000 }
     ));
+}
+
+/// The places of `targets` in the order `hint_labels` labels them.
+fn labelled_order(targets: &[HintTarget]) -> Vec<usize> {
+    match hint_labels(targets, &letters("asdfghjkl")) {
+        Ok(labels) => labels.iter().map(|label| label.source).collect(),
+        Err(HintError::Alphabet) => panic!("the alphabet has nine letters"),
+    }
+}
+
+/// Whether two targets' vertical extents overlap: each extent holds its
+/// top edge and not its bottom edge.
+fn overlap(a: &HintTarget, b: &HintTarget) -> bool {
+    a.top < b.bottom && b.top < a.bottom
+}
+
+/// The rows of `targets`, grouped apart from the core: sort the targets by
+/// top edge and merge each into the row before it while its extent
+/// overlaps the extent the row has reached so far. Each row is a list of
+/// places, ordered by left edge; the rows go top to bottom.
+fn rows_by_merging(targets: &[HintTarget]) -> Vec<Vec<usize>> {
+    let mut by_top: Vec<usize> = (0..targets.len()).collect();
+    by_top.sort_by_key(|place| targets[*place].top);
+    let mut rows: Vec<(i64, Vec<usize>)> = Vec::new();
+    for place in by_top {
+        let target = &targets[place];
+        match rows.last_mut() {
+            Some((reach, row)) if target.top < *reach => {
+                *reach = (*reach).max(target.bottom);
+                row.push(place);
+            }
+            _ => rows.push((target.bottom, vec![place])),
+        }
+    }
+    rows.into_iter()
+        .map(|(_, mut row)| {
+            row.sort_by_key(|place| targets[*place].left);
+            row
+        })
+        .collect()
+}
+
+/// Random rows built so that no reading of Q263 is needed: in each row
+/// every target crosses one line, a gap of at least a pixel lies between
+/// rows, and the left edges of a row differ. The targets come in a random
+/// order, with their rows as places into that order.
+fn banded(dice: &mut Dice) -> (Vec<HintTarget>, Vec<Vec<usize>>) {
+    let mut built: Vec<(HintTarget, usize)> = Vec::new();
+    let row_count = 1 + dice.roll(5);
+    let mut line = i64::try_from(dice.roll(40)).expect("small") - 20;
+    for row in 0..row_count {
+        let mut lefts: Vec<i64> = (0..30).map(|n| n * 17 - 100).collect();
+        let mut lowest = line + 1;
+        for _ in 0..=dice.roll(6) {
+            let left = lefts.swap_remove(dice.roll(lefts.len()));
+            let up = i64::try_from(dice.roll(16)).expect("small");
+            let down = 1 + i64::try_from(dice.roll(16)).expect("small");
+            let target = HintTarget {
+                id: 5000 + u64::try_from(built.len()).expect("small"),
+                left,
+                top: line - up,
+                bottom: line + down,
+            };
+            lowest = lowest.max(target.bottom);
+            built.push((target, row));
+        }
+        // The next row's line lies far enough below that its highest top
+        // edge (15 above the line) is below this row's lowest bottom edge.
+        line = lowest + 16 + i64::try_from(dice.roll(10)).expect("small");
+    }
+    // The shell's order: shuffled.
+    let mut order: Vec<usize> = (0..built.len()).collect();
+    for at in (1..order.len()).rev() {
+        order.swap(at, dice.roll(at + 1));
+    }
+    let targets: Vec<HintTarget> = order.iter().map(|k| built[*k].0).collect();
+    let mut rows: Vec<Vec<usize>> = vec![Vec::new(); row_count];
+    for (place, k) in order.iter().enumerate() {
+        rows[built[*k].1].push(place);
+    }
+    for row in &mut rows {
+        row.sort_by_key(|place| targets[*place].left);
+    }
+    (targets, rows)
+}
+
+/// A small generator: the same numbers on every run.
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, sides: usize) -> usize {
+        // Knuth's MMIX constants.
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        let high = usize::try_from(self.0 >> 33).unwrap_or(usize::MAX);
+        high % sides
+    }
+}
+
+/// KT-19: over random targets with heights, in rows whose targets cross
+/// one line, `hint_labels` reads the rows top to bottom and each row left
+/// to right, as the rows grouped by merging overlapping extents say. In
+/// most runs that order is not the order by top and left edge.
+#[test]
+fn kt19_random_rows_read_top_to_bottom_and_left_to_right() {
+    let mut unlike_top_left = 0_u32;
+    for seed in 0..500_u64 {
+        let mut dice = Dice(seed);
+        let (targets, built_rows) = banded(&mut dice);
+        // Every two targets of a built row overlap, and none of two rows.
+        for (r, row) in built_rows.iter().enumerate() {
+            for a in row {
+                for b in row {
+                    assert!(overlap(&targets[*a], &targets[*b]), "seed {seed}");
+                }
+                for other in &built_rows[r + 1..] {
+                    for b in other {
+                        assert!(
+                            targets[*a].bottom < targets[*b].top,
+                            "seed {seed}: a gap between rows"
+                        );
+                    }
+                }
+            }
+        }
+        let rows = rows_by_merging(&targets);
+        assert_eq!(rows, built_rows, "seed {seed}: the merge finds the rows");
+        let wanted: Vec<usize> = rows.concat();
+        assert_eq!(labelled_order(&targets), wanted, "seed {seed}: {rows:?}");
+        let mut top_left: Vec<usize> = (0..targets.len()).collect();
+        top_left.sort_by_key(|place| (targets[*place].top, targets[*place].left, *place));
+        if top_left != wanted {
+            unlike_top_left += 1;
+        }
+    }
+    assert!(
+        unlike_top_left > 300,
+        "runs where rows differ from top and left: {unlike_top_left}"
+    );
+}
+
+/// KT-19, Q145: two targets on one line of text whose tops differ by a
+/// pixel read left to right, whichever the shell listed first; and so do a
+/// tall target and a short one beside it whose extents overlap.
+#[test]
+fn kt19_overlapping_targets_read_left_to_right() {
+    let at = |id: u64, left: i64, top: i64, bottom: i64| HintTarget {
+        id,
+        left,
+        top,
+        bottom,
+    };
+    // The two of Q145: the right one a pixel higher.
+    let right_higher = [at(1, 300, 100, 120), at(2, 10, 101, 121)];
+    assert_eq!(labelled_order(&right_higher), [1, 0]);
+    let left_first = [at(2, 10, 101, 121), at(1, 300, 100, 120)];
+    assert_eq!(labelled_order(&left_first), [0, 1]);
+    // A tall target on the right, a short one inside its extent on the
+    // left.
+    let tall_and_short = [at(1, 50, 0, 100), at(2, 0, 40, 60)];
+    assert_eq!(labelled_order(&tall_and_short), [1, 0]);
+    // Two rows of two, apart by a gap: the lower row's targets read after
+    // the upper row's, the further left one first in each.
+    let two_rows = [
+        at(1, 200, 10, 30),
+        at(2, 20, 12, 32),
+        at(3, 100, 60, 80),
+        at(4, 0, 61, 81),
+    ];
+    assert_eq!(labelled_order(&two_rows), [1, 0, 3, 2]);
+    let labels = hint_labels(&two_rows, &letters("ab")).expect("two letters");
+    let ids: Vec<u64> = labels.iter().map(|label| label.target).collect();
+    assert_eq!(ids, [2, 1, 4, 3]);
+    let texts: Vec<Vec<u32>> = labels.into_iter().map(|label| label.label).collect();
+    assert_eq!(
+        texts,
+        [letters("aa"), letters("ab"), letters("ba"), letters("bb")]
+    );
 }
