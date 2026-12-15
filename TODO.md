@@ -760,41 +760,42 @@ What M6 built is under Done. What is left of the rules in
       inferred to be, or no display), and no document says whether a
       message's copy is then refused too or made unmarked; nor which of
       the three plain copies (source, permalink, link) are message text.
-      Both are the owner's to say.
+      Both are the owner's to say
+      ([Q328](docs/open-questions.md#for-the-user)).
 
-- [ ] A copy that failed is reported as made. `timeline::CopySource`
-      (`workspace/source.rs`), `timeline::CopyPermalink` and the copy of
-      a link (`workspace/link_opener.rs`) call GPUI's
-      `write_to_clipboard`, which returns nothing, and then say "Source
-      copied", "Permalink copied" or "Link copied" whatever happened. On
-      Windows the call fails while a window of another program holds the
-      clipboard open: GPUI logs "Failed to open clipboard" and leaves
-      the clipboard as it was, so the user pastes what was there before.
-      Seen 2026-12-15 (M6 task 25A) in a live session with the clipboard
-      held by another process, and the likely cause of the `log`-bridge
-      error of 2026-12-14 ("The rest of the module UI"). Intended
-      outcome: each of the three says a copy was made only when it was,
-      and otherwise that it was not, as the verification panel does for
-      the recovery key ("Not copied: ..."). Not a change of the three
-      call sites alone: kyubi needs a plain copy that answers a result,
-      which `secret_clipboard`'s Win32 code already does for a marked
-      one (`ClipboardError::Os`), behind a clipboard a view test can
-      replace. Proposed, not decided: build it with the item above,
-      which moves the copy of message text to the same code. Whether a
-      refused copy is tried again before it is reported is not decided
-      either. Done when a view test whose clipboard refuses shows the
-      failure for each of the three, one whose clipboard takes the text
-      shows the success, and a live session on Windows with the
-      clipboard held open by a window of another process says the copy
-      was not made (a process that opens it without a window did not
-      make GPUI's copy fail, 2026-12-15). Built 2026-12-15 (M6 task
-      25B), without the item above, which is held: `kyubi_ui::clipboard`
-      answers whether the copy was made, what each platform can tell is
-      in
-      [privacy-and-security.md, Clipboard](docs/privacy-and-security.md#clipboard)
-      (on Wayland nothing, and the status line then claims nothing), and
-      `view_tests::copies` shows the three answers for each of the three
-      copies. A refused copy is not tried again. Left: the live session.
+- [ ] The name typed at login stays in clear in the log. matrix-sdk
+      0.20.0's `info` record "Logging in" (`login_builder.rs`) holds it
+      in the field `identifier`; the redactor replaces a whole user ID
+      and leaves a localpart typed alone (found 2026-12-15, M6 task
+      25B). The default `log.filter` does not keep the record. Held on
+      [Q329](docs/open-questions.md#for-the-user), which proposes that
+      the logging layer drops the field as it drops the SDK's device ID
+      and key fields. Done when the answer is recorded and, if the field
+      is dropped, the test that pins the dropped names holds it and
+      feeds the layer the SDK's shape.
+
+- [ ] Two choices over plain data that the shell makes, for the
+      verus-specifier (D15; 2026-12-15, M6 task 25B). Which status texts
+      are a refusal, a failure or neither, and which of them answers a
+      `do` (`workspace/status.rs`, `Workspace::action_answer`, and the
+      revision check in `kyubi-automation`); and that the log layer
+      learns a server name from a record's `homeserver_url` field
+      (`kyubi`'s `logs.rs`). Done when each has a core function the
+      shell calls, or a recorded reason under one of D15's exceptions.
+
+- [ ] Whether a plain copy the clipboard refused is tried again before
+      it is reported. `kyubi_ui::clipboard` tries once and says "not
+      copied"
+      ([privacy-and-security.md, Clipboard](docs/privacy-and-security.md#clipboard);
+      [Q330](docs/open-questions.md#for-the-user)). On Windows a program
+      that holds the clipboard open is expected to do so for a moment
+      only (inferred, not measured), and then a second try some
+      milliseconds later would succeed where the user now copies again
+      by hand. No document says either way. Intended outcome: the owner
+      or a design document says whether a refused copy is tried again,
+      how often and for how long without holding up the window. Done
+      when that is recorded and, if it is yes, built with a view test
+      whose clipboard refuses once and then takes the text.
 
 - [ ] Masked inputs for login and the account manager. Password,
       passphrase and recovery-key fields are masked and publish no value
@@ -4652,8 +4653,8 @@ What is left:
       Two other lines of that file (88, 362) would write the same
       fields, and what held the clipboard on 2026-12-14 is not known.
       That kyubi says "Source copied" all the same is a fault of
-      kyubi's, an item of its own under Accessibility ("A copy that
-      failed is reported as made").
+      kyubi's, fixed 2026-12-15 (under Done, "A copy that failed is
+      reported as made").
       Renderers and
       the fallback read the event's JSON from `original_json()`, so in
       an encrypted room what they see is
@@ -7854,6 +7855,52 @@ choices as `D`-records.
       lock teardown, and opaque SQLite files on disk.
 
 ## Done
+
+- [x] A copy that failed is reported as made. `timeline::CopySource`
+      (`workspace/source.rs`), `timeline::CopyPermalink` and the copy of
+      a link (`workspace/link_opener.rs`) call GPUI's
+      `write_to_clipboard`, which returns nothing, and then say "Source
+      copied", "Permalink copied" or "Link copied" whatever happened. On
+      Windows the call fails while a window of another program holds the
+      clipboard open: GPUI logs "Failed to open clipboard" and leaves
+      the clipboard as it was, so the user pastes what was there before.
+      Seen 2026-12-15 (M6 task 25A) in a live session with the clipboard
+      held by another process, and the likely cause of the `log`-bridge
+      error of 2026-12-14 ("The rest of the module UI"). Intended
+      outcome: each of the three says a copy was made only when it was,
+      and otherwise that it was not, as the verification panel does for
+      the recovery key ("Not copied: ..."). Not a change of the three
+      call sites alone: kyubi needs a plain copy that answers a result,
+      which `secret_clipboard`'s Win32 code already does for a marked
+      one (`ClipboardError::Os`), behind a clipboard a view test can
+      replace. Proposed, not decided: build it with the item
+      "`privacy.clipboard.mark_messages` read when message text is
+      copied", which moves the copy of message text to the same code.
+      Whether a refused copy is tried again before it is reported is not
+      decided either. Done when a view test whose clipboard refuses
+      shows the failure for each of the three, one whose clipboard takes
+      the text shows the success, and a live session on Windows with the
+      clipboard held open by a window of another process says the copy
+      was not made (a process that opens it without a window did not
+      make GPUI's copy fail, 2026-12-15). Built 2026-12-15 (M6 task
+      25B), without that item, which is held: `kyubi_ui::clipboard`
+      answers whether the copy was made, what each platform can tell is
+      in
+      [privacy-and-security.md, Clipboard](docs/privacy-and-security.md#clipboard)
+      (on Wayland nothing, and the status line then claims nothing), and
+      `view_tests::copies` shows the three answers for each of the three
+      copies. A refused copy is not tried again. Checked in a live
+      session on Windows the same day (a local `just automation-build`,
+      scenario `default`), with a window of another process holding the
+      clipboard open: `timeline::CopySource` and `link::Copy` answered
+      "Source not copied: the clipboard could not be used" and "Link not
+      copied: ...", a screenshot showed "Permalink not copied: ...", and
+      the clipboard's sequence number did not move; with the clipboard
+      free the number moved for each of the three, the clipboard held
+      the session's text, and screenshots showed "Permalink copied" and
+      "Link copied". Not checked live: macOS, X11 and Wayland, whose
+      code only CI compiles. Whether a refused copy is tried again is an
+      item of its own under Accessibility.
 
 - [x] `kyubi-matrix`'s
       `actor_timelines::a_rebuilt_timeline_reads_the_store_and_asks_the_homeserver_nothing`

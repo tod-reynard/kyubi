@@ -71,8 +71,9 @@ impl StatusLine {
     }
 }
 
-/// A text is a refusal when it starts with "Refused", as the workspace's
-/// and the modules' refusals do; any other text only says something.
+/// A text is a refusal when it starts with "Refused", as the workspace's do;
+/// any other text only says something. A module's text does not come this
+/// way: `ViewHost::tell` makes each a refusal.
 impl From<SharedString> for StatusLine {
     fn from(text: SharedString) -> Self {
         let kind = if text.starts_with("Refused") {

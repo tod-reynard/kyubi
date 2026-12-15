@@ -2525,6 +2525,41 @@ document in brackets at the end of an entry is the one that raised it.
   [TODO.md, module key contexts and key groups in the startup check;
   verification.md §29]
 
+- **Q328. A marked message copy where marking is refused.**
+  `privacy.clipboard.mark_messages` (room scope, default `false`) is to
+  keep copied message text out of clipboard histories. Some platforms
+  refuse a marked copy: a Wayland compositor without a data-control
+  protocol (GNOME's is inferred to be one), or no display (2026-12-15,
+  plan task 25B). With the setting on, is the copy then refused, as a
+  secret's is, or made unmarked with the status line saying so? And
+  which of the three plain copies count as message text: a message's
+  source, its permalink, a link in it?
+
+  [TODO.md, `privacy.clipboard.mark_messages`; privacy-and-security.md,
+  Clipboard]
+
+- **Q329. The name typed at login in the log.** matrix-sdk 0.20.0 writes
+  an `info` record at each login whose `identifier` field holds what the
+  user typed. The redactor replaces a whole user ID, but a localpart
+  typed alone stays in clear, and D33 has no category for it
+  (2026-12-15, plan task 25B). The default `log.filter`
+  (`warn,kyubi=info`) does not keep the record; a filter raised for
+  matrix-sdk does. Proposed: the logging layer drops the field
+  `identifier`, as it drops the device ID and key fields (D78). Drop it,
+  or keep it? The homeserver's port stays in clear too, beside a
+  redacted host: keep that?
+
+  [TODO.md, the name typed at login; privacy-and-security.md, Logs and
+  the verified redactor]
+
+- **Q330. A refused copy tried again.** `kyubi_ui::clipboard` tries a
+  plain copy once and then says "not copied". On Windows another program
+  that holds the clipboard open is expected to let go within
+  milliseconds (inferred, not measured). Is a refused copy tried again
+  before it is reported, and if so how often and for how long?
+
+  [TODO.md, whether a plain copy the clipboard refused is tried again]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

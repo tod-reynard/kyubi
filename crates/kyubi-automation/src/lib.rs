@@ -1725,11 +1725,12 @@ mod do_tests {
         window: AnyWindowHandle,
         workspace: &Entity<Workspace>,
         action: &str,
+        panel: Option<u64>,
     ) -> Response {
         let request = Request::Do {
             action: action.to_owned(),
             args: serde_json::Value::Null,
-            panel: None,
+            panel,
         };
         let workspace = workspace.clone();
         let mut app = cx.to_async();
@@ -1765,16 +1766,20 @@ mod do_tests {
             .update(|cx| kyubi_ui::open_main_window(cx, kyubi_ui::WindowPresence::Shown))
             .expect("a window");
         cx.run_until_parked();
-        for _ in 0..2 {
+        // A panel of the preset, named as `do --panel` names it.
+        let drawn = (0..8)
+            .find(|id| workspace.read_with(cx, |ws, _| ws.panel_focus_handle(*id).is_some()))
+            .expect("a drawn panel");
+        for panel in [None, None, Some(drawn), Some(drawn)] {
             let Response::Error { code, message } =
-                dispatch(cx, window.into(), &workspace, "timeline::CopySource")
+                dispatch(cx, window.into(), &workspace, "timeline::CopySource", panel)
             else {
                 panic!("a source copied with nothing selected");
             };
             assert!(matches!(code, ErrorCode::Refused), "{message}");
             assert_eq!(message, "Refused: no source to copy");
         }
-        let answer = dispatch(cx, window.into(), &workspace, "palette::Open");
+        let answer = dispatch(cx, window.into(), &workspace, "palette::Open", None);
         assert!(
             matches!(answer, Response::Dispatched { .. }),
             "the palette opens, whatever was refused before"
