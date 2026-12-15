@@ -29788,3 +29788,764 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     were kept under the harness's limit for a background command. Every
     run ends with its copy compared against the pristine copy and found
     the same.
+
+### 2026-12-15, Registry duplicates (the core's first identifier said again, the clause on unknown identifiers restated), not verified
+
+- **Component and properties**:
+  [29. Registry duplicates](verification.md#29-registry-duplicates), in
+  `kyubi-core::registry`, its submodule `registry::contexts`. The
+  verus-specifier's answer to findings 1 and 4 of the entry "The fourth
+  independent mutation pass (D84)" of the same day, and to the one of
+  finding 5's five thin misreadings that is RG-14's. A change to a
+  proved specification, that of the entry "Registry duplicates (the
+  modules' key contexts and key groups), verified". No property is new,
+  changed or superseded, and no specification function, no exec
+  signature and no exec line changed. The findings, each with its
+  answer:
+  1. The survivor, "any of the core's identifiers of that text may be
+     named, not the first". RG-14 holds the rule ("with the first of the
+     core's identifiers of that text"). It was stated in
+     `spec_core_defined` alone. Answer: a literal clause added to
+     `check_contexts`'s contract (no identifier of the core before the
+     one a report names has the declaration's text), and
+     `lemma_rg14_cases`, in values, over a core whose first and third
+     identifiers have one text.
+  2. Finding 4, the trigger of the contract's literal clause on unknown
+     identifiers (RG-15). Answer: the clause restated over
+     `r.unknown@.contains(n)`, its meaning unchanged, and two lemmas
+     that show the two forms equivalent,
+     `lemma_rg15_unknown_by_place_gives_contains` and
+     `lemma_rg15_unknown_contains_gives_by_place`.
+  3. Of finding 5, "a context declared a second time is not reported
+     again as the core's", which only an argument on a literal clause
+     rejected. Answer: the list of `lemma_rg14_cases` has a core context
+     that two entries declare, and the lemma says both are reported.
+
+  Accepted by Verus as they stand, with no proof written:
+  `check_contexts` under its changed contract, with its body and its
+  proof untouched, and `lemma_rg14_cases` with an empty body. Not
+  proved, and left failing for the verus-prover: the two equivalence
+  lemmas, whose bodies are empty. No finding needed a rule the design
+  does not state, so none is reported with a question.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own (M6 task 24S). The task was delegated, so the agent definition's
+  `xhigh` did not apply: the reasoning effort was 80, the setting the
+  session's system turns carry. No switch of model. The advisor tool (a
+  stronger reviewer model whose ID the session does not show) was called
+  once before any change. Of this component it said: to answer the
+  survivor with both a literal clause and a negative case in values,
+  since a literal clause is true of the unchanged body and so refuses
+  the survivor only as far as the prover's helper contracts carry
+  "first", while a case in values is false of the loosened function
+  whatever the proofs are; to put the twice-declared context in the same
+  lemma; to accept a restatement of RG-15's clause only on the pass's
+  own probe, a clone with the clause as its whole contract; and to show
+  the equivalence as two one-way lemmas, the one that concludes the
+  frozen clause taking the place as a parameter and stating the bound on
+  the length of `named`. All of it was taken up. The specification of
+  RG-13 to RG-16 was written by the same model in an earlier session;
+  this session is not their prover and did not run the pass. This is the
+  first of the session's four entries; the last gives the session's
+  totals and the advisor's second call.
+
+- **Size**: by `git diff --numstat` against the pass's commit
+  `622df3ea`: 166 lines added and 10 removed in `registry/contexts.rs`.
+  The contract's new clause and its comment are 7 lines; the restated
+  clause and its comment are 13 lines where they were 12, 11 of them
+  changed. `lemma_rg14_cases` is 72 lines with its comment, and the two
+  equivalence lemmas 74. No exec line changed, and no line of a body, a
+  private helper, a private lemma or an earlier public lemma.
+
+- **Effort**: one agent session for the four entries, from about 06:25Z
+  on 2026-12-15 by the brief's file time. Reading (the pass's entry, the
+  four files, their sections of verification.md, Q317, Q321 and Q327,
+  the two restatements of 2026-12-14) until the advisor's call, about
+  06:55Z. Drafted in the tree and run on a copy of the crate with the
+  pinned release's `verus` binary, one module a run
+  (`--verify-only-module registry::contexts`, 40 to 70 s a run), each
+  run its own log:
+  - `rg-base` (06:59Z), the module untouched: 25 verified, 0 errors.
+  - `rg-tree1` (07:02Z), the new clause, the restated clause and the
+    three lemmas, the two equivalence lemmas as implications with the
+    frozen clause on the left: 26 verified, 2 errors, both of them the
+    equivalence lemmas' empty bodies. So `check_contexts` was accepted
+    under its changed contract and `lemma_rg14_cases` with an empty
+    body, at the first try.
+  - `rg-hints` (07:04Z), hints in the copy alone: the lemma that
+    concludes the frozen clause at a place was accepted, the other
+    refused (*Notes*).
+  - `rg-probes` (07:05Z), six clones of `check_contexts` with the
+    restated clause as the whole contract (*Second statements*).
+  - Four mutants, 07:06Z to 07:09Z (*Mutants*).
+  - `rg-tree` (07:10Z), the two equivalence lemmas with the clause as a
+    precondition, as committed: 26 verified, 2 errors, their two empty
+    bodies. `rg-hints` again (07:11Z), with a proof of each in the copy
+    alone: 28 verified, 0 errors, so both statements hold.
+
+  In the tree: `just fmt`, 07:19Z to 07:22Z, changed nothing.
+  `just quick`, 07:27Z to 07:50Z, into a new target directory with no
+  seed to copy: `just fast` passed; clippy on the root workspace with
+  warnings denied passed, 17 min 42 s as a cold build; and the gate on
+  `kyubi-core` (`cargo verus verify` with `--no-cheating`, about 4
+  minutes) gave 4153 verified and 2 errors, where the pass's tree gave
+  4152 and 0. The one more verified is `lemma_rg14_cases`; the two
+  errors are the postconditions of the two equivalence lemmas, in
+  `registry/contexts.rs` and nowhere else. `just quick` stops at a
+  failed gate, so the stages it chose and did not reach were run apiece
+  in the same directory, 07:50Z to 07:54Z: the plain build of
+  `kyubi-core` with warnings denied passed, and the gates on
+  `kyubi-settings` and `kyubi-media` passed, each with 0 verified and 0
+  errors, as in the entries before. `just fast` again on the documents
+  before the commit.
+
+- **Exec bugs a failed proof exposed**: none. No exec line changed and
+  no proof was written.
+
+- **Second statements**: "the first of the core's identifiers of that
+  text" (RG-14) was stated once, in `spec_core_defined`. It is now
+  stated three times: there; in the contract's new literal clause, over
+  the texts (`core@[c]@ != declared@[..].name@` for every `c` before the
+  identifier a report names); and in values by `lemma_rg14_cases`, whose
+  conclusions are `spec_core_defined` and `spec_core_defines` of
+  fourteen literal reports over a core of three identifiers and four
+  declarations. That a context two entries declare is reported for each
+  was stated by the predicate clause and the literal clause "every
+  declaration with the text of one of the core's identifiers is
+  reported"; the lemma adds a case in values. RG-15's clause on unknown
+  identifiers is one of the contract's statements of RG-15 in literal
+  terms, as it was; the two new lemmas state nothing of RG-15 but that
+  the restated and the frozen clause say the same. The probes of the
+  restated clause, each a clone of `check_contexts` whose whole contract
+  is that clause: the committed body with one assertion as its proof
+  (`spec_unknown` at the place, inside an `assert forall`) is accepted;
+  the committed body with the committed proof is refused, and so is the
+  committed body with no proof; a body that reports nothing unknown is
+  refused with the one assertion (at the assertion's conclusion), with
+  the committed proof (at the clause and at the private lemma's
+  precondition) and with no proof. So alone the clause now tells a right
+  body from a wrong one, which the frozen clause did not.
+
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84), which runs them against the gate once the lemmas are
+  proved. They continue the numbers of the entry "Registry duplicates
+  (the modules' key contexts and key groups), not verified". The first
+  three were also run by the specifier on the copy, one module a run,
+  with the equivalence lemmas' two errors in every run and not counted
+  here; such a run is no verdict of the gate.
+  - (21) Misreading, the pass's survivor: any of the core's identifiers
+    of a declaration's text may be named (`spec_core_defined` alone,
+    which it loosens; the body still names the first). Input: a core
+    whose first and third identifiers have one text, and a declaration
+    of that text. The second and sixth clauses of `lemma_rg14_cases`
+    must reject it (the third identifier is not the one named). On the
+    copy: refused at the lemma's statement and at the new literal clause
+    of `check_contexts`. The clause is true of the unchanged body, so it
+    refuses this mutant only because `defined_by_core`'s contract is by
+    `spec_core_defined`; the lemma is the statement the mutant
+    contradicts.
+  - (22) Misreading: the last of the core's identifiers of that text is
+    named (`spec_core_defined` and the private `core_place`, body and
+    contract, together). The same input. The first and fifth clauses of
+    `lemma_rg14_cases` must reject it, and so must the new literal
+    clause, which is false of that body: the core's first identifier
+    stands before the one named and has the text. On the copy: refused
+    at both, with `core_place` and `defined_by_core` accepted.
+  - (23) Misreading, the pass's thin one: a context declared a second
+    time is not reported again as the core's (`spec_core_defined` asks
+    that the declaration be the first of its text, and the body skips a
+    later one). Input: the lemma's list, whose first and third entries
+    declare one text of the core. The fifth clause of `lemma_rg14_cases`
+    must reject it, as the contract's clause that every declaration with
+    the text of a core identifier is reported did before. On the copy:
+    refused at the lemma's statement.
+  - (24) Slip, planned (7) against a frozen clause: `check_contexts`
+    names a later identifier of the core where an earlier one has the
+    text. The new literal clause must reject it inside `check_contexts`,
+    whatever the helpers' contracts say.
+  - (25) A probe and no mutant: a clone of `check_contexts` whose whole
+    contract is the restated clause on unknown identifiers must be
+    accepted for the right body and refused for one that reports nothing
+    unknown, and for one that stops at the first unknown identifier
+    (planned (9)).
+  - Planned (15), "any module's declaration makes an identifier known",
+    stands; "the contract's last literal clause for `unknown`" in its
+    line is the restated clause now. On the copy it was refused at the
+    statements of `lemma_rg15_cases` and
+    `lemma_rg15_known_by_the_core_or_its_own_module`, and in the private
+    lemma.
+
+- **Second check**: none yet, as before; the row "The modules' key
+  contexts and key groups (RG-13 to RG-16)" of verification.md's
+  *Property tests in the shell* and the item of [TODO.md](../TODO.md)
+  say what is open. A test of `check_contexts` over a core that lists
+  one text twice would be the second check of the clause added here; it
+  is not the specifier's to write (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+
+- **Spec review**: this entry is the change of a specification, by the
+  model that wrote it. What changed: one `ensures` clause added to
+  `check_contexts`; one `ensures` clause of it restated, from
+  `forall|n: int|` triggered on `named@[n]` with the conclusion
+  `exists|k: int| 0 <= k < r.unknown@.len() && r.unknown@[k] == n`, to
+  `forall|n: usize|` triggered on `r.unknown@.contains(n)` with the
+  conclusion `r.unknown@.contains(n)` and `named@[n as int]` where
+  `named@[n]` stood; and three public lemmas added. That the restated
+  clause means what the frozen one meant is argued in verification.md
+  §29 ("RG-15's clause on unknown identifiers restated") and stated by
+  the two lemmas, which are not yet proved. `git diff 622df3ea` on the
+  file shows those and nothing else. Each new statement was put to three
+  tests before it was frozen: that it is true under the rule (a run on
+  the copy, with hints where an empty body did not do); that it is false
+  under the misreading it answers (traced on the named input, and run);
+  and that every trigger term stands at the top level of the clause's
+  denial (`r.core_defined@[k]` and `core@[c]` in the new clause,
+  `r.unknown@.contains(n)` in the restated one). Not reviewed by a
+  person.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: for the verus-prover, on this frozen change: the
+  proofs of `lemma_rg15_unknown_by_place_gives_contains` and
+  `lemma_rg15_unknown_contains_gives_by_place`, which the gate refuses
+  with empty bodies (its two errors); and a proof of the restated clause
+  in `check_contexts` that stands alone. The gate accepts
+  `check_contexts` as it is, but its proof of that clause is the private
+  `lemma_unknown_in_literal_terms`, which still concludes the clause
+  over a place, and the probe shows that with the clause as the whole
+  contract this proof is refused: the clause is accepted beside its
+  neighbours, as the frozen one was. One assertion of `spec_unknown` at
+  the place proves it alone. The shell's part is as the entries before
+  list it; nothing calls `check_contexts` yet.
+
+- **Notes**: on the form of the two equivalence lemmas.
+  - In their first form both were implications in `ensures`, as the
+    lemmas of GT-14's and AN-10's restatements are. With hints, the one
+    that concludes the frozen clause at a place was accepted and the one
+    that starts from the frozen clause was refused (`rg-hints`, 07:04Z):
+    its proof split on the frozen clause written out again in an `if`
+    and named the entry by a `let` nothing reads. As committed, the
+    frozen clause is the first lemma's precondition, and the proof on
+    the copy names the entry in an assertion
+    (`named[n as int].name@.len() >= 0`) inside an `assert forall`; that
+    is accepted (07:11Z). Two things changed between the two runs, and
+    which of them mattered was not separated.
+  - The frozen clause stands in a `requires` here, where AN-10's frozen
+    echo clause was kept out of every `requires`. That clause, held as a
+    fact, matched the rows its own `forall`s name without end. This one
+    is used once for each term `named[..]` the proof names and names no
+    further entry of `named`, and the run that holds it took as long as
+    the others (59 s).
+
+### 2026-12-15, Announcements (AN-10 on four more inputs), not verified
+
+- **Component and properties**:
+  [34. Announcements](verification.md#34-announcements), in
+  `kyubi-core::announce`, the submodule `announce::failed`. The
+  verus-specifier's answer to finding 3 of the entry "The fourth
+  independent mutation pass (D84)" of the same day, and to the three of
+  finding 5's five thin misreadings that are AN-10's. Two lemmas in
+  values are added to a proved specification (the entries "Announcements
+  (failed sends), verified" and "Announcements (AN-10's clause on a
+  local echo restated), verified"). No property is new, changed or
+  superseded, and no specification function, contract, earlier lemma,
+  exec signature or exec line changed. The findings, each with its
+  answer:
+  1. Finding 3, "a row the batch has carried as failed before is not
+     heard in it again", which Verus refused in a proof step alone.
+     AN-10 holds the rule ("a failed send that is sent again and fails
+     again is heard again", and a row is heard where it "was last seen
+     as something else"). On a row held as failed, or never seen, that
+     one batch carries as failed, sending and failed, it was stated in
+     `spec_newly_failed` alone. Answer:
+     `lemma_an10_a_row_drawn_failed_fails_again_later_in_the_batch`, six
+     answers in values over that batch, for the row held as failed and
+     for the row never seen.
+  2. Of finding 5, three misreadings that only an argument on a literal
+     clause rejected, since no case held their input: "where the rows
+     held list a key twice, one entry that is not failed is enough", "at
+     most one row is heard in a batch" and "an earlier row of the batch
+     counts only as a send in flight, not as one sent". Answer:
+     `lemma_an10_cases_of_two_entries_two_sends_and_a_sent_row`, six
+     answers in values over the three inputs.
+
+  The first lemma's batch, with the row held as failed, touches a corner
+  that Q317 holds: a row held as failed that one batch carries as
+  sending and then failed is heard. The lemma keeps the reading as
+  frozen and adds a failed row in front. The row never seen is not in
+  Q317's words; the rule as frozen decides it the same way, and no
+  choice was made here that the design or the frozen rule had not made.
+  Accepted by Verus with an empty body:
+  `lemma_an10_a_row_drawn_failed_fails_again_later_in_the_batch`. Not
+  proved, and left failing for the verus-prover:
+  `lemma_an10_cases_of_two_entries_two_sends_and_a_sent_row`.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: as the entry
+  ["Registry duplicates (the core's first identifier said again, the clause on unknown identifiers restated), not verified"](#2026-12-15-registry-duplicates-the-cores-first-identifier-said-again-the-clause-on-unknown-identifiers-restated-not-verified)
+  above: `claude-fable-5-2` as the verus-specifier in the same session,
+  at the harness's reasoning-effort setting of 80; the second of the
+  session's four entries. Of this component the advisor's first call
+  said: to add cases in values alone and leave the contract untouched;
+  to put them in new lemmas, so that `lemma_an10_cases` stays byte for
+  byte as proved; that the batch of finding 3 with the row held as
+  failed is Q317's second corner with a redraw in front, and with the
+  row never seen is not in Q317's wording, both to be said here and in
+  verification.md, with nothing edited in open-questions.md; and to
+  leave a resource-limit error in the loop of `newly_failed`, should the
+  gate show one, to the prover. All of it was taken up.
+
+- **Size**: by `git diff --numstat` against the commit before it: 71
+  lines added and none removed in `announce/failed.rs`, the two lemmas'
+  statements with their comments and empty bodies. No other line of the
+  file changed.
+
+- **Effort**: in the session of the entry above. On the copy of the
+  crate (`--verify-only-module announce::failed`, 60 to 125 s a run),
+  each run its own log, 07:20Z to 07:26Z:
+  - `an-tree`, the file as committed: 26 verified, 2 errors. One is the
+    second lemma's empty body. The other is the resource limit in the
+    `while` loop of `newly_failed`, which the `verus` binary run by hand
+    reports on the proved sources too and `cargo verus` does not (the
+    *Notes* of the entry "Announcements (AN-10's clause on a local echo
+    restated), verified"). The first lemma was accepted with its empty
+    body.
+  - `an-hints`, a proof of each lemma in the copy alone: 27 verified, 1
+    error, the loop's. So both statements hold.
+  - Four mutants, each with those proofs in place (*Mutants*).
+
+  In the tree: `just fmt`, 07:55Z to 07:57Z, changed nothing.
+  `just quick`, 07:57Z to 08:02Z: `just fast` passed; clippy on the root
+  workspace with warnings denied passed; and the gate on `kyubi-core`
+  gave 4154 verified and 3 errors, one more of each than at the commit
+  before. The one more verified is the first lemma, with its empty body;
+  the one more error is the postcondition of the second, and the other
+  two are the two the entry above leaves. No resource-limit error: the
+  loop of `newly_failed` passed, as it has under `cargo verus` each time
+  it was run. The stages `just quick` chose and did not reach, apiece in
+  the same directory, 08:02Z to 08:05Z: the plain build of `kyubi-core`
+  with warnings denied passed, and the gates on `kyubi-settings` and
+  `kyubi-media` passed, each with 0 verified and 0 errors. `just fast`
+  again on the documents before the commit.
+
+- **Exec bugs a failed proof exposed**: none. No exec line changed and
+  no proof was written.
+
+- **Second statements**: these lemmas are second statements and nothing
+  else. On the batch of finding 3, the rule was stated by
+  `spec_newly_failed` alone: the contract's clause on a held row asks
+  for one held as not failed, its clause on an echo for no earlier
+  failed row, and its last clause for a row carried as failed at every
+  place, so none speaks of this row, and no case had the batch. It is
+  now stated by
+  `lemma_an10_a_row_drawn_failed_fails_again_later_in_the_batch` too. On
+  the three other inputs the rule was stated twice, by the function and
+  by a literal clause of the contract; the second lemma adds a case in
+  values for each, so that a misreading has a public lemma's statement
+  to contradict.
+
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84), which runs them against the gate once the second lemma is
+  proved. They continue the numbers of the entry "Announcements (failed
+  sends), not verified". Each was also run by the specifier on the copy,
+  with a proof of the two lemmas in place; such a run is no verdict of
+  the gate.
+  - (18) Misreading, the pass's finding 3: a row the batch has carried
+    as failed before is not heard in it again (`spec_newly_failed`
+    alone, whose last condition asks for no earlier failed row of the
+    key where it asks for no earlier place the send became failed at).
+    Input: a row held as failed, or never seen, carried as failed,
+    sending, failed. The third and sixth cases of
+    `lemma_an10_a_row_drawn_failed_fails_again_later_in_the_batch` must
+    reject it (the row is heard at the last place). On the copy: refused
+    at the third case, and in the loop of `newly_failed` as the pass
+    saw.
+  - (19) Misreading: where the rows held list a key twice, one entry
+    that is not failed is enough (`spec_was_unfailed`'s case for the
+    rows held, and `held_unfailed`). Input: a key held as failed and as
+    sending, carried once as failed. The first two cases of
+    `lemma_an10_cases_of_two_entries_two_sends_and_a_sent_row` must
+    reject it, as the contract's last literal clause did. On the copy,
+    with the function alone changed: refused in that lemma.
+  - (20) Misreading: at most one row is heard in a batch
+    (`spec_newly_failed` asks that the send became failed at no earlier
+    place, whatever the key). Input: two rows held as sending, carried
+    as failed one after the other. The fourth case of that lemma must
+    reject it, as the contract's clause that a send that fails is heard
+    did. On the copy: refused in that lemma.
+  - (21) Misreading: an earlier row of the batch counts only as a send
+    in flight, not as one sent (`spec_was_unfailed` asks that the latest
+    earlier row be `Sending`). Input: a row never held, carried as sent
+    and then as failed. The sixth case of that lemma must reject it, as
+    the contract's clause on an echo did. On the copy, with the function
+    alone changed: refused in that lemma.
+
+  On the copy each refusal inside a new lemma fell on a step of the
+  proof written there, since a proof by steps fails at a step; the
+  statement each contradicts is the case named.
+
+- **Second check**: none yet for AN-10, as before. The four inputs
+  belong in the test that an open paragraph of [TODO.md](../TODO.md)'s
+  "Which timeline rows are newly failed sends" asks for, for neither
+  Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: this entry adds two lemma statements to a
+  specification, by the model that wrote it; `git diff` on the file
+  shows the two lemmas and nothing else. Each case was traced by hand
+  through `spec_was_unfailed`, `spec_fails_at` and `spec_newly_failed`
+  as frozen before it was written, then run with a proof on the copy,
+  then run under its misreading. Whether the row never seen should be
+  heard at its later place is the rule's answer and not a new reading;
+  it is named in the specifier's report beside Q317, which holds the
+  corner next to it. Not reviewed by a person.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: for the verus-prover, on this frozen change: the
+  proof of `lemma_an10_cases_of_two_entries_two_sends_and_a_sent_row`,
+  which the gate refuses with an empty body. The gate shows no
+  resource-limit error in the loop of `newly_failed`; the one the
+  `verus` binary reports on the copy is the difference between the two
+  ways of running it that the entry of 2026-12-14 notes, and nothing is
+  left to the prover for it here. The announcer does not call
+  `newly_failed` yet.
+
+- **Notes**: the first lemma verifies with an empty body where
+  `lemma_an10_cases` needs fifty lines of steps, and the second does
+  not; why the solver finds the one and not the other was not looked
+  into. A prover who adds steps to the first changes no statement.
+
+### 2026-12-15, Timeline list (of two panels that hold one event, the first listed), verified
+
+- **Component and properties**:
+  [36. Timeline list](verification.md#36-timeline-list), in
+  `kyubi-core::timeline_list`, the submodule
+  `timeline_list::event_panel`. The verus-specifier's answer to finding
+  2 of the entry "The fourth independent mutation pass (D84)" of the
+  same day: "where two panels hold one event, the last listed is shown"
+  was refused by Verus in two proof steps, with no frozen statement
+  false, because "the first listed that does" (TL-23) was stated in
+  `spec_event_open` alone. It is reading 31 of verification.md §36,
+  which Q321 holds. Answer: one lemma in values,
+  `lemma_tl23_of_two_panels_the_first_listed_is_shown`, added to a
+  proved specification (the entry "Timeline list (the event panel),
+  verified"). It states the reading as frozen and nothing else, so that
+  the owner's answer changes this one statement and one conjunct of the
+  function. No property is new, changed or superseded, and no
+  specification function, contract, earlier lemma, exec signature or
+  exec line changed. Proved: the lemma, which Verus accepts with an
+  empty body, as it does `lemma_tl23_cases`. Not proved: none of this
+  entry's. No question is asked: Q321 holds the reading already.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: as the entry
+  ["Registry duplicates (the core's first identifier said again, the clause on unknown identifiers restated), not verified"](#2026-12-15-registry-duplicates-the-cores-first-identifier-said-again-the-clause-on-unknown-identifiers-restated-not-verified)
+  above: `claude-fable-5-2` as the verus-specifier in the same session,
+  at the harness's reasoning-effort setting of 80; the third of the
+  session's four entries. No verus-prover worked on it: the statement
+  needs no proof step. Of this component the advisor's first call said:
+  to state the reading in one lemma of its own, in values, over two
+  panels that hold one event, in both orders, with different numbers and
+  states and a positive and a negative answer for each order; and to
+  write no contract clause of the shape "a panel that holds the event
+  and that no earlier panel holding it precedes is the one shown", which
+  the session had drafted (*Notes*). All of it was taken up.
+
+- **Size**: by `git diff --numstat` against the commit before it: 116
+  lines added and none removed in `timeline_list/event_panel.rs`, the
+  lemma's statement with its comment and an empty body. No other line of
+  the file changed.
+
+- **Effort**: in the session of the entry named above. On the copy of
+  the crate (`--verify-only-module timeline_list::event_panel`, 70 to 90
+  s a run), each run its own log, 07:12Z to 07:16Z: `tl-tree`, the file
+  as committed, 23 verified and 0 errors at the first try; and two
+  mutants (*Mutants*). In the tree: `just fmt`, 08:07Z to 08:09Z,
+  changed nothing. `just quick`, 08:09Z to 08:13Z: `just fast` passed;
+  clippy on the root workspace with warnings denied passed; and the gate
+  on `kyubi-core` gave 4155 verified and 3 errors, where the commit
+  before gave 4154 and 3. The one more verified is this lemma, with its
+  empty body; the three errors are those of the two entries above, and
+  none is in `timeline_list/event_panel.rs`. The stages `just quick`
+  chose and did not reach, apiece in the same directory, 08:14Z to
+  08:15Z: the plain build of `kyubi-core` with warnings denied passed,
+  and the gates on `kyubi-settings` and `kyubi-media` passed, each with
+  0 verified and 0 errors. `just fast` again on the documents before the
+  commit.
+
+- **Exec bugs a failed proof exposed**: none. No exec line changed.
+
+- **Second statements**: the lemma is a second statement and nothing
+  else. "The first listed that does" was stated by the `Held` case of
+  `spec_event_open` alone. `open_event`'s two literal clauses for `Held`
+  say that a panel is shown exactly when one holds the event, under the
+  number and the state of a panel that holds it, which is true of any
+  such panel; `lemma_tl23_cases` has no two panels that hold one event;
+  `lemma_tl23_one_answer` says the rule gives one answer and not which;
+  and `lemma_tl23_a_second_open_asks_nothing` is true of the first and
+  of the last alike. The new lemma has two panels that hold one event,
+  one showing its rows under number 10 and one failed under number 11:
+  listed in that order the answer is panel 10 with nothing asked, in the
+  other order panel 11 asked for again, and with a panel of another
+  event in front still panel 11; and of each list it denies the other
+  panel's answer, and the number of one panel with the state of the
+  other.
+
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84). They continue the numbers of the entry "Timeline list (the
+  event panel), not verified". Both were also run by the specifier on
+  the copy, as changes to `spec_event_open` alone; such a run is no
+  verdict of the gate.
+  - (28) Misreading, the pass's finding 2 and the other reading of
+    reading 31: where two panels hold one event, the last listed is
+    shown (`spec_event_open`'s `Held` case and the first loop of
+    `open_event` together). Input: the lemma's two panels. Its first,
+    second, fourth, fifth, seventh and eighth clauses must reject it. On
+    the copy: refused at the lemma's statement; and, the body being left
+    as it is there, at `open_event`'s first clause and in the two proof
+    steps of `lemma_tl23_a_second_open_asks_nothing` the pass names.
+  - (29) Misreading: any panel that holds the event may be shown
+    (`spec_event_open` alone, without "none before it holds it"). The
+    lemma's second, fifth and eighth clauses must reject it, and so must
+    `lemma_tl23_one_answer`. On the copy: refused at both statements.
+  - Planned (11), the slip "`open_event` answers the last panel that
+    holds the event, not the first", stands as it is: the contract's
+    first clause rejects it.
+
+- **Second check**: none yet for TL-23, as before; the row "Timeline
+  list" of verification.md's *Property tests in the shell* and the item
+  of [TODO.md](../TODO.md) say what is open. A test of `open_event` over
+  two panels that hold one event would be the second check of reading
+  31; it is not the specifier's to write (D77), and its expected answer
+  is Q321's to confirm.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: this entry adds one lemma statement to a
+  specification, by the model that wrote it; `git diff` on the file
+  shows the lemma and nothing else. The reading is not changed and not
+  confirmed: reading 31 is the specifier's, Q321 holds it, and the lemma
+  says in its comment that it states that reading alone. Not reviewed by
+  a person.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing of this entry's. The gate's errors at
+  this commit are those the two entries above leave for the
+  verus-prover. Nothing calls `open_event` yet, and the shell's part is
+  as the entries before list it.
+
+- **Notes**: why the reading's second statement is a lemma and not a
+  clause of `open_event`'s contract. A literal clause that says "first"
+  over the panels' fields is either the function's own `exists` written
+  out, which is no second form, or
+  `forall|at| holds(shown@[at]) && (forall|j| j < at ==> !holds(shown@[j])) ==> ..`,
+  triggered on `shown@[at]`. A caller that holds the second as a fact
+  and uses it at a panel gets, where an earlier panel holds the event, a
+  further panel the solver names, on which the clause matches again, and
+  so on without end: the fault AN-10's frozen echo clause had
+  (verification.md §34). A lemma in values has no quantifier of its own.
+  What it does not give is a statement against a slip of the body on a
+  list of any length; `spec_event_open` in the contract's first clause
+  gives that, as before.
+
+### 2026-12-15, Gate evaluation (GT-14 for a room one list alone names), not verified
+
+- **Component and properties**:
+  [8. Gate evaluation](verification.md#8-gate-evaluation), in
+  `kyubi-core::gate`, the submodule `gate::rooms`. The verus-specifier's
+  answer to the one of the five thin misreadings of finding 5 of the
+  entry "The fourth independent mutation pass (D84)" of the same day
+  that is GT-14's: "the timeline is closed exactly when the room was
+  watched" was rejected by an argument on the contract's literal clause
+  for `close` alone, because no case of a public lemma has a room that
+  one list alone names. GT-14 holds the rule ("the live timeline is
+  closed exactly when it had been opened"). Answer: one lemma in values,
+  `lemma_gt14_a_room_one_list_names`, added to a proved specification
+  (the entries "Gate evaluation (the rooms no panel shows), verified"
+  and "Gate evaluation (three clauses of GT-14's contract restated),
+  verified"). No property is new, changed or superseded, and no
+  specification function, contract, earlier lemma, exec signature or
+  exec line changed. Not proved, and left failing for the verus-prover:
+  the lemma, whose body is empty. No question is asked.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: as the entry
+  ["Registry duplicates (the core's first identifier said again, the clause on unknown identifiers restated), not verified"](#2026-12-15-registry-duplicates-the-cores-first-identifier-said-again-the-clause-on-unknown-identifiers-restated-not-verified)
+  above: `claude-fable-5-2` as the verus-specifier in the same session,
+  at the harness's reasoning-effort setting of 80; the last of the
+  session's four entries. Of this component the advisor's first call
+  said: a room watched alone and a room opened alone, through
+  `spec_drop_of`, in a lemma of its own, so that `lemma_gt14_cases`
+  stays byte for byte as proved. Its general advice, taken up in all
+  four entries: three tests of each new statement before its commit
+  (true under the rule by a run, false under its misreading by a trace
+  on the named input, every trigger term at the top level of the denied
+  goal); committed bodies empty unless an empty body verifies; four
+  commits, by component; and the tests' paragraphs of TODO.md left to
+  their owners. The advisor's second call was made after three of the
+  four commits, with this entry's source change checked in the tree and
+  its documents still drafts. It asked for no change to any statement.
+  It corrected three things in this entry's draft: the count of the
+  session's lemmas, seven and not six; two passages the draft had not
+  filled in; and the place of the call itself, which the draft put after
+  the four commits. It asked for a second look at the reflowed lines of
+  the documents, and it set the order of what follows this commit: the
+  rebase onto a fresh `origin/master` before the session's target
+  directory is deleted, so that a moved master is checked with a warm
+  build. All of it was taken up.
+
+- **Size**: by `git diff --numstat` against the commit before it: 39
+  lines added and none removed in `gate/rooms.rs`, the lemma's statement
+  with its comment and an empty body. No other line of the file changed.
+  The session's four commits together, against the pass's commit
+  `622df3ea`: 392 lines added and 10 removed in four files of
+  `crates/kyubi-core/src` (`registry/contexts.rs` 166 and 10,
+  `announce/failed.rs` 71, `timeline_list/event_panel.rs` 116,
+  `gate/rooms.rs` 39): one contract clause added, one restated, and
+  seven lemma statements with their comments and empty bodies. The
+  documents are not counted.
+
+- **Effort**: in the session of the entry named above. On the copy of
+  the crate (`--verify-only-module gate::rooms`, 50 to 65 s a run), each
+  run its own log, 07:16Z to 07:19Z: `gt-tree`, the file as committed,
+  21 verified and 1 error, the lemma's empty body; `gt-hints`, with a
+  proof in the copy alone (the entries of the three lists, what each
+  list contains and that no panel is shown), 22 verified and 0 errors,
+  so the statement holds; and one mutant (*Mutants*). In the tree:
+  `just fmt`, 08:16Z to 08:17Z, changed nothing. `just quick`, 08:17Z to
+  08:22Z: `just fast` passed; clippy on the root workspace with warnings
+  denied passed; and the gate on `kyubi-core` gave 4155 verified and 4
+  errors, where the commit before gave 4155 and 3. The one more error is
+  the postcondition of this lemma, the only error in `gate/rooms.rs`;
+  the other three are those of the first two entries. The stages
+  `just quick` chose and did not reach, apiece in the same directory,
+  08:22Z to 08:24Z: the plain build of `kyubi-core` with warnings denied
+  passed, and the gates on `kyubi-settings` and `kyubi-media` passed,
+  each with 0 verified and 0 errors. `just fast` again on the documents
+  before the commit. The session as a whole: from about 06:25Z to this
+  commit, a little over two hours. Reading until about 06:55Z, and the
+  advisor's first call there. Then 22 runs of the `verus` binary on the
+  copy of the crate, one at a time, 06:58Z to 07:26Z: 6 of the four
+  modules as they stood or as committed, 4 with proofs in the copy
+  alone, 1 with the six probes of RG-15's clause, and 11 mutants. Then a
+  commit at a time, 07:19Z to 08:24Z: four runs of `just fmt` and four
+  of `just quick`, of which the first built the root workspace from
+  nothing for clippy (18 of its 23 minutes) and each of the others took
+  about 5 minutes, and each time the stages it did not reach. The gate's
+  count went from the pass's 4152 verified and 0 errors to 4153 and 2,
+  then 4154 and 3, then 4155 and 3, and with this commit 4155 and 4:
+  seven lemmas, three accepted with empty bodies and four left for the
+  prover. Nothing was run beyond that: no test, no rustdoc and no
+  end-to-end job. The session pushed nothing.
+
+- **Exec bugs a failed proof exposed**: none. No exec line changed and
+  no proof was written.
+
+- **Second statements**: the lemma is a second statement and nothing
+  else. What a drop does is defined by `spec_drop_of` and stated again
+  by the contract's literal clauses (each of `unwatch`, `close` and
+  `tell_hooks` holds exactly when its list names the room) and, in
+  values, by two answers of `lemma_gt14_cases`: room 6, watched and
+  opened, and room 7, with resolutions alone. A room that is watched and
+  not opened, or opened and not watched, was in no case, so a reading
+  that sets `close` from the watched rooms agreed with both of those
+  answers. The new lemma has no panel open and three rooms, each named
+  by one list alone, all dropped: room 5's watch ends and no timeline is
+  closed, room 6's timeline is closed and no watch ends, and room 7's
+  drop is told to the hooks and nothing else.
+
+- **Mutants**: planned by the specifier, for the independent mutation
+  pass (D84), which runs them against the gate once the lemma is proved.
+  They continue the numbers of the entry "Gate evaluation (the rooms no
+  panel shows), not verified".
+  - (19) Misreading, the pass's thin one: the timeline is closed exactly
+    when the room was watched (`spec_drop_of` and the body together).
+    Input: a room watched alone and a room opened alone. The fourth and
+    fifth clauses of `lemma_gt14_a_room_one_list_names` must reject it
+    (room 5 is not closed, room 6 is), as the contract's literal clause
+    for `close` did. Run by the specifier on the copy, with the function
+    alone changed and a proof of the lemma in place: refused at the
+    lemma's statement, and in the body's loop and two private lemmas;
+    such a run is no verdict of the gate.
+  - Planned (14), "the hooks hear when the room was watched", and (15),
+    "every drop closes the timeline", stand; the new lemma's fourth and
+    sixth clauses reject each as well.
+
+- **Second check**: none yet, as before; the item of
+  [TODO.md](../TODO.md) says what is open.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: this entry adds one lemma statement to a
+  specification, by the model that wrote it; `git diff` on the file
+  shows the lemma and nothing else. Its answers were read off
+  `spec_drop_of` and `spec_room_dropped` as frozen, run with a proof on
+  the copy and run under the misreading. Not reviewed by a person.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: for the verus-prover, on this frozen change: the
+  proof of `lemma_gt14_a_room_one_list_names`, which the gate refuses
+  with an empty body. With it the session leaves the verus-prover four
+  lemmas to prove, the gate's four errors: this one,
+  `lemma_an10_cases_of_two_entries_two_sends_and_a_sent_row`, and the
+  two equivalence lemmas of RG-15's clause; and, with no error to show
+  it, the proof of RG-15's restated clause that stands alone (the first
+  of the four entries). On the copy each of the four lemmas was accepted
+  with a few assertions (`gt-hints`, `an-hints`, `rg-hints`); those are
+  in no commit. Nothing calls `rooms_dropped` yet.
+
+- **Notes**: why the lemma is its own, and why its body is empty.
+  - `lemma_gt14_cases` is proved, and a case added to it would reopen
+    its proof. A lemma beside it leaves that one as it was proved, byte
+    for byte, and gives the prover a statement of three rooms to prove
+    alone.
+  - The statement is true and the empty body is refused: that a list
+    written out with `seq!` contains a room is an `exists` over its
+    places, and the solver names no place of the three lists unprompted.
+    The proof on the copy names them. It is not committed: the proof is
+    the prover's (D71), and the lemmas of this session that Verus
+    accepts are accepted with empty bodies.
+  - The inputs of the session's four entries are in no test's list yet.
+    The items of TODO.md that hold the tests of RG-13 to RG-16, AN-10,
+    TL-23 and GT-14 are their owners' and were not edited; the session's
+    report names what each would gain.

@@ -769,6 +769,45 @@ pub proof fn lemma_gt14_cases()
     assert(!resolved.contains(8));
 }
 
+/// GT-14, in values, for rooms that one list alone names. No panel is
+/// open. The account watches room 5 and nothing else is held for it; it
+/// opened room 6's timeline and nothing else is held for it; and it has
+/// resolutions for room 7 alone. Each is dropped, and each drop does the
+/// one thing its list calls for: room 5's watch ends and no timeline is
+/// closed, room 6's timeline is closed and no watch ends, and room 7's
+/// drop is told to the hooks and does nothing else.
+pub proof fn lemma_gt14_a_room_one_list_names()
+    ensures
+        ({
+            let none = Seq::<ShownRoom>::empty();
+            let watched = seq![5u64];
+            let claimed = seq![6u64];
+            let resolved = seq![7u64];
+            &&& spec_room_dropped(none, 1, watched, claimed, resolved, 5)
+            &&& spec_room_dropped(none, 1, watched, claimed, resolved, 6)
+            &&& spec_room_dropped(none, 1, watched, claimed, resolved, 7)
+            &&& spec_drop_of(watched, claimed, resolved, 5) == RoomDrop {
+                room: 5,
+                unwatch: true,
+                tell_hooks: false,
+                close: false,
+            }
+            &&& spec_drop_of(watched, claimed, resolved, 6) == RoomDrop {
+                room: 6,
+                unwatch: false,
+                tell_hooks: false,
+                close: true,
+            }
+            &&& spec_drop_of(watched, claimed, resolved, 7) == RoomDrop {
+                room: 7,
+                unwatch: false,
+                tell_hooks: true,
+                close: false,
+            }
+        }),
+{
+}
+
 /// GT-14. A room a panel of the account shows keeps everything, whatever
 /// is held for it; and with no panel open at all every held room is
 /// dropped.

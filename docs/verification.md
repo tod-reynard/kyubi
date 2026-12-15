@@ -5472,8 +5472,12 @@ context, where the room check is not made.
   answers against its list, and one of them holds; every watched room is
   shown or has its watch ended, every opened one is shown or closed,
   every resolved one is shown or told to the hooks), in values by
-  `lemma_gt14_cases`, and by
-  `lemma_gt14_shown_rooms_are_kept_and_no_other` and
+  `lemma_gt14_cases` and, for rooms that one list alone names, by
+  `lemma_gt14_a_room_one_list_names` (added 2026-12-15: the fourth
+  independent mutation pass found that no case had such a room, so that
+  "the timeline is closed exactly when the room was watched" was
+  rejected by an argument on the contract's literal clause for `close`
+  alone), and by `lemma_gt14_shown_rooms_are_kept_and_no_other` and
   `lemma_gt14_a_second_call_drops_nothing`.
 - GT-15. A status word counts while the services run (added 2026-12-15;
   specified and proved that day: the ledger's two entries "Gate
@@ -13110,10 +13114,71 @@ entry for each. The answer gives positions in those lists.
   precondition and never panic.
 
 Each of RG-13 to RG-15 is stated through its spec predicate and again in
-the contract over the texts themselves, in values by `lemma_rg13_cases`
-and `lemma_rg15_cases`, and by `lemma_rg13_one_first_naming` and
+the contract over the texts themselves, in values by `lemma_rg13_cases`,
+`lemma_rg14_cases` and `lemma_rg15_cases`, and by
+`lemma_rg13_one_first_naming` and
 `lemma_rg15_known_by_the_core_or_its_own_module`; RG-16 by the
 contract's three conditions and `lemma_rg16_outcome`.
+
+**RG-14's "first" stated again (2026-12-15).** The fourth independent
+mutation pass (D84) found that "the first of the core's identifiers of
+that text" was stated in `spec_core_defined` alone. The contract's
+literal clause said only that the identifier a report names has the
+declaration's text, and `lemma_rg15_cases` has a core of one identifier,
+so the misreading "any of the core's identifiers of that text may be
+named" passed the whole gate. The two differ only where the core lists
+one text twice, which nothing forbids. The rule is as it was, and is
+stated twice more. A literal clause of `check_contexts`'s contract says
+that no identifier of the core before the one a report names has the
+declaration's text. `lemma_rg14_cases` says it in values, over a core
+whose first and third identifiers have one text: a declaration of that
+text is reported with the first and not with the third. The lemma's list
+also has what no case had, a core context that two entries declare, and
+says that both are reported: a context declared a second time is still
+one the core defines.
+
+**RG-15's clause on unknown identifiers restated (2026-12-15).** The
+contract's literal clause that every named identifier whose text no
+identifier of the core has, and no declaration of its own module, is
+reported was frozen as
+`forall|n: int| .. ==> exists|k: int| 0 <= k < r.unknown@.len() && r.unknown@[k] == n`,
+triggered on `named@[n]`. As a goal the clause names `named@[n]` only
+inside its two nested `forall`s, so the solver has no term for the place
+it denies the clause at. The prover noted it, and the fourth pass's
+probes showed what it costs: as the whole contract of a clone of
+`check_contexts` the clause was refused for the committed body and for a
+body that reports nothing alike, and it was accepted only beside seven
+literal clauses of RG-13 and RG-14, which say nothing of unknown
+identifiers. The clause now reads
+`forall|n: usize| .. ==> r.unknown@.contains(n)`, triggered on
+`r.unknown@.contains(n)`, which the goal names at its own level. The
+meaning is the same. `contains(n)` is `vstd`'s
+`exists|i: int| 0 <= i < self.len() && self[i] == needle` (`seq_lib.rs`
+of the pinned `vstd`), which is the frozen conclusion; and the places
+the clause counts, the `usize` values below `named@.len()`, are the
+frozen clause's `int` places from 0, since a slice holds no more than
+`usize::MAX` entries. Two lemmas state the equivalence, for any lists
+and any report. `lemma_rg15_unknown_by_place_gives_contains` takes the
+clause as it was frozen as its precondition and concludes the clause the
+contract states. `lemma_rg15_unknown_contains_gives_by_place` takes the
+clause the contract states and concludes, at any place that meets the
+frozen clause's condition, what the frozen clause said of that place;
+holding at every place, that is the frozen clause. It is stated a place
+at a time because of the fault the change removes: the frozen clause, as
+a goal, has no term to start from. The first takes the frozen clause as
+a precondition and not as the left side of an implication, so that a
+proof holds it as a fact and can use it at a place the proof names. The
+restated clause was probed on 2026-12-15 as the pass probed the frozen
+one, on clones of `check_contexts` with the clause as the whole contract
+(a copy of the crate, not committed): the committed body is accepted
+with one assertion as its proof, which names `spec_unknown` at the
+place; a body that reports nothing unknown is refused with that
+assertion, with the committed proof and with none; and the committed
+body is refused with the committed proof, since the private
+`lemma_unknown_in_literal_terms` still concludes the clause over a
+place, and with no proof. In the gate `check_contexts` is accepted with
+the committed proof, beside its other clauses; a proof of this clause
+that stands alone is the prover's to write.
 
 Where the design's two passages said different things, they were
 reconciled on 2026-12-03 as follows. "The FeatureModule trait" gives the
@@ -14235,7 +14300,8 @@ private, so no caller sets the time it last spoke.
   batch carries earlier, and at no earlier place as failed, is heard at
   the first place that carries it as failed; a row carried as failed at
   every place and held as failed, or not held, is not heard), in values
-  by `lemma_an10_cases`, and by
+  by `lemma_an10_cases` and by two lemmas added on 2026-12-15 ("AN-10 on
+  four more inputs" below), and by
   `lemma_an10_later_rows_change_nothing_earlier` and
   `lemma_an10_no_failure_no_announcement`.
 
@@ -14313,6 +14379,40 @@ verified caller holding the contract would have met the same (the
 The clause the contract states is triggered on `heard@.contains(i)`
 alone and is the statement the proof already rested on. AN-10, its
 specification functions and its other clauses did not change.
+
+**AN-10 on four more inputs (2026-12-15).** The fourth independent
+mutation pass (D84) found one input on which the rule was stated in
+`spec_newly_failed` alone, and three that a literal clause of the
+contract covered and no case in values. The rule is as it was; two
+lemmas in values state it on those inputs.
+`lemma_an10_a_row_drawn_failed_fails_again_later_in_the_batch` takes a
+row that was held as failed, or was never seen, and that one batch
+carries as failed, then as sending, then as failed. The first place is
+no place where the send becomes failed: the row was failed already and
+is only drawn again, or arrives failed without having been seen. The
+last place is one, since the row was sending just before, so the row is
+heard there, once. The pass's misreading "a row the batch has carried as
+failed before is not heard in it again" never hears it, and nothing but
+the specification function said otherwise. With the row held as failed
+this is the second of the two corners above, which
+[Q317](open-questions.md#for-the-user) now holds, with the row drawn
+once more in front of it. The lemma follows the reading as frozen, and
+an answer to Q317 that changes that corner changes the lemma's first
+three cases with the tenth case of `lemma_an10_cases`. The row never
+seen is in neither corner's words; the rule decides it as it decides the
+other, by the design's "a failed send that is sent again and fails again
+is heard again" within one batch.
+`lemma_an10_cases_of_two_entries_two_sends_and_a_sent_row` has the three
+other inputs. A key the rows held list twice, once as failed and once as
+sending, in either order, was held as failed, so carried as failed it is
+only drawn again (against "one entry that is not failed is enough"). Two
+rows held as sending that one batch carries as failed are both heard,
+each at its place (against "at most one row is heard in a batch"). And a
+row never held that the batch carries as sent and then as failed is
+heard at the failed place (against "an earlier row of the batch counts
+only as a send in flight, not as one sent"). AN-10, its specification
+functions, `newly_failed`'s contract and the earlier lemmas did not
+change.
 
 **A lost Tor connection has no rule (2026-12-14).** The announcer hears
 `Heard::TorLost` (AN-4), and nothing decides when the shell steps it
@@ -15484,7 +15584,11 @@ panel, its counter of context keys.
   written over the panels' fields; `lemma_tl23_cases`, seventeen answers
   in values; `lemma_tl23_one_answer`; and
   `lemma_tl23_a_second_open_asks_nothing`, relational, over the panels
-  as they stand once an answer is carried out (`spec_after_open`).
+  as they stand once an answer is carried out (`spec_after_open`). Which
+  of two panels that hold one event is shown is reading 31 below, and
+  has a second statement of its own since 2026-12-15:
+  `lemma_tl23_of_two_panels_the_first_listed_is_shown`, nine answers in
+  values.
 - TL-24. Any other event gets a number no panel holds. Where no panel
   holds the event, a new panel is opened under the fresh number and its
   timeline is asked for, and no panel the shell holds has that number.
@@ -15548,7 +15652,18 @@ owner, in [Q321](open-questions.md#for-the-user).
     nothing. `kyubi-ui` has no such check today. What the shell says
     when it happens is not decided here.
 31. Where two panels hold one event, the first listed is shown. Carrying
-    out this rule's answers never makes two (TL-24).
+    out this rule's answers never makes two (TL-24). The fourth
+    independent mutation pass (D84) found this reading stated in
+    `spec_event_open` alone: the contract's literal clauses say "a panel
+    that holds it" and no case had two such panels, so "the last listed
+    is shown" contradicted no frozen statement. Since 2026-12-15
+    `lemma_tl23_of_two_panels_the_first_listed_is_shown` states it a
+    second time, in values, and states nothing else: two panels hold one
+    event, one that shows its rows and one that failed, in both orders
+    and behind a panel of another event, and each time the first listed
+    of the two is the one shown. The reading is as it was frozen. An
+    answer to Q321 that changes it changes that lemma and one conjunct
+    of `spec_event_open`.
 32. What a panel that is asked for again starts from: it keeps its
     number and its place in the layout, and counts as asked for. Its two
     watches are not made anew by the opening. When the actor's rows
