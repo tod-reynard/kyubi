@@ -4083,9 +4083,9 @@ What M6 built is under Done. What is left of the rules in
       NV-5 cover moves only), where the members view's selection stays
       on its member (MB-8). A rule that keeps the selection on its room,
       and says where it goes when the room leaves the list, decides over
-      plain data and belongs in `kyubi-core` (D15): it needs a Q for the
-      owner (not filed here) and then a specifier. Done when the design
-      says which, and the navigator does it.
+      plain data and belongs in `kyubi-core` (D15): it waits on
+      [Q322](docs/open-questions.md#for-the-user) and then a specifier.
+      Done when the design says which, and the navigator does it.
 
 ## Feature modules
 
