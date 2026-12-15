@@ -2389,6 +2389,76 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, the composer's send key; configuration.md, composer]
 
+- **Q319. A poll response the send queue may have cancelled.** After the
+  send queue's update broadcast lags, a noted poll response whose
+  transaction the queue no longer holds was either taken by the server
+  or cancelled, and nothing tells the two apart before its echo
+  (2026-12-14, plan task 19B, which found no rule that rests on no
+  reading and specified nothing). What does the note stand for?
+  1. Kept until an echo carries it: a vote may start from a cancelled
+     response, and a cancelled note never settles.
+  2. Dropped: a quick second toggle may lose a response the server took,
+     the fault D67 was decided against.
+  3. Kept, with votes on that poll refused until it settles: a refusal
+     no document describes, and what settles a cancelled response is
+     open too.
+
+  Nothing cancels a queued poll response today, so nothing built rests
+  on the answer.
+
+  [TODO.md, the polls item; verification.md, polls]
+
+- **Q320. NextUnread's move that waits for the thread list.** Spec batch
+  S2 (plan task 19B, 2026-12-14) froze TH-14 to TH-17
+  (`thread_rules::wait`) with seven readings the design does not state
+  (verification.md §27): a press while a move waits replaces it; a press
+  once the first page has ended is answered from what the list holds,
+  also after a failed later page; "the first page has ended" is a list
+  fact set at the first page end the actor reports; drops are ordered
+  left, no list, failed, draft, none unread, and the draft is read only
+  once the page has ended; a look that finds no list drops the move
+  silently; losing focus drops the move at the first look, and the shell
+  looks after every focus change; one decision at a moment the layout
+  can change replaces deciding on an event and checking again after the
+  frame. The third, sixth and seventh differ from today's shell. Keep
+  each, or say what to do instead? Until answered, the shell's call of
+  `UnreadWait` is held; the proof is not.
+
+  [TODO.md, NextUnread; verification.md §27]
+
+- **Q321. The event panel's newer rows and its reopening.** Spec batch
+  S2 (plan task 19B, 2026-12-14) froze TL-20 to TL-25
+  (`timeline_list::event_panel`) with nine readings (verification.md
+  §36, readings 24 to 32): newer rows are asked for by the older rows'
+  trigger read from the end (readings 8 to 12); no step follows an
+  answer until [Q275](#for-the-user) is answered; "at most one request"
+  is per direction; an empty list asks for nothing; the same event means
+  the same account, room and target by kind and number, so a pinned
+  entry and a thread root of one event are two panels; a panel asked for
+  and not yet answered is not asked for again, even when its request
+  could not be sent; a fresh number some panel already holds opens
+  nothing, which alone differs from today's `open_focused`; of two
+  panels holding one event the first listed is shown; and a panel asked
+  for again keeps its number and watches until its rows arrive whole.
+  Keep each, or say what to do instead? Until answered, the shell's
+  calls of `NewerWatch` (new behaviour: nothing asks for newer rows
+  today) and `open_event` are held; the proof is not.
+
+  [TODO.md, the event panel; verification.md §36]
+
+- **Q322. The navigator's selection when its list reorders.** The
+  navigator keeps its selection as a place in the list, so when a
+  message in another room reorders the list between selecting a room and
+  pressing `enter`, `navigator::Open` opens the room now at that place
+  (2026-12-14, found by plan task 20C in the gui tier, run 49392378059;
+  the test helper now checks the panel it opened). The members view
+  keeps its selection on its member (MB-8). Should the navigator's
+  selection follow its room when the list reorders, and what does it
+  select when that room leaves the list? Once answered, the rule is a
+  `kyubi-core` function for the verus-specifier.
+
+  [TODO.md, the navigator's selection when its list reorders]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
