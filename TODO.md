@@ -3846,6 +3846,69 @@ What M6 built is under Done. What is left of the rules in
     (Q320, Q321, Q323 to Q327), 36 are rejected by a run; the other is
     the finding on TL-23.
 
+  Answered by the verus-specifier on 2026-12-15, a component at a time
+  (frozen changes to the proved specifications, each with a ledger entry
+  of that day; no rule's meaning, no specification function and no exec
+  signature changed, and no question is asked):
+  - RG-14, the survivor (entry "Registry duplicates (the core's first
+    identifier said again, the clause on unknown identifiers
+    restated)"). "First" is stated twice more: by a literal clause of
+    `check_contexts` (no identifier of the core before the one a report
+    names has the declaration's text) and by `lemma_rg14_cases`, in
+    values over a core that lists one text twice. Verus accepts both as
+    frozen, the lemma with an empty body. On a copy of the crate the
+    survivor is refused at the lemma's statement and at the clause, and
+    "the last" at both, with the private helpers accepted.
+  - RG-15's clause on unknown identifiers (the same entry): restated
+    over `r.unknown@.contains(n)`, which the goal names at its own
+    level, with two lemmas that state that it is the frozen clause. As
+    the whole contract of a clone it is accepted for the committed body
+    with one assertion as its proof, and refused for a body that reports
+    nothing. Open, for the verus-prover: the proofs of
+    `lemma_rg15_unknown_by_place_gives_contains` and
+    `lemma_rg15_unknown_contains_gives_by_place` (the gate's two
+    errors), and a proof of the clause in `check_contexts` that stands
+    alone, since the private `lemma_unknown_in_literal_terms` still
+    concludes the clause over a place and the gate accepts the clause
+    beside its neighbours, as before.
+  - RG-14, the thin misreading: the list of `lemma_rg14_cases` has a
+    core context that two entries declare, both reported.
+  - AN-10, the batch no statement spoke of (entry "Announcements (AN-10
+    on four more inputs)"):
+    `lemma_an10_a_row_drawn_failed_fails_again_later_in_the_batch`, in
+    values: a row held as failed, or never seen, that one batch carries
+    as failed, sending and failed is heard at the last place and not at
+    the first. Verus accepts it with an empty body. With the row held as
+    failed the batch is a corner Q317 holds, with a redraw in front; the
+    reading is kept as frozen.
+  - AN-10, the three thin misreadings (the same entry):
+    `lemma_an10_cases_of_two_entries_two_sends_and_a_sent_row` has a key
+    held twice, two rows that fail in one batch and an earlier row of
+    the batch that is `Sent`. Open, for the verus-prover: its proof (the
+    gate's one error in `announce/failed.rs`).
+  - TL-23, reading 31 (entry "Timeline list (of two panels that hold one
+    event, the first listed)"):
+    `lemma_tl23_of_two_panels_the_first_listed_is_shown`, in values, two
+    panels that hold one event in both orders. It states the reading as
+    frozen and nothing else, so an answer to Q321 changes that lemma and
+    one conjunct of `spec_event_open`. Verus accepts it with an empty
+    body, so nothing of it is open for the prover; on a copy of the
+    crate "the last listed" and "any that holds it" are refused at its
+    statement.
+  - GT-14, the thin misreading (entry "Gate evaluation (GT-14 for a room
+    one list alone names)"): `lemma_gt14_a_room_one_list_names`, in
+    values, a room watched alone, a room opened alone and a room with
+    resolutions alone. Open, for the verus-prover: its proof (the gate's
+    one error in `gate/rooms.rs`).
+
+  What these answers leave open of the fourth pass's findings: for the
+  verus-prover, the proofs of the four lemmas named above (the gate's
+  four errors at the last of the four commits) and a proof of RG-15's
+  restated clause that stands alone; and for the next independent pass
+  (D84), the survivor, the misreadings above and the planned mutants of
+  the four entries run against the gate, since the specifier's runs on a
+  copy of the crate are no verdict of it.
+
   Not in any pass, because they have not landed: AT-30 and AT-31. Done
   when the verus-specifier has answered each finding of the second and
   the fourth pass with a strengthened spec or a recorded reason to leave

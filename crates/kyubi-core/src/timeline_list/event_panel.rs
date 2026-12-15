@@ -857,6 +857,122 @@ pub proof fn lemma_tl23_cases()
 {
 }
 
+/// TL-23, in values, for one reading alone: of two panels that hold one
+/// event, the first listed is shown (reading 31 of verification.md §36,
+/// which Q321 holds). Panel 10, which shows its rows, and panel 11, which
+/// failed, both hold pinned entry 5 of room 3 for account 1. Whichever of
+/// the two is listed first is the one shown, under its own number and
+/// asked for again exactly when it failed, and a panel of another event
+/// listed before both changes nothing. This lemma states the reading and
+/// nothing else, so an answer to Q321 that changes the reading changes
+/// this statement and the one conjunct of `spec_event_open`.
+pub proof fn lemma_tl23_of_two_panels_the_first_listed_is_shown()
+    ensures
+        ({
+            let pinned = EventTarget::Pinned(5);
+            let showing = EventPanel {
+                account: 1,
+                room: 3,
+                target: pinned,
+                number: 10,
+                load: EventLoad::Shown,
+            };
+            let failed = EventPanel {
+                account: 1,
+                room: 3,
+                target: pinned,
+                number: 11,
+                load: EventLoad::Failed,
+            };
+            let other = EventPanel {
+                account: 1,
+                room: 3,
+                target: EventTarget::Thread(5),
+                number: 12,
+                load: EventLoad::Asked,
+            };
+            // The panel that shows its rows is listed first: it is shown,
+            // and nothing is asked for.
+            &&& spec_event_open(
+                seq![showing, failed],
+                1,
+                3,
+                pinned,
+                20,
+                EventOpen::Held { number: 10, ask: false },
+            )
+            &&& !spec_event_open(
+                seq![showing, failed],
+                1,
+                3,
+                pinned,
+                20,
+                EventOpen::Held { number: 11, ask: true },
+            )
+            &&& !spec_event_open(
+                seq![showing, failed],
+                1,
+                3,
+                pinned,
+                20,
+                EventOpen::Held { number: 10, ask: true },
+            )
+            // The failed panel is listed first: it is shown, and asked for
+            // again.
+            &&& spec_event_open(
+                seq![failed, showing],
+                1,
+                3,
+                pinned,
+                20,
+                EventOpen::Held { number: 11, ask: true },
+            )
+            &&& !spec_event_open(
+                seq![failed, showing],
+                1,
+                3,
+                pinned,
+                20,
+                EventOpen::Held { number: 10, ask: false },
+            )
+            &&& !spec_event_open(
+                seq![failed, showing],
+                1,
+                3,
+                pinned,
+                20,
+                EventOpen::Held { number: 11, ask: false },
+            )
+            // A panel of another event listed before both is not the first
+            // that holds this one.
+            &&& spec_event_open(
+                seq![other, failed, showing],
+                1,
+                3,
+                pinned,
+                20,
+                EventOpen::Held { number: 11, ask: true },
+            )
+            &&& !spec_event_open(
+                seq![other, failed, showing],
+                1,
+                3,
+                pinned,
+                20,
+                EventOpen::Held { number: 10, ask: false },
+            )
+            &&& !spec_event_open(
+                seq![other, failed, showing],
+                1,
+                3,
+                pinned,
+                20,
+                EventOpen::Held { number: 12, ask: false },
+            )
+        }),
+{
+}
+
 /// TL-23 and TL-24. The rule gives one answer: two answers it allows for
 /// the same panels, event and fresh number are the same answer.
 pub proof fn lemma_tl23_one_answer(

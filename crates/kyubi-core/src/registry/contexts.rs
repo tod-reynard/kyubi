@@ -571,6 +571,13 @@ pub fn check_contexts(
                 &&& found.core < core@.len()
                 &&& core@[found.core as int]@ == declared@[found.at as int].name@
             },
+        // The identifier it names is the first of the core's with that
+        // text: no identifier of the core before it has the declaration's
+        // text, where the core lists one text twice.
+        forall|k: int, c: int|
+            #![trigger r.core_defined@[k], core@[c]]
+            0 <= k < r.core_defined@.len() && 0 <= c < r.core_defined@[k].core ==> core@[c]@
+                != declared@[r.core_defined@[k].at as int].name@,
         // And every declaration with the text of one of the core's
         // identifiers is reported.
         forall|i: int, c: int|
@@ -592,16 +599,17 @@ pub fn check_contexts(
                 != named@[r.unknown@[k] as int].name@,
         // And every named identifier whose text no identifier of the core
         // has, and no declaration of its own module, is reported, whatever
-        // another module declares (a reading).
-        forall|n: int|
-            #![trigger named@[n]]
-            0 <= n < named@.len() && (forall|c: int|
-                0 <= c < core@.len() ==> (#[trigger] core@[c])@ != named@[n].name@) && (forall|
-                d: int,
-            |
-                0 <= d < declared@.len() && (#[trigger] declared@[d]).module == named@[n].module
-                    ==> declared@[d].name@ != named@[n].name@) ==> exists|k: int|
-                0 <= k < r.unknown@.len() && #[trigger] r.unknown@[k] == n,
+        // another module declares (a reading). The clause stands over what
+        // the report contains; it was frozen over a place of the report,
+        // and the two `lemma_rg15_unknown_*` lemmas show it is that clause.
+        forall|n: usize|
+            #![trigger r.unknown@.contains(n)]
+            n < named@.len() && (forall|c: int|
+                0 <= c < core@.len() ==> (#[trigger] core@[c])@ != named@[n as int].name@) && (
+            forall|d: int|
+                0 <= d < declared@.len() && (#[trigger] declared@[d]).module
+                    == named@[n as int].module ==> declared@[d].name@ != named@[n as int].name@)
+                ==> r.unknown@.contains(n),
         // With no fragment naming anything, nothing is unknown.
         named@.len() == 0 ==> r.unknown@.len() == 0,
 {
@@ -688,6 +696,79 @@ pub proof fn lemma_rg13_one_first_naming(names: Seq<ModuleName>, i: int, twice: 
 {
 }
 
+/// RG-14, in values, where the core lists one text twice. The core's first
+/// and third identifiers have one text and its second another. Two entries
+/// declare the first text, one declares the second, and one a text the core
+/// does not have. A declaration of the first text is reported with the
+/// core's first identifier and not with its third, though both have the
+/// text; the second declaration of that text is reported as the first is,
+/// since a context declared a second time is still one the core defines;
+/// the declaration of the second text is reported with the second
+/// identifier; and the declaration the core does not define is reported
+/// with none.
+pub proof fn lemma_rg14_cases(
+    core_a: String,
+    core_b: String,
+    core_a_again: String,
+    declares_a: ModuleName,
+    own: ModuleName,
+    declares_a_again: ModuleName,
+    declares_b: ModuleName,
+)
+    requires
+        core_a_again@ == core_a@,
+        core_b@ != core_a@,
+        declares_a.name@ == core_a@,
+        declares_a_again.name@ == core_a@,
+        declares_b.name@ == core_b@,
+        own.name@ != core_a@,
+        own.name@ != core_b@,
+    ensures
+        ({
+            let core = seq![core_a, core_b, core_a_again];
+            let declared = seq![declares_a, own, declares_a_again, declares_b];
+            // The first of the core's two identifiers of the text is the
+            // one named, not the later one, and not one of another text.
+            &&& spec_core_defined(core, declared, CoreDefined { at: 0, core: 0 })
+            &&& !spec_core_defined(core, declared, CoreDefined { at: 0, core: 2 })
+            &&& !spec_core_defined(
+                core,
+                declared,
+                CoreDefined { at: 0, core: 1 },
+            )
+            // A second declaration of the context is reported like the
+            // first.
+            &&& spec_core_defines(core, declares_a_again.name@)
+            &&& spec_core_defined(core, declared, CoreDefined { at: 2, core: 0 })
+            &&& !spec_core_defined(
+                core,
+                declared,
+                CoreDefined { at: 2, core: 2 },
+            )
+            // Each declaration is reported with the identifier of its own
+            // text.
+            &&& spec_core_defined(core, declared, CoreDefined { at: 3, core: 1 })
+            &&& !spec_core_defined(
+                core,
+                declared,
+                CoreDefined { at: 3, core: 0 },
+            )
+            // A declaration the core does not define is reported with none.
+            &&& !spec_core_defines(core, own.name@)
+            &&& !spec_core_defined(core, declared, CoreDefined { at: 1, core: 0 })
+            &&& !spec_core_defined(core, declared, CoreDefined { at: 1, core: 1 })
+            &&& !spec_core_defined(
+                core,
+                declared,
+                CoreDefined { at: 1, core: 2 },
+            )
+            // No place outside either list is reported.
+            &&& !spec_core_defined(core, declared, CoreDefined { at: 4, core: 0 })
+            &&& !spec_core_defined(core, declared, CoreDefined { at: 0, core: 3 })
+        }),
+{
+}
+
 /// RG-14 and RG-15, in values. With the core defining the first name and one
 /// module declaring the second: a module that declares the first name
 /// declares a context of the core; a fragment of the declaring module that
@@ -771,6 +852,81 @@ pub proof fn lemma_rg15_known_by_the_core_or_its_own_module(
             named,
             n,
         ),
+{
+}
+
+/// RG-15, the restatement of 2026-12-15, one way. `check_contexts`'s
+/// clause on the named identifiers that are reported was frozen over a
+/// place of the report, "some place of the report holds `n`", and stands
+/// over what the report contains now. Whatever the lists and the report,
+/// the clause over a place (required, as it was frozen) gives the clause
+/// the contract states (ensured): a position that some place of the report
+/// holds is one the report contains. The frozen clause is a precondition
+/// and not the left side of an implication, so that a proof holds it as a
+/// fact and can use it at a place the proof names.
+pub proof fn lemma_rg15_unknown_by_place_gives_contains(
+    core: Seq<String>,
+    declared: Seq<ModuleName>,
+    named: Seq<ModuleName>,
+    unknown: Seq<usize>,
+)
+    requires
+        forall|n: int|
+            #![trigger named[n]]
+            0 <= n < named.len() && (forall|c: int|
+                0 <= c < core.len() ==> (#[trigger] core[c])@ != named[n].name@) && (forall|d: int|
+                0 <= d < declared.len() && (#[trigger] declared[d]).module == named[n].module
+                    ==> declared[d].name@ != named[n].name@) ==> exists|k: int|
+                0 <= k < unknown.len() && #[trigger] unknown[k] == n,
+    ensures
+        forall|n: usize|
+            #![trigger unknown.contains(n)]
+            n < named.len() && (forall|c: int|
+                0 <= c < core.len() ==> (#[trigger] core[c])@ != named[n as int].name@) && (forall|
+                d: int,
+            |
+                0 <= d < declared.len() && (#[trigger] declared[d]).module == named[n as int].module
+                    ==> declared[d].name@ != named[n as int].name@) ==> unknown.contains(n),
+{
+}
+
+/// RG-15, the restatement of 2026-12-15, the other way. The clause the
+/// contract states (required) gives, at any place `n` of the named
+/// identifiers that no identifier of the core and no declaration of its own
+/// module has the text of, what the clause over a place of the report said
+/// of that place (ensured): a position the report contains stands at one
+/// of its places. Holding at every place, this is the clause over a place
+/// itself. The contract counts the named identifiers by `usize` and the
+/// frozen clause counted them by `int`. They are the same places, since a
+/// slice holds no more than `usize::MAX` entries, which the lemma requires
+/// of `named`. It is stated a place at a time because that clause, as a
+/// goal, names its place only inside its two nested `forall`s and its
+/// `exists`, so a proof of it has no term to start from: the fault the
+/// restatement removes.
+pub proof fn lemma_rg15_unknown_contains_gives_by_place(
+    core: Seq<String>,
+    declared: Seq<ModuleName>,
+    named: Seq<ModuleName>,
+    unknown: Seq<usize>,
+    n: int,
+)
+    requires
+        forall|m: usize|
+            #![trigger unknown.contains(m)]
+            m < named.len() && (forall|c: int|
+                0 <= c < core.len() ==> (#[trigger] core[c])@ != named[m as int].name@) && (forall|
+                d: int,
+            |
+                0 <= d < declared.len() && (#[trigger] declared[d]).module == named[m as int].module
+                    ==> declared[d].name@ != named[m as int].name@) ==> unknown.contains(m),
+        named.len() <= usize::MAX,
+        0 <= n < named.len(),
+        forall|c: int| 0 <= c < core.len() ==> (#[trigger] core[c])@ != named[n].name@,
+        forall|d: int|
+            0 <= d < declared.len() && (#[trigger] declared[d]).module == named[n].module
+                ==> declared[d].name@ != named[n].name@,
+    ensures
+        exists|k: int| 0 <= k < unknown.len() && #[trigger] unknown[k] == n,
 {
 }
 

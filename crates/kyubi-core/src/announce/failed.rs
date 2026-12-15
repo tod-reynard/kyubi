@@ -811,6 +811,77 @@ pub proof fn lemma_an10_cases()
     assert(!spec_newly_failed(h_sending, c_fsf, 2));
 }
 
+/// AN-10, in values, for a failed row the batch only draws again before
+/// its send fails once more. Row 7 was held as a failed send, or was never
+/// seen, and one batch carries it as failed, then as sending, then as
+/// failed. The first place is no place where the send becomes failed: the
+/// row was failed already, or arrives failed without having been seen. The
+/// last place is one, since the row was sending just before, and no earlier
+/// place of the batch is, so the row is heard there and nowhere else. With
+/// the row held as failed this is a corner Q317 holds, that a row held as
+/// failed which one batch carries as sending and then failed is heard,
+/// with the row drawn once more in front. The reading stands as frozen,
+/// and the never-seen row follows the same rule.
+pub proof fn lemma_an10_a_row_drawn_failed_fails_again_later_in_the_batch()
+    ensures
+        ({
+            let sending = SendRow { key: 7, origin: RowOrigin::Sending };
+            let failed = SendRow { key: 7, origin: RowOrigin::Failed };
+            let none = Seq::<SendRow>::empty();
+            // Held as failed.
+            &&& !spec_newly_failed(seq![failed], seq![failed, sending, failed], 0)
+            &&& !spec_newly_failed(seq![failed], seq![failed, sending, failed], 1)
+            &&& spec_newly_failed(
+                seq![failed],
+                seq![failed, sending, failed],
+                2,
+            )
+            // Never seen.
+            &&& !spec_newly_failed(none, seq![failed, sending, failed], 0)
+            &&& !spec_newly_failed(none, seq![failed, sending, failed], 1)
+            &&& spec_newly_failed(none, seq![failed, sending, failed], 2)
+        }),
+{
+}
+
+/// AN-10, in values, on three inputs `lemma_an10_cases` has none of. A key
+/// the rows held list twice, once as failed and once as sending, in either
+/// order, was held as failed: carried as failed, it is only drawn again.
+/// Two rows held as sending that one batch carries as failed are both
+/// heard, each at its own place. And a row never held that the batch
+/// carries as sent and then as failed is heard at the failed place: an
+/// earlier row of the batch that is no failed send counts, whether it is
+/// sending or sent.
+pub proof fn lemma_an10_cases_of_two_entries_two_sends_and_a_sent_row()
+    ensures
+        ({
+            let sending = SendRow { key: 7, origin: RowOrigin::Sending };
+            let failed = SendRow { key: 7, origin: RowOrigin::Failed };
+            let sent = SendRow { key: 7, origin: RowOrigin::Sent };
+            let other_sending = SendRow { key: 8, origin: RowOrigin::Sending };
+            let other_failed = SendRow { key: 8, origin: RowOrigin::Failed };
+            let none = Seq::<SendRow>::empty();
+            // A key held twice, once as failed: drawn again, not heard.
+            &&& !spec_newly_failed(seq![failed, sending], seq![failed], 0)
+            &&& !spec_newly_failed(
+                seq![sending, failed],
+                seq![failed],
+                0,
+            )
+            // Two sends that fail in one batch are both heard.
+            &&& spec_newly_failed(seq![sending, other_sending], seq![failed, other_failed], 0)
+            &&& spec_newly_failed(
+                seq![sending, other_sending],
+                seq![failed, other_failed],
+                1,
+            )
+            // A row the batch brings as sent and then fails is heard.
+            &&& !spec_newly_failed(none, seq![sent, failed], 0)
+            &&& spec_newly_failed(none, seq![sent, failed], 1)
+        }),
+{
+}
+
 /// AN-10. What is heard at a place depends on the rows held and on the
 /// batch up to that place, and on nothing the batch carries after it: a
 /// send that failed is heard although a later row of the batch shows it
