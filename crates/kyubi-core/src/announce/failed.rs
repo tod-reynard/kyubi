@@ -880,6 +880,14 @@ pub proof fn lemma_an10_cases_of_two_entries_two_sends_and_a_sent_row()
             &&& spec_newly_failed(none, seq![sent, failed], 1)
         }),
 {
+    let sending = SendRow { key: 7, origin: RowOrigin::Sending };
+    let failed = SendRow { key: 7, origin: RowOrigin::Failed };
+    let other_sending = SendRow { key: 8, origin: RowOrigin::Sending };
+    let other_failed = SendRow { key: 8, origin: RowOrigin::Failed };
+    // Row 8 fails at the second place. The batch's first row is another's,
+    // so what row 8 was is read at the place before it, where the rows held
+    // answer: one step more of the recursion than Verus unfolds by itself.
+    assert(spec_was_unfailed(seq![sending, other_sending], seq![failed, other_failed], 0, 8));
 }
 
 /// AN-10. What is heard at a place depends on the rows held and on the

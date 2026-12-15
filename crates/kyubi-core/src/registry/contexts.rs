@@ -888,6 +888,17 @@ pub proof fn lemma_rg15_unknown_by_place_gives_contains(
                 0 <= d < declared.len() && (#[trigger] declared[d]).module == named[n as int].module
                     ==> declared[d].name@ != named[n as int].name@) ==> unknown.contains(n),
 {
+    assert forall|n: usize|
+        #![trigger unknown.contains(n)]
+        n < named.len() && (forall|c: int|
+            0 <= c < core.len() ==> (#[trigger] core[c])@ != named[n as int].name@) && (forall|
+            d: int,
+        |
+            0 <= d < declared.len() && (#[trigger] declared[d]).module == named[n as int].module
+                ==> declared[d].name@ != named[n as int].name@) implies unknown.contains(n) by {
+        // The required clause is triggered on the entry, so name it.
+        assert(named[n as int].name@.len() >= 0);
+    }
 }
 
 /// RG-15, the restatement of 2026-12-15, the other way. The clause the
@@ -928,6 +939,8 @@ pub proof fn lemma_rg15_unknown_contains_gives_by_place(
     ensures
         exists|k: int| 0 <= k < unknown.len() && #[trigger] unknown[k] == n,
 {
+    // The required clause is triggered on what the report contains.
+    assert(unknown.contains(n as usize));
 }
 
 /// RG-16. The outcome: nothing reported is clean in every build; anything
@@ -1050,29 +1063,27 @@ proof fn lemma_unknown_in_literal_terms(
             0 <= k < unknown.len() && 0 <= d < declared.len() && declared[d].module
                 == named[unknown[k] as int].module ==> declared[d].name@
                 != named[unknown[k] as int].name@,
-        forall|n: int|
-            #![trigger named[n]]
-            0 <= n < named.len() && (forall|c: int|
-                0 <= c < core.len() ==> (#[trigger] core[c])@ != named[n].name@) && (forall|d: int|
-                0 <= d < declared.len() && (#[trigger] declared[d]).module == named[n].module
-                    ==> declared[d].name@ != named[n].name@) ==> exists|k: int|
-                0 <= k < unknown.len() && #[trigger] unknown[k] == n,
+        forall|n: usize|
+            #![trigger unknown.contains(n)]
+            n < named.len() && (forall|c: int|
+                0 <= c < core.len() ==> (#[trigger] core[c])@ != named[n as int].name@) && (forall|
+                d: int,
+            |
+                0 <= d < declared.len() && (#[trigger] declared[d]).module == named[n as int].module
+                    ==> declared[d].name@ != named[n as int].name@) ==> unknown.contains(n),
         named.len() == 0 ==> unknown.len() == 0,
 {
-    // The negated postcondition names `named[n]` only inside its two nested
-    // `forall`s, so no fact over `named[n]` can be instantiated at its
-    // place. A term of `core` lets the solver instantiate the first nested
-    // `forall`, whose instance names `named[n]`.
-    let _core_first = core[0];
-    assert forall|n: int|
-        #![trigger named[n]]
-        0 <= n < named.len() && (forall|c: int|
-            0 <= c < core.len() ==> (#[trigger] core[c])@ != named[n].name@) && (forall|d: int|
-            0 <= d < declared.len() && (#[trigger] declared[d]).module == named[n].module
-                ==> declared[d].name@ != named[n].name@) implies exists|k: int|
-        0 <= k < unknown.len() && #[trigger] unknown[k] == n by {
-        // Neither the core nor the identifier's own module defines it.
-        assert(spec_unknown(core, declared, named, n));
+    assert forall|n: usize|
+        #![trigger unknown.contains(n)]
+        n < named.len() && (forall|c: int|
+            0 <= c < core.len() ==> (#[trigger] core[c])@ != named[n as int].name@) && (forall|
+            d: int,
+        |
+            0 <= d < declared.len() && (#[trigger] declared[d]).module == named[n as int].module
+                ==> declared[d].name@ != named[n as int].name@) implies unknown.contains(n) by {
+        // Neither the core nor the identifier's own module defines it, and
+        // the predicate clause reports such a place.
+        assert(spec_unknown(core, declared, named, n as int));
     }
     if unknown.len() > 0 {
         // A reported identifier is one of the named ones.
