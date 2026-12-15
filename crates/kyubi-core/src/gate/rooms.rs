@@ -806,6 +806,12 @@ pub proof fn lemma_gt14_a_room_one_list_names()
             }
         }),
 {
+    // `contains` is an `exists` over a list's places, so name the one place
+    // of each list.
+    let watched = seq![5u64];
+    let claimed = seq![6u64];
+    let resolved = seq![7u64];
+    assert(watched[0] == 5 && claimed[0] == 6 && resolved[0] == 7);
 }
 
 /// GT-14. A room a panel of the account shows keeps everything, whatever

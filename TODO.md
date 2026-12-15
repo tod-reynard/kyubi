@@ -3864,13 +3864,14 @@ What M6 built is under Done. What is left of the rules in
     level, with two lemmas that state that it is the frozen clause. As
     the whole contract of a clone it is accepted for the committed body
     with one assertion as its proof, and refused for a body that reports
-    nothing. Open, for the verus-prover: the proofs of
-    `lemma_rg15_unknown_by_place_gives_contains` and
-    `lemma_rg15_unknown_contains_gives_by_place` (the gate's two
-    errors), and a proof of the clause in `check_contexts` that stands
-    alone, since the private `lemma_unknown_in_literal_terms` still
-    concludes the clause over a place and the gate accepts the clause
-    beside its neighbours, as before.
+    nothing. Proved 2026-12-15 by the verus-prover (M6 task 24P),
+    without a change to a statement (ledger entry of the same name,
+    verified): `lemma_rg15_unknown_by_place_gives_contains` and
+    `lemma_rg15_unknown_contains_gives_by_place`; and the clause in
+    `check_contexts` has a proof that stands alone, since the private
+    `lemma_unknown_in_literal_terms` now concludes the clause as the
+    contract states it. On a copy of the crate the clause is accepted as
+    the whole contract of a clone with that proof.
   - RG-14, the thin misreading: the list of `lemma_rg14_cases` has a
     core context that two entries declare, both reported.
   - AN-10, the batch no statement spoke of (entry "Announcements (AN-10
@@ -3884,8 +3885,8 @@ What M6 built is under Done. What is left of the rules in
   - AN-10, the three thin misreadings (the same entry):
     `lemma_an10_cases_of_two_entries_two_sends_and_a_sent_row` has a key
     held twice, two rows that fail in one batch and an earlier row of
-    the batch that is `Sent`. Open, for the verus-prover: its proof (the
-    gate's one error in `announce/failed.rs`).
+    the batch that is `Sent`. Proved 2026-12-15 by the verus-prover (M6
+    task 24P; ledger entry of the same name, verified).
   - TL-23, reading 31 (entry "Timeline list (of two panels that hold one
     event, the first listed)"):
     `lemma_tl23_of_two_panels_the_first_listed_is_shown`, in values, two
@@ -3898,16 +3899,16 @@ What M6 built is under Done. What is left of the rules in
   - GT-14, the thin misreading (entry "Gate evaluation (GT-14 for a room
     one list alone names)"): `lemma_gt14_a_room_one_list_names`, in
     values, a room watched alone, a room opened alone and a room with
-    resolutions alone. Open, for the verus-prover: its proof (the gate's
-    one error in `gate/rooms.rs`).
+    resolutions alone. Proved 2026-12-15 by the verus-prover (M6 task
+    24P; ledger entry of the same name, verified).
 
-  What these answers leave open of the fourth pass's findings: for the
-  verus-prover, the proofs of the four lemmas named above (the gate's
-  four errors at the last of the four commits) and a proof of RG-15's
-  restated clause that stands alone; and for the next independent pass
-  (D84), the survivor, the misreadings above and the planned mutants of
-  the four entries run against the gate, since the specifier's runs on a
-  copy of the crate are no verdict of it.
+  Nothing of these answers is open for the verus-prover: the gate on
+  `kyubi-core` gave 4159 verified and 0 errors on 2026-12-15 with the
+  four lemmas above proved. What they leave open of the fourth pass's
+  findings is for the next independent pass (D84): the survivor, the
+  misreadings above and the planned mutants of the four entries run
+  against the gate, since the specifier's runs on a copy of the crate
+  are no verdict of it.
 
   Not in any pass, because they have not landed: AT-30 and AT-31. Done
   when the verus-specifier has answered each finding of the second and

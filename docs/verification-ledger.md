@@ -30549,3 +30549,267 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     The items of TODO.md that hold the tests of RG-13 to RG-16, AN-10,
     TL-23 and GT-14 are their owners' and were not edited; the session's
     report names what each would gain.
+
+### 2026-12-15, Registry duplicates (the core's first identifier said again, the clause on unknown identifiers restated), verified
+
+- **Component and properties**:
+  [29. Registry duplicates](verification.md#29-registry-duplicates), in
+  `kyubi-core::registry`, its submodule `registry::contexts`. This entry
+  continues
+  ["Registry duplicates (the core's first identifier said again, the clause on unknown identifiers restated), not verified"](#2026-12-15-registry-duplicates-the-cores-first-identifier-said-again-the-clause-on-unknown-identifiers-restated-not-verified)
+  of the same day. Proved, on the frozen change and without changing it:
+  `lemma_rg15_unknown_by_place_gives_contains` and
+  `lemma_rg15_unknown_contains_gives_by_place`, which together say that
+  RG-15's clause on unknown identifiers means what it meant as first
+  frozen. The clause in `check_contexts`, which the gate accepted beside
+  its neighbours only, has a proof that stands alone (*Notes*).
+  `lemma_rg14_cases` and the contract's new clause of RG-14 verify as
+  they did. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry this one continues says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own (M6
+    task 24P). The task was delegated, so the agent definition's `xhigh`
+    did not apply: the reasoning effort was 25, the setting the
+    session's system turns carry. No switch of model. No escalation to
+    the specifier. The last of the session's entries gives the advisor's
+    calls.
+- **Size**: by `git diff --numstat` against the frozen spec (f8414502):
+  32 lines added and 21 removed in `registry/contexts.rs`, all of them
+  proof. `lemma_rg15_unknown_by_place_gives_contains`: an
+  `assert forall` over the clause with one assertion in it, which names
+  the entry. `lemma_rg15_unknown_contains_gives_by_place`: one assertion
+  that the report contains the place. The private
+  `lemma_unknown_in_literal_terms`: its third conclusion is now the
+  clause as `check_contexts` states it, where it was the clause over a
+  place of the report, and the workaround for that clause's trigger (a
+  term of the core bound to a name nothing reads) is gone. No exec line
+  changed, and the proof block of `check_contexts` calls the same three
+  lemmas.
+- **Effort**: one agent session for the three entries, from about 08:30Z
+  on 2026-12-15 by the brief's file time. The gate on the frozen spec,
+  as `just verus` runs it, 08:31Z to 08:35Z: 4155 verified and 4 errors,
+  the four lemmas, as the specifier reported. Focused run on
+  `registry::contexts`, 08:35:41Z to 08:37:48Z, with the three proofs
+  drafted meanwhile: 28 verified and 0 errors, at the first try. So no
+  failed run of this module's proofs. Then two runs of the release's
+  `verus` binary on a copy of the crate, which is not the gate: the
+  probes (*Notes*), 08:40:08Z to 08:40:54Z; and a trim, 08:45:01Z to
+  08:45:43Z, of a copy of two lemmas without their one assertion each,
+  both refused, so both assertions stay. The gate with all the session's
+  proofs is in the last entry.
+- **Exec bugs a failed proof exposed**: none. No exec line changed.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan in the entry this one continues stands as it is. Its probe (25)
+  and the two bodies it names were run here on a copy, as this task's
+  brief asks of the clause (*Notes*); that is no verdict of the gate.
+- **Second check**: none yet, as the specifier's entry says.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement of the frozen spec changed. The one `ensures` that
+  changed is that of the private `lemma_unknown_in_literal_terms`, which
+  came with the proof (`8c86e950`) and is in no frozen commit
+  (`8f2feb51` has no such lemma). Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Left unverified**: the shell's part, as the entries before list it.
+  Nothing calls `check_contexts` yet.
+- **Notes**: how the clause stands alone, and what showed it.
+  - `check_contexts` takes the clause from
+    `lemma_unknown_in_literal_terms`. That lemma requires the contract's
+    two predicate clauses on the report of unknown identifiers (each
+    reported place is `spec_unknown`, and each such place is reported)
+    and nothing of RG-13 or RG-14, and Verus checks a lemma apart from
+    its callers. It concludes the clause in the contract's own words, so
+    the goal in `check_contexts`, which names `r.unknown@.contains(n)`,
+    matches the fact the call gives. Before, the lemma concluded the
+    clause over a place of the report, triggered on `named[n]`, which
+    that goal does not name.
+  - Nine probes in one run of the `verus` binary on a copy of the crate,
+    with the private lemma as it stood before kept beside them for the
+    last (33 verified, 5 errors; the module without the ten gives 28 and
+    0). Accepted: a clone of `check_contexts` with the clause as its
+    whole contract, the committed body and the committed proof; the same
+    with the call of this lemma as its whole proof; a clone with the
+    contract's predicate clauses and this clause, every other literal
+    clause taken out; and a clone of the private lemma with this clause
+    as its one conclusion. Refused, each with the clause as the whole
+    contract: a body that reports nothing unknown, with the committed
+    proof (at the lemma's precondition) and with none (at the clause); a
+    body that reports the first unknown identifier alone, with the
+    committed proof (at the same precondition, that every unknown place
+    is reported); the committed body with no proof; and, as a control,
+    the committed body with the proof as it stood before this entry,
+    which is the refusal the specifier saw.
+  - No gap in the specification was noticed while proving.
+
+### 2026-12-15, Announcements (AN-10 on four more inputs), verified
+
+- **Component and properties**:
+  [34. Announcements](verification.md#34-announcements), in
+  `kyubi-core::announce`, the submodule `announce::failed`. This entry
+  continues
+  ["Announcements (AN-10 on four more inputs), not verified"](#2026-12-15-announcements-an-10-on-four-more-inputs-not-verified)
+  of the same day. Proved, on the frozen change and without changing it:
+  `lemma_an10_cases_of_two_entries_two_sends_and_a_sent_row`. The other
+  lemma of that entry,
+  `lemma_an10_a_row_drawn_failed_fails_again_later_in_the_batch`,
+  verifies with its empty body, as it did. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry this one continues says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in the session
+    of the entry
+    ["Registry duplicates (the core's first identifier said again, the clause on unknown identifiers restated), verified"](#2026-12-15-registry-duplicates-the-cores-first-identifier-said-again-the-clause-on-unknown-identifiers-restated-verified),
+    which gives the effort setting.
+- **Size**: by `git diff --numstat` against the frozen spec (f8414502):
+  8 lines added and none removed in `announce/failed.rs`, the body of
+  the lemma: four rows bound to names, a comment of three lines and one
+  assertion.
+- **Effort**: in the session of the entry named above. Focused run on
+  `announce::failed`, 08:37:55Z to 08:38:59Z: 28 verified and 0 errors,
+  at the first try, with eighteen assertions written after those of
+  `lemma_an10_cases`. Trimmed in two runs of the `verus` binary on a
+  copy, 08:43:03Z to 08:44:47Z, of 19 and 12 clones of the lemma with
+  some of the assertions removed: each of seventeen can go, and all
+  seventeen together. The one that stays says that row 8 was unfailed at
+  the batch's first place. Both runs also show the resource-limit error
+  in the loop of `newly_failed` that the `verus` binary reports on the
+  copy and `cargo verus` does not, as the entry this one continues says;
+  the focused run and the gate show none.
+- **Exec bugs a failed proof exposed**: none. No exec line changed.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan in the entry this one continues stands as it is.
+- **Second check**: none yet for AN-10, as the specifier's entry says.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement of the frozen spec changed; `git diff` against
+  f8414502 adds lines to the lemma's body alone. Not reviewed by a
+  person.
+- **Upgrade breakage**: none.
+- **Left unverified**: the shell's part, as the entries before list it.
+  The announcer does not call `newly_failed` yet.
+- **Notes**: why this lemma needs a step and the other of the two does
+  not, which the specifier left open. `spec_was_unfailed` is recursive
+  over the batch's places, and Verus unfolds a recursive function once
+  by itself. In every case of the other lemma, and in all but one of
+  this one, the row just before the place asked about has the key asked
+  about, or the place is the first, so one step answers. In the case of
+  two sends, row 8 stands behind row 7, so its answer is read one place
+  further back, and the assertion gives that step. That this is the
+  cause is inferred from the definition and from the trim, which left
+  this assertion alone; the solver was not profiled. No gap in the
+  specification was noticed while proving.
+
+### 2026-12-15, Gate evaluation (GT-14 for a room one list alone names), verified
+
+- **Component and properties**:
+  [8. Gate evaluation](verification.md#8-gate-evaluation), in
+  `kyubi-core::gate`, the submodule `gate::rooms`. This entry continues
+  ["Gate evaluation (GT-14 for a room one list alone names), not verified"](#2026-12-15-gate-evaluation-gt-14-for-a-room-one-list-alone-names-not-verified)
+  of the same day. Proved, on the frozen change and without changing it:
+  `lemma_gt14_a_room_one_list_names`. Not proved: none. This is the last
+  of the session's three entries, and it gives the advisor's calls, the
+  gate and the checks of all three. The session's brief names a fourth
+  commit, TL-23's, for which there was nothing to prove: its lemma
+  verifies with an empty body, as the entry "Timeline list (of two
+  panels that hold one event, the first listed), verified" says, and did
+  so in this session's gates.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry this one continues says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in the session
+    of the entry
+    ["Registry duplicates (the core's first identifier said again, the clause on unknown identifiers restated), verified"](#2026-12-15-registry-duplicates-the-cores-first-identifier-said-again-the-clause-on-unknown-identifiers-restated-verified),
+    which gives the effort setting. The harness's advisor tool, a
+    reviewer model whose ID the session does not show, was called twice.
+    The first call, while the gate on the frozen spec ran (08:31Z to
+    08:35Z) and before a proof was written, asked for the count to be
+    confirmed by its result line; for the proofs to follow
+    `lemma_gt14_cases` and `lemma_an10_cases`; for a check that the
+    private `lemma_unknown_in_literal_terms` is in no frozen commit
+    before its conclusion was changed; for a wrong body as a control
+    beside the right one in the probes of RG-15's clause; for
+    `kyubi-core` to be linted and built alone before the long run; and
+    for three entries, with the totals in the last. All of it was taken
+    up but the lint apart, which `just quick` made unneeded; and the
+    trims ran on the `verus` binary, where it had asked for cargo, so
+    the trimmed proofs were first verified under cargo by the gate. The
+    second call, at about 09:17Z, after the first `just quick` and with
+    these entries drafted, found nothing to redo in the proofs. It asked
+    which precondition refused the probe whose body stops at the first
+    unknown identifier (the one that every unknown place is reported, so
+    the probe shows what it is cited for), for this field to say what of
+    the first call was not taken up, and for `just quick` to run again
+    on the final bytes. It was not called after that.
+- **Size**: by `git diff --numstat` against the frozen spec (f8414502):
+  6 lines added and none removed in `gate/rooms.rs`, the body of the
+  lemma: the three lists bound to names, a comment of two lines and one
+  assertion, which names the one entry of each list. The session's three
+  files together: 46 lines added and 21 removed, all of them proof; no
+  exec line, and no line of a frozen statement.
+- **Effort**: in the session of the entry named above. Focused run on
+  `gate::rooms`, 08:38:59Z to 08:40:02Z: 22 verified and 0 errors, at
+  the first try, with eight assertions written after those of
+  `lemma_gt14_cases`. Trimmed in two runs of the `verus` binary on a
+  copy, 08:41:17Z to 08:43:01Z, of nine and five clones of the lemma
+  with some of the assertions removed: the first assertion stays and the
+  other seven can go, alone and together. So the session had no failed
+  run of a proof it meant to keep. For the three entries: the gate on
+  `kyubi-core` with the trimmed proofs, as `just verus` runs it with
+  `--no-cheating`, 08:47:21Z to 08:51:15Z: 4159 verified and 0 errors,
+  where the frozen spec gave 4155 and 4. The four more are the four
+  lemmas; no function was added. `just fmt`, 08:51:33Z to 08:53:19Z,
+  left the Rust sources as they were. `just quick`, 08:53:20Z to
+  09:15:23Z, in the worktree's own `target/quick` with no seed to copy,
+  passed in full: `just fast` (`scripts/verus-api-check.py`: 364 files,
+  0 findings); clippy on the root workspace with warnings denied (13 min
+  19 s, a cold build), no warning; the gate on `kyubi-core` again (4 min
+  36 s), 4159 verified and 0 errors; the gates on `kyubi-settings` and
+  `kyubi-media`, each 0 verified and 0 errors; and the erasure build of
+  `kyubi-core` with warnings denied. `tor/` and `kyubi-socks` were
+  skipped, as nothing changed reads them. It ran once more on the
+  committed bytes; the commit message names the stages and results. No
+  test, no rustdoc and no end-to-end job ran. The session pushed
+  nothing.
+- **Exec bugs a failed proof exposed**: none. No exec line changed.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan in the entry this one continues stands as it is.
+- **Second check**: none yet, as the specifier's entry says.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement of the frozen spec changed; `git diff` against
+  f8414502 adds lines to the lemma's body alone. Not reviewed by a
+  person.
+- **Upgrade breakage**: none.
+- **Left unverified**: the shell's part, as the entries before list it.
+- **Notes**: the specifier's reason for the refusal of the empty body
+  (that a list contains a room is an `exists` over its places, and the
+  solver names none unprompted) agrees with the trim: naming the one
+  place of each list is enough, and what each list does not contain and
+  that no panel is shown need no step. No gap in the specification was
+  noticed while proving.

@@ -5473,9 +5473,9 @@ context, where the room check is not made.
   shown or has its watch ended, every opened one is shown or closed,
   every resolved one is shown or told to the hooks), in values by
   `lemma_gt14_cases` and, for rooms that one list alone names, by
-  `lemma_gt14_a_room_one_list_names` (added 2026-12-15: the fourth
-  independent mutation pass found that no case had such a room, so that
-  "the timeline is closed exactly when the room was watched" was
+  `lemma_gt14_a_room_one_list_names` (added and proved 2026-12-15: the
+  fourth independent mutation pass found that no case had such a room,
+  so that "the timeline is closed exactly when the room was watched" was
   rejected by an argument on the contract's literal clause for `close`
   alone), and by `lemma_gt14_shown_rooms_are_kept_and_no_other` and
   `lemma_gt14_a_second_call_drops_nothing`.
@@ -12946,8 +12946,9 @@ Since 2026-12-15 the section also holds the check of the key-context
 identifiers and key-group prefixes the modules declare
 (`registry::contexts`, RG-13 to RG-16; the ledger's two entries
 "Registry duplicates (the modules' key contexts and key groups)"),
-specified and proved the same day. `Modules::check` does not call it
-yet.
+specified and proved the same day. Later that day a clause of RG-14 was
+added to its contract and one of RG-15 restated (below); both are
+proved. `Modules::check` does not call it yet.
 
 *Sketch (as verified):*
 
@@ -13157,28 +13158,36 @@ meaning is the same. `contains(n)` is `vstd`'s
 of the pinned `vstd`), which is the frozen conclusion; and the places
 the clause counts, the `usize` values below `named@.len()`, are the
 frozen clause's `int` places from 0, since a slice holds no more than
-`usize::MAX` entries. Two lemmas state the equivalence, for any lists
-and any report. `lemma_rg15_unknown_by_place_gives_contains` takes the
-clause as it was frozen as its precondition and concludes the clause the
-contract states. `lemma_rg15_unknown_contains_gives_by_place` takes the
-clause the contract states and concludes, at any place that meets the
-frozen clause's condition, what the frozen clause said of that place;
-holding at every place, that is the frozen clause. It is stated a place
-at a time because of the fault the change removes: the frozen clause, as
-a goal, has no term to start from. The first takes the frozen clause as
-a precondition and not as the left side of an implication, so that a
-proof holds it as a fact and can use it at a place the proof names. The
+`usize::MAX` entries. Two lemmas, proved the same day, state the
+equivalence, for any lists and any report.
+`lemma_rg15_unknown_by_place_gives_contains` takes the clause as it was
+frozen as its precondition and concludes the clause the contract states.
+`lemma_rg15_unknown_contains_gives_by_place` takes the clause the
+contract states and concludes, at any place that meets the frozen
+clause's condition, what the frozen clause said of that place; holding
+at every place, that is the frozen clause. It is stated a place at a
+time because of the fault the change removes: the frozen clause, as a
+goal, has no term to start from. The first takes the frozen clause as a
+precondition and not as the left side of an implication, so that a proof
+holds it as a fact and can use it at a place the proof names. The
 restated clause was probed on 2026-12-15 as the pass probed the frozen
 one, on clones of `check_contexts` with the clause as the whole contract
 (a copy of the crate, not committed): the committed body is accepted
 with one assertion as its proof, which names `spec_unknown` at the
 place; a body that reports nothing unknown is refused with that
-assertion, with the committed proof and with none; and the committed
-body is refused with the committed proof, since the private
-`lemma_unknown_in_literal_terms` still concludes the clause over a
-place, and with no proof. In the gate `check_contexts` is accepted with
-the committed proof, beside its other clauses; a proof of this clause
-that stands alone is the prover's to write.
+assertion, with the proof committed at the time and with none; and the
+committed body is refused with that proof, since the private
+`lemma_unknown_in_literal_terms` then concluded the clause over a place,
+and with no proof. The prover gave the clause a proof that stands alone
+the same day: that private lemma, which requires the contract's two
+predicate clauses on the report and nothing else, now concludes the
+clause as the contract states it. The probes were run again with that
+proof. With the clause as the whole contract the committed body is
+accepted, and so it is beside the predicate clauses with every other
+literal clause taken out; a body that reports nothing unknown and one
+that stops at the first unknown identifier are refused (ledger entry
+"Registry duplicates (the core's first identifier said again, the clause
+on unknown identifiers restated), verified").
 
 Where the design's two passages said different things, they were
 reconciled on 2026-12-03 as follows. "The FeatureModule trait" gives the
@@ -14384,7 +14393,7 @@ specification functions and its other clauses did not change.
 mutation pass (D84) found one input on which the rule was stated in
 `spec_newly_failed` alone, and three that a literal clause of the
 contract covered and no case in values. The rule is as it was; two
-lemmas in values state it on those inputs.
+lemmas in values, both proved the same day, state it on those inputs.
 `lemma_an10_a_row_drawn_failed_fails_again_later_in_the_batch` takes a
 row that was held as failed, or was never seen, and that one batch
 carries as failed, then as sending, then as failed. The first place is
