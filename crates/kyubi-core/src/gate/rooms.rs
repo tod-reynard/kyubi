@@ -157,23 +157,24 @@ pub fn rooms_dropped(
         // Every watched room is shown by a panel of the account, or its
         // watch ends; so for an opened timeline and its close, and for a
         // room with resolutions and the hooks.
-        forall|w: int|
-            0 <= w < watched@.len() ==> (exists|s: int|
+        forall|room: u64|
+            #![trigger watched@.contains(room)]
+            watched@.contains(room) ==> (exists|s: int|
                 0 <= s < shown@.len() && (#[trigger] shown@[s]).account == account && shown@[s].room
-                    == watched@[w]) || (exists|i: int|
-                0 <= i < drops@.len() && (#[trigger] drops@[i]).room == #[trigger] watched@[w]
-                    && drops@[i].unwatch),
-        forall|c: int|
-            0 <= c < claimed@.len() ==> (exists|s: int|
+                    == room) || (exists|i: int|
+                0 <= i < drops@.len() && (#[trigger] drops@[i]).room == room && drops@[i].unwatch),
+        forall|room: u64|
+            #![trigger claimed@.contains(room)]
+            claimed@.contains(room) ==> (exists|s: int|
                 0 <= s < shown@.len() && (#[trigger] shown@[s]).account == account && shown@[s].room
-                    == claimed@[c]) || (exists|i: int|
-                0 <= i < drops@.len() && (#[trigger] drops@[i]).room == #[trigger] claimed@[c]
-                    && drops@[i].close),
-        forall|r: int|
-            0 <= r < resolved@.len() ==> (exists|s: int|
+                    == room) || (exists|i: int|
+                0 <= i < drops@.len() && (#[trigger] drops@[i]).room == room && drops@[i].close),
+        forall|room: u64|
+            #![trigger resolved@.contains(room)]
+            resolved@.contains(room) ==> (exists|s: int|
                 0 <= s < shown@.len() && (#[trigger] shown@[s]).account == account && shown@[s].room
-                    == resolved@[r]) || (exists|i: int|
-                0 <= i < drops@.len() && (#[trigger] drops@[i]).room == #[trigger] resolved@[r]
+                    == room) || (exists|i: int|
+                0 <= i < drops@.len() && (#[trigger] drops@[i]).room == room
                     && drops@[i].tell_hooks),
 {
     // Every room one of the three lists names and no panel of the account
@@ -251,11 +252,14 @@ pub fn rooms_dropped(
                         assert(!spec_above(v, above));
                     }
                     lemma_drops_answer(account, shown@, watched@, claimed@, resolved@, drops@);
-                    assert forall|w: int| 0 <= w < watched@.len() implies (exists|s: int|
+                    assert forall|room: u64|
+                        #![trigger watched@.contains(room)]
+                        watched@.contains(room) implies (exists|s: int|
                         0 <= s < shown@.len() && (#[trigger] shown@[s]).account == account
-                            && shown@[s].room == watched@[w]) || (exists|i: int|
-                        0 <= i < drops@.len() && (#[trigger] drops@[i]).room
-                            == #[trigger] watched@[w] && drops@[i].unwatch) by {
+                            && shown@[s].room == room) || (exists|i: int|
+                        0 <= i < drops@.len() && (#[trigger] drops@[i]).room == room
+                            && drops@[i].unwatch) by {
+                        let at = choose|at: int| 0 <= at < watched@.len() && watched@[at] == room;
                         lemma_watched_one(
                             account,
                             shown@,
@@ -263,14 +267,17 @@ pub fn rooms_dropped(
                             claimed@,
                             resolved@,
                             drops@,
-                            w,
+                            at,
                         );
                     }
-                    assert forall|c: int| 0 <= c < claimed@.len() implies (exists|s: int|
+                    assert forall|room: u64|
+                        #![trigger claimed@.contains(room)]
+                        claimed@.contains(room) implies (exists|s: int|
                         0 <= s < shown@.len() && (#[trigger] shown@[s]).account == account
-                            && shown@[s].room == claimed@[c]) || (exists|i: int|
-                        0 <= i < drops@.len() && (#[trigger] drops@[i]).room
-                            == #[trigger] claimed@[c] && drops@[i].close) by {
+                            && shown@[s].room == room) || (exists|i: int|
+                        0 <= i < drops@.len() && (#[trigger] drops@[i]).room == room
+                            && drops@[i].close) by {
+                        let at = choose|at: int| 0 <= at < claimed@.len() && claimed@[at] == room;
                         lemma_claimed_one(
                             account,
                             shown@,
@@ -278,14 +285,17 @@ pub fn rooms_dropped(
                             claimed@,
                             resolved@,
                             drops@,
-                            c,
+                            at,
                         );
                     }
-                    assert forall|r: int| 0 <= r < resolved@.len() implies (exists|s: int|
+                    assert forall|room: u64|
+                        #![trigger resolved@.contains(room)]
+                        resolved@.contains(room) implies (exists|s: int|
                         0 <= s < shown@.len() && (#[trigger] shown@[s]).account == account
-                            && shown@[s].room == resolved@[r]) || (exists|i: int|
-                        0 <= i < drops@.len() && (#[trigger] drops@[i]).room
-                            == #[trigger] resolved@[r] && drops@[i].tell_hooks) by {
+                            && shown@[s].room == room) || (exists|i: int|
+                        0 <= i < drops@.len() && (#[trigger] drops@[i]).room == room
+                            && drops@[i].tell_hooks) by {
+                        let at = choose|at: int| 0 <= at < resolved@.len() && resolved@[at] == room;
                         lemma_resolved_one(
                             account,
                             shown@,
@@ -293,82 +303,8 @@ pub fn rooms_dropped(
                             claimed@,
                             resolved@,
                             drops@,
-                            r,
+                            at,
                         );
-                    }
-                    // A row of the list in view, so that a row of `shown`
-                    // or of the answer meets the list's denied place.
-                    if watched@.len() > 0 {
-                        lemma_watched_one(
-                            account,
-                            shown@,
-                            watched@,
-                            claimed@,
-                            resolved@,
-                            drops@,
-                            0,
-                        );
-                        if spec_shown(shown@, account, watched@[0]) {
-                            let s = choose|s: int|
-                                0 <= s < shown@.len() && (#[trigger] shown@[s]).account == account
-                                    && shown@[s].room == watched@[0];
-                            assert(shown@[s].account == account);
-                        } else {
-                            let i = choose|i: int|
-                                0 <= i < drops@.len() && (#[trigger] drops@[i]).room == watched@[0]
-                                    && drops@[i].unwatch;
-                            assert(drops@[i].unwatch);
-                        }
-                    }
-                    // A row of the list in view, so that a row of `shown`
-                    // or of the answer meets the list's denied place.
-
-                    if claimed@.len() > 0 {
-                        lemma_claimed_one(
-                            account,
-                            shown@,
-                            watched@,
-                            claimed@,
-                            resolved@,
-                            drops@,
-                            0,
-                        );
-                        if spec_shown(shown@, account, claimed@[0]) {
-                            let s = choose|s: int|
-                                0 <= s < shown@.len() && (#[trigger] shown@[s]).account == account
-                                    && shown@[s].room == claimed@[0];
-                            assert(shown@[s].account == account);
-                        } else {
-                            let i = choose|i: int|
-                                0 <= i < drops@.len() && (#[trigger] drops@[i]).room == claimed@[0]
-                                    && drops@[i].close;
-                            assert(drops@[i].close);
-                        }
-                    }
-                    // A row of the list in view, so that a row of `shown`
-                    // or of the answer meets the list's denied place.
-
-                    if resolved@.len() > 0 {
-                        lemma_resolved_one(
-                            account,
-                            shown@,
-                            watched@,
-                            claimed@,
-                            resolved@,
-                            drops@,
-                            0,
-                        );
-                        if spec_shown(shown@, account, resolved@[0]) {
-                            let s = choose|s: int|
-                                0 <= s < shown@.len() && (#[trigger] shown@[s]).account == account
-                                    && shown@[s].room == resolved@[0];
-                            assert(shown@[s].account == account);
-                        } else {
-                            let i = choose|i: int|
-                                0 <= i < drops@.len() && (#[trigger] drops@[i]).room == resolved@[0]
-                                    && drops@[i].tell_hooks;
-                            assert(drops@[i].tell_hooks);
-                        }
                     }
                 }
                 return drops;
@@ -925,6 +861,163 @@ pub proof fn lemma_gt14_a_second_call_drops_nothing(
     if kept_resolved.contains(room) {
         assert(resolved.contains(room));
         assert(spec_held(watched, claimed, resolved, room));
+    }
+}
+
+/// GT-14, the restatement of 2026-12-14, one way. [`rooms_dropped`]'s
+/// three clauses on the lists were frozen over the places of each list
+/// and stand over its rooms now. Whatever the lists and the answer, the
+/// clause over places (on the left, as it was frozen) gives the clause
+/// the contract states (on the right): a room a list names stands at one
+/// of its places.
+pub proof fn lemma_gt14_by_place_gives_by_room(
+    shown: Seq<ShownRoom>,
+    account: u64,
+    watched: Seq<u64>,
+    claimed: Seq<u64>,
+    resolved: Seq<u64>,
+    drops: Seq<RoomDrop>,
+)
+    ensures
+        (forall|w: int|
+            0 <= w < watched.len() ==> (exists|s: int|
+                0 <= s < shown.len() && (#[trigger] shown[s]).account == account && shown[s].room
+                    == watched[w]) || (exists|i: int|
+                0 <= i < drops.len() && (#[trigger] drops[i]).room == #[trigger] watched[w]
+                    && drops[i].unwatch)) ==> (forall|room: u64|
+            #![trigger watched.contains(room)]
+            watched.contains(room) ==> (exists|s: int|
+                0 <= s < shown.len() && (#[trigger] shown[s]).account == account && shown[s].room
+                    == room) || (exists|i: int|
+                0 <= i < drops.len() && (#[trigger] drops[i]).room == room && drops[i].unwatch)),
+        (forall|c: int|
+            0 <= c < claimed.len() ==> (exists|s: int|
+                0 <= s < shown.len() && (#[trigger] shown[s]).account == account && shown[s].room
+                    == claimed[c]) || (exists|i: int|
+                0 <= i < drops.len() && (#[trigger] drops[i]).room == #[trigger] claimed[c]
+                    && drops[i].close)) ==> (forall|room: u64|
+            #![trigger claimed.contains(room)]
+            claimed.contains(room) ==> (exists|s: int|
+                0 <= s < shown.len() && (#[trigger] shown[s]).account == account && shown[s].room
+                    == room) || (exists|i: int|
+                0 <= i < drops.len() && (#[trigger] drops[i]).room == room && drops[i].close)),
+        (forall|r: int|
+            0 <= r < resolved.len() ==> (exists|s: int|
+                0 <= s < shown.len() && (#[trigger] shown[s]).account == account && shown[s].room
+                    == resolved[r]) || (exists|i: int|
+                0 <= i < drops.len() && (#[trigger] drops[i]).room == #[trigger] resolved[r]
+                    && drops[i].tell_hooks)) ==> (forall|room: u64|
+            #![trigger resolved.contains(room)]
+            resolved.contains(room) ==> (exists|s: int|
+                0 <= s < shown.len() && (#[trigger] shown[s]).account == account && shown[s].room
+                    == room) || (exists|i: int|
+                0 <= i < drops.len() && (#[trigger] drops[i]).room == room && drops[i].tell_hooks)),
+{
+    if forall|w: int|
+        0 <= w < watched.len() ==> (exists|s: int|
+            0 <= s < shown.len() && (#[trigger] shown[s]).account == account && shown[s].room
+                == watched[w]) || (exists|i: int|
+            0 <= i < drops.len() && (#[trigger] drops[i]).room == #[trigger] watched[w]
+                && drops[i].unwatch) {
+        assert forall|room: u64| #![trigger watched.contains(room)] watched.contains(room) implies (
+        exists|s: int|
+            0 <= s < shown.len() && (#[trigger] shown[s]).account == account && shown[s].room
+                == room) || (exists|i: int|
+            0 <= i < drops.len() && (#[trigger] drops[i]).room == room && drops[i].unwatch) by {
+            let w = choose|w: int| 0 <= w < watched.len() && watched[w] == room;
+            assert(watched[w] == room);
+        }
+    }
+    if forall|c: int|
+        0 <= c < claimed.len() ==> (exists|s: int|
+            0 <= s < shown.len() && (#[trigger] shown[s]).account == account && shown[s].room
+                == claimed[c]) || (exists|i: int|
+            0 <= i < drops.len() && (#[trigger] drops[i]).room == #[trigger] claimed[c]
+                && drops[i].close) {
+        assert forall|room: u64| #![trigger claimed.contains(room)] claimed.contains(room) implies (
+        exists|s: int|
+            0 <= s < shown.len() && (#[trigger] shown[s]).account == account && shown[s].room
+                == room) || (exists|i: int|
+            0 <= i < drops.len() && (#[trigger] drops[i]).room == room && drops[i].close) by {
+            let c = choose|c: int| 0 <= c < claimed.len() && claimed[c] == room;
+            assert(claimed[c] == room);
+        }
+    }
+    if forall|r: int|
+        0 <= r < resolved.len() ==> (exists|s: int|
+            0 <= s < shown.len() && (#[trigger] shown[s]).account == account && shown[s].room
+                == resolved[r]) || (exists|i: int|
+            0 <= i < drops.len() && (#[trigger] drops[i]).room == #[trigger] resolved[r]
+                && drops[i].tell_hooks) {
+        assert forall|room: u64|
+            #![trigger resolved.contains(room)]
+            resolved.contains(room) implies (exists|s: int|
+            0 <= s < shown.len() && (#[trigger] shown[s]).account == account && shown[s].room
+                == room) || (exists|i: int|
+            0 <= i < drops.len() && (#[trigger] drops[i]).room == room && drops[i].tell_hooks) by {
+            let r = choose|r: int| 0 <= r < resolved.len() && resolved[r] == room;
+            assert(resolved[r] == room);
+        }
+    }
+}
+
+/// GT-14, the restatement of 2026-12-14, the other way. The clause the
+/// contract states gives, at any place `at` of a list, what the clause
+/// over places said of that place: the room at a place of a list is a
+/// room the list names. Holding at every place, this is the clause over
+/// places itself. It is stated a place at a time because that clause,
+/// as a goal, names its place only inside its two `exists`, so a proof
+/// of it has no term to start from: the fault the restatement removes.
+pub proof fn lemma_gt14_by_room_gives_by_place(
+    shown: Seq<ShownRoom>,
+    account: u64,
+    watched: Seq<u64>,
+    claimed: Seq<u64>,
+    resolved: Seq<u64>,
+    drops: Seq<RoomDrop>,
+    at: int,
+)
+    ensures
+        (forall|room: u64|
+            #![trigger watched.contains(room)]
+            watched.contains(room) ==> (exists|s: int|
+                0 <= s < shown.len() && (#[trigger] shown[s]).account == account && shown[s].room
+                    == room) || (exists|i: int|
+                0 <= i < drops.len() && (#[trigger] drops[i]).room == room && drops[i].unwatch))
+            && 0 <= at < watched.len() ==> (exists|s: int|
+            0 <= s < shown.len() && (#[trigger] shown[s]).account == account && shown[s].room
+                == watched[at]) || (exists|i: int|
+            0 <= i < drops.len() && (#[trigger] drops[i]).room == watched[at] && drops[i].unwatch),
+        (forall|room: u64|
+            #![trigger claimed.contains(room)]
+            claimed.contains(room) ==> (exists|s: int|
+                0 <= s < shown.len() && (#[trigger] shown[s]).account == account && shown[s].room
+                    == room) || (exists|i: int|
+                0 <= i < drops.len() && (#[trigger] drops[i]).room == room && drops[i].close)) && 0
+            <= at < claimed.len() ==> (exists|s: int|
+            0 <= s < shown.len() && (#[trigger] shown[s]).account == account && shown[s].room
+                == claimed[at]) || (exists|i: int|
+            0 <= i < drops.len() && (#[trigger] drops[i]).room == claimed[at] && drops[i].close),
+        (forall|room: u64|
+            #![trigger resolved.contains(room)]
+            resolved.contains(room) ==> (exists|s: int|
+                0 <= s < shown.len() && (#[trigger] shown[s]).account == account && shown[s].room
+                    == room) || (exists|i: int|
+                0 <= i < drops.len() && (#[trigger] drops[i]).room == room && drops[i].tell_hooks))
+            && 0 <= at < resolved.len() ==> (exists|s: int|
+            0 <= s < shown.len() && (#[trigger] shown[s]).account == account && shown[s].room
+                == resolved[at]) || (exists|i: int|
+            0 <= i < drops.len() && (#[trigger] drops[i]).room == resolved[at]
+                && drops[i].tell_hooks),
+{
+    if 0 <= at < watched.len() {
+        assert(watched.contains(watched[at]));
+    }
+    if 0 <= at < claimed.len() {
+        assert(claimed.contains(claimed[at]));
+    }
+    if 0 <= at < resolved.len() {
+        assert(resolved.contains(resolved[at]));
     }
 }
 

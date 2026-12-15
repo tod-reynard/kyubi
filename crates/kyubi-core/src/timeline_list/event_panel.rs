@@ -1,0 +1,904 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The event panel: when it asks for newer rows, and what opening an event
+//! does when a panel may show it already.
+//!
+//! Properties TL-20 to TL-25 of component 36 of
+//! [verification.md](../../../../docs/verification.md). An event panel
+//! shows an event the room's timeline had not loaded, with the rows around
+//! it ([D68](../../../../docs/architecture.md#decision-records)). Its rows
+//! end where the context the homeserver gave ends, so it pages both ways:
+//! older rows by the timeline's own [`super::PageWatch`], newer rows by a
+//! [`NewerWatch`]. The shell converts and carries out; what it does is
+//! decided here (D15):
+//!
+//! - [`NewerWatch`] says when the panel asks its account's actor for newer
+//!   rows: while the last row on screen or the selected row is among the
+//!   last [`super::PAGE_THRESHOLD`] rows of its list, one request at a
+//!   time, and never once the end of the timeline is reached (TL-20 to
+//!   TL-22). It is the older rows' rule read from the end of the list
+//!   (TL-11 to TL-13).
+//! - [`open_event`] says what opening an event does: an event a panel
+//!   holds already is shown there, under that panel's number, and asked
+//!   for again only when its timeline failed; any other event gets a new
+//!   panel under a number no panel holds (TL-23, TL-24).
+//!
+//! Nothing here holds a Matrix identifier: accounts, rooms and events are
+//! the shell's numbers.
+#[cfg(verus_only)]
+use super::PAGE_THRESHOLD;
+use vstd::prelude::*;
+
+verus! {
+
+/// TL-20. Whether `place` is a row among the last
+/// [`super::PAGE_THRESHOLD`] rows of a list of `len` rows: it is a row of
+/// the list, and fewer than that many rows stand after it. A place at or
+/// past the list's length is no row.
+pub closed spec fn spec_among_last(len: usize, place: Option<usize>) -> bool {
+    place matches Some(at) && at < len && len - at <= PAGE_THRESHOLD
+}
+
+/// TL-20. Whether the last row on screen is among the last
+/// [`super::PAGE_THRESHOLD`] rows of a list of `len` rows, where the rows on
+/// screen end before the place `visible_end`. The last row on screen is the
+/// row before that place, and the list's last row where the place lies
+/// past the list. A screen that ends before the first row shows no row, and
+/// neither does the screen of an empty list.
+pub closed spec fn spec_screen_at_end(len: usize, visible_end: Option<usize>) -> bool {
+    visible_end matches Some(end) && 0 < end && 0 < len && (end >= len || len - end
+        < PAGE_THRESHOLD)
+}
+
+/// TL-20. Whether what a panel shows is near the end of its list: the last
+/// row on screen, or the selected row, is among the last
+/// [`super::PAGE_THRESHOLD`] rows.
+pub closed spec fn spec_near_end(seen: NewerSeen) -> bool {
+    spec_screen_at_end(seen.len, seen.visible_end) || spec_among_last(seen.len, seen.selected)
+}
+
+/// TL-20. Whether a page of newer rows is asked for: no request for newer
+/// rows is outstanding, the end of the timeline is not reached, and what
+/// the panel shows is near the end of its list.
+pub closed spec fn spec_newer_due(watch: NewerModel, seen: NewerSeen) -> bool {
+    !watch.outstanding && !watch.end_reached && spec_near_end(seen)
+}
+
+/// TL-20, TL-21. A watch after one look at the panel: a request is
+/// outstanding once one is asked for, and the watch is otherwise as it was.
+pub closed spec fn spec_newer_step(watch: NewerModel, seen: NewerSeen) -> NewerModel {
+    if spec_newer_due(watch, seen) {
+        NewerModel { outstanding: true, end_reached: false, stale: false }
+    } else {
+        watch
+    }
+}
+
+/// TL-21, TL-22. A watch after the actor answered. An answer to an
+/// outstanding request ends it, and marks the end reached when the answer
+/// says so and the list was not replaced since the request. An answer
+/// nobody waits for changes nothing.
+pub closed spec fn spec_newer_answered(watch: NewerModel, outcome: NewerOutcome) -> NewerModel {
+    if !watch.outstanding {
+        watch
+    } else {
+        NewerModel {
+            outstanding: false,
+            end_reached: watch.end_reached || (!watch.stale && outcome == NewerOutcome::Loaded {
+                reached_end: true,
+            }),
+            stale: false,
+        }
+    }
+}
+
+/// TL-22. A watch after the list was replaced: the end is not reached any
+/// more, and the answer to a request that is outstanding is stale.
+pub closed spec fn spec_newer_replaced(watch: NewerModel) -> NewerModel {
+    NewerModel { outstanding: watch.outstanding, end_reached: false, stale: watch.outstanding }
+}
+
+/// TL-23. Whether an event panel holds a target: it is of the same
+/// account, the same room and the same event. A panel of another account
+/// does not hold it, whatever its room and event are numbered.
+pub closed spec fn spec_holds_target(
+    panel: EventPanel,
+    account: u64,
+    room: u64,
+    target: EventTarget,
+) -> bool {
+    panel.account == account && panel.room == room && panel.target == target
+}
+
+/// TL-23, TL-24. Whether `open` is what opening `target` of (`account`,
+/// `room`) answers, over the event panels the shell holds and the number
+/// it would give a new one. Where a panel holds the target, the first
+/// listed that does is shown, under its own number, and its timeline is
+/// asked for again exactly when it failed. Where none does, a new panel is
+/// opened under the fresh number and its timeline is asked for, unless a
+/// panel holds that number already: then nothing is opened.
+pub closed spec fn spec_event_open(
+    shown: Seq<EventPanel>,
+    account: u64,
+    room: u64,
+    target: EventTarget,
+    fresh: u64,
+    open: EventOpen,
+) -> bool {
+    match open {
+        EventOpen::Held { number, ask } => exists|at: int|
+            {
+                &&& 0 <= at < shown.len()
+                &&& spec_holds_target(#[trigger] shown[at], account, room, target)
+                &&& forall|j: int|
+                    0 <= j < at ==> !spec_holds_target(#[trigger] shown[j], account, room, target)
+                &&& number == shown[at].number
+                &&& ask == (shown[at].load is Failed)
+            },
+        EventOpen::New { number } => {
+            &&& number == fresh
+            &&& forall|at: int|
+                0 <= at < shown.len() ==> !spec_holds_target(
+                    #[trigger] shown[at],
+                    account,
+                    room,
+                    target,
+                )
+            &&& forall|at: int| 0 <= at < shown.len() ==> (#[trigger] shown[at]).number != fresh
+        },
+        EventOpen::Refused => {
+            &&& forall|at: int|
+                0 <= at < shown.len() ==> !spec_holds_target(
+                    #[trigger] shown[at],
+                    account,
+                    room,
+                    target,
+                )
+            &&& exists|at: int| 0 <= at < shown.len() && (#[trigger] shown[at]).number == fresh
+        },
+    }
+}
+
+/// TL-23, TL-24. The event panels the shell holds once it has carried an
+/// answer out: a panel that is asked for again counts as asked for, a new
+/// panel is held, asked for, under its number, and nothing else changes.
+pub closed spec fn spec_after_open(
+    shown: Seq<EventPanel>,
+    account: u64,
+    room: u64,
+    target: EventTarget,
+    open: EventOpen,
+) -> Seq<EventPanel> {
+    match open {
+        EventOpen::Held { number, ask } => if ask {
+            Seq::new(
+                shown.len(),
+                |i: int|
+                    if shown[i].number == number && spec_holds_target(
+                        shown[i],
+                        account,
+                        room,
+                        target,
+                    ) {
+                        EventPanel {
+                            account: shown[i].account,
+                            room: shown[i].room,
+                            target: shown[i].target,
+                            number: shown[i].number,
+                            load: EventLoad::Asked,
+                        }
+                    } else {
+                        shown[i]
+                    },
+            )
+        } else {
+            shown
+        },
+        EventOpen::New { number } => shown.push(
+            EventPanel { account, room, target, number, load: EventLoad::Asked },
+        ),
+        EventOpen::Refused => shown,
+    }
+}
+
+/// What an event panel shows, for the trigger of its requests for newer
+/// rows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct NewerSeen {
+    /// The number of rows the panel's list holds now.
+    pub len: usize,
+    /// The place after the last row on screen, as the list's latest scroll
+    /// event gave it: the end of its visible range, which may lie past the
+    /// end of the list. `None` before the first such event, and again once
+    /// the list's rows have changed since it: the place is then stale.
+    pub visible_end: Option<usize>,
+    /// The place of the selected row, and of the panel's event until a row
+    /// is selected, when the list holds it.
+    pub selected: Option<usize>,
+}
+
+/// How the actor answered a request for newer rows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum NewerOutcome {
+    /// The request ended without an error.
+    Loaded {
+        /// Whether it hit the end of the timeline, as matrix-sdk-ui's
+        /// `paginate_forwards` reports it.
+        reached_end: bool,
+    },
+    /// The request failed.
+    Failed,
+}
+
+/// What a [`NewerWatch`] notes, as the specification reads it.
+pub ghost struct NewerModel {
+    /// Whether a request for newer rows is outstanding.
+    pub outstanding: bool,
+    /// Whether the end of the timeline is reached.
+    pub end_reached: bool,
+    /// Whether the list was replaced since the outstanding request was
+    /// asked for.
+    pub stale: bool,
+}
+
+/// What an event panel remembers of its requests for newer rows (TL-20 to
+/// TL-22). Its fields are private: a watch starts from
+/// [`NewerWatch::idle`] and changes only by its own steps.
+pub struct NewerWatch {
+    /// Whether a request is outstanding.
+    outstanding: bool,
+    /// Whether the end of the timeline is reached.
+    end_reached: bool,
+    /// Whether the list was replaced since the outstanding request.
+    stale: bool,
+}
+
+impl View for NewerWatch {
+    type V = NewerModel;
+
+    closed spec fn view(&self) -> NewerModel {
+        NewerModel {
+            outstanding: self.outstanding,
+            end_reached: self.end_reached,
+            stale: self.stale,
+        }
+    }
+}
+
+/// The event an event panel is opened on, as the shell holds it. Two
+/// targets are the same event exactly when they are the same variant with
+/// the same number.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EventTarget {
+    /// An entry of the room's pinned-events list, by its row key.
+    Pinned(u64),
+    /// A thread's root, by the thread's key.
+    Thread(u64),
+    /// The event a Matrix link named, by the number the link's answer
+    /// gave.
+    Link(u64),
+}
+
+/// Where an event panel's timeline stands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EventLoad {
+    /// Asked for, and neither rows nor a failure back since.
+    Asked,
+    /// Its rows arrived.
+    Shown,
+    /// The actor could not open it.
+    Failed,
+}
+
+/// One event panel the shell holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct EventPanel {
+    /// The account, as the shell numbers it.
+    pub account: u64,
+    /// The room, as the shell's interned key.
+    pub room: u64,
+    /// The event the panel was opened on.
+    pub target: EventTarget,
+    /// The panel's number: its context's key, under which the account's
+    /// actor keeps its timeline.
+    pub number: u64,
+    /// Where its timeline stands.
+    pub load: EventLoad,
+}
+
+/// What opening an event does (TL-23, TL-24).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EventOpen {
+    /// A panel holds the event: the layout is asked to show the panel of
+    /// this number, and where `ask` is set the account's actor is asked
+    /// for its timeline again, under the same number, and the panel counts
+    /// as asked for.
+    Held {
+        /// The number of the panel that holds the event.
+        number: u64,
+        /// Whether its timeline is asked for again.
+        ask: bool,
+    },
+    /// No panel holds the event: a panel is opened under this number, and
+    /// the account's actor is asked for its timeline.
+    New {
+        /// The new panel's number: the fresh one the shell passed.
+        number: u64,
+    },
+    /// No panel holds the event and the fresh number is one a panel holds:
+    /// nothing is opened and nothing is asked for.
+    Refused,
+}
+
+impl NewerWatch {
+    /// A watch with no request outstanding, for a timeline whose end is
+    /// not reached.
+    pub fn idle() -> (watch: NewerWatch)
+        ensures
+            watch@ == (NewerModel { outstanding: false, end_reached: false, stale: false }),
+    {
+        NewerWatch { outstanding: false, end_reached: false, stale: false }
+    }
+
+    /// Decides whether an event panel asks its account's actor for newer
+    /// rows now. `seen` is what the panel shows: the number of rows its
+    /// list holds, the place after the last row on screen, as the list's
+    /// latest scroll event gave it and only while the rows are as they
+    /// were then, and the place of the selected row as it is now.
+    ///
+    /// The shell asks after a scroll event, after a move of the selection
+    /// and after a batch of diffs that changed the rows, and at no other
+    /// time: not after an answer, not on a timer and not on a frame. So a
+    /// request goes out only on something the user did or on rows that
+    /// arrived, a failed request is not asked for again by its own answer,
+    /// and a place on screen that the rows have since moved away from asks
+    /// for nothing.
+    ///
+    /// - TL-20: a page of newer rows is asked for exactly when no request
+    ///   for newer rows is outstanding, the end of the timeline is not
+    ///   reached, and the last row on screen or the selected row is among
+    ///   the last [`super::PAGE_THRESHOLD`] rows of the list. A screen that
+    ///   shows no row, a selected place that is no row of the list and an
+    ///   empty list ask for nothing.
+    /// - TL-21: once a page is asked for, a request is outstanding, and
+    ///   while one is outstanding none is asked for: one request at a time.
+    ///   A step that asks for nothing leaves the watch as it was.
+    /// - TL-25: the function has no precondition and never panics.
+    pub fn step(&mut self, seen: NewerSeen) -> (ask: bool)
+        ensures
+            ask == spec_newer_due(old(self)@, seen),
+            final(self)@ == spec_newer_step(old(self)@, seen),
+            // TL-20. Only near the end, and never past the end.
+            ask ==> (seen.visible_end matches Some(end) && 0 < end && 0 < seen.len && seen.len < end
+                + PAGE_THRESHOLD) || (seen.selected matches Some(place) && place < seen.len
+                && seen.len - place <= PAGE_THRESHOLD),
+            ask ==> !old(self)@.end_reached,
+            // TL-21. One request at a time.
+            ask ==> !old(self)@.outstanding && final(self)@.outstanding,
+            old(self)@.outstanding ==> !ask,
+            !ask ==> final(self)@ == old(self)@,
+    {
+        // A stub (D71): the verus-prover writes the body. It asks for
+        // nothing and leaves the watch, which the contract refuses
+        // wherever a page is due. It reads the watch and its argument so
+        // that the build without Verus has none unused.
+        let _ = (&self.outstanding, seen);
+        false
+    }
+
+    /// Notes the actor's answer to a request for newer rows.
+    ///
+    /// - TL-21: the answer ends the outstanding request, whatever it says,
+    ///   so a failed request may be asked for again at a later step.
+    /// - TL-22: the end of the timeline counts as reached when the answer
+    ///   says so and the list was not replaced since the request was asked
+    ///   for. An answer nobody waits for changes nothing.
+    /// - TL-25: the function has no precondition and never panics.
+    ///
+    /// It does not say whether the shell steps the watch again: the older
+    /// rows' rule for that (TL-19) rests on a reading the owner has not
+    /// confirmed, and is not taken over here.
+    pub fn answered(&mut self, outcome: NewerOutcome)
+        ensures
+            final(self)@ == spec_newer_answered(old(self)@, outcome),
+            // TL-21. No request is outstanding afterwards, and an answer
+            // nobody waits for changes nothing.
+            !final(self)@.outstanding,
+            !old(self)@.outstanding ==> final(self)@ == old(self)@,
+            // TL-22. The end is newly reached only by an answer that says
+            // so, to a request made since the list was last replaced.
+            final(self)@.end_reached && !old(self)@.end_reached ==> old(self)@.outstanding && !old(
+                self,
+            )@.stale && outcome == (NewerOutcome::Loaded { reached_end: true }),
+            old(self)@.end_reached ==> final(self)@.end_reached,
+    {
+        // A stub (D71): the verus-prover writes the body. It notes
+        // nothing, which the contract refuses wherever a request is
+        // outstanding. It reads the watch and its argument so that the
+        // build without Verus has none unused.
+        let _ = (&self.outstanding, &self.stale, outcome);
+    }
+
+    /// Notes that the list was replaced: the panel's rows arrived whole,
+    /// or a batch held a clear or a reset, after which the list holds the
+    /// rows around the panel's event again.
+    ///
+    /// - TL-22: the end of the timeline is not reached any more, and the
+    ///   answer to a request that is outstanding will not mark it reached.
+    /// - TL-21: an outstanding request stays outstanding.
+    /// - TL-25: the function has no precondition and never panics.
+    pub fn replaced(&mut self)
+        ensures
+            final(self)@ == spec_newer_replaced(old(self)@),
+            !final(self)@.end_reached,
+            final(self)@.outstanding == old(self)@.outstanding,
+    {
+        // A stub (D71): the verus-prover writes the body. It notes
+        // nothing, which the contract refuses wherever the end is reached
+        // or a request is outstanding that was not stale. It reads the
+        // watch so that the build without Verus has no unused `self`.
+        let _ = (&self.outstanding, &self.end_reached);
+    }
+}
+
+/// Decides what opening the event `target` of (`account`, `room`) in an
+/// event panel does. `shown` holds every event panel the shell holds, each
+/// with its account, room, event, number and where its timeline stands;
+/// `fresh` is the number the shell would give a new panel, which no
+/// context of the workspace holds.
+///
+/// The shell asks whenever an event is to open in an event panel, and
+/// carries the answer out at once: it has the layout show the panel of the
+/// answer's number, sends the actor's request where the answer asks for
+/// one, counts the panel as asked for from then on, and takes the fresh
+/// number as used exactly when the answer is [`EventOpen::New`].
+///
+/// - TL-23: where a panel holds the event (the same account, room and
+///   event) the first listed that does is shown, under its own number, and
+///   its timeline is asked for again exactly when it failed: a panel that
+///   was asked for and has no answer yet, and one that shows its rows, are
+///   not asked for again.
+/// - TL-24: where no panel holds the event, a new panel is opened under
+///   the fresh number and its timeline is asked for, and no panel shown
+///   holds that number. Where one does, nothing is opened.
+/// - TL-25: the function has no precondition and never panics.
+pub fn open_event(
+    shown: &[EventPanel],
+    account: u64,
+    room: u64,
+    target: EventTarget,
+    fresh: u64,
+) -> (open: EventOpen)
+    ensures
+// The rule, by its specification function.
+
+        spec_event_open(shown@, account, room, target, fresh, open),
+        // TL-23 again, in literal terms. A panel is shown again exactly
+        // when one holds the event, under the number of a panel that holds
+        // it, and asked for again only when that panel failed.
+        open is Held <==> exists|at: int|
+            0 <= at < shown@.len() && (#[trigger] shown@[at]).account == account && shown@[at].room
+                == room && shown@[at].target == target,
+        open matches EventOpen::Held { number, ask } ==> exists|at: int|
+            0 <= at < shown@.len() && (#[trigger] shown@[at]).account == account && shown@[at].room
+                == room && shown@[at].target == target && shown@[at].number == number && (ask
+                <==> shown@[at].load is Failed),
+        // TL-24 again. A new panel takes the fresh number, which no panel
+        // shown holds; and nothing is opened only where one holds it.
+        open matches EventOpen::New { number } ==> number == fresh && forall|at: int|
+            0 <= at < shown@.len() ==> (#[trigger] shown@[at]).number != number,
+        open is Refused ==> exists|at: int|
+            0 <= at < shown@.len() && (#[trigger] shown@[at]).number == fresh,
+{
+    // A stub (D71): the verus-prover writes the body. It opens nothing,
+    // which the contract refuses wherever a panel holds the event or the
+    // fresh number is free. It reads its arguments so that the build
+    // without Verus has no unused one.
+    let _ = (shown, account, room, target, fresh);
+    EventOpen::Refused
+}
+
+/// TL-20, in values. Of a list of 30 rows the last ten are places 20 to
+/// 29, so a screen is near the end when it ends before place 21 or later;
+/// a screen that ends past the list shows its last row; a selected place
+/// past the list is no row; and a list of at most ten rows is near its end
+/// at every row.
+pub proof fn lemma_tl20_cases()
+    ensures
+        PAGE_THRESHOLD == 10,
+        ({
+            let idle = NewerModel { outstanding: false, end_reached: false, stale: false };
+            let out = NewerModel { outstanding: true, end_reached: false, stale: false };
+            let ended = NewerModel { outstanding: false, end_reached: true, stale: false };
+            let at = |end: Option<usize>, selected: Option<usize>|
+                NewerSeen { len: 30, visible_end: end, selected };
+            // The screen: its last row is the one before the place given.
+            &&& spec_newer_due(idle, at(Some(30), None))
+            &&& spec_newer_due(idle, at(Some(21), None))
+            &&& !spec_newer_due(idle, at(Some(20), None))
+            &&& !spec_newer_due(
+                idle,
+                at(Some(1), None),
+            )
+            // A screen that ends past the list shows the list's last row;
+            // one that ends before the first row shows none.
+            &&& spec_newer_due(idle, at(Some(31), None))
+            &&& spec_newer_due(idle, at(Some(45), None))
+            &&& !spec_newer_due(
+                idle,
+                at(Some(0), None),
+            )
+            // The selected row.
+            &&& spec_newer_due(idle, at(None, Some(29)))
+            &&& spec_newer_due(idle, at(None, Some(20)))
+            &&& !spec_newer_due(idle, at(None, Some(19)))
+            &&& !spec_newer_due(idle, at(None, Some(30)))
+            &&& !spec_newer_due(
+                idle,
+                at(None, Some(31)),
+            )
+            // Either is enough, and neither asks for nothing.
+            &&& spec_newer_due(idle, at(Some(6), Some(25)))
+            &&& spec_newer_due(idle, at(Some(26), Some(5)))
+            &&& !spec_newer_due(idle, at(Some(6), Some(5)))
+            &&& !spec_newer_due(
+                idle,
+                at(None, None),
+            )
+            // An empty list asks for nothing, whatever its screen is said
+            // to hold.
+            &&& !spec_newer_due(idle, NewerSeen { len: 0, visible_end: Some(1), selected: None })
+            &&& !spec_newer_due(idle, NewerSeen { len: 0, visible_end: Some(0), selected: Some(0) })
+            &&& !spec_newer_due(
+                idle,
+                NewerSeen { len: 0, visible_end: None, selected: None },
+            )
+            // A short list is near its end everywhere.
+            &&& spec_newer_due(idle, NewerSeen { len: 5, visible_end: Some(1), selected: None })
+            &&& spec_newer_due(idle, NewerSeen { len: 10, visible_end: Some(1), selected: None })
+            &&& !spec_newer_due(idle, NewerSeen { len: 11, visible_end: Some(1), selected: None })
+            &&& spec_newer_due(idle, NewerSeen { len: 10, visible_end: None, selected: Some(0) })
+            &&& !spec_newer_due(
+                idle,
+                NewerSeen { len: 11, visible_end: None, selected: Some(0) },
+            )
+            // Not while a request is out, and not past the end.
+            &&& !spec_newer_due(out, at(Some(30), Some(29)))
+            &&& !spec_newer_due(
+                ended,
+                at(Some(30), Some(29)),
+            )
+            // The step.
+            &&& spec_newer_step(idle, at(Some(30), None)) == out
+            &&& spec_newer_step(idle, at(Some(1), None)) == idle
+            &&& spec_newer_step(out, at(Some(30), None)) == out
+            &&& spec_newer_step(ended, at(Some(30), None)) == ended
+        }),
+{
+}
+
+/// TL-20. When a page of newer rows is asked for: exactly when no request
+/// is outstanding, the end is not reached, and the last row on screen or
+/// the selected row is a row of the list with fewer than
+/// [`super::PAGE_THRESHOLD`] rows after it, where the last row on screen
+/// is the row before the place the screen ends at, or the list's last
+/// row. A panel that shows neither asks for nothing, and neither does an
+/// empty list.
+pub proof fn lemma_tl20_newer_rows_are_asked_near_the_end(watch: NewerModel, seen: NewerSeen)
+    ensures
+        spec_near_end(seen) <==> (seen.visible_end matches Some(end) && 0 < end && 0 < seen.len
+            && seen.len < end + 10) || (seen.selected matches Some(place) && place < seen.len
+            && seen.len - place <= 10),
+        spec_newer_due(watch, seen) <==> !watch.outstanding && !watch.end_reached && spec_near_end(
+            seen,
+        ),
+        !spec_near_end(NewerSeen { len: seen.len, visible_end: None, selected: None }),
+        seen.len == 0 ==> !spec_near_end(seen),
+{
+}
+
+/// TL-21. One request for newer rows at a time. A step that asks leaves a
+/// request outstanding; while one is outstanding no step asks, whatever the
+/// panel shows; a step that does not ask and a replaced list leave an
+/// outstanding request outstanding; and only an answer ends it. So of two
+/// steps with no answer between them at most one asks. After a failed
+/// request a later step may ask again.
+pub proof fn lemma_tl21_one_request_at_a_time(
+    watch: NewerModel,
+    seen: NewerSeen,
+    later: NewerSeen,
+    outcome: NewerOutcome,
+)
+    ensures
+        spec_newer_due(watch, seen) ==> spec_newer_step(watch, seen).outstanding,
+        watch.outstanding ==> !spec_newer_due(watch, seen) && spec_newer_step(watch, seen) == watch,
+        watch.outstanding ==> spec_newer_replaced(watch).outstanding,
+        !spec_newer_answered(watch, outcome).outstanding,
+        !watch.outstanding ==> spec_newer_answered(watch, outcome) == watch,
+        !(spec_newer_due(watch, seen) && spec_newer_due(spec_newer_step(watch, seen), later)),
+        !(spec_newer_due(watch, seen) && spec_newer_due(
+            spec_newer_replaced(spec_newer_step(watch, seen)),
+            later,
+        )),
+        spec_newer_due(watch, seen) ==> spec_newer_due(
+            spec_newer_answered(spec_newer_step(watch, seen), NewerOutcome::Failed),
+            seen,
+        ),
+{
+}
+
+/// TL-22. The end of the timeline. Once it is reached no step asks, until
+/// the list is replaced. It is reached only by an answer that says so, to a
+/// request that was asked for after the list was last replaced: an answer
+/// that says otherwise, a failed request, an answer nobody waits for and an
+/// answer to a request the list was replaced under leave it as it was. A
+/// replaced list forgets it.
+pub proof fn lemma_tl22_nothing_is_asked_past_the_end(
+    watch: NewerModel,
+    seen: NewerSeen,
+    outcome: NewerOutcome,
+)
+    ensures
+        watch.end_reached ==> !spec_newer_due(watch, seen),
+        spec_newer_answered(watch, outcome).end_reached <==> watch.end_reached || (watch.outstanding
+            && !watch.stale && outcome == (NewerOutcome::Loaded { reached_end: true })),
+        !spec_newer_replaced(watch).end_reached,
+        spec_newer_due(watch, seen) ==> {
+            let asked = spec_newer_step(watch, seen);
+            &&& spec_newer_answered(asked, NewerOutcome::Loaded { reached_end: true }).end_reached
+            &&& !spec_newer_answered(asked, NewerOutcome::Loaded { reached_end: false }).end_reached
+            &&& !spec_newer_answered(asked, NewerOutcome::Failed).end_reached
+            &&& !spec_newer_answered(
+                spec_newer_replaced(asked),
+                NewerOutcome::Loaded { reached_end: true },
+            ).end_reached
+            &&& spec_newer_due(
+                spec_newer_answered(
+                    spec_newer_replaced(asked),
+                    NewerOutcome::Loaded { reached_end: true },
+                ),
+                seen,
+            )
+        },
+{
+}
+
+/// TL-23 and TL-24, in values. Account 1 holds three event panels: number
+/// 10 on pinned entry 5 of room 3, shown; number 11 on thread 5 of room 3,
+/// failed; and number 12 on pinned entry 5 of room 4, asked for.
+pub proof fn lemma_tl23_cases()
+    ensures
+        ({
+            let pinned = EventTarget::Pinned(5);
+            let thread = EventTarget::Thread(5);
+            let shown = seq![
+                EventPanel {
+                    account: 1,
+                    room: 3,
+                    target: pinned,
+                    number: 10,
+                    load: EventLoad::Shown,
+                },
+                EventPanel {
+                    account: 1,
+                    room: 3,
+                    target: thread,
+                    number: 11,
+                    load: EventLoad::Failed,
+                },
+                EventPanel {
+                    account: 1,
+                    room: 4,
+                    target: pinned,
+                    number: 12,
+                    load: EventLoad::Asked,
+                },
+            ];
+            // A panel that shows the event is shown again and not asked
+            // for.
+            &&& spec_event_open(shown, 1, 3, pinned, 20, EventOpen::Held { number: 10, ask: false })
+            &&& !spec_event_open(shown, 1, 3, pinned, 20, EventOpen::Held { number: 10, ask: true })
+            &&& !spec_event_open(
+                shown,
+                1,
+                3,
+                pinned,
+                20,
+                EventOpen::New { number: 20 },
+            )
+            // One that was asked for and has no answer yet is not asked
+            // for again.
+            &&& spec_event_open(
+                shown,
+                1,
+                4,
+                pinned,
+                20,
+                EventOpen::Held { number: 12, ask: false },
+            )
+            // One that failed is asked for again, under its number.
+            &&& spec_event_open(shown, 1, 3, thread, 20, EventOpen::Held { number: 11, ask: true })
+            &&& !spec_event_open(
+                shown,
+                1,
+                3,
+                thread,
+                20,
+                EventOpen::Held { number: 11, ask: false },
+            )
+            &&& !spec_event_open(
+                shown,
+                1,
+                3,
+                thread,
+                20,
+                EventOpen::Held { number: 10, ask: true },
+            )
+            // The same numbers under another kind of target, in another
+            // room or of another account are another event: a new panel,
+            // under the fresh number.
+            &&& spec_event_open(
+                shown,
+                1,
+                3,
+                EventTarget::Link(5),
+                20,
+                EventOpen::New { number: 20 },
+            )
+            &&& spec_event_open(shown, 1, 5, pinned, 20, EventOpen::New { number: 20 })
+            &&& spec_event_open(shown, 2, 3, pinned, 20, EventOpen::New { number: 20 })
+            &&& !spec_event_open(
+                shown,
+                2,
+                3,
+                pinned,
+                20,
+                EventOpen::Held { number: 10, ask: false },
+            )
+            &&& !spec_event_open(
+                shown,
+                2,
+                3,
+                pinned,
+                20,
+                EventOpen::New { number: 21 },
+            )
+            // A fresh number a panel holds opens nothing.
+            &&& spec_event_open(shown, 2, 3, pinned, 11, EventOpen::Refused)
+            &&& !spec_event_open(shown, 2, 3, pinned, 11, EventOpen::New { number: 11 })
+            &&& !spec_event_open(
+                shown,
+                2,
+                3,
+                pinned,
+                20,
+                EventOpen::Refused,
+            )
+            // But an event a panel holds is shown there whatever the
+            // fresh number is.
+            &&& spec_event_open(
+                shown,
+                1,
+                3,
+                pinned,
+                11,
+                EventOpen::Held { number: 10, ask: false },
+            )
+            // With no panel held, any event opens a new one.
+            &&& spec_event_open(
+                Seq::<EventPanel>::empty(),
+                1,
+                3,
+                pinned,
+                0,
+                EventOpen::New { number: 0 },
+            )
+        }),
+{
+}
+
+/// TL-23 and TL-24. The rule gives one answer: two answers it allows for
+/// the same panels, event and fresh number are the same answer.
+pub proof fn lemma_tl23_one_answer(
+    shown: Seq<EventPanel>,
+    account: u64,
+    room: u64,
+    target: EventTarget,
+    fresh: u64,
+    open: EventOpen,
+    other: EventOpen,
+)
+    ensures
+        spec_event_open(shown, account, room, target, fresh, open) && spec_event_open(
+            shown,
+            account,
+            room,
+            target,
+            fresh,
+            other,
+        ) ==> open == other,
+{
+}
+
+/// TL-23. An event is asked for once. Once the shell has carried an answer
+/// that opened or showed a panel out, opening the same event again,
+/// whatever the fresh number then is, shows the same panel, under the same
+/// number, and asks for nothing: also right after a failed panel was asked
+/// for again, before its timeline answered.
+pub proof fn lemma_tl23_a_second_open_asks_nothing(
+    shown: Seq<EventPanel>,
+    account: u64,
+    room: u64,
+    target: EventTarget,
+    fresh: u64,
+    open: EventOpen,
+    later_fresh: u64,
+    later: EventOpen,
+)
+    ensures
+        spec_event_open(shown, account, room, target, fresh, open) && !(open is Refused)
+            && spec_event_open(
+            spec_after_open(shown, account, room, target, open),
+            account,
+            room,
+            target,
+            later_fresh,
+            later,
+        ) ==> later == (EventOpen::Held {
+            number: match open {
+                EventOpen::Held { number, ask } => number,
+                EventOpen::New { number } => number,
+                EventOpen::Refused => 0,
+            },
+            ask: false,
+        }),
+{
+}
+
+/// TL-24. The panels stay apart. Where no two panels the shell holds hold
+/// one event, and no two hold one number, the same is so once an answer is
+/// carried out; a new panel is one more panel, held under the fresh number
+/// for the event asked for; and every other answer leaves the number of
+/// panels, and every panel's account, room, event and number, as they
+/// were.
+pub proof fn lemma_tl24_the_panels_stay_apart(
+    shown: Seq<EventPanel>,
+    account: u64,
+    room: u64,
+    target: EventTarget,
+    fresh: u64,
+    open: EventOpen,
+)
+    ensures
+        spec_event_open(shown, account, room, target, fresh, open) ==> {
+            let after = spec_after_open(shown, account, room, target, open);
+            &&& (forall|a: int, b: int|
+                0 <= a < b < shown.len() ==> (#[trigger] shown[a]).number != (
+                #[trigger] shown[b]).number) ==> (forall|a: int, b: int|
+                0 <= a < b < after.len() ==> (#[trigger] after[a]).number != (
+                #[trigger] after[b]).number)
+            &&& (forall|a: int, b: int|
+                0 <= a < b < shown.len() ==> !spec_holds_target(
+                    #[trigger] shown[a],
+                    (#[trigger] shown[b]).account,
+                    shown[b].room,
+                    shown[b].target,
+                )) ==> (forall|a: int, b: int|
+                0 <= a < b < after.len() ==> !spec_holds_target(
+                    #[trigger] after[a],
+                    (#[trigger] after[b]).account,
+                    after[b].room,
+                    after[b].target,
+                ))
+            &&& open is New ==> after.len() == shown.len() + 1 && after[shown.len() as int] == (
+            EventPanel { account, room, target, number: fresh, load: EventLoad::Asked })
+            &&& !(open is New) ==> after.len() == shown.len()
+            &&& forall|i: int|
+                0 <= i < shown.len() ==> (#[trigger] after[i]).account == shown[i].account
+                    && after[i].room == shown[i].room && after[i].target == shown[i].target
+                    && after[i].number == shown[i].number
+        },
+{
+}
+
+} // verus!

@@ -142,17 +142,17 @@ pub fn newly_failed(held: &[SendRow], carried: &[SendRow]) -> (heard: Vec<usize>
                 0 <= j < i && (#[trigger] carried@[j]).key == carried@[i as int].key ==> !(
                 carried@[j].origin is Failed)) ==> heard@.contains(i),
         // So is a local echo the batch itself brings and then fails: a row
-        // the batch carries as something else is heard at the first place
-        // after it that carries it as failed.
-        forall|i: usize, j: int|
-            #![trigger heard@.contains(i), carried@[j]]
-            i < carried@.len() && 0 <= j < i && carried@[j].key == carried@[i as int].key && !(
-            carried@[j].origin is Failed) && carried@[i as int].origin is Failed && (forall|k: int|
-                j < k < i ==> (#[trigger] carried@[k]).key != carried@[i as int].key) && (forall|
-                k: int,
+        // the batch carries before as something else, and at no earlier
+        // place as failed, is heard at the first place that carries it as
+        // failed.
+        forall|i: usize|
+            #![trigger heard@.contains(i)]
+            i < carried@.len() && carried@[i as int].origin is Failed && (exists|j: int|
+                0 <= j < i && (#[trigger] carried@[j]).key == carried@[i as int].key) && (forall|
+                j: int,
             |
-                0 <= k < j && (#[trigger] carried@[k]).key == carried@[i as int].key ==> !(
-                carried@[k].origin is Failed)) ==> heard@.contains(i),
+                0 <= j < i && (#[trigger] carried@[j]).key == carried@[i as int].key ==> !(
+                carried@[j].origin is Failed)) ==> heard@.contains(i),
         // A row that was failed already and is only drawn again is not
         // heard, and neither is a row never seen that arrives failed: where
         // the batch carries a row as failed at every place it carries it,
@@ -902,6 +902,93 @@ pub proof fn lemma_an10_no_failure_no_announcement(
                 assert(carried[j].origin is Failed);
             }
         }
+    }
+}
+
+/// AN-10. The latest place before `at` at which the batch carries a row
+/// of `key`, where it carries one.
+proof fn lemma_latest_before(carried: Seq<SendRow>, at: int, key: u64) -> (j: int)
+    requires
+        0 <= at <= carried.len(),
+        exists|j: int| 0 <= j < at && (#[trigger] carried[j]).key == key,
+    ensures
+        0 <= j < at,
+        carried[j].key == key,
+        forall|k: int| j < k < at ==> (#[trigger] carried[k]).key != key,
+    decreases at,
+{
+    if carried[at - 1].key == key {
+        at - 1
+    } else {
+        let seen = choose|j: int| 0 <= j < at && (#[trigger] carried[j]).key == key;
+        assert(seen < at - 1);
+        lemma_latest_before(carried, at - 1, key)
+    }
+}
+
+/// AN-10, the restatement of 2026-12-14, one way. [`newly_failed`]'s
+/// clause on a local echo was frozen over two places, a failed row and
+/// the latest earlier row of its key, and stands over the failed row
+/// alone now. Whatever the batch and the answer, the clause the contract
+/// states (on the left) gives the clause over two places (on the right,
+/// as it was frozen): where the latest earlier row of the key is no
+/// failed send and none before it is, the batch carries the key before
+/// and never as failed.
+pub proof fn lemma_an10_echo_gives_the_latest_row_clause(carried: Seq<SendRow>, heard: Seq<usize>)
+    ensures
+        (forall|i: usize|
+            #![trigger heard.contains(i)]
+            i < carried.len() && carried[i as int].origin is Failed && (exists|j: int|
+                0 <= j < i && (#[trigger] carried[j]).key == carried[i as int].key) && (forall|
+                j: int,
+            |
+                0 <= j < i && (#[trigger] carried[j]).key == carried[i as int].key ==> !(
+                carried[j].origin is Failed)) ==> heard.contains(i)) ==> (forall|i: usize, j: int|
+            #![trigger heard.contains(i), carried[j]]
+            i < carried.len() && 0 <= j < i && carried[j].key == carried[i as int].key && !(
+            carried[j].origin is Failed) && carried[i as int].origin is Failed && (forall|k: int|
+                j < k < i ==> (#[trigger] carried[k]).key != carried[i as int].key) && (forall|
+                k: int,
+            |
+                0 <= k < j && (#[trigger] carried[k]).key == carried[i as int].key ==> !(
+                carried[k].origin is Failed)) ==> heard.contains(i)),
+{
+}
+
+/// AN-10, the restatement of 2026-12-14, the other way. For any place
+/// `i` of the batch there is a place `latest` at which the clause over
+/// two places said of `i` (on the left, with `latest` as its second
+/// place) what the clause the contract states says of it (on the right):
+/// the latest place before `i` that carries its key. Holding at every
+/// place, this is that the clause over two places gives the contract's.
+/// It is stated a place at a time because the clause over two places,
+/// held as a fact, matches the rows its own `forall` names and matches
+/// them again without end: the fault the restatement removes.
+pub proof fn lemma_an10_latest_row_clause_gives_echo(
+    carried: Seq<SendRow>,
+    heard: Seq<usize>,
+    i: usize,
+) -> (latest: int)
+    ensures
+        (i < carried.len() && 0 <= latest < i && carried[latest].key == carried[i as int].key && !(
+        carried[latest].origin is Failed) && carried[i as int].origin is Failed && (forall|k: int|
+            latest < k < i ==> (#[trigger] carried[k]).key != carried[i as int].key) && (forall|
+            k: int,
+        |
+            0 <= k < latest && (#[trigger] carried[k]).key == carried[i as int].key ==> !(
+            carried[k].origin is Failed)) ==> heard.contains(i)) ==> (i < carried.len()
+            && carried[i as int].origin is Failed && (exists|j: int|
+            0 <= j < i && (#[trigger] carried[j]).key == carried[i as int].key) && (forall|j: int|
+            0 <= j < i && (#[trigger] carried[j]).key == carried[i as int].key ==> !(
+            carried[j].origin is Failed)) ==> heard.contains(i)),
+{
+    if i < carried.len() && carried[i as int].origin is Failed && (exists|j: int|
+        0 <= j < i && (#[trigger] carried[j]).key == carried[i as int].key) && (forall|j: int|
+        0 <= j < i && (#[trigger] carried[j]).key == carried[i as int].key ==> !(
+        carried[j].origin is Failed)) {
+        lemma_latest_before(carried, i as int, carried[i as int].key)
+    } else {
+        0
     }
 }
 
