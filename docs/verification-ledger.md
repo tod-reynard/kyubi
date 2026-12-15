@@ -28101,3 +28101,1690 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   noticed while proving. The corrections dated 2026-12-15 in the
   specifier's entries of batch S3 are this session's, for slips the
   specifier reported.
+
+### 2026-12-15, The fourth independent mutation pass (D84), not verified
+
+- **Component and properties**: no component of its own and no proof.
+  This is the fourth pass that [D84](architecture.md#decision-records)
+  asks for, counting as the third the entry "The second mutation pass's
+  open mutants run again (D84)". It goes over the rules proved on
+  2026-12-14 and 2026-12-15 and now on `master`: GT-14 as restated and
+  GT-15 to GT-17 (component 8), PN-1 to PN-4 (component 40), AN-10 as
+  restated (component 34), TH-14 to TH-17 (component 27), TL-20 to TL-25
+  (component 36), RN-12 to RN-15 (component 31) and RG-13 to RG-16
+  (component 29), in eleven files of `kyubi-core` at `69c79760`. It ran
+  mutants of its own and every planned mutant of those rules' eleven
+  entries that can be written against the signatures as frozen, 184 of
+  188; no earlier pass ran any of them. Nothing was attempted to prove,
+  so the outcome word is "not verified"; what the pass found is under
+  *Mutants*: of 409 mutants, 390 are rejected by a run and 15 by an
+  argument from a frozen statement, one passes the whole gate (RG-14, a
+  spec function loosened), and 3 are refused by Verus without any frozen
+  statement being false of them. No change to an exec body alone was
+  accepted.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`, `vstd`
+  `=0.0.0-2026-11-22-0344`, Rust 1.100.0.
+
+- **Model and effort**: `claude-fable-5-2` at the effort the harness set
+  for the session (80; the brief names none), in Claude Code, as a
+  delegated T3 Code child task. It is neither the specifier nor the
+  prover of any of these rules. Until the last run had ended it read the
+  design documents, the property sections of verification.md, and the
+  eleven source files through a filter that leaves out the bodies of
+  proof functions, `proof` blocks, loop invariants and `assert` blocks.
+  So it read the exec bodies, which the brief's list of what may be read
+  does not name and a mutant of a body needs, and the statements and doc
+  comments of the private lemmas and helpers, which are no proof bodies.
+  A script compared every public header, `requires`, `ensures` and spec
+  function of those files at `69c79760` with the commits that froze
+  them: the same. It read each gate log through a summary that prints an
+  error's kind, file, line and enclosing function and, for a failed
+  postcondition or precondition, the clause. It wrote its own mutants
+  before it read the specifiers' *Mutants* fields, but for two written
+  late, which their lines say. What it saw of the proofs before the last
+  run, against the rule: a script of its own printed two lines of
+  `thread_rules/wait.rs` that call the private `lemma_case_targets` and
+  `lemma_case_nearest`; the filter let through a `broadcast use` line of
+  `collect_dropped` and the line `hide(spec_was_unfailed);` of
+  `newly_failed` with its comment; a search printed three loop-invariant
+  lines of `registry.rs`'s `same_text`, which is none of these rules;
+  the prover's note on the trigger of `check_contexts`, which the brief
+  names, quotes one line of the private lemma's proof; and the summary
+  of a failed precondition quotes the call, so the three calls of the
+  private `lemma_twice_in_literal_terms`,
+  `lemma_core_defined_in_literal_terms` and
+  `lemma_unknown_in_literal_terms` in `check_contexts`'s proof block
+  were seen, and that the public AN-10 lemmas call the private
+  `lemma_unfailed_seen`. After the last run it read the proofs at the
+  lines the errors name, to say what each failed step proves, and the
+  proof of `lemma_unknown_in_literal_terms`. The harness's advisor tool
+  (a stronger reviewer model that reads the transcript) was called twice
+  before the commit that holds this entry. The first call, before a
+  mutant ran, was on the plan. The second, while the second chain of
+  runs went, asked for a run of unchanged clones as a control; for the
+  survivor in a form that changes the body too; for the three
+  misreadings of `registry/contexts.rs` that shared a run to be run
+  apart unless their failed statements cannot share a spec function,
+  which they cannot; for mutants aimed at the inputs that the arguments
+  had shown no public lemma to cover, which gave the two late ones; and
+  for corrections to one argument's wording and to this field. A third
+  call followed the commit that first held this entry (`9ae1cf05`; a
+  first attempt at it timed out), and a later commit holds what it
+  changed: whose the contract of `core_place` is, the seven clauses of
+  finding 4, that AN-10 fell short with room left, and the note on slips
+  of private helpers. No other model worked on it.
+
+- **Size**: no exec line and no proof line changed. 409 mutants have a
+  result: 151 misreadings and 154 slips of the pass's own, and 24
+  misreadings and 80 slips from the specifiers' plans that are not among
+  its own. 80 of its own are planned ones too, so 184 of the 188 planned
+  mutants have a result. 37 change only a reading that an open question
+  holds. Two of its own were written late, after the plans were read and
+  the first results seen. Not mutants, and not counted: twelve probes of
+  the trigger of `check_contexts`' clause, and 39 unchanged clones as a
+  control.
+
+- **Effort**: one agent session, continued four times after its context
+  was summarized, from 03:25 UTC on 2026-12-15 by the shell's clock; its
+  last run ended at 05:56 UTC. The mutants ran on one copy of the tree
+  at `69c79760` (`git archive`), with a `target` of its own, one run at
+  a time, with `CARGO_BUILD_JOBS=2`. The copy's gate without a mutant:
+  4152 verified, 0 errors, 6.6 minutes with the build of `vstd`. 33 runs
+  of the whole gate with `--no-cheating` count (101.3 minutes together,
+  2.5 to 4.2 minutes each, from the runs' own start and end times): five
+  of slips as clones (61, 51, 42, 34 and 46 slips), 24 of misreadings
+  (one to 18 in a run; 9 held one), three of probes and one of the 39
+  control clones. No run was stopped and none counts for nothing. After
+  every run the copy was restored from a pristine copy and compared with
+  it: the same each time. The commit that holds this entry stands on a
+  later `master` (`05ec373b`); no file of `kyubi-core` differs between
+  `69c79760` and it.
+
+- **Exec bugs a failed proof exposed**: none. The pass runs no proof of
+  the code as committed but the gate above.
+
+- **Second statements**: not this entry's to give. What the pass shows
+  about them is under *Mutants*: for each misreading, the statement that
+  rejected it. Of the 175 misreadings, 152 failed the statement of a
+  public lemma, 4 more failed only a clause of an exec contract that
+  does not rest on the changed spec function, and 15 failed only in
+  proof steps or private helpers and are rejected by an argument: the
+  line names an input on which a frozen statement is false under the
+  mutant. Verus did not report that statement itself, because it checks
+  each function against the others' statements and the error falls in a
+  helper, or because a failed proof step inside the public lemma is
+  assumed for the rest of its proof. That is an argument, not a run. The
+  other 4 are findings 1 to 3 below. What the runs show of single
+  lemmas:
+  - No error in any run: `lemma_an10_echo_gives_the_latest_row_clause`,
+    `lemma_an10_latest_row_clause_gives_echo`,
+    `lemma_gt14_by_place_gives_by_room` and
+    `lemma_gt14_by_room_gives_by_place`, which say that a clause as
+    restated and the clause as first frozen give each other, and read no
+    spec function; and `lemma_th15_one_answer` and
+    `lemma_tl23_one_answer`, which say that the rule gives one answer
+    and are true of every misreading that still gives one.
+  - `lemma_an10_cases` rejected no misreading by its statement and nine
+    in steps of its proof; `lemma_an10_no_failure_no_announcement` none
+    by its statement and three in steps;
+    `lemma_tl23_a_second_open_asks_nothing` none by its statement and
+    seven in steps. Each proves its statement by steps that name the
+    spec functions (an `assert` for each case, a `choose` of the first
+    holder, a call of the private `lemma_unfailed_seen`), and Verus
+    takes a failed step as given for the rest of the proof, so a false
+    statement fails at a step and not at the statement. So ten of the
+    thirteen misreadings of AN-10 are rejected by an argument, where the
+    other rules have at most three.
+  - Of the 37 mutants that change only a reading an open question holds,
+    36 are rejected, each by a run; the one that is not is finding 2.
+
+- **Mutants**: 409 run, each against the whole gate of `kyubi-core` with
+  `--no-cheating`. 405 rejected. Findings, which go to the
+  verus-specifier (the pass changed no spec and no proof):
+
+  1. RG-14, a survivor: "any of the core's identifiers of that text may
+     be named, not the first". The whole gate accepts it (4152 verified,
+     0 errors, in a run alone too). It is a change to
+     `spec_core_defined` alone, which it loosens; the body still names
+     the first. That the first is named is stated in `spec_core_defined`
+     and nowhere else that is frozen: the contract's literal clause says
+     that the identifier named has the declaration's text, and
+     `lemma_rg15_cases` has a core of one identifier. With the body
+     changed too ("the last of the core's identifiers of that text is
+     named") Verus refuses it, in the private `core_place` and
+     `defined_by_core` alone, with no frozen statement false: both
+     helpers came with the proof (`69c79760`), and the contract of
+     `core_place` that says the first is the prover's. RG-14 holds the
+     rule in the design's words ("with the first of the core's
+     identifiers of that text"); it is none of the readings Q327 holds.
+     The two differ only where the core lists one text twice, which
+     nothing forbids: `check_contexts` has no precondition.
+  2. TL-23, refused by Verus with no frozen statement false: "where two
+     panels hold one event, the last listed is shown". "The first listed
+     that does" is stated in `spec_event_open` and nowhere else: Verus's
+     one error is in two proof steps of
+     `lemma_tl23_a_second_open_asks_nothing`, whose statement is true of
+     the reading, and `open_event`'s literal clauses say "a panel that
+     holds it". It is reading 31 of verification.md §36, which Q321
+     holds, and the only one of the 37 mutants of a reading that no
+     second statement rejects. By the same reading no answer carried out
+     makes two panels hold one event (TL-24), so the two differ on no
+     panels the shell comes to hold by this rule.
+  3. AN-10, refused by Verus with no frozen statement false, and written
+     late, after the first results: "a row the batch has carried as
+     failed before is not heard in it again". The rule hears a send at
+     the first place of the batch where it becomes failed, and a failed
+     row that is only drawn again is no such place; the reading counts
+     it as one. They differ on a row held as failed, or never seen, that
+     one batch carries as failed, then as sending, then as failed again:
+     the rule hears it at the later place, the reading never. No case of
+     `lemma_an10_cases` has that batch, the other public lemmas are true
+     of both, and the contract's literal clauses leave that row open:
+     the clause on a held row asks for one held as not failed, the
+     clause on an echo for no earlier failed row, and the last clause
+     for a row carried as failed at every place. So this case of "a
+     failed send that is sent again and fails again is heard again" is
+     stated in `spec_newly_failed` alone.
+  4. RG-15, the trigger of `check_contexts`' literal clause on unknown
+     identifiers, which the prover's entry "Registry duplicates (the
+     modules' key contexts and key groups), verified" notes: no mutant
+     slipped past the clause, and none can for want of an instance,
+     since a clause that does not instantiate is refused, not accepted.
+     All five misreadings of RG-15 fail the statements of
+     `lemma_rg15_cases` and
+     `lemma_rg15_known_by_the_core_or_its_own_module`, and all eleven
+     slips fail inside their clones. The clause itself rejected none by
+     a run: `check_contexts` takes it from the private
+     `lemma_unknown_in_literal_terms`, so under a misreading the error
+     falls there and `check_contexts` has none, and under a slip of
+     `check_contexts` the error is at that lemma's precondition. What
+     twelve probes show, each a clone of `check_contexts` with its
+     contract cut down (probes, not mutants): with the clause as the
+     whole contract Verus refuses the committed body and proof (the
+     clause "not satisfied"), also with a term of the core named in the
+     body as the private lemma names one, and without the lemma's call;
+     and it refuses a body that reports nothing unknown, with the lemma
+     called and without. So alone the clause is refused for a right body
+     and a wrong one alike, and those runs tell nothing apart. It is
+     still refused beside the contract's last clause, beside the two
+     literal clauses before it, and beside those and "every declaration
+     with the text of one of the core's identifiers is reported"; it is
+     accepted once the seven literal clauses before those stand beside
+     it too, and with the whole contract but its last clause. The seven
+     are RG-13's six, from "a reported second naming names two entries
+     of one text" to "nothing is reported twice exactly when no two
+     entries have one text", and RG-14's "a reported declaration has the
+     text of the core's identifier it names". So in the gate as
+     committed the proof of this clause of RG-15 leans on one or more of
+     those seven, none of which speaks of unknown identifiers, and a
+     change to them could make it fail. Which of the seven was not
+     narrowed further, and why they help was not found: that they give
+     the solver the terms it lacks is a guess, not something a run
+     showed. The prover's remedy stands: a trigger on a term at the
+     antecedent's own level.
+  5. Not open, but thin: five misreadings are rejected by an argument on
+     a literal clause of a contract alone, because no case of a public
+     lemma has their input. GT-14, "the timeline is closed exactly when
+     the room was watched": no case has a room that one list alone
+     names. AN-10, three: no case holds a key twice, has two rows fail
+     in one batch, or has an earlier row of the batch as `Sent`. RG-14,
+     "a context declared a second time is not reported again as the
+     core's": no case has a core context that two entries declare. A
+     case for each would give the misreading a public lemma to
+     contradict.
+
+  A slip is a change to an exec body alone. A misreading is one wrong
+  idea applied to the spec function and to the exec body that answers to
+  it, with every lemma statement and every other `ensures` left alone;
+  "the spec function alone" marks one that has no body of its own to
+  change, or whose body would have to be written again. "Own" is the
+  pass's, written from the design before the plans were read; "planned"
+  is the specifier's, from its entry's *Mutants* field, numbered as
+  there. "A reading that Q… holds" marks a mutant that changes only a
+  reading the frozen spec builds in and that question puts to the owner.
+  A slip was run as a clone, a renamed copy of the function with its
+  contract and the changed body, placed after the original, and counts
+  as rejected on an error inside the clone; after each slip stands the
+  kind of that error. A misreading was changed in place and counts as
+  rejected by a run only on a failed statement of a public lemma or a
+  failed clause of an exec contract that does not rest on the changed
+  spec function; those statements are named. Where neither failed, the
+  line lists the functions in which Verus reported an error, with the
+  kind of each, and gives the argument or says that there is none.
+  Resource-limit errors are left out of the lists; none is the only
+  error of a mutant.
+
+  - GT-14 (the rooms no panel shows, `gate/rooms.rs`):
+    - a panel of any account that shows the room keeps it (misreading,
+      own, and planned (12)): rejected by an argument, not a run.
+      Verus's errors: `is_shown` (postcondition), `is_shown`
+      (assertion), `lemma_watched_one` (postcondition),
+      `lemma_claimed_one` (postcondition), `lemma_resolved_one`
+      (postcondition), `lemma_gt14_cases` (assertion). The frozen
+      statement it contradicts: the second and sixth cases of
+      `lemma_gt14_cases` (room 6 is dropped for account 1 although a
+      panel of account 2 shows it, and room 5 for account 2), and, on
+      that input, the contract's clause that every watched room is shown
+      by a panel of the account or has its watch ended.
+    - only watched and opened rooms are held; a room with resolutions
+      alone is never dropped (misreading, own, and planned (13)):
+      rejected by the statement of `lemma_gt14_cases`,
+      `lemma_gt14_shown_rooms_are_kept_and_no_other`.
+    - the hooks hear of every drop (misreading, own): rejected by the
+      statement of `lemma_gt14_cases`.
+    - the timeline is closed exactly when the room was watched
+      (misreading, own): rejected by an argument, not a run. Verus's
+      errors: `lemma_drops_answer` (assertion), `lemma_claimed_one`
+      (assertion). The frozen statement it contradicts: the contract's
+      literal clause
+      `d.close <==> (exists|c: int| 0 <= c < claimed@.len() && claimed@[c] == d.room)`,
+      on one watched room, no opened one and no panel. No public lemma
+      tells `close` from `unwatch`: in `lemma_gt14_cases` room 6 is
+      watched and opened, and room 7 neither.
+    - the watch ends when the room was watched or had resolutions
+      (misreading, own): rejected by the statement of
+      `lemma_gt14_cases`.
+    - a room is held only when all three lists name it (misreading, own,
+      and planned (16)): rejected by the statement of
+      `lemma_gt14_cases`,
+      `lemma_gt14_shown_rooms_are_kept_and_no_other`.
+    - an account with a panel on any room keeps all its rooms
+      (misreading, own): rejected by an argument, not a run. Verus's
+      errors: `is_shown` (postcondition), `is_shown` (assertion),
+      `lemma_watched_one` (postcondition), `lemma_claimed_one`
+      (postcondition), `lemma_resolved_one` (postcondition),
+      `lemma_gt14_cases` (assertion). The frozen statement it
+      contradicts: the second and third cases of `lemma_gt14_cases`
+      (rooms 6 and 7 are dropped for account 1, whose one panel shows
+      room 5). `lemma_gt14_shown_rooms_are_kept_and_no_other` does not
+      tell: each of its clauses is true of this reading.
+    - the hooks hear when the room was watched, not when it had
+      resolutions (misreading, planned (14)): rejected by the statement
+      of `lemma_gt14_cases`.
+    - every drop closes the timeline (misreading, planned (15)):
+      rejected by the statement of `lemma_gt14_cases`.
+    - a panel keeps a room only when the room is watched (misreading,
+      planned (17)): rejected by the statement of
+      `lemma_gt14_shown_rooms_are_kept_and_no_other`.
+    - a room nothing is held for is dropped again (the spec function
+      alone, planned (18)): rejected by the statement of
+      `lemma_gt14_cases`,
+      `lemma_gt14_shown_rooms_are_kept_and_no_other`,
+      `lemma_gt14_a_second_call_drops_nothing`.
+    - slips of `rooms_dropped`, each a clone, rejected on an error
+      inside it: unwatch and close swapped (own, and planned (8); loop
+      invariant); the rooms with resolutions are not collected (own, and
+      planned (5); assertion); tell_hooks read from the watched rooms
+      (own, and planned (10); loop invariant); the watched rooms are not
+      collected (claimed twice) (own; assertion); each drop pushed twice
+      (own; loop invariant); unwatch always set (own; loop invariant);
+      tell_hooks and close swapped (own; loop invariant); it names no
+      room (planned (1); postcondition); a room two lists hold is named
+      twice (planned (6); loop invariant); the answer is in the lists'
+      order (planned (7); postcondition); tell_hooks set for every drop
+      (planned (9); loop invariant).
+    - slips of `is_shown`, each a clone, rejected on an error inside it:
+      account or room is enough (own; assertion); a room no pair names
+      is shown (own; postcondition); shown is read without the account
+      (planned (3); assertion); the account alone is compared (planned
+      (4); assertion).
+    - slips of `holds`, each a clone, rejected on an error inside it: a
+      found room answers false (own; postcondition).
+    - slips of `collect_dropped`, each a clone, rejected on an error
+      inside it: only watched rooms are held (own; assertion); shown
+      rooms are dropped too (own, and planned (2); assertion); a shown
+      room with resolutions alone is dropped (planned (11); assertion).
+    - slips of `least_above`, each a clone, rejected on an error inside
+      it: the greatest room above, not the least (own; loop invariant);
+      a room equal to the last taken lies above it (own; loop
+      invariant); no first room is ever taken (own; loop invariant).
+  - GT-15 (the status words the Features view counts, `gate/wiring.rs`):
+    - a word counts whenever the module has services (every word is
+      kept) (misreading, own): rejected by the statement of
+      `lemma_gt15_cases`,
+      `lemma_gt15_a_word_counts_exactly_while_the_services_run`; and by
+      `status_counts`'s clauses
+      `counts <==> has_services && (account_level matches Some(r) && r.active)`
+      and `account_level is None ==> !counts`.
+    - a word counts under an active resolution, with or without services
+      (misreading, own, and planned (8)): rejected by the statement of
+      `lemma_gt15_cases`,
+      `lemma_gt15_a_word_counts_exactly_while_the_services_run`; and by
+      `status_counts`'s clauses
+      `counts <==> has_services && (account_level matches Some(r) && r.active)`
+      and `!has_services ==> !counts`.
+    - a word that arrives before the first resolution counts
+      (misreading, own, and planned (9)): rejected by the statement of
+      `lemma_gt15_cases`,
+      `lemma_gt15_a_word_counts_exactly_while_the_services_run`; and by
+      `status_counts`'s clauses
+      `counts <==> has_services && (account_level matches Some(r) && r.active)`
+      and `account_level is None ==> !counts`.
+    - a word counts once the module has a resolution, active or not
+      (misreading, own, and planned (7)): rejected by the statement of
+      `lemma_gt15_cases`,
+      `lemma_gt15_a_word_counts_exactly_while_the_services_run`; and by
+      `status_counts`'s clause
+      `counts <==> has_services && (account_level matches Some(r) && r.active)`.
+    - services or an active resolution is enough (misreading, own):
+      rejected by the statement of `lemma_gt15_cases`,
+      `lemma_gt15_a_word_counts_exactly_while_the_services_run`; and by
+      `status_counts`'s clauses
+      `counts <==> has_services && (account_level matches Some(r) && r.active)`
+      and `account_level is None ==> !counts`.
+    - a word counts while the module's flag is on, whatever the server
+      and the network policy say (misreading, planned (10)): rejected by
+      the statement of `lemma_gt15_cases`,
+      `lemma_gt15_a_word_counts_exactly_while_the_services_run`; and by
+      `status_counts`'s clause
+      `counts <==> has_services && (account_level matches Some(r) && r.active)`.
+    - slips of `status_counts`, each a clone, rejected on an error
+      inside it: no resolution reads as active (own, and planned (4);
+      postcondition); or for and (own; postcondition); active inverted
+      (own, and planned (6); postcondition); has_services not read (own,
+      and planned (3); postcondition); the resolution not read (own;
+      postcondition); counts while the services do not run (own;
+      postcondition); it never counts (planned (1); postcondition); it
+      always counts (planned (2); postcondition); the tier is read in
+      place of active (planned (5); postcondition).
+  - GT-16 (the space browser's actions, `gate/install.rs`):
+    - only actions meant for the browser are installed, its own module's
+      too (Q323 reading 1 the other way) (misreading, a reading that
+      Q323 holds, own, and planned (9)): rejected by the statement of
+      `lemma_gt16_cases`,
+      `lemma_gt16_the_account_level_resolution_decides`; and by
+      `browser_installs`'s clauses
+      `installs <==> (own_module || meant_for) && (account_level matches Some(r) && r.active)`
+      and
+      `own_module && (account_level matches Some(r) && r.active) ==> installs`.
+    - only the browser's own module's actions are installed (misreading,
+      own): rejected by the statement of `lemma_gt16_cases`,
+      `lemma_gt16_the_account_level_resolution_decides`; and by
+      `browser_installs`'s clauses
+      `installs <==> (own_module || meant_for) && (account_level matches Some(r) && r.active)`
+      and
+      `!own_module ==> (installs <==> meant_for && (account_level matches Some(r) && r.active))`.
+    - the browser's own module's actions are installed whatever its
+      resolution (misreading, own, and planned (8)): rejected by the
+      statement of `lemma_gt16_cases`,
+      `lemma_gt16_the_account_level_resolution_decides`; and by
+      `browser_installs`'s clauses
+      `installs <==> (own_module || meant_for) && (account_level matches Some(r) && r.active)`
+      and `account_level is None ==> !installs`.
+    - a module not resolved yet installs its actions (misreading, own,
+      and planned (11)): rejected by the statement of
+      `lemma_gt16_cases`,
+      `lemma_gt16_the_account_level_resolution_decides`; and by
+      `browser_installs`'s clauses
+      `installs <==> (own_module || meant_for) && (account_level matches Some(r) && r.active)`
+      and `account_level is None ==> !installs`.
+    - an action must be the browser's own module's and meant for it
+      (misreading, own): rejected by the statement of
+      `lemma_gt16_cases`,
+      `lemma_gt16_the_account_level_resolution_decides`; and by
+      `browser_installs`'s clauses
+      `installs <==> (own_module || meant_for) && (account_level matches Some(r) && r.active)`
+      and
+      `!own_module ==> (installs <==> meant_for && (account_level matches Some(r) && r.active))`.
+    - an action meant for the browser is installed whatever the
+      resolution (misreading, own): rejected by the statement of
+      `lemma_gt16_cases`,
+      `lemma_gt16_the_account_level_resolution_decides`; and by
+      `browser_installs`'s clauses
+      `installs <==> (own_module || meant_for) && (account_level matches Some(r) && r.active)`
+      and `account_level is None ==> !installs`.
+    - a resolution being there is enough, active or not (misreading,
+      own): rejected by the statement of `lemma_gt16_cases`,
+      `lemma_gt16_the_account_level_resolution_decides`; and by
+      `browser_installs`'s clauses
+      `installs <==> (own_module || meant_for) && (account_level matches Some(r) && r.active)`
+      and `(account_level matches Some(r) && !r.active) ==> !installs`.
+    - another module's action is installed whatever its when
+      (misreading, planned (10)): rejected by the statement of
+      `lemma_gt16_cases`,
+      `lemma_gt16_the_account_level_resolution_decides`; and by
+      `browser_installs`'s clauses
+      `installs <==> (own_module || meant_for) && (account_level matches Some(r) && r.active)`
+      and
+      `!own_module ==> (installs <==> meant_for && (account_level matches Some(r) && r.active))`.
+    - slips of `browser_installs`, each a clone, rejected on an error
+      inside it: no resolution reads as active (own, and planned (4);
+      postcondition); and for or (own, and planned (6); postcondition);
+      or for and (own; postcondition); active inverted (own;
+      postcondition); the brackets moved (own; postcondition);
+      own_module not read (own, and planned (7); postcondition); the
+      resolution not read (own, and planned (3); postcondition); exactly
+      one of the two (own; postcondition); it installs nothing (planned
+      (1); postcondition); it installs everything (planned (2);
+      postcondition); it installs under an inactive resolution (planned
+      (5); postcondition).
+  - GT-17 (the answers kept for a room, `gate/answers.rs`):
+    - every answer is kept (misreading, own, and planned (9)): rejected
+      by the statement of `lemma_gt17_cases`,
+      `lemma_gt17_nothing_is_kept_for_an_unwatched_room`,
+      `lemma_gt17_an_answer_after_a_drop_is_not_kept`; and by
+      `answer_kept`'s clauses
+      `kept <==> exists|i: int| 0 <= i < watched@.len() && watched@[i] == room`
+      and `watched@.len() == 0 ==> !kept`.
+    - an answer is kept only for the room watched last (misreading,
+      own): rejected by the statement of `lemma_gt17_cases`,
+      `lemma_gt17_nothing_is_kept_for_an_unwatched_room`,
+      `lemma_gt17_an_answer_after_a_drop_is_not_kept`; and by
+      `answer_kept`'s clause
+      `kept <==> exists|i: int| 0 <= i < watched@.len() && watched@[i] == room`.
+    - an answer is kept while any room is watched (misreading, own, and
+      planned (7)): rejected by the statement of `lemma_gt17_cases`,
+      `lemma_gt17_nothing_is_kept_for_an_unwatched_room`,
+      `lemma_gt17_an_answer_after_a_drop_is_not_kept`; and by
+      `answer_kept`'s clause
+      `kept <==> exists|i: int| 0 <= i < watched@.len() && watched@[i] == room`.
+    - a room listed twice is not watched (the spec function alone, own;
+      planned (10) without its change to the body): rejected by the
+      statement of `lemma_gt17_cases`,
+      `lemma_gt17_nothing_is_kept_for_an_unwatched_room`,
+      `lemma_gt17_an_answer_after_a_drop_is_not_kept`.
+    - the room is stored whether or not its answer is kept (the spec
+      function alone, own, and planned (11)): rejected by the statement
+      of `lemma_gt17_cases`,
+      `lemma_gt17_nothing_is_kept_for_an_unwatched_room`,
+      `lemma_gt17_an_answer_after_a_drop_is_not_kept`.
+    - an answer is kept unless the room is watched (misreading, planned
+      (8)): rejected by the statement of `lemma_gt17_cases`,
+      `lemma_gt17_nothing_is_kept_for_an_unwatched_room`,
+      `lemma_gt17_an_answer_after_a_drop_is_not_kept`; and by
+      `answer_kept`'s clauses
+      `kept <==> exists|i: int| 0 <= i < watched@.len() && watched@[i] == room`
+      and `watched@.len() == 0 ==> !kept`.
+    - only a room watched once counts: a list that names a room twice
+      does not watch it (misreading, planned (10)): rejected by the
+      statement of `lemma_gt17_cases`,
+      `lemma_gt17_nothing_is_kept_for_an_unwatched_room`,
+      `lemma_gt17_an_answer_after_a_drop_is_not_kept`; and by
+      `answer_kept`'s clause
+      `kept <==> exists|i: int| 0 <= i < watched@.len() && watched@[i] == room`.
+    - slips of `answer_kept`, each a clone, rejected on an error inside
+      it: the answers inverted (own, and planned (6); postcondition);
+      the first watched room is not read (own; loop invariant); kept
+      when some watched room is another room (own; postcondition); an
+      unwatched room's answer is kept (own; postcondition); a watched
+      room's answer is dropped (own; postcondition); it keeps nothing
+      (planned (1); postcondition); it keeps everything (planned (2);
+      postcondition); only the first watched room is read (planned (3);
+      postcondition); all but the last watched room are read (planned
+      (4); postcondition); kept when some room is watched, whichever
+      (planned (5); postcondition).
+  - PN-1 to PN-4 (`pins.rs`):
+    - an unpin takes out every entry of the event (the spec function
+      alone, own; planned (11) without its change to the body): rejected
+      by the statement of `lemma_pn_cases`,
+      `lemma_pn_one_entry_more_or_fewer`.
+    - an unpin takes out the last entry of the event (the spec function
+      alone, own; planned (12) without its change to the body): rejected
+      by the statement of `lemma_pn_cases`,
+      `lemma_pn_one_entry_more_or_fewer`,
+      `lemma_pn_an_edit_made_twice_sends_once`.
+    - a pin puts the event first (misreading, own, and planned (13)):
+      rejected by the statement of `lemma_pn_cases`,
+      `lemma_pn_one_entry_more_or_fewer`,
+      `lemma_pn_an_edit_made_twice_sends_once`.
+    - a pin of a listed event sends the list as it was read (misreading,
+      own): rejected by the statement of `lemma_pn_cases`,
+      `lemma_pn_one_entry_more_or_fewer`,
+      `lemma_pn_an_edit_made_twice_sends_once`; and by `pin_edit`'s
+      clauses
+      `edit is Pin ==> (sent is None <==> exists|i: int| 0 <= i < listed@.len() && #[trigger] liste ...`
+      and
+      `edit is Pin ==> (sent matches Some(list) ==> { &&& list@.len() == listed@.len() + 1 &&& list ...`.
+    - an unpin of an unlisted event sends the list as it was read
+      (misreading, own, and planned (16)): rejected by the statement of
+      `lemma_pn_cases`, `lemma_pn_one_entry_more_or_fewer`,
+      `lemma_pn_an_edit_made_twice_sends_once`; and by `pin_edit`'s
+      clauses
+      `edit is Unpin ==> (sent is None <==> forall|i: int| 0 <= i < listed@.len() ==> #[trigger] li ...`
+      and
+      `edit is Unpin ==> (sent matches Some(list) ==> { &&& list@.len() + 1 == listed@.len() &&& ex ...`.
+    - a pin of a listed event moves it to the end (misreading, own, and
+      planned (15)): rejected by the statement of `lemma_pn_cases`,
+      `lemma_pn_the_others_keep_their_order`,
+      `lemma_pn_one_entry_more_or_fewer`,
+      `lemma_pn_an_edit_made_twice_sends_once`; and by `pin_edit`'s
+      clauses
+      `edit is Pin ==> (sent is None <==> exists|i: int| 0 <= i < listed@.len() && #[trigger] liste ...`
+      and
+      `edit is Pin ==> (sent matches Some(list) ==> { &&& list@.len() == listed@.len() + 1 &&& list ...`.
+    - an event is pinned already only when it is the last entry
+      (misreading, own, and planned (17)): rejected by the statement of
+      `lemma_pn_cases`, `lemma_pn_the_others_keep_their_order`,
+      `lemma_pn_one_entry_more_or_fewer`; and by `pin_edit`'s clause
+      `edit is Pin ==> (sent is None <==> exists|i: int| 0 <= i < listed@.len() && #[trigger] liste ...`.
+    - an unpin that leaves no entry sends nothing (misreading, own):
+      rejected by the statement of `lemma_pn_cases`,
+      `lemma_pn_one_entry_more_or_fewer`,
+      `lemma_pn_an_edit_made_twice_sends_once`; and by `pin_edit`'s
+      clause
+      `edit is Unpin ==> (sent is None <==> forall|i: int| 0 <= i < listed@.len() ==> #[trigger] li ...`.
+    - an unpin of an event listed twice sends nothing (the spec function
+      alone, own): rejected by the statement of `lemma_pn_cases`,
+      `lemma_pn_the_others_keep_their_order`,
+      `lemma_pn_one_entry_more_or_fewer`.
+    - an unpin takes out every entry of the event (misreading, planned
+      (11)): rejected by the statement of `lemma_pn_cases`,
+      `lemma_pn_one_entry_more_or_fewer`.
+    - an unpin takes out the last entry of the event (misreading,
+      planned (12)): rejected by the statement of `lemma_pn_cases`,
+      `lemma_pn_one_entry_more_or_fewer`,
+      `lemma_pn_an_edit_made_twice_sends_once`.
+    - an edit sends the list without repeats of the other events (the
+      spec function alone, planned (14)): rejected by the statement of
+      `lemma_pn_cases`, `lemma_pn_one_entry_more_or_fewer`,
+      `lemma_pn_an_edit_made_twice_sends_once`.
+    - slips of `pin_edit`, each a clone, rejected on an error inside it:
+      a pin sends exactly when the event is listed (own; postcondition);
+      an unpin takes out the first entry of the list (own; assertion); a
+      pin sends the list without the event (own; assertion); a pin adds
+      the event twice (own; assertion); an unpin of an unlisted event
+      takes an entry out (own; precondition of a call and assertion); a
+      pin adds event 0 (own; assertion); the entry at the event's place
+      is read unguarded (own; precondition of a call); an unpin sends
+      the list as it was read (own; assertion); the place of event 0 is
+      looked up (own; assertion); it sends nothing (planned (1);
+      postcondition); a pin always appends, listed or not (planned (2);
+      postcondition); a pin of a listed event sends the list as it was
+      (planned (3); postcondition); a pin puts the event first (planned
+      (4); assertion); an unpin of an unlisted event sends the list as
+      it was (planned (5); postcondition); an unpin removes the last
+      entry of the event (planned (6); assertion); an unpin removes the
+      entry after the event's (planned (7); precondition of a call and
+      assertion); an unpin removes the list's last entry (planned (8);
+      assertion); the two edits swapped (planned (9); postcondition); an
+      edit orders the list it sends (its first two entries) (planned
+      (10); assertion).
+    - slips of `first_at`, each a clone, rejected on an error inside it:
+      the first place is answered for any found entry (own;
+      postcondition); the first entry that is not the event (own;
+      postcondition and loop invariant).
+    - slips of `without`, each a clone, rejected on an error inside it:
+      everything from the place on is dropped (own; loop invariant).
+    - slips of `copy_of`, each a clone, rejected on an error inside it:
+      the first entry is not copied (own; loop invariant).
+  - AN-10 (`announce/failed.rs`):
+    - every failed row the batch carries is heard, once a key
+      (misreading, own): rejected by an argument, not a run. Verus's
+      errors: `lemma_heard_was_seen` (precondition of a call),
+      `lemma_an10_cases` (assertion),
+      `lemma_an10_no_failure_no_announcement` (precondition of a call).
+      The frozen statement it contradicts: the third and fourth cases of
+      `lemma_an10_cases` (a failed row drawn again, and a row never seen
+      that arrives failed, are not heard), and the contract's last
+      literal clause.
+    - a row never seen that arrives failed is heard (misreading, own,
+      and planned (12)): rejected by an argument, not a run. Verus's
+      errors: `held_unfailed` (postcondition), `was_unfailed`
+      (postcondition), `lemma_unfailed_seen` (postcondition),
+      `lemma_an10_cases` (assertion). The frozen statement it
+      contradicts: the fourth case of `lemma_an10_cases`
+      (`!spec_newly_failed(none, seq![failed], 0)`), and the contract's
+      last literal clause.
+    - a row was last seen by the rows held alone, whatever the batch
+      carried before (misreading, own, and planned (15)): rejected by an
+      argument, not a run. Verus's errors: `lemma_unfailed_seen`
+      (assertion), `lemma_unfailed_when` (postcondition),
+      `lemma_an10_cases` (assertion). The frozen statement it
+      contradicts: the case of `lemma_an10_cases` of a local echo that
+      arrives and fails within one batch
+      (`spec_newly_failed(none, seq![sending, failed], 1)`), and the
+      contract's literal clause for an echo the batch itself brings.
+    - a row is heard each time its send becomes failed in the batch
+      (misreading, own, and planned (14)): rejected by an argument, not
+      a run. Verus's errors: `lemma_heard_failed_once` (assertion),
+      `newly_failed` (assertion), `lemma_an10_cases` (assertion),
+      `lemma_an10_later_rows_change_nothing_earlier` (assertion). The
+      frozen statement it contradicts: the case of `lemma_an10_cases` of
+      failing, sending and failing again in one batch
+      (`!spec_newly_failed(seq![sending], seq![failed, sending, failed], 2)`),
+      and the contract's clause that no two rows heard have one key.
+    - where the rows held list a key twice, one entry that is not failed
+      is enough (misreading, own): rejected by an argument, not a run.
+      Verus's errors: `held_unfailed` (postcondition), `was_unfailed`
+      (postcondition), `lemma_unfailed_seen` (postcondition). The frozen
+      statement it contradicts: the contract's last literal clause (a
+      row held as failed, which the batch carries as failed at every
+      place, is not heard), on a key the rows held list twice, once as
+      failed and once as sending, which the batch carries once, as
+      failed: the reading hears it. No public lemma tells: no case of
+      `lemma_an10_cases` holds a key twice.
+    - at most one row is heard in a batch (misreading, own): rejected by
+      an argument, not a run. Verus's errors: `lemma_heard_held_fails`
+      (assertion), `lemma_heard_echo_flat` (assertion), `newly_failed`
+      (assertion). The frozen statement it contradicts: the contract's
+      literal clause that a send that fails is heard, on two rows held
+      as sending that the batch carries as failed one after the other:
+      the reading hears the first alone. No public lemma tells: no case
+      of `lemma_an10_cases` has two rows fail in one batch.
+    - an earlier row of the batch counts only as a send in flight, not
+      as one sent (misreading, own): rejected by an argument, not a run.
+      Verus's errors: `lemma_unfailed_when` (postcondition). The frozen
+      statement it contradicts: the contract's literal clause for an
+      echo the batch itself brings, on a row never held that the batch
+      carries as sent and then as failed: the reading does not hear it.
+      No public lemma tells: no earlier row of a batch in
+      `lemma_an10_cases` is a sent one (`Sent`).
+    - a row held as failed is never heard in the batch (the spec
+      function alone, own): rejected by an argument, not a run. Verus's
+      errors: `lemma_heard_echo_flat` (assertion), `newly_failed`
+      (assertion), `lemma_an10_cases` (assertion). The frozen statement
+      it contradicts: the case of `lemma_an10_cases` of a failed send
+      that is sent again and fails again in one batch
+      (`spec_newly_failed(seq![failed], seq![sending, failed], 1)`).
+    - a key that fails more than once in a batch is heard at the last
+      such place, not the first (spec function alone; the planned slip
+      would need the body rewritten) (the spec function alone, planned
+      (7)): rejected by the statement of
+      `lemma_an10_later_rows_change_nothing_earlier`.
+    - a row is newly failed when the batch leaves it failed and it was
+      held as something else (the spec function alone, planned (11)):
+      rejected by the statement of
+      `lemma_an10_later_rows_change_nothing_earlier`.
+    - every failed row a batch carries is heard unless it was held as
+      failed (the spec function alone, planned (13)): rejected by an
+      argument, not a run. Verus's errors: `lemma_heard_failed_once`
+      (assertion), `lemma_heard_was_seen` (precondition of a call),
+      `lemma_heard_echo_flat` (assertion), `newly_failed` (loop
+      invariant), `newly_failed` (assertion), `lemma_an10_cases`
+      (assertion), `lemma_an10_later_rows_change_nothing_earlier`
+      (assertion), `lemma_an10_no_failure_no_announcement` (precondition
+      of a call). The frozen statement it contradicts: the fourth, fifth
+      and seventh cases of `lemma_an10_cases` (a row never seen that
+      arrives failed, another row's failure, and the second of two
+      failed rows of one key are not heard).
+    - a row that was sent cannot fail, only one that is sending
+      (misreading, planned (16)): rejected by an argument, not a run.
+      Verus's errors: `held_unfailed` (loop invariant), `was_unfailed`
+      (postcondition), `lemma_unfailed_when` (postcondition),
+      `lemma_an10_cases` (assertion). The frozen statement it
+      contradicts: the second case of `lemma_an10_cases`
+      (`spec_newly_failed(seq![sent], seq![failed], 0)`), the case the
+      plan names.
+    - a row the batch has carried as failed before is not heard in it
+      again (the spec function alone, own, written after the plans were
+      read): refused by Verus with no frozen statement false. Verus's
+      errors: `newly_failed` (assertion). Run alone: 4151 verified, 1
+      error, a proof step in the loop of `newly_failed`, whose body
+      still follows the rule. The five public lemmas verify under it, so
+      their statements are true of the reading, and so is every literal
+      clause of the contract: they leave open a row held as failed, or
+      never seen, that one batch carries as failed, then as sending,
+      then as failed again. The rule hears it at the later place and the
+      reading does not. Finding 3.
+    - slips of `newly_failed`, each a clone, rejected on an error inside
+      it: a key heard already is heard again (own, and planned (6);
+      assertion); or for and (own; assertion); the batch's earlier rows
+      are not read (own, and planned (4); assertion); the first place is
+      answered for every row heard (own; loop invariant); a row that is
+      no failed send is heard (own; assertion); the batch's first row is
+      not read (own; loop invariant); only a key heard already is heard
+      (own; assertion); it hears nothing (planned (1); postcondition);
+      it hears every failed row (planned (2); assertion); the places are
+      answered out of order (planned (10); loop invariant).
+    - slips of `held_unfailed`, each a clone, rejected on an error
+      inside it: a row held as failed was seen unfailed (own;
+      postcondition); a row not held was seen unfailed (own, and planned
+      (3); postcondition); a key held twice, once as failed, is taken as
+      not failed (planned (9); postcondition).
+    - slips of `was_unfailed`, each a clone, rejected on an error inside
+      it: the earlier row's answer inverted (own; postcondition); the
+      batch is read from its end, later rows too (own; loop invariant);
+      a row the batch did not carry before was seen unfailed (own;
+      postcondition); the earliest row of the key in the batch is read,
+      not the latest (planned (5); postcondition); the origin is
+      compared and not the key (planned (8); postcondition and loop
+      invariant).
+    - slips of `heard_key`, each a clone, rejected on an error inside
+      it: another key heard counts (own; postcondition and loop
+      invariant).
+    - slips of `is_failed`, each a clone, rejected on an error inside
+      it: a send in flight reads as failed (own; postcondition).
+  - TH-14 to TH-17 (`thread_rules/wait.rs`):
+    - a press on a list whose last page failed asks for the list again
+      (misreading, a reading that Q320 holds, own, and planned (12)):
+      rejected by the statement of `lemma_th14_cases`,
+      `lemma_th16_a_move_waits_no_longer_than_the_first_page`; and by
+      `pressed`'s clauses `press is Ask <==> !list.held` and
+      `press is Wait <==> list.held && !list.first_page_ended`.
+    - with no list held the list is asked for but the move does not wait
+      (misreading, own): rejected by the statement of
+      `lemma_th14_cases`,
+      `lemma_th16_a_move_waits_no_longer_than_the_first_page`; and by
+      `pressed`'s clause
+      `press is Ask || press is Wait ==> final(self)@ == Some(WaitingMove { thread, step })`.
+    - a held list whose first page has not ended is asked for again
+      (misreading, own): rejected by the statement of
+      `lemma_th14_cases`; and by `pressed`'s clauses
+      `press is Ask <==> !list.held` and
+      `press is Wait <==> list.held && !list.first_page_ended`.
+    - the key's direction is not read: the move is always downwards
+      (misreading, own): rejected by the statement of
+      `lemma_th14_cases`.
+    - a loaded list with no other unread thread answers that the list is
+      loading (misreading, own): rejected by the statement of
+      `lemma_th14_cases`; and by `pressed`'s clauses
+      `press is Wait <==> list.held && !list.first_page_ended` and
+      `press is Ask || press is Wait ==> final(self)@ == Some(WaitingMove { thread, step })`.
+    - a list whose last page failed answers that nothing is unread
+      (misreading, own): rejected by the statement of
+      `lemma_th14_cases`.
+    - a held list answers at once, its first page ended or not
+      (misreading, own): rejected by the statement of
+      `lemma_th14_cases`,
+      `lemma_th16_a_move_waits_no_longer_than_the_first_page`; and by
+      `pressed`'s clause
+      `press is Wait <==> list.held && !list.first_page_ended`.
+    - a draft drops the move before the first page has ended
+      (misreading, a reading that Q320 holds, own, and planned (14)):
+      rejected by the statement of `lemma_th15_cases`; and by `looked`'s
+      clause
+      `look == UnreadLook::Dropped(UnreadDrop::Draft) ==> draft && list.first_page_ended && focused`.
+    - a list that failed before its first page ended goes on waiting
+      (misreading, own, and planned (15)): rejected by the statement of
+      `lemma_th15_cases`; and by `looked`'s clause
+      `look is Waits ==> list.held && !list.first_page_ended && !list.failed && focused`.
+    - a panel that lost focus keeps its move waiting (misreading, a
+      reading that Q320 holds, own, and planned (13)): rejected by the
+      statement of `lemma_th15_cases`,
+      `lemma_th16_a_move_waits_no_longer_than_the_first_page`; and by
+      `looked`'s clauses
+      `old(self)@ matches Some(asked) ==> (!focused || thread != asked.thread ==> look == UnreadLoo ...`
+      and
+      `look is Waits ==> list.held && !list.first_page_ended && !list.failed && focused`.
+    - with no list held the move goes on waiting (misreading, a reading
+      that Q320 holds, own, and planned (17)): rejected by the statement
+      of `lemma_th15_cases`,
+      `lemma_th16_a_move_waits_no_longer_than_the_first_page`; and by
+      `looked`'s clauses
+      `look is Waits ==> list.held && !list.first_page_ended && !list.failed && focused`
+      and `list.first_page_ended ==> final(self)@ is None`.
+    - a draft does not keep the panel (misreading, own): rejected by the
+      statement of `lemma_th15_cases`; and by `looked`'s clauses
+      `look is Show ==> focused && !draft && list.held && list.first_page_ended && !list.failed`
+      and
+      `look == UnreadLook::Dropped(UnreadDrop::NoneUnread) ==> !draft && list.first_page_ended && f ...`.
+    - a list whose last page failed still answers, as a press does
+      (misreading, own): rejected by the statement of
+      `lemma_th15_cases`,
+      `lemma_th16_a_move_waits_no_longer_than_the_first_page`; and by
+      `looked`'s clauses
+      `look is Show ==> focused && !draft && list.held && list.first_page_ended && !list.failed`
+      and
+      `look is Waits ==> list.held && !list.first_page_ended && !list.failed && focused`.
+    - a panel that shows another thread still makes the move
+      (misreading, own, and planned (19)): rejected by the statement of
+      `lemma_th15_cases`; and by `looked`'s clauses
+      `look is Show ==> (old(self)@ matches Some(asked) && asked.thread == thread)`
+      and
+      `old(self)@ matches Some(asked) ==> (!focused || thread != asked.thread ==> look == UnreadLoo ...`.
+    - the waiting move's direction is not read: always downwards
+      (misreading, own): rejected by the statement of
+      `lemma_th15_cases`.
+    - with a draft and no other unread thread the move is dropped for
+      none unread, not for the draft (misreading, a reading that Q320
+      holds, own, and planned (20)): rejected by the statement of
+      `lemma_th15_cases`; and by `looked`'s clause
+      `look == UnreadLook::Dropped(UnreadDrop::NoneUnread) ==> !draft && list.first_page_ended && f ...`.
+    - a panel without focus still makes the move (misreading, own):
+      rejected by the statement of `lemma_th15_cases`,
+      `lemma_th16_a_move_waits_no_longer_than_the_first_page`; and by
+      `looked`'s clauses
+      `look is Show ==> focused && !draft && list.held && list.first_page_ended && !list.failed`
+      and
+      `old(self)@ matches Some(asked) ==> (!focused || thread != asked.thread ==> look == UnreadLoo ...`.
+    - no list held is said before a panel that lost focus (misreading, a
+      reading that Q320 holds, own): rejected by the statement of
+      `lemma_th15_cases`; and by `looked`'s clause
+      `old(self)@ matches Some(asked) ==> (!focused || thread != asked.thread ==> look == UnreadLoo ...`.
+    - a failed list is said before no list held (misreading, a reading
+      that Q320 holds, own): rejected by `looked`'s clause
+      `look == UnreadLook::Dropped(UnreadDrop::Failed) ==> list.held && list.failed && focused`.
+    - a move dropped because the list failed goes on waiting
+      (misreading, own): rejected by the statement of
+      `lemma_th16_a_move_is_made_at_most_once`,
+      `lemma_th16_a_move_waits_no_longer_than_the_first_page`; and by
+      `looked`'s clauses `!(look is Waits) ==> final(self)@ is None` and
+      `list.first_page_ended ==> final(self)@ is None`.
+    - a move dropped for a draft goes on waiting (misreading, own):
+      rejected by the statement of `lemma_th15_cases`,
+      `lemma_th16_a_move_is_made_at_most_once`,
+      `lemma_th16_a_move_waits_no_longer_than_the_first_page`; and by
+      `looked`'s clauses `!(look is Waits) ==> final(self)@ is None` and
+      `list.first_page_ended ==> final(self)@ is None`.
+    - a move that was made goes on waiting (misreading, own): rejected
+      by the statement of `lemma_th15_cases`,
+      `lemma_th16_a_move_is_made_at_most_once`,
+      `lemma_th16_a_move_waits_no_longer_than_the_first_page`; and by
+      `looked`'s clauses `!(look is Waits) ==> final(self)@ is None` and
+      `list.first_page_ended ==> final(self)@ is None`.
+    - every look ends the wait, one that says it still waits too
+      (misreading, own): rejected by the statement of
+      `lemma_th15_cases`; and by `looked`'s clause
+      `look is Waits ==> final(self)@ == old(self)@ && final(self)@ is Some`.
+    - a move dropped because the panel lost focus goes on waiting
+      (misreading, own): rejected by the statement of
+      `lemma_th15_cases`, `lemma_th16_a_move_is_made_at_most_once`,
+      `lemma_th16_a_move_waits_no_longer_than_the_first_page`; and by
+      `looked`'s clauses `!(look is Waits) ==> final(self)@ is None` and
+      `list.first_page_ended ==> final(self)@ is None`.
+    - a move dropped because no list is held goes on waiting
+      (misreading, own): rejected by the statement of
+      `lemma_th16_a_move_is_made_at_most_once`,
+      `lemma_th16_a_move_waits_no_longer_than_the_first_page`; and by
+      `looked`'s clauses `!(look is Waits) ==> final(self)@ is None` and
+      `list.first_page_ended ==> final(self)@ is None`.
+    - a move dropped because nothing is unread goes on waiting
+      (misreading, own): rejected by the statement of
+      `lemma_th16_a_move_is_made_at_most_once`,
+      `lemma_th16_a_move_waits_no_longer_than_the_first_page`; and by
+      `looked`'s clauses `!(look is Waits) ==> final(self)@ is None` and
+      `list.first_page_ended ==> final(self)@ is None`.
+    - a press waits only while the list holds no thread and a page is
+      loading (misreading, planned (11)): rejected by the statement of
+      `lemma_th14_cases`; and by `pressed`'s clauses
+      `final(self)@ == spec_pressed_wait(list, thread, step)` and
+      `press is Wait <==> list.held && !list.first_page_ended`.
+    - a move that finds no other unread thread goes on waiting for a
+      later page (misreading, planned (16)): rejected by the statement
+      of `lemma_th15_cases`,
+      `lemma_th16_a_move_waits_no_longer_than_the_first_page`; and by
+      `looked`'s clauses
+      `look is Waits ==> list.held && !list.first_page_ended && !list.failed && focused`
+      and `list.first_page_ended ==> final(self)@ is None`.
+    - slips of `pressed`, each a clone, rejected on an error inside it:
+      an earlier waiting move stays where a press waits (own; a reading
+      that Q320 holds; postcondition); a press answered at once leaves
+      an earlier move waiting (own, and planned (3) and (18);
+      postcondition); a press that waits does not store its move (own;
+      postcondition); Ask and Wait swapped (own; postcondition); waits
+      when the page has ended and answers when it has not (own;
+      postcondition); the waiting move is stored for thread 0 (own;
+      postcondition); the first listed thread is shown (own;
+      postcondition); the panel's own place is not passed (own;
+      postcondition); the first mark is read unguarded (own;
+      precondition of a call); it answers Nothing and leaves what waited
+      (planned (1); postcondition); Ask for a held list whose first page
+      has not ended (planned (4); postcondition); the direction is
+      stored reversed (planned (5); postcondition).
+    - slips of `looked`, each a clone, rejected on an error inside it:
+      and for or: dropped only when both focus and thread are lost (own;
+      postcondition); the reasons NoList and Failed swapped (own;
+      postcondition); the draft check inverted (own; postcondition);
+      with nothing unread the move goes on waiting (own; postcondition);
+      a panel with no move waiting answers that it waits (own, and
+      planned (10); postcondition); the first listed thread is shown
+      (own; postcondition); the panel's own place is not passed (own;
+      postcondition); the wait ends only when the look says it still
+      waits (own; postcondition); the wait never ends (own;
+      postcondition); the first mark is read unguarded (own;
+      precondition of a call); it answers Idle and leaves what waited
+      (planned (2); postcondition); Show leaves the move waiting
+      (planned (6); postcondition); the waiting move's direction is not
+      passed to TH-13 (planned (7); postcondition); failed is tested
+      after first_page_ended (planned (8); postcondition); the thread is
+      compared with == for != (planned (9); postcondition).
+    - slips of `none`, each a clone, rejected on an error inside it: a
+      new panel starts with a move waiting (own; postcondition).
+    - slips of `waits`, each a clone, rejected on an error inside it:
+      waits answers the opposite (own; postcondition).
+  - TL-20 to TL-25 (`timeline_list/event_panel.rs`):
+    - the selected row counts one row earlier (misreading, own):
+      rejected by the statement of `lemma_tl20_cases`,
+      `lemma_tl20_newer_rows_are_asked_near_the_end`; and by `step`'s
+      clause
+      `ask ==> (seen.visible_end matches Some(end) && 0 < end && 0 < seen.len && seen.len < end + P ...`.
+    - the screen counts one row earlier (misreading, own): rejected by
+      the statement of `lemma_tl20_cases`,
+      `lemma_tl20_newer_rows_are_asked_near_the_end`; and by `step`'s
+      clause
+      `ask ==> (seen.visible_end matches Some(end) && 0 < end && 0 < seen.len && seen.len < end + P ...`.
+    - both the screen and the selected row must be near the end
+      (misreading, own): rejected by the statement of
+      `lemma_tl20_cases`,
+      `lemma_tl20_newer_rows_are_asked_near_the_end`.
+    - only the screen is read, the selected row is not (misreading,
+      own): rejected by the statement of `lemma_tl20_cases`,
+      `lemma_tl20_newer_rows_are_asked_near_the_end`.
+    - a screen that ends before the first row counts as showing a row
+      (misreading, own): rejected by the statement of
+      `lemma_tl20_newer_rows_are_asked_near_the_end`; and by `step`'s
+      clause
+      `ask ==> (seen.visible_end matches Some(end) && 0 < end && 0 < seen.len && seen.len < end + P ...`.
+    - an empty list asks for newer rows (misreading, a reading that Q321
+      holds, own, and planned (17)): rejected by the statement of
+      `lemma_tl20_cases`,
+      `lemma_tl20_newer_rows_are_asked_near_the_end`; and by `step`'s
+      clause
+      `ask ==> (seen.visible_end matches Some(end) && 0 < end && 0 < seen.len && seen.len < end + P ...`.
+    - a screen that ends past the list shows no row (misreading, own,
+      and planned (16)): rejected by the statement of
+      `lemma_tl20_cases`,
+      `lemma_tl20_newer_rows_are_asked_near_the_end`.
+    - a selected place past the list counts as its last row (misreading,
+      a reading that Q321 holds, own): rejected by the statement of
+      `lemma_tl20_cases`,
+      `lemma_tl20_newer_rows_are_asked_near_the_end`; and by `step`'s
+      clause
+      `ask ==> (seen.visible_end matches Some(end) && 0 < end && 0 < seen.len && seen.len < end + P ...`.
+    - near the end means at the last row (misreading, own): rejected by
+      the statement of `lemma_tl20_cases`,
+      `lemma_tl20_newer_rows_are_asked_near_the_end`.
+    - the place the screen ends at is read as its last row (misreading,
+      own): rejected by the statement of `lemma_tl20_cases`,
+      `lemma_tl20_newer_rows_are_asked_near_the_end`; and by `step`'s
+      clause
+      `ask ==> (seen.visible_end matches Some(end) && 0 < end && 0 < seen.len && seen.len < end + P ...`.
+    - newer rows are asked for though the end is reached (misreading,
+      own): rejected by the statement of `lemma_tl20_cases`,
+      `lemma_tl20_newer_rows_are_asked_near_the_end`,
+      `lemma_tl22_nothing_is_asked_past_the_end`; and by `step`'s clause
+      `ask ==> !old(self)@.end_reached`.
+    - a step that asks does not note a request outstanding (misreading,
+      own): rejected by the statement of `lemma_tl20_cases`,
+      `lemma_tl21_one_request_at_a_time`,
+      `lemma_tl22_nothing_is_asked_past_the_end`; and by `step`'s clause
+      `ask ==> !old(self)@.outstanding && final(self)@.outstanding`.
+    - a request the list was replaced under does not stop a new one
+      (misreading, own): rejected by the statement of
+      `lemma_tl20_newer_rows_are_asked_near_the_end`,
+      `lemma_tl21_one_request_at_a_time`; and by `step`'s clauses
+      `ask ==> !old(self)@.outstanding && final(self)@.outstanding` and
+      `old(self)@.outstanding ==> !ask`.
+    - a request asked for after a replacement is still stale
+      (misreading, own): rejected by the statement of
+      `lemma_tl22_nothing_is_asked_past_the_end`.
+    - a replaced list ends the outstanding request (misreading, own):
+      rejected by the statement of `lemma_tl21_one_request_at_a_time`;
+      and by `replaced`'s clause
+      `final(self)@.outstanding == old(self)@.outstanding`.
+    - a failed request stays outstanding (misreading, a reading that
+      Q321 holds, own): rejected by the statement of
+      `lemma_tl21_one_request_at_a_time`; and by `answered`'s clause
+      `!final(self)@.outstanding`.
+    - a failed request counts as the end of the timeline (misreading,
+      own): rejected by the statement of
+      `lemma_tl22_nothing_is_asked_past_the_end`; and by `answered`'s
+      clause
+      `final(self)@.end_reached && !old(self)@.end_reached ==> old(self)@.outstanding && !old( self ...`.
+    - an answer to a request the list was replaced under marks the end
+      reached (misreading, a reading that Q321 holds, own, and planned
+      (21)): rejected by the statement of
+      `lemma_tl22_nothing_is_asked_past_the_end`; and by `answered`'s
+      clause
+      `final(self)@.end_reached && !old(self)@.end_reached ==> old(self)@.outstanding && !old( self ...`.
+    - a replaced list does not forget that the end was reached
+      (misreading, own): rejected by the statement of
+      `lemma_tl22_nothing_is_asked_past_the_end`; and by `replaced`'s
+      clause `!final(self)@.end_reached`.
+    - an answer nobody waits for marks the end reached (misreading, a
+      reading that Q321 holds, own): rejected by the statement of
+      `lemma_tl21_one_request_at_a_time`,
+      `lemma_tl22_nothing_is_asked_past_the_end`; and by `answered`'s
+      clauses `!old(self)@.outstanding ==> final(self)@ == old(self)@`
+      and
+      `final(self)@.end_reached && !old(self)@.end_reached ==> old(self)@.outstanding && !old( self ...`.
+    - the latest answer alone says whether the end is reached
+      (misreading, own): rejected by the statement of
+      `lemma_tl22_nothing_is_asked_past_the_end`; and by `answered`'s
+      clause `old(self)@.end_reached ==> final(self)@.end_reached`.
+    - a panel of another account holds the event (misreading, a reading
+      that Q321 holds, own, and planned (24)): rejected by the statement
+      of `lemma_tl23_cases`; and by `open_event`'s clauses
+      `open is Held <==> exists|at: int| 0 <= at < shown@.len() && (#[trigger] shown@[at]).account ...`
+      and
+      `open matches EventOpen::Held { number, ask } ==> exists|at: int| 0 <= at < shown@.len() && ( ...`.
+    - two targets with one number are one event, whatever their kind
+      (misreading, a reading that Q321 holds, own, and planned (25)):
+      rejected by the statement of `lemma_tl23_cases`.
+    - a panel asked for with no answer yet is asked for again
+      (misreading, a reading that Q321 holds, own, and planned (23)):
+      rejected by the statement of `lemma_tl23_cases`; and by
+      `open_event`'s clause
+      `open matches EventOpen::Held { number, ask } ==> exists|at: int| 0 <= at < shown@.len() && ( ...`.
+    - a held panel is never asked for again, a failed one neither
+      (misreading, own): rejected by the statement of
+      `lemma_tl23_cases`; and by `open_event`'s clause
+      `open matches EventOpen::Held { number, ask } ==> exists|at: int| 0 <= at < shown@.len() && ( ...`.
+    - a failed panel does not hold its event: a new panel is opened
+      (misreading, a reading that Q321 holds, own, and planned (22)):
+      rejected by the statement of `lemma_tl23_cases`; and by
+      `open_event`'s clause
+      `open is Held <==> exists|at: int| 0 <= at < shown@.len() && (#[trigger] shown@[at]).account ...`.
+    - the last listed panel that holds the event is shown (misreading, a
+      reading that Q321 holds, own): refused by Verus with no frozen
+      statement false. Verus's errors:
+      `lemma_tl23_a_second_open_asks_nothing` (assertion). Run alone:
+      4151 verified, 1 error, two proof steps of that lemma, whose
+      statement is true of the reading: whichever holder is shown, the
+      second open shows it again and asks nothing. `lemma_tl23_cases`,
+      `lemma_tl23_one_answer` and `lemma_tl24_the_panels_stay_apart` had
+      no error, and `open_event`'s literal clauses say "a panel that
+      holds it", not which. As a change to the spec function alone it
+      failed `open_event`'s clause by `spec_event_open`, which rests on
+      it, and the same two steps. Finding 2.
+    - a held panel is shown under the fresh number (misreading, own):
+      rejected by the statement of `lemma_tl23_cases`; and by
+      `open_event`'s clause
+      `open matches EventOpen::Held { number, ask } ==> exists|at: int| 0 <= at < shown@.len() && ( ...`.
+    - a panel of another room holds the event (misreading, own):
+      rejected by the statement of `lemma_tl23_cases`; and by
+      `open_event`'s clauses
+      `open is Held <==> exists|at: int| 0 <= at < shown@.len() && (#[trigger] shown@[at]).account ...`
+      and
+      `open matches EventOpen::Held { number, ask } ==> exists|at: int| 0 <= at < shown@.len() && ( ...`.
+    - a held panel is asked for again every time it is shown
+      (misreading, own): rejected by the statement of
+      `lemma_tl23_cases`; and by `open_event`'s clause
+      `open matches EventOpen::Held { number, ask } ==> exists|at: int| 0 <= at < shown@.len() && ( ...`.
+    - a fresh number a panel holds still opens a new panel (misreading,
+      a reading that Q321 holds, own, and planned (26)): rejected by the
+      statement of `lemma_tl23_cases`,
+      `lemma_tl24_the_panels_stay_apart`; and by `open_event`'s clause
+      `open matches EventOpen::New { number } ==> number == fresh && forall|at: int| 0 <= at < show ...`.
+    - a fresh number a panel holds opens nothing, though a panel holds
+      the event (misreading, own, and planned (27)): rejected by the
+      statement of `lemma_tl23_cases`; and by `open_event`'s clause
+      `open is Held <==> exists|at: int| 0 <= at < shown@.len() && (#[trigger] shown@[at]).account ...`.
+    - a new panel counts as showing its rows at once (the spec function
+      alone, own): rejected by the statement of
+      `lemma_tl24_the_panels_stay_apart`.
+    - a failed panel asked for again still counts as failed (the spec
+      function alone, own): rejected by an argument, not a run. Verus's
+      errors: `lemma_tl23_a_second_open_asks_nothing` (assertion). The
+      frozen statement it contradicts: that of
+      `lemma_tl23_a_second_open_asks_nothing`, on one failed panel that
+      holds the event: the first open asks for it again, the panel still
+      counts as failed, and the second open asks once more, where the
+      statement has `ask: false`. `spec_after_open` has no exec body, so
+      no contract reads it.
+    - the ten rows are counted as ten or fewer after it (misreading,
+      planned (18)): rejected by the statement of `lemma_tl20_cases`,
+      `lemma_tl20_newer_rows_are_asked_near_the_end`; and by `step`'s
+      clause
+      `ask ==> (seen.visible_end matches Some(end) && 0 < end && 0 < seen.len && seen.len < end + P ...`.
+    - slips of `step`, each a clone, rejected on an error inside it:
+      asks only while a request is outstanding (own; postcondition); and
+      for or (own; postcondition); the selected row's bound one row
+      short (own, and planned (5); postcondition); the screen's bound
+      one row long (own; postcondition); a request asked for is not
+      noted (own; postcondition); a new request keeps the stale mark
+      (own, and planned (7); postcondition); the end reached is not read
+      (own; postcondition); the selected place is subtracted unguarded
+      (own; postcondition and arithmetic); no scroll event yet reads as
+      near the end (own; postcondition); it answers false and leaves the
+      watch (planned (1); postcondition); the screen's end is read as
+      the last row's place (planned (6); postcondition).
+    - slips of `answered`, each a clone, rejected on an error inside it:
+      an answer leaves the request outstanding (own; postcondition); a
+      stale answer marks the end (own, and planned (8); postcondition);
+      or for and (own; postcondition); only an answer nobody waits for
+      is noted (own; postcondition); reached_end inverted (own;
+      postcondition); the stale mark outlives its request (own;
+      postcondition); it notes nothing (planned (2); postcondition); a
+      failed answer clears the end reached (planned (9); postcondition).
+    - slips of `replaced`, each a clone, rejected on an error inside it:
+      the end reached is kept (own; postcondition); the outstanding
+      request is not marked stale (own; postcondition); the outstanding
+      request is forgotten (own, and planned (10); postcondition); it
+      notes nothing (planned (3); postcondition).
+    - slips of `idle`, each a clone, rejected on an error inside it: a
+      new watch starts at the end (own; postcondition).
+    - slips of `open_event`, each a clone, rejected on an error inside
+      it: asked for again unless it failed (own; postcondition); the
+      held panel answered under the fresh number (own; postcondition);
+      the account is not compared (own, and planned (14);
+      postcondition); refused unless a panel holds the fresh number
+      (own; postcondition); a new panel under number 0 (own;
+      postcondition); a held fresh number opens a new panel all the same
+      (own; postcondition); the first panel is read unguarded (own;
+      precondition of a call); the first panel is not looked at (own;
+      loop invariant); the first panel's number is not compared (own;
+      loop invariant); it answers Refused (planned (4); postcondition);
+      the last panel that holds the event is answered, not the first
+      (planned (11); postcondition); ask is set for a panel that is
+      asked for (planned (12); postcondition).
+    - slips of `same_target`, each a clone, rejected on an error inside
+      it: targets of two kinds are the same event (own; postcondition);
+      targets of one kind are the same event, whatever their numbers
+      (own; postcondition); the target's number is compared and not its
+      variant (planned (13); postcondition).
+  - RN-12 (`renderer/text.rs`):
+    - a representation of another mimetype is shown as its own text
+      (misreading, a reading that Q325 holds, own, and planned (9)):
+      rejected by the statement of `lemma_rn12_cases`,
+      `lemma_rn12_a_spoiler_is_clear_only_when_revealed`; and by
+      `formatted_text`'s clauses `text is AsIs <==> kind is Plain` and
+      `text is Pending <==> !(kind is Plain) && parse is NotIn`.
+    - the representation's own text stands in while the parse is not in
+      (misreading, a reading that Q325 holds, own, and planned (10)):
+      rejected by the statement of `lemma_rn12_cases`,
+      `lemma_rn12_a_spoiler_is_clear_only_when_revealed`; and by
+      `formatted_text`'s clauses `text is AsIs <==> kind is Plain` and
+      `text is Pending <==> !(kind is Plain) && parse is NotIn`.
+    - every formatted text is masked until the panel reveals the row
+      (misreading, own): rejected by the statement of
+      `lemma_rn12_cases`,
+      `lemma_rn12_a_spoiler_is_clear_only_when_revealed`; and by
+      `formatted_text`'s clauses
+      `text is Masked <==> !(kind is Plain) && parse == (ParsedText::Text { spoiler: true }) && !re ...`
+      and
+      `text is Clear <==> !(kind is Plain) && (parse == (ParsedText::Text { spoiler: false }) || ( ...`.
+    - a spoiler stays masked, revealed or not (misreading, own):
+      rejected by the statement of `lemma_rn12_cases`,
+      `lemma_rn12_a_spoiler_is_clear_only_when_revealed`; and by
+      `formatted_text`'s clauses
+      `text is Masked <==> !(kind is Plain) && parse == (ParsedText::Text { spoiler: true }) && !re ...`
+      and
+      `text is Clear <==> !(kind is Plain) && (parse == (ParsedText::Text { spoiler: false }) || ( ...`.
+    - one placeholder for a parse not in and a text with nothing kept
+      (misreading, own): rejected by the statement of
+      `lemma_rn12_cases`; and by `formatted_text`'s clauses
+      `text is Pending <==> !(kind is Plain) && parse is NotIn` and
+      `text is Empty <==> !(kind is Plain) && parse is Nothing`.
+    - a plain representation the sanitizer kept nothing of shows the
+      empty placeholder (misreading, own): rejected by
+      `formatted_text`'s clauses `text is AsIs <==> kind is Plain` and
+      `text is Empty <==> !(kind is Plain) && parse is Nothing`.
+    - a text the sanitizer kept nothing of is shown as it is
+      (misreading, own, and planned (11)): rejected by the statement of
+      `lemma_rn12_cases`,
+      `lemma_rn12_a_spoiler_is_clear_only_when_revealed`; and by
+      `formatted_text`'s clauses `text is AsIs <==> kind is Plain` and
+      `text is Empty <==> !(kind is Plain) && parse is Nothing`.
+    - a spoiler is in the clear until the panel masks it (misreading,
+      planned (8)): rejected by the statement of `lemma_rn12_cases`,
+      `lemma_rn12_a_spoiler_is_clear_only_when_revealed`; and by
+      `formatted_text`'s clauses
+      `text is Masked <==> !(kind is Plain) && parse == (ParsedText::Text { spoiler: true }) && !re ...`
+      and
+      `text is Clear <==> !(kind is Plain) && (parse == (ParsedText::Text { spoiler: false }) || ( ...`.
+    - slips of `formatted_text`, each a clone, rejected on an error
+      inside it: masked once revealed (own; postcondition); or for and
+      (own; postcondition); a spoiler is never masked (own, and planned
+      (2); postcondition); the two placeholders swapped (own, and
+      planned (4); postcondition); an HTML representation is shown as it
+      is (own; postcondition); always the first placeholder (planned
+      (1); postcondition); it masks whatever the reveal (planned (3);
+      postcondition); a representation of another mimetype is shown as
+      it is (planned (5); postcondition); a text that holds no spoiler
+      is masked (planned (6); postcondition); a plain representation is
+      shown through the parse (planned (7); postcondition).
+  - RN-13 (`renderer/source.rs`):
+    - the panel shows nothing once the mirror dropped the row
+      (misreading, a reading that Q324 holds, own, and planned (20)):
+      rejected by the statement of `lemma_rn13_cases`,
+      `lemma_rn13_a_source_is_shown_only_where_one_is_held`; and by
+      `source_shown`'s clause
+      `shown is Taken <==> account_held && mirror is Absent && taken`.
+    - the source the panel took wins over the mirror's row (misreading,
+      a reading that Q324 holds, own, and planned (17)): rejected by the
+      statement of `lemma_rn13_cases`,
+      `lemma_rn13_a_source_is_shown_only_where_one_is_held`; and by
+      `source_shown`'s clauses
+      `shown is Mirror <==> account_held && mirror is WithSource` and
+      `shown is Taken <==> account_held && mirror is Absent && taken`.
+    - a held row without a source shows the source the panel took
+      (misreading, a reading that Q324 holds, own, and planned (18)):
+      rejected by the statement of `lemma_rn13_cases`,
+      `lemma_rn13_a_source_is_shown_only_where_one_is_held`; and by
+      `source_shown`'s clauses
+      `shown is Taken <==> account_held && mirror is Absent && taken`
+      and
+      `account_held && mirror is WithoutSource ==> shown is Nothing`.
+    - a panel whose account is removed still shows what it took
+      (misreading, a reading that Q324 holds, own, and planned (19)):
+      rejected by the statement of `lemma_rn13_cases`,
+      `lemma_rn13_a_source_is_shown_only_where_one_is_held`; and by
+      `source_shown`'s clauses
+      `shown is Taken <==> account_held && mirror is Absent && taken`
+      and `!account_held ==> shown is Nothing`.
+    - whether the account is held is not read (misreading, own):
+      rejected by the statement of `lemma_rn13_cases`,
+      `lemma_rn13_a_source_is_shown_only_where_one_is_held`; and by
+      `source_shown`'s clauses
+      `shown is Mirror <==> account_held && mirror is WithSource` and
+      `!account_held ==> shown is Nothing`.
+    - a held row without a source shows the mirror's source (misreading,
+      own): rejected by the statement of `lemma_rn13_cases`,
+      `lemma_rn13_a_source_is_shown_only_where_one_is_held`; and by
+      `source_shown`'s clauses
+      `shown is Mirror <==> account_held && mirror is WithSource` and
+      `account_held && mirror is WithoutSource ==> shown is Nothing`.
+    - slips of `source_shown`, each a clone, rejected on an error inside
+      it: account check inverted (own; postcondition); the mirror's two
+      answers swapped (own; postcondition); taken inverted (own;
+      postcondition); a mirror's source answered as the taken one (own;
+      postcondition); an account that is gone shows the mirror's source
+      (own; postcondition); it always shows nothing (planned (12);
+      postcondition); account_held is not read (planned (13);
+      postcondition); the taken source is shown while the mirror holds
+      the row (planned (14); postcondition); Mirror for a held row
+      without a source (planned (15); postcondition); Taken when the
+      panel took none (planned (16); postcondition).
+  - RN-14 and RN-15 (`renderer/text.rs`):
+    - the fallback standing in after a failed parse takes the toggle
+      (misreading, a reading that Q326 holds, own, and planned (13)):
+      rejected by the statement of `lemma_rn14_cases`; and by
+      `spoiler_text`'s clauses
+      `text is Representation <==> timeline_panel && !(kind is Plain) && ( drawer matches RowDrawer ...`
+      and
+      `(drawer matches RowDrawer::Fallback { reason, .. } && reason is ParseFailed) ==> text is None`.
+    - every panel reveals spoilers, not the timeline panel alone
+      (misreading, a reading that Q326 holds, own, and planned (12)):
+      rejected by the statement of `lemma_rn14_cases`; and by
+      `spoiler_text`'s clauses
+      `text is FormattedBody <==> timeline_panel && drawer is Timeline && formatted_body`
+      and `!timeline_panel ==> text is None`.
+    - the fallback's body row reads the message's formatted body
+      (misreading, own): rejected by the statement of
+      `lemma_rn14_cases`; and by `spoiler_text`'s clauses
+      `text is FormattedBody <==> timeline_panel && drawer is Timeline && formatted_body`
+      and
+      `(drawer matches RowDrawer::Fallback { reason, .. } && reason is ParseFailed) ==> text is None`.
+    - a row a renderer holds reads the message's formatted body
+      (misreading, own): rejected by the statement of
+      `lemma_rn14_cases`; and by `spoiler_text`'s clauses
+      `text is FormattedBody <==> timeline_panel && drawer is Timeline && formatted_body`
+      and `drawer is Renderer ==> text is None`.
+    - a plain representation is read for spoilers too (misreading, own):
+      rejected by the statement of `lemma_rn14_cases`; and by
+      `spoiler_text`'s clause
+      `text is Representation <==> timeline_panel && !(kind is Plain) && ( drawer matches RowDrawer ...`.
+    - the first representation is read, whichever the fallback shows
+      (misreading, own): rejected by the statement of
+      `lemma_rn14_cases`; and by `spoiler_text`'s clause
+      `text matches SpoilerText::Representation(at) ==> drawer matches RowDrawer::Fallback { row, . ...`.
+    - every message the core timeline draws has a formatted body to read
+      (misreading, own): rejected by the statement of
+      `lemma_rn14_cases`; and by `spoiler_text`'s clause
+      `text is FormattedBody <==> timeline_panel && drawer is Timeline && formatted_body`.
+    - only an HTML representation is read, one of another mimetype is
+      not (misreading, own): rejected by the statement of
+      `lemma_rn14_cases`,
+      `lemma_rn15_a_toggle_changes_what_the_row_shows`; and by
+      `spoiler_text`'s clause
+      `text is Representation <==> timeline_panel && !(kind is Plain) && ( drawer matches RowDrawer ...`.
+    - only a row with no renderer is read, one of an inactive module is
+      not (misreading, own): rejected by the statement of
+      `lemma_rn14_cases`,
+      `lemma_rn15_a_toggle_changes_what_the_row_shows`; and by
+      `spoiler_text`'s clause
+      `text is Representation <==> timeline_panel && !(kind is Plain) && ( drawer matches RowDrawer ...`.
+    - a message's formatted body is read on every panel; only the
+      fallback's rows are the timeline panel's (misreading, own):
+      rejected by the statement of `lemma_rn14_cases`; and by
+      `spoiler_text`'s clauses
+      `text is FormattedBody <==> timeline_panel && drawer is Timeline && formatted_body`
+      and `!timeline_panel ==> text is None`.
+    - any text the sanitizer kept takes the toggle, with a spoiler or
+      without (misreading, a reading that Q326 holds, own, and planned
+      (14)): rejected by the statement of
+      `lemma_rn15_a_toggle_changes_what_the_row_shows`; and by
+      `toggle_taken`'s clauses
+      `taken <==> !(text is None) && parse == (ParsedText::Text { spoiler: true })`
+      and
+      `parse is NotIn || parse is Nothing || parse == (ParsedText::Text { spoiler: false }) ==> !taken`.
+    - a text whose parse is not in takes the toggle (misreading, a
+      reading that Q326 holds, own, and planned (17)): rejected by the
+      statement of `lemma_rn15_a_toggle_changes_what_the_row_shows`; and
+      by `toggle_taken`'s clauses
+      `taken <==> !(text is None) && parse == (ParsedText::Text { spoiler: true })`
+      and
+      `parse is NotIn || parse is Nothing || parse == (ParsedText::Text { spoiler: false }) ==> !taken`.
+    - a parse with a spoiler takes the toggle, whatever text the toggle
+      reads (misreading, own): rejected by `toggle_taken`'s clauses
+      `taken <==> !(text is None) && parse == (ParsedText::Text { spoiler: true })`
+      and `text is None ==> !taken`.
+    - only a message's formatted body takes the toggle, no
+      representation does (misreading, own): rejected by
+      `toggle_taken`'s clause
+      `taken <==> !(text is None) && parse == (ParsedText::Text { spoiler: true })`.
+    - every row with a text takes the toggle, whatever its parse gave
+      (misreading, own): rejected by the statement of
+      `lemma_rn15_a_toggle_changes_what_the_row_shows`; and by
+      `toggle_taken`'s clauses
+      `taken <==> !(text is None) && parse == (ParsedText::Text { spoiler: true })`
+      and
+      `parse is NotIn || parse is Nothing || parse == (ParsedText::Text { spoiler: false }) ==> !taken`.
+    - only the fallback's representation takes the toggle, a message's
+      body does not (misreading, own): rejected by the statement of
+      `lemma_rn15_a_toggle_changes_what_the_row_shows`; and by
+      `toggle_taken`'s clause
+      `taken <==> !(text is None) && parse == (ParsedText::Text { spoiler: true })`.
+    - the fallback's body row takes the toggle when the event also has a
+      formatted m.text (misreading, planned (15)): rejected by the
+      statement of `lemma_rn14_cases`; and by `spoiler_text`'s clauses
+      `text is Representation <==> timeline_panel && !(kind is Plain) && ( drawer matches RowDrawer ...`
+      and
+      `text matches SpoilerText::Representation(at) ==> drawer matches RowDrawer::Fallback { row, . ...`.
+    - a row with a formatted body takes the toggle whatever draws it
+      (misreading, planned (16)): rejected by the statement of
+      `lemma_rn14_cases`,
+      `lemma_rn15_a_toggle_changes_what_the_row_shows`; and by
+      `spoiler_text`'s clauses
+      `text is FormattedBody <==> timeline_panel && drawer is Timeline && formatted_body`
+      and `drawer is Renderer ==> text is None`.
+    - slips of `spoiler_text`, each a clone, rejected on an error inside
+      it: panel check inverted (own; postcondition); formatted_body
+      inverted (own; postcondition); and for or (own; postcondition);
+      the fallback's row answered as the formatted body (own, and
+      planned (6); postcondition); a renderer's row answered as the
+      formatted body (own, and planned (6); postcondition); it never
+      names a text (planned (1); postcondition); timeline_panel is not
+      read (planned (2); postcondition); a representation is named for
+      the fallback's body row or a stub (planned (3); postcondition);
+      another place than the fallback's row has is named (planned (4);
+      postcondition); a text/plain representation is named (planned (5);
+      postcondition); a representation is named after a failed parse
+      (planned (7); postcondition).
+    - slips of `toggle_taken`, each a clone, rejected on an error inside
+      it: only a row with no text takes the toggle (own; postcondition);
+      or for and (own; postcondition); taken for a text with no spoiler
+      (own; postcondition); the parse is not read (own, and planned (9);
+      postcondition); never (planned (8); postcondition); text is not
+      read (planned (10); postcondition); a text whose parse is not in
+      is taken (planned (11); postcondition).
+  - RG-13 to RG-16 (`registry/contexts.rs`):
+    - a module that gives one name twice is not reported; only two
+      modules are (misreading, a reading that Q327 holds, own, and
+      planned (14)): rejected by the statement of `lemma_rg13_cases`,
+      `lemma_rg13_one_first_naming`.
+    - a third naming is reported against the nearest earlier entry, not
+      the first (misreading, own): rejected by the statement of
+      `lemma_rg13_cases`, `lemma_rg13_one_first_naming`.
+    - every entry is reported, the first of a text against itself
+      (misreading, own): rejected by the statement of
+      `lemma_rg13_cases`, `lemma_rg13_one_first_naming`.
+    - an entry is given twice only when the entry just before it has its
+      text (misreading, own): rejected by the statement of
+      `lemma_rg13_cases`, `lemma_rg13_one_first_naming`.
+    - any of the core's identifiers of that text may be named, not the
+      first (the spec function alone, own): a survivor. The whole gate
+      accepts it, in a run with other files' misreadings and in a run
+      alone (4152 verified, 0 errors). It loosens `spec_core_defined`
+      and leaves the body, which still names the first, so the run shows
+      that no statement outside `spec_core_defined` says "the first":
+      the contract's literal clause says that the identifier named has
+      the declaration's text, and the core of `lemma_rg15_cases` has one
+      identifier. Finding 1.
+    - a context declared a second time is not reported again as the
+      core's (misreading, own): rejected by an argument, not a run.
+      Verus's errors: `defined_by_core` (assertion). The frozen
+      statement it contradicts: `check_contexts`'s clause that every
+      declaration whose text the core defines (`spec_core_defines`) is
+      reported, and its literal twin, on a core context that two modules
+      declare: the second declaration is not reported.
+      `lemma_rg15_cases` does not tell: its one clash is the first entry
+      of its text.
+    - the core defines a name that one of its identifiers begins (the
+      spec function alone, own): rejected by the statement of
+      `lemma_rg15_cases`,
+      `lemma_rg15_known_by_the_core_or_its_own_module`.
+    - any module's declaration makes an identifier known (misreading, a
+      reading that Q327 holds, own, and planned (15)): rejected by the
+      statement of `lemma_rg15_cases`,
+      `lemma_rg15_known_by_the_core_or_its_own_module`.
+    - the core's contexts are not known to a module's fragments
+      (misreading, own, and planned (16)): rejected by the statement of
+      `lemma_rg15_cases`,
+      `lemma_rg15_known_by_the_core_or_its_own_module`.
+    - an identifier is known only when both the core and its own module
+      define it (misreading, own): rejected by the statement of
+      `lemma_rg15_cases`,
+      `lemma_rg15_known_by_the_core_or_its_own_module`.
+    - only the core's contexts are known; a module's own declarations
+      are not (misreading, own): rejected by the statement of
+      `lemma_rg15_cases`,
+      `lemma_rg15_known_by_the_core_or_its_own_module`.
+    - a declaration of a module registered earlier makes an identifier
+      known (misreading, own): rejected by the statement of
+      `lemma_rg15_cases`,
+      `lemma_rg15_known_by_the_core_or_its_own_module`.
+    - a release build refuses to start too (misreading, a reading that
+      Q327 holds, own): rejected by the statement of
+      `lemma_rg16_outcome`; and by `contexts_outcome`'s clauses
+      `o is Refuse <==> debug_build && (check.declared_twice@.len() > 0 check.core_defined@.len() > ...`
+      and
+      `o is Diagnostic <==> !debug_build && (check.declared_twice@.len() > 0 check.core_defined@.le ...`.
+    - a release build says nothing of a report: it is clean (misreading,
+      a reading that Q327 holds, own): rejected by the statement of
+      `lemma_rg16_outcome`; and by `contexts_outcome`'s clauses
+      `o is Clean <==> check.declared_twice@.len() == 0 && check.core_defined@.len() == 0 && check. ...`
+      and
+      `o is Diagnostic <==> !debug_build && (check.declared_twice@.len() > 0 check.core_defined@.le ...`.
+    - key groups given twice do not count as a report (misreading, own):
+      rejected by the statement of `lemma_rg16_outcome`; and by
+      `contexts_outcome`'s clauses
+      `o is Clean <==> check.declared_twice@.len() == 0 && check.core_defined@.len() == 0 && check. ...`
+      and
+      `o is Diagnostic <==> !debug_build && (check.declared_twice@.len() > 0 check.core_defined@.le ...`.
+    - a release build refuses and a debug build writes a diagnostic
+      (misreading, a reading that Q327 holds, own): rejected by the
+      statement of `lemma_rg16_outcome`; and by `contexts_outcome`'s
+      clauses
+      `o is Refuse <==> debug_build && (check.declared_twice@.len() > 0 check.core_defined@.len() > ...`
+      and
+      `o is Diagnostic <==> !debug_build && (check.declared_twice@.len() > 0 check.core_defined@.le ...`.
+    - an unknown identifier refuses every build (misreading, a reading
+      that Q327 holds, own, and planned (18)): rejected by the statement
+      of `lemma_rg16_outcome`; and by `contexts_outcome`'s clauses
+      `o is Refuse <==> debug_build && (check.declared_twice@.len() > 0 check.core_defined@.len() > ...`
+      and
+      `o is Diagnostic <==> !debug_build && (check.declared_twice@.len() > 0 check.core_defined@.le ...`.
+    - unknown identifiers do not count as a report (misreading, own):
+      rejected by the statement of `lemma_rg16_outcome`; and by
+      `contexts_outcome`'s clauses
+      `o is Clean <==> check.declared_twice@.len() == 0 && check.core_defined@.len() == 0 && check. ...`
+      and
+      `o is Diagnostic <==> !debug_build && (check.declared_twice@.len() > 0 check.core_defined@.le ...`.
+    - a debug build refuses for contexts alone; key groups given twice
+      are a diagnostic (misreading, own): rejected by the statement of
+      `lemma_rg16_outcome`; and by `contexts_outcome`'s clauses
+      `o is Refuse <==> debug_build && (check.declared_twice@.len() > 0 check.core_defined@.len() > ...`
+      and
+      `o is Diagnostic <==> !debug_build && (check.declared_twice@.len() > 0 check.core_defined@.le ...`.
+    - a context the core defines may be declared by a module: nothing is
+      reported for it (misreading, planned (17)): rejected by the
+      statement of `lemma_rg15_cases`.
+    - a debug build starts with a diagnostic (misreading, a reading that
+      Q327 holds, planned (19)): rejected by the statement of
+      `lemma_rg16_outcome`; and by `contexts_outcome`'s clauses
+      `o is Refuse <==> debug_build && (check.declared_twice@.len() > 0 check.core_defined@.len() > ...`
+      and
+      `o is Diagnostic <==> !debug_build && (check.declared_twice@.len() > 0 check.core_defined@.le ...`.
+    - two namings are one only within one module (misreading, planned
+      (20)): rejected by the statement of `lemma_rg13_cases`,
+      `lemma_rg13_one_first_naming`.
+    - the last of the core's identifiers of that text is named, not the
+      first (misreading, own, written after the plans were read):
+      refused by Verus with no frozen statement false. Verus's errors:
+      `core_place` (postcondition), `defined_by_core` (loop invariant).
+      Run alone: 4150 verified, 2 errors, both in private helpers that
+      came with the proof: `core_place`'s own contract, which is the
+      prover's and not frozen, says the first, and `defined_by_core`'s
+      loop reads it. No public lemma and no clause of `check_contexts`
+      failed, and none is false of the reading: the literal clause says
+      "has the text", not which. Finding 1.
+    - slips of `check_contexts`, each a clone, rejected on an error
+      inside it: no unknown identifier is reported (own; precondition of
+      a call); the key groups are read as the named identifiers (own;
+      postcondition and precondition of a call); the key groups are read
+      as the declarations: known identifiers are reported (own;
+      precondition of a call); the two lists of second namings swapped
+      (own, and planned (6); postcondition and precondition of a call);
+      no key group given twice is reported (own; precondition of a
+      call); the key groups are checked against the core's contexts
+      (own; precondition of a call); no declaration of a core context is
+      reported (own; precondition of a call); it reports nothing
+      (planned (1); postcondition).
+    - slips of `first_named_of`, each a clone, rejected on an error
+      inside it: an earlier entry of the text is found and not answered
+      (own; postcondition); the first entry is not compared (own; loop
+      invariant); a second naming is reported against the entry just
+      before it (planned (2); postcondition); the module is compared too
+      (planned (5); loop invariant).
+    - slips of `named_twice`, each a clone, rejected on an error inside
+      it: the first entry of a text is reported too (own, and planned
+      (3); loop invariant); the two places swapped (own; assertion); a
+      naming is reported twice (planned (4); loop invariant).
+    - slips of `core_place`, each a clone, rejected on an error inside
+      it: the first of the core's identifiers is answered for any match
+      (own; postcondition); a name the core does not define is answered
+      as its first (own; postcondition); the last of the core's
+      identifiers of a text is named (planned (7); postcondition).
+    - slips of `defined_by_core`, each a clone, rejected on an error
+      inside it: the two places swapped (own; assertion).
+    - slips of `module_declares`, each a clone, rejected on an error
+      inside it: or for and: the module or the text is enough (own;
+      postcondition); a found declaration answers false (own;
+      postcondition); a named identifier is looked up among every
+      module's declarations (planned (8); postcondition).
+    - slips of `unknown_named`, each a clone, rejected on an error
+      inside it: or for and: reported unless both define it (own; loop
+      invariant); the first place is reported for every unknown
+      identifier (own; loop invariant and assertion); the core's
+      contexts are the unknown ones (own; assertion); it stops at the
+      first unknown identifier (planned (9); postcondition); it reports
+      in reverse order (planned (10); loop invariant and assertion).
+    - slips of `contexts_outcome`, each a clone, rejected on an error
+      inside it: the builds swapped (own; postcondition); or for and:
+      clean when either list is empty (own; postcondition); the unknown
+      identifiers are not read (own, and planned (13); postcondition);
+      an empty report writes a diagnostic (own; postcondition); always
+      Clean (planned (11); postcondition); it refuses a release build
+      (planned (12); postcondition).
+
+  What could not be written, of the 188 planned mutants, against the
+  signatures as frozen: AN-10 (17), "the rule reads a batch that
+  replaces the list as history and hears nothing of it", since
+  `newly_failed` has no input that says what kind of diff carried a row,
+  as the plan line itself says; TL (15), "near the end" counted from the
+  first row on screen, since `NewerSeen` has no input for that row; TL
+  (19), which the plan says cannot be written without `PageWatch`'s
+  state; and TL (20), "a failed request is asked for again by its own
+  answer", since `answered` has no result to ask with. Planned mutants
+  run in another form, each said in its line: AN-10 (7) as a change to
+  the spec function alone, since the slip would need the body written
+  again; GT-17 (9) as the pass's own "every answer is kept", since
+  `answer_kept` has no input that says a room was dropped; RN-14 (6) as
+  two slips of the pass's own; TH (18) as a slip, since the spec
+  function cannot say it. Three planned misreadings, PN (11), PN (12)
+  and GT-17 (10), were also among the pass's own as changes to the spec
+  function alone; both forms ran.
+
+  Readings that an open question holds and no mutant can change, because
+  the frozen functions take no input for them: Q323's second (an action
+  whose handler wants a room; nothing marks one), Q327's on a group
+  prefix that the core also names (the core's prefixes are no input),
+  and Q320's third and seventh (when the shell sets "the first page has
+  ended", and when it looks).
+
+  The aim of about twice the planned count of own mutants for each rule
+  was met for TH-14 to TH-17 (47 own against 20 planned), TL-20 to TL-25
+  (64 against 27) and RG-13 to RG-16 (43 against 20), and not for the
+  others: GT-14 22 against 18, GT-15 11 against 10, GT-16 15 against 11,
+  GT-17 10 against 11, PN-1 to PN-4 22 against 17, AN-10 23 against 17,
+  RN-12 and RN-13 23 against 20, RN-14 and RN-15 25 against 17. For
+  GT-14 to GT-17, PN, RN-12, RN-13 and RN-14 the reason is in the
+  contracts: the literal clauses of `rooms_dropped`, `status_counts`,
+  `browser_installs`, `answer_kept`, `pin_edit`, `formatted_text`,
+  `source_shown` and `spoiler_text` fix the answer on every input, and
+  for RN-15 the statement of
+  `lemma_rn15_a_toggle_changes_what_the_row_shows` does, so a further
+  misreading of those rules can only be rejected, and the pass stopped
+  at the distinct ones it found in the design's words. AN-10 is the rule
+  whose literal clauses leave inputs open, so there the pass fell short
+  with room left: its 23 are not every misreading the design's words
+  allow. The one late mutant aimed at the open inputs is finding 3, and
+  the pass wrote no more, because by then it had read lines of AN-10's
+  proofs. The inputs that findings 3 and 5 name are where a later pass,
+  or cases of the specifier's, should aim. With the planned mutants that
+  are not among its own, every rule has more mutants with a result than
+  its plan has, from 15 against 10 (GT-15) to 74 against 27 (TL-20 to
+  TL-25).
+
+- **Second check**: none of its own. The components' tests are in their
+  entries.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none new.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the pass is a review of these specifications by
+  mutation, by an agent that wrote and proved none of them; no person
+  reviewed them here. It changed no spec and no proof.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing of its own. Left for a later pass: AT-30
+  and AT-31, when they land, and whatever the verus-specifier adds for
+  the findings above. The findings are the verus-specifier's;
+  [TODO.md](../TODO.md) keeps them.
+
+- **Notes**: how the runs were made, for the next pass.
+  - Every mutant ran against the whole gate with `--no-cheating`, the
+    slips too. A slip was run as a clone: the runner writes a renamed
+    copy of the function, with its contract and the changed body, after
+    the original, so many slips share a run, none stands in another's
+    way, and an error is a clone's by its name. Five runs held the 234
+    slips. As a control, one run held an unchanged clone of each of the
+    39 functions that have slips: 4212 verified, 0 errors. So an error
+    inside a clone is the slip's, and no clone fails for being a clone.
+  - Of the 39 functions with slips, 21 are public and their contracts
+    are frozen; they hold 187 of the 234 slips. The other 18 are private
+    helpers that came with the proofs (`e5efa0e4`, `71143633`,
+    `69c79760`), with 47 slips: four in `gate/rooms.rs`, four in
+    `announce/failed.rs`, three in `pins.rs`, one in
+    `timeline_list/event_panel.rs` and six in `registry/contexts.rs`. A
+    helper's contract is the prover's and no frozen statement. A slip of
+    a helper is rejected by that contract in its clone, so the gate
+    refuses the changed body, which is what a slip asks; the run does
+    not show which frozen statement is false of the changed code.
+  - A misreading was changed in place. A run held at most one misreading
+    for each group of spec functions that some statement reads together,
+    and beside it misreadings of other groups and other files. A script
+    attributes each error by the changed spec functions that the failed
+    clause names, or the `requires` of its lemma, following the names
+    through the file; no error was left without a mutant. Planned (17),
+    (19) and (20) of RG shared a run: their failed statements read
+    `spec_core_defined`, `spec_contexts_outcome` and `spec_first_named`,
+    one each. The survivor and the three refused misreadings each ran
+    alone.
+  - What a rejection shows. Verus checks each function against the
+    others' statements, so under a misreading a public exec function
+    that takes its literal clauses from a private lemma has no error,
+    and the error falls in the lemma; and a failed step is taken as
+    given for the rest of a proof, so a lemma that asserts its cases one
+    by one fails at a step and not at its statement. Both are why 15
+    misreadings are rejected by an argument. After the last run each
+    argument was checked against the proof at the failed lines: the
+    failed step is a step of the case or clause the argument names, or
+    lies in a private helper that the clause's proof reads, but for one.
+    For "a row was last seen by the rows held alone" the step that fails
+    in `lemma_an10_cases` belongs to the case of a row drawn twice,
+    which stays true of the reading, and the echo case is false of it by
+    evaluation alone.
+  - Verus reported seven resource-limit errors, all in the loop of
+    `newly_failed` or of a clone of it, under four misreadings and three
+    slips of AN-10, each beside other errors of the same mutant. The
+    unchanged clone of `newly_failed` verified.
+  - The probes of finding 4 are clones of `check_contexts` whose
+    contract is cut down, so they change a contract and are no mutants.
+    They ran in three runs, of four, two and six clones.
+  - The plans were read after the pass's own mutants were written, but
+    for the two late ones. The pass counted its mutants against the
+    plans only then: 80 of its own are planned ones too.
+  - No run was stopped and none counts for nothing. The chains of runs
+    were kept under the harness's limit for a background command. Every
+    run ends with its copy compared against the pristine copy and found
+    the same.
