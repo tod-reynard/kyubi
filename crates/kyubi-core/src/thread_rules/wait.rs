@@ -29,7 +29,7 @@
 //! Nothing here holds a Matrix identifier: a thread is the shell's key, and
 //! the thread a move goes to is named by its place in the list as the
 //! shell passed it.
-use super::{ThreadMark, UnreadMove};
+use super::{ThreadMark, UnreadMove, next_unread};
 #[cfg(verus_only)]
 use super::{spec_nearest_unread, spec_unread_target};
 use vstd::prelude::*;
@@ -297,13 +297,22 @@ impl UnreadWait {
             press is Ask || press is Wait ==> final(self)@ == Some(WaitingMove { thread, step }),
             press is Show || press is Nothing ==> final(self)@ is None,
     {
-        // A stub (D71): the verus-prover writes the body. It answers that
-        // no other thread is unread and leaves what waited, which the
-        // contract refuses wherever the list does not answer at once or
-        // holds an unread thread. It reads the watch and its arguments so
-        // that the build without Verus has none unused.
-        let _ = (&self.waiting, thread, step, list, marks, at);
-        UnreadPress::Nothing
+        if !list.held {
+            // No list is held: ask for one, and the move waits.
+            self.waiting = Some(WaitingMove { thread, step });
+            UnreadPress::Ask
+        } else if !list.first_page_ended {
+            // The first page has not ended: the move waits.
+            self.waiting = Some(WaitingMove { thread, step });
+            UnreadPress::Wait
+        } else {
+            // The list answers at once, over the threads it holds.
+            self.waiting = None;
+            match next_unread(marks, at, step) {
+                Some(i) => UnreadPress::Show(i),
+                None => UnreadPress::Nothing,
+            }
+        }
     }
 
     /// Decides what becomes of the move that waits in a thread panel.
@@ -382,12 +391,34 @@ impl UnreadWait {
             !(look is Waits) ==> final(self)@ is None,
             list.first_page_ended ==> final(self)@ is None,
     {
-        // A stub (D71): the verus-prover writes the body. It answers that
-        // no move waits and leaves what waited, which the contract refuses
-        // wherever a move waits. It reads the watch and its arguments so
-        // that the build without Verus has none unused.
-        let _ = (&self.waiting, focused, thread, list, draft, marks, at);
-        UnreadLook::Idle
+        match self.waiting {
+            // No move waits: nothing to do, and nothing changes.
+            None => UnreadLook::Idle,
+            Some(asked) => {
+                let look = if !focused || thread != asked.thread {
+                    UnreadLook::Dropped(UnreadDrop::Left)
+                } else if !list.held {
+                    UnreadLook::Dropped(UnreadDrop::NoList)
+                } else if list.failed {
+                    UnreadLook::Dropped(UnreadDrop::Failed)
+                } else if !list.first_page_ended {
+                    UnreadLook::Waits
+                } else if draft {
+                    UnreadLook::Dropped(UnreadDrop::Draft)
+                } else {
+                    match next_unread(marks, at, asked.step) {
+                        Some(i) => UnreadLook::Show(i),
+                        None => UnreadLook::Dropped(UnreadDrop::NoneUnread),
+                    }
+                };
+                // After any answer but `Waits` the move is made or
+                // dropped: none waits any more.
+                if !matches!(look, UnreadLook::Waits) {
+                    self.waiting = None;
+                }
+                look
+            },
+        }
     }
 }
 
@@ -458,6 +489,54 @@ pub proof fn lemma_th14_cases()
             &&& spec_pressed_wait(failed, 7, UnreadMove::Next) is None
         }),
 {
+    lemma_case_targets();
+    lemma_case_nearest();
+}
+
+/// The threads an unread move from thread 1 may go to in the lists of the
+/// cases: the first and the third of the list with a mention, a read thread
+/// and an unread one, and none in the lists with nothing unread that counts
+/// besides thread 1, or with no thread.
+proof fn lemma_case_targets()
+    ensures
+        forall|j: int|
+            spec_unread_target(
+                seq![ThreadMark::Mention, ThreadMark::None, ThreadMark::Unread],
+                Some(1usize),
+                j,
+            ) <==> j == 0 || j == 2,
+        forall|j: int|
+            !spec_unread_target(seq![ThreadMark::Quiet, ThreadMark::None], Some(1usize), j),
+        forall|j: int|
+            !spec_unread_target(seq![ThreadMark::Quiet, ThreadMark::Unread], Some(1usize), j),
+        forall|j: int| !spec_unread_target(Seq::<ThreadMark>::empty(), None, j),
+{
+    let marks = seq![ThreadMark::Mention, ThreadMark::None, ThreadMark::Unread];
+    let quiet = seq![ThreadMark::Quiet, ThreadMark::None];
+    let last = seq![ThreadMark::Quiet, ThreadMark::Unread];
+    assert(marks[0] == ThreadMark::Mention && marks[1] == ThreadMark::None && marks[2]
+        == ThreadMark::Unread);
+    assert(quiet[0] == ThreadMark::Quiet && quiet[1] == ThreadMark::None);
+    assert(last[0] == ThreadMark::Quiet && last[1] == ThreadMark::Unread);
+}
+
+/// The nearest unread thread from thread 1 of the list with a mention, a
+/// read thread and an unread one: the third downwards, the first upwards.
+proof fn lemma_case_nearest()
+    ensures
+        ({
+            let marks = seq![ThreadMark::Mention, ThreadMark::None, ThreadMark::Unread];
+            &&& spec_nearest_unread(marks, Some(1usize), UnreadMove::Next, 2)
+            &&& spec_nearest_unread(marks, Some(1usize), UnreadMove::Prev, 0)
+            &&& !spec_nearest_unread(marks, Some(1usize), UnreadMove::Next, 0)
+            &&& !spec_nearest_unread(marks, Some(1usize), UnreadMove::Next, 1)
+            &&& spec_unread_target(marks, Some(1usize), 2)
+        }),
+{
+    lemma_case_targets();
+    let marks = seq![ThreadMark::Mention, ThreadMark::None, ThreadMark::Unread];
+    assert(spec_unread_target(marks, Some(1usize), 0));
+    assert(spec_unread_target(marks, Some(1usize), 2));
 }
 
 /// TH-15, in values. The list of the cases holds three threads: the first
@@ -629,6 +708,8 @@ pub proof fn lemma_th15_cases()
             &&& spec_looked_wait(None, UnreadLook::Idle) is None
         }),
 {
+    lemma_case_targets();
+    lemma_case_nearest();
 }
 
 /// TH-14 and TH-15. The rule gives one answer: two answers it allows for
