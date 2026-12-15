@@ -31061,3 +31061,95 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   - The module answers nothing for `keys` and `type`: the endpoint
     answers a refusal or a failure for `do` alone, and the documents ask
     for no more.
+
+### 2026-12-15, Data root and the automation gate (what a `do` answers), verified
+
+- **Component and properties**:
+  [19. Data root and the automation gate](verification.md#19-data-root-and-the-automation-gate),
+  in `kyubi-core::action_answer`. This entry continues
+  ["Data root and the automation gate (what a `do` answers), not verified"](#2026-12-15-data-root-and-the-automation-gate-what-a-do-answers-not-verified)
+  of the same day. Proved, on the frozen spec (a3740107) and without
+  changing it: AG-9 (`StatusMark::new`, `StatusMark::before_do`), AG-10
+  (`do_answer`), AG-11 (`after_edits`) and AG-12, which is that the four
+  verify with no `requires`. The five lemmas verify with their empty
+  bodies, as they did. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry this one continues says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own (M6
+    task 26P). The task was delegated, so the agent definition's `xhigh`
+    did not apply: the reasoning effort was 25, the setting the
+    session's system turns carry. No switch of model. No escalation to
+    the specifier. The harness's advisor tool, a reviewer model whose ID
+    the session does not show, was called twice. The first call, while
+    the gate on the frozen spec ran and before a body was written, asked
+    for the sources to be left alone until that run had ended; for
+    `match` on the kind and not `==`, so that no proof rests on what the
+    derived `PartialEq` is specified to do; for no hint unless a run
+    failed; for `kyubi-core` to be linted, built and documented alone
+    before the long run; and for every place that said "not proved" to
+    be changed, the specifier's entry excepted. That was done. The
+    second call, after the first `just quick` had passed and with the
+    documents on disk, found nothing to redo in the bodies or in the
+    status marks. It asked for `just fmt` after the last edit of this
+    entry, for a source to be touched before the second `just quick` so
+    that the gate prints its result line, and for a search of the diff
+    for assumptions and for personal paths. It had first asked to be
+    called before any full round; one ran before it.
+- **Size**: by `git diff --numstat` against the frozen spec (80163a46):
+  15 lines added and 7 removed in `action_answer.rs`, all in the bodies
+  of the four functions. The exec code is the four bodies, 15 code
+  lines; proof lines: none, so there is no ratio to give.
+- **Effort**: one agent session, from 13:57:53Z on 2026-12-15 by the
+  clock. The gate on the frozen spec, as `just verus` runs it, into a
+  new `target/quick`, 13:58:43Z to 14:03:31Z: 4167 verified and 4
+  errors, two refused clauses for each of the four stubs, as the
+  specifier reported. The bodies were then written. Focused run on
+  `action_answer`, 14:03:44Z to 14:06:08Z: 12 verified and 0 errors, at
+  the first try and with no hint, so there was no failed run and nothing
+  to trim. On `kyubi-core` alone with warnings denied, 14:06:15Z to
+  14:07:36Z: clippy, the plain build and `cargo doc --no-deps --locked`
+  (CI's `just lint` runs it on the whole workspace), all passed, so the
+  new module's documentation links, which the specifier's entry leaves
+  unchecked, resolve. `just fmt`, 14:07:46Z to 14:09:04Z, left the Rust
+  sources as they were. `just quick`, 14:09:04Z to 14:28:57Z, passed in
+  full: `just fast` (`scripts/verus-api-check.py`: 369 files, 0
+  findings); clippy on the root workspace with warnings denied (13 min
+  24 s, mostly the first check build of its dependencies), no warning;
+  the gate on `kyubi-core` with `--no-cheating` (3 min 37 s), 4171
+  verified and 0 errors, the four more being the four functions; the
+  gates on `kyubi-settings` and `kyubi-media`, each 0 verified and 0
+  errors; and the erasure build of `kyubi-core` with warnings denied.
+  `tor/` and `kyubi-socks` were skipped, as nothing they read changed.
+  It ran once more on the committed bytes; the commit message names the
+  stages and results. No test and no end-to-end job ran. The session
+  pushed nothing.
+- **Exec bugs a failed proof exposed**: none. The bodies verified at the
+  first run; the only refused bodies are the specifier's stubs.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan in the entry this one continues stands as it is.
+- **Second check**: none yet, as the specifier's entry says. The row
+  "What a `do` answers (AG-9 to AG-12)" of verification.md's
+  *Property tests in the shell* describes the test, and the item of
+  [TODO.md](../TODO.md) keeps it open.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement of the frozen spec changed; `git diff` against
+  80163a46 changes lines of the four exec bodies alone. Component 19 is
+  on the high-stakes list, and the owner has not read the top-level
+  statements. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Left unverified**: the shell's part, as the specifier's entry lists
+  it. Nothing calls the four functions yet.
+- **Notes**: `do_answer` names every kind in its `match`, so a kind
+  added later does not build until someone says what it answers. No gap
+  in the specification was noticed while proving.

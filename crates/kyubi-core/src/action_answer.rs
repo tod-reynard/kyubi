@@ -138,8 +138,7 @@ impl StatusMark {
             mark.text_kind() == kind,
             !mark.is_earlier(),
     {
-        let _ = kind;
-        StatusMark { kind: TextKind::Said, earlier: true }
+        StatusMark { kind, earlier: false }
     }
 
     /// The mark once the endpoint is about to dispatch an action. The shell
@@ -157,7 +156,7 @@ impl StatusMark {
             passed.text_kind() == self.text_kind(),
             passed.is_earlier(),
     {
-        self
+        StatusMark { kind: self.kind, earlier: true }
     }
 }
 
@@ -187,8 +186,14 @@ pub fn do_answer(status: Option<StatusMark>) -> (answer: DoAnswer)
         // AG-10. Nothing in the line answers nothing.
         status is None ==> answer is Dispatched,
 {
-    let _ = status;
-    DoAnswer::Dispatched
+    match status {
+        Some(mark) if !mark.earlier => match mark.kind {
+            TextKind::Said => DoAnswer::Dispatched,
+            TextKind::Refused => DoAnswer::Refused,
+            TextKind::Failed => DoAnswer::Failed,
+        },
+        Some(_) | None => DoAnswer::Dispatched,
+    }
 }
 
 /// Decides what is left of a `do`'s answer once the workspace's edit
@@ -211,8 +216,11 @@ pub fn after_edits(answer: DoAnswer, edits_before: u64, edits_now: u64) -> (kept
         // AG-11. The revision moved: neither a refusal nor a failure.
         edits_before != edits_now ==> kept is Dispatched,
 {
-    let _ = (answer, edits_before, edits_now);
-    DoAnswer::Dispatched
+    if edits_before == edits_now {
+        answer
+    } else {
+        DoAnswer::Dispatched
+    }
 }
 
 /// AG-10, the design's sentence in values: a `do` answers `Refused` or
