@@ -1331,19 +1331,19 @@ What M6 built is under Done. What is left of the rules in
     resolutions after the panel opens, since the gate drops those of a
     room no panel shows. The workspace calls `keep_rooms` from
     `reconcile_composers`, which runs on every frame, not only when the
-    open panels change. Still open, a shell decision with no core
+    open panels change. Left open then, a shell decision with no core
     function, for the verus-specifier: whether to keep an actor's answer
     for a room the account does not watch. Inputs: the room of an
     arriving `RoomFacts` or `RoomSettings`, and the account's watched
     rooms. Wanted: nothing is kept for an unwatched room, as GT-14's
-    "Not proved" asks of the shell. Today `FeatureState::before_event`
-    takes both for any room, so an answer that arrives after a room's
-    drop makes a resolution, the hooks hear of a gate change for a room
-    no panel shows, and the next frame drops it again with the hooks;
-    facts or settings that arrive alone are in none of the three lists,
-    so `rooms_dropped` never drops them. Specified 2026-12-15 by the
-    verus-specifier and frozen, not proved (M6 task 21C):
-    `kyubi_core::gate::answer_kept`
+    "Not proved" asks of the shell. Until 2026-12-15
+    `FeatureState::before_event` took both for any room, so an answer
+    that arrived after a room's drop made a resolution, the hooks heard
+    of a gate change for a room no panel showed, and the next frame
+    dropped it again with the hooks; facts or settings that arrived
+    alone were in none of the three lists, so `rooms_dropped` never
+    dropped them. Specified 2026-12-15 by the verus-specifier and
+    frozen, not proved (M6 task 21C): `kyubi_core::gate::answer_kept`
     ([verification.md §8](docs/verification.md#8-gate-evaluation),
     GT-17; ledger entry "Gate evaluation (the answers kept for a
     room)"). Asked when a `RoomFacts` or a `RoomSettings` arrives,
@@ -1358,13 +1358,41 @@ What M6 built is under Done. What is left of the rules in
     evaluation (the answers kept for a room), verified"): the body of
     `answer_kept` and the proof of
     `lemma_gt17_nothing_is_kept_for_an_unwatched_room`; the gate on
-    `kyubi-core` gave 4,152 verified and 0 errors. Open: the call in
-    `FeatureState::before_event`; and a test that does not come from the
-    specification, by neither Verus role
-    ([D77](docs/architecture.md#decision-records)): a run with an answer
-    that arrives after its room's drop, one for a room never watched and
-    one for a room shown again, checked against what the feature state
-    holds and what the hooks heard.
+    `kyubi-core` gave 4,152 verified and 0 errors. Wired 2026-12-15 (M6
+    task 23A): `FeatureState::before_event` asks `answer_kept` for each
+    `RoomFacts` and each `RoomSettings`, before anything of it is
+    stored, with the rooms of `watched`, and on a refusal stores nothing
+    and evaluates nothing. What changed: an answer that arrives after
+    its room's drop, or for a room never watched, gives the room no
+    resolution, tells the hooks nothing and leaves no facts or settings
+    behind (so `timeline.unsupported_events` goes on taking the
+    account's value there), and the next frame has nothing to drop. The
+    tests `new_server_facts_reach_watched_rooms` and
+    `unsupported_events_follow_the_rooms_value` sent answers for rooms
+    nothing watched; they open the room's timeline first now. A late
+    answer of a room's first watch is still kept once the room is shown
+    again, until the second watch's own answer replaces it: the watch
+    number a room answer lacks would be `kyubi-matrix`'s to add. Built
+    the same day, by neither Verus role
+    ([D77](docs/architecture.md#decision-records)), the expected values
+    written from features-and-mscs.md and this item: `features::tests`'
+    `answers_are_kept_while_the_room_is_watched` (every run of seven
+    steps of showing a room, closing its last panel, its facts and its
+    settings arriving, 16,384 runs checked after each step against a
+    model kept apart: the facts and settings held, the resolution, the
+    changes and drops the hooks heard; with another room of the account
+    and the same room of another account shown throughout),
+    `a_late_answer_of_a_dropped_room_is_dropped` (the run of this item,
+    with new server facts and a settings write after the late answer, no
+    command sent, and the room shown again), and `view_tests::features`'
+    `a_room_s_answers_count_while_a_panel_shows_it` (the same in a
+    window, the panel closed by its action). All three, and the changed
+    `unsupported_events_follow_the_rooms_value`, failed before the call
+    and passed after it, locally on Windows on 2026-12-15
+    (`cargo test -p kyubi-ui --lib`); CI's test job has not run them
+    yet. Their independence is partial: the agent that wrote them also
+    wired the call, and had read `answer_kept`'s contract, body and
+    specification function before.
 
     Built 2026-12-14 (M6 task 20A), by neither Verus role
     ([D77](docs/architecture.md#decision-records)): `kyubi-ui`'s
@@ -4441,23 +4469,23 @@ What is left:
       one `log`-bridge error record whose values were not read. Renderers and
       the fallback read the event's JSON from `original_json()`, so in
       an encrypted room what they see is
-      [Q48](docs/open-questions.md#settled-by-a-test-or-prototype). The
-      Features view keeps every `ServiceStatus` word it is given, so a
-      word a service sends after its module's services were told to stop
-      is shown again until the next stop; whether a word counts only
-      while the module's account-level resolution is active is a choice
-      over plain data, for the verus-specifier beside GT-11 before the
-      shell filters it. Specified 2026-12-15 by the verus-specifier and
-      frozen, not proved (M6 task 21C, spec batch S3):
-      `kyubi_core::gate::status_counts`
-      ([verification.md §8](docs/verification.md#8-gate-evaluation),
-      GT-15; ledger entry "Gate evaluation (the status words that
-      count)"). Asked with the module's account-level resolution when
-      the word arrives, or none, and whether the module has services, it
-      says the word counts exactly when the module has services and that
-      resolution is active, which by GT-11 is exactly while its services
-      run. The rule is the design's and rests on no open question, and a
-      call builds in no unconfirmed reading. One limit is not a reading:
+      [Q48](docs/open-questions.md#settled-by-a-test-or-prototype).
+      Until 2026-12-15 the Features view kept every `ServiceStatus` word
+      it was given, so a word a service sent after its module's services
+      were told to stop was shown again until the next stop; whether a
+      word counts only while the module's account-level resolution is
+      active is a choice over plain data, for the verus-specifier beside
+      GT-11 before the shell filters it. Specified 2026-12-15 by the
+      verus-specifier and frozen, not proved (M6 task 21C, spec batch
+      S3): `kyubi_core::gate::status_counts` ([verification.md
+      §8](docs/verification.md#8-gate-evaluation), GT-15; ledger entry
+      "Gate evaluation (the status words that count)"). Asked with the
+      module's account-level resolution when the word arrives, or none,
+      and whether the module has services, it says the word counts
+      exactly when the module has services and that resolution is
+      active, which by GT-11 is exactly while its services run. The rule
+      is the design's and rests on no open question, and a call builds
+      in no unconfirmed reading. One limit is not a reading:
       `AccountEvent::ServiceStatus` names no run, so a word of an
       earlier run that arrives after the services were stopped and
       started again counts; a run number in the event, which is
@@ -4465,22 +4493,39 @@ What is left:
       verus-prover (M6 task 22B), without a change to a statement
       (ledger entry "Gate evaluation (the status words that count),
       verified"): the body of `status_counts`; the gate on `kyubi-core`
-      gave 4,152 verified and 0 errors. Open for the shell:
-      `FeatureState::before_event` asks `status_counts` before it keeps
-      a `ServiceStatus` word, with the module's resolution in the
-      account-level list at that moment and the `has_services` it gives
-      `gate_change`, and keeps the word only when it counts; it goes on
-      dropping a module's words on `stop_services`. Open, by neither
-      Verus role ([D77](docs/architecture.md#decision-records)): a test
-      in `kyubi-ui`'s feature tests whose expected values are written
-      from the two design sentences (features-and-mscs.md, Background
-      services; ui-and-keyboard.md, Features view) and not from
-      `spec_status_counts`: no resolution, an inactive one for each
-      check that can fail and an active one at each tier, each with and
-      without services, as a `match` with no wildcard arm; and a run in
-      which a service reports, the module's flag is turned off and a
-      second word arrives, which must not be shown. Done when each has
-      its view test, and `status_counts` is proved, asked and tested.
+      gave 4,152 verified and 0 errors. Wired 2026-12-15 (M6 task 23A):
+      `FeatureState::before_event` asks `status_counts` when a
+      `ServiceStatus` arrives, with the module's resolution in the
+      account-level list at that moment (none for a module the registry
+      does not hold) and the `has_services` it gives `gate_change`, and
+      keeps the word only when it counts; a module's words still go on
+      `stop_services`. What changed: a word that arrives after its
+      module's stop, before the account is resolved or for a module
+      without services is neither kept nor shown. A word of an earlier
+      run still counts once the services run again, as said above: the
+      run number `ServiceStatus` lacks would be `kyubi-matrix`'s to add.
+      Built the same day, by neither Verus role
+      ([D77](docs/architecture.md#decision-records)), the expected
+      values written from the two design sentences
+      (features-and-mscs.md, Background services; ui-and-keyboard.md,
+      Features view), not from the specification functions or the
+      proofs: `features::tests`'
+      `a_status_word_is_kept_while_its_services_run` (no resolution,
+      each failed check and active, at each of the four tiers, for a
+      module with a service and one without, the expected answer a
+      `match` with no wildcard arm, with the other module and the other
+      account holding the opposite answer; a module this build does not
+      hold) and `a_status_word_after_its_services_stopped_is_dropped` (a
+      run: before the facts, while running, after the flag went off,
+      after it came on again, after the server withdrew the feature);
+      and `view_tests::features`'
+      `the_features_view_drops_the_words_of_stopped_services`, the same
+      in the view's snapshot. All three failed before the call and
+      passed after it, locally on Windows on 2026-12-15 (`cargo test -p
+      kyubi-ui --lib`); CI's test job has not run them yet. Their
+      independence is partial: the agent that wrote them also wired the
+      call, and had read `status_counts`' contract, body and
+      specification function before. Done when each has its view test.
 
 - [ ] Which rows take `timeline::ToggleSpoilers`, for the
       verus-specifier (plan spec batch S3) and then a shell task. Since

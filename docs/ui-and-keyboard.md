@@ -1750,12 +1750,15 @@ the server tier when it is active
 ([features-and-mscs.md](features-and-mscs.md#the-gate)). Under a module
 it lists each of its background services that reported a status
 (`AccountEvent::ServiceStatus`) with the word it reported last; a
-module's are dropped when its services stop. Each account is a list
-(`kyubi.panel.features.<p>.account.<n>`) of one item per module
-(`….module.<id>`), labelled with the module's title, the reason and the
-statuses; the snapshot's `features` model gives the same as codes
-(protocol 19). The view has no selection or keys of its own, sends no
-command when it opens, and does not show room-level resolutions.
+module's are dropped when its services stop. A word that arrives when
+the module's services do not run, such as one sent just before the stop,
+is not shown (*built, 2026-12-15*, the core's `status_counts`, GT-15).
+Each account is a list (`kyubi.panel.features.<p>.account.<n>`) of one
+item per module (`….module.<id>`), labelled with the module's title, the
+reason and the statuses; the snapshot's `features` model gives the same
+as codes (protocol 19). The view has no selection or keys of its own,
+sends no command when it opens, and does not show room-level
+resolutions.
 
 #### RoomList
 

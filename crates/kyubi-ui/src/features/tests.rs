@@ -68,10 +68,31 @@ static DRAWN: AtomicUsize = AtomicUsize::new(0);
 /// dropped, in order, each with the account whose handle it was given.
 static DROPPED: Mutex<Vec<(AcctId, RoomKey)>> = Mutex::new(Vec::new());
 
-/// The module's account hook, which notes each dropped room.
+/// What the module's `on_gate_changed` heard of rooms, in order: the
+/// account whose handle it was given, the room, and the reason's code.
+static CHANGED: Mutex<Vec<(AcctId, RoomKey, &'static str)>> = Mutex::new(Vec::new());
+
+/// The module's account hook, which notes each change of a room's
+/// resolution and each dropped room.
 struct TestHooks;
 
 impl AccountHooks for TestHooks {
+    fn on_gate_changed(
+        &self,
+        acct: &dyn AccountHandle,
+        room: Option<RoomKey>,
+        now: Resolution,
+        _cx: &mut App,
+    ) {
+        let Some(room) = room else {
+            return;
+        };
+        CHANGED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((acct.acct(), room, diagnostics::reason_code(Some(now))));
+    }
+
     fn on_room_dropped(&self, acct: &dyn AccountHandle, room: RoomKey, _cx: &mut App) {
         DROPPED
             .lock()
@@ -241,6 +262,31 @@ impl FeatureModule for TestModule {
 }
 
 kyubi_feature_api::register_module!(TestModule);
+
+/// A module with no background service, which no test links into the
+/// binary: the tests that want it freeze it beside [`TestModule`].
+struct QuietModule;
+
+static QUIET_INFO: ModuleInfo = ModuleInfo {
+    title: "Quiet module",
+    description: "A module without services.",
+    mscs: &[],
+    docs: "adding-a-module",
+};
+
+impl FeatureModule for QuietModule {
+    fn id(&self) -> ModuleId {
+        ModuleId::new("kyubi_quiet")
+    }
+
+    fn info(&self) -> &ModuleInfo {
+        &QUIET_INFO
+    }
+
+    fn gate(&self) -> &Gate {
+        &GATE
+    }
+}
 
 /// An account that records the commands it is sent, by variant.
 struct FakeAccount {
@@ -694,6 +740,234 @@ fn feature_lines_follow_the_resolution_and_service_statuses(cx: &mut TestAppCont
     assert_eq!(account.take(), vec!["stop_services"]);
 }
 
+/// What a module's services do under an account-level resolution, from the
+/// design alone (D77): "Services are per account, so they follow the
+/// *account-level* resolution", started "when a module's account-level
+/// resolution becomes active" and stopped "when it becomes inactive"
+/// (features-and-mscs.md, Background services). `None` is an account with
+/// no resolution for the module yet, where nothing has started.
+fn services_run(reason: Option<GateReason>) -> bool {
+    match reason {
+        None
+        | Some(
+            GateReason::Flag
+            | GateReason::NetworkPolicy
+            | GateReason::Server
+            | GateReason::Capability
+            | GateReason::Room,
+        ) => false,
+        Some(GateReason::Active(
+            ServerTier::Spec
+            | ServerTier::StableFlag
+            | ServerTier::Unstable
+            | ServerTier::Unsupported,
+        )) => true,
+    }
+}
+
+/// Every account-level answer a module can have when a word arrives: none,
+/// each check that can fail at every server tier (the tier is given
+/// whatever the other checks say), and active at every tier.
+fn account_answers() -> Vec<Option<Resolution>> {
+    let tiers = [
+        ServerTier::Spec,
+        ServerTier::StableFlag,
+        ServerTier::Unstable,
+        ServerTier::Unsupported,
+    ];
+    let failed = [
+        GateReason::Flag,
+        GateReason::NetworkPolicy,
+        GateReason::Server,
+        GateReason::Capability,
+        GateReason::Room,
+    ];
+    let mut answers = vec![None];
+    for tier in tiers {
+        answers.extend(failed.map(|reason| {
+            Some(Resolution {
+                active: false,
+                tier,
+                reason,
+            })
+        }));
+        answers.push(Some(Resolution {
+            active: true,
+            tier,
+            reason: GateReason::Active(tier),
+        }));
+    }
+    answers
+}
+
+/// A status word as its account's actor sends it.
+fn word(module: &'static str, service: &'static str, status: &'static str) -> AccountEvent {
+    AccountEvent::ServiceStatus {
+        module,
+        service,
+        status,
+    }
+}
+
+/// Which status words the Features view is given (GT-15), checked apart
+/// from the core's specification (D77). The expected values come from two
+/// sentences: `report` sends a status word "which the Features view shows
+/// until the services stop" (features-and-mscs.md, Background services),
+/// and "a module's are dropped when its services stop" (ui-and-keyboard.md,
+/// Features view); when the services run is [`services_run`]. So for every
+/// account-level answer of a module, a word is kept exactly when the module
+/// has a service and its services run. The module without services, the
+/// other account and, for each word, the other module hold the opposite
+/// answer, so that a word judged by any other answer than its own module's
+/// in its own account is seen. A module this build does not hold has no
+/// answer and no service.
+#[gpui::test]
+fn a_status_word_is_kept_while_its_services_run(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(FakeAccount {
+        sent: Mutex::new(Vec::new()),
+    });
+    let on = Resolution {
+        active: true,
+        tier: ServerTier::Spec,
+        reason: GateReason::Active(ServerTier::Spec),
+    };
+    let off = Resolution {
+        active: false,
+        tier: ServerTier::Spec,
+        reason: GateReason::Flag,
+    };
+    let (with, without) = (ModuleId::new("kyubi_test"), ModuleId::new("kyubi_quiet"));
+    cx.update(|cx| {
+        install(
+            Modules::freeze([
+                &TestModule as &'static dyn FeatureModule,
+                &QuietModule as &'static dyn FeatureModule,
+            ]),
+            cx,
+        );
+        for answer in account_answers() {
+            let runs = services_run(answer.map(|r| r.reason));
+            let opposite = if runs { off } else { on };
+            for (module, other, has_services) in [(with, without, true), (without, with, false)] {
+                let facts = || server(&[(1, 4)], &[], NetworkPolicy::Direct);
+                let mut state = FeatureState::default();
+                let mut own = vec![(other, opposite)];
+                own.extend(answer.map(|r| (module, r)));
+                state.set_account_resolutions(0, facts(), own);
+                state.set_account_resolutions(1, facts(), vec![(module, opposite)]);
+                let syncing = AccountState::Syncing;
+                for status in ["first", "last"] {
+                    let event = word(module.as_str(), "idle", status);
+                    state.before_event(0, ACCT, &handle, syncing, &event, cx);
+                }
+                let want = if has_services && runs {
+                    vec![("idle", "last")]
+                } else {
+                    Vec::new()
+                };
+                let lines = state.lines(0, cx);
+                let line = lines
+                    .iter()
+                    .find(|l| l.module == module.as_str())
+                    .expect("the module's line");
+                assert_eq!(
+                    line.services,
+                    want,
+                    "{} under {}, tier {:?}",
+                    module.as_str(),
+                    diagnostics::reason_code(answer),
+                    answer.map(|r| r.tier)
+                );
+                assert_eq!(
+                    state.accounts[0].services.len(),
+                    want.len(),
+                    "a word that is not shown is not kept either"
+                );
+                assert!(state.accounts[1].services.is_empty());
+            }
+        }
+
+        // A word of a module this build does not hold.
+        let mut state = FeatureState::default();
+        let facts = server(&[(1, 4)], &[], NetworkPolicy::Direct);
+        state.set_account_resolutions(0, facts, vec![(with, on), (without, on)]);
+        let event = word("kyubi_unknown", "idle", "waiting");
+        state.before_event(0, ACCT, &handle, AccountState::Syncing, &event, cx);
+        assert!(state.accounts[0].services.is_empty());
+    });
+}
+
+/// A run of the gate with words that arrive at every point of it: before
+/// the account's server facts, while the services run, after the module's
+/// flag went off (the word a service sent before it heard of the stop),
+/// after the flag came on again and before the new run reports, and after
+/// the server stopped offering the feature. "The Features view shows [a
+/// word] until the services stop": a late one is not shown again, and a
+/// new run starts with no word (GT-15, D77).
+#[gpui::test]
+fn a_status_word_after_its_services_stopped_is_dropped(cx: &mut TestAppContext) {
+    let dir = config("late-words", "{}");
+    let account = Arc::new(FakeAccount {
+        sent: Mutex::new(Vec::new()),
+    });
+    let handle: Arc<dyn AccountHandle> = Arc::clone(&account) as Arc<dyn AccountHandle>;
+    let mut state = FeatureState::default();
+    let syncing = AccountState::Syncing;
+    let shown = |state: &FeatureState, cx: &App| {
+        state
+            .lines(0, cx)
+            .into_iter()
+            .find(|l| l.module == "kyubi_test")
+            .expect("the test module's line")
+            .services
+    };
+    let flag = |state: &mut FeatureState, on: bool, cx: &mut App| {
+        std::fs::write(
+            dir.join("settings.jsonc"),
+            format!("{{ \"features.kyubi_test\": {on} }}"),
+        )
+        .unwrap();
+        cx.update_global::<SettingsGlobal, _>(|g, _| g.0.reload().unwrap());
+        state.settings_changed(&[(ACCT.to_owned(), Arc::clone(&handle), syncing)], cx);
+    };
+    cx.update(|cx| {
+        cx.set_global(SettingsGlobal(load(&dir)));
+        install(Modules::collect(), cx);
+        state.account_added(0, &handle, NetworkPolicy::Direct, cx);
+        account.take();
+        let report = |state: &mut FeatureState, status: &'static str, cx: &mut App| {
+            let event = word("kyubi_test", "idle", status);
+            state.before_event(0, ACCT, &handle, syncing, &event, cx);
+        };
+        report(&mut state, "early", cx);
+        assert_eq!(shown(&state, cx), Vec::new(), "nothing has started");
+
+        let offered = AccountEvent::ServerFacts(server(&[(1, 4)], &[], NetworkPolicy::Direct));
+        state.before_event(0, ACCT, &handle, syncing, &offered, cx);
+        assert_eq!(account.take(), vec!["start_services"]);
+        assert_eq!(shown(&state, cx), Vec::new());
+        report(&mut state, "waiting", cx);
+        assert_eq!(shown(&state, cx), vec![("idle", "waiting")]);
+
+        flag(&mut state, false, cx);
+        assert_eq!(account.take(), vec!["stop_services"]);
+        report(&mut state, "late", cx);
+        assert_eq!(shown(&state, cx), Vec::new(), "the services stopped");
+
+        flag(&mut state, true, cx);
+        assert_eq!(account.take(), vec!["start_services"]);
+        assert_eq!(shown(&state, cx), Vec::new(), "the new run said nothing");
+        report(&mut state, "running", cx);
+        assert_eq!(shown(&state, cx), vec![("idle", "running")]);
+
+        let withdrawn = AccountEvent::ServerFacts(server(&[(1, 3)], &[], NetworkPolicy::Direct));
+        state.before_event(0, ACCT, &handle, syncing, &withdrawn, cx);
+        assert_eq!(account.take(), vec!["stop_services"]);
+        report(&mut state, "late", cx);
+        assert_eq!(shown(&state, cx), Vec::new(), "the server withdrew it");
+    });
+}
+
 /// New server facts re-evaluate the watched rooms as well as the account:
 /// when the server stops advertising the module's version, a room's
 /// handlers go with the account's services.
@@ -712,6 +986,7 @@ fn new_server_facts_reach_watched_rooms(cx: &mut TestAppContext) {
         let syncing = AccountState::Syncing;
         let supported = AccountEvent::ServerFacts(server(&[(1, 4)], &[], NetworkPolicy::Direct));
         state.before_event(0, ACCT, &handle, syncing, &supported, cx);
+        state.open_timeline(0, &handle, RoomKey(2), cx);
         let room_facts = AccountEvent::RoomFacts {
             room: RoomKey(2),
             facts: room(100),
@@ -725,9 +1000,20 @@ fn new_server_facts_reach_watched_rooms(cx: &mut TestAppContext) {
     });
     let r = test_entry(state.resolutions(0, Some(RoomKey(2)))).unwrap();
     assert!(matches!(r.reason, GateReason::Server));
+    // The room's timeline is opened with no module active, opened again
+    // when the room's answers make the module active, and once more when
+    // the server stops offering it.
     assert_eq!(
         account.take(),
-        vec!["refresh_server_facts", "start_services", "stop_services"]
+        vec![
+            "refresh_server_facts",
+            "start_services",
+            "open_timeline",
+            "watch_room_facts",
+            "open_timeline",
+            "stop_services",
+            "open_timeline"
+        ]
     );
 }
 
@@ -1469,6 +1755,295 @@ fn the_rooms_no_panel_shows_are_dropped(cx: &mut TestAppContext) {
     });
 }
 
+/// The room whose answers [`answers_are_kept_while_the_room_is_watched`]
+/// and [`a_late_answer_of_a_dropped_room_is_dropped`] send, and one that
+/// stays shown beside it, apart from every other test's rooms.
+const ANSWER_ROOM: RoomKey = RoomKey(211);
+const NEIGHBOUR: RoomKey = RoomKey(212);
+
+/// What `on_gate_changed` heard of `account`'s rooms since `mark`, an
+/// earlier length of the shared record.
+fn changes_since(account: &RoomAccount, mark: usize) -> Vec<(RoomKey, &'static str)> {
+    CHANGED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .skip(mark)
+        .filter(|(acct, _, _)| *acct == account.acct)
+        .map(|(_, room, reason)| (*room, *reason))
+        .collect()
+}
+
+/// The length of the record of changes now.
+fn changed_mark() -> usize {
+    CHANGED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .len()
+}
+
+/// One thing that happens to a room of an account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RoomStep {
+    /// A panel shows the room, and its timeline is opened.
+    Show,
+    /// The room's last panel closes.
+    Hide,
+    /// The actor's facts arrive: the user's power in the room.
+    Facts(i64),
+    /// The actor's resolved settings arrive: the module's flag.
+    Settings(bool),
+}
+
+/// What the feature state should hold for one room, kept as the design
+/// says it and not as the shell or the core computes it (D77).
+#[derive(Default)]
+struct RoomModel {
+    shown: bool,
+    power: Option<i64>,
+    flag: Option<bool>,
+    reason: Option<&'static str>,
+}
+
+impl RoomModel {
+    /// Takes one step, and gives what the hooks should hear of it: a new
+    /// resolution's reason, or that the room was dropped.
+    ///
+    /// The actor is asked to watch a room when a panel shows it and to stop
+    /// when none does, and then everything held for the room is forgotten
+    /// (features-and-mscs.md, Account lifecycle hooks). "Nothing is kept
+    /// for an unwatched room" (TODO.md, the item on GT-14's wiring). A room
+    /// is evaluated "only once both its facts and its settings arrived"
+    /// (features-and-mscs.md, When the gate is re-evaluated), flag first,
+    /// then the room's check, which here wants power 50.
+    fn step(&mut self, step: RoomStep) -> (Option<&'static str>, bool) {
+        match step {
+            RoomStep::Show => {
+                self.shown = true;
+                return (None, false);
+            }
+            RoomStep::Hide => {
+                let had = self.reason.is_some();
+                *self = Self::default();
+                return (None, had);
+            }
+            RoomStep::Facts(_) | RoomStep::Settings(_) if !self.shown => return (None, false),
+            RoomStep::Facts(power) => self.power = Some(power),
+            RoomStep::Settings(flag) => self.flag = Some(flag),
+        }
+        let (Some(power), Some(flag)) = (self.power, self.flag) else {
+            return (None, false);
+        };
+        let now = match (flag, power >= 50) {
+            (false, _) => "flag",
+            (true, false) => "room",
+            (true, true) => "spec",
+        };
+        if self.reason == Some(now) {
+            return (None, false);
+        }
+        self.reason = Some(now);
+        (Some(now), false)
+    }
+}
+
+/// Carries `step` out for `room` of account 0: an answer arrives as its
+/// actor's event, and a panel opens or closes as the workspace does it,
+/// with `others` the panels that stay.
+fn carry_out(
+    state: &mut FeatureState,
+    handles: &[Arc<dyn AccountHandle>],
+    others: &[(usize, RoomKey)],
+    step: RoomStep,
+    cx: &mut App,
+) {
+    let room = ANSWER_ROOM;
+    let event = match step {
+        RoomStep::Show => return state.open_timeline(0, &handles[0], room, cx),
+        RoomStep::Hide => {
+            return state.keep_rooms(others, &|index| handles.get(index).cloned(), cx);
+        }
+        RoomStep::Facts(power) => AccountEvent::RoomFacts {
+            room,
+            facts: self::room(power),
+        },
+        RoomStep::Settings(flag) => room_settings(room, flag),
+    };
+    state.before_event(0, ACCT, &handles[0], AccountState::Syncing, &event, cx);
+}
+
+/// Which of an actor's answers for a room the feature state keeps (GT-17),
+/// checked apart from the core's specification (D77) against
+/// [`RoomModel`], written from the design and TODO.md's item. Every run of
+/// up to seven steps of a room's life: a panel shows it, its last panel
+/// closes, its facts arrive, its settings arrive, the two answers changing
+/// from one to the next so that a kept late answer differs from a fresh
+/// one. So a run holds answers for a room never watched, for a watched
+/// one, for a dropped one and for one shown again, alone and in both
+/// orders. After each step: the facts and settings held, the resolution,
+/// and what the module's hooks heard, changes and drops, are the model's.
+/// All the while another room of the account stays shown and the same room
+/// is shown by a second account, so an answer judged by another room's or
+/// another account's watch is seen, and neither of the two changes.
+#[gpui::test]
+fn answers_are_kept_while_the_room_is_watched(cx: &mut TestAppContext) {
+    const STEPS: u32 = 7;
+    let accounts = [Arc::new(RoomAccount::new()), Arc::new(RoomAccount::new())];
+    let handles: Vec<Arc<dyn AccountHandle>> = accounts
+        .iter()
+        .map(|a| Arc::clone(a) as Arc<dyn AccountHandle>)
+        .collect();
+    let others = [(0, NEIGHBOUR), (1, ANSWER_ROOM)];
+    cx.update(|cx| {
+        install(
+            Modules::freeze([&TestModule as &'static dyn FeatureModule]),
+            cx,
+        );
+        for code in 0..4_u32.pow(STEPS) {
+            let mut state = FeatureState::default();
+            let offered = AccountEvent::ServerFacts(server(&[(1, 4)], &[], NetworkPolicy::Direct));
+            for (index, handle) in handles.iter().enumerate() {
+                let syncing = AccountState::Syncing;
+                state.before_event(index, ACCT, handle, syncing, &offered, cx);
+            }
+            for (index, room) in others {
+                let handle = &handles[index];
+                let facts = AccountEvent::RoomFacts {
+                    room,
+                    facts: self::room(100),
+                };
+                state.open_timeline(index, handle, room, cx);
+                for event in [facts, room_settings(room, true)] {
+                    let syncing = AccountState::Syncing;
+                    state.before_event(index, ACCT, handle, syncing, &event, cx);
+                }
+            }
+            let mut model = RoomModel::default();
+            let (mut power, mut flag) = (0, false);
+            let mut run = Vec::new();
+            for at in 0..STEPS {
+                let step = match (code >> (2 * at)) & 3 {
+                    0 => RoomStep::Show,
+                    1 => RoomStep::Hide,
+                    2 => {
+                        power = 100 - power;
+                        RoomStep::Facts(power)
+                    }
+                    _ => {
+                        flag = !flag;
+                        RoomStep::Settings(flag)
+                    }
+                };
+                run.push(step);
+                let (changed, dropped) = (changed_mark(), dropped_mark());
+                carry_out(&mut state, &handles, &others, step, cx);
+                let (heard, gone) = model.step(step);
+                let heard: Vec<_> = heard
+                    .map(|reason| (ANSWER_ROOM, reason))
+                    .into_iter()
+                    .collect();
+                assert_eq!(changes_since(&accounts[0], changed), heard, "after {run:?}");
+                let gone = if gone { vec![ANSWER_ROOM] } else { Vec::new() };
+                assert_eq!(accounts[0].heard_since(dropped), gone, "after {run:?}");
+                assert_eq!(changes_since(&accounts[1], changed), Vec::new());
+                assert_eq!(accounts[1].heard_since(dropped), Vec::new());
+
+                let gate = &state.accounts[0];
+                let facts = model.power.map(room);
+                assert_eq!(
+                    gate.rooms.get(&ANSWER_ROOM),
+                    facts.as_ref(),
+                    "after {run:?}"
+                );
+                let settings = gate
+                    .room_settings
+                    .get(&ANSWER_ROOM)
+                    .map(|values| values.get("features.kyubi_test").cloned());
+                let want = model.flag.map(|on| Some(serde_json::Value::Bool(on)));
+                assert_eq!(settings, want, "after {run:?}");
+                let reason = |index: usize, room: RoomKey| {
+                    test_entry(state.resolutions(index, Some(room)))
+                        .map(|r| diagnostics::reason_code(Some(r)))
+                };
+                assert_eq!(reason(0, ANSWER_ROOM), model.reason, "after {run:?}");
+                for (index, room) in others {
+                    assert_eq!(reason(index, room), Some("spec"), "after {run:?}");
+                }
+            }
+        }
+    });
+}
+
+/// The run the rule is for, read step by step (GT-17): a room's answers
+/// arrive while it is watched, again after its last panel closed (the
+/// actor sent them before it heard of the drop), and once more after a
+/// panel shows it again. The late ones leave nothing behind, also when the
+/// account's server facts or a settings write make the gate evaluate
+/// everything again; no hook hears of them and no command follows; and the
+/// room shown again starts from its own answers.
+#[gpui::test]
+fn a_late_answer_of_a_dropped_room_is_dropped(cx: &mut TestAppContext) {
+    let account = Arc::new(RoomAccount::new());
+    let handle: Arc<dyn AccountHandle> = Arc::clone(&account) as Arc<dyn AccountHandle>;
+    let handles = [Arc::clone(&handle)];
+    let mut state = FeatureState::default();
+    cx.update(|cx| {
+        install(
+            Modules::freeze([&TestModule as &'static dyn FeatureModule]),
+            cx,
+        );
+        let syncing = AccountState::Syncing;
+        let offered = AccountEvent::ServerFacts(server(&[(1, 4)], &[], NetworkPolicy::Direct));
+        state.before_event(0, ACCT, &handle, syncing, &offered, cx);
+        let (changed, dropped) = (changed_mark(), dropped_mark());
+        let answers = [RoomStep::Facts(100), RoomStep::Settings(true)];
+        carry_out(&mut state, &handles, &[], RoomStep::Show, cx);
+        for step in answers {
+            carry_out(&mut state, &handles, &[], step, cx);
+        }
+        assert!(test_entry(state.resolutions(0, Some(ANSWER_ROOM))).is_some_and(|r| r.active));
+        assert_eq!(changes_since(&account, changed), [(ANSWER_ROOM, "spec")]);
+
+        account.take();
+        carry_out(&mut state, &handles, &[], RoomStep::Hide, cx);
+        assert_eq!(
+            account.take(),
+            [
+                ("close_timeline", ANSWER_ROOM),
+                ("unwatch_room_facts", ANSWER_ROOM)
+            ]
+        );
+        assert_eq!(account.heard_since(dropped), [ANSWER_ROOM]);
+
+        let (changed, dropped) = (changed_mark(), dropped_mark());
+        for step in answers {
+            carry_out(&mut state, &handles, &[], step, cx);
+        }
+        assert_eq!(
+            kept(&state.accounts[0]),
+            std::array::from_fn(|_| BTreeSet::new())
+        );
+        state.before_event(0, ACCT, &handle, syncing, &offered, cx);
+        state.settings_changed(&[(ACCT.to_owned(), Arc::clone(&handle), syncing)], cx);
+        // The next frame's call finds nothing to drop.
+        carry_out(&mut state, &handles, &[], RoomStep::Hide, cx);
+        assert_eq!(
+            kept(&state.accounts[0]),
+            std::array::from_fn(|_| BTreeSet::new())
+        );
+        assert_eq!(changes_since(&account, changed), []);
+        assert_eq!(account.heard_since(dropped), []);
+        assert_eq!(account.take(), [], "no command follows a late answer");
+
+        carry_out(&mut state, &handles, &[], RoomStep::Show, cx);
+        assert_eq!(state.resolutions(0, Some(ANSWER_ROOM)).len(), 0);
+        for step in [RoomStep::Facts(0), RoomStep::Settings(true)] {
+            carry_out(&mut state, &handles, &[], step, cx);
+        }
+        assert_eq!(changes_since(&account, changed), [(ANSWER_ROOM, "room")]);
+    });
+}
+
 /// A room's own value of a module's flag decides for that room (D54): the
 /// actor reports each room's values by `RoomKey`, and the same account has
 /// the module active in one room and not in the other. A room whose values
@@ -1532,7 +2107,8 @@ fn a_rooms_own_flag_value_takes_effect(cx: &mut TestAppContext) {
 }
 
 /// `timeline.unsupported_events` for a room is the room's own value once
-/// its actor resolved it, and the account's before.
+/// its actor resolved it, and the account's before. A value for a room the
+/// account does not watch is not kept, so the account's goes on standing.
 #[gpui::test]
 fn unsupported_events_follow_the_rooms_value(cx: &mut TestAppContext) {
     let dir = config(
@@ -1559,6 +2135,12 @@ fn unsupported_events_follow_the_rooms_value(cx: &mut TestAppContext) {
                 Some(serde_json::json!("hide")),
             )]),
         };
+        state.before_event(0, ACCT, &handle, AccountState::Syncing, &hide, cx);
+        assert!(matches!(
+            state.unsupported_events(0, RoomKey(8), ACCT, cx),
+            UnsupportedEvents::Stub
+        ));
+        state.open_timeline(0, &handle, RoomKey(8), cx);
         state.before_event(0, ACCT, &handle, AccountState::Syncing, &hide, cx);
         assert!(matches!(
             state.unsupported_events(0, RoomKey(8), ACCT, cx),

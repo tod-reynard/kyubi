@@ -5606,16 +5606,17 @@ module's services were stopped and started again counts, and is shown
 until the service reports again or stops. The feature state can change a
 resolution twice between two events of an account, so the run exists;
 telling the runs apart needs a run number in the event, which is
-`kyubi-matrix`'s. *Not proved for GT-15* (no shell code calls
-`status_counts` yet): that the shell asks when a
-`AccountEvent::ServiceStatus` arrives and before it keeps the word, with
-the resolution of the word's module in the account-level list at that
-moment, none for a module the registry does not hold, and whether that
-module has services, the value it gives `gate_change`; that it keeps the
-word exactly when the answer says so; that it goes on dropping a
-module's words when `gate_change` answers `stop_services`, on which the
-lemma's third clause rests; and that an account whose actor stopped
-shows no word, which no core function decides.
+`kyubi-matrix`'s. *Not proved for GT-15* (the shell asks `status_counts`
+since 2026-12-15, M6 task 23A; its part is tested, not proved): that the
+shell asks when a `AccountEvent::ServiceStatus` arrives and before it
+keeps the word, with the resolution of the word's module in the
+account-level list at that moment, none for a module the registry does
+not hold, and whether that module has services, the value it gives
+`gate_change`; that it keeps the word exactly when the answer says so;
+that it goes on dropping a module's words when `gate_change` answers
+`stop_services`, on which the lemma's third clause rests; and that an
+account whose actor stopped shows no word, which no core function
+decides.
 
 For GT-16 (2026-12-15) the rule is written as `kyubi-ui`'s
 `space_browser::browser_keeps` and `Modules::install_actions_where` had
@@ -5670,15 +5671,16 @@ actor sent them, so the second watch's own answer follows and replaces
 it. An answer names no watch, so the two are not told apart; a number
 for the watch would be `kyubi-matrix`'s to add.
 
-*Not proved for GT-17* (no shell code calls `answer_kept` yet): that the
-feature state asks for every `RoomFacts` and `RoomSettings` before it
-stores anything of it; that `watched` is exactly the rooms the account's
-actor was asked to watch and whose watch has not ended, in the feature
-state at that moment; that an answer is stored and its room evaluated
-exactly on a `true` answer; and that an actor answers only for rooms it
-was asked to watch, in the order of its channel. With that, a room has
-resolutions only while it is watched, so GT-14 never tells the hooks of
-a room without ending its watch
+*Not proved for GT-17* (the shell asks `answer_kept` since 2026-12-15,
+M6 task 23A; its part is tested, not proved): that the feature state
+asks for every `RoomFacts` and `RoomSettings` before it stores anything
+of it; that `watched` is exactly the rooms the account's actor was asked
+to watch and whose watch has not ended, in the feature state at that
+moment; that an answer is stored and its room evaluated exactly on a
+`true` answer; and that an actor answers only for rooms it was asked to
+watch, in the order of its channel. With that, a room has resolutions
+only while it is watched, so GT-14 never tells the hooks of a room
+without ending its watch
 (`lemma_gt17_an_answer_after_a_drop_is_not_kept`).
 
 **Not proved.** That `ServerFacts` and `RoomFacts` match what the server
@@ -16550,13 +16552,13 @@ island lands.
 | Registry duplicates | `kyubi-feature-api` | Random lists of keys against a naive first-seen map; the registry test of features-and-mscs.md's "Adding a module" over the linked modules; a renderer key held twice refused under both values of `debug_build`; a slash command and a default binding registered twice, refused in a debug build and dropped in a release build, and one keystroke in two contexts kept |
 | Timeline filter | `kyubi-matrix` (the deny table), `kyubi-feature-api` | The pin test: every message-like type of ruma's enum is classified, and every name of `protocol_deny_list` is one ruma knows; tables of events (claimed, declared by an inactive module, an aggregation, denied, unknown) against the classification in features-and-mscs.md; a timeline test that an unknown message-like event reaches the fallback and a denied one makes no item; for the rebuild rule, a module whose item the fallback admits anyway against one whose state type only its claim admits, under each change of the gates |
 | Renderer choice and fallback row | `kyubi-feature-api`, `kyubi-ui` | Every shape and holder against the matching order in features-and-mscs.md; every row of the fallback's table under each value of `timeline.unsupported_events`, with mixed lists of representations |
-| Status words of a module's services (GT-15) | `kyubi-ui` | Not built: `status_counts` is specified and frozen (2026-12-15) and proved the same day, and the feature state does not call it. Its test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "The rest of the module UI", by neither Verus role ([D77](architecture.md#decision-records)): every resolution kind (none, inactive by each failed check, active at each tier) with and without services, as a `match` with no wildcard arm, and a run in which a word arrives after its module's stop |
+| Status words of a module's services (GT-15) | `kyubi-ui` | Built 2026-12-15 (M6 task 23A), by neither Verus role ([D77](architecture.md#decision-records)), the expected values written from features-and-mscs.md's Background services and ui-and-keyboard.md's Features view: `features::tests`' `a_status_word_is_kept_while_its_services_run`, every account-level answer (none, each check that can fail and active, at each of the four tiers) for a module with a service and one without, as a `match` with no wildcard arm, the other module and the other account holding the opposite answer, and a module this build does not hold; `a_status_word_after_its_services_stopped_is_dropped`, a run in which words arrive before the account's facts, while the services run, after the flag stopped them, after they started again and after the server withdrew the feature; and `view_tests::features`' `the_features_view_drops_the_words_of_stopped_services`, the same read from the view's snapshot. Not tested, since `ServiceStatus` names no run: a word of an earlier run that arrives once the services run again, which counts. Independence is partial: the tests' author also wired the call and had read the function's contract, body and specification function first |
 | The actions a space browser installs (GT-16) | `kyubi-ui` | Not built: `browser_installs` is specified and frozen (2026-12-15) and proved the same day, and the space browser does not call it. Its test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "Three choices M6 task 12A left in the shell", by neither Verus role ([D77](architecture.md#decision-records)): the four kinds of action under no resolution, an inactive one and an active one, as a `match` with no wildcard arm, against the two sentences of features-and-mscs.md and the two readings listed in [8. Gate evaluation](#8-gate-evaluation) |
 | A fallback row's formatted text (RN-12) | `kyubi-ui` | Not built: `formatted_text` is specified and frozen (2026-12-15) and proved the same day, and `rich_rows` does not call it. Its test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "Three choices M6 task 12A left in the shell", by neither Verus role ([D77](architecture.md#decision-records)): every kind of representation against every state of its parse, masked and revealed, as a `match` with no wildcard arm, against the "Built" sentences of features-and-mscs.md's "The generic fallback and view source" and the readings listed in [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row) |
 | The source a source panel shows (RN-13) | `kyubi-ui` | Not built: `source_shown` is specified and frozen (2026-12-15) and proved the same day, and the source panel does not call it. Its test that does not come from the specification is an open part of the same TODO item, by neither Verus role: the twelve cases of a held and a removed account, the mirror's three answers and a taken source or none, as a `match` with no wildcard arm, against the sentence of features-and-mscs.md and the three readings listed in section 31 |
 | The rows that take the spoiler toggle (RN-14 and RN-15) | `kyubi-ui` | Not built: `spoiler_text` and `toggle_taken` are specified and frozen (2026-12-15) and proved the same day, and `Workspace::find_spoilers` does not call them. Their test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "Which rows take `timeline::ToggleSpoilers`", by neither Verus role ([D77](architecture.md#decision-records)): a message with and without a formatted body, a row a renderer holds, and each row of the fallback's table under each reason, on a timeline panel and on another, each against a parse that is not in, kept nothing, kept text without a spoiler and kept one with, as a `match` with no wildcard arm written from the design's sentence on the toggle and the readings listed in [31. Renderer choice and fallback row](#31-renderer-choice-and-fallback-row) |
 | The modules' key contexts and key groups (RG-13 to RG-16) | `kyubi-feature-api` | Not built: `check_contexts` and `contexts_outcome` are specified and frozen (2026-12-15) and proved the same day, and `Modules::check` does not call them. Their test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "Module key contexts and key groups in the startup check", by neither Verus role ([D77](architecture.md#decision-records)): a rule over sets of names written from that item's three cases and the readings listed in [29. Registry duplicates](#29-registry-duplicates), against every choice of declarations, groups and named identifiers of two modules over three names and a core list of one, and the outcome of each report in both builds as a `match` with no wildcard arm |
-| The answers kept for a room (GT-17) | `kyubi-ui` | Not built: `answer_kept` is specified and frozen (2026-12-15) and proved the same day, and `FeatureState::before_event` does not call it. Its test that does not come from the specification is an open part of the [TODO.md](../TODO.md) item on GT-14's wiring (M6 task 20A), by neither Verus role ([D77](architecture.md#decision-records)): a run in which a room's facts and settings arrive while it is watched, after its drop and after it is shown again, and for a room never watched, checked against what the feature state holds and what the hooks heard |
+| The answers kept for a room (GT-17) | `kyubi-ui` | Built 2026-12-15 (M6 task 23A), by neither Verus role ([D77](architecture.md#decision-records)), the expected values written from features-and-mscs.md and the [TODO.md](../TODO.md) item on GT-14's wiring: `features::tests`' `answers_are_kept_while_the_room_is_watched`, every run of seven steps of a room's life (shown, its last panel closed, its facts arriving, its settings arriving) checked after each step against a model kept apart, for the facts and settings held, the resolution and what the hooks heard, with another room of the account and the same room of another account shown throughout; `a_late_answer_of_a_dropped_room_is_dropped`, one such run with new server facts and a settings write after the late answer; and `view_tests::features`' `a_room_s_answers_count_while_a_panel_shows_it`, the same in a window. An answer names no watch, so a late answer of a first watch that arrives once the room is shown again is kept, in the model too. Independence is partial: the tests' author also wired the call and had read the function's contract, body and specification function first |
 | Data root and the automation gate (the reveal decision) | `kyubi-automation` | A permit only when every held homeserver is on the allowlist, none for one account outside it, an empty allowlist or the platform's own directories; text shown only under a permit for text and a log value only under one for log fields, with a permit for another thing showing neither |
 | The idle settle rule | `kyubi-ctl` | Fixed runs of observations: one observation never settles; a revision bump and a busy observation restart the quiet period; a quiet period of zero still takes two observations that agree; a clock set back counts as no time |
 | The composer's draft (mentions and `escape`) | `kyubi-ui` | In `composer_tests`: every edit of up to two new bytes, as text and as a mention, on every mention list of every draft of up to six bytes, against a draft written as cells marked with their mention, where the rule is a splice of the cells; that no mention is cut and an edit around mentions is carried out as given; the design's cases; each fault, the first first; every composer state against the Composer table's order; and over every state a step can leave, that the fourth press of `escape` at the latest leaves the composer |

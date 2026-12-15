@@ -742,11 +742,15 @@ carries the account's `matrix_sdk::Client` clone, a stop signal
 (`stopping`, `stopped().await`) and `report(status)`, which sends a
 written-out status word to the UI as `AccountEvent::ServiceStatus`,
 which the Features view shows until the services stop (built
-2026-12-13). On stop the actor signals and then aborts the task, so a
-service that never looks still ends. Services are per account, so they
-follow the *account-level* resolution: the flag resolved at account
-scope, plus the server tier. Room-level overrides do not start or stop
-them. The actor knows nothing about modules, so `kyubi-ui` sends it a
+2026-12-13). `kyubi-ui` keeps a word only while the core's
+`status_counts` says it counts (GT-15, built 2026-12-15): the event
+names no run, so a word of an earlier run that arrives after the
+services started again is taken as the new run's. On stop the actor
+signals and then aborts the task, so a service that never looks still
+ends. Services are per account, so they follow the *account-level*
+resolution: the flag resolved at account scope, plus the server tier.
+Room-level overrides do not start or stop them. The actor knows nothing
+about modules, so `kyubi-ui` sends it a
 `StartServices { module, specs }` command when a module's account-level
 resolution becomes active, and `StopServices { module }` when it becomes
 inactive. The actor runs the futures on tokio and cancels them on stop
@@ -1299,12 +1303,15 @@ when the watch starts, when the room's inputs change (its own info, or a
 sync that touches any room, which may change the space graph), and after
 `RefreshRoomSettings`. `kyubi-ui` keeps them by `RoomKey` and evaluates
 a room only once both its facts and its settings arrived: no module is
-active in a room on the strength of another scope's value.
-`timeline.unsupported_events` takes the room's value once it arrived and
-the account's before, since it governs only how a row looks. No room ID
-reaches `kyubi-ui`. Tests: `kyubi-ui` `features::tests`
-(`a_rooms_own_flag_value_takes_effect`), `kyubi-settings`
-`room_values_take_the_rooms_own_table`, and the T1a
+active in a room on the strength of another scope's value. It keeps a
+room's facts and settings only while it watches the room (the core's
+`answer_kept`, GT-17, built 2026-12-15): an answer the actor sent before
+it heard that the room's last panel closed is dropped, and the modules'
+hooks hear nothing of it. `timeline.unsupported_events` takes the room's
+value once it arrived and the account's before, since it governs only
+how a row looks. No room ID reaches `kyubi-ui`. Tests: `kyubi-ui`
+`features::tests` (`a_rooms_own_flag_value_takes_effect`),
+`kyubi-settings` `room_values_take_the_rooms_own_table`, and the T1a
 `a_rooms_own_flag_value_comes_back_by_room_key`, where the real actor
 and a real store answer one room's own table.
 
