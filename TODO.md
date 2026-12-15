@@ -3799,13 +3799,60 @@ What M6 built is under Done. What is left of the rules in
   fragile proofs exceeded the resource limit; `lemma_saved_from_wf` did
   once, under (28).
 
-  Not in either pass, because they have not landed: AT-30 and AT-31.
-  Done when the verus-specifier has answered each finding with a
-  strengthened spec or a recorded reason to leave it (and the survivor
-  no longer passes the gate, or is recorded as accepted), AT-30 and
-  AT-31 are run and recorded in a ledger entry by an agent that is
-  neither role for them, and every survivor of that run has gone to the
-  verus-specifier the same way.
+  The fourth pass (the run again above is the third) ran on 2026-12-15,
+  by an agent that is neither role, over the rules proved on 2026-12-14
+  and 2026-12-15: GT-14 (as restated), GT-15 to GT-17, PN-1 to PN-4,
+  AN-10 (as restated), TH-14 to TH-17, TL-20 to TL-25, RN-12 to RN-15
+  and RG-13 to RG-16 (ledger entry "The fourth independent mutation pass
+  (D84)"). 409 mutants, each against the whole gate with `--no-cheating`
+  (4152 verified, 0 errors without a mutant): 305 of its own and 104 of
+  the specifiers' planned ones that are not among them, so 184 of the
+  188 planned mutants have a result; the other four cannot be written
+  against the signatures as frozen (AN-10 (17), and (15), (19) and (20)
+  of TL-20 to TL-25). 390 are rejected by a run, all 234 slips among
+  them, and 15 by an argument from a frozen statement. What it found,
+  none of it fixed (the pass changes no spec and no proof), for the
+  verus-specifier:
+  - RG-14, a survivor: "any of the core's identifiers of that text may
+    be named, not the first" passes the whole gate (4152 verified, 0
+    errors) as a change to `spec_core_defined` alone. That the first is
+    named is stated there and nowhere else that is frozen. With the body
+    changed too ("the last") Verus refuses it in private helpers alone,
+    whose contracts are the prover's, with no frozen statement false.
+    The two differ only where the core lists one text twice.
+  - TL-23, refused by Verus only in proof steps, with no frozen
+    statement false: "where two panels hold one event, the last listed
+    is shown". "The first listed" is stated in `spec_event_open` alone.
+    It is a reading that Q321 holds (verification.md §36, reading 31),
+    by which the shell never comes to hold two such panels.
+  - AN-10, the same: "a row the batch has carried as failed before is
+    not heard in it again". A row held as failed, or never seen, that
+    one batch carries as failed, then as sending, then as failed again
+    is heard at the later place by `spec_newly_failed` alone; no case,
+    no other lemma and no literal clause of `newly_failed` says so.
+  - RG-15's literal clause on unknown identifiers, whose trigger the
+    prover noted: no mutant slipped past it, and none can for want of an
+    instance. But as the whole contract of a clone of `check_contexts`
+    the clause is refused for the committed body too, and it is accepted
+    once seven literal clauses of RG-13 and RG-14 stand beside it (the
+    entry names them), so a change to those could make it fail. The
+    prover's remedy stands: a trigger on a term at the antecedent's own
+    level.
+  - Thin, not open: five misreadings (one of GT-14, three of AN-10, one
+    of RG-14) are rejected by an argument on a literal clause alone,
+    because no case of a public lemma has their input. The entry names
+    the inputs.
+  - Of the 37 mutants that change only a reading an open question holds
+    (Q320, Q321, Q323 to Q327), 36 are rejected by a run; the other is
+    the finding on TL-23.
+
+  Not in any pass, because they have not landed: AT-30 and AT-31. Done
+  when the verus-specifier has answered each finding of the second and
+  the fourth pass with a strengthened spec or a recorded reason to leave
+  it (and each survivor no longer passes the gate, or is recorded as
+  accepted), AT-30 and AT-31 are run and recorded in a ledger entry by
+  an agent that is neither role for them, and every survivor of that run
+  has gone to the verus-specifier the same way.
 
 ## Testing and automation
 
