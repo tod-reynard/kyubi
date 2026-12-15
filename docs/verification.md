@@ -121,7 +121,7 @@ attempt, successful or not, is recorded in
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-29 and AT-32 (AT-22 superseded by AT-32) | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets; a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` does not ask them yet; a JPEG's JFIF header without a thumbnail is the one benign part, and the findings among an image's parts are those a strip leaves out but for the first benign one (AT-24 and AT-25, specified on 2026-12-12 for [D80](architecture.md#decision-records) and proved on 2026-12-13, not yet asked by `kyubi-media`); the saved name also holds no separator, colon, control character or bidirectional control, is no reserved device name and has at most 255 bytes (AT-26 to AT-29, specified on 2026-12-13 for D80 and proved the same day; nothing calls `saved_name` yet) |
 | 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-15 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send; only the user's unlock, resume or login starts an account that does not sync or send; a `tor` account whose bridge is down is in no state that reaches the network, and no other account waits for Tor; a paused account sends nothing; an account keeps its store through a login only after a soft sign-out answered with the same device |
-| 19 | Data root and automation gate | `kyubi-core::dirs` | DR-1 to DR-4, AG-1 to AG-8 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels or the OS accessibility tree in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist |
+| 19 | Data root and automation gate | `kyubi-core::dirs`, `kyubi-core::action_answer` | DR-1 to DR-4, AG-1 to AG-12 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels or the OS accessibility tree in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist. Specified 2026-12-15 and not proved yet (AG-9 to AG-12): a `do` answers `Refused` or `Failed` only for a text put in the status line since its action was dispatched, by that text's kind, and never for an earlier action's text or one that reports a success |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-17 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry; one removal runs at a time, for one account, in a fixed order with the secrets first among the deletions and the registry entry last, a failed step ends it, and "Remove account" does not begin with the keys at stake unless the user confirmed ([D11](architecture.md#decision-records)) |
 | 21 | Log filter source | `kyubi-core::logs` | LF-1 to LF-4 | The launch flag wins in every build; `RUST_LOG` counts only in a development build; otherwise the setting |
 | 22 | Account markers and selection moves | `kyubi-core::markers`, `kyubi-core::navigator` | MK-1 to MK-3, NV-1 to NV-5 | An `auto` marker colour is the registry position mod 8; after a removal the position is the number of smaller orders, so neighbours differ across a gap and no `order` is renumbered (awaiting the owner, [Q191](open-questions.md#for-the-user)); a navigator list's selection stays in the list, moves by one and clamps without wrapping |
@@ -339,7 +339,7 @@ to write outside the core" is not a class.
 | EX-2 | Text shaping | Done by GPUI's text system and the platform | line breaking, glyph widths, truncation with an ellipsis, the width of a text unit | GPUI tests; visual review |
 | EX-3 | Unicode tables and other work delegated to a library | The tables and algorithms are owned by a library; re-proving them would mean re-implementing it | case folding for palette matching, grapheme boundaries, the HTML parser behind the sanitizer, the log redactor's keyed hash, AEAD encryption of the settings-sync blob | the library's own tests; property tests at the boundary |
 | EX-4 | Async control flow | Verus does not support `async` ([features.md][features]) | account actors, draining diff streams, waiting for a delay the core computed, the Tor connect gate reading the state the core computed, spawning the helper | `#[tokio::test]` and GPUI test-dispatcher tests |
-| EX-5 | Parsing and serializing file and wire formats | serde and the CST editors are third-party and outside the supported subset ([features.md][features]) | JSONC, YAML and TOML in `kyubi-settings`, saved layouts, the helper's stdout protocol, splitting a URL into scheme and host (the scheme of a clicked link, in `kyubi-ui`'s `workspace/rich_rows.rs`) | property tests and fuzzing |
+| EX-5 | Parsing and serializing file and wire formats | serde and the CST editors are third-party and outside the supported subset ([features.md][features]) | JSONC, YAML and TOML in `kyubi-settings`, saved layouts, the helper's stdout protocol, splitting a URL into scheme and host (the scheme of a clicked link, in `kyubi-ui`'s `workspace/rich_rows.rs`; the host of the URL in a log record's `homeserver_url` field, which `kyubi`'s `logs.rs` splits with `kyubi-matrix`'s `url_parts`) | property tests and fuzzing |
 
 What is not an exception, because it decides nothing: I/O itself
 (reading marker files, mode bits and ACLs, files, sockets), calls into
@@ -348,6 +348,26 @@ library types into core types at the boundary. That code holds no
 choice. When a conversion would need one (which flags to keep, which
 state counts), the choice goes to the core and the conversion passes raw
 facts.
+
+**Left in the shell without a class** (recorded 2026-12-15 by the
+verus-specifier; **proposed**, for the owner's review). A choice that is
+one comparison of a name with a literal falls in none of the classes
+above. A core function for it would hold the same literal, and its
+contract could only repeat it, so no second statement could catch a
+wrong one. Such a choice stays in the shell, a test pins the literal,
+and the component's section records the reason and what is not proved.
+This is no sixth class: once the code chooses by more than the literal,
+or chooses what is done with a value, the choice is the core's. The
+cases:
+
+- the names of the fields the logging layer drops, and of the one it
+  learns a host from ([6. Log redactor](#6-log-redactor), "What the
+  logging layer does by a field's name");
+- the first word by which a status text put as a bare string is a
+  refusal
+  ([19. Data root and the automation gate](#19-data-root-and-the-automation-gate),
+  "Not proved for what a `do` answers"). Whether a text answers a `do`
+  is the core's (AG-9 to AG-12).
 
 Code under an exception is kept as thin as the library allows. Its
 output is converted into core types, and any decision over that output
@@ -412,6 +432,7 @@ existing one:
 | Whether the composer's draft is a message, an escaped message or a slash command, and where the command's name and arguments are | [32. The composer's draft](#32-the-composers-draft) | [features-and-mscs.md](features-and-mscs.md#composer-slash-commands) |
 | What an edit of the draft does to its mentions and which edit is carried out on the text; what one press of `escape` in the composer does; whether `enter` accepts a completion or sends | [32. The composer's draft](#32-the-composers-draft), SL-6 to SL-13 | [ui-and-keyboard.md](ui-and-keyboard.md#the-composer) |
 | Whether the automation endpoint may show a snapshot's text, a named log value, the window's pixels or the OS accessibility tree in clear, and the `RevealPermit` | [19. Data root and the automation gate](#19-data-root-and-the-automation-gate), AG-5 to AG-8 | [testing-and-automation.md](testing-and-automation.md#redaction-and-the-d16-review), [D25](architecture.md#decision-records) |
+| Whether the text the status line holds is the action's that a `do` dispatched, and whether that `do` answers `Refused`, `Failed` or `dispatched` (which text is a refusal or a failure stays with the place that puts it) | [19. Data root and the automation gate](#19-data-root-and-the-automation-gate), AG-9 to AG-12 | [testing-and-automation.md](testing-and-automation.md#subcommands), [D25](architecture.md#decision-records) |
 | Whether the app has settled, from the answers to `kyubi-ctl`'s idle polls | [33. The idle settle rule](#33-the-idle-settle-rule) | [testing-and-automation.md](testing-and-automation.md#waiting-for-idle) |
 | Where a `kyubi-ctl` call's data root comes from, which instance of a root it uses and what a scan of the roots chooses; whether a `wait` condition holds of the app's answer; which dialogs the panels hold open and whether one blocks; which listed account an earlier `fixture login` made and whether a new login's account syncs | [35. kyubi-ctl's decisions](#35-kyubi-ctls-decisions) | [testing-and-automation.md](testing-and-automation.md#shape), [D25](architecture.md#decision-records) |
 | Which rows of a batch of timeline changes are new messages, which events the live region announces, how new messages are put together, how often, and at which politeness | [34. Announcements](#34-announcements) | [ui-and-keyboard.md](ui-and-keyboard.md#accessibility), [D25](architecture.md#decision-records) |
@@ -5102,6 +5123,49 @@ pinned-name tests and review). The JSON Lines serialization itself
 (EX-5). That the keyed hash hides the identifier (it is outside the
 core). Running time (Verus proves termination, not complexity); a
 benchmark covers it.
+
+**What the logging layer does by a field's name** (recorded 2026-12-15
+under D15, by the verus-specifier; no core function and no exception
+class, see "Left in the shell without a class" under
+[Exception classes](#exception-classes); nothing was specified, so there
+is no ledger entry). Beside calling the redactor, `kyubi`'s `logs.rs`
+treats two sets of fields by their names. It drops the fields named
+`device_id`, `curve25519_key` and `ed25519_key` before their values are
+read ([D78](architecture.md#decision-records)). And it takes the host of
+the URL in a string field named `homeserver_url` and names that host to
+the redactor before it redacts the record's values
+([privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor),
+built 2026-12-15). Neither is a function of `kyubi-core`, for these
+reasons:
+
+- **Each is one comparison of a field's name with names the design
+  writes out.** A core function would hold the same literals, and its
+  contract would repeat them: there is no second way to state "the name
+  is `homeserver_url`" that could catch a wrong first one. What can go
+  wrong is a misspelt name or a name the SDK changes, and the tests in
+  `logs.rs` cover that: one pins the dropped names, and one feeds the
+  layer a record in the shape matrix-sdk 0.20.0 writes
+  (`client/builder/homeserver_config.rs`, "Discovered the homeserver",
+  read 2026-12-15) and reads the host redacted in the same record.
+- **What is decided about the value is in the core already.** Splitting
+  the URL into scheme, host and port is EX-5 (`kyubi-matrix`'s
+  `url_parts`, in the [table of exception classes](#exception-classes)).
+  Which hosts are kept and where a kept host matches is LR-8. The layer
+  passes the host and chooses nothing about it.
+- **A contract over the dropped names would answer an open question.** A
+  contract that determines its result says for exactly which names a
+  field is dropped, and whether `identifier` is one of them is the
+  owner's to say ([Q329](open-questions.md#for-the-user)). The list
+  stays a constant of the shell that the answer changes in one place.
+
+Not proved, then, and left to those tests and to review: that the layer
+compares the right names; that it names the host before it redacts that
+record's values, and not after; that it reads the field only as a string
+(the SDK records it as one; a `homeserver_url` recorded through `Debug`
+would teach the redactor nothing); and that a later matrix-sdk keeps the
+field's name. If the layer comes to choose among fields by more than a
+name, or to choose what to do with a value, that choice is a core
+decision and this paragraph no longer covers it.
 
 **Effort.** 300 to 500 exec lines; 1,000 to 2,500 proof lines; 3 to 4
 weeks, after component 4.
@@ -10587,6 +10651,214 @@ each asks `reveals` of the permit it is handed.
   `reveals(what)` holds for that alone, so a permit for a snapshot's
   text shows no pixels. The conditions are the same whatever is asked.
 
+**What a `do` answers** (added 2026-12-15 for M6 task 26S, by the
+verus-specifier; frozen, not proved: ledger entry "Data root and the
+automation gate (what a `do` answers)"). The endpoint's `do` request
+dispatches one action and answers for it
+([testing-and-automation.md](testing-and-automation.md#subcommands), the
+`do` row, 2026-12-15): its errors include "`Refused` or `Failed` with
+the status line's text when this action itself was refused or did not
+succeed, read before any task runs, so never an earlier action's text, a
+success or a later answer". [kyubi-ctl.md](implementation/kyubi-ctl.md)
+says the same of the subcommand, and that what an account or a server
+answers later "comes after the reply, which then says `dispatched`". Two
+choices are made there over plain data: whether the text the status line
+holds is the dispatched action's or was there before it, and which texts
+make the request an error, and which error. Until this date they were
+`kyubi-ui`'s (`workspace/status.rs` and `Workspace::action_answer`,
+built the same day by M6 task 25B) and one comparison in
+`kyubi-automation`'s request handler, an `async fn` (D18). Before that
+task the endpoint answered `Refused` with any text the line held when no
+edit had been made, an earlier action's or a success's alike. The
+functions are in `kyubi-core::action_answer`. The shell does not call
+them yet ([TODO.md](../TODO.md)).
+
+*Sketch (as specified):*
+
+```rust
+pub enum TextKind { Said, Refused, Failed }
+pub struct StatusMark { /* private: a kind, and whether a do has passed it */ }
+impl StatusMark {
+    pub fn new(kind: TextKind) -> (mark: StatusMark)
+        ensures mark == spec_new(kind), mark.text_kind() == kind, !mark.is_earlier();
+    pub fn before_do(self) -> (passed: StatusMark)
+        ensures passed == spec_before_do(self),
+                passed.text_kind() == self.text_kind(), passed.is_earlier();
+}
+pub enum DoAnswer { Dispatched, Refused, Failed }
+pub fn do_answer(status: Option<StatusMark>) -> (answer: DoAnswer)
+    ensures answer == spec_do_answer(status),
+            answer is Refused <==> (status matches Some(mark) && !mark.is_earlier() && mark.text_kind() is Refused),
+            answer is Failed <==> (status matches Some(mark) && !mark.is_earlier() && mark.text_kind() is Failed),
+            status matches Some(mark) && mark.is_earlier() ==> answer is Dispatched,
+            status matches Some(mark) && mark.text_kind() is Said ==> answer is Dispatched,
+            status is None ==> answer is Dispatched;
+pub fn after_edits(answer: DoAnswer, edits_before: u64, edits_now: u64) -> (kept: DoAnswer)
+    ensures kept == spec_after_edits(answer, edits_before, edits_now),
+            edits_before == edits_now ==> kept == answer,
+            edits_before != edits_now ==> kept is Dispatched;
+```
+
+The status line holds at most one text. The shell keeps a `StatusMark`
+beside it, and the core never sees the text: a mark holds what kind of
+text it stands beside and whether a `do` has passed it. A `TextKind` is
+what the place that put the text says of it: `Refused` for a text that
+says why the action was not carried out, `Failed` for one that says the
+action was tried and did not succeed (a copy the clipboard did not
+take), and `Said` for every other text, a result or a state. Which text
+is of which kind is not decided here (see "Not proved"). `edits_before`
+and `edits_now` are the workspace's edit revision (`Workspace::revision`
+in `kyubi-ui`), read at two moments that "When the endpoint asks" gives.
+As built it moves when an edit of the layout succeeds, a saved layout
+applied and an account's panels closed among them, and when a focus move
+moves the focus.
+
+- AG-9. A text is new until a `do` passes it. `StatusMark::new` gives
+  the mark of a text as it is put in the status line: it has the kind
+  given and is not earlier. `before_do` gives the mark of that text once
+  a `do` is about to dispatch its action: the same kind, and earlier.
+  Passing a mark a second time changes nothing, and no function makes an
+  earlier mark new: a text is new again only when it is put again, with
+  a mark of its own, also when it is the same text. The two fields are
+  the core's, so the shell makes a mark only through these two
+  functions. Stated a second time by the clauses of the two contracts
+  over `text_kind()` and `is_earlier()`, beside the specification
+  functions; by `lemma_ag9_an_earlier_text_never_answers` (a passed mark
+  is earlier, keeps its kind, is unchanged by a second pass and answers
+  `Dispatched`); and by `lemma_ag9_a_text_set_again_answers_again` (a
+  new mark of each kind answers by its kind, and passing it changes the
+  answer exactly when the kind is not `Said`).
+- AG-10. What a `do` answers. `do_answer` takes the mark beside the text
+  the status line holds, or none when the line is empty. It answers
+  `Refused` exactly when there is a mark, it is not earlier and its kind
+  is `Refused`; `Failed` exactly when there is a mark, it is not earlier
+  and its kind is `Failed`; and `Dispatched` in every other case: an
+  empty line, an earlier text of any kind, and a new text of the kind
+  `Said`. So an earlier action's refusal never answers this one, a text
+  that reports a success never makes the request an error, and a failure
+  is never answered as a refusal or a refusal as a failure. Stated a
+  second time by the five clauses of the contract beside
+  `spec_do_answer`, and by `lemma_ag10_cases`: the seven cases written
+  out, a new and a passed mark of each kind and the empty line.
+- AG-11. An action that moved the edit revision (a reading, kept apart:
+  see below). `after_edits` takes AG-10's answer and the two edit
+  revisions. Where they are equal the answer stands. Where they differ
+  the answer is `Dispatched`, whatever it was: a `Failed` is dropped as
+  a `Refused` is, and a revision that is lower counts as one that is
+  higher. Stated a second time by the two clauses of the contract beside
+  `spec_after_edits`; by `lemma_ag11_cases`, ten cases written out with
+  their numbers, one of them a revision that went down and two that pass
+  AG-10's answer through; and by
+  `lemma_ag11_an_edit_only_takes_an_answer_away` (the result is the
+  answer given or `Dispatched`, `Dispatched` stays `Dispatched`, and two
+  equal revisions change nothing).
+- AG-12. Totality and determinism. None of the four functions has a
+  precondition or panics, and each answers from its arguments alone. No
+  clause of an `ensures` states this: it is what a function without
+  `requires` that Verus accepts gives.
+
+**When the endpoint asks** (AG-9 to AG-11). The shell asks
+`StatusMark::new` wherever a text is put in the status line, by an
+action's handler, by a task that brings a later answer or by the window
+itself, with the kind that place states; a line that is cleared holds no
+mark. The endpoint then asks three more times for each `do`, and for no
+other request:
+
+1. In the outermost update that dispatches the action, before the
+   dispatch: the edit revision is read (`edits_before`), and `before_do`
+   is asked of the mark the line holds, if it holds one. As built the
+   endpoint reads the revision, draws a frame and then passes the mark,
+   so a text put while that frame was drawn is passed as well.
+2. The action runs. `FocusHandle::dispatch_action` runs it at once, and
+   `Window::dispatch_action` defers it to the end of the outermost
+   update (gpui-pre 0.3.14 `window.rs`, read 2026-12-15), so it has run
+   when the update of step 1 returns. This is GPUI's behaviour and an
+   assumption here.
+3. Once, after that update returned and before the handler awaits
+   anything: `do_answer` of the mark the line holds now, then
+   `after_edits` of that answer, `edits_before` and the edit revision
+   read now. A `Refused` or `Failed` goes into the reply with the text
+   that stands beside the mark just read. The handler waits for idle
+   only afterwards.
+
+No task runs between steps 1 and 3, since the handler does not await
+between them. Walked by hand:
+
+- *A stale text.* The line holds a refusal from a key the user pressed.
+  Step 1 passes its mark. The action dispatched puts no text. Step 3
+  reads the passed mark and AG-10 answers `Dispatched`. The text stays
+  in the line for the user, the next `do` passes the mark again, which
+  changes nothing (AG-9), and it never answers.
+- *The same refusal twice.* A `do` is refused, and its handler puts the
+  text with a new mark: step 3 answers `Refused`. The same `do` again:
+  step 1 passes that mark, the handler puts the same text again with a
+  new mark, and step 3 answers `Refused` again. A shell that kept the
+  old mark because the text had not changed would answer `Dispatched`
+  the second time; hence "also when it is the same text" in AG-9.
+- *A late result before the mark.* An earlier action asked an account,
+  and the answer puts a failure in the line before the next `do`
+  arrives. Step 1 of that `do` passes it, and it does not answer for an
+  action it is not the result of.
+- *A late result after the read.* The dispatched action asks an account
+  and returns. Step 3 finds no new text and the reply says `dispatched`.
+  The answer comes while the handler waits for idle, or later, and puts
+  its text with a new mark. Nothing reads it for this `do`, whose answer
+  was taken at step 3, and step 1 of the next `do` passes it. So a later
+  answer never makes any `do` an error, as the two documents say.
+- *A request refused after the mark.* With `--panel` the endpoint finds
+  at step 1, after it passed the mark, that the panel is not drawn or
+  does not handle the action, and answers `NotAvailable` without steps 2
+  and 3. The mark passed belongs to a text that was in the line before
+  this request, which every later `do` would have passed as well.
+- *What breaks it.* A read at step 3 moved behind an await can take an
+  earlier action's late result for this action's, and then answers
+  `Refused` or `Failed` for it. A `do` that skips step 1 answers with
+  whatever the line held. A place that puts a text without a new mark
+  leaves the mark of the text it replaced. None of the three is ruled
+  out by a type: a view test of each run above is the shell's.
+
+Readings made on 2026-12-15 where the two documents do not speak, for
+the owner to confirm. They have no Q-number yet: [TODO.md](../TODO.md)'s
+item states the two questions they come to, and the owner files them.
+
+- **"This action itself" is the text in the line at the read.** The
+  status line holds one text. Where a dispatched action puts two, the
+  last decides: a refusal that a later text of the same action replaced,
+  or that the action cleared, does not answer. The two documents speak
+  of "the status line's text", which is one text. `do_answer` rests on
+  this reading only, and it is what `kyubi-ui` does.
+- **An action that moved the edit revision answers `dispatched`
+  (AG-11).** No document states this. It is what the endpoint does,
+  since before 2026-12-15: an answer is dropped when the edit revision
+  moved between the dispatch and the read, which an edit of the layout
+  that succeeded does and a focus move too. The protocol's `Refused` is
+  described as "The layout refused the edit the action asked for"
+  (`kyubi-automation-proto`'s `ErrorCode`), and an action whose edit
+  succeeded and whose handler then put a refusal (a second edit refused,
+  or a module's text) was not refused as a whole; the two documents'
+  "when this action itself was refused or did not succeed" can be read
+  either way for it. As the workspace is built, an edit that an action
+  makes clears the status line when it succeeds, and so do a saved
+  layout that is applied and a focus move, so the rule changes the
+  answer only for an action that puts a text after its edit or its focus
+  move. One place moves the revision and leaves the line as it is: an
+  account's removal, when it closes the account's panels
+  (`workspace/removal.rs`). It does so from the removal's own task,
+  which does not run between steps 1 and 3, so it comes after the read
+  and shows only in the reply's `revision_changed`. A handler that came
+  to move the revision itself without clearing the line would have a
+  refusal it put before the edit dropped as well. It is kept apart as a
+  function of its own so that a shell which calls `do_answer` alone
+  builds in no answer to this, and a shell which calls `after_edits`
+  keeps what the endpoint does.
+- **Any difference of the two revisions counts.** The revision only
+  grows as built, so a lower one is not met; the rule does not rest on
+  that.
+- **`Said` is every text that is neither.** A text that says an action
+  did nothing without being a refusal ("already open", an empty dock) is
+  `Said` when the place that puts it says so, and then answers
+  `dispatched`. Which texts those are is the shell's (see "Not proved").
+
 **Not proved.** That the shell passes the flags, the environment and the
 harness file's contents truthfully, reads `KYUBI_DATA_ROOT` only in
 development builds, and draws the indicator; the platform defaults from
@@ -10605,8 +10877,39 @@ flag derived from a permit for `OsTree`, and `kyubi-ctl` refuses the
 subcommands without it. Nothing in the app can keep another local
 process from reading that tree.
 
+**Not proved for what a `do` answers.** That the shell asks, which it
+does not yet: until then `kyubi-ui`'s `StatusLine` and the endpoint's
+handler decide. That it asks at the moments "When the endpoint asks"
+gives, and that GPUI has run the action when the dispatching update
+returns. That the shell keeps one mark beside one text, makes a new mark
+every time a text is put, drops the mark when the line is cleared, and
+never puts back a copy of a mark it made earlier (a mark is `Copy`).
+That the text sent with a `Refused` or `Failed` is the one beside the
+mark that was read, and that the two revisions passed are the
+workspace's edit revision at steps 1 and 3. The reply's
+`revision_changed`, the wait for idle and the other error codes, which
+are the endpoint's.
+
+Which text is of which kind is the shell's, with no core function and no
+exception class (recorded 2026-12-15 under D15; see "Left in the shell
+without a class" under [Exception classes](#exception-classes)). As
+built, a place that puts a text states its kind (`StatusLine::refused`,
+`failed` and `copied`, and a module's `ViewHost::tell`, whose every text
+is a refusal), and a text put as a bare string is a refusal exactly when
+it starts with the word `Refused`. That test is one comparison with a
+literal, so a core function would repeat the literal in its contract;
+and no design document states it as the rule
+([ui-and-keyboard.md](ui-and-keyboard.md) writes two refusals out, both
+beginning "Refused:"), so freezing it would make a rule of a convention
+the owner has not confirmed. The kind is therefore an input here, and
+what is not proved is that each place states the right one: that every
+refusal put as a bare string starts with that word, that no other text
+does, and that a text which says an action did nothing is given the kind
+the owner means it to have.
+
 **Effort.** Under 150 exec lines and 400 proof lines; a few days. The
-reveal decision: measured, in its ledger entry.
+reveal decision: measured, in its ledger entry. What a `do` answers:
+measured, in its ledger entries.
 
 ### 20. Storage decisions
 
@@ -16684,6 +16987,7 @@ island lands.
 | The modules' key contexts and key groups (RG-13 to RG-16) | `kyubi-feature-api` | Not built: `check_contexts` and `contexts_outcome` are specified and frozen (2026-12-15) and proved the same day, and `Modules::check` does not call them. Their test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "Module key contexts and key groups in the startup check", by neither Verus role ([D77](architecture.md#decision-records)): a rule over sets of names written from that item's three cases and the readings listed in [29. Registry duplicates](#29-registry-duplicates), against every choice of declarations, groups and named identifiers of two modules over three names and a core list of one, and the outcome of each report in both builds as a `match` with no wildcard arm |
 | The answers kept for a room (GT-17) | `kyubi-ui` | Built 2026-12-15 (M6 task 23A), by neither Verus role ([D77](architecture.md#decision-records)), the expected values written from features-and-mscs.md and the [TODO.md](../TODO.md) item on GT-14's wiring: `features::tests`' `answers_are_kept_while_the_room_is_watched`, every run of seven steps of a room's life (shown, its last panel closed, its facts arriving, its settings arriving) checked after each step against a model kept apart, for the facts and settings held, the resolution and what the hooks heard, with another room of the account and the same room of another account shown throughout; `a_late_answer_of_a_dropped_room_is_dropped`, one such run with new server facts and a settings write after the late answer; and `view_tests::features`' `a_room_s_answers_count_while_a_panel_shows_it`, the same in a window. An answer names no watch, so a late answer of a first watch that arrives once the room is shown again is kept, in the model too. Independence is partial: the tests' author also wired the call and had read the function's contract, body and specification function first |
 | Data root and the automation gate (the reveal decision) | `kyubi-automation` | A permit only when every held homeserver is on the allowlist, none for one account outside it, an empty allowlist or the platform's own directories; text shown only under a permit for text and a log value only under one for log fields, with a permit for another thing showing neither |
+| What a `do` answers (AG-9 to AG-12) | `kyubi-ui` | Not built: the four functions of `kyubi-core::action_answer` are specified and frozen (2026-12-15), not proved, and neither `kyubi-ui` nor the endpoint calls them. Their test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "What a `do` answers", by neither Verus role ([D77](architecture.md#decision-records)): every kind of text, new and passed, and the empty line against the two `do` rows of testing-and-automation.md and kyubi-ctl.md, as a `match` with no wildcard arm; a mark passed twice; and, for the reading of AG-11, each answer under an edit revision that stood, rose and fell. The view tests of `kyubi-ui` (`view_tests/action_answers.rs`) and the endpoint's `do_tests` check the shell's own code, which decides until it calls these functions |
 | The idle settle rule | `kyubi-ctl` | Fixed runs of observations: one observation never settles; a revision bump and a busy observation restart the quiet period; a quiet period of zero still takes two observations that agree; a clock set back counts as no time |
 | The composer's draft (mentions and `escape`) | `kyubi-ui` | In `composer_tests`: every edit of up to two new bytes, as text and as a mention, on every mention list of every draft of up to six bytes, against a draft written as cells marked with their mention, where the rule is a splice of the cells; that no mention is cut and an edit around mentions is carried out as given; the design's cases; each fault, the first first; every composer state against the Composer table's order; and over every state a step can leave, that the fourth press of `escape` at the latest leaves the composer |
 | The composer's draft (`enter`) | `kyubi-ui` | In `composer_tests` (`sl12_`, 2026-12-13, by neither Verus role): both keys with no menu and with every menu of up to three entries and every selection, a place past the end included, against the Composer table's rows read from ui-and-keyboard.md: `secondary-enter` always sends and `enter` accepts each selected entry the menu holds. `enter` on a menu with no selected entry or with a place past its end waits on [Q271](open-questions.md#for-the-user) ([TODO.md](../TODO.md), "The composer's `enter`") |

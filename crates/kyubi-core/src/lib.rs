@@ -41,7 +41,8 @@
 //! sanitizer ([`rich_text`]).
 //!
 //! For the development build's automation endpoint: whether it may start
-//! and what it may show in clear ([`dirs`]), and whether the app has
+//! and what it may show in clear ([`dirs`]), what a `do` answers of the
+//! action it dispatched ([`action_answer`]), and whether the app has
 //! settled ([`settle`]). For the development tool that drives it: which
 //! instance a call talks to, whether a `wait` condition holds and whether a
 //! dialog blocks ([`ctl`]). What the live region announces to a screen
@@ -63,6 +64,8 @@ verus! {
 mod trusted;
 
 pub mod account_state;
+
+pub mod action_answer;
 
 pub mod announce;
 
