@@ -25,6 +25,8 @@ mod custom_reactions;
 mod device_name;
 #[path = "../device_rename.rs"]
 mod device_rename;
+#[path = "../event_panel.rs"]
+mod event_panel;
 #[path = "../facts.rs"]
 mod facts;
 #[path = "../filter.rs"]

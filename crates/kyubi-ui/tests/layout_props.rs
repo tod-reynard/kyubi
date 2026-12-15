@@ -23,6 +23,8 @@ mod background;
 mod markers;
 #[path = "layout/profiles.rs"]
 mod profiles;
+#[path = "core/unread_wait.rs"]
+mod unread_wait;
 
 const START: u64 = 1;
 

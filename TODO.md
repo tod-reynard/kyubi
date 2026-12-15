@@ -4877,6 +4877,55 @@ What is left:
     [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
     says so.
 
+    Built 2026-12-15 by neither Verus role (M6 task 22A), for what rests
+    on no reading of Q320, in `kyubi-ui`'s `tests/core/unread_wait.rs`
+    (a module of the `layout_props` test binary), each input list built
+    through a `match` with no wildcard and the thread a move goes to
+    worked out by a walk of the list:
+    `th14_a_press_shows_a_thread_only_from_a_list_whose_first_page_ended`,
+    every press from no waiting move and from one, over every way the
+    list stands, every list of up to three marks, every place of the
+    panel's thread or none and both directions: a thread is shown only
+    from a list whose first page has ended; a held list whose page ended
+    and did not fail answers at once, with the nearest unread thread or
+    none, and leaves no move waiting; no list held asks and the move
+    waits; a held list whose page has not ended shows nothing, and one
+    that holds no thread yet and has not failed says nothing and the
+    move waits.
+    `th15_th16_a_look_makes_a_move_once_only_where_the_design_allows_it`,
+    every look over the same lists, with no move waiting or one in each
+    direction, focus or none, the same thread or another and a draft or
+    none: with no move waiting nothing is shown; a thread is shown only
+    in the focused panel, from the thread asked from, with no draft and
+    from a held list whose page ended, and it is the nearest unread one;
+    no move waits after a show, a drop, or a look at a held list whose
+    page ended; where everything allows it the move is made, or dropped
+    as `NoneUnread`, and where only the page has not ended it waits.
+    `th16_runs_show_at_most_one_thread_for_each_press`, 2,000 seeded
+    runs of 40 presses and changes of focus, thread, draft, list, pages
+    and marks, the shell looking after each: at most one thread shown
+    for each press, from a thread a move was asked from, only in the
+    focused panel with no draft from a held list whose page ended, no
+    move waiting past that page, and over a hundred moves made by a
+    look. All three fail on the frozen specification's stubs and pass on
+    the proved bodies: checked 2026-12-15 by including the file in a
+    scratch crate on `kyubi-core` alone, extracted at fc6b1580 and at
+    origin/master (009ba5b6), with each extract's sources touched before
+    its build (a shared target dir otherwise replays the other extract's
+    build). They fail through their positive cases, as the stub's press
+    answers `Nothing`; the checks that only forbid were not shown to
+    fail on their own. Left out on Q320, so the paragraph stays open for
+    them: which move waits after a press while one waits (reading 1); a
+    press between the first page's threads and its end (3); a press or a
+    look at a list whose last page failed (2, 4); which drop a look
+    answers where more than one applies, and a draft typed before the
+    page has ended (4); a look that finds no list, beyond that it shows
+    nothing (5); and a move whose panel loses focus and gets it back, so
+    the runs check only that no thread is shown at a look without focus,
+    not "none after the panel lost focus" (6). When the shell looks and
+    sets "the first page has ended" (3, 7) are the shell's, for its
+    call.
+
   - Automatic receipts and typing notices. Built 2026-12-05, through the
     core's `kyubi_core::send::receipt_permit(focus, asked, kind)`
     ([verification.md §9](docs/verification.md#9-sending-account-checks),
@@ -5253,7 +5302,48 @@ What is left:
     specification's stubs, passes on the proved bodies, and the row
     "Timeline list" of
     [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
-    says so;
+    says so.
+
+    Built 2026-12-15 by neither Verus role (M6 task 22A), for what rests
+    on no reading of Q321, in `kyubi-matrix`'s `tests/event_panel.rs`,
+    beside `tests/timeline_list.rs`. Not by an agent that has read
+    nothing of the rule: before writing it, that agent's look at the
+    exec signatures also showed the bodies of `spec_among_last`,
+    `spec_screen_at_end` and `spec_near_end` (not `spec_newer_due`) and
+    the proved bodies of `step`, `answered` and `replaced`. Its
+    expectations are written from this bullet, TL-11 to TL-13 and TL-20
+    to TL-22's prose and ui-and-keyboard.md's bound of ten:
+    `tl20_tl22_newer_rows_are_asked_at_the_end_one_at_a_time_until_the_end`,
+    a fresh watch at its list's end asks, not again while the request is
+    out, again after a page that did not reach the end, and never after
+    the end;
+    `tl20_tl21_a_step_asks_only_near_the_end_and_never_while_out_or_past_it`,
+    one step from a fresh watch and after a request out, a loaded page,
+    the end and a failure, over every list of up to 24 rows, every
+    screen end up to two past the list or none and every selected place
+    up to one past it or none: no step asks while the panel shows
+    nothing near the end (the last row on screen and the selected row
+    each with more than ten rows after it, or none), none while a
+    request is out or past the end, and from a fresh watch or after a
+    loaded page one asks whose screen ends with at most eight rows after
+    its last row; and
+    `tl21_tl22_every_short_run_keeps_one_request_out_and_none_past_the_end`,
+    every run of up to five events (a step at the end or away from it,
+    an answer of each kind, a replaced list) against a history kept
+    apart from the watch: no ask while one is out, past an end answered
+    since the list was last replaced, or away from the end; and in a run
+    with no failure, no unwaited answer and no replaced list, a step at
+    the end with nothing out asks. All three fail on the frozen
+    specification's stubs (`step` never asks) and pass on the proved
+    bodies, checked as for the thread rules' item, in the same scratch
+    crates. Left out on Q321 (reading 24 and its readings 8 to 12, 26
+    and 27): where "near the end" stops (the bound of ten itself, a
+    screen ending past the list or before its first row, the selected
+    row's clause on its own), an empty list, a request asked again after
+    a failed one, an answer to a request the list was replaced under or
+    that nobody waits for, and whether a replaced list forgets the end.
+    The test of the actor's request and the shell's call waits for them;
+    the paragraph stays open for these cases;
 
   - whether a reopen asks the actor again is decided in the shell
     (`open_focused`): a core rule for it is open for the verus-specifier
@@ -5310,6 +5400,39 @@ What is left:
     and the row "Timeline list" of
     [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
     says so.
+
+    Built 2026-12-15 by neither Verus role (M6 task 22A), for what rests
+    on no reading of Q321, in the same `tests/event_panel.rs`, by an
+    agent that has not read `spec_event_open`, with the standard
+    library's `find` and `any`:
+    `tl23_tl24_every_opening_over_up_to_two_panels`, every list of up to
+    two panels over two accounts, two rooms, two targets of each kind,
+    three numbers and the three states (each built through a `match`
+    with no wildcard), every event asked for and fresh numbers held and
+    free; and `tl23_tl24_openings_over_three_and_four_panels`, 100,000
+    seeded lists of three and four. An event a panel of the same account
+    and room was opened on is shown in a panel that holds it, under that
+    panel's number, asked for again exactly when that panel failed (the
+    built behaviour
+    `reopening_focuses_the_panel_and_asks_again_only_after_a_failure`
+    tests); an event no panel of the same account and room holds is
+    never answered as held, and with a free fresh number opens a new
+    panel under it; and a new panel's number is never one a panel holds.
+    `tl23_openings_of_one_event_ask_once_and_again_only_across_a_failure`,
+    three openings of one event over other rooms' and accounts' panels,
+    the actor answering in between, with another room's event opened:
+    one request, the same panel each time, and another request only
+    after a failure. All three fail on the frozen specification's stub
+    (a first opening opens no panel) and pass on the proved body,
+    checked as for the newer rows. Every list of three panels is not
+    run, as it would be ten million lists. Left out on Q321: whether
+    targets of two kinds, or two link numbers, are one event (28), so
+    with a panel of the same account and room on another target only the
+    new panel's number is checked; what a fresh number a panel holds
+    opens (30), only that it is never a new panel's; and which of two
+    panels holding one event is shown (31), only that it is one of them
+    with its own answer. Readings 29 and 32 are the shell's. The
+    paragraph stays open for these cases.
 
   The design:
   - Actor: a `kyubi_matrix::account::focused` module that opens a
