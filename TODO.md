@@ -4723,10 +4723,14 @@ What is left:
     holds no draft, from a held list whose first page has ended and did
     not fail; dropped for a panel the user left, a list that is gone or
     failed, a draft, or no other unread thread; and waiting otherwise,
-    no longer than the first page. The bodies are stubs: the gate on
-    `kyubi-core` fails on `pressed`, `looked` and `lemma_th14_cases`,
-    which are the verus-prover's. Done once it is proved, asked and
+    no longer than the first page. Done once it is proved, asked and
     tested.
+
+    Proved 2026-12-14 by the verus-prover (M6 task 20B), without a
+    change to a statement (ledger entry "Thread rules (a move that waits
+    for the thread list), verified"): the bodies of `pressed` and
+    `looked` and the proof of `lemma_th14_cases`; the gate on
+    `kyubi-core` gave 4099 verified and 0 errors.
 
     Open for the shell, after the proof: each thread panel keeps an
     `UnreadWait` in place of `PanelUi::unread`; a thread list keeps
@@ -4737,23 +4741,24 @@ What is left:
     be changed, after every change of focus, of the shown thread and of
     the list, in place of `carry_out_unread` and its second check after
     the frame. A call builds in seven readings no document settles
-    (verification.md §27 lists them; none has a Q-number): the key
-    pressed last replaces a move that waits; a press on a list whose
-    last page failed is answered from what the list holds; "the first
-    page has ended" is a fact of the list, where the code reads an empty
-    list and a loading page; the order of the drops, with the draft read
-    only once the page has ended; a move dropped without a notice where
-    no list is held; a move dropped at the first look after its panel
-    lost focus, with a look after every change of focus; and one
-    decision at a moment when the layout can be changed. The third,
-    sixth and seventh change what kyubi does in corners: a press between
-    the first page's threads and its end waits; a press while a later
-    page loads on an empty list is answered; and a move does not survive
-    leaving its panel and coming back. What rests on no reading: that a
-    move is made at most once, only in a focused panel that shows the
-    thread it was asked from and holds no draft, only from a list whose
-    first page has ended, and that it waits no longer than that page,
-    which are the property this item asked for.
+    (verification.md §27 lists them;
+    [Q320](docs/open-questions.md#for-the-user)): the key pressed last
+    replaces a move that waits; a press on a list whose last page failed
+    is answered from what the list holds; "the first page has ended" is
+    a fact of the list, where the code reads an empty list and a loading
+    page; the order of the drops, with the draft read only once the page
+    has ended; a move dropped without a notice where no list is held; a
+    move dropped at the first look after its panel lost focus, with a
+    look after every change of focus; and one decision at a moment when
+    the layout can be changed. The third, sixth and seventh change what
+    kyubi does in corners: a press between the first page's threads and
+    its end waits; a press while a later page loads on an empty list is
+    answered; and a move does not survive leaving its panel and coming
+    back. What rests on no reading: that a move is made at most once,
+    only in a focused panel that shows the thread it was asked from and
+    holds no draft, only from a list whose first page has ended, and
+    that it waits no longer than that page, which are the property this
+    item asked for.
 
     Open, by neither Verus role
     ([D77](docs/architecture.md#decision-records)): the independent test
@@ -5111,8 +5116,12 @@ What is left:
     outstanding, the end is not reached and the last row on screen or
     the selected row is among the list's last ten rows; `answered` ends
     the request and notes the end where the answer says so; `replaced`
-    forgets the end. The bodies are stubs, the verus-prover's. Done once
-    it is proved, asked and tested.
+    forgets the end. Done once it is proved, asked and tested.
+
+    Proved 2026-12-14 by the verus-prover (M6 task 20B), without a
+    change to a statement (ledger entry "Timeline list (the event
+    panel), verified"): the bodies of `step`, `answered` and `replaced`;
+    the gate on `kyubi-core` gave 4099 verified and 0 errors.
 
     Open for the actor and the shell, after the proof: a `FocusCommand`
     for newer rows over `Timeline::paginate_forwards`, with its answer;
@@ -5164,8 +5173,14 @@ What is left:
     and the number a new panel would get, it answers the panel that
     holds the event, under its number, asked for again exactly when its
     timeline failed; or a new panel under the fresh number; or nothing,
-    where a panel has that number already. The body is a stub, the
-    verus-prover's. Done once it is proved, asked and tested.
+    where a panel has that number already. Done once it is proved, asked
+    and tested.
+
+    Proved 2026-12-14 by the verus-prover (M6 task 20B), without a
+    change to a statement (the same ledger entry): the body of
+    `open_event` and the proof of
+    `lemma_tl23_a_second_open_asks_nothing`; the gate on `kyubi-core`
+    gave 4099 verified and 0 errors.
 
     Open for the shell, after the proof: `open_focused` passes its
     `contexts` as `EventPanel`s with `next_context`, asks `open_event`
@@ -5173,15 +5188,16 @@ What is left:
     changes nothing kyubi does today but the refusal of a fresh number
     that is taken, which its counter never gives. It builds in five
     readings no document settles (verification.md §36, readings 28 to
-    32; none has a Q-number): the same event is the same account, room
-    and target by kind and number, so a pinned entry and a thread's root
-    of one event are two; a panel asked for and not yet answered is not
-    asked for again, also one whose request could not be sent; the
-    refusal; the first listed of two panels that hold one event; and a
-    panel asked for again keeps its two watches until its rows arrive
-    whole. What rests on no reading: a target a shown panel holds is
-    never asked for again unless its timeline failed, and keeps its
-    number; any other gets a number no shown panel holds.
+    32; [Q321](docs/open-questions.md#for-the-user)): the same event is
+    the same account, room and target by kind and number, so a pinned
+    entry and a thread's root of one event are two; a panel asked for
+    and not yet answered is not asked for again, also one whose request
+    could not be sent; the refusal; the first listed of two panels that
+    hold one event; and a panel asked for again keeps its two watches
+    until its rows arrive whole. What rests on no reading: a target a
+    shown panel holds is never asked for again unless its timeline
+    failed, and keeps its number; any other gets a number no shown panel
+    holds.
 
     Open, by neither Verus role
     ([D77](docs/architecture.md#decision-records)): the independent
@@ -5745,9 +5761,10 @@ What is left:
         come, D67's fault), nothing the actor holds tells the two apart
         before the echo, and no design document chooses; a third rule,
         refusing a vote until the note is settled, is a refusal the user
-        sees that none describes. It waits on the owner, with no
-        Q-number yet, and rests on no reading of Q286. What was found is
-        in [verification.md §26](docs/verification.md#26-poll-tally) ("A
+        sees that none describes. It waits on the owner's answer to
+        [Q319](docs/open-questions.md#for-the-user), and rests on no
+        reading of Q286. What was found is in
+        [verification.md §26](docs/verification.md#26-poll-tally) ("A
         missed cancellation has no rule");
       - the echo's transaction is the server's to send (verification.md
         §26, Not proved). Probed 2026-12-13 (M6 9C) with curl against

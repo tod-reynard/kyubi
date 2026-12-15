@@ -25806,12 +25806,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `#![expect(clippy::semicolon_if_nothing_returned)]` of `ids.rs`. Not
   reviewed by a person.
 - **Upgrade breakage**: none.
-- **Second check**: none yet; the row "Gate evaluation" of
-  verification.md's *Property tests in the shell* and the item of
-  [TODO.md](../TODO.md) say what is open.
+- **Second check**: none when this entry was written. Added the same day
+  by the implementer of M6 task 20A, not a Verus role (D77), with
+  `FeatureState::keep_rooms`'s call of `rooms_dropped`: `kyubi-ui`'s
+  `features::tests::the_rooms_no_panel_shows_are_dropped`, as the row
+  "Gate evaluation" of verification.md's *Property tests in the shell*
+  says.
 - **Left unverified**: as in the specifier's entry. `FeatureState` does
   not call `rooms_dropped` yet; that is the shell's paragraph of the
-  TODO item.
+  TODO item. Wired later the same day (M6 task 20A):
+  `FeatureState::keep_rooms` asks it once for each account.
 - **Notes**: for the specifier, a trigger hazard in the three per-list
   clauses of `rooms_dropped`'s contract
   (`forall|w| 0 <= w < watched@.len() ==> (exists|s| ..) || (exists|i| ..)`,
@@ -25869,10 +25873,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Spec review**: no statement of the frozen spec changed; `git diff`
   against it removes only the stub's lines. Not reviewed by a person.
 - **Upgrade breakage**: none.
-- **Second check**: none yet; the item of [TODO.md](../TODO.md) says
-  what is open.
+- **Second check**: none when this entry was written. Added the same day
+  by the implementer of M6 task 20A, not a Verus role (D77), with
+  `Pins::change`'s call of `pin_edit` for a pin: `kyubi-matrix`'s
+  `pins::a_pin_sends_what_the_rule_and_the_sdk_send`, as the row "Pinned
+  events" of verification.md's *Property tests in the shell* says. The
+  unpin's cases wait on Q316, as its call does.
 - **Left unverified**: as in the specifier's entry. `Pins::change` does
-  not call `pin_edit` yet.
+  not call `pin_edit` yet. Wired later the same day for a pin (M6 task
+  20A, `PinEdit::Pin`); an unpin keeps the shell's own rule until Q316
+  is answered.
 - **Notes**: none.
 
 ### 2026-12-14, Announcements (failed sends), verified
@@ -26553,3 +26563,186 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the core has no rule for when" changes with the panel's call. The text
   of a question for the owner on the nine readings is in the specifier's
   report, not in open-questions.md: the task added no Q-number.
+
+### 2026-12-14, Thread rules (a move that waits for the thread list), verified
+
+- **Component and properties**:
+  [27. Thread rules](verification.md#27-thread-rules), in
+  `kyubi-core::thread_rules`, the submodule `thread_rules::wait`. This
+  entry continues
+  ["Thread rules (a move that waits for the thread list), not verified"](#2026-12-14-thread-rules-a-move-that-waits-for-the-thread-list-not-verified)
+  of the same day. Proved, on the frozen spec and without changing it:
+  TH-14 to TH-17, the bodies of `UnreadWait::pressed` and
+  `UnreadWait::looked` and the proof of `lemma_th14_cases`; the other
+  four lemmas verify as they did. Not proved: none. The same session
+  proved the event panel's specification (batch S2); its entry follows
+  this one and refers to it for what they share.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Thread rules (a move that waits for the thread list), not
+    verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own (M6
+    task 20B), for both components of batch S2 at once. The task was
+    delegated, so the agent definition's `xhigh` did not apply: the
+    harness's reasoning-effort setting was 40. No switch of model and no
+    escalation to the specifier during the work; what is for the
+    specifier is in *Notes*. The harness's advisor tool, a reviewer
+    model whose ID the session does not show, was called once before
+    this entry was written: after both modules had verified in focused
+    runs and before the gate. It asked for a touch of a source before
+    every run that counts and a `verification results` line in each, for
+    `looked`'s early `return` to become a plain `match` before clippy's
+    `manual_let_else` could refuse it, for the worktree's `target/quick`
+    to be left to `just quick`'s seeding, and for the frozen spec to be
+    checked by a diff after formatting. A second call, after the proof
+    and the 20A documentation were committed, asked for the sketch
+    labels of sections 27, 36 and 40 that still called the bodies stubs
+    to be fixed, for the two S1 entries' *Left unverified* fields to say
+    what 20A wired, and for the rebase to be checked by
+    `git range-diff`, which showed the proof and three of the spec
+    commits identical, and the fourth (cf8dc13d) different only in the
+    lines of TODO.md around its own that 20A rewrote.
+- **Size**: by `git diff --numstat` against the frozen spec (a172ce7d),
+  blank lines and comments included: 95 lines added and 14 removed in
+  `thread_rules/wait.rs`. Exec: the two bodies (`pressed` asks or waits
+  where the list does not answer at once, and otherwise goes by TH-13's
+  `next_unread`; `looked` drops, waits or moves in the specified order,
+  with the waiting move's direction) and `next_unread` added to the
+  module's import. Proof: the bodies of `lemma_th14_cases` and
+  `lemma_th15_cases`, each two calls, and two private lemmas,
+  `lemma_case_targets` (the threads an unread move from thread 1 may go
+  to in each list of the cases) and `lemma_case_nearest` (the nearest of
+  them each way).
+- **Effort**: one agent session for both components. The first recorded
+  action was the fast-forward onto the frozen spec at 21:13Z on
+  2026-12-14 by the shell's clock; the gate passed at 21:35Z. Focused
+  runs on `thread_rules::wait`, each its own log, ending: w2 21:22:38Z,
+  13 verified and 1 error (`lemma_th15_cases`, *Notes*); w3 21:24:22Z,
+  16 verified and 0 errors; w4 21:30:28Z, 16 and 0, after `looked`'s
+  early `return` became a plain `match`. A run w1 at 21:21:47Z verified
+  nothing: cargo took the crate as fresh, since the focus flags are not
+  part of its fingerprint, and replayed the event panel's run before it;
+  a source was touched before every later run. The erasure build of
+  `kyubi-core` with warnings denied passed at 21:26:28Z. The gate
+  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain`
+  with `--no-cheating`, as `just verus`), in a scratch target of the
+  worktree, 21:30:46Z to 21:35:28Z: 4099 verified, 0 errors;
+  `scripts/verus-api-check.py` (`just api-check`): 358 files, 0
+  findings. A `python -` the session started by mistake at about 21:15Z
+  waited on its input and was stopped with the harness's TaskStop at
+  21:17Z; the process list showed none left. `just fmt` and `just quick`
+  then ran on the committed bytes; the commit message names its stages
+  and results.
+- **Exec bugs a failed proof exposed**: none. Every failure was a
+  proof's.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan in the entry "Thread rules (a move that waits for the thread
+  list), not verified" stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement of the frozen spec changed; `git diff` against
+  a172ce7d removes only the stubs' lines and the module's import line,
+  which now names `next_unread` as well. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the row "Thread rules" of
+  verification.md's *Property tests in the shell* and the item of
+  [TODO.md](../TODO.md) say what is open.
+- **Left unverified**: the shell's part, as the specifier's entry lists
+  it. Nothing calls `pressed` or `looked` yet.
+- **Notes**: for the specifier, the two lemmas of values depend on the
+  order the solver tries things in. On the frozen spec,
+  `lemma_th14_cases` failed and `lemma_th15_cases` passed, both with
+  empty bodies. Once the two exec bodies were written, run w2 had
+  `lemma_th15_cases` failing and `lemma_th14_cases` passing, and
+  `--expand-errors` marked every conjunct of `lemma_th15_cases` as
+  proved and the conjunction as failed. Both lemmas now call the two
+  private lemmas, which state the facts the cases rest on, and both
+  verified in w3, w4 and the gate. The brief named only
+  `lemma_th14_cases`; `lemma_th15_cases`'s body changed too, and its
+  statement did not. No gap in the specification was noticed while
+  proving.
+
+### 2026-12-14, Timeline list (the event panel), verified
+
+- **Component and properties**:
+  [36. Timeline list](verification.md#36-timeline-list), in
+  `kyubi-core::timeline_list`, the submodule
+  `timeline_list::event_panel`. This entry continues
+  ["Timeline list (the event panel), not verified"](#2026-12-14-timeline-list-the-event-panel-not-verified)
+  of the same day. Proved, on the frozen spec and without changing it:
+  TL-20 to TL-25, the bodies of `NewerWatch::step`,
+  `NewerWatch::answered`, `NewerWatch::replaced` and `open_event` and
+  the proof of `lemma_tl23_a_second_open_asks_nothing`; the other seven
+  lemmas verify as they did. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-fable-5-2`, as the verus-specifier (D71), as
+    the entry "Timeline list (the event panel), not verified" says.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in the session
+    of the entry
+    ["Thread rules (a move that waits for the thread list), verified"](#2026-12-14-thread-rules-a-move-that-waits-for-the-thread-list-verified),
+    which gives the effort setting and the advisor's calls.
+- **Size**: by `git diff --numstat` against the frozen spec (a172ce7d),
+  blank lines and comments included: 158 lines added and 23 removed in
+  `timeline_list/event_panel.rs`. Exec: `step` (the screen's end and the
+  selected place against the list's length, as `spec_near_end` reads
+  them), `answered`, `replaced`, `open_event` (one pass for the first
+  panel that holds the event, then one for a panel that holds the fresh
+  number) and one private helper, `same_target`, which compares two
+  targets by variant and number. The import of `PAGE_THRESHOLD` lost its
+  `cfg(verus_only)`, since `step` reads the constant. Proof: the two
+  loops' invariants and the body of
+  `lemma_tl23_a_second_open_asks_nothing`: once an answer is carried
+  out, the first panel that holds the event is the one the answer showed
+  or opened, under its number, and its timeline has not failed.
+- **Effort**: in the session of the entry named above. Focused runs on
+  `timeline_list::event_panel`, each its own log, ending: e1 21:19:27Z,
+  19 verified and 2 errors, both in `open_event` (the solver knows
+  nothing of the derived `PartialEq` behind an exec `==` on
+  `EventTarget`, so the first loop's invariant failed, and the second
+  loop did not carry the first loop's result); e2 21:20:29Z, 21 verified
+  and 1 error (the second, after `same_target` replaced the `==`); e3
+  21:21:32Z, 22 verified and 0 errors; e4 21:25:41Z, 22 and 0, after two
+  asserts in `open_event`'s loops were trimmed. The erasure build, the
+  gate and the API scan are those of the entry named above. A first
+  `just quick`, 21:40Z to 21:46Z, stopped in clippy: `match_same_arms`
+  on `same_target`'s three arms, which are now one or-pattern; e5,
+  21:47:03Z, 22 verified and 0 errors. The gate named above ran before
+  that change; the commit message gives the gate of the `just quick`
+  after it.
+- **Exec bugs a failed proof exposed**: none. The exec `==` on
+  `EventTarget` computed the right answer; Verus had no specification of
+  it.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan in the entry "Timeline list (the event panel), not verified"
+  stands as it is.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`.
+- **Spec review**: no specification function, `requires`, `ensures` or
+  lemma statement of the frozen spec changed; `git diff` against
+  a172ce7d removes only the stubs' lines and the `cfg(verus_only)` on
+  the import of `PAGE_THRESHOLD`. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Second check**: none yet; the row "Timeline list" of
+  verification.md's *Property tests in the shell* and the item of
+  [TODO.md](../TODO.md) say what is open.
+- **Left unverified**: the shell's and the actor's part, as the
+  specifier's entry lists it. Nothing calls the functions yet, and no
+  actor command asks for newer rows.
+- **Notes**: none for the specifier. No gap in the specification was
+  noticed while proving.

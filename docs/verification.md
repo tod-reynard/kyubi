@@ -129,7 +129,7 @@ attempt, successful or not, is recorded in
 | 24 | Pending invites | `kyubi-core::invite` | IV-1 to IV-10 | An invite goes out without its history share only by the user's choice for an invite that failed and was reported; nothing is sent again on its own; a failed invite keeps its room and user, and a key never names two invites ([D46](architecture.md#decision-records)) |
 | 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-16 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)); one of the user's accounts asks for another's identity only for a pair listed in `accounts.cross_verify`, with a second confirmation when either is routed through Tor, and signs the other's master key only when the key its homeserver returned equals, byte for byte, the key the other account holds for itself; no account asks another of the user's accounts to verify, and a flow with one takes `Cancel` alone, also while the list of the user's accounts cannot be read (KV-13 to KV-16, specified and proved on 2026-12-12; the actor asks `request_permit`, `party` and `permits_with` since 2026-12-12, the panel not yet `allowed_with`) |
 | 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-28 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters; the ballot a toggle sends names answers of the poll alone, each once and at most `max_selections`, so it is counted as sent; no vote is sent before the poll's related events are back-filled or after the back-fill failed, and a vote starts from the account's own response that is still on its way ([D67](architecture.md#decision-records)); a failed back-fill is asked for again by itself at most five times, each after a seeded wait that doubles from 30 seconds, one at a time, and otherwise only by a vote, or once for each time the account's sync comes back after it was offline, after a seeded wait ([D80](architecture.md#decision-records)); a poll is sent only with a question, 1 to 20 answers and a number of selections it can honour |
-| 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-17 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone; a thread panel's move to an unread thread that waits for the room's thread list is made at most once, only while its panel has focus, shows the thread it was asked from and holds no draft, only from a list whose first page has ended, and it waits no longer than that page (TH-14 to TH-17, specified 2026-12-14, not proved) |
+| 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-17 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone; a thread panel's move to an unread thread that waits for the room's thread list is made at most once, only while its panel has focus, shows the thread it was asked from and holds no draft, only from a list whose first page has ended, and it waits no longer than that page (TH-14 to TH-17, specified and proved 2026-12-14) |
 | 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-15 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts; a list is asked for a page only while it has more and none is loading; a join goes through the list that holds the room; collapsing a subspace drops exactly what is shown under it; only a row of the browser's own list is removed from its space ([D11](architecture.md#decision-records)) |
 | 29 | Registry duplicates | `kyubi-core::registry` | RG-1 to RG-12 | Of the feature modules' registrations the first of each key is kept and no two kept ones share a key; every other registration is reported with the one it lost to; a debug build refuses to start on any duplicate, and every build on two renderers for one key; a slash command is a key by its name and a default binding by its keystrokes and context ([D10](architecture.md#decision-records)) |
 | 30 | Timeline filter | `kyubi-core::timeline` | EF-1 to EF-11 | Beside what the SDK shows, a timeline admits an event exactly when an active module claims its type as an item, or it is message-like and its type is neither on the protocol deny table nor declared an aggregation by a compiled module; an inactive module claims nothing; an open timeline is built again exactly when those two terms would answer differently for some event under the new gates ([D10](architecture.md#decision-records)) |
@@ -138,11 +138,11 @@ attempt, successful or not, is recorded in
 | 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
 | 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-10 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)); a send that fails is heard once, and a row failed already or never seen is not (AN-10, specified and proved 2026-12-14) |
 | 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-14 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open; a panel's ref finds the panel of its number, and only when the view it names is that panel's; `fixture login` finds the account an earlier login recorded exactly when the snapshot lists one of that `acct-id` that is not removed, and takes a new login as made exactly when the account at the first new place syncs (CT-13 and CT-14, specified and proved on 2026-12-12; `fixture login` asks them since 2026-12-14) ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
-| 36 | Timeline list | `kyubi-core::timeline_list` | TL-1 to TL-25 | After every diff of a timeline's rows the panel's list holds the rows eyeball-im leaves in the mirror, and only the rows the diff names are measured again; the selection rests only on a row KS-35 allows, moves to the nearest such row without wrapping, stays on its row wherever a batch moves it, and gives way to the nearest row that is left when its own is gone, never to a row that is new; a paging key moves it half a page or a page of the rows on screen that it may rest on, and stops at the ends (TL-15 to TL-17, specified and proved 2026-12-12); from no selection `j` and `k` select the oldest and the newest row on screen, and a loaded page steps the watch again (TL-18 and TL-19, D82, specified and proved 2026-12-12); older rows are asked for only near the start of the list, one request at a time, and never once the start of the timeline is reached ([ui-and-keyboard.md](ui-and-keyboard.md#the-timeline)); an event panel asks for newer rows only near the end of its list, one request at a time, and never once the end of the timeline is reached, and an event a panel holds is shown there and asked for again only when its timeline failed, any other event getting a number no panel holds (TL-20 to TL-25, specified 2026-12-14, not proved) |
+| 36 | Timeline list | `kyubi-core::timeline_list` | TL-1 to TL-25 | After every diff of a timeline's rows the panel's list holds the rows eyeball-im leaves in the mirror, and only the rows the diff names are measured again; the selection rests only on a row KS-35 allows, moves to the nearest such row without wrapping, stays on its row wherever a batch moves it, and gives way to the nearest row that is left when its own is gone, never to a row that is new; a paging key moves it half a page or a page of the rows on screen that it may rest on, and stops at the ends (TL-15 to TL-17, specified and proved 2026-12-12); from no selection `j` and `k` select the oldest and the newest row on screen, and a loaded page steps the watch again (TL-18 and TL-19, D82, specified and proved 2026-12-12); older rows are asked for only near the start of the list, one request at a time, and never once the start of the timeline is reached ([ui-and-keyboard.md](ui-and-keyboard.md#the-timeline)); an event panel asks for newer rows only near the end of its list, one request at a time, and never once the end of the timeline is reached, and an event a panel holds is shown there and asked for again only when its timeline failed, any other event getting a number no panel holds (TL-20 to TL-25, specified and proved 2026-12-14) |
 | 37 | Theme contrast | `kyubi-core::theme` | BC-1 to BC-5 | A theme's findings are exactly the pairs the design names whose colours lack their contrast: each text token on each surface below 4.5:1, the focus ring, the border, the accent and each account colour beside each surface below 3:1, by WCAG's ratio over the sanitizer's luminance table; each once, in one order ([ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)) |
 | 38 | Member order and filter | `kyubi-core::members` | MB-1 to MB-8 | The members view lists exactly the members its filter matches, each once; creators first, then by power level and by name, members the rule does not tell apart in the order given; the rule orders every two members, the list is the only one it allows, and a filter never reorders; the selection stays on its member when the list changes, and is dropped when the member is no longer listed (MB-8, specified and proved on 2026-12-12; the view does not ask it yet) ([ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289) |
 | 39 | Custom-event edits and reaction rows | `kyubi-core::custom_event` | CE-1 to CE-13 | Only a valid edit of a custom event applies (one of the event's room, sender and type, no state event, with an `m.new_content`, not redacted, and encrypted where the event is), and of the valid ones the most recent, by timestamp and then by the larger event ID, in whatever order they arrived; a reaction row counts each user once for a key, leaves out redacted reactions and those of ignored users, and stands in the order of its earliest reactions, so a later reaction moves no group ([features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19) |
-| 40 | Pinned events | `kyubi-core::pins` | PN-1 to PN-4 | A pin or an unpin sends the room's whole list of pinned events with one entry more or one fewer and every other entry where it was, and sends nothing when the list already says what was asked ([features-and-mscs.md](features-and-mscs.md#pinned-events)); specified and proved 2026-12-14, not called yet |
+| 40 | Pinned events | `kyubi-core::pins` | PN-1 to PN-4 | A pin or an unpin sends the room's whole list of pinned events with one entry more or one fewer and every other entry where it was, and sends nothing when the list already says what was asked ([features-and-mscs.md](features-and-mscs.md#pinned-events)); specified and proved 2026-12-14; `kyubi-matrix` asks it for a pin since 2026-12-14, and an unpin keeps the shell's own rule until [Q316](open-questions.md#for-the-user) is answered |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -5249,8 +5249,10 @@ checks pass, in order: *build*, *flag*, *server* and *room*
 data; `kyubi-core::gate` evaluates it. The gate's data model, the tier
 order and the reasons are owned by
 [features-and-mscs.md](features-and-mscs.md#the-gate). Specified and
-verified 2026-12-03 for milestone M6 (ledger entry "Gate evaluation");
-no shell code calls it yet.
+verified 2026-12-03 for milestone M6 (ledger entry "Gate evaluation").
+Shell code calls it: `kyubi-feature-api` and `kyubi-ui`'s `features`,
+whose `FeatureState::keep_rooms` asks `rooms_dropped` (GT-14) since
+2026-12-14.
 
 *Sketch (as verified):*
 
@@ -5536,23 +5538,23 @@ and `Room` for a room's, starts and stops services and calls the hook as
 `gate_change` says, and keeps `ready_step`'s `ready` between calls; that
 the actor asks for the facts when `refresh_due` says so, for every step
 of its state. The `SyncPhase` of a state is the core's since 2026-12-05
-(`account_state::sync_phase`, AS-7). For GT-14 (no shell code calls
-`rooms_dropped` yet): that the shell asks after every change of the open
-panels, once for each account it holds a room for, with the pair of
-every panel that shows a room at that moment and the account's three
-lists as they are then, and with the same number for an account in the
-pairs and in the call; which kinds of panel show a room, which is the
-shell's (timeline, thread and thread-list panels on 2026-12-14); that it
-carries out every named drop, sending the actor the unwatch and the
-close and calling the hook of every registered module, and then forgets
-the room's facts, room-scope settings, resolutions and claim set, also
-for an account whose handle is gone; and that it keeps no facts,
-settings or resolution for a room it does not watch. An answer of the
-actor that arrives after a room's drop is the run to walk through that
-last rule: if the shell takes it, the room has a resolution and no
-watch, the hooks hear of a gate change for a room no panel shows, and no
-call drops it before the open panels next change, when GT-14 names it
-with the hooks alone.
+(`account_state::sync_phase`, AS-7). For GT-14
+(`FeatureState::keep_rooms` asks `rooms_dropped` since 2026-12-14): that
+the shell asks after every change of the open panels, once for each
+account it holds a room for, with the pair of every panel that shows a
+room at that moment and the account's three lists as they are then, and
+with the same number for an account in the pairs and in the call; which
+kinds of panel show a room, which is the shell's (timeline, thread and
+thread-list panels on 2026-12-14); that it carries out every named drop,
+sending the actor the unwatch and the close and calling the hook of
+every registered module, and then forgets the room's facts, room-scope
+settings, resolutions and claim set, also for an account whose handle is
+gone; and that it keeps no facts, settings or resolution for a room it
+does not watch. An answer of the actor that arrives after a room's drop
+is the run to walk through that last rule: if the shell takes it, the
+room has a resolution and no watch, the hooks hear of a gate change for
+a room no panel shows, and no call drops it before the open panels next
+change, when GT-14 names it with the hooks alone.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -12096,8 +12098,8 @@ and the shell would choose what the second kind stands for, which is the
 fault D15 names. Nothing here rests on a reading
 [Q286](open-questions.md#for-the-user) keeps open: that question is
 about the back-fill on the return of sync (PL-26 to PL-28), and the stop
-comes before any back-fill is asked. The question for the owner is in
-the specifier's report, without a Q-number.
+comes before any back-fill is asked. The question for the owner is
+[Q319](open-questions.md#for-the-user).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -12121,8 +12123,8 @@ decisions over the focused panel, the thread the panel shows, how the
 list stands and whether the composer holds a draft, so they are the
 core's too (D15): TH-14 to TH-17, in the submodule `thread_rules::wait`,
 specified and frozen on 2026-12-14 for milestone M6 (ledger entry
-"Thread rules (a move that waits for the thread list)"). They are not
-proved, and no shell code calls them: `kyubi-ui` decides the wait itself
+"Thread rules (a move that waits for the thread list)"), and proved the
+same day. No shell code calls them: `kyubi-ui` decides the wait itself
 (`ThreadsUi::unread_from`, `Workspace::carry_out_unread`) until its call
 is wired ([TODO.md](../TODO.md)).
 
@@ -12183,8 +12185,8 @@ as much as an unread one. `ThreadNotify` is the resolved
 `threads.notify` of the room. `push_notify` and `mention` say whether
 the push rules notify for a reply and whether they highlight it.
 
-*Sketch of the waiting move (as specified 2026-12-14; the bodies of
-`pressed` and `looked` are stubs):*
+*Sketch of the waiting move (as specified 2026-12-14, and proved the
+same day):*
 
 ```rust
 pub struct ThreadListFacts { pub held: bool, pub first_page_ended: bool, pub failed: bool }
@@ -12352,8 +12354,8 @@ property: "a move is carried out at most once, only while its panel has
 focus, shows the thread it was asked from and holds no draft, and only
 from a list whose page has ended; and it waits no longer than the first
 page". Where the design is silent the specification chose a reading.
-Each is listed here for the owner; none has a Q-number, since the task
-added none, and the text of a question is in the specifier's report.
+Each is listed here for the owner, in
+[Q320](open-questions.md#for-the-user).
 
 1. A press while a move waits and the first page has not ended puts the
    move pressed in the place of the one that waited, and asks for
@@ -14888,9 +14890,9 @@ cannot say any of this: it takes the range it is given.
 2026-12-14 by the verus-specifier under
 [D77](architecture.md#decision-records), in the frozen-spec commit
 "Freeze the spec of the event panel's newer rows and its reopening
-(TL-20 to TL-25)"; ledger entry "Timeline list (the event panel)"). Not
-proved, and no shell code calls it. An event the room's timeline has not
-loaded opens in an event panel, with the rows around it
+(TL-20 to TL-25)"; ledger entry "Timeline list (the event panel)").
+Proved the same day; no shell code calls it. An event the room's
+timeline has not loaded opens in an event panel, with the rows around it
 ([D68](architecture.md#decision-records)). Two decisions about that
 panel were the shell's or nobody's, and [TODO.md](../TODO.md)'s item "An
 event that is not loaded opens in a new panel" asks the core for both.
@@ -14905,7 +14907,7 @@ holds is never asked for again unless its timeline failed, and keeps its
 number; any other gets a number no shown panel holds". Both rules are in
 the new submodule `timeline_list::event_panel`.
 
-*Sketch (as frozen; every body but `idle`'s is a stub):*
+*Sketch (as frozen, and proved the same day):*
 
 ```rust
 pub struct NewerSeen { pub len: usize, pub visible_end: Option<usize>,
@@ -15019,8 +15021,7 @@ panel, its counter of context keys.
   the watch, its own state alone.
 
 Readings chosen on 2026-12-14 where the design does not decide, for the
-owner. None has a Q-number, since the task added none; the text of a
-question is in the specifier's report.
+owner, in [Q321](open-questions.md#for-the-user).
 
 24. The newer rows' watch is the older rows' watch read from the end,
     reading for reading: the bound is "fewer than ten rows after it" for
@@ -15840,12 +15841,13 @@ functions "add or remove the event and send the new state event only
 when the list changed". Which list goes out is a decision over the list
 read, the event and what was asked, so it is `kyubi-core`'s (D15):
 `kyubi-core::pins`, specified and frozen on 2026-12-14 for milestone M6
-(ledger entry "Pinned events"), and proved the same day. No shell code
-calls it yet: `kyubi-matrix`'s `account::pins` makes the edit itself
-(`changed_list`) until its call is wired ([TODO.md](../TODO.md), "Pinned
-events: the rest of the module").
+(ledger entry "Pinned events"), and proved the same day. Since
+2026-12-14 `kyubi-matrix`'s `Pins::change` asks it for a pin
+(`PinEdit::Pin`); an unpin keeps the shell's own rule (`unpinned_list`)
+until [Q316](open-questions.md#for-the-user) is answered
+([TODO.md](../TODO.md), "Pinned events: the rest of the module").
 
-*Sketch (as specified; the body is a stub):*
+*Sketch (as specified, and proved the same day):*
 
 ```rust
 pub enum PinEdit { Pin, Unpin }
@@ -16047,7 +16049,7 @@ island lands.
 | Device names | `kyubi-matrix` | Every output over many index pairs is in the reviewed word lists; typed names built from a seeded MXID, host name and user name in mixed case are flagged. For DN-9 to DN-13, by neither Verus role ([D77](architecture.md#decision-records)): `typed_name::`, the empty name, each `White_Space` character alone and mixed, invisible characters outside it, 64 and 65 bytes in characters of one to four bytes, a flagged name with no confirmation, its own and another's, and the name sent byte for byte. The test of `rename_step`'s call waits for the call ([Q261](open-questions.md#for-the-user)) |
 | Log redactor | `kyubi` (the binary's log setup) | A corpus of realistic log values with seeded identifiers and tokens; a recording sink showing that every value of every JSON Lines record (fields, span fields, message) passed through the redactor and every name came out unchanged; nothing seeded survives in any value; placeholders stay readable; no event or field name in the registry matches component 4's grammars. Not built for LR-9 (where an opaque ID's span ends, 2026-12-12): values with a `!` or a `$` before a space, each control byte, the end of the value and a visible byte, opaque IDs of every length to 255 bytes and beyond, and room IDs with a domain whose localpart holds a space, each against spans worked out with the standard library's searches; an open item of [TODO.md](../TODO.md) for neither Verus role |
 | kyubi-socks | `kyubi-tor` | Handshake bytes recorded from reqwest's SOCKS5 client as fixtures; random and truncated inputs; a fuzz target on `feed` |
-| Gate evaluation | `kyubi-feature-api` | Server fact tables (spec version only, stable flag only, unstable flag only, a flag advertised `false`, a Tor account) against the flowchart in features-and-mscs.md. Not built for GT-14 (which rooms are dropped, 2026-12-14): its test that does not come from the specification is an open paragraph of [TODO.md](../TODO.md)'s "Shell-side decisions of the M6 wiring", by neither Verus role |
+| Gate evaluation | `kyubi-feature-api` | Server fact tables (spec version only, stable flag only, unstable flag only, a flag advertised `false`, a Tor account) against the flowchart in features-and-mscs.md. For GT-14 (which rooms are dropped; 2026-12-14, by neither Verus role, [D77](architecture.md#decision-records)), in `kyubi-ui`'s `features::tests::the_rooms_no_panel_shows_are_dropped`: every choice of shown (account, room) pairs over two accounts and three rooms, given reversed and with a pair twice, against every choice of what the first account holds of those rooms, compared with a rule over sets (the commands sent, the hooks heard by each account and what each account keeps); asked again, nothing is dropped; an account whose handle is gone forgets its rooms and sends nothing |
 | Sending-account checks | `kyubi-matrix`; `kyubi-ui` and the actor once the wiring exists | Built: every focus state and every send command of a small universe against references written from the prose of ui-and-keyboard.md's focus rules and accounts-and-crypto.md's send rules, with the thread of D61; for SA-9 to SA-12 (2026-12-05), every command under every outcome of reading `composer.confirm_send` in a session that has and has not confirmed a send, the run of a `first-in-session` session, and every outcome of reading a privacy setting under both kinds of permit with a notice on nowhere, in the room and in another; for SA-13 and SA-14, in `kyubi-ui` (`receipts::tests`), a watch stepped through new rows, a refocus, a reactivation, a draft typed, emptied and left for another account's room, and permits not taken; for SA-15 (2026-12-06, changed 2026-12-07 for D70), a run of sends that arrive in turn with none answered, where the first one waits throughout and every later one was refused once, and a send after the answer is held. With the wiring ([TODO.md](../TODO.md)): the focus scenarios as a `kyubi-ui` view test, and an actor test that a mismatched or relation-crossing send is refused |
 | Notification decision | `kyubi-matrix` | Scenario tables from accounts-and-crypto.md: muted accounts, own-account senders, a shared event seen by two accounts, encrypted rooms under each content level; thread replies under each `threads.notify` and subscription; the badge total with a muted account and at the largest count. For NT-16 to NT-20 (2026-12-06; NT-16 again on 2026-12-07 for D69, against the rule written over 128-bit numbers, with the edges at exactly five minutes and at both ends of the clock): every pair of a session's start and an event's time from a table of the edges, with the same answer after further steps; a timed "do not disturb" over a grid of times and lengths against 128-bit arithmetic; an account's count and the badge total against 128-bit sums over lists that reach the largest count; both delivery functions on every input; the mute under each outcome of a read, for the notification and for the badge; and an actor test that an event dated more than five minutes before the session's start is not reported, and one dated exactly five minutes before it is. For NT-21 to NT-24 (2026-12-13, by neither Verus role, D77): the NT-2 table with `notifications.show_encrypted_text` on and off, the room named or not under `notifications.show_room` with an empty name among them, two accounts that agree on both settings, each setting read as a value and failed, and the room's name in what is posted, against the answer to Q136 written as code, failing on the frozen spec's bodies and passing on the proved ones; the cases that rest on a reading of [Q265](open-questions.md#for-the-user) wait ([TODO.md](../TODO.md)); the tables of NT-2 and NT-11 run with `notifications.show_encrypted_text` off, where NT-21 is the rule they were written for |
 | Timing schedule | `kyubi`, `kyubi-net` (the gate delay) | Many seeds: every delay in bounds, every account once, gaps respected; every second of the gate delay's bounds reached. Built for the schedules and the phase (2026-12-05, `kyubi-net`'s `tests/timing.rs`), against a reference written from the timing table |
@@ -16079,7 +16081,7 @@ island lands.
 | Theme contrast | `kyubi-ui` | In `contrast_tests`: the answer for both needs against WCAG 2.2's formula in floating point, over every pair of 270 colours and every pair of greys, a pair within a hundredth of a ratio left open; the usual examples at 4.5:1 and 3:1; the design's sentence written as a table, which a theme of one colour fails whole, in order, for 0, 1, 8 and 11 account colours, and a theme of black on white passes; and one foreground, one surface or the hint labels' background changed, which fails exactly the table's pairs for it |
 | Member order and filter | `kyubi-ui` | In `member_order_tests`, against a rule written apart with the standard library, a stable sort by a key and a search over the name's windows: every list of up to two members of forty-eight kinds (both creator flags, four power levels, six names, one empty) and a sample of the lists of three, under six filters; that a filter keeps each member it matches once and no other, and that the list without a filter is a permutation; the rule's cases, the smallest and largest power level included; and that the list under a filter is the list without one with the dropped places taken out. For MB-8 (`mb8_`, 2026-12-13, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four keys out of three against no selection, each key and a key never listed, by the standard library's search, and the design's cases with the answer to Q250 |
 | Custom-event edits and reaction rows | `kyubi-feature-api` | In `tests/it/custom_event.rs`, against rules written apart with the standard library (for the edit, a filter and the greatest by a key of arrival, timestamp and ID bytes; for the row, a sort, a map of each user's first reaction under a key, and a grouping): every list of up to two edits of forty-eight kinds (six stamps, valid and with each condition failing alone) and a sample of the lists of three, under six kinds of event and both as its sender and as another user; each condition alone; a clear edit of an encrypted event; the timestamp and then the ID, an ID that another starts with included; a redacted edit giving way; an edit still on its way; every arrangement of a list and the list given twice, for CE-6; every list of up to two reactions of a hundred and twenty kinds and 4,000 longer ones from a fixed generator, under four kinds of event; one count for a user and key; the earliest group first; a later reaction added to every such list, for CE-9; the account's own place; and arrangements, a reversal and a doubling of the lists CE-12 speaks of (2026-12-07; nothing calls the module yet) |
-| Pinned events | `kyubi-matrix` | Not built: `pin_edit` is specified and proved, and the actor does not call it. Its test that does not come from the specification is an open paragraph of [TODO.md](../TODO.md)'s "Pinned events: the rest of the module", by neither Verus role |
+| Pinned events | `kyubi-matrix` | In `tests/pins.rs`, `pins::a_pin_sends_what_the_rule_and_the_sdk_send` (2026-12-14, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four entries over three events, repeats included, served by `MatrixMockServer`, and a pin of each event through the actor, against a rule written with the standard library and against the body matrix-sdk's own `Room::pin_event` sends for the same list. Not built for an unpin, whose call waits on [Q316](open-questions.md#for-the-user) |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

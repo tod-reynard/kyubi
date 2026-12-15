@@ -25,7 +25,6 @@
 //!
 //! Nothing here holds a Matrix identifier: accounts, rooms and events are
 //! the shell's numbers.
-#[cfg(verus_only)]
 use super::PAGE_THRESHOLD;
 use vstd::prelude::*;
 
@@ -378,12 +377,23 @@ impl NewerWatch {
             old(self)@.outstanding ==> !ask,
             !ask ==> final(self)@ == old(self)@,
     {
-        // A stub (D71): the verus-prover writes the body. It asks for
-        // nothing and leaves the watch, which the contract refuses
-        // wherever a page is due. It reads the watch and its argument so
-        // that the build without Verus has none unused.
-        let _ = (&self.outstanding, seen);
-        false
+        // The last row on screen is the one before `end`, or the list's
+        // last row where `end` lies past the list.
+        let screen_near = match seen.visible_end {
+            Some(end) => 0 < end && 0 < seen.len && (end >= seen.len || seen.len - end
+                < PAGE_THRESHOLD),
+            None => false,
+        };
+        let selected_near = match seen.selected {
+            Some(place) => place < seen.len && seen.len - place <= PAGE_THRESHOLD,
+            None => false,
+        };
+        let ask = !self.outstanding && !self.end_reached && (screen_near || selected_near);
+        if ask {
+            self.outstanding = true;
+            self.stale = false;
+        }
+        ask
     }
 
     /// Notes the actor's answer to a request for newer rows.
@@ -412,11 +422,17 @@ impl NewerWatch {
             )@.stale && outcome == (NewerOutcome::Loaded { reached_end: true }),
             old(self)@.end_reached ==> final(self)@.end_reached,
     {
-        // A stub (D71): the verus-prover writes the body. It notes
-        // nothing, which the contract refuses wherever a request is
-        // outstanding. It reads the watch and its argument so that the
-        // build without Verus has none unused.
-        let _ = (&self.outstanding, &self.stale, outcome);
+        if self.outstanding {
+            let reached = match outcome {
+                NewerOutcome::Loaded { reached_end } => reached_end,
+                NewerOutcome::Failed => false,
+            };
+            if reached && !self.stale {
+                self.end_reached = true;
+            }
+            self.outstanding = false;
+            self.stale = false;
+        }
     }
 
     /// Notes that the list was replaced: the panel's rows arrived whole,
@@ -433,11 +449,8 @@ impl NewerWatch {
             !final(self)@.end_reached,
             final(self)@.outstanding == old(self)@.outstanding,
     {
-        // A stub (D71): the verus-prover writes the body. It notes
-        // nothing, which the contract refuses wherever the end is reached
-        // or a request is outstanding that was not stale. It reads the
-        // watch so that the build without Verus has no unused `self`.
-        let _ = (&self.outstanding, &self.end_reached);
+        self.end_reached = false;
+        self.stale = self.outstanding;
     }
 }
 
@@ -490,12 +503,59 @@ pub fn open_event(
         open is Refused ==> exists|at: int|
             0 <= at < shown@.len() && (#[trigger] shown@[at]).number == fresh,
 {
-    // A stub (D71): the verus-prover writes the body. It opens nothing,
-    // which the contract refuses wherever a panel holds the event or the
-    // fresh number is free. It reads its arguments so that the build
-    // without Verus has no unused one.
-    let _ = (shown, account, room, target, fresh);
-    EventOpen::Refused
+    // The first panel that holds the event, if one does.
+    let mut i = 0;
+    while i < shown.len()
+        invariant
+            0 <= i <= shown@.len(),
+            forall|j: int|
+                0 <= j < i ==> !spec_holds_target(#[trigger] shown@[j], account, room, target),
+        decreases shown.len() - i,
+    {
+        let panel = shown[i];
+        if panel.account == account && panel.room == room && same_target(panel.target, target) {
+            return EventOpen::Held {
+                number: panel.number,
+                ask: matches!(panel.load, EventLoad::Failed),
+            };
+        }
+        i += 1;
+    }
+    // No panel holds it: a new one, unless a panel holds the fresh number.
+    let mut k = 0;
+    while k < shown.len()
+        invariant
+            0 <= k <= shown@.len(),
+            forall|j: int|
+                0 <= j < shown@.len() ==> !spec_holds_target(
+                    #[trigger] shown@[j],
+                    account,
+                    room,
+                    target,
+                ),
+            forall|j: int| 0 <= j < k ==> (#[trigger] shown@[j]).number != fresh,
+        decreases shown.len() - k,
+    {
+        if shown[k].number == fresh {
+            return EventOpen::Refused;
+        }
+        k += 1;
+    }
+    EventOpen::New { number: fresh }
+}
+
+/// Whether two targets are the same event: the same variant with the same
+/// number.
+fn same_target(a: EventTarget, b: EventTarget) -> (same: bool)
+    ensures
+        same == (a == b),
+{
+    match (a, b) {
+        (EventTarget::Pinned(x), EventTarget::Pinned(y))
+        | (EventTarget::Thread(x), EventTarget::Thread(y))
+        | (EventTarget::Link(x), EventTarget::Link(y)) => x == y,
+        _ => false,
+    }
 }
 
 /// TL-20, in values. Of a list of 30 rows the last ten are places 20 to
@@ -853,6 +913,81 @@ pub proof fn lemma_tl23_a_second_open_asks_nothing(
             ask: false,
         }),
 {
+    let after = spec_after_open(shown, account, room, target, open);
+    if spec_event_open(shown, account, room, target, fresh, open) && !(open is Refused)
+        && spec_event_open(after, account, room, target, later_fresh, later) {
+        // The number the answer showed or opened, and the place of the
+        // first panel that holds the event once the answer is carried out:
+        // the first that held it, or the new panel.
+        let number = match open {
+            EventOpen::Held { number, .. } => number,
+            EventOpen::New { number } => number,
+            EventOpen::Refused => 0,
+        };
+        let first: int = match open {
+            EventOpen::Held { number, ask } => choose|at: int|
+                {
+                    &&& 0 <= at < shown.len()
+                    &&& spec_holds_target(#[trigger] shown[at], account, room, target)
+                    &&& forall|j: int|
+                        0 <= j < at ==> !spec_holds_target(
+                            #[trigger] shown[j],
+                            account,
+                            room,
+                            target,
+                        )
+                    &&& number == shown[at].number
+                    &&& ask == (shown[at].load is Failed)
+                },
+            _ => shown.len() as int,
+        };
+        // Carrying the answer out changes no panel's account, room, event
+        // or number.
+        assert forall|j: int| 0 <= j < shown.len() implies spec_holds_target(
+            #[trigger] after[j],
+            account,
+            room,
+            target,
+        ) == spec_holds_target(shown[j], account, room, target) by {}
+        assert(0 <= first < after.len());
+        assert(spec_holds_target(after[first], account, room, target));
+        assert(after[first].number == number);
+        assert(!(after[first].load is Failed));
+        assert forall|j: int| 0 <= j < first implies !spec_holds_target(
+            #[trigger] after[j],
+            account,
+            room,
+            target,
+        ) by {}
+        // So the later answer finds that panel first.
+        match later {
+            EventOpen::Held { number: later_number, ask: later_ask } => {
+                let at = choose|at: int|
+                    {
+                        &&& 0 <= at < after.len()
+                        &&& spec_holds_target(#[trigger] after[at], account, room, target)
+                        &&& forall|j: int|
+                            0 <= j < at ==> !spec_holds_target(
+                                #[trigger] after[j],
+                                account,
+                                room,
+                                target,
+                            )
+                        &&& later_number == after[at].number
+                        &&& later_ask == (after[at].load is Failed)
+                    };
+                if at < first {
+                    assert(!spec_holds_target(after[at], account, room, target));
+                } else if first < at {
+                    assert(!spec_holds_target(after[first], account, room, target));
+                }
+                assert(at == first);
+            },
+            _ => {
+                assert(!spec_holds_target(after[first], account, room, target));
+            },
+        }
+    }
 }
 
 /// TL-24. The panels stay apart. Where no two panels the shell holds hold
