@@ -131,7 +131,7 @@ use row_actions::{Act, TimelineUi};
 pub use source::actions as source_actions;
 use space_browser::BrowserUi;
 pub use space_browser::actions as space_browser_actions;
-pub use status::ActionError;
+pub use status::ActionAnswer;
 use status::StatusLine;
 pub use threads::actions as thread_select_actions;
 pub use verification::actions as verification_actions;

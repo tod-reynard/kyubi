@@ -10670,8 +10670,10 @@ built the same day by M6 task 25B) and one comparison in
 `kyubi-automation`'s request handler, an `async fn` (D18). Before that
 task the endpoint answered `Refused` with any text the line held when no
 edit had been made, an earlier action's or a success's alike. The
-functions are in `kyubi-core::action_answer`. The shell does not call
-them yet ([TODO.md](../TODO.md)).
+functions are in `kyubi-core::action_answer`, and the shell calls them
+since M6 task 26W (2026-12-15): `kyubi-ui`'s `workspace/status.rs` the
+first three, and `kyubi-automation`'s request handler `after_edits`. The
+change left every answer as it was.
 
 *Sketch (as specified, and proved the same day):*
 
@@ -10815,11 +10817,29 @@ between them. Walked by hand:
   `Refused` or `Failed` for it. A `do` that skips step 1 answers with
   whatever the line held. A place that puts a text without a new mark
   leaves the mark of the text it replaced. None of the three is ruled
-  out by a type: a view test of each run above is the shell's.
+  out by a type. In `kyubi-ui` every constructor of `StatusLine` makes a
+  new mark, so only a clone of an earlier `StatusLine` would carry an
+  old one, and no place puts one back (read 2026-12-15).
+
+A test of the shell walks each of the five runs (2026-12-15). In
+`kyubi-ui`'s `view_tests/action_answers.rs`: *a stale text* in
+`an_earlier_refusal_is_not_the_next_actions_answer`,
+*the same refusal twice* in `each_action_answers_for_itself`,
+*a late result before the mark* in
+`a_late_result_is_passed_by_the_next_action`, and
+*a late result after the read* in `a_late_result_is_no_actions_answer`.
+In `kyubi-automation`'s `do_tests`, through the request handler:
+`a_result_that_lands_after_the_read_answers_no_do`, whose refusal lands
+while the handler waits for idle, and *a request refused after the mark*
+in `a_request_refused_after_the_mark_passes_the_line`, for a panel that
+does not handle the action (the other refusal of that step, a panel that
+is not drawn, has no test).
+`an_action_that_moved_the_revision_answers_dispatched` there pins AG-11
+as the endpoint has it.
 
 Readings made on 2026-12-15 where the two documents do not speak, for
-the owner to confirm. They have no Q-number yet: [TODO.md](../TODO.md)'s
-item states the two questions they come to, and the owner files them.
+the owner to confirm, filed as
+[Q331](open-questions.md#for-the-user):
 
 - **"This action itself" is the text in the line at the read.** The
   status line holds one text. Where a dispatched action puts two, the
@@ -10877,18 +10897,16 @@ flag derived from a permit for `OsTree`, and `kyubi-ctl` refuses the
 subcommands without it. Nothing in the app can keep another local
 process from reading that tree.
 
-**Not proved for what a `do` answers.** That the shell asks, which it
-does not yet: until then `kyubi-ui`'s `StatusLine` and the endpoint's
-handler decide. That it asks at the moments "When the endpoint asks"
-gives, and that GPUI has run the action when the dispatching update
-returns. That the shell keeps one mark beside one text, makes a new mark
-every time a text is put, drops the mark when the line is cleared, and
-never puts back a copy of a mark it made earlier (a mark is `Copy`).
-That the text sent with a `Refused` or `Failed` is the one beside the
-mark that was read, and that the two revisions passed are the
-workspace's edit revision at steps 1 and 3. The reply's
-`revision_changed`, the wait for idle and the other error codes, which
-are the endpoint's.
+**Not proved for what a `do` answers.** That the shell asks, and asks at
+the moments "When the endpoint asks" gives (tested), and that GPUI has
+run the action when the dispatching update returns. That the shell keeps
+one mark beside one text, makes a new mark every time a text is put,
+drops the mark when the line is cleared, and never puts back a copy of a
+mark it made earlier (a mark is `Copy`). That the text sent with a
+`Refused` or `Failed` is the one beside the mark that was read, and that
+the two revisions passed are the workspace's edit revision at steps 1
+and 3. The reply's `revision_changed`, the wait for idle and the other
+error codes, which are the endpoint's.
 
 Which text is of which kind is the shell's, with no core function and no
 exception class (recorded 2026-12-15 under D15; see "Left in the shell
@@ -16987,7 +17005,7 @@ island lands.
 | The modules' key contexts and key groups (RG-13 to RG-16) | `kyubi-feature-api` | Not built: `check_contexts` and `contexts_outcome` are specified and frozen (2026-12-15) and proved the same day, and `Modules::check` does not call them. Their test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "Module key contexts and key groups in the startup check", by neither Verus role ([D77](architecture.md#decision-records)): a rule over sets of names written from that item's three cases and the readings listed in [29. Registry duplicates](#29-registry-duplicates), against every choice of declarations, groups and named identifiers of two modules over three names and a core list of one, and the outcome of each report in both builds as a `match` with no wildcard arm |
 | The answers kept for a room (GT-17) | `kyubi-ui` | Built 2026-12-15 (M6 task 23A), by neither Verus role ([D77](architecture.md#decision-records)), the expected values written from features-and-mscs.md and the [TODO.md](../TODO.md) item on GT-14's wiring: `features::tests`' `answers_are_kept_while_the_room_is_watched`, every run of seven steps of a room's life (shown, its last panel closed, its facts arriving, its settings arriving) checked after each step against a model kept apart, for the facts and settings held, the resolution and what the hooks heard, with another room of the account and the same room of another account shown throughout; `a_late_answer_of_a_dropped_room_is_dropped`, one such run with new server facts and a settings write after the late answer; and `view_tests::features`' `a_room_s_answers_count_while_a_panel_shows_it`, the same in a window. An answer names no watch, so a late answer of a first watch that arrives once the room is shown again is kept, in the model too. Independence is partial: the tests' author also wired the call and had read the function's contract, body and specification function first |
 | Data root and the automation gate (the reveal decision) | `kyubi-automation` | A permit only when every held homeserver is on the allowlist, none for one account outside it, an empty allowlist or the platform's own directories; text shown only under a permit for text and a log value only under one for log fields, with a permit for another thing showing neither |
-| What a `do` answers (AG-9 to AG-12) | `kyubi-ui` | Not built: the four functions of `kyubi-core::action_answer` are specified and frozen (2026-12-15) and proved the same day, and neither `kyubi-ui` nor the endpoint calls them. Their test that does not come from the specification is an open part of [TODO.md](../TODO.md)'s "What a `do` answers", by neither Verus role ([D77](architecture.md#decision-records)): every kind of text, new and passed, and the empty line against the two `do` rows of testing-and-automation.md and kyubi-ctl.md, as a `match` with no wildcard arm; a mark passed twice; and, for the reading of AG-11, each answer under an edit revision that stood, rose and fell. The view tests of `kyubi-ui` (`view_tests/action_answers.rs`) and the endpoint's `do_tests` check the shell's own code, which decides until it calls these functions |
+| What a `do` answers (AG-9 to AG-12) | `kyubi-ui` | Built 2026-12-15 (M6 task 26W), by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/do_answers.rs`, before its author read the specification (they had seen the signatures, the variants and the names of `StatusMark`'s two private fields): every kind of text, new and passed, and the empty line against the two `do` rows of testing-and-automation.md and kyubi-ctl.md, as a `match` with no wildcard arm; a mark passed twice; and, for the reading of AG-11, each answer under an edit revision that stood, rose and fell. Partly independent: neither row says what a refusal answers when the revision moved, so the expected values of that last part come from the endpoint's own comparison and pin the reading rather than check it ([Q331](open-questions.md#for-the-user)). The view tests of `kyubi-ui` (`view_tests/action_answers.rs`) and the endpoint's `do_tests` check that the shell asks these functions at the moments §19 gives |
 | The idle settle rule | `kyubi-ctl` | Fixed runs of observations: one observation never settles; a revision bump and a busy observation restart the quiet period; a quiet period of zero still takes two observations that agree; a clock set back counts as no time |
 | The composer's draft (mentions and `escape`) | `kyubi-ui` | In `composer_tests`: every edit of up to two new bytes, as text and as a mention, on every mention list of every draft of up to six bytes, against a draft written as cells marked with their mention, where the rule is a splice of the cells; that no mention is cut and an edit around mentions is carried out as given; the design's cases; each fault, the first first; every composer state against the Composer table's order; and over every state a step can leave, that the fourth press of `escape` at the latest leaves the composer |
 | The composer's draft (`enter`) | `kyubi-ui` | In `composer_tests` (`sl12_`, 2026-12-13, by neither Verus role): both keys with no menu and with every menu of up to three entries and every selection, a place past the end included, against the Composer table's rows read from ui-and-keyboard.md: `secondary-enter` always sends and `enter` accepts each selected entry the menu holds. `enter` on a menu with no selected entry or with a place past its end waits on [Q271](open-questions.md#for-the-user) ([TODO.md](../TODO.md), "The composer's `enter`") |

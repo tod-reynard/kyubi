@@ -31012,12 +31012,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
     `Refused` and `Failed` swapped; and `before_do` that makes every
     kind `Said` in the body alone.
 
-- **Second check**: none yet. The row "What a `do` answers (AG-9 to
-  AG-12)" of verification.md's *Property tests in the shell* says what
-  it is to be, and the item of [TODO.md](../TODO.md) keeps it open, by
-  neither Verus role (D77). The view tests of `kyubi-ui` and the
-  endpoint's `do_tests` check the shell's own code, which decides until
-  it calls these functions.
+- **Second check**: built later on 2026-12-15 (M6 task 26W), by an agent
+  that is neither Verus role, written before it read section 19's rules
+  or the functions' bodies. Only partly independent: its values for an
+  action that moved the edit revision come from the endpoint's earlier
+  code and pin the reading Q331 leaves open. The row "What a `do`
+  answers (AG-9 to AG-12)" of verification.md's
+  *Property tests in the shell* says what it covers (D77).
 
 - **Human help**: none.
 
@@ -31134,10 +31135,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   now proved.
 - **Mutants**: planned, not run by the prover (D84). The specifier's
   plan in the entry this one continues stands as it is.
-- **Second check**: none yet, as the specifier's entry says. The row
-  "What a `do` answers (AG-9 to AG-12)" of verification.md's
-  *Property tests in the shell* describes the test, and the item of
-  [TODO.md](../TODO.md) keeps it open.
+- **Second check**: built later on 2026-12-15 (M6 task 26W), by an agent
+  that is neither Verus role, written before it read section 19's rules
+  or the functions' bodies. Only partly independent: its values for an
+  action that moved the edit revision come from the endpoint's earlier
+  code and pin the reading Q331 leaves open. The row "What a `do`
+  answers (AG-9 to AG-12)" of verification.md's
+  *Property tests in the shell* says what it covers (D77).
 - **Human help**: none.
 - **Unsupported features met**: none.
 - **Trusted assumptions added**: none. No `assume`, `admit` or
