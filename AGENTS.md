@@ -110,8 +110,10 @@ weekly, arti monthly). Treat recall as stale:
 - **Logs are read by outline**
   ([D22](docs/architecture.md#decision-records), proposed). Debug from
   `kyubi logs` (event names and field names/types, never values). Read
-  values only by name with the user's permission. Pin new log event
-  names in tests.
+  values only by name with the user's permission. Logs of a fixture
+  automation session (`kyubi-ctl logs --show FIELD`) and of the test
+  harness hold synthetic data: read their values without asking. Pin new
+  log event names in tests.
 - **No identifiers where they do not belong.** MXIDs, room IDs, event
   IDs, homeserver names, tokens and message content never appear in file
   names, keyring entries, log lines, tracing spans/fields, panic/error
