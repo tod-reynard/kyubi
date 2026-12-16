@@ -76,7 +76,7 @@ pub const ACCOUNT_START_FAILED: &str = "account.start_failed";
 /// counts them and `starting` those the start schedule holds.
 pub const ACCOUNT_RESTORE_LISTED: &str = "account.restore_listed";
 /// A restored account did not start; `step` names where it stopped:
-/// `seed`, `keys`, `build`, `session` or `actor`.
+/// `seed`, `keys`, `require_tor`, `build`, `session` or `actor`.
 pub const ACCOUNT_RESTORE_FAILED: &str = "account.restore_failed";
 /// An invite was sent or failed; `history` says whether it shared history.
 pub const ACCOUNT_INVITE_SENT: &str = "account.invite_sent";

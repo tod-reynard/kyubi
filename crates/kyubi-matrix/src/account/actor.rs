@@ -674,6 +674,10 @@ pub enum AccountEvent {
         /// Its room.
         room: RoomKey,
     },
+    /// The account was not started: `network.require_tor` is on and its
+    /// network policy does not use Tor (NP-4). Its state becomes `Stopped`
+    /// next.
+    TorRequired,
     /// The account's server facts, after [`Command::RefreshServerFacts`]
     /// or a sync recovery, when they differ from the last ones sent.
     ServerFacts(ServerFactsData),

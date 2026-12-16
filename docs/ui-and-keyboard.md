@@ -1706,8 +1706,10 @@ a feature module's settings name it ("from the Threads module"); an
 `Experimental` module's settings come last, in a group labelled
 "Experimental" (`kyubi.panel.settings.<p>.experimental`); a setting read
 when an account's client is built says "takes effect at the account's
-next start"; and in an account's editor a module whose gate is closed
-for the account marks its settings "inactive here"
+next start"; `network.require_tor`, which is read when kyubi starts,
+says "takes effect when kyubi is restarted" (2026-12-16); and in an
+account's editor a module whose gate is closed for the account marks its
+settings "inactive here"
 ([features-and-mscs.md](features-and-mscs.md#settings-contributions)).
 
 | Keys | Action | Not in text |

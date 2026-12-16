@@ -594,7 +594,8 @@ pub struct SettingRowSnap {
     /// Whether it is listed under "Experimental": its module's maturity is
     /// `Experimental`.
     pub experimental: bool,
-    /// Whether a change takes effect at the account's next start.
+    /// Whether a change takes effect at the account's next start, or at
+    /// kyubi's.
     pub next_start: bool,
     /// Whether its module's gate is closed for the edited account.
     pub inactive_here: bool,

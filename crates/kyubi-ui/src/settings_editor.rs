@@ -234,6 +234,8 @@ pub struct RowView {
     /// Whether the setting is read when an account's client is built, so
     /// that a change takes effect at the account's next start.
     pub next_start: bool,
+    /// Whether the setting is read once, when kyubi starts (`AT_LAUNCH`).
+    pub next_launch: bool,
 }
 
 /// What the editor says about the feature modules beside the store's
@@ -501,6 +503,7 @@ fn row(
             .is_some_and(|id| notes.inactive.contains(&id)),
         experimental: group.is_some_and(|g| notes.is_experimental(g)),
         next_start: notes.next_start.contains(&meta.key),
+        next_launch: AT_LAUNCH.contains(&meta.key),
     })
 }
 
@@ -594,6 +597,9 @@ pub fn render(
         }
         if row.next_start {
             notes.push(NEXT_START.to_owned());
+        }
+        if row.next_launch {
+            notes.push(NEXT_LAUNCH.to_owned());
         }
         if !row.overridden_by.is_empty() {
             notes.push(format!("overridden by {}", row.overridden_by.join(", ")));
@@ -752,6 +758,14 @@ pub const EXPERIMENTAL: &str = "Experimental";
 
 /// The note on a setting read when an account's client is built.
 pub const NEXT_START: &str = "takes effect at the account's next start";
+
+/// The note on a setting read once, when kyubi starts.
+pub const NEXT_LAUNCH: &str = "takes effect when kyubi is restarted";
+
+/// The settings marked with [`NEXT_LAUNCH`]: the account manager is given
+/// `network.require_tor` when kyubi starts, so accounts already connected
+/// stay connected until then.
+const AT_LAUNCH: &[&str] = &["network.require_tor"];
 
 /// One settings editor action, as the workspace hands it over.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1108,6 +1122,23 @@ mod tests {
         assert_eq!(view.targets.len(), 2);
         let view = super::view(&settings, &window, 1, &ModuleNotes::default()).expect("the view");
         assert_eq!(view.notice, None, "a new profile file is JSONC");
+        let _removed = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `network.require_tor` says that a change waits for a restart, since
+    /// connected accounts stay connected until then; no other setting does.
+    #[test]
+    fn require_tor_says_it_waits_for_a_restart() {
+        let dir = config("require-tor", &[]);
+        let settings = load(&dir);
+        let view = view(&settings, &account(), 0, &ModuleNotes::default()).expect("the view");
+        let marked: Vec<_> = view
+            .rows
+            .iter()
+            .filter(|r| r.next_launch)
+            .map(|r| r.key)
+            .collect();
+        assert_eq!(marked, ["network.require_tor"]);
         let _removed = std::fs::remove_dir_all(&dir);
     }
 

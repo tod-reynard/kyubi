@@ -382,6 +382,7 @@ impl Account {
             socks: None,
             tor: None,
             ipv4_only: false,
+            require_tor: false,
             detect_environment: true,
             backup_download: BackupDownload::Once,
             receive_from: ReceiveFrom::CrossSignedOrLegacy,

@@ -389,6 +389,8 @@ impl AccountModel {
             // And an event-focused timeline to its event panel.
             | AccountEvent::Focused(_)
 
+            // And why an account was not started to the status line.
+            | AccountEvent::TorRequired
             // And a notification's facts to the window's notifier.
             | AccountEvent::Notification(_)
             | AccountEvent::ServiceStatus { .. } => {}

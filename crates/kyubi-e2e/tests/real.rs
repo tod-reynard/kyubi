@@ -247,6 +247,7 @@ impl Kyubi {
             socks: None,
             tor: None,
             ipv4_only: false,
+            require_tor: false,
             detect_environment: true,
             backup_download: kyubi_matrix::account::BackupDownload::Once,
             receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
@@ -328,6 +329,7 @@ impl Kyubi {
                 | AccountEvent::Recovery(_)
                 | AccountEvent::Backup(_)
                 | AccountEvent::Device(_)
+                | AccountEvent::TorRequired
                 | AccountEvent::InviteFailed { .. }
                 | AccountEvent::ServerFacts(_)
                 | AccountEvent::RoomFacts { .. }

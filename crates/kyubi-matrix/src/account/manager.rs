@@ -107,6 +107,10 @@ pub enum AddError {
     /// Login failed, or the core refused the homeserver.
     #[error("the login failed")]
     Login(#[source] LoginError),
+    /// The core refused the account because `network.require_tor` is on and
+    /// it would not use Tor (NP-4). Nothing was sent.
+    #[error("network.require_tor is on, and the new account would not use Tor")]
+    TorRequired,
     /// The session could not be stored.
     #[error("the session could not be stored")]
     Session(#[source] SessionError),
@@ -122,6 +126,21 @@ pub enum AddError {
     /// No seed could be drawn for the account's server-facts timer.
     #[error("no random seed for the account's timer")]
     Seed(#[source] StoreError),
+}
+
+impl From<LoginError> for AddError {
+    fn from(error: LoginError) -> Self {
+        if tor_required(&error) {
+            Self::TorRequired
+        } else {
+            Self::Login(error)
+        }
+    }
+}
+
+/// Whether the core refused the account by `network.require_tor` (NP-4).
+fn tor_required(error: &LoginError) -> bool {
+    matches!(error, LoginError::Build(BuildError::Refused(r)) if r.require_tor)
 }
 
 /// Told each server name an account brings, for the log redactor's known
@@ -220,6 +239,7 @@ struct Shared {
     book: Arc<AccountBook>,
     known_servers: Option<KnownServerHook>,
     ipv4_only: bool,
+    require_tor: bool,
     detect_environment: bool,
     backup_download: BackupDownload,
     receive_from: ReceiveFrom,
@@ -272,6 +292,7 @@ impl Manager {
                 book,
                 known_servers: None,
                 ipv4_only: false,
+                require_tor: true,
                 detect_environment: true,
                 backup_download: BackupDownload::Once,
                 receive_from: ReceiveFrom::default(),
@@ -290,6 +311,18 @@ impl Manager {
     #[must_use]
     pub fn with_ipv4_only(mut self, ipv4_only: bool) -> Self {
         self.shared.ipv4_only = ipv4_only;
+        self
+    }
+
+    /// Applies the resolved `network.require_tor` to every account this
+    /// manager restores or adds: while it is on, the core refuses the ones
+    /// that do not use Tor (NP-4). The value is read once, when the manager
+    /// is built, so a change takes effect when kyubi next starts. Until this
+    /// is called it counts as on, so a manager that was never told refuses
+    /// rather than connects.
+    #[must_use]
+    pub fn with_require_tor(mut self, require_tor: bool) -> Self {
+        self.shared.require_tor = require_tor;
         self
     }
 
@@ -751,6 +784,7 @@ async fn start_restored(
         socks: Some(&slots),
         tor: None,
         ipv4_only: shared.ipv4_only,
+        require_tor: shared.require_tor,
         detect_environment: shared.detect_environment,
         backup_download: settings.backup_download,
         receive_from: settings.receive_from,
@@ -770,11 +804,17 @@ async fn start_restored(
             return;
         }
         Err(e) => {
+            let refused_for_tor = tor_required(&e);
             let step = match e {
+                _ if refused_for_tor => "require_tor",
                 LoginError::Build(_) => "build",
                 _ => "session",
             };
             tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step);
+            if refused_for_tor {
+                // The window says why; a closed window has no reader.
+                let _told = pending.events().send(AccountEvent::TorRequired);
+            }
             // The actor ends before it ran (Q227).
             let _stepped = state.stopped();
             return;
@@ -821,6 +861,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         book,
         known_servers: known,
         ipv4_only,
+        require_tor,
         detect_environment,
         backup_download,
         receive_from,
@@ -853,6 +894,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         socks: None,
         tor: None,
         ipv4_only,
+        require_tor,
         detect_environment,
         backup_download,
         receive_from,
@@ -866,7 +908,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
     };
     let (client, session) = login_password(&spec, &login.user, &login.password, &tell)
         .await
-        .map_err(AddError::Login)?;
+        .map_err(AddError::from)?;
     drop(login.password);
     // The homeserver the typed server name or URL resolved to, which the
     // core admitted: the registry records it and every later start uses it.
