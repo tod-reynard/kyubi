@@ -35,16 +35,21 @@ separate git worktrees, once the milestone's interfaces have landed.
 Workflows suit reviews of security-sensitive changes, not the writing of
 intertwined code.
 
-**Models.** The main session runs on Opus 5.5. Verus work is split in
-two (the owner's choice, 2026-12-06). The `verus-specifier` subagent
+**Models.** The main session runs on Opus 5.5. Verus work is split (the
+owner's choice, 2026-12-06, with the models of 2026-12-16,
+[D89](architecture.md#decision-records)). The `verus-specifier` subagent
 ([.claude/agents/verus-specifier.md](../.claude/agents/verus-specifier.md)),
-on Fable 5.2 at `xhigh`, writes each component's properties, spec
+on Opus 5.5 at `high`, writes each component's properties, spec
 functions and exec signatures and commits them frozen, and reviews any
-spec a prover says is wrong. The `verus-prover` subagent
+spec a prover says is wrong. The `verus-auditor`
+([.claude/agents/verus-auditor.md](../.claude/agents/verus-auditor.md)),
+on Fable 5.2 at `high`, audits the frozen spec against the design before
+its proof. The `verus-prover` subagent
 ([.claude/agents/verus-prover.md](../.claude/agents/verus-prover.md)),
-on Opus 5.5 at `xhigh`, proves against the frozen spec and may not
-change it. Before 2026-12-06 one Fable `verus-prover` did both. Every
-verification attempt records the models and efforts of both roles in
+on Opus 5.5 at `high`, proves against the frozen spec and may not change
+it. Before 2026-12-06 one Fable `verus-prover` did both; until
+2026-12-16 Fable wrote the specs. Every verification attempt records the
+models and efforts of its roles in
 [verification-ledger.md](verification-ledger.md), so the ledger shows
 which model did what (R8).
 

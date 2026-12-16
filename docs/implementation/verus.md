@@ -1349,6 +1349,11 @@ that every other statement named. What that means in kyubi:
   misreading Verus accepts goes back to the specifier. Neither writes
   the property test that checks the spec; that is shell work, from the
   design documents.
+- **The audit** ([D89](../architecture.md#decision-records)). Before the
+  proof starts, the `verus-auditor` checks the frozen spec against the
+  design. The specifier answers each finding, and the ledger's
+  *Spec review* records the auditor's model, the findings and the
+  answers.
 - **Second statements.** Every property ID has one: an extra `ensures`
   clause in literal terms, a lemma in values, the design's worked
   examples as `assert`s, or a relational property. The property section
