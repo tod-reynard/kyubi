@@ -39,7 +39,7 @@ use matrix_sdk::ruma::events::room::message::{
 };
 use matrix_sdk::ruma::presence::PresenceState;
 use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
-use matrix_sdk::{AuthSession, Client, Room, RoomState, SessionChange};
+use matrix_sdk::{AuthSession, Client, Room, RoomState};
 use matrix_sdk_ui::room_list_service::RoomListItem;
 use matrix_sdk_ui::room_list_service::filters::{BoxedFilterFn, new_filter_non_left};
 use matrix_sdk_ui::spaces::{SpaceFilter, SpaceService};
@@ -88,10 +88,12 @@ use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
 
 mod gate;
+mod session;
 mod state;
 
 use gate::GateInputs;
 pub use gate::{FactsTimer, SERVER_FACTS_PERIOD};
+use session::SessionTask;
 pub use state::{AccountState, StateCell, Stepped, state_name};
 
 /// A command from the UI.
@@ -1176,36 +1178,34 @@ pub async fn start_prepared(
         .instrument(span.clone()),
     ));
     // Sessions: write every refreshed session at once (skill gotcha 21).
-    let mut changes = client.subscribe_to_session_changes();
+    let changes = client.subscribe_to_session_changes();
+    let sessions = Arc::new(sessions);
     let session_client = client.clone();
     let session_state = state.clone();
     let session_pool = options.pool.clone();
     // Kept apart from `tasks`: it is stopped before the pool is told the
     // actor stopped, so no rejection it reports outlives the stop.
-    let session_task = tokio::spawn(
-        async move {
-            while let Ok(change) = changes.recv().await {
-                match change {
-                    SessionChange::TokensRefreshed => {
-                        if let Some(AuthSession::Matrix(session)) = session_client.session() {
-                            sessions.write(StoredSession::Matrix(session)).await;
-                        }
-                    }
-                    SessionChange::UnknownToken(info) => {
-                        // Whether the sign-out is soft or hard is the core's
-                        // answer, from the state the rejection met (AS-1).
-                        let _stepped = session_state.token_rejected(info.soft_logout);
-                        // The pool notes it, seat or no seat; the account is
-                        // no longer signed in, so it stops being a candidate
-                        // (KS-36, KS-39).
-                        if let Some(pool) = &session_pool {
-                            pool.token_rejected(acct);
-                        }
-                    }
+    let session_task = SessionTask::spawn(
+        changes,
+        move || {
+            let (client, sessions) = (session_client.clone(), Arc::clone(&sessions));
+            async move {
+                if let Some(AuthSession::Matrix(session)) = client.session() {
+                    sessions.write(StoredSession::Matrix(session)).await;
                 }
             }
-        }
-        .instrument(span.clone()),
+        },
+        move |soft_logout| {
+            // Whether the sign-out is soft or hard is the core's answer,
+            // from the state the rejection met (AS-1).
+            let _stepped = session_state.token_rejected(soft_logout);
+            // The pool notes it, seat or no seat; the account is no longer
+            // signed in, so it stops being a candidate (KS-36, KS-39).
+            if let Some(pool) = &session_pool {
+                pool.token_rejected(acct);
+            }
+        },
+        span.clone(),
     );
     // Encryption: the recovery, backup and own-device states, and incoming
     // verification requests, which the SDK hands to event handlers: to-device
@@ -1385,7 +1385,7 @@ struct Actor {
     tasks: Vec<JoinHandle<()>>,
     /// The task that follows the client's session changes: it writes
     /// refreshed tokens and reports rejected ones.
-    session_task: JoinHandle<()>,
+    session_task: SessionTask,
     /// The account's state, shared with the sync task and the session
     /// task.
     state: StateCell,
@@ -2069,10 +2069,11 @@ async fn serve(mut actor: Actor) {
     stop_sync(&actor.sync).await;
     // The session task is stopped, and waited for, before the pool hears of
     // the stop: a token rejection it reported after the stop would be noted
-    // on the account's next actor (KS-39). It runs until sync has stopped,
-    // so a token refreshed while sync stops is still written.
-    actor.session_task.abort();
-    let _ended = (&mut actor.session_task).await;
+    // on the account's next actor (KS-39). It runs until sync has stopped
+    // and ends after the write it is in, so a token refreshed while sync
+    // stops is still written, and nothing is written once a `Stop` is
+    // answered, when a removal deletes the account's secrets.
+    actor.session_task.end().await;
     for handler in actor.handlers.drain(..) {
         actor.client.remove_event_handler(handler);
     }
