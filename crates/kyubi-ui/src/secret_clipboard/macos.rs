@@ -10,7 +10,7 @@
 //! it. A clipboard manager that polls the change count can therefore read
 //! the content while it is still being written, so the markers are written
 //! before the text: whenever the text is there, so are they (the ordering is
-//! inferred from AppKit's documentation of `changeCount`, not tested). The
+//! inferred from `AppKit`'s documentation of `changeCount`, not tested). The
 //! copy's number is the change count after it.
 
 use objc2_app_kit::NSPasteboard;
@@ -19,7 +19,7 @@ use objc2_foundation::{NSData, NSString};
 use super::ClipboardError;
 
 /// `NSPasteboardTypeString`'s value, the UTI of UTF-8 plain text. Named by
-/// value rather than through the AppKit static, which only an `unsafe`
+/// value rather than through the `AppKit` static, which only an `unsafe`
 /// read would reach.
 const TEXT: &str = "public.utf8-plain-text";
 
