@@ -27,8 +27,9 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | [research/](research/) | The dated research records the design cites. They are frozen evidence and are not maintained |
 | [TODO.md](../TODO.md) | Planned work, in den's TODO format |
 | [milestones.md](milestones.md) | The order of the work: milestones M0 to M6, each with a `/goal`-ready exit condition |
-| [.claude/agents/verus-specifier.md](../.claude/agents/verus-specifier.md) | The subagent that writes and reviews Verus specifications, frozen before proof work (Fable 5.2 at `xhigh`) |
-| [.claude/agents/verus-prover.md](../.claude/agents/verus-prover.md) | The subagent for Verus proof work against a frozen spec (Opus 5.5 at `xhigh`) |
+| [.claude/agents/verus-specifier.md](../.claude/agents/verus-specifier.md) | The subagent that writes and reviews Verus specifications, frozen before proof work (Opus 5.5 at `high`) |
+| [.claude/agents/verus-auditor.md](../.claude/agents/verus-auditor.md) | The subagent that audits a frozen spec against the design before its proof (Fable 5.2 at `high`, D89) |
+| [.claude/agents/verus-prover.md](../.claude/agents/verus-prover.md) | The subagent for Verus proof work against a frozen spec (Opus 5.5 at `high`) |
 | [.agents/skills/](../.agents/skills/) | Canonical skills for agents working here; `.claude/skills/` is a byte-for-byte mirror |
 | `Cargo.toml`, [crates/](../crates/) | The root workspace: every crate of the crate map except the two in `tor/`, and the vendored `gpui_tokio` |
 | [tor/](../tor/) | The second workspace (D5): `kyubi-tor` and `kyubi-socks` |

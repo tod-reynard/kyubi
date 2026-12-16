@@ -933,6 +933,40 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] Layout contracts that a wrong body meets, for the verus-specifier
+  (found 2026-12-16 by the layout audit of
+  [D89](docs/architecture.md#decision-records), and read again in master
+  6720f32c). The bodies were not found wrong; the contracts do not hold
+  them to the rule:
+  - `Layout::swap` puts no condition on its error, so a body that always
+    refuses meets it (LT-6, LT-10);
+  - `Layout::close_account` may answer `Exhausted` at any time, which
+    leaves the removed account's panels open (the app calls it);
+  - `Layout::move_group` does not mention `dest`, so a group may land
+    anywhere (LT-33; the app calls it);
+  - `Layout::prune` does not say how a split that loses a child is
+    re-weighted (LT-37).
+
+  The same audit read the tree of 2026-11-30 and reported more, some of
+  it closed since (`split` states its place now). Re-read against
+  master: thread opens with no thread place, the marks a focus move
+  keeps, `transfer`'s destination, the closed list of the multi-close
+  edits, a preview that shares its opener's group, link repair's "last
+  in reading order", and edits that change nothing but push an undo
+  entry. Done when each contract above refuses an always-refusing and a
+  wrong-place body, and each of the others is fixed, shown to hold, or
+  put to the owner.
+
+- [ ] Audit the verified core's existing specs once
+      ([D89](docs/architecture.md#decision-records)), which froze before
+      the rule that each is audited. Fresh Opus 5.5 agents at `high`, in
+      batches of a few components, follow
+      [verus-auditor.md](.claude/agents/verus-auditor.md); Fable audits
+      the high-stakes components again. Not started; the owner says
+      when. Done when every component of verification.md's summary has
+      an audit named in the ledger and each finding is fixed, answered,
+      or a `TODO.md` item or Q-number of its own.
+
 - [ ] Every other verified component, in
   [verification.md](docs/verification.md#order-of-work)'s order. Left:
   - the smaller decisions.
@@ -5099,6 +5133,21 @@ What is left:
     The owner may later want configurable navigation views, one
     resembling the space list; keep the space filter and tab order as
     core data over one account's lists so such a view can be added.
+
+- [ ] A thread list asked for in a room the actor does not know gets no
+      answer (read in the code on 2026-12-16, not reproduced).
+      `open_list` in `kyubi-matrix`'s `account/threads.rs` returns
+      without an event when the room key or the SDK's room is missing,
+      so a move of `threads::NextUnread` or `PrevUnread` that waits for
+      that list has nothing to end its wait but the user leaving the
+      panel, and the next press does not ask again. Outcome: the actor
+      reports the list as failed, and the move is dropped with the
+      notice the design gives for a list that fails to load
+      ([ui-and-keyboard.md](docs/ui-and-keyboard.md#threadpanel)). Check
+      that the waiting rule hears a failure that comes before any page
+      has started (TH-15). Done when a test of the actor asks for the
+      list of an unknown room and sees the failure, and a `kyubi-ui`
+      test shows the waiting move dropped with its notice.
 
 - [ ] Threads: the rest of the module
   ([Threads](docs/features-and-mscs.md#threads)). Built 2026-12-03:

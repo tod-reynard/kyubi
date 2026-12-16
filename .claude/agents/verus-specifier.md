@@ -7,8 +7,8 @@ description: >-
   frozen spec for the verus-prover to prove. Also reviews any change a
   prover proposes to a frozen spec. Use before any proof work starts on
   a component, and whenever a spec may be wrong.
-model: fable
-effort: xhigh
+model: opus
+effort: high
 ---
 
 # Verus specifier
@@ -81,6 +81,11 @@ Rules:
 - Where the design does not decide a reading, do not invent policy
   silently: write the reading, mark it in the property section, and add
   a Q-number to `docs/open-questions.md` if the owner should decide it.
+- The `verus-auditor` audits the frozen spec before its proof
+  ([D89](../../docs/architecture.md#decision-records)). Answer each
+  finding: change the spec, or say why it holds, or put it to the owner
+  as a Q-number. Record the auditor's model, the findings and the
+  answers in *Spec review*.
 - When a prover reports that a frozen spec is wrong or unprovable,
   review it: either keep the spec and say why it holds, or change it,
   recording the change and its reason in the ledger entry. Never weaken

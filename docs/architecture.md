@@ -1989,7 +1989,7 @@ refusing, for the verus-specifier.
 Reason: the confirmation the user is reading must not change under them,
 and replacing it lost a reply's target.
 
-### D71. Verus work is split between a specifier and a prover (accepted)
+### D71. Verus work is split between a specifier and a prover (accepted; its models superseded by D89 on 2026-12-16)
 
 The owner chose it on 2026-12-06. Each verified component is first
 specified by the `verus-specifier` subagent (Fable 5.2 at `xhigh`): its
@@ -2566,3 +2566,35 @@ Reason: a contract over such a comparison could only repeat the literal,
 so it would prove nothing a wrong literal would fail. Without this
 record the two cases fall in none of D15's exception classes, and each
 needs a core function.
+
+### D89. Opus writes specifications, and an auditor checks each before its proof (accepted)
+
+The owner chose it on 2026-12-16, on the
+[audit of that day](audits/2026-12-16-spec-audits.md). It supersedes the
+models and efforts D71 names; D71's split of the roles and the frozen
+spec stand, and so do D77 and D84.
+
+- **Models.** The `verus-specifier` and the `verus-prover` run on Opus
+  5.5 at `high`, and so does D84's independent mutation pass. The
+  specifier, the prover, the auditor and the mutation pass's agent of
+  one component are separate agents.
+- **The audit.** Every frozen spec is audited before its proof starts,
+  by the `verus-auditor` (Fable 5.2 at `high`), which reads the design
+  before the spec and reports each case where the spec permits what the
+  design rules out, and every doubt it dropped. The findings go to the
+  specifier; the ledger's *Spec review* names the auditor's model, its
+  findings and what became of each.
+- **Without Fable.** When Fable cannot be used, a fresh Opus agent
+  audits in its place, and the ledger says so. A high-stakes component
+  ([list](implementation/verus.md#specifications-that-catch-a-wrong-rule))
+  then gets Fable's audit later, under a `TODO.md` item.
+- **No advisor.** No role relies on the harness's advisor tool.
+
+Reason: a wrong spec is proved as easily as a right one, and having the
+stronger model write it did not prevent that. In the audit Opus found 15
+of 18 known flaws and part of one more, and wrote a spec in which
+neither auditor found a wrong rule; Fable found one more issue than Opus
+each time both audited the same spec. One audit cost a small part of
+what one specification task on Fable had cost. A clean audit does not
+show a spec right: both models missed one flaw, and a rule the design
+never states can only be asked of the owner.

@@ -7,7 +7,7 @@ description: >-
   changing any spec. Use for proof work and for debugging a verification
   failure once the component's spec is committed.
 model: opus
-effort: xhigh
+effort: high
 ---
 
 # Verus prover
