@@ -55,11 +55,6 @@ use matrix_sdk_base::crypto::{CollectStrategy, DecryptionSettings, TrustRequirem
 
 use crate::storage::{AcctId, NetworkPolicy, StoreKey, StoredSession};
 
-/// `network.require_tor`. The settings system is milestone M3; until then
-/// the setting has its default, off
-/// ([configuration.md](../../docs/configuration.md)).
-pub const REQUIRE_TOR_DEFAULT: bool = false;
-
 /// `network.default_policy`, at its default `direct` until the settings system
 /// exists (M3; [configuration.md](../../docs/configuration.md)).
 pub const DEFAULT_POLICY_DEFAULT: kyubi_core::egress::NetworkPolicy =
@@ -127,6 +122,9 @@ pub struct ClientSpec<'a> {
     /// The resolved `network.direct.ipv4_only` (D43): an input of the core's
     /// egress decision, which then binds a `direct` client to IPv4 (EG-15).
     pub ipv4_only: bool,
+    /// The resolved `network.require_tor`: while it is on, the core refuses
+    /// a `direct` or `proxy` account (NP-4, EG-7), before any request.
+    pub require_tor: bool,
     /// The resolved `network.tor.detect_environment` of the application
     /// scope: `policy_check` reads the system in force from it and `env`,
     /// and a plain system while it is off (NP-9).
@@ -391,7 +389,7 @@ fn decide(
         homeserver,
         policy,
         proxy.as_ref(),
-        REQUIRE_TOR_DEFAULT,
+        spec.require_tor,
         spec.env,
         spec.detect_environment,
         DEFAULT_POLICY_DEFAULT,
@@ -402,7 +400,7 @@ fn decide(
     }
     let settings = EgressSettings {
         third_party_on: false,
-        require_tor: REQUIRE_TOR_DEFAULT,
+        require_tor: spec.require_tor,
         ipv4_only: spec.ipv4_only,
     };
     let permit = kyubi_core::egress::route(

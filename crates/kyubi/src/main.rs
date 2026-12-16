@@ -52,6 +52,9 @@ const LOG_FILTER: &str = "log.filter";
 /// The D43 setting the account manager passes to the egress decision.
 const IPV4_ONLY: &str = "network.direct.ipv4_only";
 
+/// The NP-4 setting the account manager passes to the core's account policy.
+const REQUIRE_TOR: &str = "network.require_tor";
+
 /// The NP-9 setting the account manager passes to the core's account policy.
 const DETECT_ENVIRONMENT: &str = "network.tor.detect_environment";
 
@@ -294,6 +297,24 @@ fn resolved_ipv4_only(settings: &Settings) -> Result<bool, String> {
         .value
         .as_bool()
         .ok_or_else(|| "network.direct.ipv4_only is not a boolean".to_owned())
+}
+
+/// `network.require_tor` as the store resolves it, the derived policy value
+/// of Tails and Whonix included. Its widest scope is the application, so the
+/// window's stack gives every account's value. A value that does not resolve
+/// stops the start: it decides whether an account may connect without Tor,
+/// so it is never guessed (NP-4).
+fn resolved_require_tor(settings: &Settings) -> Result<bool, String> {
+    let resolved = settings
+        .stack(&Context::Window {
+            profile: kyubi_core::settings::DEFAULT_PROFILE,
+        })
+        .and_then(|stack| stack.get(REQUIRE_TOR))
+        .map_err(|e| format!("network.require_tor did not resolve: {e}"))?;
+    resolved
+        .value
+        .as_bool()
+        .ok_or_else(|| "network.require_tor is not a boolean".to_owned())
 }
 
 /// `network.tor.detect_environment` as the store resolves it. Its widest
@@ -715,6 +736,10 @@ fn main() -> ExitCode {
         Ok(value) => value,
         Err(reason) => return refuse(&reason),
     };
+    let require_tor = match resolved_require_tor(&settings) {
+        Ok(value) => value,
+        Err(reason) => return refuse(&reason),
+    };
     let detect_environment = match resolved_detect_environment(&settings) {
         Ok(value) => value,
         Err(reason) => return refuse(&reason),
@@ -740,6 +765,7 @@ fn main() -> ExitCode {
     let manager = Arc::new(
         account_manager(accounts, &dirs, handle.clone(), &redactor)
             .with_ipv4_only(ipv4_only)
+            .with_require_tor(require_tor)
             .with_detect_environment(detect_environment)
             .with_backup_download(backup_download)
             .with_receive_from(receive_from)
@@ -962,6 +988,57 @@ mod tests {
         apply_sets(&mut settings, &[(IPV4_ONLY.to_owned(), "true".to_owned())])
             .expect("the set applies");
         assert_eq!(resolved_ipv4_only(&settings), Ok(true));
+    }
+
+    /// NP-4: `network.require_tor` resolves to what the settings file says,
+    /// `false` with none, and `--set` turns it on for the account manager.
+    #[test]
+    fn the_require_tor_setting_resolves() {
+        let dir = std::env::temp_dir().join(format!("kyubi-require-tor-{}", std::process::id()));
+        let _clean = std::fs::remove_dir_all(&dir);
+        let mut settings = load_settings(&dir).expect("an empty config loads");
+        assert_eq!(resolved_require_tor(&settings), Ok(false));
+        apply_sets(
+            &mut settings,
+            &[(REQUIRE_TOR.to_owned(), "true".to_owned())],
+        )
+        .expect("the set applies");
+        assert_eq!(resolved_require_tor(&settings), Ok(true));
+
+        std::fs::create_dir_all(&dir).expect("a directory");
+        std::fs::write(dir.join("settings.toml"), "[network]\nrequire_tor = true\n")
+            .expect("a settings file");
+        let settings = load_settings(&dir).expect("the config loads");
+        assert_eq!(resolved_require_tor(&settings), Ok(true));
+        let _removed = std::fs::remove_dir_all(&dir);
+    }
+
+    /// On Tails the derived policy value reaches the account manager,
+    /// whatever the settings file says.
+    #[test]
+    fn tails_requires_tor_of_the_account_manager() {
+        let dir = std::env::temp_dir().join(format!("kyubi-tails-tor-{}", std::process::id()));
+        let _clean = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a directory");
+        std::fs::write(
+            dir.join("settings.toml"),
+            "[network]\nrequire_tor = false\n",
+        )
+        .expect("a settings file");
+        let settings = Settings::load(kyubi_settings::store::Options {
+            config: dir.clone(),
+            machine_policy: None,
+            env: kyubi_core::network::EnvFindings {
+                whonix_workstation_file: false,
+                whonix_marker_file: false,
+                tails_version_file: true,
+                tor_socks_vars: false,
+            },
+            new_file_format: kyubi_settings::schema::FileFormat::Jsonc,
+        })
+        .expect("the config loads");
+        assert_eq!(resolved_require_tor(&settings), Ok(true));
+        let _removed = std::fs::remove_dir_all(&dir);
     }
 
     /// NP-9: `network.tor.detect_environment` resolves to `true` by default,

@@ -475,6 +475,7 @@ async fn a_built_clients_directories_are_deleted_after_it_is_dropped() {
         socks: None,
         tor: None,
         ipv4_only: false,
+        require_tor: false,
         detect_environment: true,
         backup_download: kyubi_matrix::account::BackupDownload::Once,
         receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,

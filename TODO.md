@@ -6751,6 +6751,17 @@ What is left:
       with `keys.enc`; and the size of an `OAuthSession` (Q37). Done
       when those are.
 
+- [ ] Turning `network.require_tor` on leaves connected accounts
+      connected. The setting is read when kyubi starts ("The "require
+      Tor" setting was never read", under Done), so `direct` and `proxy`
+      accounts keep their connections, and another `direct` account can
+      be added, until kyubi is restarted; the settings editor says so.
+      Intended outcome: turning it on disconnects every account that
+      does not use Tor at once and refuses new ones, by the core's
+      answer (NP-4). Turning it off again can wait for a restart. Done
+      when a test turns it on under a running `direct` account and sees
+      its sync end with no further request.
+
 - [ ] The `kyubi-tor` helper and its supervisor, what is left after M4
       (Done, below;
       [privacy-and-security.md](docs/privacy-and-security.md#the-kyubi-tor-helper)):
@@ -7953,6 +7964,25 @@ choices as `D`-records.
       `an_end_waits_for_the_write_and_for_the_change_behind_it` and
       `a_stop_waits_for_the_session_being_written`, the last through an
       actor whose server refreshes its token.
+
+- [x] The "require Tor" setting was never read. `network.require_tor`
+      could be set, and Tails and Whonix set it, but the shell gave the
+      core's `policy_check` and `route` a constant `false`, so `direct`
+      and `proxy` accounts connected all the same (found 2026-12-16 by
+      the audit of the verified core's specs; NP-4 and EG-7 were proved,
+      and their input was wrong). Fixed 2026-12-16: the executable
+      resolves the setting at start, derived value included, and the
+      account manager builds every client with it. A refused account
+      sends nothing, and the status line says why. Tests:
+      `np4_build_client_reads_require_tor_from_its_setting`,
+      `require_tor_keeps_direct_accounts_from_starting_or_being_added`,
+      `the_require_tor_setting_resolves`,
+      `tails_requires_tor_of_the_account_manager`,
+      `an_account_refused_for_tor_says_why` and
+      `require_tor_says_it_waits_for_a_restart`. A change takes effect
+      at the next start of kyubi; the open item "Turning
+      `network.require_tor` on leaves connected accounts connected"
+      holds the rest.
 
 - [x] A copy that failed is reported as made. `timeline::CopySource`
       (`workspace/source.rs`), `timeline::CopyPermalink` and the copy of

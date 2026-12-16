@@ -81,6 +81,7 @@ impl Account {
             socks: None,
             tor: None,
             ipv4_only: false,
+            require_tor: false,
             detect_environment: true,
             backup_download: kyubi_matrix::account::BackupDownload::Once,
             receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
@@ -192,6 +193,55 @@ async fn build_client_refuses_a_tor_external_url_without_a_port() {
         matches!(&refused, Err(BuildError::Refused(r)) if r.proxy_port),
         "a portless tor-external URL is refused by NP-8"
     );
+    let requests = server
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default();
+    assert!(requests.is_empty(), "nothing reached the server");
+}
+
+/// NP-4: with `network.require_tor` on, a `direct` and a `proxy` account are
+/// refused before any request leaves, at onboarding as later. A `tor` and a
+/// `tor-external` account are admitted, as far as asking for the lease and
+/// the SOCKS slots this test gives them none of.
+#[tokio::test]
+async fn np4_build_client_reads_require_tor_from_its_setting() {
+    let server = server().await;
+    let account = Account::new("np4", &server.uri(), &[&server.uri()]);
+    let proxy = NetworkPolicy::Proxy {
+        url: server.uri().clone(),
+    };
+    for network in [&NetworkPolicy::Direct, &proxy] {
+        for stage in [Stage::Onboarding, Stage::Account] {
+            let spec = ClientSpec {
+                network,
+                stage,
+                require_tor: true,
+                ..account.spec()
+            };
+            let refused = build_client(&spec).await;
+            assert!(
+                matches!(&refused, Err(BuildError::Refused(r)) if r.require_tor),
+                "an account that does not use Tor is refused"
+            );
+        }
+    }
+    let external = NetworkPolicy::TorExternal {
+        external_socks: "socks5h://127.0.0.1:1".to_owned(),
+    };
+    for network in [&NetworkPolicy::Tor, &external] {
+        let spec = ClientSpec {
+            network,
+            require_tor: true,
+            ..account.spec()
+        };
+        let admitted = build_client(&spec).await;
+        assert!(
+            admitted.is_err() && !matches!(&admitted, Err(BuildError::Refused(_))),
+            "an account that uses Tor passes the policy and waits for its route"
+        );
+    }
     let requests = server
         .server()
         .received_requests()

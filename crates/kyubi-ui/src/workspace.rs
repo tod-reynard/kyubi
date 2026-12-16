@@ -1804,7 +1804,7 @@ impl Workspace {
                             also_set_in: r.also_set_in,
                             selected: i == state.selection,
                             experimental: r.experimental,
-                            next_start: r.next_start,
+                            next_start: r.next_start || r.next_launch,
                             inactive_here: r.inactive_here,
                         })
                         .collect(),
@@ -3928,6 +3928,12 @@ struct AccountStart {
 
 /// Applies an account's events to its mirror, at `index`, until the actor's
 /// channel closes or the workspace is gone.
+/// What the status line says when accounts were not started because
+/// `network.require_tor` is on (NP-4). It names no account, so it is right
+/// for one and for several.
+const TOR_REQUIRED: &str =
+    "Not started: network.require_tor is on, and accounts that do not use Tor may not connect";
+
 async fn drain_events(
     this: &gpui::WeakEntity<Workspace>,
     cx: &mut gpui::AsyncApp,
@@ -3961,6 +3967,10 @@ async fn drain_events(
                 }
                 kyubi_matrix::account::actor::AccountEvent::Notification(facts) => {
                     this.notified(index, &facts, cx);
+                    None
+                }
+                kyubi_matrix::account::actor::AccountEvent::TorRequired => {
+                    this.status = Some(TOR_REQUIRED.into());
                     None
                 }
                 // A failed invite waits for the user's choice in its

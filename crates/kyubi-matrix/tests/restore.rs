@@ -21,7 +21,7 @@ use kyubi_core::network::Environment;
 use kyubi_core::timing::{Draw, startup_schedule};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorHandle, Command, Events};
 use kyubi_matrix::account::manager::{
-    ClientSettings, Manager, PasswordLogin, RestoreInputs, Restored, Seeds,
+    AddError, ClientSettings, Manager, PasswordLogin, RestoreInputs, Restored, Seeds,
 };
 use kyubi_matrix::account::{BackupDownload, ReceiveFrom, Threading, url_parts};
 use kyubi_matrix::key_pool::KeyPool;
@@ -185,6 +185,7 @@ fn manager(temp: &Temp, store: &Arc<MemoryStore>, harness: &[String]) -> Manager
         Environment::Plain,
         Arc::new(book),
     )
+    .with_require_tor(false)
 }
 
 /// Seeds from a list, in turn.
@@ -490,6 +491,76 @@ fn apply_rooms(
         diff.map(|entry| entry.name).apply(&mut list);
     }
     *names = list.into_iter().collect();
+}
+
+/// NP-4: with `network.require_tor` on, the account manager neither starts a
+/// restored `direct` account nor adds one, each says why, and nothing
+/// reaches the server.
+#[test]
+fn require_tor_keeps_direct_accounts_from_starting_or_being_added() {
+    run(async {
+        let temp = Temp::new("require-tor");
+        let store = Arc::new(MemoryStore::default());
+        let server = MatrixMockServer::new().await;
+        let homeserver = server.uri();
+        let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+        let acct = AcctId::new_random();
+        StoreKey::create(store.as_ref(), acct).expect("store key");
+        store
+            .set(
+                SecretName::Session(acct),
+                &session().to_bytes().expect("session bytes"),
+            )
+            .expect("session");
+        book.add(acct, &homeserver, NetworkPolicy::Direct, DEFAULT_PROFILE)
+            .expect("entry");
+        drop(book);
+
+        let manager = manager(&temp, &store, std::slice::from_ref(&homeserver))
+            .with_require_tor(true)
+            .with_restore(RestoreInputs {
+                max_secs: 0,
+                accounts: HashMap::new(),
+            });
+        let mut listed = step("the restore lists", manager.restore_with(seeds(vec![1, 2])))
+            .await
+            .expect("the list");
+        let restored = listed.first_mut().expect("the account");
+        let told = step("the account is refused", async {
+            let mut told = false;
+            loop {
+                match restored.events.recv().await.expect("the account answers") {
+                    AccountEvent::TorRequired => told = true,
+                    AccountEvent::State(AccountState::Stopped) => return told,
+                    _ => {}
+                }
+            }
+        })
+        .await;
+        assert!(told, "the reason comes before the account stops");
+
+        let refused = step(
+            "the login is refused",
+            manager.add_password(PasswordLogin {
+                homeserver: homeserver.clone(),
+                user: "restore".to_owned(),
+                password: "synthetic".to_owned(),
+                profile: DEFAULT_PROFILE.to_owned(),
+            }),
+        )
+        .await
+        .expect("answered");
+        assert!(
+            matches!(refused, Err(AddError::TorRequired)),
+            "a new account, which would be direct, is refused"
+        );
+        let requests = server
+            .server()
+            .received_requests()
+            .await
+            .unwrap_or_default();
+        assert!(requests.is_empty(), "nothing reached the server");
+    });
 }
 
 /// Q71 and the state-at-rest item: an account added through the account

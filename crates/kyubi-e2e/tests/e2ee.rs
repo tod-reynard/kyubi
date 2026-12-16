@@ -181,6 +181,7 @@ impl Account {
             socks: None,
             tor: None,
             ipv4_only: false,
+            require_tor: false,
             detect_environment: true,
             backup_download: how.backup,
             receive_from: how.receive_from,
@@ -251,6 +252,7 @@ impl Account {
             AccountEvent::State(_)
             | AccountEvent::Spaces(_)
             | AccountEvent::TabRooms { .. }
+            | AccountEvent::TorRequired
             | AccountEvent::Recovery(_)
             | AccountEvent::Backup(_)
             | AccountEvent::ServerFacts(_)

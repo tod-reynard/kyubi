@@ -60,6 +60,7 @@ async fn client_and_writer(
         socks: None,
         tor: None,
         ipv4_only: false,
+        require_tor: false,
         detect_environment: true,
         backup_download: kyubi_matrix::account::BackupDownload::Once,
         receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,

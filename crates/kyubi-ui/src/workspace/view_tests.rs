@@ -379,6 +379,29 @@ struct Create {
     max_selections: u64,
 }
 
+/// NP-4: an account the core refused by `network.require_tor` says so in
+/// the status line, rather than only showing nothing.
+#[gpui::test]
+fn an_account_refused_for_tor_says_why(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Joined {
+        acct: AcctId::new_random(),
+        rooms: Vec::new(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let (events, received) = tokio::sync::mpsc::unbounded_channel();
+    events
+        .send(AccountEvent::TorRequired)
+        .expect("the receiver is held");
+    drop(events);
+    workspace.update(cx, |_, cx| {
+        cx.spawn(async move |this, cx| super::drain_events(&this, cx, 0, received).await)
+            .detach();
+    });
+    cx.run_until_parked();
+    let status = cx.update(|_, cx| workspace.read(cx).status.clone());
+    assert_eq!(status.as_deref(), Some(super::TOR_REQUIRED));
+}
+
 /// The poll dialog drafts a poll through its actions: the question, two
 /// answers each added from the answer field, two selections and hidden
 /// results. A draft the core refuses (no answers yet) stays open with the

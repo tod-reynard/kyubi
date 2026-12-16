@@ -362,6 +362,22 @@ or Whonix is detected, `network.require_tor = true` becomes one of the
 the result, so no settings file can turn it off, and the settings UI
 shows it as managed.
 
+*Built, 2026-12-16, read when kyubi starts.* The executable resolves the
+setting once, derived value included, refuses to start when it does not
+resolve, and gives it to the account manager, whose every client is
+built under the core's answer
+([NP-4](verification.md#account-policy-and-accepted-urls)). A restored
+`direct` or `proxy` account then sends nothing and stops, and adding an
+account is refused; the status line says why in both cases. A change
+takes effect when kyubi is restarted, which the settings editor says:
+accounts already connected stay connected until then. The app cannot yet
+add an account that uses Tor ([TODO.md](../TODO.md), "The `kyubi-tor`
+helper and its supervisor"), so for now turning the setting on keeps
+every account kyubi can add from connecting. The same holds on Tails and
+Whonix, where the derived value turns it on. A user who wants `direct`
+accounts there until then can turn `network.tor.detect_environment` off
+and restart kyubi. Neither system has been tested.
+
 **Onboarding.** Onboarding asks for the policy of each new account. The
 preselected answer is `network.default_policy` (application scope,
 default `direct`). When Tails or Whonix is detected, onboarding
