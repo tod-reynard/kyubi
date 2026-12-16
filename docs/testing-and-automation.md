@@ -3514,14 +3514,18 @@ read 2026-12-07). `.github/codeql/codeql-config.yml` leaves out
 `fuzz/**`; `paths-ignore` applies to interpreted languages and to Rust
 analysed without a build
 ([Workflow configuration options for code scanning](https://docs.github.com/en/code-security/code-scanning/creating-an-advanced-setup-for-code-scanning/customizing-your-advanced-setup-for-code-scanning#specifying-directories-to-scan),
-read 2026-12-07). Unit tests inside a crate's `src/` are still scanned.
-It runs on every push to master and `ci/**`, on Mondays and by hand, and
-names each analysis `/language:<language>`, the category default setup
-used. Its analyses still form a new configuration beside default
-setup's: an analysis carries an `analysis_key` naming its workflow and
-job, which is `dynamic/github-code-scanning/codeql:analyze` for default
-setup's (read from the code scanning analyses endpoint on 2026-12-07)
-and, by the same pattern (inferred, not yet seen), will be
+read 2026-12-07). Unit tests inside a crate's `src/` are still scanned,
+except, since 2026-12-16, those in files of their own
+(`crates/*/src/**/*_tests.rs` and `crates/*/src/**/tests.rs`, each
+declared under `#[cfg(test)]`), which the owner had left out after three
+false alerts in `contrast_tests.rs`. It runs on every push to master and
+`ci/**`, on Mondays and by hand, and names each analysis
+`/language:<language>`, the category default setup used. Its analyses
+still form a new configuration beside default setup's: an analysis
+carries an `analysis_key` naming its workflow and job, which is
+`dynamic/github-code-scanning/codeql:analyze` for default setup's (read
+from the code scanning analyses endpoint on 2026-12-07) and, by the same
+pattern (inferred, not yet seen), will be
 `.github/workflows/codeql.yml:analyze` for these. Default setup's
 configuration stops running once it is off, and a configuration that no
 longer runs keeps its alerts open indefinitely

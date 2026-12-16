@@ -12,5 +12,9 @@ name: kyubi
 paths-ignore:
   - "crates/*/tests/**"
   - "tor/*/tests/**"
+  # Test modules in files of their own beside the code: every file so named is
+  # declared under `#[cfg(test)]`.
+  - "crates/*/src/**/*_tests.rs"
+  - "crates/*/src/**/tests.rs"
   - "crates/kyubi-e2e/**"
   - "fuzz/**"
