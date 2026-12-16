@@ -32,7 +32,7 @@ Key entry points:
 | [docs/open-questions.md](docs/open-questions.md) | Open questions (`Q1`…), grouped by who can answer them |
 | [docs/milestones.md](docs/milestones.md), [TODO.md](TODO.md) | Milestones M0–M6 and planned work |
 | [docs/development.md](docs/development.md) | Repository map, `just` recipes, local checks, skills table, toolchain |
-| [.claude/agents/](.claude/agents/) | `verus-specifier.md` and `verus-prover.md` (Opus 5.5 `high`), `verus-auditor.md` (Fable 5.2 `high`), which audits each frozen spec before its proof (D89) |
+| [.claude/agents/](.claude/agents/) | `verus-specifier.md` and `verus-prover.md` (Opus 5.5 `high`), `verus-auditor.md` (Fable 5.2 `high`), which audits each frozen spec before its proof (D89); `shell-reviewer.md` (Fable 5.2 `high`), which reviews risky unverified changes before they land (D90) |
 | `Cargo.toml`, [crates/](crates/), [tor/](tor/) | Root workspace and separate `tor/` workspace (`kyubi-tor`, `kyubi-socks`, D5) |
 
 ## Before changing anything
@@ -272,7 +272,10 @@ done, CI checks it once, and only then is it squash-merged:
 
 1. Rebase your unmerged commits onto a fresh `origin/master`
    (`git fetch origin master`), and run `just quick` again if the rebase
-   changed anything.
+   changed anything. If the feature changes unverified code that touches
+   networking, Tor, encryption keys, account separation or what leaves
+   the machine, have the `shell-reviewer` review it once now, and answer
+   each finding ([D90](docs/architecture.md#decision-records)).
 2. Push the tip to `ci/<task>` and wait until every run concludes
    `success`. On a failure, read `gh run view <id> --log-failed`, fix it
    in a new commit, and push again. A suspected flake in a test the

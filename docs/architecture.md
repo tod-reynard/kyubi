@@ -2598,3 +2598,35 @@ each time both audited the same spec. One audit cost a small part of
 what one specification task on Fable had cost. A clean audit does not
 show a spec right: both models missed one flaw, and a rule the design
 never states can only be asked of the owner.
+
+### D90. Risky changes to unverified code are reviewed once before they land (accepted)
+
+The owner chose it on 2026-12-16. A change to code outside `verus!` that
+touches one of these is reviewed once by the `shell-reviewer` subagent
+(Fable 5.2 at `high`), which did not write it, before it lands on
+`origin/master`:
+
+- networking: building clients, proxies, routes and DNS;
+- Tor: the bridge, its helper and its gates;
+- encryption keys, sessions and other secrets;
+- the separation of accounts, their timing included;
+- what leaves the machine.
+
+It is for changes of behaviour: documentation, formatting, and tests
+that change no shipped code need none. The unit is the finished feature,
+not each commit. The author answers each finding: a fix, a reason why it
+does not hold, a `TODO.md` item, or a Q-number. A confirmed bug is fixed
+before the change lands. The landing commit's message names the
+reviewer's model and what became of the findings. Fixes are not sent
+back for another review. When Fable cannot be used, the owner is asked
+before another model reviews.
+
+This does not replace D16's third-party egress review, which decides
+whether a new host or new content may leave at all, and the review of a
+spec stays with D89.
+
+Reason: the proofs and D89's audits stop at the verified core. One of
+the most serious mistakes found in review so far was in unverified code:
+a Tor gate that opened again after a port change for clients built for
+the old port. One targeted review of such a change replaces advice asked
+for on every task, most of which changed nothing in the code.
