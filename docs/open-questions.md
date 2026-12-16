@@ -1869,9 +1869,12 @@ document in brackets at the end of an entry is the one that raised it.
   every isolated slot, under `tor` as under `tor-external`, and letters
   still fold there. (3) EG-21 was not changed: a request to `host.`
   still takes the isolated slot of `host`. Should the slot count the dot
-  as the redirect rule now does? Media: (4) a read of
-  `privacy.media.autoload_other_servers` that failed, or that had
-  nothing to read, holds another server's media back, though the
+  as the redirect rule now does? (Under `tor` the helper pins the slot
+  to the first spelling it is asked for, so a request to `host.` makes
+  every later one to `host` fail until the view closes; audit of
+  2026-12-16, [N-4](audits/2026-12-16-core-specs/N.md).) Media: (4) a
+  read of `privacy.media.autoload_other_servers` that failed, or that
+  had nothing to read, holds another server's media back, though the
   setting's default is to load. (5) The account's own server is the
   server name of its user ID, compared byte for byte with the server
   name of the item's `mxc://` URI, so a name in another case or with a
@@ -2573,6 +2576,165 @@ document in brackets at the end of an entry is the one that raised it.
   `do`?
 
   [TODO.md, what a `do` answers; verification.md §19]
+
+- **Q332. Settings: cases the design leaves open or answers twice.**
+  From the audit of 2026-12-16 ([S](audits/2026-12-16-core-specs/S.md),
+  [P](audits/2026-12-16-core-specs/P.md)). (a) When it is not known
+  whether a room is encrypted or a direct chat, does an `[encrypted]` or
+  `[dm]` block that tightens a setting apply? Today it does not (S-6).
+  (b) May `--set` loosen a `tighten-only` setting that no file sets? The
+  design says both (S-7). (c) A media preview setting changed in kyubi
+  is written to the unstable event while the stable one, if another
+  client wrote it, is read first, so the change has no effect. Write
+  both? (S-9) (d) Should a room's own leftover event count for an
+  invite's avatar, where the Matrix specification says the global one
+  alone? (S-10) (e) May a policy file set a setting that is stored on
+  the homeserver? (S-12) (f) On a server with thread subscriptions,
+  `threads.notify = all` does the same as `subscribed`. Go past the push
+  rules, hide the value there, or say so? (P-9) (g) Does "limited by"
+  name a layer whose looser value was not used, or only one that changed
+  the result? (S-5)
+
+  [TODO.md, specifications that say the wrong thing]
+
+- **Q333. Layout and navigator: cases the design does not settle.** From
+  the audit of 2026-12-16 ([L1](audits/2026-12-16-core-specs/L1.md),
+  [L2](audits/2026-12-16-core-specs/L2.md),
+  [RL](audits/2026-12-16-core-specs/RL.md)). (a) Does `ctrl-w shift-c`
+  expand a collapsed group, as its row reads? Today it only collapses
+  (L1-18). (b) Which group does the quick switcher open a room in while
+  a centre group is focused or zoomed? The core has no kind of open that
+  does what the design says (L1-19). (c) Going back from a panel outside
+  the jump list skips the newest entry. Go to it instead? (L1-20) (d)
+  Does `swap` leave the collapsed flag with the place or take it along
+  with the group? Today it stays with the place (L1-21). (e) Once a
+  timeline has a thread place, its member list, source and event views
+  open there too. Is that wanted? (L1-22) (f) Is a saved layout refused
+  when its focus history does not begin with the focused group, or
+  mended? Today refused (L2-9). (g) Docks start at their minimum size,
+  not the default in the table of sizes. Which is right? (L2-11) (h)
+  Which tab shows a space the account is invited to? Today none (RL-4).
+  (i) A room inside a subspace is on no tab until the tree is built. May
+  it be? (RL-7) (j) May a space be added to itself? (RL-10) (k) Is "the
+  centre's first group" of a saved layout the first in its node table,
+  as today, or the first in reading order? (L2-12)
+
+  [TODO.md, the layout in the shell]
+
+- **Q334. Logs and Matrix IDs.** From the audit of 2026-12-16
+  ([R](audits/2026-12-16-core-specs/R.md)). (a) A known server name
+  stays in a log line when a full stop follows it, when it is a
+  subdomain, or inside escaped text, as D33's rule on the neighbouring
+  bytes says. Widen the rule? (R-5) (b) A `matrix.to` link with one bad
+  part, such as an empty `via`, is offered to the browser, whose page
+  then sees the room. Drop the bad part, or refuse the link? (R-6) (c)
+  One ID can get several tags in one log, since the span takes the
+  punctuation after it. Accept that, or cut the span? (R-7) (d) Should a
+  media ID in a request path be redacted, as it is in an `mxc://` URI?
+  (R-8) (e) Is a user ID with a capital letter "non-compliant" for the
+  warning? The Matrix specification calls it historical. (R-9)
+
+  [TODO.md, specifications that say the wrong thing]
+
+- **Q335. Attachments and saved files.** From the audit of 2026-12-16
+  ([AT](audits/2026-12-16-core-specs/AT.md)). (a) `saved_name` keeps the
+  sender's extension for a type it does not know, so a file offered as
+  `photo.jpg.scr` keeps that name. Add `.bin`? (AT-5) (b) It adds a
+  second extension to ordinary names: `photo.jpeg.jpg`,
+  `report.docx.zip`, `notes.md.txt`. Accept further spellings for a
+  type? (AT-9) (c) "Keep original name" keeps `.png` on a file that was
+  re-encoded as JPEG. Replace the extension? (AT-7) (d) An animated AVIF
+  or HEIC would be sent as one still frame without a word. Ask instead?
+  (AT-8) (e) A kept "Adobe" segment or GIF loop extension may hold any
+  bytes. Limit its length? (AT-10) (f) Is an image that could not be
+  converted sent as an image or as a plain file? (AT-11)
+
+  [TODO.md, attachment review, what the audit found]
+
+- **Q336. Accounts, removal and verification.** From the audit of
+  2026-12-16 ([V](audits/2026-12-16-core-specs/V.md),
+  [D](audits/2026-12-16-core-specs/D.md),
+  [M](audits/2026-12-16-core-specs/M.md)). (a) Must the other account
+  have verified its own identity before kyubi cross-signs it? Without
+  that, a server that serves both a false key is believed (V-5). (b) May
+  a verification request invite a user back into a direct room they have
+  left, which shares history first? (V-8) (c) What does an account show
+  that the server's administrator has locked? Today an error (V-10). (d)
+  Should "the emoji differ" tell the other side so, with the code the
+  Matrix specification has for it? (V-11) (e) May the user start
+  verifying their own other device from a members view? (V-12) (f) Are
+  start delays in milliseconds, so that two accounts rarely start at the
+  same instant? Among five accounts some pair now does in about 29% of
+  launches with the default (M-7). (g) Should kyubi stop with an error
+  when the keyring fails to open once on an installation that has its
+  keys there, rather than fall back to a passphrase and an empty account
+  list? (D-6) (h) Does removing an account wait for its last room keys
+  to reach the backup, and does a dehydrated device count as another
+  device? (D-8) (i) Does it delete the account's log file? (D-10)
+
+  [verification.md §3, §18, §20 and §25]
+
+- **Q337. Network decisions with nothing to say yet.** From the audit of
+  2026-12-16 ([N](audits/2026-12-16-core-specs/N.md)). Nothing calls
+  these today. (a) Does a `tor` account that Tails or Whonix refuses
+  start the helper? The core says yes (N-7). (b) What should a link's
+  host decide? The design names it as an input, and the core does not
+  read it (N-8). (c) Does the core say that a proxy or Tor endpoint off
+  this machine is reached unencrypted, so that the warning can be shown?
+  (N-9) (d) When an account's network policy changes, are its isolated
+  slots for other hosts dropped? (N-10)
+
+  [TODO.md, the `kyubi-tor` helper and its supervisor]
+
+- **Q338. What a notification or an announcement says.** From the audit
+  of 2026-12-16 ([M](audits/2026-12-16-core-specs/M.md),
+  [P](audits/2026-12-16-core-specs/P.md)). (a) At `full`, an event with
+  no message text, such as a sticker, notifies as "Ana: " and nothing
+  more. Say "New message"? (M-5) (b) Is a message announced when its key
+  arrives late, and are the messages that a lost connection held back?
+  (P-10) (c) What does a focused thread panel announce: its own replies,
+  the room's messages, or both? Today only the room's (P-11). (d) A
+  mention in a thread shows nowhere in the room list or the window
+  title, since the list's thread counts are not planned for the first
+  release. Is that wanted for mentions too? (P-3)
+
+  [TODO.md, review what the M6 F7 run wrote]
+
+- **Q339. Composer and timeline.** From the audit of 2026-12-16
+  ([C](audits/2026-12-16-core-specs/C.md),
+  [RT](audits/2026-12-16-core-specs/RT.md),
+  [G](audits/2026-12-16-core-specs/G.md),
+  [P](audits/2026-12-16-core-specs/P.md)). (a) Does an undo, or a paste,
+  bring a mention back? The draft model cannot say so (C-6). (b) While a
+  message is edited, is text that begins with `/` a command? (C-7) (c)
+  Who moves a mention when `//` loses its first slash on sending? (C-9)
+  (d) Does an event panel left open at the end of the timeline show
+  messages sent later? (C-10) (e) Is a message's own colour held to the
+  contrast rule against kyubi's fills for a selected row, code and a
+  revealed spoiler too? (RT-3) (f) Does a list keep a negative `start`?
+  (RT-7) (g) Does the core hide an edit of a module's event before the
+  module is asked to draw it? Today the selection can rest on such a row
+  unseen (G-5). (h) Does an invalid latest vote cancel a user's earlier
+  one, as MSC3381 says? Today the earlier one counts (P-13).
+
+  [TODO.md, specifications that say the wrong thing]
+
+- **Q340. Modules, automation and the device name.** From the audit of
+  2026-12-16 ([G](audits/2026-12-16-core-specs/G.md),
+  [KT](audits/2026-12-16-core-specs/KT.md),
+  [K](audits/2026-12-16-core-specs/K.md)). (a) Is a module that names a
+  server capability off when the capabilities could not be read? Today
+  it is on (G-6). (b) Is a message-like type a module only reads drawn
+  as unsupported, or hidden? (G-7) (c) Does a fetch by the operating
+  system, or one from another homeserver, force a module's flag off by
+  default? (G-9) (d) Does `kyubi-ctl` say that a dialog waits while the
+  command palette is open? (KT-7) (e) Do `wait text` and `wait gone`
+  match part of a text, as `find` does? Today `gone` can hold while the
+  text is on screen (KT-8). (f) Is the computer's name checked without
+  its domain too, so that a device name of `laptop` is flagged on
+  `laptop.local`? (K-5)
+
+  [TODO.md, smaller findings of the one-time audit]
 
 ## Settled by a test or prototype
 
