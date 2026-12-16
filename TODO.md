@@ -4025,6 +4025,28 @@ What M6 built is under Done. What is left of the rules in
 
 ## Testing and automation
 
+- [ ] A settings file in TOML can panic the parser instead of being
+      reported as a syntax error. The nightly fuzz run 49709356962
+      (2026-12-16, `settings_toml`, on 62a688f1) ended in toml_edit
+      0.25.21 with "setting a key should set a suffix"
+      (`parser/document.rs`, line 201). Reproduced the same day outside
+      kyubi with toml_edit alone: an inline table that begins with a
+      dotted key of 81 parts and no value, then another key, then a line
+      with any table header (`x = { a.a…a, b }` and `[c]`); line 198
+      panics then. With 80 parts it is an error, and `toml` 1.2.3 gives
+      an error for both. *Cause, inferred from the source:*
+      `toml_parser`'s `RecursionGuard` counts the parts of a key until
+      an `=` or the end of a table header, so the count runs on into the
+      header, whose key it then drops. Nobody writes such a file by
+      hand, but by reading it would stop kyubi at launch. Upstream's
+      issues, pull requests and main branch had no report or fix on
+      2026-12-16. Intended outcome: the file is refused as any other
+      malformed one is. A report is the owner's to write: the project's
+      AI policy wants an issue in the reporter's own words, on a problem
+      they have reproduced themselves. Done when a release with the fix
+      is pinned, the input is a seed of the `settings_toml` fuzz target,
+      and a test of `kyubi_settings::toml::parse` gets an error for it.
+
 - [ ] `just quick` misses rustdoc and the fuzz crate
       ([D83](docs/architecture.md#decision-records), 2026-12-13). Twice
       since D83 a change passed `just quick` and failed CI's `lint` job
