@@ -934,38 +934,252 @@ What M6 built is under Done. What is left of the rules in
 ## Verified core
 
 - [ ] Layout contracts that a wrong body meets, for the verus-specifier
-  (found 2026-12-16 by the layout audit of
-  [D89](docs/architecture.md#decision-records), and read again in master
-  6720f32c). The bodies were not found wrong; the contracts do not hold
-  them to the rule:
-  - `Layout::swap` puts no condition on its error, so a body that always
-    refuses meets it (LT-6, LT-10);
-  - `Layout::close_account` may answer `Exhausted` at any time, which
-    leaves the removed account's panels open (the app calls it);
-  - `Layout::move_group` does not mention `dest`, so a group may land
-    anywhere (LT-33; the app calls it);
-  - `Layout::prune` does not say how a split that loses a child is
-    re-weighted (LT-37).
+  ([audit batch L1](docs/audits/2026-12-16-core-specs/L1.md), L1-1 to
+  L1-12, and [L2](docs/audits/2026-12-16-core-specs/L2.md), L2-1 to
+  L2-3, L2-7 and L2-10, 2026-12-16; they take in the layout audit of
+  [D89](docs/architecture.md#decision-records)). The bodies were not
+  found wrong; the contracts do not hold them to the rule. Wrong bodies
+  put into the tree were accepted by Verus, as the
+  [record](docs/audits/2026-12-16-core-specs.md#the-wrong-bodies) says.
+  - *An edit may refuse any call.* `swap`, `swap_next`, `resize`,
+    `activate`, `collapse`, `flip_axis`, `rotate`, `toggle_dock_focus`
+    (L1-6), `close_account`, which leaves a removed account's panels
+    open (L1-1; the app calls it), `move_panel` (L1-2), `close_group`,
+    `close_other_tabs` and `close_others` (L1-5), `open`,
+    `open_thread_tab` and `split_out` for a new group (L1-7), and
+    `prune` and `shape_only` (L2-2, L2-3).
+  - *An edit may land in the wrong place, or leave the rest changed.*
+    `move_panel` (L1-3), `move_group`, whose `dest` is not mentioned
+    (L1-4; the app calls it), `open` beside a group, whose axis and side
+    are not (L1-8), the weights round a new group (L1-9), `merge`
+    (L1-12), and `shape_only`, which need not keep the shape (L2-1).
+  - *Something kept is not said to be kept.* Preview and thread marks
+    through most edits (L1-10), and zoom, focus history and docks when a
+    group's last panel closes (L1-11) and after `prune` (L2-10).
+  - The reasons in a load's rejection list are free (L2-7).
 
-  The same audit read the tree of 2026-11-30 and reported more, some of
-  it closed since (`split` states its place now). Re-read against
-  master: thread opens with no thread place, the marks a focus move
-  keeps, `transfer`'s destination, the closed list of the multi-close
-  edits, a preview that shares its opener's group, link repair's "last
-  in reading order", and edits that change nothing but push an undo
-  entry. Done when each contract above refuses an always-refusing and a
-  wrong-place body, and each of the others is fixed, shown to hold, or
-  put to the owner.
+  Also in those batches, and known before: link repair takes the tree's
+  last leaf, not the last in reading order (L1-13); the first thread
+  opened from a timeline may cover another conversation (L1-14); and an
+  edit that changes nothing pushes an undo entry (L1-17). Done when each
+  contract above refuses an always-refusing and a wrong-place body, and
+  each of the last three is fixed, shown to hold, or put to the owner.
 
-- [ ] Audit the verified core's existing specs once
-      ([D89](docs/architecture.md#decision-records)), which froze before
-      the rule that each is audited. Fresh Opus 5.5 agents at `high`, in
-      batches of a few components, follow
-      [verus-auditor.md](.claude/agents/verus-auditor.md); Fable audits
-      the high-stakes components again. Not started; the owner says
-      when. Done when every component of verification.md's summary has
-      an audit named in the ledger and each finding is fixed, answered,
-      or a `TODO.md` item or Q-number of its own.
+- [ ] Fable's second look at the high-stakes specs of the one-time audit
+      ([D89](docs/architecture.md#decision-records)). Every component of
+      verification.md's summary was audited on 2026-12-16 by agents on
+      Opus 5.5 at `high`
+      ([core specs](docs/audits/2026-12-16-core-specs.md), and the
+      ledger's entry of that day). The items below and Q332 to Q340 hold
+      the findings. Left: Fable audits the high-stakes components again.
+      Not started; the owner says when. Done when the ledger names that
+      audit, and each finding of it is fixed, answered, or a `TODO.md`
+      item or Q-number of its own.
+
+- [ ] Specifications that say the wrong thing, from the one-time audit
+  ([core specs, 2026-12-16](docs/audits/2026-12-16-core-specs.md), where
+  each finding has its input and the sentence of the design it misses).
+  The code does what is proved; the proved statement is wrong, so each
+  needs the verus-specifier, then the verus-auditor and the verus-prover
+  (D89). In use today:
+  - R-1: the redactor stops an encoded alias at `&` or `'`, so the rest
+    of it stays in the log line (LR-1's grammar for encoded forms).
+  - R-2: a match that ends inside a secret or another ID leaves the rest
+    of that secret in clear.
+  - RT-1: a spoiler at the nesting limit loses its spoiler and is shown.
+    Text inside a spoiler must never be kept without it.
+  - RT-2: a formatted body that leaves only empty nodes counts as
+    content, so the row is blank instead of showing `body`.
+  - S-3: the profile `default` may extend another profile.
+  - S-5 and S-11: `inspect` names a layer that did not give the value (a
+    layer that tightened it is never the winner), and the same set in
+    another order counts as limited and as a sync conflict.
+  - C-1: ten undrawn rows before the oldest selectable row stop `g g`
+    and `k` from ever loading older history. C-2: with no row selected,
+    the step after a loaded page (D82) asks nothing.
+  - P-2: a new message is not announced while one of the account's own
+    messages is unsent or failed, because matrix-sdk-ui then inserts the
+    row instead of pushing it.
+  - KT-2: a short binding added after a longer one makes the longer one
+    unreachable, and `conflict_findings` reports nothing; the design's
+    account of GPUI's pending flag has the same mistake.
+  - K-2: a row first seen in an event panel is never asked for again in
+    the run. K-3: a pooled result stays shown after the account itself
+    refuses the sender.
+  - L2-5: after a damaged region is replaced, a focus history that leads
+    to a hidden dock costs the session every link. L2-6: `dock_extents`
+    draws docks that a zoom hides.
+
+  Not reached today: G-1 (a `Hidden` declaration cancels another
+  module's aggregation or item), V-1 (a sync report takes a `tor`
+  account out of "waiting for Tor" while its bridge is down), V-3
+  (stopping a paused account's actor loses the pause), R-3 (an
+  `Authorization` header as Rust's `Debug` prints one), RT-6, KT-5. Done
+  when each is corrected and proved, or the design is changed to match
+  it with the owner's word.
+
+- [ ] Encrypted text and keys: where the key pool's shell departs from
+      the design (audit batch
+      [K](docs/audits/2026-12-16-core-specs/K.md)). K-1: a result that
+      arrives after `key_pool.enabled` is turned off is shown and stays
+      shown, because `settle` checks only that both accounts run. K-4: a
+      pooled event that is not a message, such as a poll or a sticker,
+      disappears from the timeline. Smaller: K-7 (a reply can ask about
+      a root the account decrypted itself) and K-8 (an account is still
+      asked after the row was decrypted). Done when a test turns the
+      pool off during an ask and sees nothing shown, and one pools a
+      poll and a sticker and sees a row for each.
+
+- [ ] A public read receipt is sent where the room's settings say not to
+      (audit batch [S](docs/audits/2026-12-16-core-specs/S.md)). S-1:
+      marking a thread read does not read the room's own
+      `privacy.receipts.public`, so a room set to private receipts still
+      gets a public one. S-2: a `[thread]` condition block never
+      applies, because the shell never says the context is a thread.
+      Done when a test marks a thread read in such a room and sees a
+      private receipt, and one resolves a setting through a `[thread]`
+      block.
+
+- [ ] `kyubi-ctl fixture reset` deletes whatever directory
+      `KYUBI_DATA_ROOT` names (audit batch
+      [KT](docs/audits/2026-12-16-core-specs/KT.md), KT-1). The refusal
+      covers `--data-root` only, and a missing `launched.json` does not
+      stop it, although the tool says that it deletes only roots
+      `launch` created. `root_source` (CT-1) is not told that the call
+      is a reset, so the rule belongs there. KT-6: a bare reset starts
+      the fixture `empty` again instead of the one it deleted. Done when
+      a reset refuses a root without `launch`'s own record, whichever
+      way the root was named, and starts the recorded fixture and
+      instance.
+
+- [ ] Storage and removal, the shell's part (audit batch
+      [D](docs/audits/2026-12-16-core-specs/D.md)). D-2: "Remove
+      account" gives no warning of lost history when recovery is set up
+      but key backup is switched off. D-3: on Windows `<data>` is in the
+      roaming profile, against the design; the fix must move an existing
+      installation's data. D-1: the "portable data root" indicator is
+      never shown. D-4: a harness file that does not parse counts as
+      none, so a development build uses the real keyring. D-5: a
+      registry that was set aside is told on stderr only. D-11:
+      `session_place` has no caller. D-12: the SOCKS5 table's reply
+      codes disagree with the proved ones, which fit RFC 1928 better.
+      Done when each is fixed with a test or the document is corrected.
+
+- [ ] Desktop notifications, what the audit found (audit batch
+      [M](docs/audits/2026-12-16-core-specs/M.md)). M-1: on Linux a
+      message's text and a display name reach the notification daemon
+      unescaped, where the specification allows markup with links. M-2:
+      on Linux a merged notification stands beside the first, since GPUI
+      gives no ID to replace. M-3: an account that has not started yet
+      is missing from the list of own accounts, so its messages notify.
+      M-4: a thread reply that is not `m.room.message`, an undecryptable
+      one included, skips the thread rule. Also M-8, recorded under "The
+      owner's answers of 2026-12-12 in the core": at `full` an encrypted
+      room's text is shown, which the egress inventory says never
+      happens, so it comes first. Done when each has a test, and the
+      inventory says what the code does.
+
+- [ ] A link to an alias opens a joined room that only claims it (audit
+      batch [N](docs/audits/2026-12-16-core-specs/N.md), N-3).
+      `link_opens` takes a room's `m.room.canonical_alias` at its word,
+      alternative aliases included, so a room can make links to another
+      room's alias open itself. Intended outcome: the alias is resolved
+      at its server, or the claim is checked before the room opens. Done
+      when a test with two joined rooms, one claiming the other's alias,
+      opens the right one or asks.
+
+- [ ] The Tor gates close late when the helper dies (audit batch
+      [N](docs/audits/2026-12-16-core-specs/N.md), N-5). The supervisor
+      reports an exit only once the helper's standard output has ended
+      and the process has been waited for, so a helper that closes its
+      output but lives on, or exits while a child holds the pipe open,
+      leaves the gates open. Nothing leaves around Tor, since the
+      clients still point at the helper. Done when either event alone
+      closes the gates and a supervisor test shows both. The app does
+      not start the supervisor yet.
+
+- [ ] Attachment review, what the audit found (audit batch
+      [AT](docs/audits/2026-12-16-core-specs/AT.md)). AT-2: `alt-c`
+      pressed before the findings are known counts as their
+      confirmation. AT-4: an item whose parser reads only part of it
+      (XMP in HEIC and AVIF, parts of PDF and Office files) is reported
+      as fully read with nothing found, so it is sent without a
+      question. AT-3: lofty both strips an audio file and says that it
+      is clean, so a chunk it does not know passes. AT-6: the contract
+      has the shell report kyubi's own orientation block as a finding;
+      the present code filters it out. Done when a confirmation counts
+      only for findings that were shown, and a partly read item is
+      reported as partly read.
+
+- [ ] A network outage is shown as an error (audit batches
+      [V](docs/audits/2026-12-16-core-specs/V.md), V-4, and
+      [P](docs/audits/2026-12-16-core-specs/P.md), P-1). matrix-sdk-ui
+      enters `Offline` only with its offline mode, which kyubi does not
+      use (D73), so a lost network reaches the core as `Error`. The
+      account then never shows "offline", and `sync_returned` can never
+      be true, so a poll's failed back-fill would not be asked for again
+      once "Timed delays in the shell" wires it. Intended outcome: the
+      shell tells a network failure from another error, or offline mode
+      is used; D73 changes by a new record. Done when a test that drops
+      the network and restores it sees `Offline`, `Syncing` and a
+      return.
+
+- [ ] The layout in the shell, what the audit found (audit batches
+      [L1](docs/audits/2026-12-16-core-specs/L1.md) and
+      [L2](docs/audits/2026-12-16-core-specs/L2.md)). L2-4: the shell
+      never asks `dock_extents`, so an auto-hide dock without focus, a
+      dock that yields in a narrow window and the docks behind a zoom
+      keep an empty band. L1-15: after a thread opens, the shell makes
+      the group that has focus the timeline's thread place, for a docked
+      timeline, an already open thread and a refused open too; the rule
+      belongs in the core's open. L1-16: with `threads.open_in = "tab"`
+      and `threads.tab_replaces` off, `t` opens a second panel of an
+      open thread, and puts a docked timeline's thread in the dock.
+      L1-23: choosing a tab ends another tab's preview. Needs L2-6
+      first. Done when view tests show each.
+
+- [ ] A vote can drop an earlier answer (audit batch
+      [P](docs/audits/2026-12-16-core-specs/P.md)). P-4: between the
+      echo of the first toggle, or the end of the back-fill, and
+      `publish`, `PollWatch::vote` reads relations older than the notes
+      beside them, so a second toggle sends a ballot without the first
+      answer (D67). P-7: a back-fill that held undecryptable events
+      counts as complete. Read in the source, not reproduced. Done when
+      a test holds `publish` back, toggles twice and sees both answers.
+
+- [ ] Rooms the navigator and the space browser show wrongly (audit
+      batch [RL](docs/audits/2026-12-16-core-specs/RL.md)). RL-1: each
+      tab, and the account's whole room list, stops at 200 rooms, since
+      nothing asks matrix-sdk-ui for another page; the rest cannot be
+      reached from the navigator. RL-6: while the SDK replaces the space
+      lists, the browsed tab shows every room of every space, or none.
+      RL-5: a removed account stays marked as joined on the browser's
+      rows. RL-8: a failed read of the power levels becomes Matrix's
+      defaults, so an edit the server refuses is offered. Done when a
+      test with 201 rooms reaches the last, and each of the others has a
+      test.
+
+- [ ] Smaller findings of the one-time audit
+      ([core specs, 2026-12-16](docs/audits/2026-12-16-core-specs.md)):
+  - S-4: `appearance.mode` has no effect. S-8: `pick_profile` cannot be
+    told which window a new one was opened from.
+  - R-4: nothing warns of a non-compliant user ID; `compliant()` has no
+    caller (R-9, in Q334, first).
+  - C-4: an event panel does not move its selection when the selected
+    row goes. C-5: GPUI's scroll event gives the range before the
+    scroll, so paging can come one event late.
+  - KT-4: the palette does not rank recently run actions first. KT-10:
+    which-key ignores `keyboard.which_key_delay`.
+  - P-5: on Windows, two equal announcements in a row are spoken once.
+    P-8: a polite announcement can replace a failure before it is read.
+  - G-3: `on_ready` can run before the first sync response. G-4 and
+    G-10: the declaration check accepts a default, a merge kind or a
+    switch that the design rules out.
+  - RT-8: the text of a `style` or `script` inside an SVG is shown.
+  - M-6: a merged notification takes the room's encryption from the last
+    event alone.
+
+  Done when each is fixed or dropped with a reason.
 
 - [ ] Every other verified component, in
   [verification.md](docs/verification.md#order-of-work)'s order. Left:

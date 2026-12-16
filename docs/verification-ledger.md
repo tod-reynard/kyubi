@@ -31157,3 +31157,51 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: `do_answer` names every kind in its `match`, so a kind
   added later does not build until someone says what it answers. No gap
   in the specification was noticed while proving.
+
+### 2026-12-16, every component's specification audited once, not a proof attempt
+
+- **Component and properties**: all 40 components of verification.md's
+  summary, whose specifications froze before
+  [D89](architecture.md#decision-records) had each audited before its
+  proof. The record, with every finding and where it went, is
+  [audits/2026-12-16-core-specs.md](audits/2026-12-16-core-specs.md).
+  Audited tree: `62a688f1`. By batch: AT (component 17); C (32, 36); D
+  (7, 19, 20); G (8, 29, 30, 31); K (3, 5); KT (15, 33, 35); L1 and L2
+  (1); M (9, 10, 11); N (13); P (26, 27, 34); R (4, 6); RL (14, 22, 28,
+  38, 40); RT (16, 37, 39); S (2, 12, 21, 23); V (18, 24, 25). Nothing
+  was specified or proved.
+- **Kind**: core (`kyubi-core` and `kyubi-socks`), and the shell's calls
+  of it.
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: 16 agents on `claude-opus-5-5` at `high`, each a
+  T3 Code child task (Claude Code harness) following `verus-auditor.md`;
+  none called the harness's advisor tool. D89 names Fable 5.2 for an
+  audit before a proof; this one ran on Opus by D89's entry for the
+  older specs. The session that started them, also on `claude-opus-5-5`,
+  read the source again for the findings it filed as wrong.
+- **Size**: no code or proof changed.
+- **Effort**: one audit of each batch on 2026-12-16, and three runs of
+  Verus on scratch copies that held the layout auditors' wrong bodies.
+- **Exec bugs a failed proof exposed**: none; no proof was attempted.
+- **Second statements**: none added.
+- **Mutants**: 26 wrong bodies of the layout tree, written by the two
+  layout auditors; the record's
+  [The wrong bodies](audits/2026-12-16-core-specs.md#the-wrong-bodies)
+  has what Verus made of each.
+- **Second check**: none.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: this entry is the *Spec review* of every component
+  above by an agent that did not write it: 186 findings, 72 WRONG (44 of
+  them in the shell), 33 WEAK and 81 DOUBT, which are in `TODO.md`,
+  under "Verified core", and in Q332 to Q340, or were known. Fable's
+  audit of the high-stakes components is left. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Left unverified**: nothing changed.
+- **Notes**: two findings were fixed the same day before this entry,
+  both in the shell: a constant given to a proved check in place of
+  `network.require_tor` (N-2), and a token that could go unsaved (V-2).
+  Proofs could show neither, since the proved functions answered rightly
+  for what they were given.
