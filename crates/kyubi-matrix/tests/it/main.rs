@@ -77,6 +77,8 @@ mod room_list;
 mod send;
 #[path = "../send_as.rs"]
 mod send_as;
+#[path = "../session_saving.rs"]
+mod session_saving;
 #[path = "../space_edits.rs"]
 mod space_edits;
 #[path = "../space_parent.rs"]

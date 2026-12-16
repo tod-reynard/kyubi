@@ -525,7 +525,14 @@ built. Its client takes the settings its own scope resolves
 `SessionChange` has two variants *[source]* (L190):
 
 - `TokensRefreshed`: write the new `Client::session()` to the keyring at
-  once. A lost refresh token signs the account out.
+  once. A lost refresh token signs the account out. The SDK's channel
+  holds one change (authentication/mod.rs L125), so a second change sent
+  before the first is read replaces it; the actor then writes the
+  session, since the lost change may have been a refresh, and keeps
+  listening (2026-12-16). When the actor stops, the task ends only after
+  the write it is in and after a change that still waits, so a token
+  refreshed as kyubi quits is saved, and nothing is written after a
+  removal has deleted the account's secrets.
 - `UnknownToken(UnknownTokenErrorData)`: the server no longer accepts
   the access token. `UnknownTokenErrorData` is a non-exhaustive struct
   with one field, `soft_logout: bool` *[source]*

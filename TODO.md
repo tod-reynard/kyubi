@@ -7935,6 +7935,25 @@ choices as `D`-records.
 
 ## Done
 
+- [x] A burst of session changes ended the task that saves refreshed
+      tokens. matrix-sdk's session channel holds one change; when a
+      second arrived before the first was read, the account actor took
+      the receiver's `Lagged` error for the end of the channel, so no
+      later refreshed token was written, which signs the account out at
+      a later start, and a rejected token was never reported (found
+      2026-12-16 by the audit of the verified core's specs). Fixed
+      2026-12-16: a lag writes the session as it is now, and the task
+      keeps listening (`account/actor/session.rs`). The task now also
+      ends only after the write it is in and a change that still waits:
+      before, stopping the actor left a write running, which could put
+      back the session of an account that was just removed, and dropped
+      a token refreshed as kyubi quit (found by the review of D90).
+      Tests:
+      `changes_in_quick_succession_lose_neither_a_token_nor_a_rejection`,
+      `an_end_waits_for_the_write_and_for_the_change_behind_it` and
+      `a_stop_waits_for_the_session_being_written`, the last through an
+      actor whose server refreshes its token.
+
 - [x] A copy that failed is reported as made. `timeline::CopySource`
       (`workspace/source.rs`), `timeline::CopyPermalink` and the copy of
       a link (`workspace/link_opener.rs`) call GPUI's
