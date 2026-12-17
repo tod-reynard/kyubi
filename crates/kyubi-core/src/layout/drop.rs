@@ -604,10 +604,16 @@ impl Layout {
         let moved = match dragged {
             Dragged::Panel(p) => Some(p),
             Dragged::Context(key) => self.find(key),
-            // A stub (D71): the verus-prover writes what a group's drop
-            // does. It refuses every one, which the contract refuses.
-            Dragged::Group(_) => {
-                return DropPlan::Refused;
+            Dragged::Group(h) => {
+                proof {
+                    // A group that shows a start panel has one tab (WF-10).
+                    self@.now.lemma_node(g);
+                    self@.now.lemma_tab(g, 0);
+                    if replaces_start(self@.now, g) {
+                        assert(self@.now.tabs(g).len() == 1);
+                    }
+                }
+                return self.drop_whole_group(navigator, sidebar, h, g, at);
             },
         };
         let Some(p) = moved else {
@@ -697,6 +703,55 @@ impl Layout {
                 Dest::Beside(g, dir),
             ),
             _ => DropPlan::Move(p, Dest::Into(g, self.drop_index(g, at))),
+        }
+    }
+
+    /// DP-3 to DP-5 for a whole tab group: what dropping group `h` on the
+    /// live group `g` does, `sidebar` being the navigator's sidebar.
+    fn drop_whole_group(
+        &self,
+        _navigator: ContextKey,
+        sidebar: Option<NodeId>,
+        h: NodeId,
+        g: NodeId,
+        at: DropAt,
+    ) -> (r: DropPlan)
+        requires
+            self@.now.is_group(g),
+            sidebar == spec_sidebar(self@.now, _navigator),
+        ensures
+            r == spec_drop_group(self@.now, _navigator, h, g, at),
+            r matches DropPlan::JoinGroup(x, y, index) ==> {
+                let len = self@.now.tabs(g).len();
+                let start = replaces_start(self@.now, g);
+                &&& x == h
+                &&& y == g
+                &&& match at {
+                    DropAt::Body(_, DropZone::Centre) => index == len,
+                    DropAt::Body(_, DropZone::Edge(_)) => start && index == len,
+                    DropAt::Tab(_, i) => if i < len && !start {
+                        index == i
+                    } else {
+                        index == len
+                    },
+                }
+            },
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        if !self.arena.is_group(h) || self.shows_start(h) || is_node(sidebar, h) {
+            return DropPlan::Refused;
+        }
+        if h.same(g) {
+            return DropPlan::Nothing;
+        }
+        match at {
+            DropAt::Body(_, DropZone::Edge(dir)) if !self.shows_start(g) => DropPlan::MoveGroup(
+                h,
+                Dest::Beside(g, dir),
+            ),
+            _ => DropPlan::JoinGroup(h, g, self.drop_index(g, at)),
         }
     }
 
@@ -853,11 +908,29 @@ impl Layout {
                 _ => false,
             },
     {
-        // A stub (D71): the verus-prover writes the body. It moves nothing,
-        // which the contract refuses. It reads its arguments so that the
-        // build without Verus has none unused.
-        let _ = (self, navigator, dir);
-        DropPlan::Refused
+        proof {
+            use_type_invariant(self);
+        }
+        let focus = self.arena.focus();
+        let next = self.arena.neighbour(dir, false);
+        let at = match next {
+            Some(t) => DropAt::Body(t, DropZone::Edge(dir)),
+            None => DropAt::Body(focus, DropZone::Centre),
+        };
+        proof {
+            let m = self@.now;
+            m.lemma_node(m.focus);
+            // The focused panel is a start panel exactly when the group's
+            // first tab is: a start panel is alone in its group (WF-10).
+            m.lemma_tab(m.focus, 0);
+            m.lemma_tab(m.focus, m.nodes[m.focus].kind->active as int);
+            if let Some(t) = next {
+                // The neighbour is in the focused group's region.
+                assert(cand_pred(m, m.focus, dir, false)(t));
+                assert(is_cand(m, m.focus, dir, t));
+            }
+        }
+        self.drop_plan(navigator, Dragged::Group(focus), at)
     }
 }
 

@@ -32466,3 +32466,128 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the helpers of `move_group` were given their assertions and invariants
   by the specifier, to learn whether the statements hold, and the prover
   may replace them. No exec statement changed.
+
+### 2026-12-17, Drops and layout tree (a whole tab group, D102), verified
+
+- **Component and properties**: [44. Drops](verification.md#44-drops),
+  DP-3 to DP-5 and DP-7 to DP-11 as amended for
+  [D102](architecture.md#decision-records), and
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  LT-56 and LT-33. This entry continues the one before it. Proved, on
+  the spec as frozen (commit `496df0278`) and without changing a public
+  contract, a property lemma or a specification function: the three
+  items that entry left, `Layout::join_group`, `Layout::move_group_plan`
+  and the arm of `Layout::drop_plan` for a group. Not proved: none of
+  the numbered properties; what they leave out is under "Not proved" in
+  section 44.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification, audit and second freeze: as the entry before this one
+    says. The specifier got nothing back.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a Claude
+    Code subagent of the T3 Code thread that writes the shell's side, in
+    its worktree and on its branch. The definition asks for effort high;
+    the harness ran the session with a reasoning-effort setting of 15.
+    No switch of model, and the advisor tool was not called.
+
+- **Size**: from the diff against the frozen commit, 612 lines added and
+  14 removed in `drop.rs`, `edit.rs` and `relocate.rs`. Of these,
+  `join_group_op` is 316 lines, about 90 of them exec and the rest its
+  contract, loop invariants and proof blocks, and
+  `lemma_join_group_post` 189 lines of proof; `drop_whole_group` and
+  `move_group_plan` add about 35 exec lines and 40 of contract and
+  proof. Not counted by a script.
+
+- **Effort**: one agent session, from 22:12 UTC to about 22:45 UTC, with
+  no compaction. Nothing compiled on the machine (D93). The bodies and
+  their proofs were written together and went to CI at 22:18 UTC; the
+  bodies were committed at about 22:30 UTC, before the last proof run,
+  so that the shell's tests could use them. The runs, each of the whole
+  crate with `--no-cheating`:
+  1. Run 50171296968, the bodies with a first draft of every proof: 4444
+     verified, 3 errors, and clippy refused one unused argument (the
+     navigator key of `drop_whole_group`, read only by its contract).
+     The errors: `drop_plan`'s clause for `JoinGroup` and
+     `move_group_plan`'s clause for `Refused`, both lacking WF-10 (a
+     start panel is alone in its group) and, for the second, that the
+     neighbour is in the focused group's region; and an assertion of the
+     prover's in `join_group_op` that was false, `index + a` within the
+     joined tabs when `into` shows a start panel, where `index` may be 1
+     and the body uses `a` alone. A wrong hint, not a wrong body.
+  2. Run 50172235516: clippy passes; 4446 verified, 1 error, the
+     precondition of `lemma_tab` in `drop_plan`, which needed
+     `lemma_node` first.
+  3. Run 50173038740: 4446 verified, 1 error, the clause for `JoinGroup`
+     again: the spec function of a group's drop was not unfolded far
+     enough. `cargo nextest run -p kyubi-core` ran 0 tests: the crate
+     has none of its own.
+  4. Run 50173877661, with that clause stated in the helper's contract:
+     4447 verified and 0 errors, in 159 s by `--time`, with
+     `--check-toolchain`; clippy on the crate with warnings denied
+     passed in the same run. The run is marked failed only because the
+     Verus driver's own warnings (`unreachable pub`, `missing_docs`)
+     were denied, as `just verify` avoids with
+     `CARGO_BUILD_WARNINGS=warn`.
+  5. Run 50175239480, the gate on the sources of the commit that records
+     this entry, as `just verify` runs it (`CARGO_BUILD_WARNINGS=warn`,
+     `--check-toolchain`): clippy on the crate with warnings denied
+     passes, Verus gives 4447 verified and 0 errors in 121 s by
+     `--time`, and `scripts/verus-api-check.py` has 0 findings.
+
+  The proofs were not trimmed: no hint was taken out to see whether it
+  is needed.
+
+  The shell's tests did not run here. `kyubi-ui` at the frozen commit
+  does not build (run 50173046363): its matches on `DropPlan` lack the
+  two variants the freeze added, which the uncommitted work of the
+  thread that writes the shell's side handles.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Exec changed**: the bodies the specifier left. `join_group` runs the
+  new `join_group_op` on a copy of the arena: `take_group_out`, the tabs
+  put into `into` by `replace_panel` and `add_panel` as `merge_op` does,
+  `activate` and `finish`. `drop_plan`'s arm for a group calls the new
+  `drop_whole_group`, which uses `drop_index` for the place.
+  `move_group_plan` finds the neighbour with `neighbour`, as `move_plan`
+  does.
+
+- **Contracts of private helpers changed**: none of the existing ones.
+  New: `join_group_op`, `lemma_join_group_post` and `drop_whole_group`,
+  whose contract states the cases of `JoinGroup` in the terms of
+  `drop_plan`'s clause as well as `spec_drop_group`.
+
+- **Second statements**: as the entry before this one lists them; all
+  are now proved.
+
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  list of 44 in the entry before this one stands, for the independent
+  mutation pass.
+
+- **Second check**: none yet, as in the entry before this one; owed by
+  neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as the entry before this one says; the second freeze
+  has not been audited, nor reviewed by a person. The proof found no
+  statement that is wrong. Neither component is on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the shell's part and the rest of "Not proved" in
+  section 44.
+
+- **Notes**: the start panel that `into` may show is replaced by the
+  first tab, so the index a join is given does not matter there, and
+  `joined_active` is then the active index of `g` alone; the body
+  computes `index + a` only for a group without one.

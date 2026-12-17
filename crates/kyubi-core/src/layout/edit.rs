@@ -1345,11 +1345,23 @@ impl Layout {
                 ),
             },
     {
-        // A stub (D71): the verus-prover writes the body. It refuses every
-        // join, which the contract refuses. It reads its arguments so that
-        // the build without Verus has none unused.
-        let _ = (&*self, group, into, index);
-        Err(EditError::Stale)
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut arena = self.arena.dup();
+        let np = self.next_panel;
+        match arena.join_group_op(group, into, index, np, self.start) {
+            Err(e) => Err(e),
+            Ok(start) => {
+                let closed: Vec<ClosedPanel> = Vec::new();
+                let np2 = match start {
+                    Some(_) => np + 1,
+                    None => np,
+                };
+                self.commit(arena, np2, true, true, None, &closed);
+                Ok(start)
+            },
+        }
     }
 
     /// Focuses region `d`'s most recent tab group in the focus history,
