@@ -1,0 +1,602 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The form that adds an account
+//! ([accounts-and-crypto.md, Adding an account](../../../../docs/accounts-and-crypto.md#adding-an-account);
+//! [ui-and-keyboard.md, Views](../../../../docs/ui-and-keyboard.md#views)).
+//!
+//! `account_manager::Add` (the navigator's `+`, and `a` in the account
+//! manager) opens it in an account manager panel, and so does opening the
+//! account manager while there is no account. It has a field for the
+//! homeserver, one for the user and a masked one for the password. `tab`
+//! and `shift-tab` move between them (`add_account::NextField`,
+//! `PrevField`), `enter` goes on to the next field and in the last one logs
+//! in (`add_account::Submit`), and `escape` closes the form
+//! (`add_account::Cancel`).
+//!
+//! Nothing is sent before `Submit`, discovery included. The account
+//! connects directly, and the form says so before it is sent: the manager
+//! can add no other kind yet (TODO.md). The password leaves the field as
+//! the login starts, whatever comes of it. The form logs nothing that was
+//! typed, the accessibility tree reads no value from any field, and the snapshot
+//! says only how much of the first two there is and whether there is a
+//! password. A login goes on when its form or panel is gone; its outcome
+//! reaches only the form that sent it ([`FormRef`]), never a later one in
+//! the same panel.
+
+use std::collections::HashMap;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Action, AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
+};
+use gpui_base::input::{Input, InputAccessibility, InputState};
+use kyubi_core::navigator::Step;
+use kyubi_matrix::account::manager::AddFailure;
+
+use super::{Workspace, move_in};
+use crate::a11y;
+use crate::accounts::AddPassword;
+use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::views::ViewKind;
+
+/// The form's actions, and the one that opens it.
+pub mod actions {
+    gpui::actions!(
+        account_manager,
+        [
+            /// Add an account: opens the form for its homeserver, user and
+            /// password.
+            Add,
+        ]
+    );
+    gpui::actions!(
+        add_account,
+        [
+            /// Go to the form's next field.
+            NextField,
+            /// Go to the form's previous field.
+            PrevField,
+            /// Log in with what the form holds, and add the account.
+            Submit,
+            /// Close the form without adding an account.
+            Cancel,
+        ]
+    );
+}
+
+/// How the account will reach its server, said before anything is sent.
+const ROUTE: &str = "This account will connect directly: the servers it contacts see this \
+     computer's IP address. Accounts over Tor or a proxy cannot be added here yet.";
+
+/// One of the form's actions, as [`Workspace::add_step`] takes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AddAct {
+    Next,
+    Prev,
+    Submit,
+    Cancel,
+}
+
+/// Why the form is still open after a try.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Problem {
+    /// A field is empty; nothing was sent.
+    Empty,
+    /// The login did not add an account.
+    Failed(AddFailure),
+}
+
+impl Problem {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Empty => "empty",
+            Self::Failed(failure) => failure.name(),
+        }
+    }
+
+    fn text(self) -> &'static str {
+        match self {
+            Self::Empty => "Fill in the homeserver, the user and the password.",
+            Self::Failed(failure) => match failure {
+                AddFailure::Address => {
+                    "That is not a homeserver: enter a server name such as example.org, or its \
+                     https address."
+                }
+                AddFailure::NotAllowed => {
+                    "That homeserver cannot be used: it needs an https address, and an onion \
+                     service needs Tor."
+                }
+                AddFailure::NoServer => "No Matrix homeserver answered there.",
+                AddFailure::NoSlidingSync => {
+                    "That homeserver does not support simplified sliding sync, which is needed \
+                     to read rooms."
+                }
+                AddFailure::TorRequired => {
+                    "The setting network.require_tor is on, and this account would not use Tor. \
+                     Nothing was sent."
+                }
+                AddFailure::Credentials => "The homeserver refused the user or the password.",
+                AddFailure::TooManyTries => {
+                    "The homeserver wants a pause before another try. Wait a few minutes."
+                }
+                AddFailure::NoPasswordLogin => {
+                    "The homeserver did not take the login: it may not offer password login."
+                }
+                AddFailure::Closed => "The homeserver has closed or locked this user's account.",
+                AddFailure::Login => "The homeserver did not complete the login. Try again later.",
+                AddFailure::Unclear => {
+                    "No answer to the login came back, and the homeserver may have accepted it. \
+                     Before another try, look in another client for a new device of this user \
+                     and sign it out."
+                }
+                AddFailure::SignedIn => {
+                    "The homeserver accepted the login, but the account could not be set up \
+                     here. The log says which step failed. Before another try, sign the new \
+                     device out in another client."
+                }
+                AddFailure::Local => {
+                    "The account could not be set up on this computer. The log says which step \
+                     failed."
+                }
+            },
+        }
+    }
+}
+
+/// One form that was opened: what a login that is out keeps of it. Panel
+/// numbers are given again after a layout change, and a form can be closed
+/// and opened again in one panel, so the number alone is not enough.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct FormRef {
+    panel: u64,
+    id: u64,
+}
+
+/// One panel's open form.
+pub(super) struct AddForm {
+    /// Which of the window's forms it is.
+    id: u64,
+    homeserver: Entity<InputState>,
+    user: Entity<InputState>,
+    password: Entity<InputState>,
+    /// Whether its login is out.
+    sending: bool,
+    problem: Option<Problem>,
+}
+
+impl AddForm {
+    /// The fields, top to bottom.
+    fn fields(&self) -> [&Entity<InputState>; 3] {
+        [&self.homeserver, &self.user, &self.password]
+    }
+}
+
+/// The account manager panels' forms.
+#[derive(Default)]
+pub(super) struct AddForms {
+    /// The open forms, by `PanelId`.
+    open: HashMap<u64, AddForm>,
+    /// How many the window has opened: the last one's `id`.
+    opened: u64,
+}
+
+impl AddForms {
+    /// The form `form` names, while it is still open.
+    fn get_mut(&mut self, form: FormRef) -> Option<&mut AddForm> {
+        self.open.get_mut(&form.panel).filter(|f| f.id == form.id)
+    }
+}
+
+/// An open form, without its text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AddSnap {
+    /// How many characters the homeserver field holds.
+    pub homeserver_chars: usize,
+    /// How many characters the user field holds.
+    pub user_chars: usize,
+    /// Whether the password field holds anything.
+    pub password: bool,
+    /// Whether the login is out.
+    pub sending: bool,
+    /// Why the last try added no account.
+    pub problem: Option<&'static str>,
+}
+
+/// A field of the form, named under the panel's `accessibility_id`. No
+/// field's value is exposed: the first two name a server and a user.
+fn field(
+    (label, placeholder): (&'static str, &'static str),
+    id: String,
+    masked: bool,
+    window: &mut Window,
+    cx: &mut Context<'_, Workspace>,
+) -> Entity<InputState> {
+    cx.new(|cx| {
+        let mut state = InputState::new(window, cx)
+            .placeholder(placeholder)
+            .masked(masked);
+        state.set_accessibility(
+            InputAccessibility::new(Some(Role::TextInput))
+                .with_label(Some(label.into()))
+                .with_accessibility_id(Some(id.into()))
+                .with_value_exposed(false),
+        );
+        state
+    })
+}
+
+impl Workspace {
+    /// `workspace::OpenAccountManager`: the account manager, and with no
+    /// account to manage, its form. While the accounts of the registry are
+    /// still being listed there may be some, so no form opens.
+    pub(super) fn open_account_manager(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.open_view(ViewKind::AccountManager, window, cx);
+        if self.live_accounts().is_empty() && self.pending_logins == 0 {
+            self.open_add_form(window, cx);
+        }
+    }
+
+    /// `account_manager::Add`: the account manager with its form open and
+    /// the first field focused.
+    pub(super) fn add_account(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.open_view(ViewKind::AccountManager, window, cx);
+        self.open_add_form(window, cx);
+    }
+
+    /// Opens the focused account manager's form and focuses it. One that is
+    /// open already keeps what was typed.
+    fn open_add_form(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(panel) = self.focused_manager() else {
+            return;
+        };
+        if self.removing(panel) || self.renaming(panel) {
+            self.status = Some("Refused: close the open dialog first (escape)".into());
+            cx.notify();
+            return;
+        }
+        let AddForms { open, opened } = &mut self.adding;
+        let form = open.entry(panel).or_insert_with(|| {
+            *opened += 1;
+            let base = format!("kyubi.panel.account_manager.{panel}.add");
+            let homeserver = field(
+                ("Homeserver", "example.org"),
+                format!("{base}.homeserver"),
+                false,
+                window,
+                cx,
+            );
+            let user = field(("User", "name"), format!("{base}.user"), false, window, cx);
+            let password = field(
+                ("Password", ""),
+                format!("{base}.password"),
+                true,
+                window,
+                cx,
+            );
+            AddForm {
+                id: *opened,
+                homeserver,
+                user,
+                password,
+                sending: false,
+                problem: None,
+            }
+        });
+        let handle = form.homeserver.read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Whether account manager `panel` holds its form open: its key context
+    /// then says `adding`.
+    pub(super) fn adding_account(&self, panel: u64) -> bool {
+        self.adding.open.contains_key(&panel)
+    }
+
+    /// Carries out one of the form's actions on the focused panel's form.
+    pub(super) fn add_step(
+        &mut self,
+        act: AddAct,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(panel) = self.focused_manager() else {
+            return;
+        };
+        let Some(form) = self.adding.open.get_mut(&panel) else {
+            return;
+        };
+        match act {
+            AddAct::Next | AddAct::Prev => {
+                let fields = form.fields();
+                let at = fields
+                    .iter()
+                    .position(|f| f.read(cx).focus_handle(cx).is_focused(window));
+                let step = if act == AddAct::Next {
+                    Step::Next
+                } else {
+                    Step::Prev
+                };
+                if let Some(field) = move_in(at, fields.len(), step).and_then(|i| fields.get(i)) {
+                    let handle = field.read(cx).focus_handle(cx);
+                    window.focus(&handle, cx);
+                }
+                return;
+            }
+            AddAct::Submit => {
+                if form.sending {
+                    self.status = Some("Refused: the login is running".into());
+                    cx.notify();
+                    return;
+                }
+                let homeserver = form.homeserver.read(cx).value().trim().to_owned();
+                let user = form.user.read(cx).value().trim().to_owned();
+                let password = form.password.read(cx).value().to_string();
+                if homeserver.is_empty() || user.is_empty() || password.is_empty() {
+                    form.problem = Some(Problem::Empty);
+                } else {
+                    form.problem = None;
+                    let field = form.password.clone();
+                    field.update(cx, |state, cx| state.set_value("", window, cx));
+                    let login = AddPassword {
+                        homeserver,
+                        user,
+                        password,
+                    };
+                    let asked = FormRef { panel, id: form.id };
+                    let sending = self.log_in(&login, Some(asked), window, cx);
+                    if let Some(form) = self.adding.get_mut(asked) {
+                        form.sending = sending;
+                    }
+                }
+            }
+            AddAct::Cancel => {
+                if form.sending {
+                    self.status = Some("Refused: the login is running".into());
+                    cx.notify();
+                    return;
+                }
+                let field = form.password.clone();
+                field.update(cx, |state, cx| state.set_value("", window, cx));
+                self.adding.open.remove(&panel);
+                self.sync_focus(window, cx);
+            }
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// The login of `form` added account `index`. While the form is still
+    /// open, it closes, the navigator browses the account, and focus stays
+    /// in the panel the form was in; otherwise the user has gone on to
+    /// something else, and only the status line tells.
+    pub(super) fn account_added(
+        &mut self,
+        form: FormRef,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.notice = Some("Account added".into());
+        if self.adding.get_mut(form).is_none() {
+            return;
+        }
+        self.adding.open.remove(&form.panel);
+        self.browse_account(index, cx);
+        if self.layout.focused_panel().raw() == form.panel {
+            self.sync_focus(window, cx);
+        }
+    }
+
+    /// The login of `form` added no account: the form says why, with the
+    /// homeserver and the user kept, if it is still open.
+    pub(super) fn account_not_added(&mut self, form: FormRef, failure: AddFailure) {
+        if let Some(form) = self.adding.get_mut(form) {
+            form.sending = false;
+            form.problem = Some(Problem::Failed(failure));
+        }
+    }
+
+    /// Forgets the forms of panels that are gone. `live` lists the open
+    /// panels' raw IDs. A login that is out goes on.
+    pub(super) fn keep_add_forms(&mut self, live: &[u64]) {
+        self.adding.open.retain(|raw, _| live.contains(raw));
+    }
+
+    /// A button with a word on it, in an account manager or the navigator:
+    /// `strong` for the one that carries on.
+    pub(super) fn text_button(
+        &self,
+        panel: u64,
+        accessibility_id: String,
+        label: &'static str,
+        strong: bool,
+        action: Box<dyn Action>,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        div()
+            .id(SharedString::from(accessibility_id.clone()))
+            .role(Role::Button)
+            .aria_label(label)
+            .accessibility_id(accessibility_id)
+            .on_click(a11y::click_handler(Some(panel), action))
+            .cursor_pointer()
+            .flex_none()
+            .px(px(12.))
+            .py(px(5.))
+            .rounded(RADIUS_CONTROL)
+            .border_1()
+            .border_color(if strong { t.accent } else { t.divider })
+            .bg(t.surface_raised)
+            .hover(|d| d.border_color(t.border))
+            .text_size(scaled(12.5))
+            .when(strong, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+            .child(label)
+            .into_any_element()
+    }
+
+    /// One field of the form under its label, in key context `context`.
+    fn add_field(
+        &self,
+        label: &'static str,
+        context: &'static str,
+        field: &Entity<InputState>,
+    ) -> gpui::Div {
+        let t = &self.tokens;
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(
+                div()
+                    .text_size(scaled(12.))
+                    .text_color(t.text_muted)
+                    .child(label),
+            )
+            .child(
+                div()
+                    .key_context(context)
+                    .h(scaled(30.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .rounded(RADIUS_CONTROL)
+                    .border_1()
+                    .border_color(t.divider)
+                    .bg(t.background)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .child(Input::new(field)),
+                    ),
+            )
+    }
+
+    /// Account manager `p`'s form, while it is open.
+    pub(super) fn render_add_form(&self, p: u64) -> Option<AnyElement> {
+        let form = self.adding.open.get(&p)?;
+        let t = &self.tokens;
+        let title = "Add an account";
+        let base = format!("kyubi.panel.account_manager.{p}.add");
+        let problem = form.problem.map(|problem| {
+            let text = problem.text();
+            div()
+                .id(SharedString::from(format!("add-problem-{p}")))
+                .role(Role::Alert)
+                .aria_label(text)
+                .accessibility_id(format!("{base}.problem"))
+                .text_color(t.warning)
+                .child(text)
+        });
+        // A login outlives its form: one whose form was closed, or another
+        // panel's, is told here, so nobody sends it twice.
+        let other = (self.pending_logins > usize::from(form.sending)).then(|| {
+            let text = "Another login is still running.";
+            div()
+                .id(SharedString::from(format!("add-other-{p}")))
+                .role(Role::Status)
+                .aria_label(text)
+                .accessibility_id(format!("{base}.other_login"))
+                .text_color(t.text_muted)
+                .child(text)
+        });
+        Some(
+            div()
+                .id(SharedString::from(format!("add-form-{p}")))
+                .role(Role::Dialog)
+                .aria_label(title)
+                .accessibility_id(base.clone())
+                .key_context("AddAccount")
+                .max_w(px(420.))
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .child(
+                    div()
+                        .text_size(scaled(16.))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .child(self.add_field("Homeserver", "AddAccountField", &form.homeserver))
+                .child(self.add_field("User", "AddAccountField", &form.user))
+                .child(self.add_field("Password", "AddAccountPassword", &form.password))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("add-route-{p}")))
+                        .role(Role::Paragraph)
+                        .aria_label(ROUTE)
+                        .accessibility_id(format!("{base}.route"))
+                        .text_size(scaled(12.))
+                        .text_color(t.text_muted)
+                        .child(ROUTE),
+                )
+                .children(other)
+                .children(problem)
+                .child(div().flex().flex_row().items_center().gap(px(8.)).map(|d| {
+                    if form.sending {
+                        d.child(
+                            div()
+                                .id(SharedString::from(format!("add-sending-{p}")))
+                                .role(Role::Status)
+                                .aria_label("Logging in")
+                                .text_color(t.text_muted)
+                                .child("Logging in…"),
+                        )
+                    } else {
+                        d.child(self.text_button(
+                            p,
+                            format!("{base}.submit"),
+                            "Log in",
+                            true,
+                            Box::new(actions::Submit),
+                        ))
+                        .child(self.text_button(
+                            p,
+                            format!("{base}.cancel"),
+                            "Cancel",
+                            false,
+                            Box::new(actions::Cancel),
+                        ))
+                    }
+                }))
+                .into_any_element(),
+        )
+    }
+
+    /// Account manager `p`'s form, for its snapshot.
+    pub(super) fn add_snap(&self, p: u64, cx: &gpui::App) -> Option<AddSnap> {
+        let form = self.adding.open.get(&p)?;
+        let chars = |field: &Entity<InputState>| field.read(cx).value().chars().count();
+        Some(AddSnap {
+            homeserver_chars: chars(&form.homeserver),
+            user_chars: chars(&form.user),
+            password: chars(&form.password) > 0,
+            sending: form.sending,
+            problem: form.problem.map(Problem::name),
+        })
+    }
+
+    /// The fields of account manager `panel`'s form, for a view test.
+    #[cfg(test)]
+    pub(super) fn add_fields(&self, panel: u64) -> Option<[Entity<InputState>; 3]> {
+        self.adding
+            .open
+            .get(&panel)
+            .map(|f| f.fields().map(Clone::clone))
+    }
+
+    /// Account manager `panel`'s form as a login that is out holds it, for
+    /// a view test.
+    #[cfg(test)]
+    pub(super) fn add_sent(&mut self, panel: u64) -> Option<FormRef> {
+        let form = self.adding.open.get_mut(&panel)?;
+        form.sending = true;
+        Some(FormRef { panel, id: form.id })
+    }
+}

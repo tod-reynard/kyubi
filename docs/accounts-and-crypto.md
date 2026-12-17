@@ -335,6 +335,13 @@ unsupported server ends `Stopped`
 
 ### Adding an account
 
+*Built, 2026-12-17:* the account manager's form
+([ui-and-keyboard.md](ui-and-keyboard.md#views)) adds an account by
+password, over the `direct` policy alone, and says so before anything is
+sent. The choice of a policy, OAuth, QR login and the warning about a
+user who is already signed in are not built (TODO.md, "The form for a
+new account").
+
 **Status: proposed**, constrained by [D6][dr], [D13][dr], [D16][dr] and
 [D23][dr]. The device-name and client-metadata rules below are decided
 ([D23][dr]); whether a derived name can be cleared after OAuth is open
@@ -436,7 +443,9 @@ before the account exists are the egress decision's onboarding stage
    `session.enc`), then the registry entry is written, with the next
    free "Account N" as its label unless the user typed one. If the
    process dies in between, the next start finds an orphan store
-   directory with no registry entry and deletes it.
+   directory with no registry entry and deletes it. *Not built:* the
+   orphan check; and an add that failed leaves its store key and store
+   directories (TODO.md, "Removing an account").
 5. **Rebuild on the account's own route.** kyubi drops the onboarding
    `Client` and builds the account's `Client` from the same store
    directories, with the `kyubi-net` client for the account stage: under

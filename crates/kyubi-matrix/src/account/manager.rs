@@ -35,7 +35,9 @@ use kyubi_core::storage::{
 };
 use kyubi_core::timing::{Draw, startup_schedule};
 use kyubi_net::SocksSlots;
+use matrix_sdk::ClientBuildError;
 use matrix_sdk::ruma::UserId;
+use matrix_sdk::ruma::api::error::ErrorKind;
 use tokio::sync::{mpsc, oneshot};
 use tracing::Instrument as _;
 
@@ -65,7 +67,9 @@ pub struct PasswordLogin {
     pub homeserver: String,
     /// The user name or full user ID.
     pub user: String,
-    /// The password; dropped once the login request is sent.
+    /// The password; dropped once the login and the SDK's encryption setup,
+    /// which answers the server's challenge with it, are over and the
+    /// account's client is built.
     pub password: String,
     /// The profile of the window the login was started from, which the
     /// account joins (D37).
@@ -126,6 +130,133 @@ pub enum AddError {
     /// No seed could be drawn for the account's server-facts timer.
     #[error("no random seed for the account's timer")]
     Seed(#[source] StoreError),
+}
+
+/// Why an account was not added, as far as a person can act on it: what the
+/// add-account form says. It names no server and no user.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AddFailure {
+    /// The homeserver is neither a server name nor a URL.
+    Address,
+    /// The core refused the homeserver (NP-1, NP-2): not `https`, or an
+    /// onion service without Tor.
+    NotAllowed,
+    /// No Matrix homeserver answered at that address.
+    NoServer,
+    /// The server offers no simplified sliding sync (D13).
+    NoSlidingSync,
+    /// `network.require_tor` is on (NP-4).
+    TorRequired,
+    /// The server refused the user name or the password.
+    Credentials,
+    /// The server asks to wait before another try.
+    TooManyTries,
+    /// The server takes no password login.
+    NoPasswordLogin,
+    /// The server closed or locked the user's account.
+    Closed,
+    /// The server answered that it did not complete the login, for another
+    /// reason.
+    Login,
+    /// No answer to the login was read, so the server may have accepted it
+    /// and hold a new device of the user's.
+    Unclear,
+    /// The server accepted the login, so it holds a new device of the
+    /// user's, and the account could not be kept here.
+    SignedIn,
+    /// This computer could not set the account up, and no login was sent.
+    Local,
+}
+
+impl AddFailure {
+    /// The failure's name, for the semantic snapshot.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Address => "address",
+            Self::NotAllowed => "not_allowed",
+            Self::NoServer => "no_server",
+            Self::NoSlidingSync => "no_sliding_sync",
+            Self::TorRequired => "tor_required",
+            Self::Credentials => "credentials",
+            Self::TooManyTries => "too_many_tries",
+            Self::NoPasswordLogin => "no_password_login",
+            Self::Closed => "closed",
+            Self::Login => "login",
+            Self::Unclear => "unclear",
+            Self::SignedIn => "signed_in",
+            Self::Local => "local",
+        }
+    }
+
+    /// Converts the server's error code for a refused login (Client-Server
+    /// API, `POST /_matrix/client/v3/login`). `broken` says the server
+    /// answered with its own fault (a 5xx status), whatever its code.
+    fn from_code(kind: Option<&ErrorKind>, broken: bool) -> Self {
+        match kind {
+            _ if broken => Self::Login,
+            Some(ErrorKind::Forbidden) => Self::Credentials,
+            Some(ErrorKind::LimitExceeded(_)) => Self::TooManyTries,
+            Some(ErrorKind::Unrecognized | ErrorKind::Unknown) => Self::NoPasswordLogin,
+            Some(ErrorKind::UserDeactivated | ErrorKind::UserLocked) => Self::Closed,
+            _ => Self::Login,
+        }
+    }
+}
+
+impl AddError {
+    /// What the failure comes to, for the form.
+    #[must_use]
+    pub fn failure(&self) -> AddFailure {
+        match self {
+            Self::TorRequired => AddFailure::TorRequired,
+            Self::Login(LoginError::Build(error)) => match error {
+                BuildError::BadUrl(_) => AddFailure::Address,
+                BuildError::Refused(_) | BuildError::Denied => AddFailure::NotAllowed,
+                BuildError::Unsupported => AddFailure::NoSlidingSync,
+                // The stores are opened before the server is asked.
+                BuildError::Http(_)
+                | BuildError::Tor(_)
+                | BuildError::Build(ClientBuildError::SqliteStore(_)) => AddFailure::Local,
+                BuildError::Versions(_) | BuildError::Build(_) => AddFailure::NoServer,
+            },
+            Self::Login(LoginError::Rejected(error)) => {
+                error
+                    .as_client_api_error()
+                    .map_or(AddFailure::Unclear, |answer| {
+                        AddFailure::from_code(
+                            answer.error_kind(),
+                            answer.status_code.is_server_error(),
+                        )
+                    })
+            }
+            // A dropped task may have been past the login or not.
+            Self::Dropped => AddFailure::Unclear,
+            Self::Login(
+                LoginError::Accepted(_) | LoginError::NoSession | LoginError::Restore(_),
+            )
+            | Self::Session(_)
+            | Self::Registry(_)
+            | Self::Start(_) => AddFailure::SignedIn,
+            Self::Key(_) | Self::Seed(_) => AddFailure::Local,
+        }
+    }
+
+    /// The step that failed, for the log.
+    fn step(&self) -> &'static str {
+        match self {
+            Self::Key(_) => "key",
+            Self::Login(LoginError::Build(_)) => "client",
+            Self::Login(LoginError::Rejected(_)) => "login",
+            Self::Login(_) => "account_client",
+            Self::TorRequired => "require_tor",
+            Self::Session(_) => "session",
+            Self::Registry(_) => "registry",
+            Self::Start(_) => "actor",
+            Self::Dropped => "task",
+            Self::Seed(_) => "seed",
+        }
+    }
 }
 
 impl From<LoginError> for AddError {
@@ -569,6 +700,13 @@ impl Manager {
         let shared = self.shared.clone();
         self.runtime.spawn(async move {
             let result = add(login, shared).await;
+            if let Err(error) = &result {
+                tracing::warn!(
+                    name: log_events::ACCOUNT_ADD_FAILED,
+                    step = error.step(),
+                    failure = error.failure().name(),
+                );
+            }
             let _answered = tx.send(result);
         });
         rx
@@ -983,4 +1121,50 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         profile: login.profile,
         network,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AddError, AddFailure, BuildError, ErrorKind, LoginError};
+
+    /// A refused login is told by the server's code: the form must not say
+    /// "wrong password" of a server that answered something else.
+    #[test]
+    fn a_refused_login_is_told_by_the_servers_code() {
+        for (kind, wanted) in [
+            (Some(ErrorKind::Forbidden), AddFailure::Credentials),
+            (Some(ErrorKind::UserDeactivated), AddFailure::Closed),
+            (Some(ErrorKind::Unrecognized), AddFailure::NoPasswordLogin),
+            (Some(ErrorKind::NotFound), AddFailure::Login),
+            (None, AddFailure::Login),
+        ] {
+            assert_eq!(
+                AddFailure::from_code(kind.as_ref(), false),
+                wanted,
+                "{kind:?}"
+            );
+        }
+        // A server's own fault says nothing of what it offers.
+        assert_eq!(
+            AddFailure::from_code(Some(&ErrorKind::Unknown), true),
+            AddFailure::Login
+        );
+    }
+
+    /// What went wrong before any login says which part of the form to
+    /// look at.
+    #[test]
+    fn a_client_that_was_not_built_says_why() {
+        let failure = |error| AddError::from(LoginError::Build(error)).failure();
+        assert_eq!(
+            failure(BuildError::BadUrl("homeserver")),
+            AddFailure::Address
+        );
+        assert_eq!(failure(BuildError::Unsupported), AddFailure::NoSlidingSync);
+        assert_eq!(AddError::TorRequired.failure(), AddFailure::TorRequired);
+        assert_eq!(AddError::Dropped.failure(), AddFailure::Unclear);
+        // The same failure once the server had accepted the login.
+        let after = LoginError::Accepted(Box::new(LoginError::Build(BuildError::Unsupported)));
+        assert_eq!(AddError::from(after).failure(), AddFailure::SignedIn);
+    }
 }

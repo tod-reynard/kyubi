@@ -360,7 +360,8 @@ pub enum ModelSnap {
         /// The room badge's mentions (TH-6).
         room_mentions: u64,
     },
-    /// The account manager: its selection and its device-rename dialog.
+    /// The account manager: its selection, its dialogs and its form for a
+    /// new account.
     AccountManager(crate::workspace::ManagerSnap),
     /// An account's verification panel: its verifications with their emoji
     /// and the actions the core offers, and its device, recovery and backup

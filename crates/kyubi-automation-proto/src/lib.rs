@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 24;
+pub const PROTOCOL_VERSION: u32 = 25;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -661,6 +661,9 @@ pub enum PanelModel {
         /// The removal dialog, while it is open (protocol 14).
         #[serde(default)]
         removal: Option<RemovalSnapshot>,
+        /// The form for a new account, while it is open (protocol 25).
+        #[serde(default)]
+        add: Option<AddAccountSnapshot>,
     },
     /// An account's verification panel: its verifications, each with the
     /// emoji to compare and the actions the app offers at its step, and the
@@ -812,6 +815,24 @@ pub struct RemovalSnapshot {
     /// `stop_actor`, `delete_secrets`, `delete_data`, `delete_cache`,
     /// `delete_settings` or `delete_entry`.
     pub step: Option<String>,
+}
+
+/// The account manager's form for a new account, without what was typed.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct AddAccountSnapshot {
+    /// How many characters the homeserver field holds.
+    pub homeserver_chars: usize,
+    /// How many characters the user field holds.
+    pub user_chars: usize,
+    /// Whether the password field holds anything.
+    pub password: bool,
+    /// Whether the login is out.
+    pub sending: bool,
+    /// Why the last try added no account: `empty`, `address`,
+    /// `not_allowed`, `no_server`, `no_sliding_sync`, `tor_required`,
+    /// `credentials`, `too_many_tries`, `no_password_login`, `closed`,
+    /// `login`, `unclear`, `signed_in` or `local`.
+    pub problem: Option<String>,
 }
 
 /// The account manager's device-rename dialog, without the name.

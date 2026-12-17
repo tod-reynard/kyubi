@@ -72,6 +72,10 @@ pub const ACCOUNT_REMOVAL_STEP: &str = "account.removal_step";
 /// An account's actor did not start after its registry entry was written;
 /// `entry_removed` says whether the entry was taken out again.
 pub const ACCOUNT_START_FAILED: &str = "account.start_failed";
+/// An account was not added; `step` names where it stopped (`seed`, `key`,
+/// `client`, `require_tor`, `login`, `account_client`, `session`,
+/// `registry`, `actor` or `task`) and `failure` what the form says of it.
+pub const ACCOUNT_ADD_FAILED: &str = "account.add_failed";
 /// The registry's accounts were listed at application start; `accounts`
 /// counts them and `starting` those the start schedule holds.
 pub const ACCOUNT_RESTORE_LISTED: &str = "account.restore_listed";
@@ -331,6 +335,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_START_FAILED,
         level: "warn",
         fields: &[("entry_removed", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_ADD_FAILED,
+        level: "warn",
+        fields: &[("step", "string"), ("failure", "string")],
     },
     EventDecl {
         name: ACCOUNT_RESTORE_LISTED,

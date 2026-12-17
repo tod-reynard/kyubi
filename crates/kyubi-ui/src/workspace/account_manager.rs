@@ -41,6 +41,7 @@ use kyubi_matrix::account::device::{
     Avoided, RenameCommand, RenameError, offered_name, rename_reply,
 };
 
+use super::add_account::AddSnap;
 use super::removal::RemovalSnap;
 use super::{PanelKind, Workspace, move_in};
 use crate::views::ViewKind;
@@ -178,6 +179,8 @@ pub struct ManagerSnap {
     pub rename: Option<RenameSnap>,
     /// The removal dialog, while it is open.
     pub removal: Option<RemovalSnap>,
+    /// The form for a new account, while it is open.
+    pub add: Option<AddSnap>,
 }
 
 /// An open rename dialog, without its text.
@@ -550,6 +553,7 @@ impl Workspace {
             selected: self.manager_selection(p).map(|i| i + 1),
             rename,
             removal: self.removal_snap(p),
+            add: self.add_snap(p, cx),
         }
     }
 }

@@ -233,13 +233,8 @@ fn rows() -> Vec<Row> {
             actions::ToggleDockAutoHide { side: Side::Bottom },
             WS,
         ),
-        vim(
-            "space m h",
-            actions::MoveToRegion {
-                region: RegionArg::Left,
-            },
-            WS,
-        ),
+        // Nothing moves to the left dock, which is the navigator's (D94),
+        // so `space m h` and `space m shift-h` are not bound.
         vim(
             "space m l",
             actions::MoveToRegion {
@@ -258,13 +253,6 @@ fn rows() -> Vec<Row> {
             "space m c",
             actions::MoveToRegion {
                 region: RegionArg::Centre,
-            },
-            WS,
-        ),
-        vim(
-            "space m shift-h",
-            actions::MoveGroupToRegion {
-                region: RegionArg::Left,
             },
             WS,
         ),
@@ -668,11 +656,29 @@ fn rows() -> Vec<Row> {
         // palette (D50: what has no chord stays in the palette).
         const REMOVING: &str = "AccountManager && removing && !Input";
         use crate::workspace::account_removal_actions as removal;
+        // The form for a new account: its fields push `Input` inside
+        // `AddAccountField` and, the last one, `AddAccountPassword`.
+        const ADDING: &str = "AccountManager && adding && !Input";
+        const ADD_FIELD: &str = "AddAccountField > Input";
+        const ADD_PASSWORD: &str = "AddAccountPassword > Input";
+        use crate::workspace::add_account_actions as add;
+        rows.extend([ADD_FIELD, ADD_PASSWORD].into_iter().flat_map(|field| {
+            [
+                both("tab", add::NextField, field),
+                both("shift-tab", add::PrevField, field),
+                both("escape", add::Cancel, field),
+            ]
+        }));
         rows.extend([
             vim("j", manager::SelectNext, AM),
             both("down", manager::SelectNext, AM),
             vim("k", manager::SelectPrev, AM),
             both("up", manager::SelectPrev, AM),
+            vim("a", add::Add, AM),
+            both("enter", add::NextField, ADDING),
+            both("escape", add::Cancel, ADDING),
+            both("enter", add::NextField, ADD_FIELD),
+            both("enter", add::Submit, ADD_PASSWORD),
             vim("r", manager::RenameDevice, AM),
             vim("shift-d", manager::RemoveAccount, AM),
             vim("shift-f", manager::ForgetAccount, AM),

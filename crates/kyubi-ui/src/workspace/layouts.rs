@@ -247,6 +247,7 @@ impl Workspace {
         self.keep_poll_dialogs(&none);
         self.keep_review_dialogs(&none);
         self.keep_manager(&none);
+        self.keep_add_forms(&none);
         self.keep_removal(&none);
         self.data_revision += 1;
         cx.notify();

@@ -2734,3 +2734,28 @@ waiting. Master is kept passing because every thread starts from it, the
 installed app is built from it, and a regression can only be bisected
 through commits that build. Pull requests would add a step and no check,
 with one developer.
+
+### D94. The left dock is the navigator's sidebar (accepted)
+
+The owner asked for it on 2026-12-17: the navigator's sidebar is
+special, not a panel to split or duplicate. It narrows D17, where any
+view goes anywhere and no view is required, for this one view, and sets
+aside a second navigator as a layout of its own
+([navigator-and-splits.md](plans/navigator-and-splits.md)).
+
+- While the left dock holds the navigator alone, as every built-in
+  layout starts, it stays so. The sidebar is not split, split out,
+  zoomed, collapsed or moved; no other panel moves into the left dock;
+  and no target link names the sidebar's group.
+- Closing the navigator hides the dock, so there is always one
+  navigator, and opening it shows the same one.
+- Showing, hiding, auto-hiding, resizing and focusing the dock stay as
+  they are for every dock.
+- The core answers whether an edit may run, for the layout as it is; the
+  layout's own rules and proofs do not change. A left dock that is
+  anything else, as a layout from elsewhere could have, is an ordinary
+  dock.
+
+Reason: the owner's choice. The navigator shows what the window is
+signed in to and how to add an account, so a window without it, or with
+two, was a state a key press could reach and nobody wanted.

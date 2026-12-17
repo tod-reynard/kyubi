@@ -197,16 +197,27 @@ geometry, a D15 exception), and `kyubi-core` decides which docks yield.
 
 ### Views go anywhere
 
-**Decided (D17).** The user arranges *which views go where*. Every view
-can live in a dock or in the centre: the account list, navigator, room
-list, thread list, member list, search results and timelines included.
-Any panel moves by keyboard between the centre and any dock, and within
-a region it can be split, merged into a tab group, split out again,
-collapsed, zoomed or moved to another window
-([Edit operations](#edit-operations), [TabGroup](#tabgroup)). A view may
-have several panels at once, for example a room list per account. No
-view is required: the command palette and the quick switcher reach
-everything in any layout.
+**Decided (D17; D94 for the navigator).** The user arranges
+*which views go where*. Every view but the navigator can live in a dock
+or in the centre: the account list, room list, thread list, member list,
+search results and timelines included. Any panel moves by keyboard
+between the centre and any dock, and within a region it can be split,
+merged into a tab group, split out again, collapsed, zoomed or moved to
+another window ([Edit operations](#edit-operations),
+[TabGroup](#tabgroup)). A view may have several panels at once, for
+example a room list per account. No view is required: the command
+palette and the quick switcher reach everything in any layout.
+
+**The navigator's sidebar (D94).** The left dock is the navigator's, and
+the navigator is its one panel. It is shown, hidden, set to auto-hide,
+resized and focused as any dock is, and nothing else is done to it: it
+is not split, split out, zoomed, collapsed or moved, no other panel
+moves into the left dock, and no target link names its group. Each of
+these says "Refused" in the status line. `ctrl-w q` on the navigator
+hides the dock, and `space o r` brings the same navigator back. The core
+decides it
+([verification.md](verification.md#43-the-navigators-sidebar)), and
+every edit the workspace makes that could change the sidebar asks first.
 
 ### Navigation panels and links
 
@@ -464,8 +475,9 @@ Empty states say what to press:
 | Where | Shown | Hints |
 |---|---|---|
 | The centre with nothing open | the **start panel**: "No room open", the window's recent contexts and the main keys | `secondary-k` quick switcher, `space d h` left dock, `space w o` layouts |
-| A shown dock with no panels (shown with `space d shift-h/l/j`; a dock that empties is hidden) | "Empty dock"; it cannot take focus, so `space d h` and `ctrl-w d` on it say "Left dock is empty" in the status line | `space m h`, `space m l` or `space m j` moves the focused panel there |
-| A room list with no accounts | "No accounts" | `space o a` account manager |
+| A shown dock with no panels (shown with `space d shift-h/l/j`; a dock that empties is hidden) | "Empty dock"; it cannot take focus, so `space d h` and `ctrl-w d` on it say "Left dock is empty" in the status line | `space m l` or `space m j` moves the focused panel there |
+| The navigator with no account | its empty account strip with the `+`, the space rail, the filter field, and "No accounts yet" with an "Add an account" button | the `+` and the button open the account manager's form (`account_manager::Add`) |
+| The account manager with no account | the form for a new account; once it is closed, "No accounts" and an "Add an account" button | `a` opens the form again |
 | A list whose filter matches nothing | "Nothing matches" and the active filters | `escape` clears the text filter, `space l c` clears links |
 | A navigation panel whose target was cleared | the chip reads "opens in: last centre group" | `space l t` |
 
@@ -1221,6 +1233,25 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   name shows an `Alert` (`.rename.flagged`) that says what it holds. The
   account's own actor checks the name; the chosen name is not kept as
   `privacy.device_name` yet ([TODO.md](../TODO.md)).
+- **Adding an account** happens in the account manager
+  ([accounts-and-crypto.md](accounts-and-crypto.md#adding-an-account)).
+  *Built, 2026-12-17:* the navigator's `+`, its button while there is no
+  account, and `a` in the account manager (`account_manager::Add`) open
+  a form (`kyubi.panel.account_manager.<p>.add`), and the panel's
+  context then says `adding`. Opening the account manager opens it too
+  while there is no account. It has a field for the homeserver, one for
+  the user and a masked one for the password, says that the account will
+  connect directly, and sends nothing before `add_account::Submit`. The
+  password leaves its field as the login starts. A login that adds no
+  account is told in the form in an `Alert` (`.add.problem`), with the
+  homeserver and the user kept; one that does closes the form, and the
+  navigator browses the account. The form says whether the server had
+  accepted a login that failed, since the server then holds a device and
+  another try adds one more. A login that is out cannot be stopped; when
+  its form or panel is closed it goes on, any open form says that
+  another login is running, and its outcome is told in the status line
+  and never in a later form. No field's value is in the accessibility
+  tree, and the snapshot gives lengths (protocol 25).
 - **Removing an account** happens in the account manager
   ([accounts-and-crypto.md](accounts-and-crypto.md#removing-an-account)).
   *Built, 2026-12-07 (M6 R6-A):* `shift-d` opens the removal dialog for
@@ -1475,10 +1506,10 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space d a h` / `d a l` / `d a j` | `workspace::ToggleDockAutoHide(side)`: turn auto-hide on or off for that dock | yes |
 | `space d <` / `d >` | `workspace::ResizeDock`: the focused side dock, or from the centre the most recent side dock in `mru`, narrower / wider by 2 em | yes |
 | `space d -` / `d +` | `workspace::ResizeDock`: the bottom dock shorter / taller by 1 line | yes |
-| `space m h` / `m l` / `m j` / `m c` | `workspace::MoveToRegion(region)`: move the focused panel to the left / right / bottom dock / centre | yes |
+| `space m l` / `m j` / `m c` | `workspace::MoveToRegion(region)`: move the focused panel to the right / bottom dock / centre; the left dock is the navigator's (D94) | yes |
 | `space m w` | `workspace::MoveToWindow`: move the focused panel to another window, or a new one, from a picker | yes |
-| `space m shift-h` / `m shift-l` / `m shift-j` / `m shift-c` / `m shift-w` | `workspace::MoveGroupToRegion(region)`, `workspace::MoveGroupToWindow`: the same for the whole focused group, all its tabs at once | yes |
-| `space l t` | `link::SetTarget`: hint labels on every tab group; the chosen one becomes the focused panel's target | yes |
+| `space m shift-l` / `m shift-j` / `m shift-c` / `m shift-w` | `workspace::MoveGroupToRegion(region)`, `workspace::MoveGroupToWindow`: the same for the whole focused group, all its tabs at once | yes |
+| `space l t` | `link::SetTarget`: hint labels on every tab group but the navigator's sidebar (D94); the chosen one becomes the focused panel's target | yes |
 | `space l f` | `link::ToggleFilter`: hint labels on the panels that can drive this one; toggles a filter link | yes |
 | `space l c` | `link::Clear`: clear the focused panel's links (back to the default target) | yes |
 | `space l shift-c` | `link::ClearIncoming`: clear the target links that name the focused group | yes |
@@ -1761,13 +1792,18 @@ security-ordered settings are not built (TODO.md).
 #### AccountManager
 
 Context `AccountManager`, with `renaming` while its device-rename dialog
-is open and `removing` while its removal dialog is
+is open, `removing` while its removal dialog is and `adding` while its
+form for a new account is
 ([Device names in the account manager](#views)). *Built, 2026-12-07:*
-the list, the rename dialog and the removal dialog.
+the list, the rename dialog and the removal dialog; the form,
+2026-12-17.
 
 | Keys | Action | Not in text |
 |---|---|---|
 | `j` / `down`, `k` / `up` | next / previous account (`account_manager::SelectNext`, `SelectPrev`); `account_manager::Select {account}` selects one by position | yes |
+| `a` | add an account (`account_manager::Add`): opens the form | yes |
+| `tab` / `shift-tab` in the form | next / previous field (`add_account::NextField`, `PrevField`) | |
+| `enter` / `escape` in the form | go on to the next field, and in the password log in (`add_account::Submit`) / close the form (`add_account::Cancel`) | |
 | `r` | rename the selected account's device (`account_manager::RenameDevice`): the dialog shows the public-name warning first | yes |
 | `enter` / `escape` while `renaming` | go on past the warning to the name field (`device_rename::Continue`) / close the dialog (`device_rename::Cancel`) | yes |
 | `alt-g` in the name field | offer a generated name (`device_rename::Generate`) | |
@@ -2442,8 +2478,8 @@ palette title, or the preset entry's title (one order for all since
 that has preset entries is listed by them alone, so `OpenLayout` without
 a name, which only opens the palette, is not: "Toggle the left dock" and
 the other docks (`workspace::ToggleDock`), "Toggle auto-hide of the left
-dock" (`ToggleDockAutoHide`), "Move the panel to the left dock" and
-"Move the group to the left dock", for each dock and the centre
+dock" (`ToggleDockAutoHide`), "Move the panel to the right dock" and
+"Move the group to the right dock", for each place but the left dock
 (`MoveToRegion`, `MoveGroupToRegion`), "Open the classic layout" for
 each layout preset (`OpenLayout`), and "Browse account 1" for each
 account on the navigator's rail (`navigator::BrowseAccount`, by
@@ -2532,7 +2568,7 @@ below lists the ones that most often lack one.
 |---|---|
 | Drag a split divider | `ctrl-w <`, `>`, `-`, `+`, `=`; the divider is also an accessibility `Splitter` with increment and decrement actions |
 | Drag a tab to another group or an edge | `ctrl-w shift-h/j/k/l`; `ctrl-shift-pageup/pagedown` within a group; `ctrl-w shift-v`/`shift-s` to split it out; `ctrl-w m` to merge |
-| Drag a tab into a dock or out of one | `space m h`/`l`/`j`/`c`; `space m shift-h`/`l`/`j`/`c` for the whole group |
+| Drag a tab into a dock or out of one | `space m l`/`j`/`c`; `space m shift-l`/`j`/`c` for the whole group |
 | Drag a tab out of the window | `ctrl-w shift-t`, `space m w` |
 | Drag a dock's edge | `space d <`/`>`/`-`/`+` from anywhere outside text; `ctrl-w <`/`>` in a side dock, `ctrl-w -`/`+` in the bottom dock |
 | Click a dock's show/hide or pin button | `space d shift-h/l/j`, `space d a h/l/j` |

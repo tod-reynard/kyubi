@@ -110,7 +110,8 @@ impl ViewKind {
         }
     }
 
-    /// The panel's empty state: what it shows until accounts exist.
+    /// The panel's empty state: the lines it shows while it has nothing
+    /// else to draw.
     pub fn empty_state(self) -> &'static [&'static str] {
         match self {
             ViewKind::Start => &[
@@ -122,9 +123,10 @@ impl ViewKind {
                 "ctrl-w h j k l  move between panels",
                 "f  point at anything with a key",
             ],
-            ViewKind::Navigator | ViewKind::AccountManager | ViewKind::Features => {
-                &["No accounts", "space o a  add an account"]
-            }
+            // Both draw themselves with no account too, each with its way
+            // to add one.
+            ViewKind::Navigator | ViewKind::AccountManager => &[],
+            ViewKind::Features => &["No accounts"],
             ViewKind::Settings => &["No settings store in this window"],
             ViewKind::Log => &["No log records"],
         }
