@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The public edits of the workspace (LT-1 to LT-8, LT-14, LT-15, LT-21 to
-//! LT-23, LT-26, LT-33). Each runs on a copy of the current arrangement
+//! LT-23, LT-26, LT-33, LT-56). Each runs on a copy of the current arrangement
 //! and installs the result, so an edit that fails leaves the workspace as
 //! it was (LT-2), and an edit that changes a tree, the panel set, a dock's
 //! visibility or the links pushes the arrangement it replaced onto the
@@ -1200,16 +1200,27 @@ impl Layout {
     /// as one new group beside a tab group or into a region (LT-33). The
     /// panel set is unchanged, and the links that named the group follow
     /// it. Returns the fresh start panel when the move emptied the centre.
-    /// When the group is already where `dest` says, nothing changes.
+    ///
+    /// `Dest::Beside` puts the group on that side of the group it names.
+    /// `Dest::Region` makes it the single group of a dock that has no tree,
+    /// and otherwise puts it after the region's most recent group: below it
+    /// in a side dock, to its right elsewhere. A group asked to go beside
+    /// itself, or into the region it is in, stays, and nothing changes.
+    ///
+    /// The place `group` left closes as [`Layout::close`] closes it, and a
+    /// dock it left empty is hidden. Every other group keeps its tabs and
+    /// its active tab, and a region the move neither starts nor ends in is
+    /// as it was. Nothing is zoomed afterwards.
     ///
     /// # Errors
     ///
     /// `Stale` or `NotTabGroup` when `group` or the destination group is
     /// not a live tab group (LT-10), `StartPanel` when `group` holds the
-    /// start panel, `Incompatible` for a destination inside a tab group,
-    /// `Exhausted` when a start panel is needed and the panel counter is
-    /// spent, and `TooSmall`, `DepthLimit` or `Full` as for
-    /// [`Layout::split`]. The workspace is unchanged (LT-2).
+    /// start panel, `Incompatible` for a destination inside a tab group
+    /// ([`Layout::join_group`] goes there), `Exhausted` when a start panel
+    /// is needed and the panel counter is spent, and `TooSmall`,
+    /// `DepthLimit` or `Full` as for [`Layout::split`], judged after
+    /// `group` has left its place. The workspace is unchanged (LT-2).
     pub fn move_group(&mut self, group: NodeId, dest: Dest) -> (r: Result<
         Option<PanelId>,
         EditError,
@@ -1218,15 +1229,24 @@ impl Layout {
             match r {
                 Ok(start) => {
                     &&& old(self)@.now.is_group(group)
-                    &&& final(self)@ == old(self)@ && start is None || (final(self)@ == pushed(
+                    &&& start_of(old(self)@.now, group) is None
+                    &&& final(self)@ == old(self)@ && start is None && group_plan_meets(
+                        old(self)@.now,
+                        group,
+                        dest,
+                        Plan::Noop,
+                    ) || (final(self)@ == pushed(
                         old(self)@,
                         final(self)@.now,
                         one_if(start),
                         Seq::empty(),
                     ) && exists|plan: Plan|
-                        #![trigger group_plan_ok(old(self)@.now, group, plan)]
-                        group_plan_ok(old(self)@.now, group, plan) && !(plan is Noop)
-                            && move_group_post(
+                        #![trigger group_plan_meets(old(self)@.now, group, dest, plan)]
+                        group_plan_meets(old(self)@.now, group, dest, plan) && group_plan_ok(
+                            old(self)@.now,
+                            group,
+                            plan,
+                        ) && !(plan is Noop) && move_group_post(
                             old(self)@.now,
                             final(self)@.now,
                             group,
@@ -1236,8 +1256,13 @@ impl Layout {
                             start,
                         ))
                 },
-                Err(e) => final(self)@ == old(self)@ && (!old(self)@.now.is_group(group)
-                    ==> group_err(old(self)@.now, group, e)),
+                Err(e) => final(self)@ == old(self)@ && move_group_err(
+                    old(self)@.now,
+                    group,
+                    dest,
+                    old(self)@.next_panel,
+                    e,
+                ),
             },
     {
         proof {
@@ -1259,6 +1284,72 @@ impl Layout {
                 Ok(out.start)
             },
         }
+    }
+
+    /// Moves every panel of `group`, in order, into `into` before the tab
+    /// at `index`, the number of tabs being after the last, as one edit and
+    /// in any region (LT-56). The tab that was active in `group` is active
+    /// in `into`, which is focused. `group` is removed as [`Layout::close`]
+    /// removes a group, and the target links that named it name `into`. A
+    /// start panel in `into` gives its place up, at either index it has.
+    /// The panels that move are no previews and no thread panels any more.
+    /// Returns the fresh start panel when the join emptied the centre.
+    /// Nothing is recorded as closed.
+    ///
+    /// # Errors
+    ///
+    /// `Stale` or `NotTabGroup` when either is not a live tab group
+    /// (LT-10), `Alone` when they are the same group, `StartPanel` when
+    /// `group` holds the start panel, `OutOfRange` when `index` is past the
+    /// end, and `Exhausted` when a start panel is needed and the panel
+    /// counter is spent. Nothing else refuses a join: it makes no group.
+    /// The workspace is unchanged (LT-2).
+    pub fn join_group(&mut self, group: NodeId, into: NodeId, index: usize) -> (r: Result<
+        Option<PanelId>,
+        EditError,
+    >)
+        ensures
+            match r {
+                Ok(start) => {
+                    let m = old(self)@.now;
+                    &&& m.is_group(group)
+                    &&& m.is_group(into)
+                    &&& group != into
+                    &&& start_of(m, group) is None
+                    &&& index <= m.tabs(into).len()
+                    &&& (start is Some ==> old(self)@.next_panel < u64::MAX)
+                    &&& final(self)@ == pushed(
+                        old(self)@,
+                        final(self)@.now,
+                        one_if(start),
+                        Seq::empty(),
+                    )
+                    &&& join_group_post(
+                        m,
+                        final(self)@.now,
+                        group,
+                        into,
+                        index as int,
+                        old(self)@.next_panel,
+                        old(self)@.start,
+                        start,
+                    )
+                },
+                Err(e) => final(self)@ == old(self)@ && join_group_err(
+                    old(self)@.now,
+                    group,
+                    into,
+                    index as int,
+                    old(self)@.next_panel,
+                    e,
+                ),
+            },
+    {
+        // A stub (D71): the verus-prover writes the body. It refuses every
+        // join, which the contract refuses. It reads its arguments so that
+        // the build without Verus has none unused.
+        let _ = (&*self, group, into, index);
+        Err(EditError::Stale)
     }
 
     /// Focuses region `d`'s most recent tab group in the focus history,

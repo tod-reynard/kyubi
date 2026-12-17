@@ -43,7 +43,8 @@ pub enum SidebarEdit {
     CloseGroup(NodeId),
     /// [`Layout::move_panel`] of this panel into this region.
     MovePanel(PanelId, Region),
-    /// [`Layout::move_group`] of this group into this region.
+    /// [`Layout::move_group`] of this group into this region, or
+    /// [`Layout::join_group`] of it with a group of this region.
     MoveGroup(NodeId, Region),
     /// [`Layout::link`] of a target link that names this group.
     Target(NodeId),
@@ -275,8 +276,23 @@ proof fn lemma_the_sidebar_fills_the_dock(m: LayoutModel, navigator: ContextKey)
     }
 }
 
-/// What [`spec_sidebar_answer`] says of a split and of a move of a panel,
-/// told by regions.
+/// The sidebar stands after an edit that left the left dock's root, its
+/// node and its panel's record as they were.
+pub(crate) proof fn lemma_the_sidebar_stands(m: LayoutModel, m2: LayoutModel, navigator: ContextKey)
+    requires
+        same_root(m, m2, Region::Left),
+        spec_sidebar(m, navigator) matches Some(s) ==> m2.nodes.contains_key(s) && m2.nodes[s]
+            == m.nodes[s] && m2.info[m.tabs(s)[0]] == m.info[m.tabs(s)[0]],
+    ensures
+        spec_sidebar(m, navigator) is Some ==> spec_sidebar(m2, navigator) == spec_sidebar(
+            m,
+            navigator,
+        ),
+{
+}
+
+/// What [`spec_sidebar_answer`] says of a split and of a move of a panel
+/// or of a group, told by regions.
 pub(crate) proof fn lemma_runs_by_region(m: LayoutModel, navigator: ContextKey)
     requires
         m.core(),
@@ -289,6 +305,10 @@ pub(crate) proof fn lemma_runs_by_region(m: LayoutModel, navigator: ContextKey)
         forall|p: PanelId, to: Region| #[trigger]
             spec_sidebar_answer(m, navigator, SidebarEdit::MovePanel(p, to)) is Run <==> (
             spec_sidebar(m, navigator) is None || !(left_panel(m, p) || (m.info.contains_key(p)
+                && to is Left))),
+        forall|n: NodeId, to: Region| #[trigger]
+            spec_sidebar_answer(m, navigator, SidebarEdit::MoveGroup(n, to)) is Run <==> (
+            spec_sidebar(m, navigator) is None || !(left_group(m, n) || (m.is_group(n)
                 && to is Left))),
 {
     lemma_the_sidebar_fills_the_dock(m, navigator);
@@ -353,9 +373,10 @@ pub proof fn lemma_sb5_a_stale_id_runs(
 }
 
 /// `m2` is what `m` becomes when the layout carries out `edit`, as far as
-/// the contract of its edit says. Of the two moves it says nothing: their
-/// contracts do not state that a region the move does not touch keeps its
-/// tree.
+/// the contract of its edit says. Of the two moves it says nothing: the
+/// contract of a panel's does not state that a region the move does not
+/// touch keeps its tree, and after a group's the sidebar is kept by the
+/// lemmas of DP-8, which know where the group lands.
 pub open spec fn edit_done(m: LayoutModel, m2: LayoutModel, edit: SidebarEdit) -> bool {
     match edit {
         SidebarEdit::Split(n) => m.is_group(n) && exists|p: PanelId, facts: PanelFacts, next: nat|

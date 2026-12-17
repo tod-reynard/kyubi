@@ -846,6 +846,14 @@ fn kyubi_rows() -> Vec<Row> {
     ] {
         rows.push(kyubi(keys, actions::MovePanel { direction }, TG));
     }
+    for (keys, direction) in [
+        ("alt-shift-h", Towards::Left),
+        ("alt-shift-j", Towards::Down),
+        ("alt-shift-k", Towards::Up),
+        ("alt-shift-l", Towards::Right),
+    ] {
+        rows.push(kyubi(keys, actions::MoveGroup { direction }, TG));
+    }
     for (keys, reaction) in [
         ("l", "\u{1f44d}"),
         ("h", "\u{2764}\u{fe0f}"),

@@ -32115,7 +32115,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
      end a thread's mark too. Changed in section 44 and in the
      documentation of `DropPlan::Keep`: only if the panel is a preview.
 
-  The revision itself has not been audited. Not reviewed by a person.
+  The revision itself had not been audited when this was written. Added
+  later on 2026-12-17: the auditor of the entry "Drops and layout tree
+  (a whole tab group, D102)" read component 44 as it was frozen here
+  (`a8c53c977`) in full, with no new finding. Not reviewed by a person.
   Neither component is on the high-stakes list.
 
 - **Upgrade breakage**: none.
@@ -32238,9 +32241,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Trusted assumptions added**: none.
 
 - **Spec review**: the audit of the first freeze, in the entry before
-  this one. The revision that was proved has not been audited, nor
-  reviewed by a person. The proof found no statement that is wrong.
-  Neither component is on the high-stakes list.
+  this one. The revision that was proved had not been audited when this
+  was written, nor has a person reviewed it. Added later on 2026-12-17:
+  the auditor of the next entry read component 44 of it (`a8c53c977`,
+  proved in `7925e7c40`) in full, with no new finding. The proof found
+  no statement that is wrong. Neither component is on the high-stakes
+  list.
 
 - **Upgrade breakage**: none yet.
 
@@ -32252,3 +32258,211 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (`local.rs`), which failed in the first freeze's runs, passed in every
   run here with its text untouched, so nothing was done to it: it may
   still hang on what else its module holds.
+
+### 2026-12-17, Drops and layout tree (a whole tab group, D102), not verified
+
+- **Component and properties**: [44. Drops](verification.md#44-drops),
+  DP-3 to DP-5 and DP-7 to DP-11 as amended for
+  [D102](architecture.md#decision-records), and
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  LT-56 (`join_group`, new) and LT-33 (`move_group`, its place and its
+  refusals made exact, which answers
+  [L1-4](audits/2026-12-16-core-specs/L1.md) for where the group lands).
+  Specified and frozen, audited, and frozen again the same day with what
+  the audit asked for. Not proved: the three public functions under
+  "Left unverified". No statement about a dragged panel or room changed,
+  and `merge`'s contract did not.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-5`, as the verus-specifier (D71),
+  in a T3 Code thread (Claude Code harness), in the worktree and on the
+  branch of the thread that writes the shell's side. The definition asks
+  for effort high; the harness ran the session with a reasoning-effort
+  setting of 8. No switch of model, and the advisor tool was not called.
+  The second freeze: the same model and setting, as the verus-specifier,
+  in a Claude Code subagent that had the first freeze's report but not
+  its context.
+
+- **Size**: `drop.rs`, `relocate.rs`, `edit.rs`, `lemmas.rs` and
+  `sidebar.rs` of `layout`, and `Debug` arms in `fmt.rs`. Three enum
+  variants, two public functions with stub bodies (`join_group`,
+  `move_group_plan`), a stub arm in `drop_plan`, thirteen specification
+  functions and fourteen public lemmas. Lines are for the prover's entry
+  to count.
+
+- **Effort**: one session, from 20:48 UTC to about 21:25 UTC, with one
+  compaction of its context. Nothing compiled on the machine (D93). Runs
+  on CI, each of the whole crate with `--no-cheating`, clippy with
+  warnings denied passing in all of them:
+  1. The statements, with every new lemma's body empty: 4423 verified,
+     15 errors, all unproved obligations. No type error.
+  2. A few assertions in nine of the lemmas, to learn whether the
+     statements hold: 4431 verified, 7 errors.
+  3. With the two steps the lemma of DP-8 after a join wanted: 4433
+     verified, 6 errors: `join_group`, `move_group_plan`, `drop_plan`,
+     `move_group`, `lemma_move_group_post` and
+     `lemma_lt33_a_group_moved_to_a_region_is_in_it`. The frozen
+     sources, formatted, gave the same.
+
+  The second freeze, from 21:30 UTC to about 22:15 UTC, four more:
+  1. The new statements, with no proof but a few assertions: 4432
+     verified, 9 errors. `move_group` itself, the new lemma of LT-33 and
+     the new one of DP-8 verified at once.
+  2. Invariants and assertions for the helpers of `move_group`: 4437
+     verified, 5 errors.
+  3. With the fact that a removed group is gone in `group_taken`, and a
+     proof of `lemma_lt33_a_group_moved_to_a_region_is_in_it`: 4438
+     verified, 4 errors.
+  4. With the case of a group that is its region's root in
+     `lemma_move_group_post`: 4439 verified, 3 errors, the three items
+     under "Left unverified". The frozen sources, formatted, gave the
+     same.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: LT-33
+  `lemma_lt33_a_moved_group_stands_on_the_side_asked`,
+  `lemma_lt33_only_beside_itself_a_group_stays`,
+  `lemma_lt33_a_group_moved_to_a_region_is_in_it`,
+  `lemma_lt33_a_group_move_leaves_the_rest` (second freeze, told by
+  panels and by docks) and
+  `lemma_lt33_a_group_move_is_refused_only_for_want_of_room`; LT-56
+  `lemma_lt56_a_join_in_values`, `lemma_lt56_a_join_loses_no_panel`,
+  `lemma_lt56_a_merge_is_a_join_after_the_active_tab`,
+  `lemma_lt56_links_to_the_group_name_the_one_it_joined` and
+  `lemma_lt56_a_join_is_not_refused_for_room`; DP-3 `drop_refused`, told
+  by regions; DP-4 and DP-5 the literal clauses of `drop_plan` and
+  `lemma_dp5_a_group_of_one_is_dragged_as_its_panel`; DP-7 two lemmas
+  over `join_group`'s contract, by neighbours; DP-8
+  `lemma_dp8_a_plan_leaves_the_sidebar_alone`,
+  `lemma_dp8_a_join_keeps_the_sidebar` and
+  `lemma_dp8_a_group_move_keeps_the_sidebar`; DP-9 the lemma it had,
+  over two more edits; DP-10 the literal clauses of `move_group_plan`
+  and `lemma_dp10_a_group_move_by_key_is_a_drop`; DP-11 the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Slips, each a change to a body once it is written. Of
+  `join_group`: (1) it refuses everything; (2) the tabs go in in reverse
+  order; (3) they go in at `index + 1`; (4) the first tab is active, not
+  the one that was; (5) the panels keep their marks; (6) the links that
+  named the group go to the heir of LT-18; (7) a replaced start panel is
+  recorded in `closed`; (8) the join pushes two undo entries; (9) it
+  refuses a group of another region, as `merge` does; (10) a dock it
+  empties stays shown. Of `drop_plan`: (11) a dragged group is not
+  checked for the sidebar; (12) nor is the group dropped on; (13) a
+  group dropped on its own edge is moved; (14) a start panel has edges
+  for a group; (15) an index past the end is passed on. Of
+  `move_group_plan`: (16) the neighbour may be in a dock; (17) the near
+  edge is named, `Right` for `Left`; (18) with no neighbour the group
+  moves beside itself. Of `move_group`: (19) it lands on the other side;
+  (20) it lands beside the focused group, not the one named, which the
+  contract allowed before; (21) it answers `TooSmall` where the split
+  fits. Misreadings, each applied to the specification functions and the
+  body together: (22) LT-56, the active tab stays `into`'s:
+  `lemma_lt56_a_join_in_values`; (23) LT-56, the index is after the
+  active tab: the same lemma; (24) LT-33, whether the group fits is
+  judged before it has left:
+  `lemma_lt33_a_group_move_is_refused_only_for_want_of_room`; (25)
+  LT-33, a group that stands on the side asked already stays:
+  `lemma_lt33_only_beside_itself_a_group_stays`; (26) DP-4, a group of
+  one tab dropped on itself is refused: the literal clause for
+  `Nothing`; (27) DP-5, on the middle the tabs go after the active tab:
+  the literal clause for `JoinGroup` and DP-7; (28) DP-5, a group on a
+  start panel's edge moves beside it: the literal clause and
+  `lemma_dp5_a_group_of_one_is_dragged_as_its_panel`; (29) DP-7, the
+  tabs land after the one named: DP-7; (30) DP-10, by key the group
+  joins its neighbour, as a panel does: the literal clauses of
+  `move_group_plan`. For what the second freeze added, slips of
+  `move_group`: (31) it makes the first tab of every other group of the
+  source region active; (32) it reverses another group's tabs; (33) the
+  dock the group was alone in stays shown; (34) it hides a dock it does
+  not touch; (35) it clears the right dock's tree on a move within the
+  centre; (36) the moved group is zoomed; (37) the focus history is
+  emptied but for the moved group; (38) the group's old weight goes to
+  its split's first child, not to the sibling before it; (39) the start
+  panel it makes carries a `Preview` mark; (40) the new group is
+  collapsed. Misreadings: (41) LT-23, a dock a group leaves empty stays
+  as it was shown: `lemma_lt33_a_group_move_leaves_the_rest`; (42) LT-8,
+  the moved group is put last in the focus history: the same lemma; (43)
+  LT-15, a move shows every dock: the same lemma; (44) LT-33, a move
+  beside a group is made where the split does not fit, by taking weight
+  from its other children: the same lemma.
+
+- **Second check**: none yet. The row "Drops, and previews since D99" of
+  verification.md's *Property tests in the shell* now names groups, and
+  is owed by neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the specifier checked it against D102, D100 and D94,
+  against the contracts of `merge`, `move_panel` and `sidebar_answer`,
+  and against the shell's `workspace/drag.rs`, which was being written
+  at the same time.
+
+  The verus-auditor audited the first freeze (commit `8da4e24ba`) on
+  2026-12-17: `claude-opus-5-5`, effort high, in a fresh session that
+  had not written the spec. [D89](architecture.md#decision-records) asks
+  for Fable, whose quota is spent until 2026-12-18. It found no wrong
+  statement: `join_group`, `drop_plan`'s arm for a group and
+  `move_group_plan` stand. Its findings:
+  1. F1. `move_group_post` did not say what a move leaves alone: it
+     accepted other groups' tabs reordered, other regions changed, an
+     emptied dock left shown, the sidebar's dock hidden, the moved group
+     zoomed, any focus history, and `Ok` where the split does not fit.
+     Changed: it has the clauses of `join_group_post` for all of these,
+     and `split_fits` for a place beside a group. Beyond what the audit
+     named it also says that the group's ID is new and not collapsed,
+     that the old group is gone or holds the start panel alone, that
+     this panel has no mark, and what the splits are: as `close` leaves
+     them, but for the one that takes the group (`beside_frame`), or
+     exactly, in a dock of its own. The sidebar's lemma for it,
+     `lemma_dp8_a_group_move_keeps_the_sidebar`, is new. Each clause was
+     checked against the body, and then proved of it (Effort), for the
+     centre's only group, a promoted sibling, an expanded heir, a move
+     within one region and an empty dock alike.
+  2. F2. LT-33 said every refusal is exact. Changed: all are but `Full`,
+     as for `split` and `move`, since the model does not hold the
+     arena's capacity.
+  3. F3. The private `lemma_move_group_post` was false as stated:
+     `group_put` did not give `placed_beside`. Changed: `group_put`,
+     `group_taken`, `plan_group`, `take_group_out`, `put_group_in` and
+     `move_group_op` state what the public contract needs, and the lemma
+     holds.
+  4. F4. `MoveGroupToRegion` to a centre that shows only the start panel
+     puts the group beside that panel, where a drag replaces it.
+     Accepted as what the app does today; it is an item of
+     [TODO.md](../TODO.md).
+
+  The same audit read component 44's freeze before this one
+  (`a8c53c977`, proved in `7925e7c40`) in full, with no new finding. The
+  second freeze has not been audited. Nothing here was reviewed by a
+  person. Neither component is on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: `Layout::join_group` and
+  `Layout::move_group_plan`, whose bodies refuse everything, and the arm
+  of `Layout::drop_plan` for a group, which does too. Until the proof,
+  dragging a group does nothing in the app. `Layout::move_group`, whose
+  body is as it was, verifies against its whole contract, as do its
+  private helpers and every lemma of this entry. What section 44 lists
+  under "Not proved" stays open. Of L1-4 nothing is left; the weights
+  round the new group are not stated, as for every edit that makes one
+  (L1-9).
+
+- **Notes**: `join_group` is `merge` with an index and without the
+  region check, or `take_group_out` followed by the tabs going into
+  `into`: `group_taken` now gives the nodes as `nodes_left`, which is
+  what `join_group_post` is written over. `finish` with the group as
+  removed and `into` as its replacement gives the links. The lemmas and
+  the helpers of `move_group` were given their assertions and invariants
+  by the specifier, to learn whether the statements hold, and the prover
+  may replace them. No exec statement changed.

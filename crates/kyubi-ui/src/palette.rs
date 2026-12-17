@@ -228,15 +228,22 @@ fn presets(accounts: &[usize]) -> Vec<(Box<dyn Action>, String)> {
             format!("Move the group to {words}"),
         ));
     }
-    for (direction, word) in [
+    let directions = [
         (Towards::Left, "left"),
         (Towards::Down, "down"),
         (Towards::Up, "up"),
         (Towards::Right, "right"),
-    ] {
+    ];
+    for (direction, word) in directions {
         out.push((
             Box::new(actions::MovePanel { direction }),
             format!("Move the panel {word}"),
+        ));
+    }
+    for (direction, word) in directions {
+        out.push((
+            Box::new(actions::MoveGroup { direction }),
+            format!("Move the group {word}"),
         ));
     }
     for group in 1..=9 {

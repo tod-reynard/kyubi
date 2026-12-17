@@ -119,6 +119,7 @@ fn the_kyubi_preset_has_the_chords_of_d101() {
         ("ctrl-tab", "tab_group::NextTab"),
         ("ctrl-h", "tab_group::FocusLeft"),
         ("ctrl-shift-l", "tab_group::MovePanel"),
+        ("alt-shift-l", "tab_group::MoveGroup"),
         ("alt-left", "workspace::JumpBack"),
         ("alt-right", "workspace::JumpForward"),
         ("shift-p", "panel::KeepOpen"),
