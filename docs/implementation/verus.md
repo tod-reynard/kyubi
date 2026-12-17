@@ -1169,6 +1169,37 @@ DN-9 to DN-13 (M6 task 3A), at the pinned release and without
   invariant said `own_users == Some(list)` (`key_verification::own`,
   `party`; the skill's gotcha on loop isolation).
 
+### Findings of 2026-12-17
+
+Found by the verus-prover's run on RT-1 to RT-12 and UC-1 to UC-6, at
+the pinned release; the ledger entry is "Room tree and user colours,
+verified".
+
+- **`compute_only` over a `let` of the proof never ends.** The
+  interpreter does not put in the value of a `let` in the same proof
+  body; it keeps the sequence as a symbol and unfolds a recursive
+  function over it for ever. The whole module's run hangs, even when
+  `--verify-function` names another function. Give it literals, or a
+  specification function without arguments that returns them: the trees
+  of `lemma_rt_cases_folds` then compute within seconds.
+- **`BTreeSet` and `BTreeMap` verify, with a well-formedness to carry.**
+  `vstd::std_specs::btree::btree_set_wf` and `btree_map_wf` go into each
+  contract and loop invariant that holds one. They need no hasher, so
+  they suit the core, where a `HashSet`'s `RandomState` would read
+  random numbers from the OS.
+- **`while let Some(x) = stack.pop()` verifies**, with `invariant`,
+  `ensures` and `decreases`. The invariant is checked before the `pop`,
+  so a ghost variable keeps what the stack was before it.
+- **A heavy lemma passes alone and fails in the module.** Four went from
+  4 to 30 million units with edits elsewhere. What helped was to move
+  the facts a step needs into a lemma of their own and to `hide` each
+  definition that the induction only passes on.
+- **A clone does not show that a recursive lemma ends.** To try a lemma
+  without one of its hints, a renamed copy calls the original, so its
+  own termination is never checked. Verify the trimmed module as it is
+  afterwards. Give each copy `#[verifier::spinoff_prover]`, or all of
+  them wait for one solver.
+
 ### The rustc argument file on Windows (2026-12-13)
 
 CI's first `just verify-heavy` on Windows (run 47910437402, job
