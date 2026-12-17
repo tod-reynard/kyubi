@@ -107,7 +107,7 @@ attempt, successful or not, is recorded in
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
-| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-56 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means the arrangement a save keeps, with every preview and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, its readings for the owner in [Q307](open-questions.md#for-the-user); the shell does not ask it yet); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified on 2026-12-17 and not proved yet) |
+| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-56 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means the arrangement a save keeps, with every preview and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, its readings for the owner in [Q307](open-questions.md#for-the-user); the shell does not ask it yet); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified and verified on 2026-12-17) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-42 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)); under `once-and-per-message` a row of the account's own that lacks a key fetches it from the backup at its first sight in a run and at no later one, one fetch of a session at a time, none after the backup returned its key, and after a fetch that found nothing only at the first sight of another row of the session (KS-42, specified and proved on 2026-12-13; its readings are [Q308](open-questions.md#for-the-user); the shell does not ask it yet) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
@@ -150,7 +150,7 @@ attempt, successful or not, is recorded in
 | 41 | Room tree | `kyubi-core::room_tree` | RT-1 to RT-12 | Under the browsed tab a room has a row under each open space that holds it, and a subspace one place, the first; folding a subspace takes away the rows under it and changes no other, and only its subspaces may appear elsewhere; a space graph with loops ends, with no more rows than the tab's entries and the open spaces' children; the tab and the folds that show a room give it a row; an avatar's mark says exactly whether a panel of the account is open and on screen ([D38](architecture.md#decision-records), [Q341](open-questions.md#for-the-user)); verified 2026-12-16 |
 | 42 | User colours | `kyubi-core::theme` | UC-1 to UC-6 | A sender's seed gets the theme colour whose hue is nearest to the one it asks for, the first of several as near, and a colour added to a theme moves senders only to itself ([ui-and-keyboard.md](ui-and-keyboard.md#user-colours)); verified 2026-12-16 |
 | 43 | The navigator's sidebar | `kyubi-core::layout` | SB-1 to SB-7 | While the left dock holds the navigator alone, it is the sidebar: splitting, splitting out, zooming, collapsing or moving it, moving anything else into the left dock and linking a target to it are refused, closing it hides the dock instead, and every other edit runs; an edit that runs, the two moves apart, leaves the sidebar standing ([D94](architecture.md#decision-records)); verified 2026-12-17 |
-| 44 | Drops | `kyubi-core::layout` | DP-1 to DP-11 | The zone of a panel under the pointer is the nearest edge within 26 %, else the centre; a drop moves the panel that was dragged, or that shows the room dragged, and only a room no panel shows gets a new one; it lands before the tab it was dropped on, last, or in a new group on the edge named; the navigator's sidebar is neither dragged nor dropped on; the edit a plan names is refused only for want of room; moving the focused panel by key is the same decision ([D100](architecture.md#decision-records)); verified 2026-12-17. A whole tab group is dragged by the same rules, beside another group or into it with its tabs in order ([D102](architecture.md#decision-records)); specified on 2026-12-17 and not proved yet |
+| 44 | Drops | `kyubi-core::layout` | DP-1 to DP-11 | The zone of a panel under the pointer is the nearest edge within 26 %, else the centre; a drop moves the panel that was dragged, or that shows the room dragged, and only a room no panel shows gets a new one; it lands before the tab it was dropped on, last, or in a new group on the edge named; the navigator's sidebar is neither dragged nor dropped on; the edit a plan names is refused only for want of room; moving the focused panel by key is the same decision ([D100](architecture.md#decision-records)); verified 2026-12-17. A whole tab group is dragged by the same rules, beside another group or into it with its tabs in order ([D102](architecture.md#decision-records)); specified and verified on 2026-12-17 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -1916,7 +1916,7 @@ The properties:
   `lemma_lt33_a_group_moved_to_a_region_is_in_it`; and
   `lemma_lt33_a_group_move_is_refused_only_for_want_of_room`.
 - LT-56. Join (added 2026-12-17,
-  [D102](architecture.md#decision-records); not proved yet).
+  [D102](architecture.md#decision-records); verified 2026-12-17).
   `join_group(g, into, i)` makes `g`'s tabs tabs of `into`, in their
   order and as one edit, before the tab that was at `i`, or last when
   `i` is the number of tabs; the two may be in different regions. The
@@ -2627,8 +2627,8 @@ them so:
   and drops the marks and links the new role cannot carry;
   `close_account` returns `Result<(), EditError>` and records nothing in
   `closed`.
-- LT-33 and LT-56 (2026-12-17, chosen by the specifier; LT-56 is not
-  proved yet): a group moved beside one it stands next to already, on
+- LT-33 and LT-56 (2026-12-17, chosen by the specifier; both verified
+  the same day): a group moved beside one it stands next to already, on
   that same side, is moved, since its weight changes; only beside itself
   does it stay. `join_group` tells its refusals in the order LT-56 lists
   them, the two groups first. It takes either index of a start panel's
@@ -17364,7 +17364,7 @@ one this component lets run (DP-8).
   ([L1-3](audits/2026-12-16-core-specs/L1.md)). It is open in
   [TODO.md](../TODO.md) ("Layout contracts that a wrong body meets").
   The body was not found wrong. The contracts of `move_group` (LT-33,
-  since 2026-12-17) and of `join_group` (LT-56, not proved yet) do say
+  since 2026-12-17) and of `join_group` (LT-56, since 2026-12-17) do say
   it, and for the edits a drop or a key asks for, the sidebar is kept by
   `lemma_dp8_a_group_move_keeps_the_sidebar` and
   `lemma_dp8_a_join_keeps_the_sidebar`. SB-6 itself does not cover a
@@ -17420,9 +17420,9 @@ That second freeze was audited afterwards, later on 2026-12-17, in full
 and with no new finding. **For a whole tab group** DP-3 to DP-5 and DP-7
 to DP-11 were amended and frozen later on 2026-12-17, and again after
 the audit of that freeze, which found no statement here wrong and added
-to `move_group`'s contract (LT-33) and to DP-8. What is new there is not
-proved: the bodies refuse every group. No statement about a panel or a
-room changed.
+to `move_group`'s contract (LT-33) and to DP-8. What is new there was
+verified later the same day, with the bodies written. No statement about
+a panel or a room changed.
 
 *Sketch (as frozen):*
 
