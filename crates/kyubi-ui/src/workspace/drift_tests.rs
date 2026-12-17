@@ -137,8 +137,12 @@ const UNREACHED: &[(&str, &str, &[&str])] = &[
     ),
     (
         "panel::Drop",
-        "letting go of a drag (D100)",
-        &["tab_group::MovePanel", "navigator::OpenRight"],
+        "letting go of a drag (D100, D102)",
+        &[
+            "tab_group::MovePanel",
+            "tab_group::MoveGroup",
+            "navigator::OpenRight",
+        ],
     ),
     (
         "tab_group::ResizeSplit",

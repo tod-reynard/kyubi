@@ -386,7 +386,17 @@ impl Workspace {
                         "Split down",
                         false,
                         Box::new(actions::SplitDown),
-                    )),
+                    ))
+                    // With a tab bar, the tab has it.
+                    .when(alone, |d| {
+                        d.child(button(
+                            "close",
+                            Icon::Close,
+                            "Close",
+                            false,
+                            Box::new(actions::Close),
+                        ))
+                    }),
             )
             .into_any_element()
     }

@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `move` and `move_group` as whole steps on one arrangement (LT-5, LT-14,
-//! LT-33): a panel, or a tab group's panels as one new group, leaves its
-//! place and arrives at a destination in the same region or another. No
-//! panel is lost on the way, and every panel keeps its ID and facts.
+//! `move`, `move_group` and `join_group` as whole steps on one arrangement
+//! (LT-5, LT-14, LT-33, LT-56): a panel, or a tab group's panels as one new
+//! group or as tabs of another, leaves its place and arrives at a
+//! destination in the same region or another. No panel is lost on the way,
+//! and every panel keeps its ID and facts.
 use super::arena::Arena;
 #[cfg(verus_only)]
 use super::model::*;
@@ -414,14 +415,125 @@ pub open spec fn group_plan_ok(m: LayoutModel, g: NodeId, plan: Plan) -> bool {
     }
 }
 
+/// `g` is the centre's only tab group, so that taking its panels away
+/// leaves a fresh start panel in it (D29).
+pub open spec fn fills_centre(m: LayoutModel, g: NodeId) -> bool {
+    m.nodes[g].parent is None && m.nodes[g].region is Centre
+}
+
+/// LT-33: what `Dest::Region(r)` means for tab group `g`. In its own region
+/// it stays. A dock with no tree gets it as its single group. Otherwise it
+/// goes after [`region_group_of`]: below it in a side dock, which stacks its
+/// groups, and to the right of it in the centre and the bottom dock.
+pub open spec fn group_region_plan(m: LayoutModel, g: NodeId, r: Region) -> Plan {
+    if m.nodes[g].region == r {
+        Plan::Noop
+    } else if !m.roots.contains_key(r) {
+        Plan::NewDock(r)
+    } else if r is Left || r is Right {
+        Plan::Beside(region_group_of(m, r), Axis::Vertical, Side::After)
+    } else {
+        Plan::Beside(region_group_of(m, r), Axis::Horizontal, Side::After)
+    }
+}
+
+/// LT-33: a plan puts tab group `g` where `dest` says. Beside itself it
+/// stays as it is, and beside any other group it moves, also when it stands
+/// there already. There is no plan inside a group: that is `join_group`.
+pub open spec fn group_plan_meets(m: LayoutModel, g: NodeId, dest: Dest, plan: Plan) -> bool {
+    match dest {
+        Dest::Into(_, _) => false,
+        Dest::Beside(t, dir) => plan == (if t == g {
+            Plan::Noop
+        } else {
+            Plan::Beside(t, dir_axis(dir).0, dir_axis(dir).1)
+        }),
+        Dest::Region(r) => plan == group_region_plan(m, g, r),
+    }
+}
+
+/// The arrangement whose splits a moved group joins: `g` has left, and its
+/// weight went to a sibling (LT-4). Only the nodes matter here, so the
+/// records of its panels stay.
+pub open spec fn without_group(m: LayoutModel, g: NodeId) -> LayoutModel {
+    LayoutModel { nodes: nodes_after_removal(m, g), ..m }
+}
+
+/// Why `move_group(g, dest)` was refused, `next` being the panel counter: a
+/// group that is not a live tab group or holds the start panel, a
+/// destination inside a group, or one beside what is not a live tab group.
+/// A move that names none of these is refused only for want of room, and
+/// never when the group stays where it is:
+///
+/// - `Exhausted`, and nothing else, when `g` is the centre's only group and
+///   the counter cannot give the start panel that takes its place;
+/// - beside a group, what [`beside_err`] says of the splits after `g` has
+///   left;
+/// - as the single group of a dock, `Full`.
+///
+/// `Full` is the arena's capacity, which the model does not hold: that a
+/// move is refused for it only when the arena is full is not said, as for
+/// `split` and `move`.
+pub open spec fn move_group_err(
+    m: LayoutModel,
+    g: NodeId,
+    dest: Dest,
+    next: nat,
+    e: EditError,
+) -> bool {
+    let spent = next == u64::MAX && fills_centre(m, g);
+    if !m.is_group(g) {
+        group_err(m, g, e)
+    } else if start_of(m, g) is Some {
+        e is StartPanel
+    } else {
+        match dest {
+            Dest::Into(_, _) => e is Incompatible,
+            Dest::Beside(t, dir) => if !m.is_group(t) {
+                group_err(m, t, e)
+            } else {
+                t != g && if spent {
+                    e is Exhausted
+                } else {
+                    beside_err(without_group(m, g), t, dir_axis(dir).0, e)
+                }
+            },
+            Dest::Region(r) => match group_region_plan(m, g, r) {
+                Plan::Noop => false,
+                Plan::Beside(t, axis, _) => if spent {
+                    e is Exhausted
+                } else {
+                    beside_err(without_group(m, g), t, axis, e)
+                },
+                _ => if spent {
+                    e is Exhausted
+                } else {
+                    e is Full
+                },
+            },
+        }
+    }
+}
+
 /// What `move_group(g, dest)` does when it changes anything (LT-33).
 ///
 /// `g`'s panels are, in order and with the same active tab, the panels of
-/// one new tab group `h` at the destination, which is focused. Every panel
+/// one new tab group `h` at the destination, which is focused; beside a
+/// group, `h` stands on the side the plan names ([`placed_beside`]). Every panel
 /// keeps its ID and facts; the panel set is unchanged, except that one
 /// fresh start panel takes `g`'s place when `g` was the centre's only
 /// group. The panels that move lose their marks, and no other mark changes
 /// (LT-20, LT-30). The target links that named `g` name `h`.
+///
+/// `g` goes as `close` removes a group (LT-4), or stays with that start
+/// panel. Beside a group, `h` is there by `split`'s rules in the splits
+/// `g` leaves ([`without_group`]), and no split but the one that takes `h`
+/// changes further; in a dock of its own, no node does. Every other group
+/// keeps its tabs, its active tab and its region. A region that `g` was not
+/// in and `h` is not in is as it was (LT-15). A dock that `g` left empty
+/// has no tree and is hidden (LT-23), a hidden dock that gets `h` is shown,
+/// and the other docks are shown as they were. Nothing is zoomed, and `h`
+/// is put before the focus history.
 pub open spec fn move_group_post(
     m: LayoutModel,
     m2: LayoutModel,
@@ -432,15 +544,54 @@ pub open spec fn move_group_post(
     start: Option<PanelId>,
 ) -> bool {
     let h = m2.focus;
+    let left = without_group(m, g);
+    let from = m.nodes[g].region;
+    let empties_dock = m.nodes[g].parent is None && from !is Centre;
+    // The new group and its place.
     &&& m2.is_group(h)
+    &&& !m.nodes.contains_key(h)
     &&& m2.tabs(h) == m.tabs(g)
     &&& m2.nodes[h].kind->active == m.nodes[g].kind->active
+    &&& !m2.is_collapsed(h)
     &&& match plan {
-        Plan::Beside(t, _, _) => m2.nodes[h].region == m.nodes[t].region
-            && m2.nodes[h].parent is Some && m2.nodes[h].parent == m2.nodes[t].parent,
-        Plan::NewDock(d) => m2.nodes[h].region == d && m2.roots.contains_key(d) && m2.roots[d] == h,
+        Plan::Beside(t, axis, side) => m2.nodes[h].region == m.nodes[t].region
+            && m2.nodes[h].parent is Some && m2.nodes[h].parent == m2.nodes[t].parent
+            && placed_beside(m2, t, h, axis, side) && split_fits(left, t, axis) && beside_frame(
+            left,
+            m2,
+            t,
+        ),
+        Plan::NewDock(d) => m2.nodes[h].region == d && m2.roots.contains_key(d) && m2.roots[d] == h
+            && m2.nodes.remove(h) == nodes_left(m, g, start),
         _ => true,
     }
+    // What the move leaves: of the group, of the other groups, of the
+    // regions it does not touch, and of the docks.
+    &&& match start {
+        Some(s) => m2.is_group(g) && m2.tabs(g) == seq![s],
+        None => !m2.nodes.contains_key(g),
+    }
+    &&& forall|x: NodeId| #[trigger]
+        left.is_group(x) ==> m2.is_group(x) && m2.nodes[x].kind == left.nodes[x].kind
+    &&& forall|x: NodeId| #[trigger]
+        m.is_group(x) && x != g ==> m2.is_group(x) && m2.tabs(x) == m.tabs(x)
+            && m2.nodes[x].kind->active == m.nodes[x].kind->active && m2.nodes[x].region
+            == m.nodes[x].region
+    &&& forall|n: NodeId| #[trigger]
+        m.nodes.contains_key(n) && m.nodes[n].region != from && m.nodes[n].region
+            != m2.nodes[h].region ==> m2.nodes.contains_key(n) && m2.nodes[n] == m.nodes[n]
+    &&& forall|d: Region| d != from && d != m2.nodes[h].region ==> #[trigger] same_root(m, m2, d)
+    &&& m2.roots.contains_key(from) <==> !empties_dock
+    &&& m2.dock_visibility == show_dock(
+        if empties_dock {
+            m.dock_visibility.insert(from, Visibility::Hidden)
+        } else {
+            m.dock_visibility
+        },
+        m2.nodes[h].region,
+    )
+    &&& m2.dock_size == m.dock_size
+    // The panels.
     &&& forall|q: PanelId| #[trigger]
         m.info.contains_key(q) ==> m2.info.contains_key(q) && m2.info[q].facts == m.info[q].facts
             && m2.info[q].group == (if m.info[q].group == g {
@@ -456,15 +607,192 @@ pub open spec fn move_group_post(
         m2.info.contains_key(q) ==> m.info.contains_key(q) || Some(q) == start
     &&& (start is Some <==> m.nodes[g].parent is None && m.nodes[g].region is Centre)
     &&& (start matches Some(s) ==> s.spec_raw() == next && !m.info.contains_key(s)
-        && m2.info.contains_key(s) && m2.info[s].facts == start_facts(start_key) && m2.info[s].group
-        == g)
+        && m2.info.contains_key(s) && m2.info[s] == (PanelInfoModel {
+        facts: start_facts(start_key),
+        opened_by: None,
+        group: g,
+    }))
+    // The rest.
     &&& m2.links == repaired_links(m2, m.links, Some(g), Some(h), false)
-    &&& m2.dock_size == m.dock_size
+    &&& m2.zoomed is None
+    &&& m2.mru == seq![h] + keep(m.mru, live_other(m2.nodes, h))
 }
 
-/// `m1` is `m` with the panels of tab group `g` taken out (LT-33): `g` is
-/// removed, or, when it was the centre's only group, holds a fresh start
-/// panel. No other panel changes.
+/// The tabs of `into` after `join_group(g, into, index)` (LT-56): `g`'s
+/// tabs, in order, before the tab that was at `index`, and last when
+/// `index` is the number of tabs. A start panel in `into` gives its place
+/// up (WF-10).
+pub open spec fn joined_tabs(m: LayoutModel, g: NodeId, into: NodeId, index: int) -> Seq<PanelId> {
+    if replaces_start(m, into) {
+        m.tabs(g)
+    } else {
+        m.tabs(into).take(index) + m.tabs(g) + m.tabs(into).skip(index)
+    }
+}
+
+/// The index in [`joined_tabs`] of the tab that was active in `g`.
+pub open spec fn joined_active(m: LayoutModel, g: NodeId, into: NodeId, index: int) -> nat {
+    if replaces_start(m, into) {
+        m.nodes[g].kind->active
+    } else {
+        index as nat + m.nodes[g].kind->active
+    }
+}
+
+/// The panel set after `join_group(g, into, index)`: the same, less a start
+/// panel that `into` showed, and with the start panel that was made.
+pub open spec fn joined_panels(m: LayoutModel, into: NodeId, start: Option<PanelId>) -> ISet<
+    PanelId,
+> {
+    let kept = match start_of(m, into) {
+        Some(s) => m.info.dom().remove(s),
+        None => m.info.dom(),
+    };
+    match start {
+        Some(s) => kept.insert(s),
+        None => kept,
+    }
+}
+
+/// The nodes once the panels of tab group `g` have left (LT-56): `g` is
+/// removed as `close` removes a group, or stays with the fresh start panel
+/// `start`.
+pub open spec fn nodes_left(m: LayoutModel, g: NodeId, start: Option<PanelId>) -> IMap<
+    NodeId,
+    NodeModel,
+> {
+    match start {
+        Some(s) => m.nodes.insert(g, NodeModel { kind: tabs_of_one(s), ..m.nodes[g] }),
+        None => nodes_after_removal(m, g),
+    }
+}
+
+/// What `join_group(g, into, index)` does (LT-56).
+///
+/// `g`'s panels are tabs of `into` ([`joined_tabs`]), where the one that was
+/// active in `g` is active, and `into` is focused. They keep their IDs and
+/// facts and lose their marks. `g` goes as `close` removes a group, and when
+/// it was the centre's only group a fresh start panel is left in it. The
+/// panel set is otherwise unchanged, but for a start panel that `into`
+/// showed, which is gone (WF-10). Every other panel keeps its record, and
+/// every other group its tabs, its active tab and its region. A region that
+/// held neither group is as it was. The target links that named `g` name
+/// `into`, and a link that is no longer sound is cleared (LT-18, LT-28). A
+/// dock that `g` left empty has no tree and is hidden (LT-23), and a hidden
+/// dock that holds `into` is shown.
+pub open spec fn join_group_post(
+    m: LayoutModel,
+    m2: LayoutModel,
+    g: NodeId,
+    into: NodeId,
+    index: int,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+) -> bool {
+    let left = nodes_left(m, g, start);
+    let from = m.nodes[g].region;
+    let empties_dock = m.nodes[g].parent is None && from !is Centre;
+    // The trees, whole.
+    &&& m2.nodes == left.insert(
+        into,
+        NodeModel {
+            kind: KindModel::TabGroup {
+                panels: joined_tabs(m, g, into, index),
+                active: joined_active(m, g, into, index),
+                collapsed: left[into].kind->collapsed,
+            },
+            ..left[into]
+        },
+    )
+    &&& m2.roots.contains_key(from) <==> !empties_dock
+    &&& forall|d: Region|
+        d != from ==> #[trigger] same_root(
+            m,
+            m2,
+            d,
+        )
+    // The same again, by groups.
+    &&& m2.is_group(into)
+    &&& m2.nodes[into].region == m.nodes[into].region
+    &&& m2.focused_panel() == m.tabs(g)[m.nodes[g].kind->active as int]
+    &&& match start {
+        Some(s) => m2.is_group(g) && m2.tabs(g) == seq![s],
+        None => !m2.nodes.contains_key(g),
+    }
+    &&& forall|x: NodeId| #[trigger]
+        m.is_group(x) && x != g && x != into ==> m2.is_group(x) && m2.tabs(x) == m.tabs(x)
+            && m2.nodes[x].kind->active == m.nodes[x].kind->active && m2.nodes[x].region
+            == m.nodes[x].region
+    &&& forall|n: NodeId| #[trigger]
+        m.nodes.contains_key(n) && m.nodes[n].region != from && m.nodes[n].region
+            != m.nodes[into].region ==> m2.nodes.contains_key(n) && m2.nodes[n]
+            == m.nodes[n]
+    // The panels.
+    &&& m2.info.dom() == joined_panels(m, into, start)
+    &&& forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && m2.info.contains_key(q) ==> m2.info[q] == (if m.info[q].group
+            == g {
+            PanelInfoModel { facts: m.info[q].facts, opened_by: None, group: into }
+        } else {
+            m.info[q]
+        })
+    &&& (start is Some <==> fills_centre(m, g))
+    &&& (start matches Some(s) ==> s.spec_raw() == next && !m.info.contains_key(s) && m2.info[s]
+        == (PanelInfoModel {
+        facts: start_facts(start_key),
+        opened_by: None,
+        group: g,
+    }))
+    // The rest.
+    &&& m2.links == repaired_links(m2, m.links, Some(g), Some(into), false)
+    &&& m2.focus == into
+    &&& m2.mru == seq![into] + keep(m.mru, live_other(m2.nodes, into))
+    &&& m2.zoomed == zoom_after(m, into)
+    &&& m2.dock_size == m.dock_size
+    &&& m2.dock_visibility == show_dock(
+        if empties_dock {
+            m.dock_visibility.insert(from, Visibility::Hidden)
+        } else {
+            m.dock_visibility
+        },
+        m.nodes[into].region,
+    )
+}
+
+/// Why `join_group(g, into, index)` was refused, `next` being the panel
+/// counter (LT-56): either is not a live tab group, they are the same, `g`
+/// holds the start panel, or `index` is past the last tab of `into`. A join
+/// that names none of these needs no room: it is refused only when `g` is
+/// the centre's only group and the counter cannot give the start panel that
+/// takes its place.
+pub open spec fn join_group_err(
+    m: LayoutModel,
+    g: NodeId,
+    into: NodeId,
+    index: int,
+    next: nat,
+    e: EditError,
+) -> bool {
+    if !m.is_group(g) {
+        group_err(m, g, e)
+    } else if !m.is_group(into) {
+        group_err(m, into, e)
+    } else if g == into {
+        e is Alone
+    } else if start_of(m, g) is Some {
+        e is StartPanel
+    } else if index > m.tabs(into).len() {
+        e is OutOfRange
+    } else {
+        e is Exhausted && next == u64::MAX && fills_centre(m, g)
+    }
+}
+
+/// `m1` is `m` with the panels of tab group `g` taken out (LT-33, LT-56):
+/// `g` is removed, or, when it was the centre's only group, holds a fresh
+/// start panel ([`nodes_left`]). No other panel or group changes, nothing
+/// outside `g`'s region does, and a dock left empty is hidden.
 pub open spec fn group_taken(
     m: LayoutModel,
     m1: LayoutModel,
@@ -473,25 +801,41 @@ pub open spec fn group_taken(
     start_key: ContextKey,
     start: Option<PanelId>,
 ) -> bool {
+    let from = m.nodes[g].region;
+    let empties_dock = m.nodes[g].parent is None && from !is Centre;
+    &&& m1.nodes == nodes_left(m, g, start)
+    &&& (start is None ==> !m1.nodes.contains_key(g))
     &&& (start is Some <==> m.nodes[g].parent is None && m.nodes[g].region is Centre)
     &&& (start matches Some(s) ==> s.spec_raw() == next && !m.info.contains_key(s)
-        && m1.info.contains_key(s) && m1.info[s].facts == start_facts(start_key) && m1.info[s].group
-        == g)
+        && m1.info.contains_key(s) && m1.info[s] == (PanelInfoModel {
+        facts: start_facts(start_key),
+        opened_by: None,
+        group: g,
+    }))
     &&& forall|x: PanelId| #[trigger]
         m1.info.contains_key(x) ==> (m.info.contains_key(x) && m.info[x].group != g && m1.info[x]
             == m.info[x]) || Some(x) == start
     &&& forall|x: PanelId| #[trigger]
         m.info.contains_key(x) && m.info[x].group != g ==> m1.info.contains_key(x)
-    &&& forall|x: NodeId| #[trigger]
-        m.is_group(x) && x != g ==> m1.is_group(x) && m1.nodes[x].region == m.nodes[x].region
+    &&& groups_kept(m, m1, Some(g))
+    &&& same_outside(m, m1, from)
+    &&& (m1.roots.contains_key(from) <==> !empties_dock)
     &&& forall|d: Region| !m.roots.contains_key(d) ==> !(#[trigger] m1.roots.contains_key(d))
+    &&& m1.dock_visibility == (if empties_dock {
+        m.dock_visibility.insert(from, Visibility::Hidden)
+    } else {
+        m.dock_visibility
+    })
     &&& m1.dock_size == m.dock_size
+    &&& m1.zoomed == m.zoomed
     &&& m1.mru == m.mru
     &&& m1.links == m.links
 }
 
 /// `m3` is `m1` with the absent panels `tabs`, with their `facts`, put in
-/// as one new tab group `h` where the plan says, with tab `a` active.
+/// as one new tab group `h` where the plan says, with tab `a` active. Every
+/// other group is as it was, as are the splits but the one that takes `h`,
+/// and nothing outside `h`'s region changes.
 pub open spec fn group_put(
     m1: LayoutModel,
     m3: LayoutModel,
@@ -505,12 +849,24 @@ pub open spec fn group_put(
     &&& m3.is_group(h)
     &&& m3.tabs(h) == tabs
     &&& m3.nodes[h].kind->active == a
+    &&& !m3.is_collapsed(h)
     &&& match plan {
-        Plan::Beside(t, _, _) => m3.nodes[h].region == m1.nodes[t].region
-            && m3.nodes[h].parent is Some && m3.nodes[h].parent == m3.nodes[t].parent,
-        Plan::NewDock(d) => m3.nodes[h].region == d && m3.roots.contains_key(d) && m3.roots[d] == h,
+        Plan::Beside(t, axis, side) => m3.nodes[h].region == m1.nodes[t].region
+            && m3.nodes[h].parent is Some && m3.nodes[h].parent == m3.nodes[t].parent
+            && placed_beside(m3, t, h, axis, side) && split_fits(m1, t, axis) && beside_frame(
+            m1,
+            m3,
+            t,
+        ),
+        Plan::NewDock(d) => m3.nodes[h].region == d && m3.roots.contains_key(d) && m3.roots[d] == h
+            && m3.nodes.remove(h) == m1.nodes,
         _ => true,
     }
+    &&& forall|x: NodeId| #[trigger]
+        m1.is_group(x) ==> m3.is_group(x) && m3.nodes[x].kind == m1.nodes[x].kind
+            && m3.nodes[x].region == m1.nodes[x].region
+    &&& same_outside(m1, m3, m3.nodes[h].region)
+    &&& m3.roots.contains_key(m3.nodes[h].region)
     &&& m3.info.dom() == m1.info.dom().union(seq_set(tabs))
     &&& forall|i: int|
         0 <= i < tabs.len() ==> m3.info[#[trigger] tabs[i]] == (PanelInfoModel {
@@ -519,7 +875,9 @@ pub open spec fn group_put(
             group: h,
         })
     &&& forall|x: PanelId| #[trigger] m1.info.contains_key(x) ==> m3.info[x] == m1.info[x]
+    &&& m3.dock_visibility == m1.dock_visibility
     &&& m3.dock_size == m1.dock_size
+    &&& m3.zoomed == m1.zoomed
     &&& m3.mru == m1.mru
     &&& m3.links == m1.links
 }
@@ -1081,8 +1439,18 @@ impl Arena {
             self@.wf(),
             self@.is_group(g),
         ensures
-            r matches Ok(plan) ==> group_plan_ok(self@, g, plan),
+            match r {
+                Ok(plan) => group_plan_ok(self@, g, plan) && group_plan_meets(self@, g, dest, plan),
+                Err(e) => match dest {
+                    Dest::Into(_, _) => e is Incompatible,
+                    Dest::Beside(t, _) => !self@.is_group(t) && group_err(self@, t, e),
+                    Dest::Region(_) => false,
+                },
+            },
     {
+        proof {
+            self@.lemma_roots();
+        }
         match dest {
             Dest::Into(_, _) => Err(EditError::Incompatible),
             Dest::Beside(t, dir) => {
@@ -1155,7 +1523,7 @@ impl Arena {
                     )
                     &&& (start is Some ==> next_panel < u64::MAX)
                 },
-                Err(e) => e is Exhausted,
+                Err(e) => e is Exhausted && next_panel == u64::MAX && fills_centre(old(self)@, g),
             },
     {
         let ghost m = self@;
@@ -1198,7 +1566,11 @@ impl Arena {
                     tabs@.no_duplicates(),
                     self@.is_group(g),
                     self@.tabs(g) == tabs@.take(j as int),
+                    self@.nodes == m.nodes.insert(g, self@.nodes[g]),
                     self@.nodes[g].region == m.nodes[g].region,
+                    self@.nodes[g].parent == m.nodes[g].parent,
+                    self@.nodes[g].depth == m.nodes[g].depth,
+                    self@.nodes[g].kind->collapsed == m.nodes[g].kind->collapsed,
                     forall|x: int|
                         0 <= x < j ==> self@.info.contains_key(#[trigger] tabs@[x])
                             && self@.info[tabs@[x]].group == g,
@@ -1215,6 +1587,8 @@ impl Arena {
                         m.is_group(x) ==> self@.is_group(x) && self@.nodes[x].region
                             == m.nodes[x].region,
                     self@.roots == m.roots,
+                    self@.dock_visibility == m.dock_visibility,
+                    self@.zoomed == m.zoomed,
                     self@.dock_size == m.dock_size,
                     self@.links == m.links,
                     self@.mru == m.mru,
@@ -1235,9 +1609,12 @@ impl Arena {
             }
             proof {
                 assert(self@.tabs(g) =~= seq![tabs@[0]]);
+                self@.lemma_node(g);
             }
             let _r = self.replace_panel(get(tabs, 0), s, sf);
             proof {
+                assert(self@.tabs(g) =~= seq![s]);
+                assert(self@.nodes =~= nodes_left(m, g, Some(s)));
                 assert forall|x: PanelId| #[trigger] self@.info.contains_key(x) implies (
                 m.info.contains_key(x) && m.info[x].group != g && self@.info[x] == m.info[x])
                     || Some(x) == Some(s) by {
@@ -1254,6 +1631,7 @@ impl Arena {
         } else {
             let _heir = self.remove_group(g);
             proof {
+                assert(groups_kept(m, self@, Some(g)));
                 assert forall|x: PanelId| #[trigger] self@.info.contains_key(x) implies (
                 m.info.contains_key(x) && m.info[x].group != g && self@.info[x] == m.info[x]) by {
                     m.lemma_panel(x);
@@ -1311,7 +1689,10 @@ impl Arena {
                     plan,
                     h,
                 ),
-                Err(e) => e is TooSmall || e is DepthLimit || e is Full,
+                Err(e) => match plan {
+                    Plan::Beside(t, axis, _) => beside_err(old(self)@, t, axis, e),
+                    _ => e is Full,
+                },
             },
     {
         let ghost m1 = self@;
@@ -1381,6 +1762,10 @@ impl Arena {
                 self@.nodes[h].kind->active == 0,
                 self@.nodes[h].region == m2.nodes[h].region,
                 self@.nodes[h].parent == m2.nodes[h].parent,
+                !self@.nodes[h].kind->collapsed,
+                self@.nodes == m2.nodes.insert(h, self@.nodes[h]),
+                self@.dock_visibility == m2.dock_visibility,
+                self@.zoomed == m2.zoomed,
                 self@.info.dom() == m1.info.dom().union(seq_set(tabs@.take(j as int))),
                 forall|x: int|
                     0 <= x < j ==> self@.info[#[trigger] tabs@[x]] == (PanelInfoModel {
@@ -1437,11 +1822,29 @@ impl Arena {
         }
         self.activate(h, a);
         proof {
+            let m3 = self@;
+            assert(m3.nodes =~= m2.nodes.insert(h, m3.nodes[h]));
+            assert forall|x: NodeId| #[trigger] m1.is_group(x) implies m3.is_group(x)
+                && m3.nodes[x].kind == m1.nodes[x].kind && m3.nodes[x].region
+                == m1.nodes[x].region by {
+                assert(m2.is_group(x));
+            }
             match plan {
-                Plan::Beside(t, _, _) => {
+                Plan::Beside(t, axis, side) => {
                     assert(m1.is_group(t));
                     assert(m2.is_group(t));
                     assert(t != h);
+                    assert(placed_beside(m2, t, h, axis, side));
+                    assert(m2.is_split(m2.nodes[t].parent.unwrap()));
+                    assert(beside_frame(m1, m2, t));
+                    assert forall|x: NodeId| #[trigger] m3.is_split(x) implies m1.is_split(x)
+                        || m3.nodes[t].parent == Some(x) by {
+                        assert(m2.is_split(x));
+                    }
+                    assert(beside_frame(m1, m3, t));
+                },
+                Plan::NewDock(_) => {
+                    assert(m3.nodes.remove(h) =~= m1.nodes);
                 },
                 _ => {},
             }
@@ -1467,13 +1870,17 @@ impl Arena {
             match r {
                 Ok(out) => {
                     &&& old(self)@.is_group(g)
+                    &&& start_of(old(self)@, g) is None
                     &&& if out.changed {
                         &&& final(self).repr_ok()
                         &&& final(self)@.wf()
                         &&& exists|plan: Plan|
-                            #![trigger group_plan_ok(old(self)@, g, plan)]
-                            group_plan_ok(old(self)@, g, plan) && !(plan is Noop)
-                                && move_group_post(
+                            #![trigger group_plan_meets(old(self)@, g, dest, plan)]
+                            group_plan_meets(old(self)@, g, dest, plan) && group_plan_ok(
+                                old(self)@,
+                                g,
+                                plan,
+                            ) && !(plan is Noop) && move_group_post(
                                 old(self)@,
                                 final(self)@,
                                 g,
@@ -1491,12 +1898,10 @@ impl Arena {
                             },
                         )
                     } else {
-                        out.start is None
+                        out.start is None && group_plan_meets(old(self)@, g, dest, Plan::Noop)
                     }
                 },
-                Err(e) => (!old(self)@.is_group(g) ==> group_err(old(self)@, g, e)) && (old(
-                    self,
-                )@.is_group(g) && start_of(old(self)@, g) is Some ==> e is StartPanel),
+                Err(e) => move_group_err(old(self)@, g, dest, next_panel as nat, e),
             },
     {
         let ghost m = self@;
@@ -1560,10 +1965,29 @@ impl Arena {
         let h = match self.put_group_in(&tabs, &facts, a, plan) {
             Ok(h) => h,
             Err(e) => {
+                proof {
+                    if let Plan::Beside(t, axis, _) = plan {
+                        lemma_group_gone_fits(
+                            m,
+                            m1,
+                            g,
+                            next_panel as nat,
+                            start_key,
+                            start,
+                            t,
+                            axis,
+                            e,
+                        );
+                    }
+                }
                 return Err(e);
             },
         };
         let ghost m3 = self@;
+        proof {
+            // A node the move took away is dead, so `h` is not `g` again.
+            self.lemma_dead_not_live();
+        }
         self.finish(h, Some(g), Some(h), false);
         proof {
             lemma_move_group_post(
@@ -1844,6 +2268,36 @@ proof fn lemma_group_ready(
     }
 }
 
+/// Whether a new group fits beside `t` once `g`'s panels have left is told
+/// by the nodes [`without_group`] keeps: a `g` that stays with the start
+/// panel is no split, so no check reads it.
+proof fn lemma_group_gone_fits(
+    m: LayoutModel,
+    m1: LayoutModel,
+    g: NodeId,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+    t: NodeId,
+    axis: Axis,
+    e: EditError,
+)
+    requires
+        m.wf(),
+        m.is_group(g),
+        m.is_group(t),
+        t != g,
+        group_taken(m, m1, g, next, start_key, start),
+    ensures
+        split_fits(m1, t, axis) == split_fits(without_group(m, g), t, axis),
+        beside_err(m1, t, axis, e) == beside_err(without_group(m, g), t, axis, e),
+{
+    m.lemma_node(t);
+    if start is Some {
+        reveal(nodes_after_removal);
+    }
+}
+
 /// The account of `move_group` from its steps: `m1` after `g`'s panels
 /// left, `m3` after they arrived as the new group `h`, `m4` after repair.
 proof fn lemma_move_group_post(
@@ -1873,6 +2327,9 @@ proof fn lemma_move_group_post(
         !(plan is Noop),
         group_taken(m, m1, g, next, start_key, start),
         group_put(m1, m3, tabs, facts, m.nodes[g].kind->active, plan, h),
+        // LT-10: a node that went with `g`, or `g`, is not used again.
+        forall|n: NodeId| #[trigger]
+            m3.nodes.contains_key(n) && m.nodes.contains_key(n) ==> m1.nodes.contains_key(n),
         m4.nodes == m3.nodes,
         m4.roots == m3.roots,
         m4.dock_size == m3.dock_size,
@@ -1880,6 +2337,9 @@ proof fn lemma_move_group_post(
         marks_finished(m3, m4),
         m4.links == repaired_links(m4, m3.links, Some(g), Some(h), false),
         m4.focus == h,
+        m4.zoomed == zoom_after(m3, h),
+        m4.mru == mru_after(m3, h),
+        m4.dock_visibility == shown_for(m3, h),
     ensures
         move_group_post(m, m4, g, plan, next, start_key, start),
         m4.panels_below(next + one_more(start)),
@@ -1925,11 +2385,55 @@ proof fn lemma_move_group_post(
         assert(m4.info.dom().contains(s));
         assert(m3.info[s] == m1.info[s]);
     }
+    let from = m.nodes[g].region;
+    let to = m4.nodes[h].region;
+    let left = without_group(m, g);
+    assert(!m.nodes.contains_key(h));
+    assert(m4.zoomed is None);
+    m.lemma_region_root(g);
+    if start is Some {
+        reveal(nodes_after_removal);
+        assert(m1.is_group(g));
+    }
+    assert forall|x: NodeId| #[trigger] left.nodes.contains_key(x) implies m1.nodes.contains_key(x)
+        && m1.nodes[x] == left.nodes[x] by {}
+    assert forall|x: NodeId| #[trigger] left.is_group(x) implies m4.is_group(x) && m4.nodes[x].kind
+        == left.nodes[x].kind by {
+        assert(m1.is_group(x));
+    }
     match plan {
-        Plan::Beside(t, _, _) => {
+        Plan::Beside(t, axis, _) => {
             assert(m.is_group(t));
+            m.lemma_node(t);
+            if m.nodes[g].parent is None && m.nodes[t].region == from {
+                // `g` is all of its region, so `t` is not in it.
+                m.lemma_root_group_alone(g, t);
+            }
+            lemma_group_gone_fits(m, m1, g, next, start_key, start, t, axis, EditError::Full);
+            assert forall|x: NodeId| #[trigger]
+                left.is_split(x) && left.nodes[t].parent != Some(x) implies m4.nodes.contains_key(x)
+                && m4.nodes[x] == left.nodes[x] by {
+                assert(m1.is_split(x));
+            }
+            assert forall|x: NodeId| #[trigger] m4.is_split(x) implies left.is_split(x)
+                || m4.nodes[t].parent == Some(x) by {
+                assert(m3.is_split(x));
+                if m1.is_split(x) {
+                    assert(x != g);
+                }
+            }
+            assert(beside_frame(left, m4, t));
         },
         _ => {},
+    }
+    assert(m4.roots.contains_key(from) <==> !(m.nodes[g].parent is None && from !is Centre));
+    assert forall|d: Region| d != from && d != to implies #[trigger] same_root(m, m4, d) by {
+        match d {
+            Region::Centre => {},
+            Region::Left => {},
+            Region::Right => {},
+            Region::Bottom => {},
+        }
     }
     assert forall|x: PanelId| #[trigger] m4.info.contains_key(x) implies (x.spec_raw() as nat)
         < next + one_more(start) by {

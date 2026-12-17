@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Drops (docs/verification.md, component 44; D100): where a pointer is
-//! over a tab group's panel, and what dropping a panel or a room there does
-//! to the layout. Nothing changes here: the shell asks for a [`DropPlan`]
-//! and runs the edits it names. `panel::Drop`, the pointer and
-//! `tab_group::MovePanel` all ask here, so they cannot differ.
+//! Drops (docs/verification.md, component 44; D100, D102): where a pointer
+//! is over a tab group's panel, and what dropping a panel, a room or a whole
+//! tab group there does to the layout. Nothing changes here: the shell asks
+//! for a [`DropPlan`] and runs the edits it names. `panel::Drop`, the
+//! pointer, `tab_group::MovePanel` and `tab_group::MoveGroup` all ask here,
+//! so they cannot differ.
 #[cfg(verus_only)]
 use super::focus::*;
 #[cfg(verus_only)]
@@ -51,6 +52,8 @@ pub enum Dragged {
     /// A room of the navigator, by its context. When a panel shows it, that
     /// panel is what is dragged.
     Context(ContextKey),
+    /// A tab group with all its tabs, by the free part of its tab bar.
+    Group(NodeId),
 }
 
 /// Where it is dropped.
@@ -71,7 +74,8 @@ pub enum DropPlan {
     /// navigator's sidebar, or names something that is not live, or drags
     /// a start panel.
     Refused,
-    /// Nothing: what is dragged is there already, alone in its group.
+    /// Nothing: what is dragged is there already. It is a panel alone in
+    /// its group, or a group dropped on itself.
     Nothing,
     /// [`Layout::activate`] and [`Layout::focus_group`] on this panel where
     /// it is, and [`Layout::pin_preview`] if it is a preview: on a thread's
@@ -81,6 +85,13 @@ pub enum DropPlan {
     /// [`Layout::move_panel`], which activates and focuses the panel and
     /// ends its preview.
     Move(PanelId, Dest),
+    /// [`Layout::move_group`] of this group to this place, which is always
+    /// beside another group. It focuses the group and ends its previews.
+    MoveGroup(NodeId, Dest),
+    /// [`Layout::join_group`]: the tabs of the first group go into the
+    /// second, at this tab index. It focuses that group and ends the
+    /// previews of the first.
+    JoinGroup(NodeId, NodeId, usize),
     /// No panel shows the context: [`Layout::insert`] one into this group
     /// at this tab index, then focus the group.
     Insert(NodeId, usize),
@@ -280,11 +291,13 @@ pub open spec fn drop_group(at: DropAt) -> NodeId {
 }
 
 /// DP-2. The panel a drag moves: the one it names, or the one that shows
-/// the room ([`Layout::find`]), if any does.
+/// the room ([`Layout::find`]), if any does. A dragged group moves as one,
+/// and is no panel's drag.
 pub open spec fn dragged_panel(m: LayoutModel, dragged: Dragged) -> Option<PanelId> {
     match dragged {
         Dragged::Panel(p) => Some(p),
         Dragged::Context(key) => found(m, key),
+        Dragged::Group(_) => None,
     }
 }
 
@@ -358,6 +371,39 @@ closed spec fn spec_drop_new(m: LayoutModel, g: NodeId, at: DropAt) -> DropPlan 
     }
 }
 
+/// DP-3 to DP-5, for a whole tab group. What dropping group `g` on the live
+/// tab group `t` does, `t` not being the sidebar: nothing on itself; on an
+/// edge of another group, a move beside it; and anywhere else its tabs join
+/// that group's, last or before the tab that was named. A group that shows
+/// a start panel has no edges and no places.
+closed spec fn spec_drop_group(
+    m: LayoutModel,
+    navigator: ContextKey,
+    g: NodeId,
+    t: NodeId,
+    at: DropAt,
+) -> DropPlan {
+    let last = m.tabs(t).len() as int;
+    if !m.is_group(g) || start_of(m, g) is Some || spec_sidebar(m, navigator) == Some(g) {
+        DropPlan::Refused
+    } else if g == t {
+        DropPlan::Nothing
+    } else {
+        match at {
+            DropAt::Body(_, DropZone::Edge(dir)) if !replaces_start(m, t) => DropPlan::MoveGroup(
+                g,
+                Dest::Beside(t, dir),
+            ),
+            DropAt::Tab(_, index) if !replaces_start(m, t) => DropPlan::JoinGroup(
+                g,
+                t,
+                lesser(index as int, last) as usize,
+            ),
+            _ => DropPlan::JoinGroup(g, t, last as usize),
+        }
+    }
+}
+
 /// DP-2 to DP-6. What a drop does.
 pub closed spec fn spec_drop_plan(
     m: LayoutModel,
@@ -369,6 +415,8 @@ pub closed spec fn spec_drop_plan(
     let sidebar = spec_sidebar(m, navigator);
     if !m.is_group(g) || sidebar == Some(g) {
         DropPlan::Refused
+    } else if let Dragged::Group(h) = dragged {
+        spec_drop_group(m, navigator, h, g, at)
     } else {
         match dragged_panel(m, dragged) {
             Some(p) => if !m.info.contains_key(p) || m.info[p].facts.role is Start || sidebar
@@ -400,9 +448,27 @@ pub closed spec fn spec_move_plan(
     spec_drop_plan(m, navigator, Dragged::Panel(m.focused_panel()), at)
 }
 
+/// DP-10. What moving the focused group in direction `dir` does, when `next`
+/// is the neighbouring group on that side: a drop of it on that group's far
+/// edge, which is the edge `dir`, so it goes past that group. With no such
+/// group it is a drop on itself, which does nothing.
+pub closed spec fn spec_move_group_plan(
+    m: LayoutModel,
+    navigator: ContextKey,
+    next: Option<NodeId>,
+    dir: Direction,
+) -> DropPlan {
+    let at = match next {
+        Some(t) => DropAt::Body(t, DropZone::Edge(dir)),
+        None => DropAt::Body(m.focus, DropZone::Centre),
+    };
+    spec_drop_plan(m, navigator, Dragged::Group(m.focus), at)
+}
+
 /// DP-3, told by regions. A drop is refused exactly when the group it names
-/// is not a live tab group, what it drags is a stale or a start panel, or
-/// either is in the left dock while that is the navigator's sidebar.
+/// is not a live tab group, what it drags is a stale or a start panel, or a
+/// group that is not live or holds a start panel, or either is in the left
+/// dock while that is the navigator's sidebar.
 pub open spec fn drop_refused(
     m: LayoutModel,
     navigator: ContextKey,
@@ -417,6 +483,9 @@ pub open spec fn drop_refused(
             && left_panel(m, p)),
         None => false,
     }
+    ||| dragged matches Dragged::Group(g) && (!m.is_group(g) || m.info[m.tabs(
+        g,
+    )[0]].facts.role is Start || (sidebar && left_group(m, g)))
 }
 
 impl Layout {
@@ -435,6 +504,11 @@ impl Layout {
     ///   bar puts it before the tab that was named, and an edge makes a new
     ///   group there. A group that shows a start panel is all middle.
     /// - DP-6: the same for a new panel.
+    /// - DP-3 to DP-5 for a whole group: refused when it is not a live tab
+    ///   group, holds a start panel or is the navigator's sidebar; nothing
+    ///   on itself, wherever on it; on another group's edge it moves beside
+    ///   that group; on its middle or its tab bar its tabs join that
+    ///   group's, as DP-5 has it for a panel.
     /// - DP-11: there is no precondition, and nothing panics.
     pub fn drop_plan(&self, navigator: ContextKey, dragged: Dragged, at: DropAt) -> (r: DropPlan)
         ensures
@@ -442,12 +516,14 @@ impl Layout {
             // DP-3.
             r is Refused <==> drop_refused(self@.now, navigator, dragged, at),
             // DP-4. Nothing happens only to a panel dropped on an edge of
-            // the group it is alone in.
-            r is Nothing <==> !drop_refused(self@.now, navigator, dragged, at) && (dragged_panel(
+            // the group it is alone in, and to a group dropped on itself.
+            r is Nothing <==> !drop_refused(self@.now, navigator, dragged, at) && ((dragged_panel(
                 self@.now,
                 dragged,
             ) matches Some(p) && self@.now.tabs(drop_group(at)) == seq![p] && (
-            at matches DropAt::Body(_, DropZone::Edge(_)))),
+            at matches DropAt::Body(_, DropZone::Edge(_)))) || dragged == Dragged::Group(
+                drop_group(at),
+            )),
             // DP-4. A panel is kept where it is, in the group it is dropped
             // on: on the middle, or on either side of its own tab.
             r matches DropPlan::Keep(p) ==> {
@@ -472,6 +548,31 @@ impl Layout {
                     Dest::Region(_) => false,
                 }
             },
+            // DP-4, DP-5. A group goes whole, and only a group does. What
+            // it does on another group is one of the two edits.
+            r is MoveGroup || r is JoinGroup <==> !drop_refused(self@.now, navigator, dragged, at)
+                && dragged is Group && dragged != Dragged::Group(drop_group(at)),
+            // DP-5. It moves beside the group it was dropped on from an
+            // edge, and from nowhere else.
+            r matches DropPlan::MoveGroup(g, dest) ==> dragged == Dragged::Group(g) && (
+            at matches DropAt::Body(t, DropZone::Edge(dir)) && dest == Dest::Beside(t, dir)),
+            // DP-5. Its tabs go before the tab that was named, and after the
+            // last for anything else.
+            r matches DropPlan::JoinGroup(g, into, index) ==> {
+                let len = self@.now.tabs(into).len();
+                let start = replaces_start(self@.now, into);
+                &&& dragged == Dragged::Group(g)
+                &&& into == drop_group(at)
+                &&& match at {
+                    DropAt::Body(_, DropZone::Centre) => index == len,
+                    DropAt::Body(_, DropZone::Edge(_)) => start && index == 1,
+                    DropAt::Tab(_, i) => if i < len && !start {
+                        index == i
+                    } else {
+                        index == len
+                    },
+                }
+            },
             // DP-6. A new panel is for a room that no panel shows, and such
             // a room always gets one.
             r is Insert || r is Split <==> !drop_refused(self@.now, navigator, dragged, at) && (
@@ -487,7 +588,7 @@ impl Layout {
                 <==> dir is Left || dir is Up)),
             // DP-5, DP-6. A start panel has no edges.
             self@.now.is_group(drop_group(at)) && replaces_start(self@.now, drop_group(at)) ==> !(
-            r is Split) && !(r matches DropPlan::Move(_, Dest::Beside(_, _))),
+            r is Split) && !(r matches DropPlan::Move(_, Dest::Beside(_, _))) && !(r is MoveGroup),
     {
         proof {
             use_type_invariant(self);
@@ -503,6 +604,11 @@ impl Layout {
         let moved = match dragged {
             Dragged::Panel(p) => Some(p),
             Dragged::Context(key) => self.find(key),
+            // A stub (D71): the verus-prover writes what a group's drop
+            // does. It refuses every one, which the contract refuses.
+            Dragged::Group(_) => {
+                return DropPlan::Refused;
+            },
         };
         let Some(p) = moved else {
             return self.drop_new(g, at);
@@ -709,6 +815,50 @@ impl Layout {
         };
         self.drop_plan(navigator, Dragged::Panel(p), at)
     }
+
+    /// What `tab_group::MoveGroup` does with the focused group, for the
+    /// shell to run. Nothing changes here.
+    ///
+    /// DP-10: the group goes past the tab group of its region that
+    /// [`Layout::focus_move`] would focus in direction `dir` without
+    /// entering docks, as by a drop on that group's far edge, which is the
+    /// edge `dir`. Where that group shows a start panel, which has no edges,
+    /// the tabs take its place. With no group on that side nothing happens.
+    /// DP-3 refuses a start panel and the navigator's sidebar. DP-11: there
+    /// is no precondition, and nothing panics.
+    pub fn move_group_plan(&self, navigator: ContextKey, dir: Direction) -> (r: DropPlan)
+        ensures
+            exists|next: Option<NodeId>| #[trigger]
+                focus_move_answer(self@.now, dir, false, next) && r == spec_move_group_plan(
+                    self@.now,
+                    navigator,
+                    next,
+                    dir,
+                ),
+            // DP-3, of the focused group, whatever stands on that side.
+            r is Refused <==> self@.now.info[self@.now.focused_panel()].facts.role is Start || (
+            spec_sidebar(self@.now, navigator) is Some && left_group(self@.now, self@.now.focus)),
+            // The other outcomes, each by what stands on that side.
+            match r {
+                DropPlan::Refused => true,
+                DropPlan::Nothing => no_cand(self@.now, self@.now.focus, dir, false),
+                DropPlan::MoveGroup(g, Dest::Beside(t, d)) => g == self@.now.focus && d == dir
+                    && is_cand(self@.now, self@.now.focus, dir, t) && !replaces_start(self@.now, t),
+                DropPlan::JoinGroup(g, t, index) => g == self@.now.focus && index == 1 && is_cand(
+                    self@.now,
+                    self@.now.focus,
+                    dir,
+                    t,
+                ) && replaces_start(self@.now, t),
+                _ => false,
+            },
+    {
+        // A stub (D71): the verus-prover writes the body. It moves nothing,
+        // which the contract refuses. It reads its arguments so that the
+        // build without Verus has none unused.
+        let _ = (self, navigator, dir);
+        DropPlan::Refused
+    }
 }
 
 /// Whether `slot` holds node `n`.
@@ -852,6 +1002,43 @@ pub proof fn lemma_dp2_an_open_room_is_dragged_as_its_panel(
 {
 }
 
+/// DP-5. A group of one tab is dragged as that tab's panel is: dropped on
+/// any other group, the two drags are refused together, and they go to the
+/// same place.
+pub proof fn lemma_dp5_a_group_of_one_is_dragged_as_its_panel(
+    m: LayoutModel,
+    navigator: ContextKey,
+    g: NodeId,
+    p: PanelId,
+    at: DropAt,
+)
+    requires
+        m.wf(),
+        m.is_group(g),
+        m.tabs(g) == seq![p],
+        drop_group(at) != g,
+    ensures
+        spec_drop_plan(m, navigator, Dragged::Group(g), at) == (match spec_drop_plan(
+            m,
+            navigator,
+            Dragged::Panel(p),
+            at,
+        ) {
+            DropPlan::Move(_, Dest::Into(t, index)) => DropPlan::JoinGroup(g, t, index),
+            DropPlan::Move(_, Dest::Beside(t, dir)) => DropPlan::MoveGroup(g, Dest::Beside(t, dir)),
+            _ => DropPlan::Refused,
+        }),
+        spec_drop_plan(m, navigator, Dragged::Group(g), at) is Refused <==> spec_drop_plan(
+            m,
+            navigator,
+            Dragged::Panel(p),
+            at,
+        ) is Refused,
+{
+    m.lemma_tab(g, 0);
+    assert(m.tabs(g)[0] == p);
+}
+
 /// DP-7. Where a tab lands, told by its neighbours and not by indices. When
 /// a panel is moved by a drop on a tab bar, and `m2` is the arrangement
 /// after the move ([`landed`]), the panel stands right before the tab the
@@ -978,10 +1165,121 @@ pub proof fn lemma_dp7_on_the_middle_it_is_the_last_tab(
 {
 }
 
+/// DP-7, for a whole group. When a group's tabs join another by a drop on
+/// its tab bar, and `m2` is the arrangement after it, they stand together
+/// and in their order, right before the tab the pointer was on, and last
+/// when the pointer was after the last tab. Without them the other tabs are
+/// as they were.
+pub proof fn lemma_dp7_a_groups_tabs_land_before_the_one_they_were_dropped_on(
+    m: LayoutModel,
+    m2: LayoutModel,
+    navigator: ContextKey,
+    g: NodeId,
+    t: NodeId,
+    index: usize,
+    to: usize,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        m.wf(),
+        !replaces_start(m, t),
+        spec_drop_plan(m, navigator, Dragged::Group(g), DropAt::Tab(t, index))
+            == DropPlan::JoinGroup(g, t, to),
+        join_group_post(m, m2, g, t, to as int, next, start_key, start),
+    ensures
+        ({
+            let old = m.tabs(t);
+            let block = m.tabs(g);
+            let new = m2.tabs(t);
+            let first = new.index_of(block[0]);
+            let end = first + block.len();
+            &&& 0 <= first
+            &&& end <= new.len()
+            &&& new.subrange(first, end) == block
+            &&& new.take(first) + new.skip(end) == old
+            &&& if index < old.len() {
+                end < new.len() && new[end] == old[index as int]
+            } else {
+                end == new.len()
+            }
+        }),
+{
+    let old = m.tabs(t);
+    let block = m.tabs(g);
+    let new = m2.tabs(t);
+    let at = to as int;
+    let n = block.len() as int;
+    m.lemma_node(g);
+    m.lemma_tab(g, 0);
+    assert(new == old.take(at) + block + old.skip(at));
+    assert(new[at] == block[0]);
+    assert forall|i: int| 0 <= i < new.len() && #[trigger] new[i] == block[0] implies i == at by {
+        if i < at {
+            m.lemma_tab(t, i);
+        } else if i >= at + n {
+            m.lemma_tab(t, i - n);
+        }
+    }
+    assert(new.index_of(block[0]) == at);
+    assert(new.subrange(at, at + n) =~= block);
+    assert(new.take(at) + new.skip(at + n) =~= old);
+}
+
+/// DP-7, for a whole group dropped on the middle of another: its tabs come
+/// after that group's, in their order. Dropped anywhere on a group that
+/// shows a start panel, they are its only tabs, and the start panel is gone.
+/// The tab that was active in the dragged group is the focused one. As for a
+/// panel, the arena's `Vec` gives that the tabs can be counted.
+pub proof fn lemma_dp7_on_the_middle_a_groups_tabs_are_the_last(
+    m: LayoutModel,
+    m2: LayoutModel,
+    navigator: ContextKey,
+    g: NodeId,
+    at: DropAt,
+    to: usize,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        m.wf(),
+        m.tabs(drop_group(at)).len() <= usize::MAX,
+        replaces_start(m, drop_group(at)) || at == DropAt::Body(drop_group(at), DropZone::Centre),
+        spec_drop_plan(m, navigator, Dragged::Group(g), at) == DropPlan::JoinGroup(
+            g,
+            drop_group(at),
+            to,
+        ),
+        join_group_post(m, m2, g, drop_group(at), to as int, next, start_key, start),
+    ensures
+        m2.tabs(drop_group(at)) == (if replaces_start(m, drop_group(at)) {
+            m.tabs(g)
+        } else {
+            m.tabs(drop_group(at)) + m.tabs(g)
+        }),
+        replaces_start(m, drop_group(at)) ==> !m2.info.contains_key(m.tabs(drop_group(at))[0]),
+        m2.focus == drop_group(at),
+        m2.focused_panel() == m.tabs(g)[m.nodes[g].kind->active as int],
+{
+    let t = drop_group(at);
+    m.lemma_node(g);
+    m.lemma_node(t);
+    m.lemma_tab(t, 0);
+    if fills_centre(m, g) && replaces_start(m, t) {
+        m.lemma_root_group_alone(g, t);
+    }
+    assert(m.tabs(t).take(m.tabs(t).len() as int) + m.tabs(g) + m.tabs(t).skip(
+        m.tabs(t).len() as int,
+    ) =~= m.tabs(t) + m.tabs(g));
+}
+
 /// DP-8. The sidebar is never touched by a drop: the edit a plan names is
-/// one [`Layout::sidebar_answer`] lets run. For a move it is asked with the
-/// region of the group the panel goes to; an insertion, which it is never
-/// asked about, is not into the left dock while that is the sidebar.
+/// one [`Layout::sidebar_answer`] lets run. For a move, of a panel or of a
+/// group, and for a join, it is asked with the region of the group that was
+/// dropped on; an insertion, which it is never asked about, is not into the
+/// left dock while that is the sidebar.
 pub proof fn lemma_dp8_a_plan_leaves_the_sidebar_alone(
     m: LayoutModel,
     navigator: ContextKey,
@@ -999,6 +1297,11 @@ pub proof fn lemma_dp8_a_plan_leaves_the_sidebar_alone(
                 navigator,
                 SidebarEdit::MovePanel(p, m.region_of(drop_group(at))),
             ) is Run,
+            DropPlan::MoveGroup(g, _) | DropPlan::JoinGroup(g, _, _) => spec_sidebar_answer(
+                m,
+                navigator,
+                SidebarEdit::MoveGroup(g, m.region_of(drop_group(at))),
+            ) is Run,
             DropPlan::Insert(g, _) => spec_sidebar(m, navigator) is Some ==> !left_group(m, g),
             DropPlan::Split(g, _, _) => spec_sidebar_answer(
                 m,
@@ -1012,16 +1315,99 @@ pub proof fn lemma_dp8_a_plan_leaves_the_sidebar_alone(
     let g = drop_group(at);
     if let Some(s) = spec_sidebar(m, navigator) {
         assert(left_group(m, g) <==> g == s);
+        if let Dragged::Group(h) = dragged {
+            assert(left_group(m, h) <==> h == s);
+        }
     }
 }
 
+/// DP-8, after the edit. Once a group's tabs have joined another by a drop,
+/// the sidebar stands in the same group.
+pub proof fn lemma_dp8_a_join_keeps_the_sidebar(
+    m: LayoutModel,
+    m2: LayoutModel,
+    navigator: ContextKey,
+    g: NodeId,
+    at: DropAt,
+    into: NodeId,
+    index: usize,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        m.wf(),
+        m2.wf(),
+        spec_sidebar(m, navigator) is Some,
+        spec_drop_plan(m, navigator, Dragged::Group(g), at) == DropPlan::JoinGroup(g, into, index),
+        join_group_post(m, m2, g, into, index as int, next, start_key, start),
+    ensures
+        spec_sidebar(m2, navigator) == spec_sidebar(m, navigator),
+{
+    lemma_sidebar_by_region(m, navigator);
+    let s = spec_sidebar(m, navigator).unwrap();
+    assert(left_group(m, s));
+    m.lemma_node(s);
+    m.lemma_tab(s, 0);
+    assert(left_group(m, g) <==> g == s);
+    assert(left_group(m, into) <==> into == s);
+    m.lemma_node(into);
+    m.lemma_tab(into, 0);
+    assert(m.info.contains_key(m.tabs(s)[0]) && m2.info.contains_key(m.tabs(s)[0]));
+    assert(m.nodes.contains_key(s) && m2.nodes[s] == m.nodes[s]);
+    assert(same_root(m, m2, Region::Left));
+    lemma_the_sidebar_stands(m, m2, navigator);
+}
+
+/// DP-8, after the edit. Once a group has moved beside another by a drop or
+/// by a key, the sidebar stands in the same group: the move starts and ends
+/// outside the left dock, and the contract of `move_group` leaves every
+/// other region as it was (LT-33).
+pub proof fn lemma_dp8_a_group_move_keeps_the_sidebar(
+    m: LayoutModel,
+    m2: LayoutModel,
+    navigator: ContextKey,
+    g: NodeId,
+    at: DropAt,
+    dest: Dest,
+    plan: Plan,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        m.wf(),
+        m2.wf(),
+        spec_sidebar(m, navigator) is Some,
+        spec_drop_plan(m, navigator, Dragged::Group(g), at) == DropPlan::MoveGroup(g, dest),
+        group_plan_meets(m, g, dest, plan),
+        move_group_post(m, m2, g, plan, next, start_key, start),
+    ensures
+        spec_sidebar(m2, navigator) == spec_sidebar(m, navigator),
+{
+    lemma_sidebar_by_region(m, navigator);
+    let s = spec_sidebar(m, navigator).unwrap();
+    let t = drop_group(at);
+    assert(left_group(m, s));
+    m.lemma_node(s);
+    m.lemma_tab(s, 0);
+    assert(left_group(m, g) <==> g == s);
+    assert(left_group(m, t) <==> t == s);
+    assert(m.info.contains_key(m.tabs(s)[0]) && m2.info.contains_key(m.tabs(s)[0]));
+    assert(m.nodes.contains_key(s) && m2.nodes[s] == m.nodes[s]);
+    assert(same_root(m, m2, Region::Left));
+    lemma_the_sidebar_stands(m, m2, navigator);
+}
+
 /// DP-9. A plan names live things, so the edit it names is refused only for
-/// want of room: never as stale, as no tab group, as a start panel or as
-/// out of range. A drop that makes a panel a tab needs no room: only the
-/// centre's last panel, with the counter spent, is refused, and a move of a
-/// panel that shares its group never is. A move is never one that changes
-/// nothing. `facts` are the new panel's, which is no start panel, and
-/// `next` is the panel counter.
+/// want of room: never as stale, as no tab group, as a start panel, as one
+/// group named twice, as a place inside a group, or as out of range. A drop
+/// that makes a panel a tab needs no room: only the centre's last panel,
+/// with the counter spent, is refused, and a move of a panel that shares its
+/// group never is. The same holds of a group whose tabs join another, for
+/// the centre's only group. A move is never one that changes nothing.
+/// `facts` are the new panel's, which is no start panel, and `next` is the
+/// panel counter.
 pub proof fn lemma_dp9_the_edit_is_refused_only_for_want_of_room(
     m: LayoutModel,
     navigator: ContextKey,
@@ -1052,6 +1438,14 @@ pub proof fn lemma_dp9_the_edit_is_refused_only_for_want_of_room(
                 }
                 &&& !plan_meets(m, p, dest, Plan::Noop)
             },
+            DropPlan::MoveGroup(g, dest) => {
+                &&& m.is_group(g)
+                &&& move_group_err(m, g, dest, next, e) ==> e is TooSmall || e is DepthLimit
+                    || e is Full || (e is Exhausted && next == u64::MAX && fills_centre(m, g))
+                &&& !group_plan_meets(m, g, dest, Plan::Noop)
+            },
+            DropPlan::JoinGroup(g, into, index) => join_group_err(m, g, into, index as int, next, e)
+                ==> e is Exhausted && next == u64::MAX && fills_centre(m, g),
             DropPlan::Insert(g, index) => insert_err(m, g, index as int, facts, next, e)
                 ==> e is Exhausted,
             DropPlan::Split(g, _, _) => split_err(m, g, facts, next, e) ==> e is Exhausted
@@ -1096,6 +1490,37 @@ pub proof fn lemma_dp10_a_move_by_key_is_a_drop(
             navigator,
             Dragged::Panel(m.focused_panel()),
             DropAt::Body(m.focus, DropZone::Edge(dir)),
+        ),
+{
+}
+
+/// DP-10. Moving the focused group by key is a drop: with a neighbour `t` on
+/// that side, the drop of the group on `t`'s edge `dir`, and without one its
+/// drop anywhere on itself. The neighbour is of the group's own region, so
+/// the move never takes a group into a dock or out of one.
+pub proof fn lemma_dp10_a_group_move_by_key_is_a_drop(
+    m: LayoutModel,
+    navigator: ContextKey,
+    dir: Direction,
+    next: Option<NodeId>,
+    zone: DropZone,
+)
+    requires
+        m.wf(),
+        focus_move_answer(m, dir, false, next),
+    ensures
+        next matches Some(t) ==> t != m.focus && m.region_of(t) == m.region_of(m.focus)
+            && spec_move_group_plan(m, navigator, next, dir) == spec_drop_plan(
+            m,
+            navigator,
+            Dragged::Group(m.focus),
+            DropAt::Body(t, DropZone::Edge(dir)),
+        ),
+        next is None ==> spec_move_group_plan(m, navigator, next, dir) == spec_drop_plan(
+            m,
+            navigator,
+            Dragged::Group(m.focus),
+            DropAt::Body(m.focus, zone),
         ),
 {
 }

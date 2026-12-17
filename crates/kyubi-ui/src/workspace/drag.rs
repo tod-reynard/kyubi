@@ -1,18 +1,20 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Dragging panels and rooms
-//! ([D100](../../../../docs/architecture.md#decision-records);
+//! Dragging panels, rooms and tab groups
+//! ([D100, D102](../../../../docs/architecture.md#decision-records);
 //! [ui-and-keyboard.md, Drag and drop](../../../../docs/ui-and-keyboard.md#drag-and-drop)).
 //!
 //! What can be dragged is a room of the navigator, a row of its *On screen*
-//! list, a tab, and the header of a room that has no tab bar. Where the
+//! list, a tab, the header of a room that has no tab bar, and a whole
+//! group by the part of its tab bar that the tabs leave free. Where the
 //! pointer stands over a tab group is turned into whole pixels here; which
 //! zone that is, and what a drop there does to the layout, is the core's
 //! (`drop_zone` and `drop_plan`, DP-1 and on). What the window shows while a
 //! drag is on is the plan the drop would have, so it never promises what the
 //! core refuses. Letting go dispatches `panel::Drop`, and
-//! `tab_group::MovePanel` is the keyboard's form of it (D25).
+//! `tab_group::MovePanel` and `tab_group::MoveGroup` are the keyboard's
+//! forms of it (D25).
 
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Div, DragMoveEvent, FontWeight,
@@ -26,6 +28,7 @@ use kyubi_core::layout::{
 };
 use kyubi_matrix::account::rows::RoomKey;
 
+use super::navigator_view::tip;
 use super::{Workspace, node_name};
 use crate::actions::Towards;
 use crate::actions::panel::{Drop, Place, What};
@@ -33,7 +36,11 @@ use crate::theme::{RADIUS_OVERLAY, Tokens, scaled};
 use crate::views::ViewKind;
 
 /// How opaque what is being dragged stays where it came from.
-const SOURCE_OPACITY: f32 = 0.48;
+pub(super) const SOURCE_OPACITY: f32 = 0.48;
+
+/// How much of a tab bar is left to drag the group by, however many tabs
+/// there are.
+const GRIP: f32 = 36.;
 
 /// How strong the wash is that marks where a drop lands.
 const WASH: f32 = 0.13;
@@ -326,22 +333,38 @@ impl Workspace {
         .children(line)
     }
 
-    /// What a tab bar holds after its `count` tabs: a drop here goes last.
+    /// What the tabs `panels` leave of `group`'s tab bar. It drags the
+    /// group, and what is dropped on it goes last. For the pointer alone,
+    /// with no role: the actions do the same without it.
     pub(super) fn drop_rest(
         &self,
         group: NodeId,
-        count: usize,
+        panels: &[PanelId],
+        active: usize,
         cx: &Context<'_, Self>,
     ) -> Stateful<Div> {
         let t = &self.tokens;
+        let count = panels.len();
         let slot = Slot::Rest(group);
         let here = self.lands_on(slot).is_some();
-        div()
-            .id(SharedString::from(format!(
-                "tabs-rest-{}",
-                node_name(group)
-            )))
-            .flex_1()
+        let rest = div().id(SharedString::from(format!(
+            "tabs-rest-{}",
+            node_name(group)
+        )));
+        let rest = match (Self::whole_group(panels), panels.get(active)) {
+            (Some(what), Some(shown)) => {
+                let title = match (self.tab_title(*shown), count) {
+                    (title, 1) => title,
+                    (title, _) => format!("{title} and {} more", count.saturating_sub(1)),
+                };
+                self.draggable(rest, what, title)
+                    .cursor_grab()
+                    .tooltip(tip("Drag to move the group"))
+            }
+            _ => rest,
+        };
+        rest.flex_1()
+            .min_w(px(GRIP))
             .h_full()
             .when(here, |d| {
                 d.bg(t.accent.opacity(WASH))
@@ -358,6 +381,16 @@ impl Workspace {
                     this.drag_over(slot, at, what, cx);
                 }),
             )
+    }
+
+    /// The group of `panels`, as a drag names it.
+    fn whole_group(panels: &[PanelId]) -> Option<What> {
+        panels.first().map(|p| What::Group(p.raw()))
+    }
+
+    /// Whether the drag that is on is of the group of `panels`.
+    pub(super) fn drags_group(&self, panels: &[PanelId]) -> bool {
+        self.drag.what.is_some() && self.drag.what == Self::whole_group(panels)
     }
 
     /// Notes where `group`'s tab bar is while something is dragged.
@@ -392,13 +425,16 @@ impl Workspace {
         let over = self.over().filter(|o| o.slot == Slot::Body(group))?;
         let shown = match &over.plan {
             DropPlan::Refused | DropPlan::Nothing => return None,
-            DropPlan::Split(..) | DropPlan::Move(_, Dest::Beside(..)) => match over.at {
+            DropPlan::Split(..)
+            | DropPlan::Move(_, Dest::Beside(..))
+            | DropPlan::MoveGroup(_, Dest::Beside(..)) => match over.at {
                 DropAt::Body(_, DropZone::Edge(side)) => Shown::Edge(side),
                 _ => Shown::Into,
             },
             _ => Shown::Into,
         };
         let (what, colour) = match shown {
+            Shown::Into if matches!(over.plan, DropPlan::JoinGroup(..)) => ("Join group", t.link),
             Shown::Into => ("Open in group", t.link),
             Shown::Edge(Direction::Up) => ("Split top", t.accent),
             Shown::Edge(Direction::Down) => ("Split bottom", t.accent),
@@ -438,11 +474,16 @@ impl Workspace {
     }
 
     /// What the core is told is dragged, with the room to open when it is a
-    /// room of the navigator. None when there is no such panel or room, or
-    /// the room's account is gone, or it is a space, which has no timeline.
+    /// room of the navigator. None when there is no such panel, group or
+    /// room, or the room's account is gone, or it is a space, which has no
+    /// timeline.
     fn dragged(&self, what: What) -> Option<(Dragged, Option<(usize, RoomKey)>)> {
         match what {
             What::Panel(raw) => Some((Dragged::Panel(self.panel_numbered(raw)?), None)),
+            What::Group(raw) => {
+                let group = self.layout.group_of(self.panel_numbered(raw)?)?;
+                Some((Dragged::Group(group), None))
+            }
             What::Entry(key) => {
                 let (account, room) = *self.timeline_contexts.get(&key)?;
                 let model = self.accounts.get(account).filter(|m| !m.removed)?;
@@ -476,7 +517,7 @@ impl Workspace {
             return;
         };
         let Some((dragged, room)) = self.dragged(action.what) else {
-            self.status = Some("Refused: no such panel or room to drop".into());
+            self.status = Some("Refused: no such panel, group or room to drop".into());
             cx.notify();
             return;
         };
@@ -507,6 +548,19 @@ impl Workspace {
         self.carry_out_drop(plan, None, window, cx);
     }
 
+    /// `tab_group::MoveGroup`: moves the focused group as the core says.
+    pub(super) fn move_group_toward(
+        &mut self,
+        direction: Towards,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let plan = self
+            .layout
+            .move_group_plan(ViewKind::Navigator.key(), toward(direction));
+        self.carry_out_drop(plan, None, window, cx);
+    }
+
     /// Runs the edit a drop's plan names. `room` is the room to open when
     /// the plan makes a panel.
     fn carry_out_drop(
@@ -518,7 +572,7 @@ impl Workspace {
     ) {
         match plan {
             DropPlan::Refused => {
-                self.status = Some("Refused: the panel cannot go there".into());
+                self.status = Some("Refused: it cannot go there".into());
                 cx.notify();
             }
             DropPlan::Nothing => {
@@ -531,6 +585,12 @@ impl Workspace {
             }
             DropPlan::Move(panel, dest) => {
                 self.edit(window, cx, |l| l.move_panel(panel, dest));
+            }
+            DropPlan::MoveGroup(group, dest) => {
+                self.edit(window, cx, |l| l.move_group(group, dest));
+            }
+            DropPlan::JoinGroup(group, into, index) => {
+                self.edit(window, cx, |l| l.join_group(group, into, index));
             }
             DropPlan::Insert(group, index) => {
                 let Some((room, facts)) = self.dropped_room(room) else {

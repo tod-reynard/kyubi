@@ -463,7 +463,7 @@ spec fn background_made(m: LayoutModel, facts: PanelFacts, p: PanelId) -> Layout
 
 /// The tab group at an edge of `n`'s subtree is a tab group of `n`'s
 /// region.
-proof fn lemma_edge_leaf_is_a_group(m: LayoutModel, n: NodeId, last: bool)
+pub(crate) proof fn lemma_edge_leaf_is_a_group(m: LayoutModel, n: NodeId, last: bool)
     requires
         m.core(),
         m.nodes.contains_key(n),

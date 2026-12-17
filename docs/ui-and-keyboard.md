@@ -814,6 +814,7 @@ each row:
 | `split(group, axis, side, panel)` | Places a new tab group holding the new `panel` before or after `group` along `axis`, in `group`'s region. If `group`'s parent is a split on `axis` with fewer than `MAX_CHILDREN` children, the new group becomes a sibling and takes half of `group`'s weight. If that half would fall below `MIN_WEIGHT`, the operation fails with `TooSmall`. Otherwise `group` is replaced by a new split `[group, new]` (or `[new, group]`) with weights 5000 and 5000, which fails with `DepthLimit` past `MAX_DEPTH`. Focus moves to the new group. |
 | `close(panel)` | Removes `panel` from its tab group and records it at the front of `closed`. If it was active, the tab before it becomes active, or the one after it when it was first. If the group is now empty, the group is removed from its parent split and its weight goes to the preceding sibling, or to the following sibling when it was first. If the parent split is left with one child, that child is **promoted**: it takes the split's place in the grandparent, with the split's weight, or becomes `root`, and the split's slot is freed. If focus was on the removed group, focus goes to the most recent live group of the same region in `mru`, else to the promoted node's first tab group. A dock whose last panel closes becomes empty and hidden, and focus goes to the most recent live group in `mru`, else the centre's first tab group. When the centre's last panel closes, a start panel takes its place. Closing a start panel that is the centre's only panel fails with `LastPanel`. A thread place whose group this removes is cleared. |
 | `move(panel, dest)` | `dest` is `Into(group, index)`, `Beside(group, direction)` or `Region(region)`. The destination is resolved before removal and may be in another region. The panel is removed with `close`'s collapse rules and inserted at the destination with `insert` or `split` rules. `Region` inserts it as a new tab in that region's most recent group in `mru`, or makes it the single group of an empty dock and shows the dock. A navigation panel moved by `Region(Centre)` instead goes `Beside` the most recent centre group on the edge nearest the dock it came from (left dock: the left edge, and so on), so it does not cover the conversation; if that split fails, it becomes a tab as above. It keeps its `PanelId`, so `kyubi-ui` keeps its entity, scroll position and draft. A moved preview stops being a preview, and a moved thread panel loses its `opened_by` mark. When the destination would vanish in the collapse (moving a group's only panel beside that group), the result is `Ok` with the workspace unchanged. |
+| `join_group(group, into, index)` | Moves every panel of `group`, in order, into `into` before the tab at `index`, in any region, as one edit. The tab that was active in `group` is active in `into`, which is focused. `group` is removed with `close`'s collapse rules, its previews and thread marks end, and links naming `group` move to `into`. A start panel in `into` is replaced. D102. |
 | `swap(a, b)` | Exchanges two tab groups' positions in one region. Weights stay with the positions. `ctrl-w x` swaps the focused group with the next group of its region in reading order, or with the previous one when it is last. |
 | `resize(split, i, delta)` | Moves `delta` weight from child `i + 1` to child `i` (negative `delta` moves it the other way), clamped so both stay at or above `MIN_WEIGHT`. The sum is unchanged. The keyboard uses `resize_toward(group, direction, step)`: it finds the nearest ancestor split on the matching axis in the group's region. In a side dock with no horizontal split above the group, a horizontal step changes the dock's width instead, and likewise height for the bottom dock, by `resize_dock`. |
 | `focus_move(direction)` | Moves focus to the neighbouring tab group by the rule in [Directional focus](#directional-focus): inside the focused region, or across the region's edge into the adjacent region when nothing inside qualifies. It pushes the old focus onto `mru`. |
@@ -2431,6 +2432,7 @@ and beside the rest:
 | `secondary-,` | everywhere, text too | open settings |
 | `ctrl-h` / `-j` / `-k` / `-l` | outside text | focus the group to the left / below / above / to the right |
 | `ctrl-shift-h` / `-j` / `-k` / `-l` | outside text | move the panel that way (`tab_group::MovePanel {direction}`): into the group there, or into a new one at that edge when there is none |
+| `alt-shift-h` / `-j` / `-k` / `-l` | outside text | move the whole group that way (`tab_group::MoveGroup {direction}`), past the group there (D102) |
 | `alt-left` / `alt-right` | outside text | back / forward through the panels that had focus (`workspace::JumpBack`, `JumpForward`) |
 | `enter` | a selected message | reply |
 | `r`, `+` | a selected message | pick a reaction (`timeline::PickReaction`) |
@@ -2581,11 +2583,12 @@ dock" (`ToggleDockAutoHide`), "Move the panel to the right dock" and
 each layout preset (`OpenLayout`), and "Browse account 1" for each
 account on the navigator's rail (`navigator::BrowseAccount`, by
 position, never by label or ID). Since 2026-12-17 also "Move the panel
-left" and the other three directions (`tab_group::MovePanel`), "Focus
-tab group 1" to 9 (`workspace::FocusGroup`) and "Toggle reaction 1" to 9
-of the selected message (`timeline::ToggleNthReaction`). The query
-matches the name and the title together. A preset entry's accessibility
-ID is the action's with `.<j>` appended, `j` counted from 0 in the order
+left" and the other three directions (`tab_group::MovePanel`), "Move the
+group left" and the other three (`tab_group::MoveGroup`), "Focus tab
+group 1" to 9 (`workspace::FocusGroup`) and "Toggle reaction 1" to 9 of
+the selected message (`timeline::ToggleNthReaction`). The query matches
+the name and the title together. A preset entry's accessibility ID is
+the action's with `.<j>` appended, `j` counted from 0 in the order
 above. So in the `standard` preset every action of the vim-like preset
 is reached by a chord or from the palette. Groups, the run history and
 greyed unavailable actions are not built.
@@ -2676,7 +2679,9 @@ below lists the ones that most often lack one.
 |---|---|
 | Drag a split divider | `ctrl-w <`, `>`, `-`, `+`, `=`; the divider is also an accessibility `Splitter` with increment and decrement actions |
 | Drag a tab, a lone room's header or an *On screen* row to another group or an edge | `ctrl-shift-h/j/k/l` in the `kyubi` preset; `ctrl-w shift-h/j/k/l`; `ctrl-shift-pageup/pagedown` within a group; `ctrl-w shift-v`/`shift-s` to split it out; `ctrl-w m` to merge |
+| Drag a group by the free part of its tab bar | `alt-shift-h/j/k/l` in the `kyubi` preset; `ctrl-w m` to join the group before it; `space m shift-l`/`j`/`c` for a dock |
 | Drag a room from the navigator | `shift-enter` for a tab, `v` or `s` for a new group |
+| Press the X of a tab, or of a lone room's header | `secondary-w` in the `kyubi` preset; `ctrl-w q` |
 | Double-click a tab, or press the pin in a lone preview's header | `shift-p` |
 | Drag a tab into a dock or out of one | `space m l`/`j`/`c`; `space m shift-l`/`j`/`c` for the whole group |
 | Drag a tab out of the window | `ctrl-w shift-t`, `space m w` |
@@ -2699,13 +2704,19 @@ below lists the ones that most often lack one.
 
 ### Drag and drop
 
-**Decided** ([D100](architecture.md#decision-records)), built on
+**Decided** ([D100, D102](architecture.md#decision-records)), built on
 2026-12-17 after the mockup
-([design/mockups/workspace.html](design/mockups/workspace.html)).
+([design/mockups/workspace.html](design/mockups/workspace.html)), which
+has no drag of a whole group.
 
 - **What can be dragged:** a room's row in the navigator, a row of
   *On screen*, a tab, and the header of a room that has no tab bar. A
-  chip with the name follows the pointer.
+  room alone in its group has none, and its header ends with an X that
+  closes it; any other panel but the navigator and the start panel shows
+  its tab also alone. The free part of a tab bar, after its tabs, drags
+  the group with all of them; some of it is always left. A chip with the
+  name follows the pointer, for a group the active tab's name and how
+  many more there are.
 - **Where it can be dropped:** on a tab group's panel, near an edge for
   a new group on that side (within 26 % of it) or further in to join the
   group, and on a tab bar, before or after the tab under the pointer or
@@ -2715,19 +2726,22 @@ below lists the ones that most often lack one.
   turns out too small is refused when it is dropped, and the status line
   says so.
 - **What it does:** the panel is moved, not copied, then kept, made
-  active and focused. A room that is not open is opened there. The
-  navigator is neither dragged nor dropped on. `escape` or a release
-  elsewhere cancels. When the layout changes during a drag, nothing is
-  under the pointer until it moves again.
+  active and focused. A group goes as one: at an edge it is a group
+  there with the same tab active, and in another group its tabs join in
+  their order. Dropped on itself it stays as it is. A room that is not
+  open is opened there. The navigator is neither dragged nor dropped on.
+  `escape` or a release elsewhere cancels. When the layout changes
+  during a drag, nothing is under the pointer until it moves again.
 - **Who decides.** `kyubi-core`'s `drop_zone` picks the zone and
   `Layout::drop_plan` names the edit, from integers and the layout
   ([verification.md §1](verification.md#1-workspace-and-layout-tree)).
   The overlay draws the same plan the drop then runs. A drop dispatches
   `panel::Drop { what, onto, place }`, which `kyubi-ctl do` can run too;
-  `tab_group::MovePanel` asks the core's `move_plan`.
+  `tab_group::MovePanel` asks the core's `move_plan`, and
+  `tab_group::MoveGroup` its `move_group_plan`.
 
-Dragging out of the window, dragging a whole group, and dragging a room
-onto the composer are not built.
+Dragging out of the window and dragging a room onto the composer are not
+built.
 
 ## Focus rules
 
@@ -3833,14 +3847,15 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   `.entry.<k>.under.<s>`, with `<s>` the subspace's key, since it may
   have a row elsewhere too. A timeline's header and composer buttons are
   `.encryption`, `.threads`, `.members`, `.split_right`, `.split_down`,
-  `.attach` and `.send`, the selected row's `.reply`, `.react`,
-  `.open_thread` and `.source` under its `.row.<k>`, a reaction
-  `.row.<k>.reaction.<n>`, and the member sidebar `.members` with the
-  members view's suffixes. The composer's and the settings value field's
-  IDs sit on the input itself, not on a group around it, so `SetValue`
-  reaches the control that holds them. The value leaves the process, so
-  no Matrix identifier, `acct-id` or message text ever appears in it. A
-  change to the scheme is a change to the tests that select on it.
+  `.close`, `.attach` and `.send`, the selected row's `.reply`,
+  `.react`, `.open_thread` and `.source` under its `.row.<k>`, a
+  reaction `.row.<k>.reaction.<n>`, and the member sidebar `.members`
+  with the members view's suffixes. The composer's and the settings
+  value field's IDs sit on the input itself, not on a group around it,
+  so `SetValue` reaches the control that holds them. The value leaves
+  the process, so no Matrix identifier, `acct-id` or message text ever
+  appears in it. A change to the scheme is a change to the tests that
+  select on it.
 - **One accessibility action for every user-facing action.** Each
   palette entry and menu item is an option or menu item with a `Click`
   action that dispatches the same GPUI action as its key; each panel has

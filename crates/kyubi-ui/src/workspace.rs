@@ -2142,7 +2142,10 @@ impl Workspace {
             .flex_col()
             .size_full()
             .border_1()
-            .border_color(self.group_frame(id));
+            .border_color(self.group_frame(id))
+            .when(self.drags_group(panels), |d| {
+                d.opacity(drag::SOURCE_OPACITY)
+            });
         if drawn == Drawn::Strip {
             // A collapsed group is its tab list, drawn as a strip and
             // reported collapsed.
@@ -2794,6 +2797,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, a: &actions::MovePanel, w, cx| {
                 this.move_toward(a.direction, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &actions::MoveGroup, w, cx| {
+                this.move_group_toward(a.direction, w, cx);
             }))
             .on_action(cx.listener(|this, a: &actions::panel::Drop, w, cx| {
                 this.drop_onto(a, w, cx);

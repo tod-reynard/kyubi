@@ -27,6 +27,7 @@ use crate::actions::panel::What;
 use crate::actions::{self, Side};
 use crate::assets::{Icon, MONO, icon};
 use crate::theme::{RADIUS_CONTROL, scaled};
+use crate::views::ViewKind;
 
 /// The height of the window bar.
 const WINDOW_BAR: f32 = 36.;
@@ -294,11 +295,15 @@ impl Workspace {
         }
     }
 
-    /// A tab group's tabs. The bar is always in the accessibility tree, and
-    /// is drawn only when there is more than one tab to choose between: a
-    /// group with one panel names it in the panel's own header.
+    /// A tab group's tabs. The bar is always in the accessibility tree. A
+    /// room alone in its group names itself in its own header, which also
+    /// closes it and is dragged, so no bar is drawn; nor is one for the
+    /// navigator or the start panel alone. Any other panel has its tab
+    /// drawn to be closed and dragged by, also alone.
     /// A preview's name is slanted, and a double click keeps it (D99). A tab
-    /// is dragged, and dropped on, as `drag.rs` has it.
+    /// is dragged, and dropped on, as `drag.rs` has it. What the tabs leave
+    /// of the bar drags the group (D102). It stands beside the list that
+    /// scrolls and not in it, so some of it is there however many tabs.
     pub(super) fn render_tabs(
         &self,
         id: NodeId,
@@ -308,7 +313,13 @@ impl Workspace {
     ) -> AnyElement {
         let t = &self.tokens;
         let count = panels.len();
-        let drawn = count > 1;
+        let drawn = match panels {
+            [only] => !matches!(
+                self.panel_kind(*only),
+                PanelKind::Timeline(..) | PanelKind::View(ViewKind::Navigator | ViewKind::Start)
+            ),
+            _ => count > 1,
+        };
         let tabs = panels.iter().enumerate().map(|(i, panel)| {
             let p = panel.raw();
             let shown = i == active;
@@ -410,22 +421,26 @@ impl Workspace {
                 .into_any_element()
         });
         let bar = div().id(SharedString::from(format!("tabs-{}", node_name(id))));
-        Self::drop_bar(id, bar, cx)
+        let bar = Self::drop_bar(id, bar, cx)
             .role(Role::TabList)
             .aria_label("Tabs")
             .aria_expanded(true)
+            .flex()
+            .flex_row()
+            .children(tabs);
+        if !drawn {
+            return bar.flex_none().into_any_element();
+        }
+        div()
             .flex_none()
             .flex()
             .flex_row()
-            .when(drawn, |d| {
-                d.h(px(TAB_BAR))
-                    .bg(t.background)
-                    .border_b_1()
-                    .border_color(t.divider)
-                    .overflow_x_scroll()
-            })
-            .children(tabs)
-            .when(drawn, |d| d.child(self.drop_rest(id, count, cx)))
+            .h(px(TAB_BAR))
+            .bg(t.background)
+            .border_b_1()
+            .border_color(t.divider)
+            .child(bar.h_full().min_w_0().overflow_x_scroll())
+            .child(self.drop_rest(id, panels, active, cx))
             .into_any_element()
     }
 

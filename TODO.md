@@ -980,10 +980,9 @@ What M6 built is under Done. What is left of the rules in
     `open_thread_tab` and `split_out` for a new group (L1-7), and
     `prune` and `shape_only` (L2-2, L2-3).
   - *An edit may land in the wrong place, or leave the rest changed.*
-    `move_panel` (L1-3), `move_group`, whose `dest` is not mentioned
-    (L1-4; the app calls it), `open` beside a group, whose axis and side
-    are not (L1-8), the weights round a new group (L1-9), `merge`
-    (L1-12), and `shape_only`, which need not keep the shape (L2-1).
+    `move_panel` (L1-3), `open` beside a group, whose axis and side are
+    not (L1-8), the weights round a new group (L1-9), `merge` (L1-12),
+    and `shape_only`, which need not keep the shape (L2-1).
   - *Something kept is not said to be kept.* Preview and thread marks
     through most edits (L1-10), and zoom, focus history and docks when a
     group's last panel closes (L1-11) and after `prune` (L2-10).
@@ -997,7 +996,10 @@ What M6 built is under Done. What is left of the rules in
   each of the last three is fixed, shown to hold, or put to the owner.
   Since 2026-12-17 (D99) the contract of `move_panel` says which calls
   it may refuse (L1-2), and the edits changed that day fix the other
-  panels' marks (part of L1-10).
+  panels' marks (part of L1-10). Since D102, the same day, the contract
+  of `move_group` states its place, its frame and every refusal but
+  `Full` (L1-4), and is proved; the weights round the group it makes
+  stay open, as L1-9 has it for every edit that makes one.
 
 - [ ] The rule for held keys, in the core. Which repeats run and which
       are dropped ([Held keys](docs/ui-and-keyboard.md#held-keys)) is
@@ -1007,20 +1009,30 @@ What M6 built is under Done. What is left of the rules in
       the presses and releases and answers, and the shell only maps
       keystrokes and action names to its input.
 
-- [ ] The specification of drops and of previews since D99, checked once
-      more. It was proved on 2026-12-17 (DP-1 to DP-11, LT-20). Its
-      first freeze was audited; the freeze that followed the audit,
-      which is the one proved, was not
+- [ ] The mutation pass over drops and previews since D99 and over the
+      group drops of D102 (D84): the mutants the specifier lists in the
+      [ledger](docs/verification-ledger.md), run by neither Verus role.
+      The specification of D99 and D100 was proved on 2026-12-17 and its
+      second freeze audited the same day with that of D102; the freeze
+      of D102 after its audit was not audited again
       ([D89](docs/architecture.md#decision-records)). Done when the
-      `verus-auditor` has read it, and the independent mutation pass
-      (D84) has run the mutants the specifier lists in the
-      [ledger](docs/verification-ledger.md).
+      mutants have run and each survivor is fixed or explained.
+
+- [ ] Moving a group to a centre that shows only the start panel.
+      `workspace::MoveGroupToRegion` puts it beside the start panel,
+      where a drag of the same group onto it, or a panel moved to the
+      centre, takes the start panel's place (D102; the audit of
+      2026-12-17, F4, in the [ledger](docs/verification-ledger.md)).
+      Done when the shell runs `join_group` for it, or the owner keeps
+      the start panel.
 
 - [ ] Property tests for drops and for previews since D99, in
       `kyubi-ui`, written by neither Verus role (D77), as
       [verification.md](docs/verification.md#property-tests-in-the-shell)
-      describes. Done when both exist, with expected values written from
-      [D99 and D100](docs/architecture.md#decision-records).
+      describes. Whole groups (D102) are among the drops: after random
+      group drops, a group's tabs stand together in their order. Done
+      when both exist, with expected values written from
+      [D99, D100 and D102](docs/architecture.md#decision-records).
 
 - [ ] Fable's second look at the high-stakes specs of the one-time audit
       ([D89](docs/architecture.md#decision-records)). Every component of
