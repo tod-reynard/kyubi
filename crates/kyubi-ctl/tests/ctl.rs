@@ -67,11 +67,15 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                 name: "Rooms".to_owned(),
                 selected: true,
             }],
+            filter: None,
             entries: vec![
                 EntrySnapshot {
                     reference: "room:1".to_owned(),
                     account: "acct:1".to_owned(),
                     name: text("general"),
+                    depth: 0,
+                    space: false,
+                    open: false,
                     selected: true,
                     unread: true,
                     count: 3,
@@ -81,6 +85,9 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     reference: "room:2".to_owned(),
                     account: "acct:1".to_owned(),
                     name: text("caf\u{e9}"),
+                    depth: 0,
+                    space: false,
+                    open: false,
                     selected: false,
                     unread: false,
                     count: 0,
@@ -157,6 +164,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             attachment: None,
             invite: None,
             failed_invites: Vec::new(),
+            members: None,
         }),
     };
     Snapshot {

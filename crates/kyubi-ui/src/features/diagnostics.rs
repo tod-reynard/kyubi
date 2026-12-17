@@ -117,13 +117,13 @@ pub fn render(accounts: &[AccountLines<'_>], panel: u64, t: &Tokens) -> AnyEleme
                         .flex_row()
                         .gap_2()
                         .child(line.title)
-                        .child(div().text_color(t.muted).child(reason)),
+                        .child(div().text_color(t.text_muted).child(reason)),
                 )
                 .children(services.into_iter().map(|s| {
                     div()
                         .pl_4()
                         .text_xs()
-                        .text_color(t.muted)
+                        .text_color(t.text_muted)
                         .child(format!("service {s}"))
                 }))
         });
@@ -136,7 +136,7 @@ pub fn render(accounts: &[AccountLines<'_>], panel: u64, t: &Tokens) -> AnyEleme
                     .id(SharedString::from(format!("features-account-{p}-{n}")))
                     .role(Role::Heading)
                     .aria_label(a.label.to_owned())
-                    .text_color(t.fg)
+                    .text_color(t.text)
                     .child(a.label.to_owned()),
             )
             .child(

@@ -57,6 +57,11 @@ fn message(key: u64, sender: &str, own: bool, body: &str) -> TimelineRow {
         poll: None,
         thread: None,
         pinned: false,
+        face: kyubi_matrix::account::avatars::Face::default(),
+        mention: false,
+        edited: false,
+        reply: None,
+        reactions: Vec::new(),
     }
 }
 
@@ -89,6 +94,8 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
             strip: eyeball_im::Vector::new(),
             tab_rooms: eyeball_im::Vector::new(),
             tab_rooms_for: Some(Tab::Outside),
+            space_children: Vec::new(),
+            own_profile: None,
         };
         let rooms = [
             RoomEntry {
@@ -98,6 +105,11 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
                 name: "general".to_owned(),
                 direct: false,
                 highlights: 0,
+                space: false,
+                encrypted: true,
+                topic: None,
+                face: kyubi_matrix::account::avatars::Face::default(),
+                address: "#room:example.org".to_owned(),
             },
             RoomEntry {
                 messages: 0,
@@ -106,6 +118,11 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
                 name: "Bob".to_owned(),
                 direct: true,
                 highlights: 1,
+                space: false,
+                encrypted: true,
+                topic: None,
+                face: kyubi_matrix::account::avatars::Face::default(),
+                address: "#room:example.org".to_owned(),
             },
         ];
         // The pinned tab, rooms outside spaces, holds both.

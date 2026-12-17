@@ -18,7 +18,7 @@
 //! session task and the shutdown each hand what happened to the account's
 //! [`StateCell`], which asks the core for the next state and publishes it.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -55,6 +55,7 @@ use tracing::Instrument as _;
 
 use super::ReceiveFrom;
 use super::attachments::{self, Attachment, AttachmentSend, Items, NotSent, PrepareError, Review};
+use super::avatars::{AvatarImage, AvatarKey, AvatarWant, Avatars, Profile};
 use super::crypto::{
     self, BackupStatus, CryptoError, CryptoOutcome, DeviceStatus, Flow, FlowKey, FlowOutcome,
     IdentityOutcome, Incoming, InviteKey, Invitee, OtherUser, RecoveryOutcome, RecoveryStatus,
@@ -178,6 +179,15 @@ pub enum Command {
     DiscardAttachment {
         /// Its handle.
         item: u64,
+    },
+    /// Load avatars the UI draws. Each is loaded only as
+    /// `privacy.media.autoload` and the homeserver's settings allow
+    /// (`kyubi_core::egress::media_loads`), and is answered with
+    /// [`AccountEvent::Avatar`]; one that is held back or fails is not
+    /// answered.
+    LoadAvatars {
+        /// The avatars, and the room each is shown for.
+        wants: Vec<AvatarWant>,
     },
     /// Show this tab's rooms in [`AccountEvent::TabRooms`]: the rooms
     /// outside any space, or one joined space's rooms (the navigator, D38).
@@ -651,6 +661,19 @@ pub enum AccountEvent {
         /// (`Keys::carry`), so the UI moves what it held by the old keys.
         carried: Vec<(RowKey, RowKey)>,
     },
+    /// The joined spaces and the rooms the account knows that each lists as
+    /// a direct child, when first read and when the space graph changes:
+    /// what the navigator's room tree nests by.
+    SpaceChildren(Vec<(RoomKey, Vec<RoomKey>)>),
+    /// The account's own profile, read once the account has started.
+    Profile(Profile),
+    /// An avatar the UI asked for with [`Command::LoadAvatars`].
+    Avatar {
+        /// Which.
+        avatar: AvatarKey,
+        /// The image.
+        image: AvatarImage,
+    },
     /// A verification flow moved on.
     Verification {
         /// The flow.
@@ -1090,6 +1113,9 @@ pub async fn start_prepared(
         .await
         .map_err(StartError::RoomList)?;
     let keys = Keys::default();
+    if let Some(own) = client.user_id() {
+        keys.set_own(own);
+    }
     // The store key also seals the thread memory (`threads`).
     let thread_key = Arc::clone(&sessions.key);
 
@@ -1174,6 +1200,7 @@ pub async fn start_prepared(
     tasks.push(tokio::spawn(
         browse_tabs(
             tab_list,
+            client.clone(),
             Arc::clone(&spaces),
             keys.clone(),
             events.clone(),
@@ -1306,6 +1333,14 @@ pub async fn start_prepared(
         Focused::new(client.clone(), keys.clone(), events.clone()).with_seat(seat.clone());
     let receipts = Receipts::new(client.clone(), acct, options.room_settings.clone());
     let send_checks = SendChecks::new(acct, options.room_settings.clone());
+    let avatars = Avatars::new(
+        client.clone(),
+        acct,
+        keys.clone(),
+        events.clone(),
+        options.room_settings.clone(),
+    );
+    tasks.push(tokio::spawn(avatars.own_profile().instrument(span.clone())));
     tokio::spawn(
         serve(Actor {
             client,
@@ -1344,6 +1379,7 @@ pub async fn start_prepared(
             polls,
             receipts,
             send_checks,
+            avatars,
             items: Items::default(),
             own_users: options.own_users.clone(),
         })
@@ -1420,6 +1456,8 @@ struct Actor {
     receipts: Receipts,
     /// The send-as check's state.
     send_checks: SendChecks,
+    /// The avatars the UI asks for.
+    avatars: Avatars,
     /// The prepared attachments, by handle.
     items: Items,
     /// The user IDs of the profile's accounts, read at each verification
@@ -1443,6 +1481,7 @@ fn permitted_user<'u>(permit: &RequestPermit<'u>) -> Result<&'u UserId, CryptoEr
 /// [`Tab::Outside`].
 async fn browse_tabs(
     list: matrix_sdk_ui::room_list_service::RoomList,
+    client: Client,
     spaces: Arc<SpaceService>,
     keys: Keys,
     events: mpsc::UnboundedSender<AccountEvent>,
@@ -1455,6 +1494,10 @@ async fn browse_tabs(
     let mut filter_stream = std::pin::pin!(filter_stream);
     let mut tab = Tab::Outside;
     controller.set_filter(tab_filter(tab, &filters, &keys));
+    let children = space_children(&client, &spaces, &keys).await;
+    if events.send(AccountEvent::SpaceChildren(children)).is_err() {
+        return;
+    }
     loop {
         tokio::select! {
             diffs = stream.next() => {
@@ -1478,9 +1521,33 @@ async fn browse_tabs(
                     diff.apply(&mut filters);
                 }
                 controller.set_filter(tab_filter(tab, &filters, &keys));
+                let children = space_children(&client, &spaces, &keys).await;
+                if events.send(AccountEvent::SpaceChildren(children)).is_err() {
+                    break;
+                }
             }
         }
     }
+}
+
+/// The direct children of each joined space among the rooms the client
+/// knows, from the space graph the SDK keeps over synced state (no
+/// request). A room two spaces list is a child of both.
+async fn space_children(
+    client: &Client,
+    spaces: &SpaceService,
+    keys: &Keys,
+) -> Vec<(RoomKey, Vec<RoomKey>)> {
+    let mut children: BTreeMap<RoomKey, Vec<RoomKey>> = BTreeMap::new();
+    for room in client.rooms() {
+        for parent in spaces.joined_parent_ids_of_child(room.room_id()).await {
+            children
+                .entry(keys.room(&parent))
+                .or_default()
+                .push(keys.room(room.room_id()));
+        }
+    }
+    children.into_iter().collect()
 }
 
 /// The SDK room-list filter that shows a tab's rooms: one closure that
@@ -1614,6 +1681,7 @@ async fn serve(mut actor: Actor) {
             Command::BrowseTab { tab } => {
                 let _sent = actor.tabs.send(tab);
             }
+            Command::LoadAvatars { wants } => actor.avatars.load(wants),
             Command::Join { room, done } => {
                 let _busy = actor.busy.raise();
                 let _answered = done.send(logged("join", actor.join(room).await));
@@ -2069,6 +2137,7 @@ async fn serve(mut actor: Actor) {
     actor.pins.stop();
     actor.members.stop();
     actor.focused.stop();
+    actor.avatars.stop().await;
     actor.gate.stop_all();
     stop_sync(&actor.sync).await;
     // The session task is stopped, and waited for, before the pool hears of
@@ -2642,6 +2711,22 @@ impl Actor {
         self.tasks.push(task);
         // Fill the first screen from the event cache or the server.
         let _filled = timeline.paginate_backwards(FIRST_SCREEN).await;
+        // Sliding sync leaves out the members it has no reason to send, and
+        // a sender among them would show as a user ID. The SDK asks the
+        // homeserver for a room's members once, and the rows come again
+        // with the names, on a task of its own so the first screen is not
+        // held up. A rebuilt timeline finds them in the store.
+        if !rebuilt {
+            let named = Arc::downgrade(&timeline);
+            self.tasks.push(tokio::spawn(
+                async move {
+                    if let Some(timeline) = named.upgrade() {
+                        timeline.fetch_members().await;
+                    }
+                }
+                .in_current_span(),
+            ));
+        }
         self.closed.remove(&room);
         self.timelines.insert(
             room,

@@ -1,0 +1,119 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Avatars as the interface draws them: small PNGs made here from what the
+//! homeserver sent, so the only decoder that reads a server's bytes is the
+//! one [`crate::decode`] names for the sniffed type, under kyubi's limits,
+//! and the interface's own decoder reads only kyubi's PNG.
+
+use crate::MediaError;
+use crate::decode::{Bounds, EncodeTarget, ImageFormat, OutputFormat, encode, prepare_within};
+use crate::sniff::sniff;
+
+/// What decoding an avatar may take: far less than an attachment, since the
+/// homeserver was asked for a thumbnail. One that sends the original
+/// instead still has its usual sizes decoded.
+const BOUNDS: Bounds = Bounds {
+    side: 4096,
+    alloc: 64 * 1024 * 1024,
+};
+
+/// Makes the avatar in `bytes` a PNG whose shorter side is at most `side`
+/// pixels, keeping its proportions. An animated image gives its first
+/// frame.
+///
+/// # Errors
+///
+/// [`MediaError::Decode`] when the bytes are no image kyubi decodes itself
+/// or a side is over 4096 pixels, and what [`crate::decode::prepare`] and
+/// [`encode`] report.
+pub fn avatar_png(bytes: &[u8], side: u32) -> Result<Vec<u8>, MediaError> {
+    let format = ImageFormat::of(sniff(bytes).mime).ok_or(MediaError::Decode)?;
+    let image = prepare_within(format, bytes, BOUNDS)?;
+    let (width, height) = fit(image.width(), image.height(), side);
+    encode(
+        &image,
+        EncodeTarget {
+            width,
+            height,
+            format: OutputFormat::Png,
+        },
+    )
+}
+
+/// `width` and `height` scaled down so the shorter is at most `side`; the
+/// longer at most eight times that, so a sliver of an image stays small.
+fn fit(width: u32, height: u32, side: u32) -> (u32, u32) {
+    let short = width.min(height).max(1);
+    let side = side.max(1);
+    if short <= side && width.max(height) <= side.saturating_mul(8) {
+        return (width.max(1), height.max(1));
+    }
+    let used = side.min(short);
+    let scale = |edge: u32| {
+        let scaled = u64::from(edge) * u64::from(used) / u64::from(short);
+        u32::try_from(scaled)
+            .unwrap_or(u32::MAX)
+            .clamp(1, side.saturating_mul(8))
+    };
+    (scale(width), scale(height))
+}
+
+#[cfg(test)]
+mod tests {
+    use image::{DynamicImage, RgbImage};
+
+    use super::{avatar_png, fit};
+    use crate::MediaError;
+    use crate::decode::{EncodeTarget, ImageFormat, OutputFormat, encode, prepare};
+
+    #[test]
+    fn the_shorter_side_is_the_one_asked_for() {
+        assert_eq!(fit(960, 960, 96), (96, 96));
+        assert_eq!(fit(192, 96, 96), (192, 96));
+        assert_eq!(fit(400, 200, 96), (192, 96));
+        assert_eq!(fit(32, 48, 96), (32, 48), "nothing is scaled up");
+        assert_eq!(fit(16_000, 1, 96), (768, 1), "a sliver is clamped");
+        assert_eq!(fit(0, 0, 96), (1, 1));
+    }
+
+    #[test]
+    fn a_jpeg_becomes_a_small_png() {
+        let source = DynamicImage::ImageRgb8(RgbImage::from_pixel(300, 200, [200, 40, 90].into()));
+        let jpeg = encode(
+            &source,
+            EncodeTarget {
+                width: 300,
+                height: 200,
+                format: OutputFormat::Jpeg { quality: 90 },
+            },
+        )
+        .expect("a JPEG encodes");
+        let png = avatar_png(&jpeg, 96).expect("the avatar is made");
+        let back = prepare(ImageFormat::Png, &png).expect("it is a PNG");
+        assert_eq!((back.width(), back.height()), (144, 96));
+    }
+
+    #[test]
+    fn an_image_far_larger_than_a_thumbnail_is_refused() {
+        let source = DynamicImage::ImageRgb8(RgbImage::new(4097, 1));
+        let png = encode(
+            &source,
+            EncodeTarget {
+                width: 4097,
+                height: 1,
+                format: OutputFormat::Png,
+            },
+        )
+        .expect("a PNG encodes");
+        prepare(ImageFormat::Png, &png).expect("an attachment may be this large");
+        assert!(matches!(avatar_png(&png, 96), Err(MediaError::Decode)));
+    }
+
+    #[test]
+    fn bytes_that_are_no_image_are_refused() {
+        for bytes in [&b"<svg xmlns='http://www.w3.org/2000/svg'/>"[..], b""] {
+            assert!(matches!(avatar_png(bytes, 96), Err(MediaError::Decode)));
+        }
+    }
+}

@@ -52,6 +52,7 @@ open to revision before code depends on it) or **open**.
   - [Development tools](#development-tools)
 - [Planned dependencies](#planned-dependencies)
   - [kyubi-ui: GPUI and components](#kyubi-ui-gpui-and-components)
+  - [Bundled fonts](#bundled-fonts)
   - [gpui\_tokio (vendored)](#gpui_tokio-vendored)
   - [kyubi-matrix: the Matrix stack](#kyubi-matrix-the-matrix-stack)
   - [kyubi-net: HTTP](#kyubi-net-http)
@@ -374,6 +375,21 @@ gpui-component 0.11.0 depends on `notify ^8.2.0` (API), while
 until gpui-component moves to 9. That is an accepted duplicate, listed
 as a `cargo-deny` skip with its reason.
 
+### Bundled fonts
+
+Unmodified static fonts in `crates/kyubi-ui/assets/fonts/`, added
+2026-12-16 ([D91](architecture.md#decision-records)), compiled into the
+binary and given to GPUI's text system at startup
+(`kyubi_ui::assets::add_fonts`). Their licence is
+[OFL-1.1](../LICENSES/OFL-1.1.txt), and `REUSE.toml` names their
+holders. OFL-1.1 lets a font be bundled with software under another
+licence as long as it is not sold by itself.
+
+| Face | Files | Holder |
+|---|---|---|
+| Source Sans 3 | regular, italic, semibold, semibold italic, bold | Adobe, with the Reserved Font Name "Source" |
+| JetBrains Mono | regular, semibold | The JetBrains Mono Project Authors |
+
 ### gpui\_tokio (vendored)
 
 **Proposed.** The [crate map](architecture.md#crate-map) lists Zed's
@@ -412,7 +428,7 @@ releases, never git `main`.
 | `matrix-sdk-search` | `0.20.0`, transitive | 2026-11-25 | Apache-2.0 | 1.96 | through `experimental-search` | none | API. Brings `tantivy ^0.27.0` (0.27.0, 2026-10-17, MIT, MSRV 1.88) and its own `aes`, `ctr`, `hkdf`, `hmac` dependencies |
 | `ruma` | `0.18.0` | 2026-11-16 | MIT | 1.89 | `kyubi-feature-api`, `kyubi-feature-*`, `kyubi-matrix` | per module: each module enables the `unstable-mscNNNN` features it needs ([features-and-mscs.md](features-and-mscs.md#ruma-unstable-features-versus-runtime-gating)). `kyubi-feature-polls` enables `events` and `unstable-msc3381` (2026-12-03), which matrix-sdk-ui already turns on, so the lockfile does not change. The cfg `ruma_unstable_exhaustive_types` stays unset | API; matrix-sdk 0.20.0 requires `ruma ^0.18.0` (API) |
 | `vodozemac` | `0.11.2`, transitive | 2026-11-05 | Apache-2.0 | 1.89 | through `matrix-sdk-crypto` | none | API; matrix-sdk requires `^0.11.2` |
-| `tokio` | `1.54.1` (latest 1.54.x) | 2026-10-21 | MIT | 1.85 | `kyubi` (creates the runtime), `kyubi-matrix`, `kyubi-net`, `gpui_tokio`; dev, since 2026-12-13, `kyubi-ui` (`rt`, `time`: the custom-event T0 test's current-thread runtime) | `rt-multi-thread`, `sync`, `time`, `macros`; `fs` and `io-util` where used | API; matrix-sdk requires `^1.54.1` |
+| `tokio` | `1.54.1` (latest 1.54.x) | 2026-10-21 | MIT | 1.85 | `kyubi` (creates the runtime), `kyubi-matrix`, `kyubi-net`, `gpui_tokio`; since 2026-12-16 `kyubi-ui` (`sync` alone: the channel a drawn frame asks for avatars through, polled without a runtime); dev, since 2026-12-13, `kyubi-ui` (`rt`, `time`: the custom-event T0 test's current-thread runtime) | `rt-multi-thread`, `sync`, `time`, `macros`; `fs` and `io-util` where used | API; matrix-sdk requires `^1.54.1` |
 | `eyeball` | `0.8.8` | 2024-06-22 | MPL-2.0 | 1.70 | `kyubi-matrix` (observable values to the UI) | none | API; matrix-sdk requires `^0.8.8` |
 | `eyeball-im` | `0.9.1` | 2026-09-14 | MPL-2.0 | 1.64 | `kyubi-matrix`, `kyubi-ui` (`VectorDiff` application) | default (empty) | API; matrix-sdk requires `^0.9.1` |
 | `futures-util` | `0.3.34` | 2026-08-11 | MIT OR Apache-2.0 | 1.71 | `kyubi-matrix` (`StreamExt::next` on the SDK's room-list, timeline and state streams, which matrix-sdk and matrix-sdk-ui return as `impl Stream` and do not re-export a trait for) | `default-features = false`: the stream combinators need none | API (crates.io, read 2026-11-30); already in the lockfile through matrix-sdk, so adding it changed no version |
@@ -723,7 +739,7 @@ others, so their "used by" column is **proposed**.
 | `directories` | `6.0.0` | 2025-01-12 | MIT OR Apache-2.0 | not declared | `kyubi` (resolves `ProjectDirs` once as the platform defaults that `kyubi-core`'s directory decision takes, with `--data-root` and, in development builds, `KYUBI_DATA_ROOT` ([D26](architecture.md#decision-records)), and passes the chosen paths down) | none | API. Last release about 22 months ago; it has no known defect that matters here |
 | `tracing` | `0.1.44` | 2025-12-18 | MIT | 1.65 | every non-verified crate | defaults `std`, `attributes` | API |
 | `tracing-subscriber` | `0.3.23` | 2026-03-13 | MIT | 1.65 | `kyubi` (installs kyubi's own JSON Lines layer, which redacts before it serializes, [privacy-and-security.md](privacy-and-security.md#logs-and-the-verified-redactor)); `kyubi-tor` has its own row in [tor/](#tor-kyubi-tor-and-kyubi-socks) | defaults (`smallvec`, `fmt`, `ansi`, `tracing-log`, `std`); `fmt` brings `registry`, which kyubi's layer sits on. **Not `json`** (below). `env-filter` if the log view needs runtime filters. Built (M2, 2026-11-30): the filter is `filter::Targets` (in the default set), which reads the `target=level` subset of `EnvFilter` syntax, so `env-filter` stays off | API (feature table read 2026-11-29; `fmt` = `registry`, `std`) |
-| `blake3` | `1.8.7` | 2026-08-20 | CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception | not declared | `kyubi` (the log redactor's tags: `keyed_hash` of each span's text under a key drawn at startup, cut to 8 hex digits, D33) | `default-features = false`, `std` | API (crates.io, read 2026-11-30); already in the lockfile through `matrix-sdk-store-encryption`, so adding it changed no version |
+| `blake3` | `1.8.7` | 2026-08-20 | CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception | not declared | `kyubi` (the log redactor's tags: `keyed_hash` of each span's text under a key drawn at startup, cut to 8 hex digits, D33); `kyubi-matrix` since 2026-12-16 (the colour seed of a Matrix ID, a whole degree, [User colours](ui-and-keyboard.md#user-colours)) | `default-features = false`, `std` | API (crates.io, read 2026-11-30); already in the lockfile through `matrix-sdk-store-encryption`, so adding it changed no version |
 | `getrandom` | `0.4.3` | 2026-06-17 | MIT OR Apache-2.0 | 1.85 | `kyubi` (the log tag key at startup), `kyubi-net` (SOCKS slot credentials, M4), `kyubi-matrix` (the seed of each wait before a failed poll back-fill is asked for again, M6, 2026-12-07; a dev-dependency before), besides the dev-only crates below | defaults | API (crates.io, read 2026-11-30); already in the lockfile (M2, 2026-11-30) |
 | `windows` | `0.62.2` | 2025-10-06 | MIT OR Apache-2.0 | 1.82 | `kyubi-platform`, `cfg(windows)` only ([D35](architecture.md#decision-records), from Q28); `kyubi-ui` for `SetWindowDisplayAffinity` and clipboard formats | `Win32_Foundation`, `Win32_Security`, `Win32_Security_Authorization` and `Win32_System_Threading` (M2, 2026-11-30: the directory ACL, its reader and process creation with a handle list), beside the 129 that gpui-pre already enables; `WerAddExcludedApplication` will add `Win32_System_ErrorReporting`. `kyubi-ui` (M4, 2026-12-01) enables `Win32_Foundation` and `Win32_UI_WindowsAndMessaging` for `SetWindowDisplayAffinity`, both already among gpui-pre's, and (M6, 2026-12-05) `UI_Notifications` for `ToastNotificationManager::History` and `ToastNotificationHistory::ClearWithId` ([D62](architecture.md#decision-records)), also among gpui-pre-windows', so the lockfile does not change; and (M6, 2026-12-07) `Win32_System_DataExchange`, `Win32_System_Memory` and `Win32_System_Ole` for the marked secret copy (`kyubi_ui::secret_clipboard`), all three among gpui-pre-windows' own, so the lockfile does not change either; and (M6, 2026-12-12) `Win32_System_SystemInformation` (`GetComputerNameExW`) and `Win32_System_WindowsProgramming` (`GetUserNameW`) in `kyubi-platform` for the host and OS user names the device rename checks a name against, the first among gpui-pre-windows' own and the second among gpui-pre's, so the lockfile does not change | API; signatures read in the registry source on 2026-11-30, and the two name calls' on 2026-12-12. A workspace dependency since M2 |
 | `libc` | `0.2.191` | 2026-10-16 | MIT OR Apache-2.0 | 1.65 | `kyubi-platform`, `cfg(unix)` only ([D35](architecture.md#decision-records)): `gethostname`, `geteuid` and `getpwuid_r` for the host and OS user names the device rename checks a name against (M6, 2026-12-12); later `prctl` | defaults | API (crates.io, read 2026-12-12: 0.2.191 is the newest release); already in the lockfile through many crates, so adding it changed no version, only `kyubi-platform`'s list. Signatures read in the registry source on 2026-12-12 |

@@ -102,7 +102,7 @@ three parts (revising the earlier draft after owner feedback on
 
 | Geometry | Description | Max visible spaces before scroll | Readable text space labels? | Width cost | Containment illusion? |
 |---|---|---|---|---|---|
-| **G1. D38 single column** (current M6) | Account rail + horizontal space tabs inside 28 em left dock | 2–3 (clipped in `docs/screenshots/workspace.png`) | Only 2–3 | ~28 em | None |
+| **G1. D38 single column** (current M6) | Account rail + horizontal space tabs inside 28 em left dock | 2–3 (clipped in the README's screenshot of 2026-12-08) | Only 2–3 | ~28 em | None |
 | **G2. Horizontal account strip + single vertical space rail** (**preferred, 2026-12-08**) | Compact top avatar row (`~40 px`, 2–9 accounts as profile pictures or initials on MXID-hashed colours, no 3-letter tags, plus `+` and sync) across the left dock, above `[Space rail 44–48 px \| Room tree 220–250 px]`. Optional toggle widens the space rail to icon+label (`~168 px`) | **12–20 vertically**, plus pinned icons (All, DMs, Unspaced) | Icon/monogram when narrow; **full text** when widened (~408 px) | **~275–300 px** narrow (~408 px expanded; collapsible / auto-hide) | **None** — everything stays strictly inside the left dock |
 | **G3. Horizontal account strip + stacked text space list** | Same top account chip row over a resizable vertical split: scrollable text space list above room tree (zero icon rails) | 6–12 depending on split height | **Yes** | ~270 px | None |
 | **G4. Single accordion rail** | One vertical far-left rail; only the browsed account expands downward to show its space icons joined by a coloured line | 10–18 | Icon/monogram | ~280 px | None (switching accounts shifts icon positions vertically) |

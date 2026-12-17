@@ -86,6 +86,7 @@ mod tests {
         SpaceTab {
             space: RoomKey(key),
             name: String::new(),
+            face: kyubi_matrix::account::avatars::Face::default(),
         }
     }
 

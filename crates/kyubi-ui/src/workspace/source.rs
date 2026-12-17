@@ -406,7 +406,7 @@ impl Workspace {
                     .role(Role::Paragraph)
                     .aria_label(encryption.clone())
                     .accessibility_id(format!("kyubi.panel.{SOURCE_VIEW}.{p}.encryption"))
-                    .text_color(t.muted)
+                    .text_color(t.text_muted)
                     .child(encryption),
             )
             .child(

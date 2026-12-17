@@ -23,17 +23,21 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use kyubi_core::key_pool::{PoolResult, RowStanding, row_standing};
-use matrix_sdk::QueueWedgeError;
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
+use matrix_sdk::ruma::{
+    EventId, MxcUri, OwnedEventId, OwnedMxcUri, OwnedRoomId, OwnedUserId, RoomId, UserId,
+};
+use matrix_sdk::{QueueWedgeError, RoomHero};
 use matrix_sdk_ui::room_list_service::RoomListItem;
 use matrix_sdk_ui::spaces::SpaceRoom;
 use matrix_sdk_ui::timeline::{
-    AnyOtherStateEventContentChange, EventSendState, EventTimelineItem, MsgLikeKind,
-    TimelineDetails, TimelineEventShieldState, TimelineItem, TimelineItemContent,
+    AnyOtherStateEventContentChange, EventSendState, EventTimelineItem, InReplyToDetails,
+    MsgLikeKind, Profile, TimelineDetails, TimelineEventShieldState, TimelineItem,
+    TimelineItemContent, VirtualTimelineItem,
 };
 
+use super::avatars::{AvatarKey, Face, seed};
 use super::polls::PollRelations;
 use super::threads::{ThreadInfo, ThreadKey};
 use crate::key_pool::PooledContent;
@@ -71,6 +75,19 @@ pub struct RoomEntry {
     /// The room's unread notifying messages, counted the same way
     /// (`num_unread_notifications`).
     pub notifications: u64,
+    /// Whether the room is a space.
+    pub space: bool,
+    /// Whether the room is encrypted, as the client holds its state; a room
+    /// whose state is not known counts as not.
+    pub encrypted: bool,
+    /// The room's topic, if it has one.
+    pub topic: Option<String>,
+    /// The room's avatar and colour seed.
+    pub face: Face,
+    /// What names the room beyond doubt: its main alias, or its room ID
+    /// where it has none. Text to draw only (D92): it is in no snapshot,
+    /// label, accessibility ID or log.
+    pub address: String,
 }
 
 /// One space tab of the navigator: a top-level joined space.
@@ -80,6 +97,8 @@ pub struct SpaceTab {
     pub space: RoomKey,
     /// The space's display name as the SDK computed it.
     pub name: String,
+    /// The space's avatar and colour seed.
+    pub face: Face,
 }
 
 impl std::fmt::Debug for SpaceTab {
@@ -95,6 +114,7 @@ pub fn space(keys: &Keys, room: &SpaceRoom) -> SpaceTab {
     SpaceTab {
         space: keys.room(&room.room_id),
         name: room.display_name.clone(),
+        face: keys.room_face(&room.room_id, room.avatar_url.as_deref()),
     }
 }
 
@@ -207,6 +227,64 @@ impl ContentKind {
     }
 }
 
+/// What a row that stands for no event marks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Divider {
+    /// The start of a day, as a time on it in milliseconds since the Unix
+    /// epoch.
+    Day(u64),
+    /// Where the account's own read marker stands.
+    ReadMarker,
+    /// The start of the room.
+    Start,
+}
+
+/// The message a row replies to, as much of it as the timeline holds.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ReplyPreview {
+    /// The sender, when the SDK has the event.
+    pub sender: Option<UserKey>,
+    /// The sender's display name, or the user ID when there is none; empty
+    /// when the SDK does not have the event.
+    pub sender_name: String,
+    /// The sender's avatar and colour seed.
+    pub face: Face,
+    /// The message's text; `None` when the SDK does not have the event or
+    /// it has no text.
+    pub body: Option<String>,
+}
+
+impl std::fmt::Debug for ReplyPreview {
+    /// Without the sender's name and the text.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReplyPreview")
+            .field("sender", &self.sender)
+            .field("has_body", &self.body.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+/// One reaction key under a message, with who used it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Reaction {
+    /// The reaction key, such as an emoji.
+    pub key: String,
+    /// How many users sent it.
+    pub count: usize,
+    /// Whether the account itself did.
+    pub own: bool,
+}
+
+impl std::fmt::Debug for Reaction {
+    /// Without the key, which is message content.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reaction")
+            .field("count", &self.count)
+            .field("own", &self.own)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What a row shows.
 #[derive(Clone, PartialEq, Eq)]
 pub enum RowContent {
@@ -223,7 +301,7 @@ pub enum RowContent {
     /// changes, the state types the SDK has a case for, redactions.
     Other,
     /// A day divider, the read marker or the start of the timeline.
-    Virtual,
+    Virtual(Divider),
     /// Content the SDK understands that the core timeline has no renderer
     /// for. A module's renderer draws it, or the generic fallback.
     Typed {
@@ -451,6 +529,17 @@ pub struct TimelineRow {
     /// server sets it, so it is shown, never trusted. `None` for virtual
     /// rows.
     pub time: Option<u64>,
+    /// The sender's avatar and colour seed.
+    pub face: Face,
+    /// Whether the account's push rules highlight the event: a mention of
+    /// the user, the room or one of their words.
+    pub mention: bool,
+    /// Whether the message was edited.
+    pub edited: bool,
+    /// The message it replies to, if it is a reply.
+    pub reply: Option<Arc<ReplyPreview>>,
+    /// The reactions to it, in the order their keys were first used.
+    pub reactions: Vec<Reaction>,
 }
 
 /// A main-timeline row's place in a thread
@@ -589,6 +678,10 @@ struct KeysInner {
     room_ids: HashMap<RoomKey, OwnedRoomId>,
     users: HashMap<OwnedUserId, UserKey>,
     user_ids: HashMap<UserKey, OwnedUserId>,
+    avatars: HashMap<OwnedMxcUri, AvatarKey>,
+    avatar_uris: HashMap<AvatarKey, OwnedMxcUri>,
+    /// The account's own user, whose reactions are marked.
+    own: Option<OwnedUserId>,
     /// Per room: a timeline item's unique ID is unique within its
     /// timeline only (matrix-sdk-ui numbers each timeline's items from 0).
     rows: HashMap<(RoomKey, u64, String), RowKey>,
@@ -640,6 +733,48 @@ impl Keys {
         self.inner.lock().unwrap().user_ids.get(&key).cloned()
     }
 
+    /// The key of the avatar at `uri`, made on first sight.
+    pub fn avatar(&self, uri: &MxcUri) -> AvatarKey {
+        let mut inner = self.inner.lock().unwrap();
+        if let Some(key) = inner.avatars.get(uri) {
+            return *key;
+        }
+        let key = AvatarKey(inner.fresh());
+        inner.avatars.insert(uri.to_owned(), key);
+        inner.avatar_uris.insert(key, uri.to_owned());
+        key
+    }
+
+    /// The avatar a key names, if it was made here.
+    pub(crate) fn avatar_uri(&self, key: AvatarKey) -> Option<OwnedMxcUri> {
+        self.inner.lock().unwrap().avatar_uris.get(&key).cloned()
+    }
+
+    /// Names the account's own user.
+    pub(crate) fn set_own(&self, user: &UserId) {
+        self.inner.lock().unwrap().own = Some(user.to_owned());
+    }
+
+    /// What stands for `room`: its avatar, and its ID's colour seed.
+    pub fn room_face(&self, room: &RoomId, avatar: Option<&MxcUri>) -> Face {
+        self.face(room.as_str(), avatar)
+    }
+
+    /// What stands for `user`: their avatar, and their ID's colour seed.
+    pub fn user_face(&self, user: &UserId, avatar: Option<&MxcUri>) -> Face {
+        self.face(user.as_str(), avatar)
+    }
+
+    fn face(&self, id: &str, avatar: Option<&MxcUri>) -> Face {
+        Face {
+            // An empty URI is how some servers say "none".
+            avatar: avatar
+                .filter(|uri| !uri.as_str().is_empty())
+                .map(|uri| self.avatar(uri)),
+            seed: seed(id),
+        }
+    }
+
     /// The key of a timeline item's unique ID in `room`'s timeline, made on
     /// first sight. `generation` counts the times the room's timeline was
     /// built: a rebuilt timeline numbers its items from 0 again, so its
@@ -672,8 +807,22 @@ impl Keys {
     }
 }
 
-/// Converts a room-list item.
+/// The avatar of the one other person in a direct room, by how many people
+/// the account has the room as direct with and the members its summary
+/// names.
+fn others_avatar(direct_targets: usize, heroes: &[RoomHero]) -> Option<OwnedMxcUri> {
+    match heroes {
+        [other] if direct_targets == 1 => other.avatar_url.clone(),
+        _ => None,
+    }
+}
+
+/// Converts a room-list item. A direct room with one other person and no
+/// avatar of its own has theirs, as its name is theirs.
 pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
+    let avatar = item
+        .avatar_url()
+        .or_else(|| others_avatar(item.direct_targets_length(), item.clone_info().heroes()));
     RoomEntry {
         room: keys.room(item.room_id()),
         name: item
@@ -683,13 +832,20 @@ pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
         highlights: item.num_unread_mentions(),
         messages: item.num_unread_messages(),
         notifications: item.num_unread_notifications(),
+        space: item.is_space(),
+        encrypted: item.encryption_state().is_encrypted(),
+        topic: item.topic().filter(|topic| !topic.trim().is_empty()),
+        face: keys.room_face(item.room_id(), avatar.as_deref()),
+        address: item
+            .canonical_alias()
+            .map_or_else(|| item.room_id().to_string(), |alias| alias.to_string()),
     }
 }
 
 /// What the account's own client shows of an event: its content, as the
 /// core timeline or the renderer dispatch reads it.
-fn own_content(event: &EventTimelineItem) -> RowContent {
-    match event.content() {
+fn own_content(content: &TimelineItemContent) -> RowContent {
+    match content {
         TimelineItemContent::MsgLike(msg) => match &msg.kind {
             // A `msgtype` the SDK does not know is ruma's `_Custom`, which
             // is hidden from ruma's docs but is the one way it says so.
@@ -827,7 +983,7 @@ pub fn row(
             sender_name: String::new(),
             own: false,
             send_state: SendState::Remote,
-            content: RowContent::Virtual,
+            content: RowContent::Virtual(divider(item)),
             pool: None,
             source: None,
             fallback: None,
@@ -835,15 +991,14 @@ pub fn row(
             thread: None,
             pinned: false,
             time: None,
+            face: Face::default(),
+            mention: false,
+            edited: false,
+            reply: None,
+            reactions: Vec::new(),
         };
     };
-    let sender_name = match event.sender_profile() {
-        TimelineDetails::Ready(profile) => profile
-            .display_name
-            .clone()
-            .unwrap_or_else(|| event.sender().to_string()),
-        _ => event.sender().to_string(),
-    };
+    let (sender_name, face) = person(keys, event.sender(), event.sender_profile());
     let send_state = match event.send_state() {
         None => SendState::Remote,
         Some(EventSendState::NotSentYet { .. }) => SendState::Sending,
@@ -855,7 +1010,7 @@ pub fn row(
     let undecryptable = event.content().is_unable_to_decrypt();
     let result = mark.as_ref().map_or(PoolResult::Nothing, PoolMark::result);
     let (content, pool) = match (row_standing(undecryptable, result), mark) {
-        (RowStanding::Own, _) => (own_content(event), None),
+        (RowStanding::Own, _) => (own_content(event.content()), None),
         (RowStanding::Pooled, Some(PoolMark::Shown { by, room, content })) => (
             match content {
                 PooledContent::Message(body) => RowContent::Message { body },
@@ -898,14 +1053,109 @@ pub fn row(
         thread: None,
         pinned: false,
         time: Some(u64::from(event.timestamp().0)),
+        face,
+        mention: event.is_highlighted(),
+        edited: edited(event.content()),
+        reply: reply(keys, event.content()).map(Arc::new),
+        reactions: reactions(keys, event),
     }
+}
+
+/// What an item that is no event marks.
+fn divider(item: &TimelineItem) -> Divider {
+    match item.as_virtual() {
+        Some(VirtualTimelineItem::DateDivider(day)) => Divider::Day(u64::from(day.0)),
+        Some(VirtualTimelineItem::ReadMarker) => Divider::ReadMarker,
+        Some(VirtualTimelineItem::TimelineStart) | None => Divider::Start,
+    }
+}
+
+/// A sender's name, or the user ID when no profile gives one, and what
+/// stands for them.
+fn person(keys: &Keys, user: &UserId, profile: &TimelineDetails<Profile>) -> (String, Face) {
+    let profile = match profile {
+        TimelineDetails::Ready(profile) => Some(profile),
+        _ => None,
+    };
+    (
+        profile
+            .and_then(|p| p.display_name.clone())
+            .unwrap_or_else(|| user.to_string()),
+        keys.user_face(user, profile.and_then(|p| p.avatar_url.as_deref())),
+    )
+}
+
+/// Whether a message was edited, as the SDK aggregated it.
+fn edited(content: &TimelineItemContent) -> bool {
+    content
+        .as_message()
+        .is_some_and(matrix_sdk_ui::timeline::Message::is_edited)
+}
+
+/// The preview of the message an event replies to, if it is a reply. The
+/// SDK fills it from the timeline's own items; nothing is asked of the
+/// server for one that is not there.
+fn reply(keys: &Keys, content: &TimelineItemContent) -> Option<ReplyPreview> {
+    let InReplyToDetails { event, .. } = content.in_reply_to()?;
+    let TimelineDetails::Ready(event) = event else {
+        return Some(ReplyPreview {
+            sender: None,
+            sender_name: String::new(),
+            face: Face::default(),
+            body: None,
+        });
+    };
+    let (sender_name, face) = person(keys, &event.sender, &event.sender_profile);
+    let body = match own_content(&event.content) {
+        RowContent::Message { body } | RowContent::UnknownMsgType { body, .. } => Some(body),
+        _ => None,
+    };
+    Some(ReplyPreview {
+        sender: Some(keys.user(&event.sender)),
+        sender_name,
+        face,
+        body,
+    })
+}
+
+/// The reactions to an event, as the SDK aggregated them.
+fn reactions(keys: &Keys, event: &EventTimelineItem) -> Vec<Reaction> {
+    let own = keys.inner.lock().unwrap().own.clone();
+    event
+        .reactions()
+        .iter()
+        .map(|(key, senders)| Reaction {
+            key: key.clone(),
+            count: senders.len(),
+            own: own.as_ref().is_some_and(|own| senders.contains_key(own)),
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use matrix_sdk::ruma::owned_event_id;
+    use matrix_sdk::RoomHero;
+    use matrix_sdk::ruma::{owned_event_id, owned_mxc_uri, owned_user_id};
 
-    use super::{Keys, RoomKey};
+    use super::{Keys, RoomKey, others_avatar};
+
+    /// Only a room that is direct with one person, and has one other
+    /// member, is shown with that member's avatar: never a group with one
+    /// of its members'.
+    #[test]
+    fn only_a_direct_room_of_two_has_the_others_avatar() {
+        let hero = RoomHero {
+            user_id: owned_user_id!("@other:example.org"),
+            display_name: None,
+            avatar_url: Some(owned_mxc_uri!("mxc://example.org/other")),
+        };
+        let one = [hero.clone()];
+        assert_eq!(others_avatar(1, &one), hero.avatar_url);
+        assert_eq!(others_avatar(0, &one), None, "not a direct room");
+        assert_eq!(others_avatar(2, &one), None, "direct with two");
+        assert_eq!(others_avatar(1, &[hero.clone(), hero]), None, "a group");
+        assert_eq!(others_avatar(1, &[]), None, "nobody named");
+    }
 
     /// A rebuilt timeline's row of an event gets a new key, and `carry`
     /// names the key the event's row had before, once; the same key again,

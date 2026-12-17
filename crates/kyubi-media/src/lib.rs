@@ -20,6 +20,7 @@
 //!   names, built only by running the step;
 //! - [`decode`] decodes the four image formats kyubi accepts, each through
 //!   the decoder kyubi names, and encodes to a target the caller gives;
+//! - [`avatar_png()`] makes a small PNG of an avatar the homeserver sent;
 //! - [`ffmpeg`] runs the user's ffmpeg for HEIC, AVIF and video, with the
 //!   arguments that limit it.
 //!
@@ -31,6 +32,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod avatar;
 pub mod decode;
 pub mod ffmpeg;
 pub mod inventory;
@@ -56,6 +58,7 @@ use blurhash as _;
 use thiserror as _;
 use tracing as _;
 
+pub use avatar::avatar_png;
 pub use decode::{EncodeTarget, ImageFormat, OutputFormat, encode, prepare};
 pub use ffmpeg::Ffmpeg;
 pub use inventory::inventory;

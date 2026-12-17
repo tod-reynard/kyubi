@@ -140,13 +140,16 @@ async fn a_rooms_own_flag_value_comes_back_by_room_key() {
             },
         );
         while let Some(lookup) = served.blocking_recv() {
-            let values = settings.room_values(
-                &lookup.account,
-                lookup.room_id.as_str(),
-                lookup.facts,
-                &lookup.graph,
-                &lookup.keys,
-            );
+            let values = match &lookup.room_id {
+                Some(room) => settings.room_values(
+                    &lookup.account,
+                    room.as_str(),
+                    lookup.facts,
+                    &lookup.graph,
+                    &lookup.keys,
+                ),
+                None => settings.account_values(&lookup.account, &lookup.keys),
+            };
             let _gone = lookup.reply.send(values);
         }
     });

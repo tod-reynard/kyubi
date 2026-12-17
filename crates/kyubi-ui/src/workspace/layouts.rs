@@ -20,6 +20,10 @@ use kyubi_core::layout::{
 use super::{PanelKind, Workspace};
 use crate::views::ViewKind;
 
+/// How wide the left dock starts, in em: the space rail and a room tree
+/// whose names are not cut short.
+pub(super) const NAVIGATOR_EM: u32 = 18;
+
 /// A built-in layout preset.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Preset {
@@ -77,7 +81,7 @@ impl Preset {
         };
         LayoutDesc {
             centre,
-            left: group_region(ViewKind::Navigator, DOCK_MIN_EM, Visibility::Shown),
+            left: group_region(ViewKind::Navigator, NAVIGATOR_EM, Visibility::Shown),
             right: empty_dock(DOCK_MIN_EM),
             bottom: empty_dock(DOCK_MIN_LINES),
             links: Vec::new(),

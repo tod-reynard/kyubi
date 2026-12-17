@@ -2630,3 +2630,58 @@ the most serious mistakes found in review so far was in unverified code:
 a Tor gate that opened again after a port change for clients built for
 the old port. One targeted review of such a change replaces advice asked
 for on every task, most of which changed nothing in the code.
+
+### D91. The design language is Suzuri (accepted)
+
+The owner chose it on 2026-12-16
+([Q117](open-questions.md#for-the-user)): the general look, the
+navigator with accounts on top and spaces on the left, the timeline, and
+the members inside each room's panel, with looks and navigation before
+features in the first pass. What is built is
+[design-language.md, The language kyubi uses](design-language.md#the-language-kyubi-uses).
+
+- **Colour and type.** `kyubi-light` and `kyubi-dark` take the
+  proposal's values, with its two extra tokens `on_accent` and
+  `user_colors`. Source Sans 3 and JetBrains Mono ship inside the binary
+  (OFL-1.1), which answers [Q116](open-questions.md#for-the-user).
+- **The navigator**, refining D38, whose rules on accounts and contexts
+  stand: the account rail is a row along the top, each account its
+  avatar; the space tabs are a column down the left, each space its
+  avatar; the tree of the chosen space's rooms and subspaces is beside
+  it. An account is told apart by its avatar and its marker colour
+  together there, and its name is in the tree's heading, in every
+  tooltip and accessible label, and in every timeline's header and
+  composer.
+- **A room's members** open in a sidebar of its own timeline panel. The
+  members view stays for a list in a panel of its own.
+- **A tab bar is drawn only for a group of more than one panel.**
+
+The parts of the proposal that show the plans in
+[docs/plans/](plans/README.md) are not decided by this record, and the
+other proposals stay in the repository as what was considered.
+
+### D92. Matrix IDs are shown where names could be mistaken (accepted)
+
+The owner asked for it on 2026-12-17: accounts, people and rooms may
+share display names, so where that would mislead, the window draws the
+identifier itself.
+
+- A composer says `Send encrypted as @user:server to #room:server`, with
+  the room's main alias or else its room ID; once a draft hides it, the
+  account's user ID stands before the draft. A member's user ID stands
+  under their name. Tooltips give a room's address, the account's user
+  ID and whom a mention names.
+- This replaces D91's "in every timeline's header and composer" for the
+  account's name: the header shows the room's own avatar, name and
+  topic, with the account as its colour down the edge and in the tooltip
+  and the label.
+- **The identifiers are drawn and nowhere else.** An account actor hands
+  them to the window as text (`RoomEntry::address`, `Member::user_id`,
+  `Profile::user_id`), and no command takes them back: rooms and people
+  are still named by interned keys. They are in no accessible label,
+  description or placeholder, no `accessibility_id`, no semantic
+  snapshot, no `Debug` output and no log. A screenshot shows them, so a
+  shared one needs the same care as one that shows messages.
+
+Reason: the owner's choice. One language lets the placeholder colours go
+and the views be drawn once.

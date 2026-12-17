@@ -12,6 +12,7 @@ pub mod accounts;
 pub mod actions;
 #[cfg(test)]
 mod announce_tests;
+pub mod assets;
 pub mod capture;
 pub mod clipboard;
 #[cfg(test)]
@@ -47,7 +48,7 @@ use gpui::{
     App, AppContext, Bounds, Window, WindowAppearance, WindowBounds, WindowHandle, WindowOptions,
     px, size,
 };
-use gpui_component::Root;
+use gpui_component::{Root, TitleBar};
 use kyubi_core::appearance::{AppearanceMode, OsAppearance, ThemeMode};
 
 pub use workspace::{ActionAnswer, Workspace};
@@ -67,6 +68,7 @@ pub fn init(
     preset: kyubi_settings::groups::KeymapPreset,
 ) {
     gpui_component::init(cx);
+    assets::add_fonts(cx);
     keymap::bind_preset(cx, preset);
     notify::init(cx, delivery);
 }
@@ -114,6 +116,9 @@ pub fn open_main_window(
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             show: true,
             focus: presence == WindowPresence::Shown,
+            // The window bar is kyubi's own (`workspace::chrome`).
+            titlebar: Some(TitleBar::title_bar_options()),
+            app_owns_titlebar_drag: true,
             ..WindowOptions::default()
         },
         |window, cx| {

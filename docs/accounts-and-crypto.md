@@ -681,11 +681,12 @@ The colour is the account-scope setting `accounts.marker_color`
 ([configuration.md](configuration.md#account)). The tag is a 1–3
 character text, the account-scope setting `accounts.marker_tag`. Neither
 is stored in `accounts.enc`. The avatar is fetched through that
-account's own HTTP client, by the media fetcher of
-[Q73](open-questions.md#settled-by-a-test-or-prototype). Colour is never
-the only signal: wherever a marker appears, its tag or label appears as
-text too, so the marker works in high-contrast themes and for
-colour-blind users.
+account's own client ([Avatars](ui-and-keyboard.md#avatars)). Colour is
+never the only signal: wherever a marker appears, its avatar, tag or
+label is there too, so the marker works in high-contrast themes and for
+colour-blind users. Where an account sends, in a composer, its user ID
+is written out beside the avatar (D92); a timeline's header has the
+account's colour, and its label in the accessible name.
 
 **Default colours (proposed).** The palette is fixed and has eight
 colours. Each name maps to one of the theme's accent tokens, so every
@@ -886,7 +887,8 @@ sends from the wrong account.
 5. **Visual difference.** The composer's border uses the account's
    resolved marker colour (`accounts.marker_color`, with `auto` resolved
    as in [Account markers](#account-markers)), and its placeholder text
-   names the label.
+   names the account's user ID and the room's address (D92). Once there
+   is a draft, the user ID stands before it.
 
 ### Notifications and unread counts
 

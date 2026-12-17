@@ -288,6 +288,13 @@ pub(super) fn actions(node: &Value) -> Vec<&str> {
         .map_or_else(Vec::new, |a| a.iter().filter_map(Value::as_str).collect())
 }
 
+/// A node's description, its `aria_description`.
+pub(super) fn description(node: &Value) -> &str {
+    node.pointer("/aria/description")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
 /// A node's keyboard shortcut, its `aria_keyshortcuts`.
 pub(super) fn shortcut(node: &Value) -> Option<&str> {
     node.pointer("/aria/keyboard_shortcut")
@@ -495,7 +502,9 @@ fn palette_shortcuts_are_the_bindings(ctl: &Ctl) -> Vec<String> {
         .values()
         .filter(|n| element_name(n).is_some_and(|e| e.starts_with("palette-entry-")))
     {
-        let name = label(node);
+        // An entry is labelled with what it does and described with its
+        // action's name.
+        let name = description(node);
         let wanted = bound.get(name).copied().unwrap_or(false);
         let has = shortcut(node).is_some();
         with_keys += usize::from(has);
@@ -887,7 +896,7 @@ fn a_fresh_window_exposes_its_tree_and_takes_press_and_set_value() {
     let entry = if cfg!(windows) {
         "kyubi.palette.item.tab_group::SplitRight".to_owned()
     } else {
-        r#"[name="tab_group::SplitRight"]"#.to_owned()
+        r#"[name="Split right"]"#.to_owned()
     };
     ctl.find_n(&entry, 1);
     println!("a11y-smoke: set-value filtered the palette");

@@ -795,7 +795,8 @@ fn main() -> ExitCode {
     // endpoint, and only when the core admitted it (AG-1 to AG-4). Which
     // delivery a session gets is the core's answer (NT-19, D64).
     let delivery = kyubi_ui::notify::Delivery::for_session(automation.is_some());
-    gpui_platform::application().run(move |cx: &mut gpui::App| {
+    let app = gpui_platform::application().with_assets(kyubi_ui::assets::Assets);
+    app.run(move |cx: &mut gpui::App| {
         kyubi_ui::init(cx, delivery, preset);
         gpui_tokio::init_from_handle(cx, handle.clone());
         cx.set_global(kyubi_ui::accounts::AccountsGlobal(Arc::clone(&manager)));

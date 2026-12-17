@@ -215,7 +215,7 @@ fn carried_row(diff: usize, row: &TimelineRow) -> CarriedRow {
             RowContent::Message { .. } => RowShows::Message,
             RowContent::Undecryptable => RowShows::Undecryptable,
             RowContent::Other => RowShows::Other,
-            RowContent::Virtual => RowShows::Virtual,
+            RowContent::Virtual(_) => RowShows::Virtual,
             RowContent::Typed { .. } => RowShows::Typed,
             RowContent::OtherMessageLike { .. } => RowShows::OtherMessageLike,
             RowContent::OtherState { .. } => RowShows::OtherState,

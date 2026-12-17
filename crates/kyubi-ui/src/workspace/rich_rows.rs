@@ -28,8 +28,9 @@
 //! the sanitizer cut short ends with a "Message shortened" control that
 //! selects the row and shows its source, as `g s` does.
 //!
-//! A `MatrixLink` node is drawn as a mention and a `Link` node as a link,
-//! and a click on either runs [`actions::OpenLink`], which asks the core's
+//! A `MatrixLink` node is drawn as a pill, one that names a user as
+//! `@Display Name`, and a `Link` node as a link. A tooltip says whom or
+//! what either names, since its text is the sender's own. A click on either runs [`actions::OpenLink`], which asks the core's
 //! `link_action_for` with the panel's network policy (LA-1 to LA-11). On
 //! `OpenInApp` the panel's account finds what the Matrix link names
 //! (`kyubi_matrix::account::links`); every other answer is the link
@@ -42,11 +43,12 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Context, FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveText,
-    IntoElement, ParentElement, Rgba, Role, SharedString, StrikethroughStyle, StyledText,
-    UnderlineStyle, Window, div, prelude::*, px,
+    AnyElement, App, Bounds, Context, FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveText,
+    IntoElement, ParentElement, Pixels, Rgba, Role, SharedString, StrikethroughStyle, StyledText,
+    TextLayout, UnderlineStyle, Window, canvas, div, fill, point, prelude::*, px,
 };
 use kyubi_core::egress::{LinkAction, link_action_for};
+use kyubi_core::ids::{MatrixUri, UriKind};
 use kyubi_core::layout::OpenKind;
 use kyubi_core::renderer::FallbackRow;
 use kyubi_core::rich_text::{HtmlToken, Kind, Limits, Rgb, RichToken, Theme, sanitize};
@@ -57,6 +59,7 @@ use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_re
 use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, TimelineRow};
 
 use super::link_opener::{LinkAsk, facts};
+use super::navigator_view::tip;
 use super::{PanelKind, Workspace};
 use crate::snapshot::RichSnap;
 use crate::theme::Tokens;
@@ -118,6 +121,13 @@ enum BlockKind {
     Rule,
 }
 
+/// The corner radius of a pill.
+const PILL: Pixels = px(5.);
+
+/// The space inside a pill, at each end of its text: a no-break space of
+/// the text itself, so that what is beside the pill keeps its distance.
+const PILL_PAD: &str = "\u{a0}";
+
 /// The inline styles in force over a stretch of text.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct Inline {
@@ -140,6 +150,8 @@ struct Block {
     styles: Vec<(Range<usize>, Inline)>,
     /// The links in the text, with their place in [`Prepared::links`].
     links: Vec<(Range<usize>, usize)>,
+    /// The stretches of the text that are Matrix links, drawn as pills.
+    pills: Vec<Range<usize>>,
     /// The stretches of the text inside a spoiler.
     spoilers: Vec<Range<usize>>,
 }
@@ -152,8 +164,26 @@ impl Block {
             text: String::new(),
             styles: Vec::new(),
             links: Vec::new(),
+            pills: Vec::new(),
             spoilers: Vec::new(),
         }
+    }
+
+    /// Appends the text at `range` to `out`, without the pills' padding.
+    fn push_said(&self, out: &mut String, range: &Range<usize>) {
+        let Some(text) = self.text.get(range.clone()) else {
+            return;
+        };
+        let pad = |at: usize| {
+            self.pills
+                .iter()
+                .any(|r| at == r.start || at + PILL_PAD.len() == r.end)
+        };
+        out.extend(
+            text.char_indices()
+                .filter(|(at, c)| !(PILL_PAD.contains(*c) && pad(range.start + at)))
+                .map(|(_, c)| c),
+        );
     }
 }
 
@@ -203,11 +233,11 @@ fn masked_text(rich: &Prepared) -> String {
         }
         let mut at = 0;
         for spoiler in &block.spoilers {
-            out.push_str(block.text.get(at..spoiler.start).unwrap_or_default());
+            block.push_said(&mut out, &(at..spoiler.start));
             out.push_str(SPOILER_MASK_TEXT);
             at = spoiler.end;
         }
-        out.push_str(block.text.get(at..).unwrap_or_default());
+        block.push_said(&mut out, &(at..block.text.len()));
     }
     out
 }
@@ -220,7 +250,7 @@ fn clear_text(rich: &Prepared) -> String {
         if !out.is_empty() {
             out.push('\n');
         }
-        out.push_str(&block.text);
+        block.push_said(&mut out, &(0..block.text.len()));
     }
     out
 }
@@ -443,6 +473,10 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
     let mut quote = 0_usize;
     let mut code = false;
     let mut current = Block::new(BlockKind::Text, 0);
+    // Whether the next text is the first of a link to a user.
+    let mut names_user = false;
+    // Whether the next text is the first of a Matrix link.
+    let mut opens_pill = false;
     // The marker of a list item, put before the item's first text.
     let mut marker: Option<String> = None;
 
@@ -553,6 +587,8 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
                 let href = match kind {
                     Kind::MatrixLink { href } => {
                         inline.mention = true;
+                        opens_pill = true;
+                        names_user = user_of(href).is_some();
                         Some(href)
                     }
                     Kind::Link { href } => Some(href),
@@ -569,9 +605,18 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
             RichToken::Close => match stack.pop() {
                 Some(Open::Inline(before)) => inline = before,
                 Some(Open::Link(before, start, place)) => {
+                    let pill = inline.mention && !opens_pill;
+                    if pill {
+                        push_text(&mut current, &mut marker, PILL_PAD, inline);
+                    }
                     inline = before;
+                    names_user = false;
+                    opens_pill = false;
                     let end = current.text.len();
                     if end > start {
+                        if pill {
+                            current.pills.push(start..end);
+                        }
                         current.links.push((start..end, place));
                     }
                 }
@@ -597,6 +642,18 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
                     Some(HtmlToken::Text(text)) => text.get(..*len).unwrap_or(""),
                     _ => "",
                 };
+                if opens_pill && !text.is_empty() {
+                    opens_pill = false;
+                    push_text(&mut current, &mut marker, PILL_PAD, inline);
+                }
+                // Clients write a mention as the display name, with or
+                // without the sign.
+                if names_user && !text.trim().is_empty() {
+                    names_user = false;
+                    if !text.trim_start().starts_with('@') {
+                        push_text(&mut current, &mut marker, "@", inline);
+                    }
+                }
                 push_text(&mut current, &mut marker, text, inline);
             }
             RichToken::Break { .. } => current.text.push('\n'),
@@ -610,6 +667,10 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
                     Some(alt) => format!("[image: {alt}]"),
                     None => "[image]".to_owned(),
                 };
+                if opens_pill {
+                    opens_pill = false;
+                    push_text(&mut current, &mut marker, PILL_PAD, inline);
+                }
                 push_text(&mut current, &mut marker, &shown, inline);
             }
         }
@@ -621,6 +682,52 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
         links,
         shortened,
     }
+}
+
+/// The user ID a Matrix link names, if it names a user.
+fn user_of(href: &str) -> Option<String> {
+    let uri = MatrixUri::parse_link(href)?;
+    match uri.kind() {
+        UriKind::User => std::str::from_utf8(uri.id()).ok().map(ToOwned::to_owned),
+        UriKind::RoomAlias | UriKind::RoomId => None,
+    }
+}
+
+/// Where the pill of the stretch `range` of `text` is drawn, once its
+/// `layout` is placed: one piece for each line it is on.
+fn pill_pieces(layout: &TextLayout, text: &str, range: &Range<usize>) -> Vec<Bounds<Pixels>> {
+    let (Some(mut from), Some(stretch)) = (
+        layout.position_for_index(range.start),
+        text.get(range.clone()),
+    ) else {
+        return Vec::new();
+    };
+    let mut to = from;
+    let mut pieces = Vec::new();
+    for (at, c) in stretch.char_indices() {
+        let Some(end) = layout.position_for_index(range.start + at + c.len_utf8()) else {
+            break;
+        };
+        // The index a line wraps at has its place at the end of that line,
+        // and the one after it on the next.
+        if end.y > to.y {
+            pieces.push((from, to));
+            from = point(layout.bounds().left(), end.y);
+        }
+        to = end;
+    }
+    pieces.push((from, to));
+    let height = layout.line_height();
+    pieces
+        .into_iter()
+        .filter(|(from, to)| to.x > from.x)
+        .map(|(from, to)| {
+            Bounds::from_corners(
+                point(from.x, from.y + px(1.)),
+                point(to.x, to.y + height - px(1.)),
+            )
+        })
+        .collect()
 }
 
 /// The parsed and sanitized rich text of one HTML body, against one
@@ -740,22 +847,7 @@ fn parse_in_background(
 
 /// The theme's background as the sanitizer reads it.
 fn background(t: &Tokens) -> Rgb {
-    let rgba: Rgba = t.bg.into();
-    let channel = |c: f32| {
-        // Rounded and clamped into 0..=255 first, so the cast keeps it.
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "the value is clamped to 0..=255 before the cast"
-        )]
-        let byte = (c * 255.0).round().clamp(0.0, 255.0) as u8;
-        byte
-    };
-    Rgb {
-        red: channel(rgba.r),
-        green: channel(rgba.g),
-        blue: channel(rgba.b),
-    }
+    crate::theme::to_rgb(t.surface)
 }
 
 /// The colour a kept `Rgb` is drawn in.
@@ -792,25 +884,26 @@ fn highlight(inline: Inline, revealed: bool, t: &Tokens) -> HighlightStyle {
         });
     }
     if inline.code {
-        style.background_color = Some(t.accent_bg);
+        style.background_color = Some(t.code_background);
     }
     if let Some(colour) = inline.colour {
         style.color = Some(hsla(colour));
     }
-    if inline.link || inline.mention {
-        style.color = Some(t.accent);
+    if inline.link {
+        style.color = Some(t.link);
     }
     if inline.mention {
-        style.background_color = Some(t.accent_bg);
+        style.color = Some(t.accent);
+        style.font_weight = Some(FontWeight::SEMIBOLD);
     }
     if inline.spoiler {
         if revealed {
             // Shown, on a background that still says it was a spoiler.
-            style.background_color = Some(t.accent_bg);
+            style.background_color = Some(t.selection);
         } else {
             // Hidden: the text in the colour of its own background.
-            style.color = Some(t.muted);
-            style.background_color = Some(t.muted);
+            style.color = Some(t.spoiler);
+            style.background_color = Some(t.spoiler);
         }
     }
     style
@@ -848,11 +941,11 @@ impl Workspace {
             .timeline_ui
             .get(&p)
             .is_some_and(|ui| ui.spoilers.contains(&key));
-        let mut column = div().flex().flex_col().min_w_0();
+        let mut column = div().flex().flex_col().gap(px(4.)).min_w_0();
         for (at, block) in rich.blocks.iter().enumerate() {
             let left = px(16.0 * f32::from(u16::try_from(block.indent).unwrap_or(u16::MAX)));
             if block.kind == BlockKind::Rule {
-                column = column.child(div().my_1().ml(left).h(px(1.)).bg(t.border));
+                column = column.child(div().my_1().ml(left).h(px(1.)).bg(t.divider));
                 continue;
             }
             let styled = StyledText::new(SharedString::from(block.text.clone())).with_highlights(
@@ -861,6 +954,47 @@ impl Workspace {
                     .iter()
                     .map(|(r, s)| (r.clone(), highlight(*s, revealed, t))),
             );
+            let styled = styled.with_font_family_overrides(
+                block
+                    .styles
+                    .iter()
+                    .filter(|(_, s)| s.code)
+                    .map(|(r, _)| (r.clone(), SharedString::from(crate::assets::MONO))),
+            );
+            // The pills are painted under the text, at the places its
+            // layout gives once it is placed. One in a masked spoiler would
+            // show through the mask that something is there.
+            let masked = |r: &Range<usize>| {
+                let over = |s: &Range<usize>| s.start < r.end && r.start < s.end;
+                !revealed && block.spoilers.iter().any(over)
+            };
+            let pills: Vec<Range<usize>> =
+                block.pills.iter().filter(|r| !masked(r)).cloned().collect();
+            let layout = styled.layout().clone();
+            let (text, wash) = (block.text.clone(), t.accent.opacity(0.16));
+            let under = (!pills.is_empty()).then(|| {
+                canvas(
+                    |_, _, _| (),
+                    move |_, (), window, _| {
+                        for piece in pills.iter().flat_map(|r| pill_pieces(&layout, &text, r)) {
+                            window.paint_quad(fill(piece, wash).corner_radii(PILL));
+                        }
+                    },
+                )
+                .absolute()
+                .inset_0()
+            });
+            // What each link names, but for those a spoiler still hides.
+            let named: Vec<(Range<usize>, SharedString)> = block
+                .links
+                .iter()
+                .filter(|(r, _)| !masked(r))
+                .filter_map(|(r, place)| {
+                    let href = rich.links.get(*place)?;
+                    let said = user_of(href).unwrap_or_else(|| href.clone());
+                    Some((r.clone(), said.into()))
+                })
+                .collect();
             // A masked spoiler takes the click before a link inside it, so
             // the first click reveals and never opens what is still hidden.
             let mut ranges: Vec<Range<usize>> = Vec::new();
@@ -876,6 +1010,8 @@ impl Workspace {
                 styled,
             )
             .on_click(ranges, move |ix, window, cx| {
+                // The click is the link's, and not the row's too.
+                cx.stop_propagation();
                 let action: Box<dyn gpui::Action> = match targets.get(ix) {
                     Some(Some(link)) => Box::new(actions::OpenLink {
                         panel: Some(p),
@@ -889,12 +1025,28 @@ impl Workspace {
                     None => return,
                 };
                 window.dispatch_action(action, cx);
+            })
+            .tooltip(move |ix, window, cx| {
+                let (_, said) = named.iter().find(|(r, _)| r.contains(&ix))?;
+                Some(tip(said.clone())(window, cx))
             });
-            let mut line = div().ml(left).child(interactive);
+            let mut line = div().relative().ml(left).children(under).child(interactive);
             line = match block.kind {
                 BlockKind::Heading => line.font_weight(FontWeight::BOLD),
-                BlockKind::Quote => line.pl_2().border_l_2().border_color(t.border),
-                BlockKind::Code => line.p_1().bg(t.accent_bg),
+                BlockKind::Quote => line
+                    .pl(px(9.))
+                    .border_l_2()
+                    .border_color(t.border)
+                    .text_color(t.text_muted),
+                BlockKind::Code => line
+                    .px(px(10.))
+                    .py(px(8.))
+                    .rounded(crate::theme::RADIUS_CONTROL)
+                    .border_1()
+                    .border_color(t.divider)
+                    .bg(t.code_background)
+                    .font_family(crate::assets::MONO)
+                    .text_size(crate::theme::scaled(11.5)),
                 BlockKind::Text | BlockKind::Rule => line,
             };
             column = column.child(line);
@@ -922,7 +1074,7 @@ impl Workspace {
                     .on_click(move |_, window, cx| show(window, cx))
                     .cursor_pointer()
                     .text_sm()
-                    .text_color(t.muted)
+                    .text_color(t.text_muted)
                     .child("Message shortened \u{b7} show its source"),
             );
         }
@@ -1269,6 +1421,8 @@ mod tests {
 
     #[test]
     fn a_matrix_link_is_found_with_its_range() {
+        use super::clear_text;
+
         let rich = prepare(
             "see <a href=\"https://matrix.to/#/%23room:example.org\">the room</a>!",
             WHITE,
@@ -1279,8 +1433,34 @@ mod tests {
             vec!["https://matrix.to/#/%23room:example.org".to_owned()]
         );
         let block = rich.blocks.first().expect("one block");
-        assert_eq!(block.links, vec![(4..12, 0)]);
-        assert_eq!(block.text.get(4..12), Some("the room"));
+        assert_eq!(block.links, vec![(4..16, 0)]);
+        assert_eq!(block.pills, vec![4..16]);
+        assert_eq!(block.text.get(4..16), Some("\u{a0}the room\u{a0}"));
+        assert_eq!(clear_text(&rich), "see the room!");
+    }
+
+    /// A link to a user reads `@Display Name`, whether or not its text has
+    /// the sign, and the pill covers all of it.
+    #[test]
+    fn a_link_to_a_user_reads_as_a_mention() {
+        use super::{clear_text, masked_text};
+
+        for text in ["Alice Liddell", "@Alice Liddell", "<b>Alice</b> Liddell"] {
+            let html = format!(
+                "<ul><li><a href=\"https://matrix.to/#/@alice:example.org\">{text}</a>: hi</li></ul>"
+            );
+            let rich = prepare(&html, WHITE).expect("kept");
+            let block = rich.blocks.first().expect("one block");
+            assert_eq!(block.text, "\u{2022} \u{a0}@Alice Liddell\u{a0}: hi");
+            assert_eq!(clear_text(&rich), "\u{2022} @Alice Liddell: hi");
+            assert_eq!(masked_text(&rich), "\u{2022} @Alice Liddell: hi");
+            let pill = block.pills.first().expect("one pill").clone();
+            assert_eq!(
+                block.text.get(pill.clone()),
+                Some("\u{a0}@Alice Liddell\u{a0}")
+            );
+            assert_eq!(block.links, vec![(pill, 0)]);
+        }
     }
 
     #[test]
@@ -1298,7 +1478,8 @@ mod tests {
             ]
         );
         let block = rich.blocks.first().expect("one block");
-        assert_eq!(block.links, vec![(0..5, 0), (10..11, 1)]);
+        assert_eq!(block.links, vec![(0..10, 0), (15..16, 1)]);
+        assert_eq!(block.pills, vec![0..10]);
     }
 
     #[test]
@@ -1414,6 +1595,11 @@ mod tests {
             thread: None,
             pinned: false,
             time: None,
+            face: kyubi_matrix::account::avatars::Face::default(),
+            mention: false,
+            edited: false,
+            reply: None,
+            reactions: Vec::new(),
         };
         let body = "the end: he was dead";
         for html in [
@@ -1496,6 +1682,11 @@ mod tests {
             thread: None,
             pinned: false,
             time: None,
+            face: kyubi_matrix::account::avatars::Face::default(),
+            mention: false,
+            edited: false,
+            reply: None,
+            reactions: Vec::new(),
         };
         let spoiler = source("the end: <span data-mx-spoiler>he was dead</span>");
         let rich = Arc::new(prepare("the end: (spoiler)", WHITE).expect("kept"));

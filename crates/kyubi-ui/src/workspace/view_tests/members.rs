@@ -86,10 +86,21 @@ fn member(
     Member {
         user: UserKey(user),
         display_name: name.map(ToOwned::to_owned),
+        user_id: format!("@user{user}:example.org"),
         own: false,
         membership,
         power,
         role,
+        face: kyubi_matrix::account::avatars::Face::default(),
+    }
+}
+
+/// A member's user ID and name are for drawing, and never in a log (D92).
+#[test]
+fn a_member_s_debug_output_names_nobody() {
+    let logged = format!("{:?}", room_members());
+    for said in ["example.org", "@", "Alice", "bob"] {
+        assert!(!logged.contains(said), "{said} in {logged}");
     }
 }
 

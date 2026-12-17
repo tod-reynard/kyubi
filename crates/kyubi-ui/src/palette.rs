@@ -16,8 +16,9 @@ use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 
 use crate::accounts::navigator;
 use crate::actions::{self, RegionArg, Side};
+use crate::assets::{Icon, MONO, icon};
 use crate::features::{self, PaletteOffer};
-use crate::theme::Tokens;
+use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 use crate::workspace::Workspace;
 use crate::workspace::layouts::Preset;
 use kyubi_core::appearance::ThemeMode;
@@ -32,16 +33,39 @@ struct Entry {
     /// (counted from 0, the `.<j>` of its accessibility ID) and the action
     /// with its arguments; none for an action that builds without them.
     preset: Option<(usize, Box<dyn Action>)>,
-    /// What the entry reads as: the action's name, or a preset entry's
-    /// title.
-    label: SharedString,
-    doc: Option<SharedString>,
-    /// The case-folded label and name as code points (EX-3), the input to
+    /// What the entry does, which it reads as; the action's name stands
+    /// after it.
+    title: SharedString,
+    /// The case-folded name and title as code points (EX-3), the input to
     /// `rank`.
     folded: Vec<u32>,
 }
 
+/// What an action does, in short: the first clause of its documentation,
+/// without its full stop and its code marks.
+fn title(doc: &str) -> String {
+    let text = doc.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = text.replace('`', "");
+    let end = [". ", ": ", "; ", " ("]
+        .iter()
+        .filter_map(|mark| text.find(mark))
+        .min()
+        .unwrap_or(text.len());
+    let clause = text.get(..end).unwrap_or(&text);
+    clause.trim_end_matches('.').to_owned()
+}
+
 impl Entry {
+    /// The entry of the action `name`, which does what `title` says.
+    fn new(name: &'static str, preset: Option<(usize, Box<dyn Action>)>, title: String) -> Self {
+        Self {
+            name,
+            preset,
+            folded: fold(&format!("{name} {title}")),
+            title: title.into(),
+        }
+    }
+
     /// The action the entry runs.
     fn action(&self, cx: &App) -> Option<Box<dyn Action>> {
         match &self.preset {
@@ -188,39 +212,23 @@ impl Palette {
             // the palette opens; it is listed with its palette entry's words
             // (features-and-mscs.md, Actions and palette entries).
             .filter_map(|name| match features::palette_offer(name, window, cx) {
-                PaletteOffer::Core => Some(Entry {
-                    name,
-                    preset: None,
-                    label: name.into(),
-                    doc: docs
-                        .get(name)
-                        .map(|d| SharedString::from(d.lines().next().unwrap_or("").to_owned())),
-                    folded: fold(name),
-                }),
-                PaletteOffer::Module { title, description } => Some(Entry {
-                    name,
-                    preset: None,
-                    label: name.into(),
-                    doc: Some(SharedString::from(format!("{title}: {description}"))),
-                    folded: fold(name),
-                }),
+                PaletteOffer::Core => {
+                    let said = docs.get(name).map_or_else(|| name.to_owned(), |d| title(d));
+                    Some(Entry::new(name, None, said))
+                }
+                PaletteOffer::Module { title, .. } => {
+                    Some(Entry::new(name, None, title.to_owned()))
+                }
                 PaletteOffer::Unavailable => None,
             })
             .collect();
-        // The preset entries, each numbered among its action's: a title to
-        // read, the action's name beside it, and both to match the query.
+        // The preset entries, each numbered among its action's.
         let mut counts: std::collections::HashMap<&'static str, usize> =
             std::collections::HashMap::new();
         for (action, title) in presets(&accounts) {
             let name = action.name();
             let j = counts.entry(name).or_default();
-            entries.push(Entry {
-                name,
-                preset: Some((*j, action)),
-                label: title.clone().into(),
-                doc: Some(name.into()),
-                folded: fold(&format!("{name} {title}")),
-            });
+            entries.push(Entry::new(name, Some((*j, action)), title));
             *j += 1;
         }
         // An action with preset entries is listed by them alone: the
@@ -364,15 +372,12 @@ impl Render for Palette {
                     div()
                         .id(SharedString::from(format!("palette-entry-{row}")))
                         .role(Role::ListBoxOption)
-                        .aria_label(entry.label.clone())
+                        .aria_label(entry.title.clone())
+                        .aria_description(entry.name)
                         .aria_selected(selected)
                         .aria_position_in_set(row + 1)
                         .aria_size_of_set(shown)
-                        .when_some(keys, StatefulInteractiveElement::aria_keyshortcuts)
-                        .when_some(
-                            entry.doc.clone(),
-                            StatefulInteractiveElement::aria_description,
-                        )
+                        .when_some(keys.clone(), StatefulInteractiveElement::aria_keyshortcuts)
                         .accessibility_id(entry.accessibility_id())
                         // A click runs the entry as enter does: the palette
                         // closes and the action is dispatched.
@@ -396,18 +401,43 @@ impl Render for Palette {
                         })
                         .flex()
                         .flex_row()
-                        .justify_between()
-                        .gap_4()
-                        .px_2()
-                        .py_0p5()
-                        .when(row == self.selected, |d| d.bg(t.accent_bg))
-                        .child(div().text_color(t.fg).child(entry.label.clone()))
-                        .children(
-                            entry
-                                .doc
-                                .clone()
-                                .map(|d| div().text_color(t.muted).child(d)),
-                        ),
+                        .items_center()
+                        .gap(px(12.))
+                        .px(px(9.))
+                        .py(px(5.))
+                        .rounded(RADIUS_CONTROL)
+                        .cursor_pointer()
+                        .when(selected, |d| d.bg(t.selection))
+                        .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(t.text)
+                                .child(entry.title.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .font_family(MONO)
+                                .text_size(scaled(10.5))
+                                .text_color(t.text_muted)
+                                .child(entry.name),
+                        )
+                        .children(keys.map(|keys| {
+                            div()
+                                .flex_none()
+                                .px(px(5.))
+                                .rounded(px(3.))
+                                .border_1()
+                                .border_color(t.divider)
+                                .bg(t.surface_raised)
+                                .font_family(MONO)
+                                .text_size(scaled(10.5))
+                                .text_color(t.text_muted)
+                                .child(keys)
+                        })),
                 )
             })
             .collect();
@@ -418,18 +448,21 @@ impl Render for Palette {
             .accessibility_id("kyubi.palette")
             .key_context("Palette mode=commands")
             .absolute()
-            .top(px(48.))
+            .top(px(44.))
             .left(px(120.))
             .right(px(120.))
+            .mx_auto()
+            .max_w(scaled(720.))
             .flex()
             .flex_col()
-            .gap_1()
-            .p_2()
+            .gap(px(6.))
+            .p(px(7.))
             .bg(t.overlay)
             .border_1()
-            .border_color(t.accent)
-            .rounded_md()
+            .border_color(t.border)
+            .rounded(RADIUS_OVERLAY)
             .shadow_lg()
+            .occlude()
             .on_action(
                 cx.listener(|this, _: &actions::palette::SelectNext, _, cx| this.step(true, cx)),
             )
@@ -440,7 +473,19 @@ impl Render for Palette {
                 cx.listener(|this, _: &actions::palette::Confirm, w, cx| this.confirm(w, cx)),
             )
             .on_action(cx.listener(|this, _: &actions::palette::Close, w, cx| this.close(w, cx)))
-            .child(div().h(px(32.)).child(Input::new(&self.input)))
+            .child(
+                div()
+                    .h(px(34.))
+                    .px(px(9.))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(9.))
+                    .border_b_1()
+                    .border_color(t.divider)
+                    .child(icon(Icon::Search, 14.).text_color(t.text_muted))
+                    .child(div().flex_1().child(Input::new(&self.input))),
+            )
             .child(
                 div()
                     .id("palette-entries")
@@ -450,5 +495,32 @@ impl Render for Palette {
                     .flex_col()
                     .children(rows),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::title;
+
+    #[test]
+    fn a_title_is_the_first_clause() {
+        for (doc, said) in [
+            ("Quit kyubi.", "Quit kyubi"),
+            (
+                "Split right; the new group shows a copy of the active panel.",
+                "Split right",
+            ),
+            (
+                "Select the oldest loaded row of the timeline; older rows are\nasked for.",
+                "Select the oldest loaded row of the timeline",
+            ),
+            (
+                "Replace the workspace with the `classic` layout, keeping the room\nbeing read.",
+                "Replace the workspace with the classic layout, keeping the room being read",
+            ),
+            ("", ""),
+        ] {
+            assert_eq!(title(doc), said);
+        }
     }
 }

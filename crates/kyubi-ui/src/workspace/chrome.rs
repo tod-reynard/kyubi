@@ -1,0 +1,516 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What frames the panels
+//! ([design-language.md, Window](../../../../docs/design-language.md#window)):
+//! the window bar, a tab group's tabs, the status line, and the icon
+//! buttons and key caps they share with the panels. Each button dispatches
+//! a named action that a key also reaches (D25), and says which in its
+//! tooltip.
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Action, AnyElement, App, FontWeight, InteractiveElement as _, IntoElement as _, MouseButton,
+    ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    div, px, transparent_black,
+};
+use gpui_component::TitleBar;
+use kyubi_core::egress::NetworkPolicy;
+use kyubi_core::layout::{NodeId, PanelId, Region, Visibility};
+use kyubi_matrix::account::actor::AccountState;
+
+use super::navigator_view::tip;
+use super::{PanelKind, Workspace, node_name, region_name};
+use crate::a11y;
+use crate::accounts;
+use crate::actions::{self, Side};
+use crate::assets::{Icon, MONO, icon};
+use crate::theme::{RADIUS_CONTROL, scaled};
+
+/// The height of the window bar.
+const WINDOW_BAR: f32 = 36.;
+/// What the window bar keeps free at each end for its mark and buttons, on
+/// both sides alike so that the field between stays centred.
+const BAR_ENDS: f32 = 240.;
+/// The height of a tab bar.
+const TAB_BAR: f32 = 32.;
+/// The height of the status line.
+const STATUS_LINE: f32 = 25.;
+
+/// How an account reaches its homeserver, as the status line says it.
+fn network_text(policy: NetworkPolicy) -> &'static str {
+    match policy {
+        NetworkPolicy::Tor | NetworkPolicy::TorExternal => "Tor",
+        NetworkPolicy::Proxy => "proxy",
+        NetworkPolicy::Direct => "direct",
+    }
+}
+
+impl Workspace {
+    /// A button that is an icon alone: `label` is what a screen reader and
+    /// its tooltip say, `on` whether what it toggles is on, if it toggles.
+    /// A click brings `panel` forward first, when the button acts on one.
+    pub(super) fn icon_button(
+        &self,
+        accessibility_id: String,
+        which: Icon,
+        label: &'static str,
+        on: bool,
+        panel: Option<u64>,
+        action: Box<dyn Action>,
+    ) -> Stateful<gpui::Div> {
+        let t = &self.tokens;
+        div()
+            .id(SharedString::from(accessibility_id.clone()))
+            .role(Role::Button)
+            .aria_label(label)
+            .accessibility_id(accessibility_id)
+            .on_click(a11y::click_handler(panel, action))
+            .tooltip(tip(label))
+            .cursor_pointer()
+            .flex_none()
+            .size(px(26.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(RADIUS_CONTROL)
+            .text_color(if on { t.text } else { t.text_muted })
+            .when(on, |d| d.bg(t.selection))
+            .when(!on, |d| d.hover(|d| d.bg(t.hover)))
+            .child(icon(which, 15.).text_color(if on { t.text } else { t.text_muted }))
+    }
+
+    /// A key, or keys pressed in turn, as a small cap.
+    pub(super) fn key_cap(&self, keys: &str) -> gpui::Div {
+        let t = &self.tokens;
+        div()
+            .flex_none()
+            .px(px(5.))
+            .py(px(1.))
+            .rounded(px(3.))
+            .border_1()
+            .border_color(t.divider)
+            .bg(t.surface_raised)
+            .font_family(MONO)
+            .text_size(scaled(10.5))
+            .text_color(t.text_muted)
+            .child(keys.to_owned())
+    }
+
+    /// What the start panel shows: the mark, that no room is open, and the
+    /// keys that lead on, each line of `lines` after the first holding keys
+    /// and what they do, two spaces apart.
+    pub(super) fn render_start(&self, p: u64, lines: &[&'static str]) -> AnyElement {
+        let t = &self.tokens;
+        let keys = lines.iter().skip(1).enumerate().map(|(i, line)| {
+            let (keys, what) = line.split_once("  ").unwrap_or(("", line));
+            div()
+                .id(SharedString::from(format!("empty-{p}-{}", i + 1)))
+                .role(Role::Paragraph)
+                .aria_label(*line)
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(12.))
+                .child(
+                    div()
+                        .w(scaled(120.))
+                        .flex()
+                        .flex_row()
+                        .justify_end()
+                        .child(self.key_cap(keys)),
+                )
+                .child(div().w(scaled(180.)).text_color(t.text_muted).child(what))
+        });
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(18.))
+            .child(icon(Icon::Kamon, 72.).text_color(t.divider))
+            .children(lines.first().map(|line| {
+                div()
+                    .id(SharedString::from(format!("empty-{p}-0")))
+                    .role(Role::Heading)
+                    .aria_label(*line)
+                    .text_size(scaled(17.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(*line)
+            }))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .text_size(scaled(12.5))
+                    .children(keys),
+            )
+            .child(self.render_start_accounts(p))
+            .into_any_element()
+    }
+
+    /// The window bar: the mark, the field that opens the command palette,
+    /// and the buttons that show and hide the docks. The window's own
+    /// buttons are gpui-component's `TitleBar`'s. The field lies over the
+    /// bar, centred on the window whatever stands at either end.
+    pub(super) fn render_window_bar(&self) -> AnyElement {
+        let t = &self.tokens;
+        let dock = |region: Region, side: Side, which: Icon, label: &'static str| {
+            let shown = self.layout.dock_visibility(region) != Visibility::Hidden;
+            let has_panels = self.layout.root(region).is_some();
+            has_panels.then(|| {
+                self.icon_button(
+                    format!("kyubi.bar.dock.{}", region_name(region)),
+                    which,
+                    label,
+                    shown,
+                    None,
+                    Box::new(actions::ToggleDock { side }),
+                )
+                .aria_toggled(shown.into())
+            })
+        };
+        let search = div()
+            .id("bar-search")
+            .role(Role::Button)
+            .aria_label("Open the command palette")
+            .accessibility_id("kyubi.bar.palette")
+            .on_click(a11y::click_handler(None, Box::new(actions::palette::Open)))
+            .occlude()
+            .cursor_pointer()
+            .w(px(360.))
+            .min_w_0()
+            .h(px(25.))
+            .px(px(9.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(8.))
+            .rounded(RADIUS_CONTROL)
+            .border_1()
+            .border_color(t.divider)
+            .bg(t.surface)
+            .hover(|d| d.border_color(t.border))
+            .text_size(scaled(12.))
+            .text_color(t.text_muted)
+            .child(icon(Icon::Search, 13.).text_color(t.text_muted))
+            .child(div().flex_1().min_w_0().truncate().child("Run a command"))
+            .children(self.frame_keys.palette().map(|k| self.key_cap(&k)));
+        let bar = TitleBar::new()
+            .h(px(WINDOW_BAR))
+            .bg(t.background)
+            .text_color(t.text)
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(icon(Icon::Kamon, 17.).text_color(t.accent))
+                    .child(
+                        div()
+                            .text_size(scaled(13.5))
+                            .font_weight(FontWeight::BOLD)
+                            .child("kyubi"),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_end()
+                    .pr(px(8.))
+                    .child(
+                        div()
+                            .occlude()
+                            .flex()
+                            .flex_row()
+                            .gap(px(3.))
+                            .children(dock(Region::Left, Side::Left, Icon::Sidebar, "Left dock"))
+                            .children(dock(
+                                Region::Bottom,
+                                Side::Bottom,
+                                Icon::BottomPanel,
+                                "Bottom dock",
+                            ))
+                            .children(dock(Region::Right, Side::Right, Icon::Expand, "Right dock")),
+                    ),
+            );
+        div()
+            .relative()
+            .flex_none()
+            .w_full()
+            .child(bar)
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .px(px(BAR_ENDS))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_center()
+                    .child(search),
+            )
+            .into_any_element()
+    }
+
+    /// A panel's name on its tab: the room alone, since the avatar beside
+    /// it says the account, or the panel's title.
+    pub(super) fn tab_title(&self, panel: PanelId) -> String {
+        let kind = self.panel_kind(panel);
+        let room = |account: usize, room| {
+            self.accounts
+                .get(account)
+                .map_or_else(String::new, |a| a.room_name(room))
+        };
+        match kind {
+            PanelKind::Timeline(a, r) => room(a, r),
+            PanelKind::Members(a, r) => format!("Members · {}", room(a, r)),
+            PanelKind::Thread(a, r, _) => format!("Thread · {}", room(a, r)),
+            PanelKind::ThreadList(a, r) => format!("Threads · {}", room(a, r)),
+            PanelKind::Event(a, r, _) => format!("Message · {}", room(a, r)),
+            PanelKind::Source(a, r, _) => format!("Source · {}", room(a, r)),
+            PanelKind::View(_)
+            | PanelKind::Settings(_)
+            | PanelKind::SpaceBrowser(_)
+            | PanelKind::Verification(_) => self.panel_title(panel),
+        }
+    }
+
+    /// A tab group's tabs. The bar is always in the accessibility tree, and
+    /// is drawn only when there is more than one tab to choose between: a
+    /// group with one panel names it in the panel's own header.
+    pub(super) fn render_tabs(&self, id: NodeId, panels: &[PanelId], active: usize) -> AnyElement {
+        let t = &self.tokens;
+        let count = panels.len();
+        let drawn = count > 1;
+        let tabs = panels.iter().enumerate().map(|(i, panel)| {
+            let p = panel.raw();
+            let shown = i == active;
+            let title = self.panel_title(*panel);
+            let tab = div()
+                .id(SharedString::from(format!("tab-{p}")))
+                .role(Role::Tab)
+                .aria_label(title.clone())
+                .aria_selected(shown)
+                .aria_position_in_set(i + 1)
+                .aria_size_of_set(count)
+                .on_a11y_action(
+                    gpui::AccessibleAction::Click,
+                    a11y::select_handler(None, Box::new(actions::ActivatePanel { panel: p })),
+                )
+                .on_click(a11y::click_handler(
+                    None,
+                    Box::new(actions::ActivatePanel { panel: p }),
+                ));
+            if !drawn {
+                return tab.into_any_element();
+            }
+            // A middle click closes the tab, as `ctrl-w q` on it does.
+            let close = move |window: &mut gpui::Window, cx: &mut App| {
+                window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
+                window.dispatch_action(Box::new(actions::Close), cx);
+            };
+            let avatar = self
+                .panel_account(*panel)
+                .filter(|_| self.panel_room(*panel).is_some())
+                .map(|account| self.account_avatar(account, 15.));
+            tab.on_mouse_up(MouseButton::Middle, move |_, window, cx| close(window, cx))
+                .tooltip(tip(title))
+                .cursor_pointer()
+                .relative()
+                .flex_none()
+                .h_full()
+                .max_w(px(220.))
+                .pl(px(10.))
+                .pr(px(6.))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(7.))
+                .border_r_1()
+                .border_color(t.divider)
+                .text_size(scaled(12.5))
+                .map(|d| {
+                    if shown {
+                        d.bg(t.surface)
+                            .text_color(t.text)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .right_0()
+                                    .h(px(2.))
+                                    .bg(t.accent),
+                            )
+                    } else {
+                        d.text_color(t.text_muted).hover(|d| d.bg(t.hover))
+                    }
+                })
+                .children(avatar)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(self.tab_title(*panel)),
+                )
+                .child(
+                    div()
+                        .id(SharedString::from(format!("tab-close-{p}")))
+                        .role(Role::Button)
+                        .aria_label("Close")
+                        .accessibility_id(format!("kyubi.tab.{p}.close"))
+                        .on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            close(window, cx);
+                        })
+                        .size(px(17.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(3.))
+                        .hover(|d| d.bg(t.surface_raised))
+                        .child(icon(Icon::Close, 10.).text_color(t.text_muted)),
+                )
+                .into_any_element()
+        });
+        div()
+            .id(SharedString::from(format!("tabs-{}", node_name(id))))
+            .role(Role::TabList)
+            .aria_label("Tabs")
+            .aria_expanded(true)
+            .flex_none()
+            .flex()
+            .flex_row()
+            .when(drawn, |d| {
+                d.h(px(TAB_BAR))
+                    .bg(t.background)
+                    .border_b_1()
+                    .border_color(t.divider)
+                    .overflow_x_scroll()
+            })
+            .children(tabs)
+            .into_any_element()
+    }
+
+    /// The status line: the focused view, what the last action said or else
+    /// what is focused, the keys that lead on from here, and at the right
+    /// the accounts with how each reaches its server.
+    pub(super) fn render_status_line(&self, status: &SharedString) -> AnyElement {
+        let t = &self.tokens;
+        let focused = self.layout.focused_panel();
+        let view = self.focused_view_title(focused);
+        let hints = self.frame_keys.hints().iter().map(|(keys, what)| {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(5.))
+                .child(self.key_cap(keys))
+                .child(*what)
+        });
+        let networks = self.live_accounts().into_iter().filter_map(|i| {
+            let model = self.accounts.get(i)?;
+            let syncing = model.state == AccountState::Syncing;
+            let text = if syncing {
+                network_text(model.policy)
+            } else {
+                accounts::state_name(model.state)
+            };
+            Some(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(5.))
+                    .child(self.account_avatar(i, 14.))
+                    .child(
+                        div()
+                            .font_family(MONO)
+                            .text_size(scaled(11.))
+                            .text_color(if syncing { t.text_muted } else { t.warning })
+                            .child(text),
+                    ),
+            )
+        });
+        div()
+            .flex_none()
+            .h(px(STATUS_LINE))
+            .px(px(9.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(12.))
+            .bg(t.background)
+            .border_t_1()
+            .border_color(t.divider)
+            .text_size(scaled(11.5))
+            .text_color(t.text_muted)
+            .child(
+                div()
+                    .flex_none()
+                    .px(px(7.))
+                    .py(px(1.))
+                    .rounded(px(3.))
+                    .bg(t.accent)
+                    .text_color(t.on_accent)
+                    .font_family(MONO)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(scaled(10.5))
+                    .child(view),
+            )
+            .child(
+                div()
+                    .id("status-line")
+                    .role(Role::Status)
+                    .aria_label(status.clone())
+                    .accessibility_id("kyubi.status")
+                    .min_w_0()
+                    .truncate()
+                    .text_color(t.text)
+                    .child(status.clone()),
+            )
+            .children(hints)
+            .child(self.render_announcer())
+            .child(div().flex_1())
+            .children(networks)
+            .into_any_element()
+    }
+
+    /// The focused view's name for the status line.
+    fn focused_view_title(&self, panel: PanelId) -> &'static str {
+        match self.panel_kind(panel) {
+            PanelKind::View(kind) => kind.title(),
+            PanelKind::Timeline(..) => "Timeline",
+            PanelKind::Settings(_) => "Settings",
+            PanelKind::SpaceBrowser(_) => "Space",
+            PanelKind::Thread(..) => "Thread",
+            PanelKind::ThreadList(..) => "Threads",
+            PanelKind::Event(..) => "Message",
+            PanelKind::Members(..) => "Members",
+            PanelKind::Verification(_) => "Verification",
+            PanelKind::Source(..) => "Source",
+        }
+    }
+
+    /// The colour of a group's frame: the accent for the focused one of
+    /// several, and nothing otherwise, since a lone group needs no telling.
+    pub(super) fn group_frame(&self, id: NodeId) -> gpui::Hsla {
+        let several = self.layout.reading_order(Region::Centre).len() > 1;
+        let centre = self.layout.region_of(id) == Some(Region::Centre);
+        if centre && several && self.layout.focus() == id {
+            self.tokens.accent
+        } else {
+            transparent_black()
+        }
+    }
+}

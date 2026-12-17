@@ -127,7 +127,7 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
     ),
     (
         "crates/kyubi-ui/src/workspace/labels.rs",
-        "row_head",
+        "system_zone",
         Class::OsTimeZone,
     ),
 ];

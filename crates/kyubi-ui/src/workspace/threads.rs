@@ -28,7 +28,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, WindowId, div,
     list, px,
 };
-use gpui_base::input::{InputAccessibility, Textarea, TextareaState};
+use gpui_base::input::{InputAccessibility, TextareaState};
 use kyubi_core::layout::{
     AcctRef, ContextKey, FilterPair, Link, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
 };
@@ -55,6 +55,7 @@ use kyubi_matrix::account::threads::{
 use super::row_actions::Act;
 use super::send_as::{PendingSend, SEND_WAITS};
 use super::status::StatusLine;
+use super::timeline_view::RowFrame;
 use super::{PanelKind, Workspace, move_in};
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{ModelSnap, RowSnap, SendAsSnap, ThreadEntrySnap};
@@ -1181,6 +1182,13 @@ impl Workspace {
                 room,
                 cx,
             ),
+            // While the timeline's member sidebar has the keys, the sender to
+            // report is the member selected there.
+            (HostRequest::ReportSelectedSender, PanelKind::Timeline(account, room))
+                if self.active_sidebar(panel.raw()).is_some() =>
+            {
+                self.open_member_report(panel.raw(), account, room, window, cx)
+            }
             (
                 HostRequest::ReportRoom
                 | HostRequest::ReportSelectedEvent
@@ -2094,7 +2102,7 @@ impl Workspace {
                 .aria_label(text.clone())
                 .accessibility_id(format!("kyubi.panel.{THREAD_VIEW}.{p}.send_confirm"))
                 .border_1()
-                .border_color(t.border)
+                .border_color(t.divider)
                 .p_1()
                 .flex()
                 .flex_col()
@@ -2105,7 +2113,7 @@ impl Workspace {
                         .flex()
                         .flex_row()
                         .gap_2()
-                        .text_color(t.muted)
+                        .text_color(t.text_muted)
                         .child(format!("enter: send as {}", model.label))
                         .child("escape: cancel"),
                 )
@@ -2117,7 +2125,7 @@ impl Workspace {
                 .aria_label(format!("Composer, replying in thread as {}", model.label))
                 .key_context("Composer")
                 .border_t_1()
-                .border_color(t.border)
+                .border_color(t.divider)
                 .pt_1()
                 .flex()
                 .flex_col()
@@ -2127,11 +2135,11 @@ impl Workspace {
                         .flex()
                         .flex_row()
                         .gap_2()
-                        .text_color(t.muted)
+                        .text_color(t.text_muted)
                         .child("Replying in thread as")
                         .child(self.marker(&model.marker, &model.label, true)),
                 )
-                .child(Textarea::new(state))
+                .child(self.hinted_input(model, room, state, cx))
         });
         div()
             .flex()
@@ -2147,7 +2155,7 @@ impl Workspace {
                     .flex_row()
                     .gap_2()
                     .child(self.marker(&model.marker, &model.label, true))
-                    .child(div().text_color(t.muted).child(header_text)),
+                    .child(div().text_color(t.text_muted).child(header_text)),
             )
             .child(
                 div()
@@ -2160,7 +2168,7 @@ impl Workspace {
                     })
                     .accessibility_id(format!("kyubi.panel.{THREAD_VIEW}.{p}.badge"))
                     .text_sm()
-                    .text_color(t.muted)
+                    .text_color(t.text_muted)
                     .child(status),
             )
             .child(
@@ -2234,7 +2242,6 @@ impl Workspace {
             return empty();
         };
         let loaded = *loaded;
-        let t = self.tokens.clone();
         let p = panel.raw();
         let selected = self.threads.panels.get(&p).and_then(|u| u.row);
         let is_selected = selected == Some(r.key);
@@ -2242,27 +2249,19 @@ impl Workspace {
         // renderer the core chooses, as in the room's timeline.
         let dispatched = self.thread_dispatched(modules, account, room, cx);
         if let Some(drawn) = self.thread_module_row(r, (account, room), dispatched, p, cx) {
-            return div()
-                .id(SharedString::from(format!("thread-row-{p}-{}", r.key.0)))
-                .role(Role::Article)
-                .aria_label(drawn.label)
-                .aria_selected(is_selected)
-                .aria_position_in_set(at + 1)
-                .aria_size_of_set(loaded)
-                .accessibility_id(format!("kyubi.panel.{THREAD_VIEW}.{p}.row.{}", r.key.0))
-                .on_a11y_action(
-                    gpui::AccessibleAction::Click,
-                    crate::a11y::select_handler(
-                        Some(p),
-                        Box::new(actions::SelectRow { row: r.key.0 }),
-                    ),
-                )
-                .flex()
-                .flex_col()
-                .when(is_selected, |d| d.bg(t.accent_bg))
-                .child(drawn.body)
-                .children(super::send_status(THREAD_VIEW, p, r, &t))
-                .into_any_element();
+            let frame = RowFrame {
+                view: THREAD_VIEW,
+                id: format!("thread-row-{p}"),
+                role: Role::Article,
+                panel: p,
+                place: (account, room),
+                row: r,
+                at: Some((at, loaded)),
+                selected: is_selected,
+                label: drawn.label,
+                select: Box::new(actions::SelectRow { row: r.key.0 }),
+            };
+            return self.row_frame(frame, vec![drawn.body]).into_any_element();
         }
         let Some(text) = row_text(r) else {
             return empty();
@@ -2289,26 +2288,19 @@ impl Workspace {
             }
             _ => {}
         }
-        div()
-            .id(SharedString::from(format!("thread-row-{p}-{}", r.key.0)))
-            .role(Role::Article)
-            .aria_label(label)
-            .aria_selected(is_selected)
-            .aria_position_in_set(at + 1)
-            .aria_size_of_set(loaded)
-            .accessibility_id(format!("kyubi.panel.{THREAD_VIEW}.{p}.row.{}", r.key.0))
-            .on_a11y_action(
-                gpui::AccessibleAction::Click,
-                crate::a11y::select_handler(Some(p), Box::new(actions::SelectRow { row: r.key.0 })),
-            )
-            .flex()
-            .flex_row()
-            .gap_2()
-            .when(is_selected, |d| d.bg(t.accent_bg))
-            .child(div().text_color(t.accent).child(r.sender_name.clone()))
-            .child(text)
-            .children(badge.map(|b| div().text_color(t.muted).child(b)))
-            .children(super::send_status(THREAD_VIEW, p, r, &t))
+        let frame = RowFrame {
+            view: THREAD_VIEW,
+            id: format!("thread-row-{p}"),
+            role: Role::Article,
+            panel: p,
+            place: (account, room),
+            row: r,
+            at: Some((at, loaded)),
+            selected: is_selected,
+            label,
+            select: Box::new(actions::SelectRow { row: r.key.0 }),
+        };
+        self.row_frame(frame, vec![div().child(text).into_any_element()])
             .into_any_element()
     }
 
@@ -2378,16 +2370,20 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .gap_2()
-                    .when(is_selected, |d| d.bg(t.accent_bg))
+                    .when(is_selected, |d| d.bg(t.selection))
                     .when(
                         badge.mark == ThreadMark::None || badge.mark == ThreadMark::Quiet,
-                        |d| d.text_color(t.muted),
+                        |d| d.text_color(t.text_muted),
                     )
-                    .child(div().text_color(t.accent).child(e.root_sender.clone()))
+                    .child(
+                        div()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(e.root_sender.clone()),
+                    )
                     .child(e.root_body.clone())
                     .child(
                         div()
-                            .text_color(t.muted)
+                            .text_color(t.text_muted)
                             .child(format!("{} replies", e.replies)),
                     )
                     .when(wants_reading(badge), |d| {
@@ -2415,7 +2411,7 @@ impl Workspace {
                     .child(self.marker(&model.marker, &model.label, true))
                     .child(
                         div()
-                            .text_color(t.muted)
+                            .text_color(t.text_muted)
                             .child(format!("Threads of {room_name}")),
                     ),
             )
@@ -2429,7 +2425,7 @@ impl Workspace {
                     ))
                     .accessibility_id(format!("kyubi.panel.{THREAD_LIST_VIEW}.{p}.filter"))
                     .text_sm()
-                    .text_color(t.muted)
+                    .text_color(t.text_muted)
                     .child(format!(
                         "{filter_text} ({paging}); room {}",
                         room_badge.map_or_else(|| "not loaded".to_owned(), room_badge_text)

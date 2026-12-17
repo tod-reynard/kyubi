@@ -82,6 +82,8 @@ pub(super) fn workspace_with(
             strip: eyeball_im::Vector::new(),
             tab_rooms: eyeball_im::Vector::new(),
             tab_rooms_for: Some(Tab::Outside),
+            space_children: Vec::new(),
+            own_profile: None,
         };
         model.rooms.push_back(RoomEntry {
             messages: 0,
@@ -90,6 +92,11 @@ pub(super) fn workspace_with(
             name: "general".to_owned(),
             direct: false,
             highlights: 0,
+            space: false,
+            encrypted: true,
+            topic: None,
+            face: kyubi_matrix::account::avatars::Face::default(),
+            address: "#room:example.org".to_owned(),
         });
         ws.accounts.push(model);
     });

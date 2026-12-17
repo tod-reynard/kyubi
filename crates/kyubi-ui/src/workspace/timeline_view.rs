@@ -1,0 +1,1279 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! How a timeline panel looks
+//! ([design-language.md, Timeline](../../../../docs/design-language.md#timeline)):
+//! its header, its rows, its composer, and the members beside them when
+//! their sidebar is open (`members.rs`). The thread and event panels draw
+//! their messages with the same [`Workspace::row_frame`].
+//!
+//! What the panel lists, what each row is and what may be selected are
+//! decided elsewhere (`row_actions.rs`, `timeline_list.rs` and the core);
+//! this file only draws the answers.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Action, AnyElement, App, Context, Div, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, container_query, div, list, px, relative,
+};
+use gpui_base::input::{Textarea, TextareaState};
+use kyubi_core::layout::PanelId;
+use kyubi_core::renderer::UnsupportedEvents;
+use kyubi_feature_api::registry::Modules;
+use kyubi_matrix::account::actor::AccountState;
+use kyubi_matrix::account::rows::{
+    Divider, Reaction, ReplyPreview, RoomEntry, RoomKey, RowContent, RowPool, SendState,
+    TimelineRow,
+};
+
+use super::navigator_view::tip;
+use super::{DrawnRows, Workspace, hints, labels, row_actions, send_as, send_status, thread_rows};
+use crate::a11y;
+use crate::accounts::{self, AccountModel, composer};
+use crate::actions;
+use crate::assets::{Icon, MONO, icon};
+use crate::module_rows;
+use crate::theme::{RADIUS_CONTROL, scaled};
+
+/// The height of a panel's header.
+const HEADER: f32 = 41.;
+/// How wide a message grows, in design pixels: past this, lines are too
+/// long to read.
+const MEASURE: f32 = 760.;
+/// How strong a composer's hint is, beside other muted text.
+const HINT: f32 = 0.75;
+/// The width below which a selected message's buttons are icons alone.
+const ROW_BUTTONS: gpui::Rems = scaled(420.);
+/// The action that opens a room's thread list, which the threads module
+/// registers.
+const OPEN_THREADS: &str = "threads::OpenList";
+/// The action that opens the selected message's thread, the threads
+/// module's.
+const OPEN_THREAD: &str = "threads::Open";
+/// The threads module's ID.
+const THREADS: &str = "threads";
+
+/// One row as its panel draws it: what [`Workspace::row_frame`] needs
+/// beside the row itself.
+pub(super) struct RowFrame<'a> {
+    /// The panel's view, in the row's `accessibility_id`.
+    pub(super) view: &'static str,
+    /// What the row's element ID starts with, before the row's key.
+    pub(super) id: String,
+    pub(super) role: Role,
+    pub(super) panel: u64,
+    /// The account the panel is bound to, by its index, and the room.
+    pub(super) place: (usize, RoomKey),
+    pub(super) row: &'a TimelineRow,
+    /// Its place among the rows drawn, from 0, and how many are drawn.
+    pub(super) at: Option<(usize, usize)>,
+    pub(super) selected: bool,
+    /// What a screen reader says.
+    pub(super) label: String,
+    /// The absolute action that selects the row.
+    pub(super) select: Box<dyn Action>,
+}
+
+/// Dispatches actions in order, as [`a11y::click_handler`] does one.
+fn click_all(
+    panel: u64,
+    all: Vec<Box<dyn Action>>,
+) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static {
+    move |_, window, cx| {
+        cx.stop_propagation();
+        window.dispatch_action(Box::new(actions::ActivatePanel { panel }), cx);
+        for action in &all {
+            window.dispatch_action(action.boxed_clone(), cx);
+        }
+    }
+}
+
+impl Workspace {
+    /// A timeline panel: its header naming the room and the sending
+    /// account, its rows through the panel's list, its composer, and the
+    /// room's members at the right while their sidebar is open.
+    pub(super) fn render_timeline(
+        &self,
+        panel: PanelId,
+        account: usize,
+        room: RoomKey,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let p = panel.raw();
+        let Some(model) = self.accounts.get(account) else {
+            return div().into_any_element();
+        };
+        let room_name = model.room_name(room);
+        // What draws the rows the core timeline does not: a module's
+        // renderer or the generic fallback, as the core chooses for the
+        // room's resolutions (features-and-mscs.md, Renderer registry).
+        let modules = row_actions::modules_or_none(cx);
+        let setting = self
+            .features
+            .unsupported_events(account, room, &model.acct.to_string(), cx);
+        // The list holds one item for each row of the mirror, drawn or not
+        // (verification.md §36, reading 1), and draws each by its place.
+        // The rows' places among those drawn, for the feed's set positions,
+        // are counted once a frame.
+        let positions = Rc::new(self.drawn_positions(account, room, &modules, setting));
+        let rows = self.lists.list(p).cloned().map(|state| {
+            list(
+                state,
+                cx.processor(move |this: &mut Self, ix: usize, _window, cx| {
+                    let drawn = DrawnRows {
+                        modules: &modules,
+                        setting,
+                        positions: &positions,
+                    };
+                    this.render_timeline_row(panel, account, room, ix, &drawn, cx)
+                }),
+            )
+            // The feed's column gives the list the height left over
+            // (the gpui skill's `list` example).
+            .flex_1()
+            .w_full()
+        });
+        let sidebar = self
+            .members_shown(p)
+            .then(|| self.render_member_sidebar(panel, account, room, cx));
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(self.render_timeline_header(p, account, room, model, &room_name))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            // A press here takes the keys back from the
+                            // member sidebar.
+                            .capture_any_mouse_down(cx.listener(move |this, _, _, _| {
+                                this.activate_sidebar(p, false);
+                            }))
+                            .children(self.render_pinned(p, &room_name))
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("rows-{p}")))
+                                    // A feed: rows are added and removed at
+                                    // either end as history loads (WAI-ARIA
+                                    // 1.2, feed).
+                                    .role(Role::Feed)
+                                    .aria_label(format!("Messages in {room_name}"))
+                                    .flex()
+                                    .flex_col()
+                                    .flex_grow(1.)
+                                    .min_h_0()
+                                    .children(rows),
+                            )
+                            .child(
+                                // The dialogs, which the composer waits for.
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_none()
+                                    .px(px(14.))
+                                    .children(self.render_confirms(p, model))
+                                    .children(self.render_link_ask(p))
+                                    .children(self.render_failed_invites(p, account, room))
+                                    .children(self.render_report(p, &room_name))
+                                    .children(self.render_invite(p, &room_name))
+                                    .children(self.render_poll_dialog(p))
+                                    .children(self.render_review(p, &model.label, cx)),
+                            )
+                            .children(
+                                self.composers
+                                    .get(&p)
+                                    .map(|state| self.render_composer(p, account, room, state, cx)),
+                            ),
+                    )
+                    .children(sidebar),
+            )
+            .into_any_element()
+    }
+
+    /// The room as the account's lists hold it.
+    fn timeline_entry(model: &AccountModel, room: RoomKey) -> Option<&RoomEntry> {
+        model
+            .rooms
+            .iter()
+            .chain(model.tab_rooms.iter())
+            .find(|e| e.room == room)
+    }
+
+    /// A timeline panel's header: the room's avatar, its name and its
+    /// topic, whether it is encrypted, and the panel's buttons. The account
+    /// it is seen through is its colour down the left edge (D38); its name
+    /// is in the label and its user ID in the tooltip and the composer.
+    fn render_timeline_header(
+        &self,
+        p: u64,
+        account: usize,
+        room: RoomKey,
+        model: &AccountModel,
+        room_name: &str,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let entry = Self::timeline_entry(model, room);
+        let topic = entry.and_then(|e| e.topic.as_deref()).map(|topic| {
+            // One line: a topic's own line breaks would grow the header.
+            topic.split_whitespace().collect::<Vec<_>>().join(" ")
+        });
+        let face = entry.map_or_default(|e| e.face);
+        let tooltip = match entry {
+            Some(entry) => format!(
+                "{room_name} \u{b7} {} \u{b7} as {}",
+                entry.address,
+                Self::sends_as(model)
+            ),
+            None => format!("{room_name} \u{b7} as {}", Self::sends_as(model)),
+        };
+        let state = accounts::state_name(model.state);
+        let syncing = model.state == AccountState::Syncing;
+        let button = |name: &str, which, label, on, action| {
+            self.icon_button(
+                format!("kyubi.panel.timeline.{p}.{name}"),
+                which,
+                label,
+                on,
+                Some(p),
+                action,
+            )
+        };
+        let shown = self.members_shown(p);
+        div()
+            .relative()
+            .flex_none()
+            .h(px(HEADER))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(9.))
+            .pl(px(12.))
+            .pr(px(8.))
+            .border_b_1()
+            .border_color(t.divider)
+            .child(account_edge(t.account(model.marker.colour), 4.))
+            .child(
+                div()
+                    .id(SharedString::from(format!("timeline-header-{p}")))
+                    .role(Role::Heading)
+                    .aria_label(format!(
+                        "{room_name}, as {}{}",
+                        model.label,
+                        self.crypto_marks_label(account)
+                    ))
+                    .tooltip(tip(tooltip))
+                    .flex_shrink(1.)
+                    .min_w_0()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(9.))
+                    .child(self.room_avatar(account, room, face, room_name, 24.))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(scaled(14.))
+                            .child(room_name.to_owned()),
+                    )
+                    .children(self.crypto_marks(account)),
+            )
+            .child(
+                // One line high: a topic with no room for a few words wraps
+                // out of sight instead of showing as dots.
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h(scaled(18.))
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .overflow_hidden()
+                    .text_size(scaled(12.))
+                    .line_height(scaled(18.))
+                    .text_color(t.text_muted)
+                    .child(div().h_full().w(px(1.)))
+                    .children(
+                        topic
+                            .map(|topic| div().flex_1().min_w(scaled(90.)).truncate().child(topic)),
+                    ),
+            )
+            .child(
+                // Always in the accessibility tree, drawn only when there
+                // is something to say.
+                div()
+                    .id(SharedString::from(format!("sync-{p}")))
+                    .role(Role::Status)
+                    .aria_label(format!("{}: {state}", model.label))
+                    .accessibility_id(format!("kyubi.panel.timeline.{p}.sync"))
+                    .flex_none()
+                    .text_size(scaled(11.5))
+                    .text_color(t.warning)
+                    .when(!syncing, |d| d.child(state)),
+            )
+            .children(entry.map(|e| self.encryption_badge(p, e.encrypted)))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_row()
+                    .gap(px(3.))
+                    .children(self.threads_button(p, account))
+                    .child(
+                        button(
+                            "members",
+                            Icon::Members,
+                            "Members",
+                            shown,
+                            Box::new(super::members::actions::ToggleMembers),
+                        )
+                        .aria_toggled(shown.into()),
+                    )
+                    .child(button(
+                        "split_right",
+                        Icon::SplitRight,
+                        "Split right",
+                        false,
+                        Box::new(actions::SplitRight),
+                    ))
+                    .child(button(
+                        "split_down",
+                        Icon::SplitDown,
+                        "Split down",
+                        false,
+                        Box::new(actions::SplitDown),
+                    )),
+            )
+            .into_any_element()
+    }
+
+    /// The button that opens the room's thread list, where the threads
+    /// module is active for the account.
+    fn threads_button(&self, p: u64, account: usize) -> Option<Stateful<Div>> {
+        (self.features.account_active(account, THREADS) == Some(true)).then(|| {
+            let t = &self.tokens;
+            div()
+                .id(SharedString::from(format!("timeline-threads-{p}")))
+                .role(Role::Button)
+                .aria_label("Threads")
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.threads"))
+                .tooltip(tip("Threads"))
+                .on_click(move |_, window, cx| {
+                    window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
+                    if let Ok(open) = cx.build_action(OPEN_THREADS, None) {
+                        window.dispatch_action(open, cx);
+                    }
+                })
+                .cursor_pointer()
+                .flex_none()
+                .size(px(26.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(RADIUS_CONTROL)
+                .hover(|d| d.bg(t.hover))
+                .child(icon(Icon::Thread, 15.).text_color(t.text_muted))
+        })
+    }
+
+    /// The account as the one sending: its user ID, which no other account
+    /// shares as it may a display name, or its label until its profile is
+    /// read. Text to draw only (D92).
+    fn sends_as(model: &AccountModel) -> &str {
+        model
+            .own_profile
+            .as_ref()
+            .map_or(&model.label, |profile| &profile.user_id)
+    }
+
+    /// What an empty composer says: whether the message will be encrypted,
+    /// as which user it goes out, and to which room, by its main alias or
+    /// else its room ID. Display names may be shared, and these are not.
+    /// Text to draw only (D92): the input's label names both without it.
+    pub(super) fn composer_hint(model: &AccountModel, room: RoomKey) -> String {
+        let user = Self::sends_as(model);
+        match Self::timeline_entry(model, room) {
+            Some(entry) => {
+                let how = if entry.encrypted {
+                    "encrypted"
+                } else {
+                    "unencrypted"
+                };
+                format!("Send {how} as {user} to {}", entry.address)
+            }
+            None => format!("Send as {user}"),
+        }
+    }
+
+    /// A composer's input, with its hint drawn over it while it is empty:
+    /// smaller and fainter than any other text, so it is never taken for a
+    /// draft, and on a second line in a narrow panel, where the input's own
+    /// placeholder would cut off the room. The hint has no role, so it is
+    /// not in the accessibility tree.
+    pub(super) fn hinted_input(
+        &self,
+        model: &AccountModel,
+        room: RoomKey,
+        state: &gpui::Entity<TextareaState>,
+        cx: &App,
+    ) -> Div {
+        let empty = state.read(cx).value().is_empty();
+        div()
+            .relative()
+            .child(Textarea::new(state))
+            .when(empty, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .text_size(scaled(12.))
+                        .line_height(scaled(14.))
+                        .text_color(self.tokens.text_muted.opacity(HINT))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .line_clamp(2)
+                                .child(Self::composer_hint(model, room)),
+                        ),
+                )
+            })
+    }
+
+    /// Whether the room is encrypted, in words and a lock. A room whose
+    /// state is not known counts as not (`RoomEntry::encrypted`).
+    fn encryption_badge(&self, p: u64, encrypted: bool) -> AnyElement {
+        let t = &self.tokens;
+        let (text, colour, which) = if encrypted {
+            ("Encrypted", t.success, Icon::Lock)
+        } else {
+            ("Not encrypted", t.warning, Icon::Unlock)
+        };
+        div()
+            .id(SharedString::from(format!("encrypted-{p}")))
+            .role(Role::Status)
+            .aria_label(text)
+            .accessibility_id(format!("kyubi.panel.timeline.{p}.encryption"))
+            .flex_none()
+            .h(px(21.))
+            .px(px(7.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(5.))
+            .rounded(RADIUS_CONTROL)
+            .border_1()
+            .border_color(colour.opacity(0.45))
+            .bg(colour.opacity(0.1))
+            .text_size(scaled(11.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(colour)
+            .child(icon(which, 11.).text_color(colour))
+            .child(text)
+            .into_any_element()
+    }
+
+    /// The questions a timeline panel asks before acting on a pooled row
+    /// and before a send (`composer.confirm_send`).
+    fn render_confirms(&self, p: u64, model: &AccountModel) -> Vec<AnyElement> {
+        let Some(ui) = self.timeline_ui.get(&p) else {
+            return Vec::new();
+        };
+        let mut asked = Vec::new();
+        if let Some(pending) = &ui.confirm {
+            let (_, by) = self.decrypter(pending.by);
+            let text = row_actions::confirm_text(&pending.act, &model.label, &by);
+            asked.push(self.dialog(
+                format!("confirm-{p}"),
+                format!("kyubi.panel.timeline.{p}.confirm"),
+                text,
+                vec![
+                    format!("enter: continue as {}", model.label),
+                    format!("o: open as {by}"),
+                    "escape: cancel".to_owned(),
+                ],
+            ));
+        }
+        // It names the account the send goes out as.
+        if ui.send_confirm.is_some() {
+            asked.push(self.dialog(
+                format!("send-confirm-{p}"),
+                format!("kyubi.panel.timeline.{p}.send_confirm"),
+                send_as::confirm_text(&model.label),
+                vec![
+                    format!("enter: send as {}", model.label),
+                    "escape: cancel".to_owned(),
+                ],
+            ));
+        }
+        asked
+    }
+
+    /// A question in a panel: an `AlertDialog` labelled with it, and the
+    /// keys that answer it.
+    pub(super) fn dialog(
+        &self,
+        id: String,
+        accessibility_id: String,
+        text: String,
+        answers: Vec<String>,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        div()
+            .id(SharedString::from(id))
+            .role(Role::AlertDialog)
+            .aria_label(text.clone())
+            .accessibility_id(accessibility_id)
+            .my(px(5.))
+            .px(px(11.))
+            .py(px(8.))
+            .rounded(RADIUS_CONTROL)
+            .border_1()
+            .border_color(t.border)
+            .bg(t.overlay)
+            .flex()
+            .flex_col()
+            .gap(px(5.))
+            .child(text)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(12.))
+                    .text_size(scaled(12.))
+                    .text_color(t.text_muted)
+                    .children(answers),
+            )
+            .into_any_element()
+    }
+
+    /// A timeline panel's composer. Its account's colour stands at its left
+    /// edge with the account's avatar. While it is empty its hint says as
+    /// whom and to where it sends; once a draft hides the hint, the
+    /// account's user ID stands before the draft, so the account it sends
+    /// as is never in doubt (D38; accounts-and-crypto.md, Never sending
+    /// from the wrong account). The input itself carries the composer's label and ID
+    /// (`reconcile_composers`).
+    fn render_composer(
+        &self,
+        p: u64,
+        account: usize,
+        room: RoomKey,
+        state: &gpui::Entity<TextareaState>,
+        cx: &App,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let Some(model) = self.accounts.get(account) else {
+            return div().into_any_element();
+        };
+        let typing = !state.read(cx).value().is_empty();
+        let reply = self
+            .timeline_ui
+            .get(&p)
+            .and_then(|u| u.reply_to)
+            .map(|(row, _, _)| {
+                let sender = model
+                    .timelines
+                    .get(&room)
+                    .and_then(|rows| rows.iter().find(|r| r.key == row))
+                    .map_or_else(String::new, |r| r.sender_name.clone());
+                let text = format!("Replying to {sender}");
+                div()
+                    .id(SharedString::from(format!("reply-{p}")))
+                    .role(Role::Status)
+                    .aria_label(text.clone())
+                    .accessibility_id(format!("kyubi.panel.timeline.{p}.reply"))
+                    .pl(px(8.))
+                    .border_l_2()
+                    .border_color(t.link)
+                    .text_size(scaled(12.))
+                    .text_color(t.text_muted)
+                    .child(text)
+            });
+        let button = |name: &str, which, label, then: Vec<Box<dyn Action>>| {
+            div()
+                .id(SharedString::from(format!("composer-{name}-{p}")))
+                .role(Role::Button)
+                .aria_label(label)
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.{name}"))
+                .tooltip(tip(label))
+                .on_click(click_all(p, then))
+                .cursor_pointer()
+                .flex_none()
+                .size(px(26.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(RADIUS_CONTROL)
+                .hover(|d| d.bg(t.hover))
+                .child(icon(which, 15.).text_color(t.text_muted))
+        };
+        div()
+            .id(SharedString::from(format!("composer-{p}")))
+            .role(Role::Group)
+            .aria_label(format!("Composer, sending as {}", model.label))
+            .key_context("Composer")
+            .flex_none()
+            .px(px(14.))
+            .pt(px(6.))
+            .pb(px(10.))
+            .child(
+                div()
+                    .relative()
+                    .min_h(px(40.))
+                    .pl(px(13.))
+                    .pr(px(7.))
+                    .py(px(6.))
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .gap(px(6.))
+                    .rounded(RADIUS_CONTROL)
+                    .border_1()
+                    .border_color(t.divider)
+                    .bg(t.surface_raised)
+                    .child(account_edge(t.account(model.marker.colour), 3.5))
+                    .children(reply)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(9.))
+                            .child(self.account_avatar(account, 18.))
+                            .when(typing, |d| {
+                                d.child(
+                                    div()
+                                        .flex_none()
+                                        .max_w(px(200.))
+                                        .truncate()
+                                        .px(px(5.))
+                                        .rounded(px(3.))
+                                        .border_1()
+                                        .border_color(t.divider)
+                                        .font_family(MONO)
+                                        .text_size(scaled(10.5))
+                                        .text_color(t.text_muted)
+                                        .child(Self::sends_as(model).to_owned()),
+                                )
+                            })
+                            .children(self.crypto_marks(account))
+                            .child(
+                                self.hinted_input(model, room, state, cx)
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(scaled(13.5)),
+                            )
+                            .child(button(
+                                "attach",
+                                Icon::Attach,
+                                "Attach a file",
+                                vec![Box::new(composer::Attach::default())],
+                            ))
+                            .child(button(
+                                "send",
+                                Icon::Send,
+                                "Send",
+                                vec![
+                                    Box::new(accounts::FocusComposer),
+                                    Box::new(composer::Send::default()),
+                                ],
+                            )),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// The place among the rows the panel draws of each row of
+    /// (`account`, `room`), from 0, and how many it draws: the rows the
+    /// core's selection rests on (KS-35), a module's and the fallback's
+    /// included (D55).
+    fn drawn_positions(
+        &self,
+        account: usize,
+        room: RoomKey,
+        modules: &Modules,
+        setting: UnsupportedEvents,
+    ) -> (Vec<Option<usize>>, usize) {
+        let dispatched = row_actions::Dispatched::Chosen {
+            modules,
+            resolutions: self.features.resolutions(account, Some(room)),
+            setting,
+        };
+        let mut drawn = 0;
+        let places = self
+            .accounts
+            .get(account)
+            .and_then(|m| m.timelines.get(&room))
+            .map_or_else(Vec::new, |rows| {
+                rows.iter()
+                    .map(|r| {
+                        row_actions::is_listed(r, dispatched).then(|| {
+                            drawn += 1;
+                            drawn - 1
+                        })
+                    })
+                    .collect()
+            });
+        (places, drawn)
+    }
+
+    /// The row at place `ix` of a timeline panel's list: the mirror's row
+    /// there as the panel draws it, or nothing for a row it does not draw.
+    fn render_timeline_row(
+        &self,
+        panel: PanelId,
+        account: usize,
+        room: RoomKey,
+        ix: usize,
+        drawn_rows: &DrawnRows<'_>,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let empty = || div().into_any_element();
+        let Some(r) = self
+            .accounts
+            .get(account)
+            .and_then(|m| m.timelines.get(&room))
+            .and_then(|rows| rows.get(ix))
+        else {
+            return empty();
+        };
+        if let RowContent::Virtual(divider) = r.content {
+            return self.render_divider_row(divider);
+        }
+        let (places, loaded) = drawn_rows.positions;
+        let Some(at) = places.get(ix).copied().flatten() else {
+            return empty();
+        };
+        let p = panel.raw();
+        let selected = self.timeline_ui.get(&p).and_then(|u| u.selected) == Some(r.key);
+        let (mut label, body) = if r.content.is_dispatched() {
+            let setting = drawn_rows.setting;
+            let resolutions = self.features.resolutions(account, Some(room));
+            let Some(choice) = drawn_rows.modules.choose(r, resolutions, setting) else {
+                return empty();
+            };
+            // A formatted `m.text` the fallback may draw is parsed off the
+            // UI thread, as a message's body is.
+            self.parse_fallback((account, room), r, cx);
+            let revealed = self.spoilers_revealed(p, r.key);
+            let formatted = |html: &Arc<str>| self.fallback_formatted(html, revealed);
+            let Some(drawn) =
+                module_rows::prepare(r, choice, setting, (&self.tokens, &formatted), p)
+            else {
+                return empty();
+            };
+            (drawn.label, drawn.body)
+        } else {
+            // What the row shows, and the shared-key badge or the trust
+            // notice the key pool adds (D46).
+            let (text, muted) = match (&r.content, r.pool) {
+                // A spoiler's text stays out until the panel reveals it.
+                (RowContent::Message { body }, _) => (self.shown_body(p, r, body), false),
+                (RowContent::Undecryptable, Some(RowPool::Hidden { by })) => {
+                    (row_actions::hidden_text(&self.decrypter(by).1), true)
+                }
+                (RowContent::Undecryptable, _) => {
+                    (row_actions::UNDECRYPTABLE_TEXT.to_owned(), true)
+                }
+                _ => return empty(),
+            };
+            let muted = muted || matches!(r.send_state, SendState::Sending | SendState::Failed(_));
+            // "sender, time, text", then the badge and the send state.
+            let mut label = labels::row_head(&r.sender_name, r.time, &text);
+            if let Some(badge) = self.pool_badge(r) {
+                label.push_str(", ");
+                label.push_str(&badge);
+            }
+            let body = div()
+                .when(muted, |d| d.text_color(self.tokens.text_muted))
+                .child(self.render_body(p, (account, room), r, text, cx))
+                .into_any_element();
+            (label, body)
+        };
+        if let Some(thread) = &r.thread {
+            label.push_str(", ");
+            label.push_str(&thread_rows::label_part(thread));
+        }
+        if r.pinned {
+            label.push_str(", pinned");
+        }
+        match r.send_state {
+            SendState::Sending => label.push_str(", sending"),
+            SendState::Failed(failure) => {
+                label.push_str(", not sent: ");
+                label.push_str(failure.text());
+            }
+            _ => {}
+        }
+        let frame = RowFrame {
+            view: "timeline",
+            id: format!("row-{p}"),
+            role: Role::Article,
+            panel: p,
+            place: (account, room),
+            row: r,
+            at: Some((at, *loaded)),
+            selected,
+            label,
+            select: Box::new(accounts::SelectRow { row: r.key.0 }),
+        };
+        let mut below = vec![body];
+        below.extend(self.render_row_thread(p, r));
+        below.extend(self.render_reactions(p, r));
+        self.row_frame(frame, below)
+            .child(self.hint_target(hints::HintAction::Row(panel, r.key)))
+            .when(selected, |d| {
+                d.aria_active_descendant()
+                    .child(self.render_row_buttons(p, account, r))
+            })
+            .into_any_element()
+    }
+
+    /// The shared-key badge of a row shown from another account's keys
+    /// (D46).
+    fn pool_badge(&self, r: &TimelineRow) -> Option<String> {
+        match r.pool {
+            Some(RowPool::Shown { by, .. }) => Some(row_actions::badge_text(&self.decrypter(by).1)),
+            _ => None,
+        }
+    }
+
+    /// A message as every panel draws it: the sender's avatar, then their
+    /// name in their colour with the time and the row's marks, what it
+    /// replies to, and `below`. A click selects the row.
+    pub(super) fn row_frame(&self, frame: RowFrame<'_>, below: Vec<AnyElement>) -> Stateful<Div> {
+        let t = &self.tokens;
+        let RowFrame {
+            view,
+            id,
+            role,
+            panel: p,
+            place: (account, room),
+            row: r,
+            at,
+            selected,
+            label,
+            select,
+        } = frame;
+        let key = r.key.0;
+        let small = |text: String| {
+            div()
+                .flex_none()
+                .text_size(scaled(11.))
+                .text_color(t.text_muted)
+                .child(text)
+        };
+        let head = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_x(px(8.))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(scaled(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(t.user(r.face.seed))
+                    .child(r.sender_name.clone()),
+            )
+            .children(
+                r.time
+                    .and_then(labels::clock)
+                    .map(|time| small(time).font_family(MONO).text_size(scaled(10.5))),
+            )
+            .when(r.edited, |d| d.child(small("edited".to_owned())))
+            .when(r.pinned, |d| {
+                d.child(
+                    small("pinned".to_owned())
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(4.))
+                        .child(icon(Icon::Pin, 10.).text_color(t.text_muted)),
+                )
+            })
+            .children(self.pool_badge(r).map(|badge| {
+                small(badge.clone())
+                    .id(SharedString::from(format!("badge-{p}-{key}")))
+                    .role(Role::Status)
+                    .aria_label(badge)
+                    .accessibility_id(format!("kyubi.panel.{view}.{p}.row.{key}.badge"))
+            }))
+            .children(send_status(view, p, r, t));
+        // One edge at most: the selection's says where the keys act, so it
+        // goes before a mention's.
+        let edge = if selected {
+            Some((t.link, 2.))
+        } else if r.mention {
+            Some((t.accent, 2.5))
+        } else {
+            None
+        };
+        let back: Option<Hsla> = if selected {
+            Some(t.selection)
+        } else if r.mention {
+            Some(t.mention_highlight)
+        } else if r.own {
+            Some(t.own_message)
+        } else {
+            None
+        };
+        div()
+            .id(SharedString::from(format!("{id}-{key}")))
+            .role(role)
+            .aria_label(label)
+            .aria_selected(selected)
+            .when_some(at, |d, (at, of)| {
+                d.aria_position_in_set(at + 1).aria_size_of_set(of)
+            })
+            .accessibility_id(format!("kyubi.panel.{view}.{p}.row.{key}"))
+            .on_a11y_action(
+                gpui::AccessibleAction::Click,
+                a11y::select_handler(Some(p), select.boxed_clone()),
+            )
+            .on_click(a11y::click_handler(Some(p), select))
+            .relative()
+            .w_full()
+            .px(px(10.))
+            .py(px(1.))
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .max_w(scaled(MEASURE))
+                    .px(px(10.))
+                    .py(px(6.))
+                    .flex()
+                    .flex_row()
+                    .gap(px(10.))
+                    .rounded(RADIUS_CONTROL)
+                    .when_some(back, gpui::Styled::bg)
+                    .when(back.is_none(), |d| d.hover(|d| d.bg(t.hover)))
+                    .children(edge.map(|(colour, width)| account_edge(colour, width)))
+                    .child(self.person_avatar(account, room, r.face, &r.sender_name, 28.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.))
+                            .line_height(relative(1.48))
+                            .child(head)
+                            .children(r.reply.as_deref().map(|reply| self.render_quote(reply)))
+                            .children(below),
+                    ),
+            )
+    }
+
+    /// The message a row replies to, on one line.
+    fn render_quote(&self, reply: &ReplyPreview) -> AnyElement {
+        let t = &self.tokens;
+        let body = reply.body.as_deref().map_or_else(
+            || "A message that is not loaded".to_owned(),
+            |body| body.split_whitespace().collect::<Vec<_>>().join(" "),
+        );
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(7.))
+            .px(px(8.))
+            .py(px(2.))
+            .border_l_2()
+            .border_color(t.border)
+            .rounded_r(px(3.))
+            .bg(t.code_background)
+            .text_size(scaled(11.8))
+            .when(!reply.sender_name.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.user(reply.face.seed))
+                        .child(reply.sender_name.clone()),
+                )
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(t.text_muted)
+                    .child(body),
+            )
+            .into_any_element()
+    }
+
+    /// The reactions under a message, the account's own outlined in the
+    /// accent. A click sends or takes back that reaction on the row, as
+    /// `timeline::React` with its key does.
+    fn render_reactions(&self, p: u64, r: &TimelineRow) -> Option<AnyElement> {
+        if r.reactions.is_empty() {
+            return None;
+        }
+        let t = &self.tokens;
+        let row = r.key.0;
+        let count = r.reactions.len();
+        let pill = |(i, reaction): (usize, &Reaction)| {
+            let Reaction { key, count: n, own } = reaction;
+            let own = *own;
+            let mine = if own { ", with yours" } else { "" };
+            div()
+                .id(SharedString::from(format!("reaction-{p}-{row}-{i}")))
+                .role(Role::Button)
+                .aria_label(format!("{key} {n}{mine}"))
+                .aria_toggled(own.into())
+                .aria_position_in_set(i + 1)
+                .aria_size_of_set(count)
+                .accessibility_id(format!(
+                    "kyubi.panel.timeline.{p}.row.{row}.reaction.{}",
+                    i + 1
+                ))
+                .on_click(click_all(
+                    p,
+                    vec![
+                        Box::new(accounts::SelectRow { row }),
+                        Box::new(accounts::React { key: key.clone() }),
+                    ],
+                ))
+                .cursor_pointer()
+                .h(px(21.))
+                .px(px(8.))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(5.))
+                .rounded_full()
+                .border_1()
+                .text_size(scaled(11.))
+                .line_height(relative(1.))
+                .map(|d| {
+                    if own {
+                        d.border_color(t.accent).bg(t.mention_highlight)
+                    } else {
+                        d.border_color(t.divider)
+                            .bg(t.surface_raised)
+                            .text_color(t.text_muted)
+                            .hover(|d| d.border_color(t.border))
+                    }
+                })
+                .child(div().max_w(px(160.)).truncate().child(key.clone()))
+                .child(div().font_family(MONO).child(n.to_string()))
+        };
+        Some(
+            div()
+                .id(SharedString::from(format!("reactions-{p}-{row}")))
+                .role(Role::List)
+                .aria_label("Reactions")
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.row.{row}.reactions"))
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap(px(5.))
+                .pt(px(2.))
+                .children(r.reactions.iter().enumerate().map(pill))
+                .into_any_element(),
+        )
+    }
+
+    /// What can be done with the selected message, each beside its key.
+    /// The buttons float over the row's top right corner, so selecting a
+    /// row never changes its height.
+    /// In a narrow panel they are icons alone.
+    fn render_row_buttons(&self, p: u64, account: usize, r: &TimelineRow) -> AnyElement {
+        let t = &self.tokens;
+        let wide = self.row_buttons(p, account, r, true);
+        let narrow = self.row_buttons(p, account, r, false);
+        let back = t.overlay;
+        let edge = t.divider;
+        container_query(move |size, window, _| {
+            let buttons = if size.width < ROW_BUTTONS.to_pixels(window.rem_size()) {
+                narrow
+            } else {
+                wide
+            };
+            div()
+                .w_full()
+                .max_w(scaled(MEASURE - 12.))
+                .flex()
+                .flex_row()
+                .justify_end()
+                .child(
+                    div()
+                        .occlude()
+                        .flex()
+                        .flex_row()
+                        .p(px(1.))
+                        .rounded(RADIUS_CONTROL)
+                        .border_1()
+                        .border_color(edge)
+                        .bg(back)
+                        .children(buttons),
+                )
+        })
+        .absolute()
+        // Beside the sender's name, clear of the message's first line.
+        .top(px(1.))
+        .left(px(16.))
+        .right(px(16.))
+        .w_auto()
+        .h(px(26.))
+        .into_any_element()
+    }
+
+    /// The buttons of [`Self::render_row_buttons`], each with its key and its
+    /// name where they are `named`.
+    fn row_buttons(&self, p: u64, account: usize, r: &TimelineRow, named: bool) -> Vec<AnyElement> {
+        let t = &self.tokens;
+        let row = r.key.0;
+        let threads = self.features.account_active(account, THREADS) == Some(true);
+        let button = |name: &'static str, label: &'static str, which: Icon, act: RowButton| {
+            div()
+                .id(SharedString::from(format!("row-{name}-{p}-{row}")))
+                .role(Role::Button)
+                .aria_label(label)
+                .tooltip(tip(label))
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.row.{row}.{name}"))
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
+                    window.dispatch_action(Box::new(accounts::SelectRow { row }), cx);
+                    if let Some(action) = act.action(cx) {
+                        window.dispatch_action(action, cx);
+                    }
+                })
+                .cursor_pointer()
+                .px(px(6.))
+                .py(px(2.))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(5.))
+                .rounded(px(3.))
+                .text_size(scaled(11.5))
+                .text_color(t.text_muted)
+                .hover(|d| d.bg(t.hover).text_color(t.text))
+                .map(|d| {
+                    if named {
+                        d.children(
+                            self.frame_keys
+                                .row_button(p, name)
+                                .map(|keys| self.key_cap(&keys)),
+                        )
+                        .child(label)
+                    } else {
+                        d.child(icon(which, 13.).text_color(t.text_muted))
+                    }
+                })
+                .into_any_element()
+        };
+        let mut buttons = vec![button("reply", "Reply", Icon::Reply, RowButton::Reply)];
+        if threads {
+            buttons.push(button(
+                "open_thread",
+                "Thread",
+                Icon::Thread,
+                RowButton::Thread,
+            ));
+        }
+        buttons.push(button("react", "Thumbs up", Icon::React, RowButton::React));
+        buttons.push(button("source", "Source", Icon::Source, RowButton::Source));
+        buttons
+    }
+
+    /// A rule between rows: a day's start, where the account had read to,
+    /// or the start of the room. It is no message, so the selection passes
+    /// over it.
+    fn render_divider_row(&self, divider: Divider) -> AnyElement {
+        let t = &self.tokens;
+        let (text, colour, line) = match divider {
+            Divider::Day(ms) => match labels::day(ms) {
+                Some(day) => (day, t.text_muted, t.divider),
+                None => return div().into_any_element(),
+            },
+            Divider::ReadMarker => ("New messages".to_owned(), t.accent, t.accent),
+            Divider::Start => ("The start of this room".to_owned(), t.text_muted, t.divider),
+        };
+        let rule = || div().flex_1().h(px(1.)).bg(line);
+        div()
+            .w_full()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(10.))
+            .px(px(14.))
+            .py(px(7.))
+            .font_family(MONO)
+            .text_size(scaled(11.))
+            .text_color(colour)
+            .child(rule())
+            .child(text)
+            .child(rule())
+            .into_any_element()
+    }
+}
+
+/// A bar down the left edge of what it is put in, which is `relative`.
+pub(super) fn account_edge(colour: Hsla, width: f32) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .top_0()
+        .bottom_0()
+        .w(px(width))
+        .rounded_l(RADIUS_CONTROL)
+        .bg(colour)
+}
+
+/// A button of the selected message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RowButton {
+    Reply,
+    Thread,
+    React,
+    Source,
+}
+
+impl RowButton {
+    /// Every button, with the name in its `accessibility_id`.
+    pub(super) const ALL: [(&'static str, Self); 4] = [
+        ("reply", Self::Reply),
+        ("open_thread", Self::Thread),
+        ("react", Self::React),
+        ("source", Self::Source),
+    ];
+
+    /// The action it dispatches: none for the threads module's in a build
+    /// without it.
+    pub(super) fn action(self, cx: &App) -> Option<Box<dyn Action>> {
+        Some(match self {
+            Self::Reply => Box::new(accounts::Reply),
+            Self::Thread => return cx.build_action(OPEN_THREAD, None).ok(),
+            Self::React => Box::new(accounts::React {
+                key: "\u{1f44d}".to_owned(),
+            }),
+            Self::Source => Box::new(accounts::ViewSource),
+        })
+    }
+}

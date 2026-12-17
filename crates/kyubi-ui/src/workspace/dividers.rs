@@ -92,7 +92,7 @@ impl Workspace {
                 );
             })
             .flex_none()
-            .bg(self.tokens.border);
+            .bg(self.tokens.divider);
         match axis {
             Axis::Horizontal => divider.w(px(1.)).h_full(),
             Axis::Vertical => divider.h(px(1.)).w_full(),
