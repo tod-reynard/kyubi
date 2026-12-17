@@ -57,7 +57,7 @@ fn type_name(row: &TimelineRow) -> String {
         RowContent::Message { .. }
         | RowContent::Undecryptable
         | RowContent::Other
-        | RowContent::Virtual => String::new(),
+        | RowContent::Virtual(_) => String::new(),
     }
 }
 
@@ -153,21 +153,12 @@ fn draw_fallback(row: &TimelineRow, lines: FallbackLines, tokens: &Tokens) -> Dr
     }
     let first = if stub {
         div()
-            .text_color(tokens.muted)
+            .text_color(tokens.text_muted)
             .child(text)
             .into_any_element()
     } else {
-        div()
-            .flex()
-            .flex_row()
-            .gap_2()
-            .child(
-                div()
-                    .text_color(tokens.accent)
-                    .child(row.sender_name.clone()),
-            )
-            .child(text)
-            .into_any_element()
+        // The panel's row names the sender (`workspace::timeline_view`).
+        div().child(text).into_any_element()
     };
     let mut marks = tag;
     if let Some(note) = fallback.note {
@@ -180,7 +171,7 @@ fn draw_fallback(row: &TimelineRow, lines: FallbackLines, tokens: &Tokens) -> Dr
         .flex_col()
         .child(first)
         .when(!stub, |d| {
-            d.child(div().text_sm().text_color(tokens.muted).child(marks))
+            d.child(div().text_sm().text_color(tokens.text_muted).child(marks))
         })
         .into_any_element();
     DrawnRow { label, body }

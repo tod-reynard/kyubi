@@ -161,6 +161,8 @@ fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel {
         strip: eyeball_im::Vector::new(),
         tab_rooms: eyeball_im::Vector::new(),
         tab_rooms_for: None,
+        space_children: Vec::new(),
+        own_profile: None,
     };
     model.rooms.push_back(RoomEntry {
         messages: 0,
@@ -169,6 +171,11 @@ fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel {
         name: "general".to_owned(),
         direct: false,
         highlights: 0,
+        space: false,
+        encrypted: true,
+        topic: None,
+        face: kyubi_matrix::account::avatars::Face::default(),
+        address: "#room:example.org".to_owned(),
     });
     model
 }
@@ -552,6 +559,11 @@ fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows::TimelineR
         poll: None,
         thread: None,
         pinned,
+        face: kyubi_matrix::account::avatars::Face::default(),
+        mention: false,
+        edited: false,
+        reply: None,
+        reactions: Vec::new(),
     }
 }
 
@@ -803,6 +815,11 @@ fn the_navigator_reports_its_selected_room(cx: &mut TestAppContext) {
                     name: name.to_owned(),
                     direct: false,
                     highlights: 0,
+                    space: false,
+                    encrypted: true,
+                    topic: None,
+                    face: kyubi_matrix::account::avatars::Face::default(),
+                    address: "#room:example.org".to_owned(),
                 });
             }
             model.tab_rooms_for = Some(tab);
@@ -1262,6 +1279,47 @@ impl AccountHandle for Membered {
     }
 }
 
+/// An empty composer says whether the message will be encrypted, as which
+/// user it goes out and to which room, by identifiers that no other account
+/// or room shares (D92).
+#[gpui::test]
+fn the_composers_hint_names_the_user_and_the_room(cx: &mut TestAppContext) {
+    use kyubi_matrix::account::avatars::{Face, Profile};
+
+    use super::Workspace;
+    let (workspace, cx) = workspace(
+        cx,
+        Arc::new(Membered {
+            acct: AcctId::new_random(),
+            seen: Reports::default(),
+        }),
+    );
+    workspace.update(cx, |ws, _| {
+        let Some(model) = ws.accounts.get_mut(0) else {
+            return;
+        };
+        model.own_profile = Some(Profile {
+            display_name: Some("Ada".to_owned()),
+            user_id: "@ada:example.org".to_owned(),
+            face: Face::default(),
+        });
+        assert_eq!(
+            Workspace::composer_hint(model, RoomKey(1)),
+            "Send encrypted as @ada:example.org to #room:example.org"
+        );
+        if let Some(entry) = model.rooms.get_mut(0) {
+            entry.encrypted = false;
+            entry.address = "!id:example.org".to_owned();
+        }
+        assert_eq!(
+            Workspace::composer_hint(model, RoomKey(1)),
+            "Send unencrypted as @ada:example.org to !id:example.org"
+        );
+        let logged = format!("{:?} {:?}", model.rooms, model.own_profile);
+        assert!(!logged.contains("example.org"), "{logged}");
+    });
+}
+
 /// The member list room 1's actor sends: this account and another joined
 /// member without a display name.
 pub(super) fn members_two() -> kyubi_matrix::account::members::MembersEvent {
@@ -1270,10 +1328,12 @@ pub(super) fn members_two() -> kyubi_matrix::account::members::MembersEvent {
     let joined = |user, display_name: Option<&str>, own| Member {
         user: UserKey(user),
         display_name: display_name.map(ToOwned::to_owned),
+        user_id: format!("@user{user}:example.org"),
         own,
         membership: Membership::Joined,
         power: Power::Level(0),
         role: Role::User,
+        face: kyubi_matrix::account::avatars::Face::default(),
     };
     MembersEvent::List {
         room: RoomKey(1),
@@ -1725,6 +1785,10 @@ fn open_and_join_do_what_the_core_answers(cx: &mut TestAppContext) {
 
 /// The members view's own tests (`view_tests/members.rs`).
 mod members;
+
+/// The navigator's tree, filter and reveal, the avatars and the member
+/// sidebar (`view_tests/navigator.rs`).
+mod navigator;
 
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
@@ -2785,6 +2849,7 @@ fn space_tab(key: u64, name: &str) -> SpaceTab {
     SpaceTab {
         space: RoomKey(key),
         name: name.to_owned(),
+        face: kyubi_matrix::account::avatars::Face::default(),
     }
 }
 

@@ -461,7 +461,7 @@ impl Workspace {
                 .aria_label(text.clone())
                 .accessibility_id(format!("kyubi.panel.timeline.{p}.link"))
                 .border_1()
-                .border_color(t.border)
+                .border_color(t.divider)
                 .p_1()
                 .flex()
                 .flex_col()
@@ -473,7 +473,7 @@ impl Workspace {
                         .flex()
                         .flex_row()
                         .gap_2()
-                        .text_color(t.muted)
+                        .text_color(t.text_muted)
                         .children(ask.keys()),
                 )
                 .into_any_element(),

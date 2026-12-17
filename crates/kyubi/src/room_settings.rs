@@ -29,14 +29,15 @@ pub(crate) fn serve(mut lookups: mpsc::UnboundedReceiver<RoomLookup>, cx: &mut A
                 cx.try_global::<kyubi_ui::settings::SettingsGlobal>()
                     .map_or_else(
                         || vec![None; lookup.keys.len()],
-                        |settings| {
-                            settings.0.room_values(
+                        |settings| match &lookup.room_id {
+                            Some(room) => settings.0.room_values(
                                 &lookup.account,
-                                lookup.room_id.as_str(),
+                                room.as_str(),
                                 lookup.facts,
                                 &lookup.graph,
                                 &lookup.keys,
-                            )
+                            ),
+                            None => settings.0.account_values(&lookup.account, &lookup.keys),
                         },
                     )
             });

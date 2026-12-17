@@ -41,6 +41,8 @@ fn inventory_collects_every_first_setting() {
         "timeline.event_visibility",
         "timeline.unsupported_events",
         "privacy.device_name",
+        "privacy.media.autoload",
+        "privacy.media.autoload_other_servers",
         "privacy.receipts.public",
         "privacy.attachments.strip",
         "privacy.attachments.original_quality",
@@ -93,6 +95,8 @@ fn defaults_are_the_documented_ones() {
         ("timeline.event_visibility", json!({})),
         ("timeline.unsupported_events", json!("show")),
         ("privacy.device_name", json!("")),
+        ("privacy.media.autoload", json!("joined")),
+        ("privacy.media.autoload_other_servers", json!(true)),
         ("privacy.receipts.public", json!(false)),
         ("privacy.attachments.strip", json!(true)),
         ("privacy.attachments.original_quality", json!(false)),
@@ -196,6 +200,11 @@ fn documented_scopes_and_merge_kinds() {
     assert_eq!(meta("composer.send_key").max_scope, Scope::Room);
     assert_eq!(meta("timeline.unsupported_events").max_scope, Scope::Room);
     assert_eq!(meta("privacy.typing.send").max_scope, Scope::Room);
+    assert_eq!(meta("privacy.media.autoload").max_scope, Scope::Room);
+    assert_eq!(
+        meta("privacy.media.autoload_other_servers").max_scope,
+        Scope::Room
+    );
     assert_eq!(meta("composer.confirm_send").max_scope, Scope::Room);
     // configuration.md's notification rows: room scope but for the label.
     assert_eq!(meta("notifications.content").max_scope, Scope::Room);

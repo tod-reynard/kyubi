@@ -16,14 +16,16 @@
 
 use std::sync::Arc;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Image, ImageFormat, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     img, px,
 };
-use kyubi_feature_api::widgets::{ButtonAction, WidgetKit};
+use kyubi_feature_api::widgets::{ButtonAction, Choice, WidgetKit};
 
-use crate::theme::Tokens;
+use crate::assets::MONO;
+use crate::theme::{RADIUS_CONTROL, Tokens, scaled};
 
 /// The kit for one row: what its elements are named under.
 pub struct RowKit {
@@ -107,20 +109,22 @@ impl WidgetKit for RowKit {
             .flex()
             .flex_col()
             .gap_1()
-            .px_2()
-            .py_1()
-            .rounded_md()
+            .max_w(scaled(440.))
+            .px(px(12.))
+            .py(px(9.))
+            .rounded(RADIUS_CONTROL)
             .border_1()
-            .border_color(self.tokens.border)
+            .border_color(self.tokens.divider)
+            .bg(self.tokens.surface_raised)
             .child(body)
             .into_any_element()
     }
 
-    fn sender_line(&self, sender: SharedString) -> AnyElement {
-        div()
-            .text_color(self.tokens.accent)
-            .child(sender)
-            .into_any_element()
+    /// Nothing: every panel that draws a module's row names the sender
+    /// above it, beside their avatar (`workspace::timeline_view`).
+    fn sender_line(&self, _sender: SharedString) -> AnyElement {
+        // Out of the flow, so a column leaves no gap for it.
+        div().absolute().into_any_element()
     }
 
     fn reaction_row(&self, reactions: &[(SharedString, usize)]) -> AnyElement {
@@ -143,7 +147,7 @@ impl WidgetKit for RowKit {
                     .px_1()
                     .rounded_sm()
                     .border_1()
-                    .border_color(self.tokens.border)
+                    .border_color(self.tokens.divider)
                     .text_sm()
                     .child(format!("{key} {n}"))
             }))
@@ -158,7 +162,7 @@ impl WidgetKit for RowKit {
                 .into_any_element(),
             // Bytes of another format are not decoded: the label stands in.
             None => div()
-                .text_color(self.tokens.muted)
+                .text_color(self.tokens.text_muted)
                 .child(label.clone())
                 .into_any_element(),
         };
@@ -181,16 +185,103 @@ impl WidgetKit for RowKit {
             .role(gpui::Role::Button)
             .aria_label(label.clone())
             .accessibility_id(self.a11y(part))
-            .px_2()
-            .rounded_md()
+            .flex_none()
+            .px(px(10.))
+            .py(px(3.))
+            .rounded(RADIUS_CONTROL)
             .border_1()
-            .border_color(tokens.border)
-            .hover(move |s| s.bg(tokens.accent_bg))
+            .border_color(tokens.divider)
+            .bg(tokens.surface_raised)
+            .text_size(scaled(12.))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .hover(move |s| s.border_color(tokens.border))
             .cursor_pointer()
             .on_click(move |_, window: &mut Window, cx: &mut App| {
+                cx.stop_propagation();
                 dispatch(&action, window, cx);
             })
             .child(label)
+            .into_any_element()
+    }
+
+    fn choice(&self, choice: Choice) -> AnyElement {
+        let t = &self.tokens;
+        let Choice {
+            id,
+            text,
+            label,
+            detail,
+            share,
+            chosen,
+            action,
+        } = choice;
+        let part = if part_ok(id) { id } else { "choice" };
+        let mark = div()
+            .flex_none()
+            .size(px(11.))
+            .rounded_full()
+            .border_1()
+            .border_color(if chosen { t.accent } else { t.border })
+            .when(chosen, |d| {
+                d.flex()
+                    .items_center()
+                    .justify_center()
+                    .child(div().size(px(5.)).rounded_full().bg(t.accent))
+            });
+        let hover = t.border;
+        div()
+            .id(self.id(&format!("choice-{part}")))
+            .role(if action.is_some() {
+                gpui::Role::Button
+            } else {
+                gpui::Role::ListItem
+            })
+            .aria_label(label)
+            .accessibility_id(self.a11y(part))
+            .relative()
+            .w_full()
+            .overflow_hidden()
+            .rounded(RADIUS_CONTROL)
+            .border_1()
+            .border_color(if chosen { t.accent } else { t.divider })
+            .bg(t.surface)
+            .when_some(action, |d, action| {
+                d.cursor_pointer()
+                    .hover(move |d| d.border_color(hover))
+                    .on_click(move |_, window: &mut Window, cx: &mut App| {
+                        cx.stop_propagation();
+                        dispatch(&action, window, cx);
+                    })
+            })
+            .children(share.map(|share| {
+                div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(gpui::relative(f32::from(share.min(100)) / 100.))
+                    .bg(if chosen { t.mention_highlight } else { t.hover })
+            }))
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(9.))
+                    .py(px(5.))
+                    .child(mark)
+                    .child(div().flex_1().min_w_0().child(text))
+                    .children(detail.map(|detail| {
+                        div()
+                            .flex_none()
+                            .font_family(MONO)
+                            .text_size(scaled(11.))
+                            .text_color(t.text_muted)
+                            .child(detail)
+                    })),
+            )
             .into_any_element()
     }
 }

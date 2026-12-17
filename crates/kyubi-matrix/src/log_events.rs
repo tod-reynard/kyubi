@@ -180,6 +180,13 @@ pub const ACCOUNT_RECEIPT_SENT: &str = "account.receipt_sent";
 /// An automatic read receipt or typing notice failed; `kind` as for
 /// `account.receipt_sent`, `reason` a written-out word.
 pub const ACCOUNT_RECEIPT_FAILED: &str = "account.receipt_failed";
+/// An avatar the UI asked for was loaded, held back or not loaded;
+/// `outcome` is `loaded`, `held`, `failed` or `refused` (bytes that are no
+/// image kyubi decodes).
+pub const ACCOUNT_AVATAR: &str = "account.avatar";
+/// The bundled typefaces could not be given to the text system, so the
+/// platform's own are drawn; `count` is how many font files there are.
+pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
 /// A space's child was added or removed under the core's permit; `add`
 /// says which, `ok` whether the SDK's edit succeeded.
 pub const ACCOUNT_SPACE_EDITED: &str = "account.space_edited";
@@ -522,6 +529,16 @@ pub const EVENTS: &[EventDecl] = &[
             ("public", "boolean"),
             ("sent", "boolean"),
         ],
+    },
+    EventDecl {
+        name: UI_FONTS_NOT_LOADED,
+        level: "warn",
+        fields: &[("count", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_AVATAR,
+        level: "debug",
+        fields: &[("outcome", "string")],
     },
     EventDecl {
         name: ACCOUNT_RECEIPT_FAILED,

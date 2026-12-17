@@ -37,6 +37,15 @@ const MAX_SIDE: u32 = 16_384;
 /// The most memory a decoder may allocate, in bytes: `image`'s own default.
 const MAX_ALLOC: u64 = 512 * 1024 * 1024;
 
+/// What a decoder may take of the machine.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Bounds {
+    /// The largest width or height, in pixels.
+    pub side: u32,
+    /// The most memory it may allocate, in bytes.
+    pub alloc: u64,
+}
+
 /// An image format kyubi decodes itself: the four raster formats of AT-1's
 /// allow-list. HEIC and AVIF go through the user's ffmpeg (D51) and have no
 /// decoder here.
@@ -102,12 +111,25 @@ pub enum OutputFormat {
 /// exceed the limits, [`MediaError::Colour`] when the profile cannot be
 /// converted.
 pub fn prepare(format: ImageFormat, bytes: &[u8]) -> Result<DynamicImage, MediaError> {
+    let bounds = Bounds {
+        side: MAX_SIDE,
+        alloc: MAX_ALLOC,
+    };
+    prepare_within(format, bytes, bounds)
+}
+
+/// [`prepare`] under `bounds`.
+pub(crate) fn prepare_within(
+    format: ImageFormat,
+    bytes: &[u8],
+    bounds: Bounds,
+) -> Result<DynamicImage, MediaError> {
     let cursor = Cursor::new(bytes);
     let decoded = match format {
-        ImageFormat::Jpeg => decode(JpegDecoder::new(cursor)),
-        ImageFormat::Png => decode(PngDecoder::new(cursor)),
-        ImageFormat::Gif => decode(GifDecoder::new(cursor)),
-        ImageFormat::Webp => decode(WebPDecoder::new(cursor)),
+        ImageFormat::Jpeg => decode(JpegDecoder::new(cursor), bounds),
+        ImageFormat::Png => decode(PngDecoder::new(cursor), bounds),
+        ImageFormat::Gif => decode(GifDecoder::new(cursor), bounds),
+        ImageFormat::Webp => decode(WebPDecoder::new(cursor), bounds),
     }?;
     let mut image = decoded.image;
     image.apply_orientation(orientation(orientation_transform(decoded.tag)));
@@ -166,12 +188,15 @@ struct Decoded {
     tag: u16,
 }
 
-fn decode<D: ImageDecoder>(decoder: image::ImageResult<D>) -> Result<Decoded, MediaError> {
+fn decode<D: ImageDecoder>(
+    decoder: image::ImageResult<D>,
+    bounds: Bounds,
+) -> Result<Decoded, MediaError> {
     let mut decoder = decoder.map_err(|_decode| MediaError::Decode)?;
     let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_SIDE);
-    limits.max_image_height = Some(MAX_SIDE);
-    limits.max_alloc = Some(MAX_ALLOC);
+    limits.max_image_width = Some(bounds.side);
+    limits.max_image_height = Some(bounds.side);
+    limits.max_alloc = Some(bounds.alloc);
     decoder
         .set_limits(limits)
         .map_err(|_limits| MediaError::Decode)?;

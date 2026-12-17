@@ -1036,7 +1036,7 @@ security-ordered, with the safe end first.
 
 | Key | Values (default in bold) | Max scope | Merge | Notes |
 |---|---|---|---|---|
-| `appearance.mode` | **`system`**, `light`, `dark` | application | replace | R3. Application scope while gpui-component's theme is one global ([ui-and-keyboard.md](ui-and-keyboard.md#themes-and-appearance)) |
+| `appearance.mode` | **`system`**, `light`, `dark` | application | replace | R3. Read since 2026-12-16. Application scope while gpui-component's theme is one global ([ui-and-keyboard.md](ui-and-keyboard.md#themes-and-appearance)) |
 | `appearance.light_theme` | theme name (runtime enum), default `kyubi-light` | application | replace | same reason |
 | `appearance.dark_theme` | theme name (runtime enum), default `kyubi-dark` | application | replace | same reason |
 | `keymap.preset` | `vim-like`, `standard` | application | replace | the default keymap's preset; default `vim-like` ([D28](architecture.md#decision-records)); read at startup |
@@ -1063,7 +1063,8 @@ security-ordered, with the safe end first.
 | `privacy.attachments.max_dimension` | pixels, 1 to 16384, default 2048 | application | replace | long-edge cap when re-encoding ([D85](architecture.md#decision-records)). Registered 2026-12-13; the bounds are the schema's `minimum` and `maximum`, and a typed read refuses a value outside them too. Not applied yet: the re-encode waits on AT-20 to AT-23 changing for D85 ([TODO.md](../TODO.md), "Attachments: what is left") |
 | `privacy.attachments.jpeg_quality` | 1 to 100, default 85 | application | replace | the quality a re-encoded image is written at as JPEG ([D85](architecture.md#decision-records)). Registered 2026-12-13, bounded as `max_dimension` is; not applied yet, for the same reason |
 | `privacy.attachments.ffmpeg_path` | path or `none`, default unset | application | replace | restricted. Unset, kyubi looks for `ffmpeg` on `PATH` when an image needs it (HEIC or AVIF, [D51](architecture.md#decision-records)) and uses it only after the user approves its full path once; the answer is written here, a path or `none`, so it is asked once. Never used for `tor` and `tor-external` accounts until a test shows ffmpeg's whitelists stop all network access ([Q107](open-questions.md#settled-by-a-test-or-prototype)). ffmpeg's egress inventory row is 48 ([privacy-and-security.md](privacy-and-security.md#the-inventory)). Registered 2026-12-12 as text: a path, `none`, or empty for unset, the default; not applied yet: `kyubi-media` can run the ffmpeg it names, but the account actor gives it none until the re-encode is built (AT-22 and AT-23 change first for [D85](architecture.md#decision-records)) and [Q300](open-questions.md#for-the-user) is answered ([TODO.md](../TODO.md), "HEIC and AVIF through the user's ffmpeg") |
-| `privacy.media.autoload` | `never`, **`joined`**, `all` | room | replace | ordered; also limited by `m.media_preview_config` |
+| `privacy.media.autoload` | `never`, **`joined`**, `all` | room | replace | ordered; also limited by `m.media_preview_config`. Registered 2026-12-16 and read for every avatar; a message's media is not shown yet |
+| `privacy.media.autoload_other_servers` | `false`, **`true`** | room | replace | ordered; `false` holds back what another server than the account's own hosts until it is clicked ([D78](architecture.md#decision-records), Q160). Registered 2026-12-16 |
 | `privacy.receipts.public` | **`false`**, `true` | room | replace | ordered |
 | `privacy.typing.send` | **`false`**, `true` | room | replace | ordered |
 | `privacy.presence.publish` | **`false`**, `true` | account | replace | ordered; effect account |

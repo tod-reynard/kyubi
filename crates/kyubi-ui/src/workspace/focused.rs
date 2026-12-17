@@ -69,6 +69,7 @@ use kyubi_matrix::account::actor::{Command, PageAnswer, diff_kind, page_reply};
 use kyubi_matrix::account::focused::{FocusCommand, FocusEvent, FocusTarget};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState, TimelineRow};
 
+use super::timeline_view::RowFrame;
 use super::{PanelKind, Workspace, row_actions};
 use crate::snapshot::{ModelSnap, RowSnap};
 
@@ -221,7 +222,7 @@ impl FocusedPanel {
 /// draws it as one line saying it does not draw it.
 fn row_kind(row: &TimelineRow) -> RowKind {
     match row.content {
-        RowContent::Virtual => RowKind::Virtual,
+        RowContent::Virtual(_) => RowKind::Virtual,
         RowContent::Message { .. } => RowKind::Message,
         RowContent::Undecryptable => RowKind::Undecryptable,
         RowContent::Other => RowKind::Other,
@@ -343,7 +344,7 @@ fn row_text(ws: &Workspace, row: &TimelineRow) -> Option<String> {
             Some(row_actions::hidden_text(&ws.decrypter(by).1))
         }
         (RowContent::Undecryptable, _) => Some(row_actions::UNDECRYPTABLE_TEXT.to_owned()),
-        (RowContent::Virtual, _) => None,
+        (RowContent::Virtual(_), _) => None,
         _ => Some("An event this panel does not draw".to_owned()),
     }
 }
@@ -609,7 +610,7 @@ impl Workspace {
                         .aria_label(state)
                         .accessibility_id(format!("kyubi.panel.{EVENT_VIEW}.{p}.state"))
                         .text_sm()
-                        .text_color(t.muted)
+                        .text_color(t.text_muted)
                         .child(state),
                 )
             })
@@ -631,7 +632,6 @@ impl Workspace {
     /// Draws row `ix` of event panel `focus`: a row nothing draws, such as
     /// a day divider, is an item without height.
     fn render_focused_row(&self, panel: PanelId, focus: u64, ix: usize) -> AnyElement {
-        let t = &self.tokens;
         let p = panel.raw();
         let Some(focused) = self.focused.contexts.get(&focus) else {
             return div().into_any_element();
@@ -653,30 +653,19 @@ impl Workspace {
             label.push_str(", ");
             label.push_str(b);
         }
-        div()
-            .id(SharedString::from(format!("event-{p}-row-{key}")))
-            .role(Role::ListItem)
-            .aria_label(label)
-            .aria_selected(selected)
-            .accessibility_id(format!("kyubi.panel.{EVENT_VIEW}.{p}.row.{key}"))
-            .on_a11y_action(
-                gpui::AccessibleAction::Click,
-                crate::a11y::select_handler(Some(p), Box::new(actions::SelectRow { row: key })),
-            )
-            .px_1()
-            .pb_1()
-            .rounded_sm()
-            .when(selected, |d| d.bg(t.accent_bg).text_color(t.fg))
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(t.muted)
-                    .child(row.sender_name.clone()),
-            )
-            .child(text)
-            .when_some(badge, |d, badge| {
-                d.child(div().text_sm().text_color(t.muted).child(badge))
-            })
+        let frame = RowFrame {
+            view: EVENT_VIEW,
+            id: format!("event-{p}-row"),
+            role: Role::ListItem,
+            panel: p,
+            place: (focused.account, focused.room),
+            row,
+            at: None,
+            selected,
+            label,
+            select: Box::new(actions::SelectRow { row: key }),
+        };
+        self.row_frame(frame, vec![div().child(text).into_any_element()])
             .into_any_element()
     }
 
@@ -688,7 +677,7 @@ impl Workspace {
         let rows = focused
             .rows
             .iter()
-            .filter(|r| !matches!(r.content, RowContent::Virtual))
+            .filter(|r| !matches!(r.content, RowContent::Virtual(_)))
             .map(|r| RowSnap {
                 key: r.key.0,
                 sender: r.sender.map(|s| s.0),

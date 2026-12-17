@@ -25,8 +25,12 @@ mod do_answers;
 mod markers;
 #[path = "layout/profiles.rs"]
 mod profiles;
+#[path = "core/room_tree.rs"]
+mod room_tree;
 #[path = "core/unread_wait.rs"]
 mod unread_wait;
+#[path = "core/user_colours.rs"]
+mod user_colours;
 
 const START: u64 = 1;
 

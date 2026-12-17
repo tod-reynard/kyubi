@@ -546,6 +546,11 @@ URL becomes `Resource::Uri`. Kyubi's use of each `ImageSource` variant:
 | `Render` | media kyubi decodes itself |
 | `Custom` | not planned |
 
+- **Avatars** (built 2026-12-16): `kyubi-media::avatar_png` decodes the
+  server's bytes in the actor, scales them down and writes a PNG, and
+  `workspace/avatars.rs` gives that PNG to `img()` as an `Image`, kept
+  by account and interned key. Drawing only reads the workspace, so a
+  missing avatar is asked for over a channel and not in the frame.
 - **Size.** When the event's `info` carries `w` and `h`, the row
   reserves the scaled box at once, so its height never changes. Without
   them it reports itself not ready with `set_item_measurement_readiness`
@@ -609,6 +614,11 @@ The `Workspace` entity of every window subscribes with
 converts to the core's enum, asks the core and applies the answer with
 `Theme::change`. Never call `Theme::sync_system_appearance`: it chooses
 the mode without `appearance.mode`.
+
+Sizes go through `crate::theme::scaled(px)`, which follows the text
+size, and the bundled faces are `crate::assets::{SANS, MONO}`, added to
+the text system before the first window. A row's parts that depend on
+its width, such as its buttons, ask a `container_query`.
 
 Kyubi's theme tokens are mapped onto gpui-component's `Theme` at load
 ([Theme files and tokens](../ui-and-keyboard.md#theme-files-and-tokens)).

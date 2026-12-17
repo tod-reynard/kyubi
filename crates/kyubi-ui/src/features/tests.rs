@@ -1044,6 +1044,11 @@ fn note_row(content: &serde_json::Value) -> TimelineRow {
             html: None,
             caption_html: None,
         })),
+        face: kyubi_matrix::account::avatars::Face::default(),
+        mention: false,
+        edited: false,
+        reply: None,
+        reactions: Vec::new(),
     }
 }
 
@@ -1184,7 +1189,7 @@ fn the_selection_reaches_module_and_fallback_rows() {
     other.content = RowContent::Other;
     assert!(!is_listed(&other, chosen(&on, UnsupportedEvents::Show)));
     let mut divider = row;
-    divider.content = RowContent::Virtual;
+    divider.content = RowContent::Virtual(kyubi_matrix::account::rows::Divider::ReadMarker);
     assert!(!is_listed(&divider, chosen(&on, UnsupportedEvents::Show)));
 }
 

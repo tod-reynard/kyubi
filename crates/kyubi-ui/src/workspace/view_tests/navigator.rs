@@ -1,0 +1,511 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! View tests of the navigator (`navigator.rs`) with a fake account: a
+//! space's rooms and subspaces as a tree whose folds are the user's, a room
+//! under every subspace that holds it (D38), the filter, and
+//! `navigator::RevealFocused`. With it, the avatars (`avatars.rs`), each
+//! asked for once and through the account that shows it, the member
+//! sidebar of a timeline (`members.rs`), and the theme `appearance.mode`
+//! chooses.
+
+use std::sync::{Arc, Mutex};
+
+use gpui::{Entity, TestAppContext, VisualTestContext};
+use kyubi_core::appearance::ThemeMode;
+use kyubi_core::layout::OpenKind;
+use kyubi_core::room_tree::SpaceChildren;
+use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
+use kyubi_matrix::account::avatars::{AvatarImage, AvatarKey, AvatarWant, Face};
+use kyubi_matrix::account::members::MembersCommand;
+use kyubi_matrix::account::rows::{RoomEntry, RoomKey, SpaceTab};
+use kyubi_matrix::storage::AcctId;
+use kyubi_settings::schema::FileFormat;
+use kyubi_settings::store::{Options, Settings};
+
+use super::super::Workspace;
+use super::super::members::actions as members;
+use super::{members_two, workspace, workspace_of};
+use crate::accounts::navigator as nav;
+use crate::snapshot::ModelSnap;
+
+/// What the fake heard that these tests are about.
+#[derive(Debug, PartialEq, Eq, Clone)]
+enum Said {
+    Browse(Tab),
+    Avatars(Vec<AvatarWant>),
+    Members(&'static str, u64),
+}
+
+type Heard = Arc<Mutex<Vec<Said>>>;
+
+struct Hearing {
+    acct: AcctId,
+    heard: Heard,
+}
+
+impl AccountHandle for Hearing {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        let said = match command {
+            Command::BrowseTab { tab } => Said::Browse(tab),
+            Command::LoadAvatars { wants } => Said::Avatars(wants),
+            Command::Members(MembersCommand::Open { room }) => Said::Members("open", room.0),
+            Command::Members(MembersCommand::Close { room }) => Said::Members("close", room.0),
+            _ => return Ok(()),
+        };
+        if let Ok(mut heard) = self.heard.lock() {
+            heard.push(said);
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+fn hearing() -> (Arc<dyn AccountHandle>, Heard) {
+    let heard = Heard::default();
+    let handle = Arc::new(Hearing {
+        acct: AcctId::new_random(),
+        heard: Arc::clone(&heard),
+    });
+    (handle, heard)
+}
+
+/// Takes what was heard so far.
+fn take(heard: &Heard) -> Vec<Said> {
+    heard
+        .lock()
+        .map_or_else(|_| Vec::new(), |mut h| std::mem::take(&mut *h))
+}
+
+fn entry(key: u64, name: &str, space: bool) -> RoomEntry {
+    RoomEntry {
+        messages: 0,
+        notifications: 0,
+        room: RoomKey(key),
+        name: name.to_owned(),
+        direct: false,
+        highlights: 0,
+        space,
+        encrypted: true,
+        topic: None,
+        face: Face::default(),
+        address: "#room:example.org".to_owned(),
+    }
+}
+
+/// The rooms of the test's space 10, "work": a room, "general", and two
+/// subspaces, "design" and "code", which both hold "reviews"; "design"
+/// holds "sketches" too, and "code" the subspace "deep" with "kernel".
+/// Room 2, "bob", is in no space.
+fn rooms() -> Vec<RoomEntry> {
+    vec![
+        entry(1, "general", false),
+        entry(2, "bob", false),
+        entry(10, "work", true),
+        entry(11, "design", true),
+        entry(12, "code", true),
+        entry(13, "deep", true),
+        entry(21, "reviews", false),
+        entry(22, "sketches", false),
+        entry(23, "kernel", false),
+    ]
+}
+
+/// Gives account 0 those rooms and answers the tab it browses, as its
+/// actor would.
+fn fill(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    workspace.update(cx, |ws, cx| {
+        let tab = ws.nav.tab;
+        if let Some(model) = ws.accounts.get_mut(0) {
+            let held = |space: u64, children: &[u64]| SpaceChildren {
+                space,
+                children: children.to_vec(),
+            };
+            model.rooms = rooms().into_iter().collect();
+            model.space_children = vec![
+                held(10, &[1, 11, 12]),
+                held(11, &[21, 22]),
+                held(12, &[21, 13]),
+                held(13, &[23]),
+            ];
+            let spaces: eyeball_im::Vector<SpaceTab> = std::iter::once(SpaceTab {
+                space: RoomKey(10),
+                name: "work".to_owned(),
+                face: Face::default(),
+            })
+            .collect();
+            model.spaces = spaces.clone();
+            model.strip = spaces;
+            let shown: &[u64] = match tab {
+                Tab::Outside => &[2],
+                Tab::Space(_) => &[1, 11, 12],
+            };
+            model.tab_rooms = rooms()
+                .into_iter()
+                .filter(|r| shown.contains(&r.room.0))
+                .collect();
+            model.tab_rooms_for = Some(tab);
+        }
+        ws.settle_reveal(cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+}
+
+/// A workspace whose navigator is focused and browses space 10.
+fn browsing(
+    cx: &mut TestAppContext,
+    handle: Arc<dyn AccountHandle>,
+) -> (Entity<Workspace>, &mut VisualTestContext) {
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_view(crate::views::ViewKind::Navigator, window, cx);
+        ws.browse_tab(Tab::Space(RoomKey(10)), cx);
+    });
+    fill(&workspace, cx);
+    (workspace, cx)
+}
+
+/// The navigator's rows, each as its name under its indentation, `>` for a
+/// folded space and `v` for an unfolded one, and the selected row's place.
+fn tree(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (Vec<String>, Option<usize>) {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let navigator = ws
+            .layout
+            .panels()
+            .into_iter()
+            .find_map(|p| match ws.panel_model(p, cx) {
+                Some(ModelSnap::Navigator { entries, .. }) => Some(entries),
+                _ => None,
+            });
+        let entries = navigator.unwrap_or_default();
+        let selected = entries.iter().position(|e| e.selected);
+        let rows = entries
+            .iter()
+            .map(|e| {
+                let mark = match (e.space, e.open) {
+                    (false, _) => "",
+                    (true, true) => "v ",
+                    (true, false) => "> ",
+                };
+                format!("{}{mark}{}", "  ".repeat(e.depth), e.name)
+            })
+            .collect();
+        (rows, selected)
+    })
+}
+
+/// A space's tree: its rooms before its subspaces, each subspace's rooms
+/// under it, and a room two subspaces hold under both. `h` folds a
+/// subspace or goes up to it, `l` unfolds it, `z` does either, `enter` on
+/// a subspace folds it and opens nothing, and the selection stays on what
+/// was folded.
+#[gpui::test]
+fn a_spaces_rooms_are_a_tree_that_folds(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    let whole = [
+        "general",
+        "v design",
+        "  reviews",
+        "  sketches",
+        "v code",
+        "  reviews",
+        "  v deep",
+        "    kernel",
+    ];
+    assert_eq!(
+        tree(&workspace, cx),
+        (whole.map(String::from).to_vec(), Some(0))
+    );
+
+    // Down to "sketches": up to its subspace, then fold that.
+    for _ in 0..3 {
+        cx.dispatch_action(nav::SelectNext);
+    }
+    cx.dispatch_action(nav::Collapse);
+    assert_eq!(tree(&workspace, cx).1, Some(1), "design, above sketches");
+    cx.dispatch_action(nav::Collapse);
+    let folded = [
+        "general",
+        "> design",
+        "v code",
+        "  reviews",
+        "  v deep",
+        "    kernel",
+    ];
+    assert_eq!(
+        tree(&workspace, cx),
+        (folded.map(String::from).to_vec(), Some(1))
+    );
+
+    cx.dispatch_action(nav::Expand);
+    assert_eq!(tree(&workspace, cx).0, whole.map(String::from));
+    cx.dispatch_action(nav::ToggleFold);
+    assert_eq!(tree(&workspace, cx).0, folded.map(String::from));
+    let open = cx.update(|_, cx| workspace.read(cx).layout.panels().len());
+    cx.dispatch_action(nav::Open);
+    cx.run_until_parked();
+    assert_eq!(tree(&workspace, cx).0, whole.map(String::from));
+    assert_eq!(
+        cx.update(|_, cx| workspace.read(cx).layout.panels().len()),
+        open,
+        "a space opens no panel"
+    );
+
+    // A plain room does not fold.
+    cx.dispatch_action(nav::SelectPrev);
+    cx.dispatch_action(nav::ToggleFold);
+    let status = cx.update(|_, cx| workspace.read(cx).status.clone());
+    assert_eq!(
+        status.as_deref(),
+        Some("Refused: the selected entry is no space")
+    );
+}
+
+/// The filter lists the matching rooms flat, once each and from folded
+/// subspaces too; clearing it gives the tree and its folds back.
+#[gpui::test]
+fn the_filter_lists_each_matching_room_once(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    cx.dispatch_action(nav::SelectNext);
+    cx.dispatch_action(nav::ToggleFold);
+    let folded = tree(&workspace, cx).0;
+    cx.dispatch_action(nav::FocusFilter);
+    cx.run_until_parked();
+    cx.simulate_input("rev");
+    cx.run_until_parked();
+    assert_eq!(tree(&workspace, cx), (vec!["reviews".to_owned()], Some(0)));
+    cx.dispatch_action(nav::ClearFilter);
+    cx.run_until_parked();
+    assert_eq!(tree(&workspace, cx), (folded, Some(0)));
+}
+
+/// `navigator::RevealFocused` browses a space that holds the open room,
+/// unfolds what is above it and selects it once the tab's rooms are here.
+#[gpui::test]
+fn the_open_room_is_revealed(cx: &mut TestAppContext) {
+    let (handle, heard) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    // Fold "deep", above "kernel", then look at the rooms outside spaces.
+    for _ in 0..6 {
+        cx.dispatch_action(nav::SelectNext);
+    }
+    cx.dispatch_action(nav::ToggleFold);
+    assert!(tree(&workspace, cx).0.contains(&"  > deep".to_owned()));
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(23), OpenKind::Target, window, cx);
+        ws.browse_tab(Tab::Outside, cx);
+    });
+    fill(&workspace, cx);
+    assert_eq!(tree(&workspace, cx), (vec!["bob".to_owned()], Some(0)));
+    take(&heard);
+
+    cx.dispatch_action(nav::RevealFocused);
+    cx.run_until_parked();
+    let browsed: Vec<Said> = take(&heard)
+        .into_iter()
+        .filter(|s| matches!(s, Said::Browse(_)))
+        .collect();
+    assert_eq!(browsed, [Said::Browse(Tab::Space(RoomKey(10)))]);
+    assert_eq!(
+        tree(&workspace, cx).0,
+        Vec::<String>::new(),
+        "its rooms are not here yet"
+    );
+    fill(&workspace, cx);
+    let (rows, selected) = tree(&workspace, cx);
+    assert_eq!(
+        selected.and_then(|at| rows.get(at)).map(String::as_str),
+        Some("    kernel")
+    );
+}
+
+/// An avatar is asked for through the account that shows it and no other,
+/// for the room it is shown for, and once, whether or not it comes;
+/// `ask_again` asks for what has not come. An image belongs to the account
+/// that fetched it.
+#[gpui::test]
+fn an_avatar_is_asked_for_once_through_its_own_account(cx: &mut TestAppContext) {
+    let (first, heard) = hearing();
+    let (second, other) = hearing();
+    let (workspace, cx) = workspace_of(cx, vec![first, second]);
+    let avatar = AvatarKey(7);
+    workspace.update_in(cx, |ws, window, cx| {
+        if let Some(model) = ws.accounts.get_mut(0) {
+            let space = SpaceTab {
+                space: RoomKey(10),
+                name: "work".to_owned(),
+                face: Face {
+                    avatar: Some(avatar),
+                    seed: 3,
+                },
+            };
+            model.spaces = std::iter::once(space.clone()).collect();
+            model.strip = std::iter::once(space).collect();
+        }
+        ws.open_view(crate::views::ViewKind::Navigator, window, cx);
+    });
+    cx.run_until_parked();
+    let want = Said::Avatars(vec![AvatarWant {
+        avatar,
+        room: Some(RoomKey(10)),
+    }]);
+    let asked = |heard: &Heard| {
+        take(heard)
+            .into_iter()
+            .filter(|s| matches!(s, Said::Avatars(_)))
+            .collect::<Vec<_>>()
+    };
+    let redraw = |cx: &mut VisualTestContext| {
+        workspace.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    };
+    assert_eq!(asked(&heard), std::slice::from_ref(&want));
+    redraw(cx);
+    assert_eq!(asked(&heard), [], "asked for once");
+
+    workspace.update(cx, |ws, _| ws.avatars.ask_again(Some(1)));
+    redraw(cx);
+    assert_eq!(asked(&heard), [], "another account's state is not why");
+    workspace.update(cx, |ws, _| ws.avatars.ask_again(Some(0)));
+    redraw(cx);
+    assert_eq!(asked(&heard), [want], "it had not come");
+    workspace.update(cx, |ws, _| {
+        ws.avatar_loaded(0, avatar, &AvatarImage(Arc::from([0_u8; 4])));
+        ws.avatars.ask_again(None);
+        assert!(ws.avatars.holds(0, avatar));
+        assert!(!ws.avatars.holds(1, avatar), "the other account has none");
+    });
+    redraw(cx);
+    assert_eq!(asked(&heard), [], "it is here");
+    assert_eq!(asked(&other), [], "never through the other account");
+    workspace.update(cx, |ws, _| {
+        ws.avatars.forget_account(0);
+        assert!(!ws.avatars.holds(0, avatar));
+        if let Some(model) = ws.accounts.get_mut(0) {
+            model.removed = true;
+        }
+        // One its actor had sent before it stopped.
+        ws.avatar_loaded(0, avatar, &AvatarImage(Arc::from([0_u8; 4])));
+        assert!(!ws.avatars.holds(0, avatar), "the account is removed");
+    });
+    redraw(cx);
+    assert_eq!(asked(&heard), [], "a removed account is asked for nothing");
+}
+
+/// `timeline::ToggleMembers` shows the room's members beside its messages
+/// and follows them through the panel's account, and hides them again;
+/// `timeline::FocusMembers` sends the keys there, where the members view's
+/// own actions work, and `members::LeaveSidebar` sends them back. The panel
+/// stays the timeline throughout.
+#[gpui::test]
+fn the_members_stand_beside_the_messages(cx: &mut TestAppContext) {
+    let (handle, heard) = hearing();
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    let followed = |heard: &Heard| {
+        take(heard)
+            .into_iter()
+            .filter(|s| matches!(s, Said::Members(..)))
+            .collect::<Vec<_>>()
+    };
+    let state = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            assert_eq!(ws.layout.focused_panel(), panel, "the timeline keeps focus");
+            (
+                ws.members_shown(panel.raw()),
+                ws.active_sidebar(panel.raw()).is_some(),
+                ws.selected_member(panel.raw()).map(|m| m.user.0),
+            )
+        })
+    };
+
+    cx.dispatch_action(members::ToggleMembers);
+    cx.run_until_parked();
+    assert_eq!(state(cx), (true, false, None));
+    assert_eq!(followed(&heard), [Said::Members("open", 1)]);
+    workspace.update(cx, |ws, cx| ws.members_event(0, members_two(), cx));
+    cx.run_until_parked();
+
+    cx.dispatch_action(members::FocusMembers);
+    cx.run_until_parked();
+    let (_, active, first) = state(cx);
+    assert!(active && first.is_some(), "the first member is selected");
+    let sidebar = cx.update(|_, cx| match workspace.read(cx).panel_model(panel, cx) {
+        Some(ModelSnap::Timeline { members, .. }) => members,
+        _ => None,
+    });
+    assert!(
+        matches!(
+            sidebar.as_deref(),
+            Some(ModelSnap::Members { members, selected, .. })
+                if members.len() == 2 && *selected == first
+        ),
+        "the timeline's snapshot has the sidebar"
+    );
+    cx.dispatch_action(members::SelectNext);
+    cx.run_until_parked();
+    let second = state(cx).2;
+    assert!(second.is_some() && second != first);
+    cx.dispatch_action(members::LeaveSidebar);
+    cx.run_until_parked();
+    assert_eq!(state(cx), (true, false, second));
+
+    cx.dispatch_action(members::ToggleMembers);
+    cx.run_until_parked();
+    assert!(!state(cx).0);
+    assert_eq!(followed(&heard), [Said::Members("close", 1)]);
+}
+
+/// `appearance.mode` chooses the theme over the system's, when the window
+/// opens and again after a settings write.
+#[gpui::test]
+fn the_appearance_setting_chooses_the_theme(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = workspace(cx, handle);
+    let dir = std::env::temp_dir().join(format!("kyubi-appearance-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a directory");
+    for (mode, theme) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        std::fs::write(
+            dir.join("settings.jsonc"),
+            format!("{{\"appearance\": {{\"mode\": \"{mode}\"}}}}"),
+        )
+        .expect("a written file");
+        workspace.update_in(cx, |ws, window, cx| {
+            cx.set_global(crate::settings::SettingsGlobal(settings(&dir)));
+            ws.apply_appearance(window, cx);
+            assert_eq!(ws.theme_mode(), theme);
+        });
+    }
+    let _left_behind = std::fs::remove_dir_all(&dir);
+}
+
+fn settings(dir: &std::path::Path) -> Settings {
+    Settings::load(Options {
+        config: dir.to_path_buf(),
+        machine_policy: None,
+        env: kyubi_core::network::EnvFindings {
+            whonix_workstation_file: false,
+            whonix_marker_file: false,
+            tails_version_file: false,
+            tor_socks_vars: false,
+        },
+        new_file_format: FileFormat::Jsonc,
+    })
+    .expect("the settings load")
+}

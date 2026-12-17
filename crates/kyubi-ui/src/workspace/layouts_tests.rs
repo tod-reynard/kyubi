@@ -9,11 +9,11 @@
 //! panel, `space w r` resets to `classic`, and an unknown name is refused.
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
-use kyubi_core::layout::{DOCK_MIN_EM, Layout, OpenKind, PanelId, ProfileRef, Region, Visibility};
+use kyubi_core::layout::{Layout, OpenKind, PanelId, ProfileRef, Region, Visibility};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_settings::groups::KeymapPreset;
 
-use super::layouts::Preset;
+use super::layouts::{NAVIGATOR_EM, Preset};
 use super::preset_tests::workspace_with;
 use super::{PanelKind, Workspace};
 use crate::actions;
@@ -131,7 +131,7 @@ fn a_new_window_starts_with_the_classic_preset(cx: &mut TestAppContext) {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         assert_eq!(ws.layout.dock_visibility(Region::Left), Visibility::Shown);
-        assert_eq!(ws.layout.dock_size(Region::Left), DOCK_MIN_EM);
+        assert_eq!(ws.layout.dock_size(Region::Left), NAVIGATOR_EM);
         assert_eq!(ws.layout.dock_visibility(Region::Right), Visibility::Hidden);
         assert_eq!(
             ws.layout.dock_visibility(Region::Bottom),

@@ -1,0 +1,847 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! How the navigator is drawn (`navigator.rs`;
+//! [design-language.md, Navigator](../../../../docs/design-language.md#navigator)).
+
+use std::ops::Range;
+use std::rc::Rc;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, px, transparent_black, uniform_list,
+};
+use gpui_base::input::Input;
+use gpui_component::tooltip::Tooltip;
+use kyubi_core::layout::{PanelId, Region};
+use kyubi_core::notify::badge_total;
+use kyubi_core::room_tree::{self, Presence};
+use kyubi_matrix::account::actor::{AccountState, Tab};
+use kyubi_matrix::account::rows::RoomKey;
+
+use super::navigator::NavRow;
+use super::{PanelKind, Workspace, labels, notifier};
+use crate::a11y;
+use crate::accounts::{self, navigator};
+use crate::actions;
+use crate::assets::{Icon, MONO, icon};
+use crate::theme::{RADIUS_ACCOUNT, RADIUS_CONTROL, scaled};
+use crate::views::ViewKind;
+
+/// The height of a row of the tree, in design pixels.
+const ROW: f32 = 27.;
+/// How far a subspace's children stand in from it.
+const INDENT: f32 = 14.;
+/// The width of the space rail.
+const RAIL: f32 = 48.;
+
+/// A tooltip that says `text`.
+pub(super) fn tip(
+    text: impl Into<SharedString>,
+) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
+    let text = text.into();
+    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+}
+
+/// A count as a badge has room for it.
+fn count_text(count: u64) -> String {
+    if count > 99 {
+        "99+".to_owned()
+    } else {
+        count.to_string()
+    }
+}
+
+impl Workspace {
+    /// Draws the navigator.
+    pub(super) fn render_navigator(
+        &self,
+        panel: PanelId,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let p = panel.raw();
+        let label = self
+            .accounts
+            .get(self.nav.account)
+            .map_or_else(String::new, |a| a.label.clone());
+        div()
+            .id(SharedString::from(format!("navigator-{p}")))
+            .role(Role::Navigation)
+            .aria_label(format!("Navigator, {label}"))
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_h_0()
+            .child(self.render_accounts(p))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.render_space_rail(p, &label))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .bg(t.surface)
+                            .child(self.render_tree_head(p))
+                            .children(self.render_nav_filter(p))
+                            .child(self.render_tree(p, &label, cx))
+                            .children(self.render_on_screen(p))
+                            .children(self.render_navigator_report(p)),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// The accounts along the top, each its avatar: the browsed one framed
+    /// and underlined in its marker's colour, one that does not sync framed
+    /// with dashes, a dot on one with an open panel, a count on one with
+    /// mentions, a shield on one whose encryption needs care.
+    fn render_accounts(&self, p: u64) -> AnyElement {
+        let t = &self.tokens;
+        let panels = self.account_panels();
+        let chips: Vec<AnyElement> = self
+            .live_accounts()
+            .into_iter()
+            .map(|i| self.render_account_chip(p, i, &panels))
+            .collect();
+        div()
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(5.))
+            .px(px(7.))
+            .pt(px(6.))
+            .pb(px(7.))
+            .bg(t.background)
+            .border_b_1()
+            .border_color(t.divider)
+            .child(
+                div()
+                    .id(SharedString::from(format!("rail-{p}")))
+                    .role(Role::TabList)
+                    .aria_label("Accounts")
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(6.))
+                    .children(chips),
+            )
+            .child(self.icon_button(
+                format!("kyubi.panel.navigator.{p}.accounts"),
+                Icon::Plus,
+                "Accounts",
+                false,
+                None,
+                Box::new(actions::OpenAccountManager),
+            ))
+            .child(div().flex_1())
+            .child(self.icon_button(
+                format!("kyubi.panel.navigator.{p}.reveal"),
+                Icon::Crosshair,
+                "Show the open room here",
+                false,
+                None,
+                Box::new(navigator::RevealFocused),
+            ))
+            .into_any_element()
+    }
+
+    /// One account's avatar in the strip.
+    fn render_account_chip(&self, p: u64, i: usize, panels: &[(u64, bool)]) -> AnyElement {
+        let t = &self.tokens;
+        let Some(a) = self.accounts.get(i) else {
+            return div().into_any_element();
+        };
+        let selected = i == self.nav.account;
+        let colour = t.account(a.marker.colour);
+        let syncing = a.state == AccountState::Syncing;
+        let marks = self.crypto_marks_label(i);
+        let label = format!("{}, {}{marks}", a.label, accounts::state_name(a.state));
+        let mentions = badge_total(&[notifier::account_counts(
+            a.rooms.iter().map(|r| r.highlights),
+            a.muted,
+        )]);
+        let said = match &a.own_profile {
+            Some(own) => format!("{label}\n{}", own.user_id),
+            None => label.clone(),
+        };
+        let browse = navigator::BrowseAccount { account: i + 1 };
+        // A layer of its own: GPUI draws an element's border over its
+        // children, and the marks on the corners go over the ring.
+        let ring = div()
+            .absolute()
+            .inset_0()
+            .rounded(RADIUS_ACCOUNT)
+            .border(px(1.5))
+            .border_color(if selected {
+                colour
+            } else if syncing {
+                transparent_black()
+            } else {
+                t.border
+            })
+            .when(!syncing, gpui::Styled::border_dashed);
+        let underline = div()
+            .absolute()
+            .bottom(px(-7.5))
+            .left(px(6.5))
+            .right(px(6.5))
+            .h(px(2.5))
+            .rounded(px(2.))
+            .bg(colour);
+        let shield = div()
+            .absolute()
+            .bottom(px(-2.5))
+            .right(px(-2.5))
+            .p(px(1.))
+            .rounded_full()
+            .bg(t.background)
+            .child(icon(Icon::ShieldWarning, 11.).text_color(t.warning));
+        div()
+            .id(SharedString::from(format!("rail-{p}-{}", i + 1)))
+            .role(Role::Tab)
+            .aria_label(label)
+            .aria_selected(selected)
+            .accessibility_id(format!("kyubi.panel.navigator.{p}.account.{}", i + 1))
+            .when_some(
+                self.frame_keys.rail(p, i + 1),
+                gpui::StatefulInteractiveElement::aria_keyshortcuts,
+            )
+            .on_a11y_action(
+                gpui::AccessibleAction::Click,
+                a11y::select_handler(Some(p), Box::new(browse.clone())),
+            )
+            .on_click(a11y::click_handler(None, Box::new(browse)))
+            .tooltip(tip(said))
+            .cursor_pointer()
+            .relative()
+            .flex_none()
+            .p(px(3.5))
+            .rounded(RADIUS_ACCOUNT)
+            .when(selected, |d| d.bg(t.surface_raised))
+            .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
+            .child(ring)
+            .child(
+                self.account_avatar(i, 26.)
+                    .when(!syncing, |d| d.opacity(0.6)),
+            )
+            // The browsed account is joined to what is under it.
+            .when(selected, |d| d.child(underline))
+            .children(self.presence_dot(room_tree::presence(panels, i as u64), colour))
+            .when(mentions > 0, |d| d.child(self.corner_badge(mentions)))
+            .when(!marks.is_empty(), |d| d.child(shield))
+            .into_any_element()
+    }
+
+    /// The edge of a mark on an avatar's corner: a disc of its own under the
+    /// mark, since GPUI lets an element's fill show faintly around its own
+    /// border.
+    fn mark_edge(colour: Hsla) -> gpui::Div {
+        div().absolute().p(px(1.5)).rounded_full().bg(colour)
+    }
+
+    /// The dot on an account with an open panel: filled while one is on
+    /// screen, hollow while they are all behind other tabs.
+    fn presence_dot(&self, mark: Presence, colour: Hsla) -> Option<gpui::Div> {
+        let back = self.tokens.background;
+        let (edge, fill) = match mark {
+            Presence::None => return None,
+            Presence::Background => (colour, back),
+            Presence::Visible => (back, colour),
+        };
+        Some(
+            Self::mark_edge(edge)
+                .top(px(-1.5))
+                .left(px(-1.5))
+                .child(div().size(px(5.)).rounded_full().bg(fill)),
+        )
+    }
+
+    /// A count of mentions on the top right corner of an avatar.
+    fn corner_badge(&self, count: u64) -> gpui::Div {
+        let t = &self.tokens;
+        Self::mark_edge(t.background)
+            .top(px(-3.5))
+            .right(px(-4.5))
+            .child(
+                div()
+                    .min_w(px(12.))
+                    .h(px(12.))
+                    .px(px(3.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(t.highlight_badge)
+                    .text_color(t.on_accent)
+                    .font_family(MONO)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(scaled(9.))
+                    .child(count_text(count)),
+            )
+    }
+
+    /// An unread count at the end of a row: in the accent where it counts
+    /// mentions, a dot where nothing in the room notifies.
+    fn count_pill(&self, count: u64, mentions: bool) -> gpui::Div {
+        let t = &self.tokens;
+        if count == 0 {
+            return self.unread_dot(mentions);
+        }
+        let (back, ink) = if mentions {
+            (t.highlight_badge, t.on_accent)
+        } else {
+            (t.unread_badge, t.text)
+        };
+        div()
+            .flex_none()
+            .min_w(px(18.))
+            .h(px(16.))
+            .px(px(4.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(4.))
+            .bg(back)
+            .text_color(ink)
+            .font_family(MONO)
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(scaled(10.))
+            .child(count_text(count))
+    }
+
+    fn unread_dot(&self, mentions: bool) -> gpui::Div {
+        let t = &self.tokens;
+        div()
+            .flex_none()
+            .size(px(7.))
+            .rounded_full()
+            .bg(if mentions {
+                t.highlight_badge
+            } else {
+                t.text_muted
+            })
+    }
+
+    /// The browsed account's spaces down the side: first the rooms outside
+    /// any space, then each top-level space's avatar. A dot says a room in
+    /// the space is unread, in the accent where one mentions the account.
+    fn render_space_rail(&self, p: u64, label: &str) -> AnyElement {
+        let t = &self.tokens;
+        let account = self.nav.account;
+        let home = div()
+            .size(scaled(26.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                icon(Icon::Home, 16.).text_color(if self.nav.tab == Tab::Outside {
+                    t.text
+                } else {
+                    t.text_muted
+                }),
+            );
+        let spaces: Vec<AnyElement> = self.accounts.get(account).map_or_else(Vec::new, |m| {
+            m.strip
+                .iter()
+                .map(|s| {
+                    let face = self.room_avatar(account, s.space, s.face, &s.name, 26.);
+                    let mark = self.space_mark(account, s.space);
+                    self.render_space_tab(p, Tab::Space(s.space), &s.name, face, mark)
+                })
+                .collect()
+        });
+        let divided = !spaces.is_empty();
+        div()
+            .id(SharedString::from(format!("navtabs-{p}")))
+            .role(Role::TabList)
+            .aria_label(format!("Spaces of {label}"))
+            .flex_none()
+            .w(px(RAIL))
+            .h_full()
+            .flex()
+            .flex_col()
+            .py(px(6.))
+            .gap(px(2.))
+            .bg(t.background)
+            .border_r_1()
+            .border_color(t.divider)
+            .overflow_y_scroll()
+            .child(self.render_space_tab(
+                p,
+                Tab::Outside,
+                "Rooms outside spaces",
+                home,
+                (false, false),
+            ))
+            .when(divided, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .mx(px(12.))
+                        .my(px(4.))
+                        .h(px(1.))
+                        .bg(t.divider),
+                )
+            })
+            .children(spaces)
+            .into_any_element()
+    }
+
+    /// One tab of the space rail, drawn as `face`, with its unread `mark`.
+    fn render_space_tab(
+        &self,
+        p: u64,
+        tab: Tab,
+        name: &str,
+        face: gpui::Div,
+        mark: (bool, bool),
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let selected = tab == self.nav.tab;
+        let key = match tab {
+            Tab::Outside => "outside".to_owned(),
+            Tab::Space(k) => k.0.to_string(),
+        };
+        let show = navigator::ShowTab { tab: key.clone() };
+        let bar = div()
+            .absolute()
+            .left_0()
+            .top(px(8.))
+            .bottom(px(8.))
+            .w(px(3.))
+            .rounded_r(px(2.))
+            .bg(t.link);
+        div()
+            .id(SharedString::from(format!("navtab-{p}-{key}")))
+            .role(Role::Tab)
+            .aria_label(name.to_owned())
+            .aria_selected(selected)
+            .accessibility_id(format!("kyubi.panel.navigator.{p}.tab.{key}"))
+            .on_a11y_action(
+                gpui::AccessibleAction::Click,
+                a11y::select_handler(Some(p), Box::new(show.clone())),
+            )
+            .on_click(a11y::click_handler(None, Box::new(show)))
+            .tooltip(tip(name.to_owned()))
+            .cursor_pointer()
+            .relative()
+            .flex_none()
+            .w_full()
+            .h(px(36.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .p(px(2.))
+                    .rounded(RADIUS_ACCOUNT)
+                    .when(selected, |d| d.bg(t.selection))
+                    .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
+                    .child(face),
+            )
+            .when(selected, |d| d.child(bar))
+            .when(mark.0 || mark.1, |d| {
+                d.child(
+                    Self::mark_edge(t.background)
+                        .top(px(2.))
+                        .right(px(5.))
+                        .child(self.unread_dot(mark.1)),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// The tree's head: the chosen space, and the account it is seen
+    /// through, or what the account does instead of syncing.
+    fn render_tree_head(&self, p: u64) -> AnyElement {
+        let t = &self.tokens;
+        let Some(model) = self.accounts.get(self.nav.account) else {
+            return div().into_any_element();
+        };
+        let space = match self.nav.tab {
+            Tab::Outside => "Rooms".to_owned(),
+            Tab::Space(k) => model
+                .strip
+                .iter()
+                .find(|s| s.space == k)
+                .map_or_else(String::new, |s| s.name.clone()),
+        };
+        let state = accounts::state_name(model.state);
+        let syncing = model.state == AccountState::Syncing;
+        let aside = if syncing {
+            model.shown_name().to_owned()
+        } else {
+            state.to_owned()
+        };
+        div()
+            .flex_none()
+            .h(px(34.))
+            .px(px(11.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(8.))
+            .border_b_1()
+            .border_color(t.divider)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(scaled(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(space),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("nav-sync-{p}")))
+                    .role(Role::Status)
+                    .aria_label(format!("{}: {state}", model.label))
+                    .accessibility_id(format!("kyubi.panel.navigator.{p}.sync"))
+                    .max_w(px(110.))
+                    .truncate()
+                    .text_size(scaled(11.5))
+                    .text_color(if syncing { t.text_muted } else { t.warning })
+                    .child(aside),
+            )
+            .into_any_element()
+    }
+
+    /// The filter field, with the key that reaches it.
+    fn render_nav_filter(&self, p: u64) -> Option<AnyElement> {
+        let t = &self.tokens;
+        let filter = self.navigator.filter.as_ref()?;
+        Some(
+            div()
+                .key_context("NavigatorFilter")
+                .flex_none()
+                .mx(px(8.))
+                .mt(px(8.))
+                .mb(px(4.))
+                .h(scaled(27.))
+                .px(px(7.))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.))
+                .rounded(RADIUS_CONTROL)
+                .border_1()
+                .border_color(t.divider)
+                .bg(t.background)
+                .text_size(scaled(12.))
+                .child(icon(Icon::Search, 13.).text_color(t.text_muted))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .child(Input::new(&filter.input)),
+                )
+                .children(self.frame_keys.nav_filter(p).map(|k| self.key_cap(&k)))
+                .into_any_element(),
+        )
+    }
+
+    /// The room tree, of which only the rows on screen are drawn.
+    fn render_tree(&self, p: u64, label: &str, cx: &Context<'_, Self>) -> AnyElement {
+        let rows = Rc::new(self.nav_rows());
+        let count = rows.len();
+        let filtered = self
+            .navigator
+            .filter
+            .as_ref()
+            .is_some_and(|f| !f.query.is_empty());
+        let here = self.room_in_view();
+        let list = uniform_list(
+            SharedString::from(format!("tree-{p}-rows")),
+            count,
+            cx.processor(move |this: &mut Self, range: Range<usize>, _window, _cx| {
+                range
+                    .filter_map(|i| Some((i, rows.get(i)?)))
+                    .map(|(i, row)| this.render_tree_row(p, (i, count), row, here))
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .track_scroll(&self.navigator.scroll)
+        .flex_grow(1.)
+        .min_h(px(0.));
+        let empty = div()
+            .px(px(12.))
+            .py(px(10.))
+            .text_size(scaled(12.))
+            .text_color(self.tokens.text_muted)
+            .child(if filtered {
+                "No room here has that name"
+            } else {
+                "No rooms here"
+            });
+        div()
+            .id(SharedString::from(format!("tree-{p}")))
+            .role(Role::ListBox)
+            .aria_label(format!("Rooms of {label}"))
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .py(px(3.))
+            .map(|d| {
+                if count == 0 {
+                    d.child(empty)
+                } else {
+                    d.child(list)
+                }
+            })
+            .into_any_element()
+    }
+
+    /// Row `i` of the tree's `count`: a room with its avatar, whether it is
+    /// encrypted and its badge, or a subspace with its fold and its avatar.
+    /// `here` is the room in view.
+    fn render_tree_row(
+        &mut self,
+        p: u64,
+        (i, count): (usize, usize),
+        row: &NavRow,
+        here: Option<(usize, RoomKey)>,
+    ) -> AnyElement {
+        let account = self.nav.account;
+        let k = self.timeline_context(account, row.room).raw();
+        // A room in several subspaces has an entry under each, so one under
+        // a subspace is named by that too.
+        let under = row
+            .parent
+            .map(|parent| self.timeline_context(account, parent).raw());
+        let t = &self.tokens;
+        let label = self.accounts.get(account).map_or("", |a| a.label.as_str());
+        let badge = self.nav_badge(row.room);
+        let selected = i == self.nav.selection;
+        let open_here = here == Some((account, row.room));
+        let focused =
+            self.panel_kind(self.layout.focused_panel()) == PanelKind::View(ViewKind::Navigator);
+        let space = row.space;
+        let bright = badge.unread || open_here;
+        let room = self.nav_entry(row.room);
+        let face = room.map_or_default(|e| e.face);
+        let avatar = self.room_avatar(account, row.room, face, &row.name, 19.);
+        let fold = space.then(|| {
+            let which = if row.open {
+                Icon::ChevronDown
+            } else {
+                Icon::ChevronRight
+            };
+            icon(which, 12.).text_color(t.text_muted)
+        });
+        // The exception is marked: most rooms are encrypted.
+        let unencrypted = (!space && !room.is_some_and(|e| e.encrypted))
+            .then(|| icon(Icon::Unlock, 11.).text_color(t.text_muted));
+        // What a folded space hides says so on the space.
+        let hidden = if space && !row.open {
+            self.space_mark(account, row.room)
+        } else {
+            (false, false)
+        };
+        let place = under.map_or_else(|| k.to_string(), |s| format!("{k}.under.{s}"));
+        let select = navigator::Select { entry: k, under };
+        let name = div()
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .text_size(scaled(if space { 12. } else { 13. }))
+            .text_color(if bright && !space {
+                t.text
+            } else {
+                t.text_muted
+            })
+            .when(bright || space, |d| d.font_weight(FontWeight::SEMIBOLD))
+            .child(row.name.clone());
+        let edge = div()
+            .absolute()
+            .left(px(-1.))
+            .top(px(4.))
+            .bottom(px(4.))
+            .w(px(2.5))
+            .rounded(px(2.))
+            .bg(t.link);
+        let entry = div()
+            .id(SharedString::from(format!("entry-{p}-{place}")))
+            .role(Role::ListBoxOption)
+            .aria_label(labels::entry_label(&row.name, badge, label))
+            .aria_selected(selected)
+            .aria_position_in_set(i + 1)
+            .aria_size_of_set(count)
+            .when(space, |d| d.aria_expanded(row.open))
+            .accessibility_id(format!("kyubi.panel.navigator.{p}.entry.{place}"))
+            .on_a11y_action(
+                gpui::AccessibleAction::Click,
+                a11y::select_handler(Some(p), Box::new(select.clone())),
+            )
+            // A click shows the room as a preview, as `p` does, and a
+            // second opens it, as `enter` does. A subspace folds at once.
+            .on_click(move |event, window, cx| {
+                window.dispatch_action(Box::new(select.clone()), cx);
+                if space {
+                    window.dispatch_action(Box::new(navigator::ToggleFold), cx);
+                } else if event.click_count() > 1 {
+                    window.dispatch_action(Box::new(navigator::Open), cx);
+                } else {
+                    window.dispatch_action(Box::new(navigator::Preview), cx);
+                }
+            })
+            // Focus stays on the panel while j and k move the selection, so
+            // the selected entry is the active descendant a screen reader
+            // announces.
+            .when(
+                selected,
+                gpui::StatefulInteractiveElement::aria_active_descendant,
+            )
+            .cursor_pointer()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .px(px(6.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(7.))
+            .rounded(RADIUS_CONTROL)
+            .border_1()
+            .border_color(if selected && focused {
+                t.focus_ring
+            } else {
+                transparent_black()
+            })
+            .map(|d| match (open_here, selected) {
+                (true, _) => d.bg(t.selection),
+                (false, true) => d.bg(t.hover),
+                (false, false) => d.hover(|d| d.bg(t.hover)),
+            })
+            .children(fold)
+            .child(avatar)
+            .child(name)
+            .children(unencrypted)
+            .when(hidden.0 || hidden.1, |d| d.child(self.unread_dot(hidden.1)))
+            .when(badge.unread && !space, |d| {
+                d.child(self.count_pill(badge.count, badge.mentions > 0))
+            })
+            .when(open_here, |d| d.child(edge));
+        // A line runs down beside each subspace's children.
+        let guides = (0..row.depth).map(|_| {
+            div()
+                .flex_none()
+                .w(px(INDENT))
+                .h_full()
+                .flex()
+                .justify_center()
+                .child(div().w(px(1.)).h_full().bg(t.divider))
+        });
+        div()
+            .w_full()
+            .h(scaled(ROW))
+            .px(px(5.))
+            .flex()
+            .flex_row()
+            .children(guides)
+            .child(entry)
+            .into_any_element()
+    }
+
+    /// What is on screen in the centre when it is split: each group's shown
+    /// panel, the focused one marked. A click focuses it.
+    fn render_on_screen(&self, p: u64) -> Option<AnyElement> {
+        let t = &self.tokens;
+        let in_centre = |panel: &PanelId| {
+            let group = self.layout.group_of(*panel);
+            group.and_then(|g| self.layout.region_of(g)) == Some(Region::Centre)
+        };
+        let shown: Vec<PanelId> = self
+            .layout
+            .panels()
+            .into_iter()
+            .filter(|panel| in_centre(panel) && self.on_screen(*panel))
+            .collect();
+        if shown.len() < 2 {
+            return None;
+        }
+        let rows = shown.into_iter().map(|panel| self.render_shown(p, panel));
+        Some(
+            div()
+                .id(SharedString::from(format!("onscreen-{p}")))
+                .role(Role::Group)
+                .aria_label("On screen")
+                .flex_none()
+                .max_h(px(190.))
+                .overflow_y_scroll()
+                .px(px(5.))
+                .pt(px(6.))
+                .pb(px(8.))
+                .flex()
+                .flex_col()
+                .border_t_1()
+                .border_color(t.divider)
+                .child(
+                    div()
+                        .px(px(7.))
+                        .pb(px(3.))
+                        .text_size(scaled(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.text_muted)
+                        .child("On screen"),
+                )
+                .children(rows)
+                .into_any_element(),
+        )
+    }
+
+    /// One row of "On screen".
+    fn render_shown(&self, p: u64, panel: PanelId) -> AnyElement {
+        let t = &self.tokens;
+        let raw = panel.raw();
+        let focused = panel == self.layout.focused_panel();
+        let avatar = self
+            .panel_account(panel)
+            .map(|account| self.account_avatar(account, 14.));
+        div()
+            .id(SharedString::from(format!("onscreen-{p}-{raw}")))
+            .role(Role::Button)
+            .aria_label(self.panel_title(panel))
+            .accessibility_id(format!("kyubi.panel.navigator.{p}.shown.{raw}"))
+            .on_click(a11y::click_handler(
+                None,
+                Box::new(actions::ActivatePanel { panel: raw }),
+            ))
+            .cursor_pointer()
+            .flex_none()
+            .h(scaled(25.))
+            .px(px(7.))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(7.))
+            .rounded(RADIUS_CONTROL)
+            .when(focused, |d| d.bg(t.selection))
+            .when(!focused, |d| d.hover(|d| d.bg(t.hover)))
+            .children(avatar)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(scaled(12.))
+                    .text_color(if focused { t.text } else { t.text_muted })
+                    .child(self.tab_title(panel)),
+            )
+            .into_any_element()
+    }
+}

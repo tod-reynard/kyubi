@@ -496,7 +496,7 @@ impl Workspace {
                 .accessibility_id(base.clone())
                 .key_context("DeviceRename")
                 .border_1()
-                .border_color(t.border)
+                .border_color(t.divider)
                 .p_1()
                 .flex()
                 .flex_col()
@@ -527,7 +527,7 @@ impl Workspace {
                             .child(text),
                     )
                 })
-                .child(div().text_color(t.muted).child(keys))
+                .child(div().text_color(t.text_muted).child(keys))
                 .into_any_element(),
         )
     }

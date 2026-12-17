@@ -1319,14 +1319,23 @@ impl Settings {
         graph: &core::SpaceGraph,
         keys: &[String],
     ) -> Vec<Option<Value>> {
-        let stack = self.stack(&Context::Account {
-            account,
-            place: Place::Room {
-                id: room,
-                facts,
-                graph,
-            },
-        });
+        let place = Place::Room {
+            id: room,
+            facts,
+            graph,
+        };
+        self.values_at(account, place, keys)
+    }
+
+    /// The effective values of `keys` for `account` outside any room, in
+    /// `keys` order, as [`Self::room_values`] gives a room's.
+    #[must_use]
+    pub fn account_values(&self, account: &str, keys: &[String]) -> Vec<Option<Value>> {
+        self.values_at(account, Place::Account, keys)
+    }
+
+    fn values_at(&self, account: &str, place: Place<'_>, keys: &[String]) -> Vec<Option<Value>> {
+        let stack = self.stack(&Context::Account { account, place });
         keys.iter()
             .map(|key| {
                 stack

@@ -575,8 +575,8 @@ pub fn render(
                 )
             })
             .px_2()
-            .when(target.selected, |d| d.bg(t.accent_bg).text_color(t.fg))
-            .when(!target.selected, |d| d.text_color(t.muted))
+            .when(target.selected, |d| d.bg(t.selection).text_color(t.text))
+            .when(!target.selected, |d| d.text_color(t.text_muted))
             .child(target.name.clone())
     });
     let count = view.rows.len();
@@ -634,23 +634,27 @@ pub fn render(
             .flex_col()
             .px_1()
             .border_l_2()
-            .border_color(if row.here.is_some() { t.accent } else { t.bg })
-            .when(selected, |d| d.bg(t.accent_bg))
+            .border_color(if row.here.is_some() {
+                t.accent
+            } else {
+                t.background
+            })
+            .when(selected, |d| d.bg(t.selection))
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .gap_2()
-                    .child(div().text_color(t.muted).child(row.key))
+                    .child(div().text_color(t.text_muted).child(row.key))
                     .child(row.value.clone())
                     .child(
                         div()
-                            .text_color(t.muted)
+                            .text_color(t.text_muted)
                             .child(format!("from {}", row.origin)),
                     ),
             )
             .when(!notes.is_empty(), |d| {
-                d.child(div().text_xs().text_color(t.muted).child(notes))
+                d.child(div().text_xs().text_color(t.text_muted).child(notes))
             });
         (row.experimental, option)
     });
@@ -670,9 +674,9 @@ pub fn render(
             .child(
                 div()
                     .text_sm()
-                    .text_color(t.muted)
+                    .text_color(t.text_muted)
                     .border_b_1()
-                    .border_color(t.border)
+                    .border_color(t.divider)
                     .child(EXPERIMENTAL),
             )
             .children(experimental.into_iter().map(|(_, option)| option))
@@ -700,7 +704,7 @@ pub fn render(
             .role(Role::Status)
             .aria_label(text)
             .accessibility_id(format!("kyubi.panel.settings.{p}.notice"))
-            .text_color(t.muted)
+            .text_color(t.text_muted)
             .child(text)
     });
     let message = state.message.as_ref().map(|m| {
@@ -709,7 +713,7 @@ pub fn render(
             .role(Role::Status)
             .aria_label(m.text.clone())
             .accessibility_id(format!("kyubi.panel.settings.{p}.message"))
-            .text_color(if m.error { t.accent } else { t.muted })
+            .text_color(if m.error { t.danger } else { t.text_muted })
             .child(m.text.clone())
     });
     div()
@@ -733,7 +737,7 @@ pub fn render(
                 .flex_row()
                 .gap_1()
                 .border_b_1()
-                .border_color(t.border)
+                .border_color(t.divider)
                 .children(targets),
         )
         .children(notice)

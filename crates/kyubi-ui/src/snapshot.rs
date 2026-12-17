@@ -149,7 +149,10 @@ pub enum ModelSnap {
         rail: Vec<RailSnap>,
         /// The pinned tab, then the space tabs.
         tabs: Vec<TabSnap>,
-        /// The chosen tab's rooms, in display order.
+        /// The text in the filter field.
+        filter: String,
+        /// The rows shown: the chosen tab's rooms and subspaces as a tree,
+        /// or what the filter lists.
         entries: Vec<EntrySnap>,
         /// The report dialog, while it is open (`reporting::ReportRoom`).
         report: Option<ReportSnap>,
@@ -192,6 +195,10 @@ pub enum ModelSnap {
         /// The room's failed invites through the panel's account, oldest
         /// first, each waiting for the user's choice (Q70).
         failed_invites: Vec<crate::workspace::FailedInviteSnap>,
+        /// The member sidebar, while it is shown: the `Members` model of
+        /// the panel's room, without the report dialog, which is the
+        /// panel's.
+        members: Option<Box<Self>>,
     },
     /// A settings editor: its context, its edited scope and its rows.
     Settings {
@@ -637,6 +644,12 @@ pub struct EntrySnap {
     pub room: u64,
     /// The room's display name.
     pub name: String,
+    /// How many subspaces it stands under.
+    pub depth: usize,
+    /// Whether it is a space.
+    pub space: bool,
+    /// Whether it is an unfolded space.
+    pub open: bool,
     /// Whether it is selected.
     pub selected: bool,
     /// Whether the room shows as unread (the core's room badge, TH-7).

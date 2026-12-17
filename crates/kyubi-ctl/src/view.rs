@@ -175,6 +175,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             account,
             rail,
             tabs,
+            filter,
             entries,
             report,
         } => {
@@ -203,6 +204,13 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .with_ref(entry.reference.clone())
                         .flag("selected", entry.selected)
                         .attr("account", entry.account.clone())
+                        .attr_opt("depth", (entry.depth > 0).then(|| entry.depth.to_string()))
+                        .attr_opt(
+                            "space",
+                            entry
+                                .space
+                                .then(|| if entry.open { "open" } else { "folded" }.to_owned()),
+                        )
                         .attr_opt("unread", entry.unread.then(|| entry.count.to_string()))
                         .attr_opt(
                             "mentions",
@@ -212,6 +220,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             let mut panel = panel
                 .attr_opt("account", account.clone())
+                .attr_opt("filter", filter.clone())
                 .child(accounts)
                 .child(spaces)
                 .child(rooms);
@@ -238,6 +247,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             attachment,
             invite,
             failed_invites,
+            members,
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
@@ -346,6 +356,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .with_ref(failed.reference.clone())
                         .flag("sending", failed.sending),
                 );
+            }
+            if let Some(members) = members {
+                panel = panel.child(model_nodes(Node::new("complementary", "members"), members));
             }
             panel
         }

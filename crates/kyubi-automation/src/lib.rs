@@ -1054,6 +1054,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             account,
             rail,
             tabs,
+            filter,
             entries,
             report,
         } => PanelModel::Navigator {
@@ -1082,12 +1083,16 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     selected: t.selected,
                 })
                 .collect(),
+            filter: (!filter.is_empty()).then(|| shown(filter, clear)),
             entries: entries
                 .iter()
                 .map(|e| EntrySnapshot {
                     reference: format!("room:{}", e.room),
                     account: format!("acct:{}", e.account),
                     name: shown(&e.name, clear),
+                    depth: e.depth,
+                    space: e.space,
+                    open: e.open,
                     selected: e.selected,
                     unread: e.unread,
                     count: e.count,
@@ -1118,6 +1123,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             attachment,
             invite,
             failed_invites,
+            members,
         } => PanelModel::Timeline {
             account: format!("acct:{account}"),
             account_label: shown(account_label, clear),
@@ -1225,6 +1231,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     sending: f.sending,
                 })
                 .collect(),
+            members: members.as_ref().map(|m| Box::new(convert_model(m, clear))),
         },
         ModelSnap::Settings {
             account,

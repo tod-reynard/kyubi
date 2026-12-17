@@ -180,6 +180,7 @@ fn rows() -> Vec<Row> {
     const TG: &str = "TabGroup && !Input";
     const PAL: &str = "Palette > Input";
     const NAV: &str = "Navigator && !Input";
+    const NAV_FILTER: &str = "NavigatorFilter > Input";
     const SET: &str = "SettingsEditor && !Input";
     const SET_INPUT: &str = "SettingsEditor > Input";
     const TL: &str = "Timeline && !Input";
@@ -380,7 +381,18 @@ fn rows() -> Vec<Row> {
         vim("[", navigator::PrevTab, NAV),
         both("enter", navigator::Open, NAV),
         vim("o", navigator::Open, NAV),
-        vim("l", navigator::Open, NAV),
+        vim("p", navigator::Preview, NAV),
+        vim("l", navigator::Expand, NAV),
+        both("right", navigator::Expand, NAV),
+        vim("h", navigator::Collapse, NAV),
+        both("left", navigator::Collapse, NAV),
+        vim("z", navigator::ToggleFold, NAV),
+        vim("/", navigator::FocusFilter, NAV),
+        both("down", navigator::SelectNext, NAV_FILTER),
+        both("up", navigator::SelectPrev, NAV_FILTER),
+        both("enter", navigator::Open, NAV_FILTER),
+        both("escape", navigator::ClearFilter, NAV_FILTER),
+        vim("space n r", navigator::RevealFocused, WS),
         vim("v", navigator::OpenRight, NAV),
         vim("s", navigator::OpenBelow, NAV),
         vim("i", accounts::FocusComposer, TL),
@@ -507,11 +519,16 @@ fn rows() -> Vec<Row> {
         use crate::workspace::pins_actions as pins;
         use crate::workspace::report_dialog_actions as report;
         const REPORT: &str = "ReportDialog > Input";
+        const SIDEBAR: &str = "MembersSidebar && !Input && !chat_asking";
         const MEMBERS: &str = "Members && !Input";
 
         rows.extend([
             vim("space o p", pins::ShowPinned, TL),
             vim("space o m", members::OpenMembers, TL),
+            vim("m", members::ToggleMembers, TL),
+            vim("shift-m", members::FocusMembers, TL),
+            vim("m", members::ToggleMembers, SIDEBAR),
+            both("escape", members::LeaveSidebar, SIDEBAR),
             vim("j", members::SelectNext, MEMBERS),
             both("down", members::SelectNext, MEMBERS),
             vim("k", members::SelectPrev, MEMBERS),

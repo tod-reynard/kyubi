@@ -1,21 +1,130 @@
 # Design language
 
-Kyubi has no settled look. This document lists the competing proposals
-for its design language, says what each must cover, and compares them.
-Choosing one, or a mix, is [Q117](open-questions.md#for-the-user). Each
-proposal is *proposed* in the sense of the status words in
-[README.md](README.md), a recommendation that nothing depends on, and
-none is *decided*. The workspace draws with the placeholder colours in
-`crates/kyubi-ui/src/theme.rs`.
+Kyubi's design language is **Suzuri**, chosen on 2026-12-16
+([D91](architecture.md#decision-records)). The first part of this
+document says how the app uses it; the rest keeps the competing
+proposals, what each had to cover, and how they compare.
 
 ## Contents
 
+- [The language kyubi uses](#the-language-kyubi-uses)
+  - [Colour and type](#colour-and-type)
+  - [Window](#window)
+  - [Navigator](#navigator)
+  - [Timeline](#timeline)
+  - [What the proposal shows and the app does not](#what-the-proposal-shows-and-the-app-does-not)
 - [The proposals](#the-proposals)
 - [What a proposal covers](#what-a-proposal-covers)
 - [Where they differ](#where-they-differ)
 - [What every proposal must respect](#what-every-proposal-must-respect)
 - [Adding a proposal](#adding-a-proposal)
 - [Choosing](#choosing)
+
+## The language kyubi uses
+
+*Built 2026-12-16.* Keys, actions and accessibility are in
+[ui-and-keyboard.md](ui-and-keyboard.md); this section says how things
+look and why. Sizes are design pixels, `scaled()` in
+`crates/kyubi-ui/src/theme.rs`, which follow the interface's text size.
+
+### Colour and type
+
+Two warm and cool signals never change places. **Amber-copper**
+(`accent`) says where the keyboard is and what needs the user: the
+focused panel's frame, a mention, the count of mentions, the line above
+new messages. **Kingfisher teal** (`link`, `selection`) says what is
+chosen: the selected message, the browsed space, the open room, a link.
+Everything else is mineral grey on four surfaces, from `background` at
+the window's edges to `overlay` on top.
+
+The values are the tokens of
+[Theme files and tokens](ui-and-keyboard.md#theme-files-and-tokens), in
+`theme.rs`, from the proposal's
+[kyubi-dark.toml](design/proposals/suzuri/themes/kyubi-dark.toml) and
+[kyubi-light.toml](design/proposals/suzuri/themes/kyubi-light.toml).
+gpui-component's own theme is set from the same tokens, so its inputs
+and tooltips match. The high-contrast themes are not built.
+
+Text is Source Sans 3 at 13.5; code, times, key caps and counts of votes
+are JetBrains Mono. Both are in the binary
+([dependencies.md](dependencies.md#bundled-fonts)), so kyubi looks the
+same on every system. Panels are square with 1 px dividers; controls
+have a radius of 5, accounts' avatars 7, overlays 8.
+
+### Window
+
+- The **window bar** holds the mark and the name, a field that opens the
+  command palette and names its key, the buttons of the docks that hold
+  panels, and the window's own buttons.
+- A **tab bar** is drawn only over a group with more than one panel, so
+  a single room, or two side by side, has no bar to read past. The
+  active tab of the focused group carries the accent along its top.
+- The **status line** names the focused view in the accent, then what
+  the last action said or else what is focused, two keys that lead on,
+  and at the right each account with the network it uses.
+- **Key caps** show the binding in force, in the key map's own spelling
+  (`ctrl-w shift-s`).
+
+### Navigator
+
+- **Accounts** are a row along the top, each its avatar. The browsed one
+  has a ring and an underline in its marker's colour, one that does not
+  sync a dashed frame. A dot at the upper left says the account has a
+  panel open, filled while one is on screen; a count at the upper right
+  says how many mentions wait.
+- **Spaces** are a column down the left, each its avatar, under a house
+  for the rooms outside every space. The browsed one has a bar at its
+  left edge. A dot says a room in it is unread, in the accent where one
+  mentions the account.
+- **The tree** beside them has plain rooms first and then subspaces,
+  each with its rooms under a guide line. Each has its avatar, and a
+  direct room without one its other person's. An open padlock marks a
+  room that is not encrypted. An unread room is bright and bold with its
+  count; a folded subspace shows the dot of what it hides. The room in
+  view has the selection's colour whichever panel has focus, so the tree
+  always says where the user is.
+- **On screen** lists the open panels under the tree once there are two.
+
+### Timeline
+
+- The **header** has the room's avatar, its name, its topic, and whether
+  it is encrypted, in words. The account is its colour down the left
+  edge.
+- A **message** is its sender's avatar, name and time over its text. A
+  person is round where a room or space is square, and has one colour
+  everywhere ([User colours](ui-and-keyboard.md#user-colours)). Lines
+  stop at 760 so they stay readable in a wide window.
+- **One edge at most.** A selected message has the selection's
+  background and a teal edge; a mention has an amber one; the account's
+  own messages a faint surface. The selection wins, since it says where
+  the keys act.
+- A **mention** is a pill that reads `@Display Name`, in the accent on a
+  wash of it, whatever the sender's client left out; a link to a room is
+  a pill too. Its tooltip says whom it names.
+- The selected message shows its **buttons with their keys**; in a
+  narrow panel they are icons.
+- A thread is a chip under its root with the number of replies and the
+  latest, a reaction a pill outlined in the accent where the account
+  gave it, and a poll's answer a row that fills with its share of the
+  votes.
+- The **composer** has the account's colour and avatar before the text.
+  Its empty field says `Send encrypted as @user:server to #room:server`,
+  fainter than any other text; once there is a draft, the user ID stands
+  before it as a small chip. Which account acts is never in doubt
+  ([D38](architecture.md#decision-records),
+  [D92](architecture.md#decision-records)).
+- The **members** stand at the panel's right, under their roles, each
+  with their name and under it their user ID.
+
+### What the proposal shows and the app does not
+
+Several accounts or spaces browsed at once, dragging panels between
+zones, named window layouts, threads in the tree, the rail's buttons for
+direct messages, threads and invites and its wide form, the italic title
+of a preview's tab, verification shields in the member list, the
+high-contrast themes, and the screens for the plans in
+[docs/plans/](plans/README.md). [TODO.md](../TODO.md) has them under
+"Design language".
 
 ## The proposals
 
@@ -123,11 +232,9 @@ carries the REUSE header, or relies on `REUSE.toml`.
 
 ## Choosing
 
-Choosing is [Q117](open-questions.md#for-the-user), and the typeface
-within it is [Q116](open-questions.md#for-the-user). A choice may take
-parts from several proposals, such as one proposal's mascot with
-another's palette. The answer becomes a D-record. The chosen values then
-move into `theme.rs` and the built-in theme files, the design record's
-token table gains any tokens the choice adds, and the marks are prepared
-for shipping ([TODO.md](../TODO.md)). The proposals not chosen stay in
-the repository as the record of what was considered.
+The owner chose Suzuri on 2026-12-16
+([Q117](open-questions.md#for-the-user),
+[D91](architecture.md#decision-records)), and its typefaces with it
+([Q116](open-questions.md#for-the-user)). The marks are still to be
+prepared for shipping ([TODO.md](../TODO.md)). The proposals not chosen
+stay in the repository as the record of what was considered.
