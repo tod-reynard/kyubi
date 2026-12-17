@@ -4755,6 +4755,42 @@ impl fmt::Debug for crate::announce::SendRow {
 
 debug_variants!(crate::pins::PinEdit { Pin, Unpin });
 
+impl fmt::Debug for crate::room_tree::TreeRoom {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TreeRoom")
+            .field("room", &self.room)
+            .field("space", &self.space)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::room_tree::SpaceChildren {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SpaceChildren")
+            .field("space", &self.space)
+            .field("children", &self.children.len())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::room_tree::TreeRow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TreeRow")
+            .field("room", &self.room)
+            .field("space", &self.space)
+            .field("depth", &self.depth)
+            .field("open", &self.open)
+            .field("parent", &self.parent)
+            .finish()
+    }
+}
+
+debug_variants!(crate::room_tree::Presence {
+    None,
+    Background,
+    Visible
+});
+
 impl fmt::Debug for crate::announce::Announcer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Announcer").finish_non_exhaustive()

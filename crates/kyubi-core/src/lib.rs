@@ -29,11 +29,14 @@
 //! rows, where its selection goes, and when it asks for older rows
 //! ([`timeline_list`]). For the members view: which members it lists under
 //! a filter, and in which order ([`members`]). For the theme validator:
-//! which of a theme's colours lack the contrast the design asks of them
-//! ([`theme`]). For the service that aggregates for a feature module:
+//! which of a theme's colours lack the contrast the design asks of them,
+//! and which of its user colours a sender gets ([`theme`]). For the service that aggregates for a feature module:
 //! which edit of a custom event applies, and how a reaction row is grouped
 //! ([`custom_event`]). For the pins module's actor: the list of pinned
 //! events a pin or an unpin sends ([`pins`]).
+//! For the navigator's room tree: its rows
+//! with subspaces that fold, and which tab and folds show a room
+//! ([`room_tree`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -124,6 +127,8 @@ pub mod renderer;
 pub mod rich_text;
 
 pub mod room_list;
+
+pub mod room_tree;
 
 pub mod send;
 

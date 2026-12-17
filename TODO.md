@@ -7758,6 +7758,40 @@ choices as `D`-records.
       mock-server test of HTTP 429 countdown, pause and cancel on a
       batch job.
 
+- [ ] The navigator's room tree: proof, calls and test
+  ([verification.md, 41](docs/verification.md#41-room-tree),
+  [D38](docs/architecture.md#decision-records),
+  [suzuri/README.md](docs/design/proposals/suzuri/README.md)).
+  *Problem:* `kyubi-core::room_tree` (RT-1 to RT-12) is specified since
+  2026-12-16 with stub bodies: `tree_rows` draws nothing, `reveal_tab`
+  names the pinned tab, `opened_for` opens everything and `presence`
+  sees no panel. *Left:*
+
+  - the bodies and the proofs by the verus-prover. The verus-auditor
+    audited the first spec on 2026-12-16 (D89), and the revision of that
+    day answers it: a room has a row under every open space that holds
+    it, as D38 says;
+  - the shell's calls, in `kyubi-ui` and `kyubi-matrix`: direct children
+    only for `SpaceChildren` (the SDK's level-1 `SpaceFilter` names
+    descendants), lists that are whole past 200 entries (RL-1 of the
+    audit of 2026-12-16), and what verification.md lists under "What a
+    caller must give": the strip of RL-20 as `tabs`, no left room in
+    `rooms`, a panel hidden by zoom or with its dock as not on screen,
+    and a row's element named by parent and room. A call makes these
+    readings behaviour ([Q341](docs/open-questions.md#for-the-user)): a
+    subspace has one place in a tab, and may appear under another space
+    when the one it stands in is folded; the first tab that holds a room
+    shows it; and `opened_for` opens every space that holds the room,
+    those of other tabs included. Besides these, a browsed space is kept
+    when it is no tab any more. `presence` rests on no open reading;
+  - a test by neither Verus role (D77), with its row in
+    verification.md's *Property tests in the shell*: random space graphs
+    with loops against rules written apart.
+
+  *Done when:* Verus accepts the module, the navigator draws its tree
+  from it, the test passes, and Q341 is answered or its reading
+  confirmed.
+
 - [ ] Reconcile the multi-account navigator with free split panels
       ([plan](docs/plans/navigator-and-splits.md),
       [D17, D38, D59](docs/architecture.md#decision-records),
@@ -8024,6 +8058,16 @@ choices as `D`-records.
       contrast + nearest-colour proofs pass, `TimelineRow` and `Member`
       carry opaque colour seeds without MXIDs, and timeline/member view
       tests check display names and fallback avatars.
+
+      Since 2026-12-16 the nearest-colour choice is specified and not
+      yet proved: `kyubi-core::theme::user_colour`
+      ([UC-1 to UC-6](docs/verification.md#42-user-colours)), whose stub
+      gives no colour. Left of it: the body and the proofs, the
+      actor's seed, a whole degree below 360, and a test by neither Verus role (D77). A call makes these
+      readings behaviour: hue alone decides, a grey counts as red, and
+      the first of two equally near colours wins; that an empty list
+      gives no colour rests on none. The contrast check of `user_colors`
+      is not part of it and stays open above.
 
 - [ ] Performance at scale, DWIM input composition and CI benchmarks
       ([plan](docs/plans/performance-and-responsiveness.md),

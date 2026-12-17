@@ -80,6 +80,8 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [38. Member order and filter](#38-member-order-and-filter)
   - [39. Custom-event edits and reaction rows](#39-custom-event-edits-and-reaction-rows)
   - [40. Pinned events](#40-pinned-events)
+  - [41. Room tree](#41-room-tree)
+  - [42. User colours](#42-user-colours)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -96,8 +98,8 @@ answers as decisions. Under [D18](architecture.md#decision-records)
 verification also reaches into the shell through *verified islands*,
 synchronous kernels in shell crates that touch library types
 ([Verified islands](#verified-islands)). The four candidate crates are
-set up for them since 2026-12-07, and an island gets its section (40 to
-43) when it is specified; the candidates are listed there. Every
+set up for them since 2026-12-07, and an island gets the next free
+section when it is specified; the candidates are listed there. Every
 attempt, successful or not, is recorded in
 [verification-ledger.md](verification-ledger.md).
 
@@ -143,6 +145,8 @@ attempt, successful or not, is recorded in
 | 38 | Member order and filter | `kyubi-core::members` | MB-1 to MB-8 | The members view lists exactly the members its filter matches, each once; creators first, then by power level and by name, members the rule does not tell apart in the order given; the rule orders every two members, the list is the only one it allows, and a filter never reorders; the selection stays on its member when the list changes, and is dropped when the member is no longer listed (MB-8, specified and proved on 2026-12-12; the view does not ask it yet) ([ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289) |
 | 39 | Custom-event edits and reaction rows | `kyubi-core::custom_event` | CE-1 to CE-13 | Only a valid edit of a custom event applies (one of the event's room, sender and type, no state event, with an `m.new_content`, not redacted, and encrypted where the event is), and of the valid ones the most recent, by timestamp and then by the larger event ID, in whatever order they arrived; a reaction row counts each user once for a key, leaves out redacted reactions and those of ignored users, and stands in the order of its earliest reactions, so a later reaction moves no group ([features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19) |
 | 40 | Pinned events | `kyubi-core::pins` | PN-1 to PN-4 | A pin or an unpin sends the room's whole list of pinned events with one entry more or one fewer and every other entry where it was, and sends nothing when the list already says what was asked ([features-and-mscs.md](features-and-mscs.md#pinned-events)); specified and proved 2026-12-14; `kyubi-matrix` asks it for a pin since 2026-12-14, and an unpin keeps the shell's own rule until [Q316](open-questions.md#for-the-user) is answered |
+| 41 | Room tree | `kyubi-core::room_tree` | RT-1 to RT-12 | Under the browsed tab a room has a row under each open space that holds it, and a subspace one place, the first; folding a subspace takes away the rows under it and changes no other, and only its subspaces may appear elsewhere; a space graph with loops ends, with no more rows than the tab's entries and the open spaces' children; the tab and the folds that show a room give it a row; an avatar's mark says exactly whether a panel of the account is open and on screen ([D38](architecture.md#decision-records), [Q341](open-questions.md#for-the-user)); specified 2026-12-16, not yet proved |
+| 42 | User colours | `kyubi-core::theme` | UC-1 to UC-6 | A sender's seed gets the theme colour whose hue is nearest to the one it asks for, the first of several as near, and a colour added to a theme moves senders only to itself ([ui-and-keyboard.md](ui-and-keyboard.md#user-colours)); specified 2026-12-16, not yet proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -16844,6 +16848,271 @@ state event, which is GT-6's and the homeserver's.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 41. Room tree
+
+**Purpose.** The navigator browses one account with a vertical space
+rail beside the room tree (G2,
+[navigator-and-splits.md](plans/navigator-and-splits.md)), and its tree
+"lists the chosen space's rooms and subspaces as a tree, like a code
+editor's file tree" ([D38](architecture.md#decision-records)). What a
+tab lists at its first level is [component 14](#14-room-list)'s. This
+component decides the rest: which rows the tree has once subspaces fold,
+which tab and which folds show the focused panel's room, and the mark on
+an account's avatar that says whether one of its panels is on screen.
+All of it is a decision over plain data, so it is `kyubi-core`'s (D15):
+`kyubi-core::room_tree`, specified and frozen on 2026-12-16 and revised
+the same day after its audit (ledger entries "Room tree" and "Room tree
+and user colours, revised after the audit").
+**Specified, not yet proved**: the bodies are stubs, and no shell code
+may rest on an answer before the proof.
+
+Nothing stops a space from containing a space above it, or itself:
+matrix-sdk-ui 0.20.0 looks for such loops and cuts them in the graph it
+builds (`spaces/graph.rs`, `remove_cycles`). The children lists given
+here are a graph, and nothing below assumes they are a tree.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct TreeRoom { pub room: u64, pub space: bool }
+pub struct SpaceChildren { pub space: u64, pub children: Vec<u64> }
+pub struct TreeRow { pub room: u64, pub space: bool, pub depth: usize, pub open: bool,
+                     pub parent: Option<u64> }
+pub enum Presence { None, Background, Visible }
+
+pub fn tree_rows(root: Option<u64>, top: &[TreeRoom], rooms: &[TreeRoom],
+                 spaces: &[SpaceChildren], closed: &[u64]) -> (rows: Vec<TreeRow>)
+    ensures rows@ == spec_tree_rows(root, top@, rooms@, spaces@, closed@), /* RT-1 to RT-6 again */;
+pub fn reveal_tab(browsed: Tab, tabs: &[u64], room: u64, spaces: &[SpaceChildren]) -> (tab: Tab)
+    ensures tab == spec_reveal_tab(browsed, tabs@, room, spaces@), /* RT-8 again */;
+pub fn opened_for(closed: &[u64], room: u64, spaces: &[SpaceChildren]) -> (opened: Vec<u64>)
+    ensures opened@ == spec_opened_for(closed@, room, spaces@), /* RT-9 again */;
+pub fn presence(panels: &[(u64, bool)], key: u64) -> (mark: Presence)
+    ensures mark == spec_presence(panels@, key), /* RT-11 again */;
+```
+
+Rooms, spaces and accounts are the shell's interned keys. `root` is the
+browsed top-level space, `None` on the pinned tab; `top` the tab's own
+entries in the tab's order; `rooms` every room the account has not left,
+spaces included, in the room list's order; `spaces` the **direct**
+children of each joined space; `closed` the spaces the user folded; and
+`panels` the open panels, each with its key and whether it is on screen.
+
+**What a caller must give.** No precondition can say these, so each is
+beside its function too:
+
+- `tabs` is the strip the navigator holds (`strip_after`, RL-20), not
+  the account's own list of spaces, which is empty while the SDK
+  replaces it: from an empty list `reveal_tab` would name the pinned
+  tab.
+- `rooms` holds no room the account has left. RL-17 keeps such a room
+  from a tab's own entries, which decides depth 0 only; deeper, whatever
+  `rooms` holds is drawn.
+- `panels` counts a panel that zoom hides, or whose dock is hidden, as
+  not on screen, although it is the shown tab of its group.
+- A row's element is named by its `parent` and `room` together, never by
+  `room` alone.
+
+**Properties.**
+
+- RT-1. The first level. The rows at depth 0 are exactly the tab's own
+  entries, whatever is folded, and they alone have no parent. Second
+  statements: three literal clauses of `tree_rows` and
+  `lemma_rt_cases_folds`.
+- RT-2. Where a deeper row stands. A row at a depth above 0 stands under
+  the open space its `parent` names, one less deep, whose children list
+  holds it. A room that is no space stands under **every** open space of
+  the tree that holds it, and at depth 0 too where `top` lists it, once
+  for each, as D38 says. A space stands in one place: at depth 0 where
+  `top` lists it, and otherwise under the first open space, read from
+  the top, that holds it, with its contents when it is open. An open
+  space's subspaces get their places together, so one is never drawn
+  under another of them. Second statements: the literal clause for plain
+  rooms, `lemma_rt2_under_an_open_space_that_holds_it`,
+  `lemma_rt_cases_folds`, `lemma_rt_cases_own_children_and_cycles`,
+  `lemma_rt_cases_shared_subspace`.
+- RT-3. The order side by side. Among the rows under one space, and
+  among the tab's own, the plain rooms come first and then the spaces;
+  two of one kind stand in the order of `top` at depth 0 and of `rooms`
+  below it. Second statements:
+  `lemma_rt3_plain_rooms_first_then_the_lists_order` and the cases.
+- RT-4. What names a row. No two rows have the same parent and room; no
+  two rows of one room are both spaces; and the browsed space has no
+  row. Second statements: three literal clauses of `tree_rows`.
+- RT-5. Nothing is missing. Every entry of `top` has a row. Of the
+  children of an open space's row that `rooms` holds, each plain room
+  has a row under that very space and each space has a row somewhere.
+  The browsed space is the one exception. A child `rooms` does not hold
+  has no row. Second statements: the literal clauses, and room 9 in
+  `lemma_rt_cases_folds`.
+- RT-6. Open. A row is open exactly when it is a space and `closed` does
+  not hold it. Second statement: the literal clause.
+- RT-7. Folding. Folding a space takes away the rows under it; every
+  other row stays, in its order, at its depth and under its parent. The
+  only rows that can appear elsewhere are those of a subspace whose
+  place was among the rows taken away: where a later open space holds it
+  too, it gets its place there, with the rows under it. Folding a space
+  that has no open row changes nothing. Second statements (the property
+  is a relation between two trees, so these are its only ones):
+  `lemma_rt7_folding_changes_no_row_outside`,
+  `lemma_rt7_folding_what_is_not_shown_changes_nothing`, and the cases,
+  of which `lemma_rt_cases_shared_subspace` moves a subspace.
+- RT-8. The tab of a room. A space *holds* a room when a chain of
+  children lists leads from it to the room and the two are not the same.
+  For a room that is itself the space of one of `tabs`, `reveal_tab`
+  answers that tab. Otherwise it answers the space browsed when that
+  holds the room, else the first of `tabs` that holds it, and the pinned
+  tab when none does. Second statements: five literal clauses,
+  `lemma_rt8_holding_goes_through_children`, `lemma_rt_cases_reveal`.
+- RT-9. The folds of a room. `opened_for` answers `closed` without
+  exactly the spaces that hold the room, in order. Second statements:
+  the literal clause and `lemma_rt_cases_reveal`.
+- RT-10. A revealed room is shown. On the tab of a space RT-8 names,
+  with the folds RT-9 leaves, the tree has a row for the room, when the
+  lists agree with each other: `rooms` holds the room, `top` lists every
+  child of its space that `rooms` holds, and a space with a children
+  list is in `rooms`, and is a space wherever it is listed. A room that
+  is the tab's own space has no row; the tab shows it. Stated by
+  `lemma_rt10_a_revealed_room_has_a_row`, over the three functions
+  together. The pinned tab is not covered: what it lists is component
+  14's answer (RL-11) from lists of its own, so the room is there only
+  when the caller's `spaces` is the SDK's own graph, the one those lists
+  and the tabs come from.
+- RT-11. The mark. `Visible` exactly when a panel of the key is on
+  screen; `Background` exactly when the key has a panel and none of them
+  is; `None` exactly when it has no panel. Second statements: three
+  literal clauses and `lemma_rt11_cases`.
+- RT-12. Totality and size. No function has a precondition; each ends on
+  any space graph, cycles included, and never panics; and the tree has
+  no more rows than `top` has entries and the children lists of the open
+  spaces have together. Second statements: the literal clause, with the
+  sum in values in `lemma_rt_cases_shared_subspace`, whose second tree
+  reaches the bound. The walk's measure is proved
+  (`lemma_rt12_the_walk_ends`), since the specification is not well
+  formed without it.
+
+**Readings chosen**, where the request is silent:
+
+1. **A subspace has one place in a tab, though D38's sentence, read of
+   subspaces too, would show it under each space that holds it.** Space
+   graphs come from servers, and repeating a subspace with its contents
+   under every parent can double the tree at each level, where RT-12's
+   bound grows only with the lists. Whether a shared subspace should
+   show under both is [Q341](open-questions.md#for-the-user) (a). Until
+   its revision of 2026-12-16 this component gave every room one row,
+   which contradicted D38.
+2. Because a subspace has one place, folding the space it stands in may
+   show it under a later one that holds it too; opening the space again
+   takes it back. The other way, an open space that says nothing of a
+   subspace folded away elsewhere, would hide it.
+3. The first place wins for a space's children taken together, and not
+   in the order a depth-first walk would meet them: a subspace beside
+   its sibling stays there when the sibling holds it too.
+4. An open space with no row under it is still open: its subspaces may
+   have their places elsewhere, and its children may be unknown or not
+   joined.
+5. A key listed twice counts where it is listed first, and takes its
+   `space` from the entry that gives the row: `top` at depth 0, `rooms`
+   below. Several `spaces` entries for one space are read as one. So
+   where two lists disagree on a key's kind, it may stand at depth 0 as
+   a space and deeper as a room.
+6. A space never holds itself, even through a loop, so `opened_for`
+   leaves the room's own fold.
+   **It opens every space that holds the room**, those of other tabs
+   included, and also when the room already shows under an open one
+   (Q341 (c)).
+7. `reveal_tab` keeps the space browsed while it holds the room, also
+   when `tabs` no longer lists it.
+8. **The first tab that holds a room wins**, where
+   [the navigator's plan](plans/navigator-and-splits.md), proposed, has
+   it pick the room's primary settings space (Q341 (b)).
+9. A space that is itself a tab is shown by its tab, even while another
+   space that holds it is browsed.
+10. "On screen" for RT-11 is the caller's to say, under "What a caller
+    must give".
+
+**Not proved.** That `children` holds direct children: the SDK's
+`SpaceFilter` for a level-1 space names all its descendants, and giving
+that list here would draw every nested room at the subspace's own level.
+That `top` and `rooms` are whole: the actor reads them through windows
+of 200 entries (finding RL-1 of the
+[audit of 2026-12-16](audits/2026-12-16-core-specs.md)), and a room past
+the window has no row. That the caller gives what the list above asks.
+That the lists agree, which RT-10 asks: they come from streams that
+update one after the other. That a key stands for one room, and that the
+shell draws the rows as given, keeps `closed` for its account and drops
+it with the account.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
+### 42. User colours
+
+**Purpose.** "Each Matrix sender gets a deterministic colour chosen from
+the active theme's `user_colors` list", by the nearest entry "using
+integer distance", so that most senders keep "the same or an adjacent
+hue when a user switches themes or adds one swatch"
+([User colours](ui-and-keyboard.md#user-colours), proposed). The
+[Suzuri proposal](design/proposals/suzuri/README.md) gives each theme 24
+colours for it. The choice is `kyubi-core::theme::user_colour`,
+specified and frozen on 2026-12-16 (ledger entry "User colours"), beside
+[component 37](#37-theme-contrast), which it leaves as it was.
+**Specified, not yet proved.**
+
+*Sketch (as frozen):*
+
+```rust
+pub fn user_colour(seed: u64, colours: &[Rgb]) -> (place: Option<usize>)
+    ensures place is None <==> colours@.len() == 0,
+            place matches Some(at) ==> at < colours@.len() && spec_user_colour(seed, colours@, at as int);
+```
+
+**Properties.**
+
+- UC-1. An answer exists. `None` exactly when the list is empty, and
+  otherwise a place in the list. Second statement: the property is the
+  literal clause; the contract names no function for it.
+- UC-2. What the seed asks for. A seed asks for the hue of `seed % 360`
+  whole degrees, so two seeds with one remainder get one colour. The
+  actor therefore sends whole degrees, a seed below 360, so that no
+  wider hash of a Matrix ID leaves it, and nothing is lost. Second
+  statement: `lemma_uc2_the_seed_counts_by_its_remainder`.
+- UC-3. A colour's hue. The hue of the HSV wheel, in hundredths of a
+  degree from 0 to 35,999, rounded down: red 0, green 12,000, blue
+  24,000. A grey counts as 0. Second statements:
+  `lemma_uc3_hues_in_values`,
+  `lemma_uc3_turning_the_channels_turns_the_hue` (the wheel's thirds are
+  alike) and `lemma_uc3_the_sixths_beside_red`.
+- UC-4. The nearest. The answer is the colour whose hue is nearest to
+  the one asked for, the shorter way round the wheel, and of several as
+  near the first. Second statements: `lemma_uc4_cases` (both ways round
+  the wheel, and ties) and `lemma_uc4_one_colour_for_a_seed` (the
+  contract allows one answer only).
+- UC-5. Stability. A colour added at the end of a list takes senders to
+  itself and moves none between the others; and in the Suzuri dark and
+  light themes each colour gets exactly 15 whole degrees, so a sender
+  keeps its place in the list between the two. Stated by
+  `lemma_uc5_an_added_colour_moves_senders_only_to_itself` and
+  `lemma_uc5_even_slices_for_the_suzuri_themes`.
+- UC-6. Totality. `user_colour` has no precondition and never panics.
+
+**Readings chosen**, where the design is silent: hue alone decides, of
+the two distances the design allows, and not lightness or saturation; a
+seed asks for whole degrees, so a theme of more than 360 colours would
+leave some unused; a grey counts as red's hue, and so can win a sender;
+two entries of one hue give every sender to the first.
+
+**Not proved.** That the seed is made from the sender's Matrix ID in the
+account's actor, the same way each time, that it is below 360, and that
+the ID and any wider hash of it go no further; that seeds spread evenly
+over the 360 degrees; that the colours can be told apart or read on
+their background: `contrast_findings` does not check `user_colors`
+(finding RT-4 of the audit of 2026-12-16, whose item stays open in
+[TODO.md](../TODO.md)). In the proposal's high-contrast dark theme a
+colour gets 14 to 16 degrees and not exactly 15 (computed outside Verus,
+2026-12-16), so a sender near a boundary may change places there.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -17016,6 +17285,8 @@ island lands.
 | Member order and filter | `kyubi-ui` | In `member_order_tests`, against a rule written apart with the standard library, a stable sort by a key and a search over the name's windows: every list of up to two members of forty-eight kinds (both creator flags, four power levels, six names, one empty) and a sample of the lists of three, under six filters; that a filter keeps each member it matches once and no other, and that the list without a filter is a permutation; the rule's cases, the smallest and largest power level included; and that the list under a filter is the list without one with the dropped places taken out. For MB-8 (`mb8_`, 2026-12-13, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four keys out of three against no selection, each key and a key never listed, by the standard library's search, and the design's cases with the answer to Q250 |
 | Custom-event edits and reaction rows | `kyubi-feature-api` | In `tests/it/custom_event.rs`, against rules written apart with the standard library (for the edit, a filter and the greatest by a key of arrival, timestamp and ID bytes; for the row, a sort, a map of each user's first reaction under a key, and a grouping): every list of up to two edits of forty-eight kinds (six stamps, valid and with each condition failing alone) and a sample of the lists of three, under six kinds of event and both as its sender and as another user; each condition alone; a clear edit of an encrypted event; the timestamp and then the ID, an ID that another starts with included; a redacted edit giving way; an edit still on its way; every arrangement of a list and the list given twice, for CE-6; every list of up to two reactions of a hundred and twenty kinds and 4,000 longer ones from a fixed generator, under four kinds of event; one count for a user and key; the earliest group first; a later reaction added to every such list, for CE-9; the account's own place; and arrangements, a reversal and a doubling of the lists CE-12 speaks of (2026-12-07; nothing calls the module yet) |
 | Pinned events | `kyubi-matrix` | In `tests/pins.rs`, `pins::a_pin_sends_what_the_rule_and_the_sdk_send` (2026-12-14, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four entries over three events, repeats included, served by `MatrixMockServer`, and a pin of each event through the actor, against a rule written with the standard library and against the body matrix-sdk's own `Room::pin_event` sends for the same list. Not built for an unpin, whose call waits on [Q316](open-questions.md#for-the-user) |
+| Room tree | none yet | Not built: a test by neither Verus role ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md) ("The navigator's room tree") |
+| User colours | none yet | Not built: a test by neither Verus role ([D77](architecture.md#decision-records)), part of [TODO.md](../TODO.md)'s "Deterministic hashed user colours from theme palette" |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

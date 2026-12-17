@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Theme contrast: which of a theme's colours do not reach the contrast the
 //! design asks of them.
+//! Also which of its user colours a sender gets.
 //!
 //! Component 37 of [verification.md](../../../docs/verification.md),
 //! properties BC-1 to BC-5
@@ -16,6 +17,12 @@
 //! labels' text on their own background. The luminance of a colour is the
 //! rich-text sanitizer's (HS-7), from its integer table, so nothing here is
 //! floating point.
+//!
+//! Component 42, properties UC-1 to UC-6: [`user_colour`] picks the colour a
+//! sender's name and fallback avatar take from a theme's `user_colors`, the
+//! one whose hue is nearest to the hue the sender's seed asks for
+//! ([ui-and-keyboard.md](../../../docs/ui-and-keyboard.md#user-colours)).
+//! Hues are in hundredths of a degree, and again nothing is floating point.
 use crate::rich_text::{Rgb, luminance};
 #[cfg(verus_only)]
 use crate::rich_text::{spec_contrast_ok, spec_luminance};
@@ -488,6 +495,321 @@ pub fn contrast_findings(theme: &ThemeColours) -> (found: Vec<ContrastFinding>)
         lemma_hint_labels_last(*theme, before, found@);
     }
     found
+}
+
+/// UC-3. The hue of a colour on the HSV colour wheel, in hundredths of a
+/// degree from 0 up to 36,000, rounded down: red is 0, green 12,000 and blue
+/// 24,000. A grey, whose three channels are equal, has no hue and counts as
+/// red's, 0.
+pub closed spec fn spec_hue(colour: Rgb) -> int {
+    let (red, green, blue) = (colour.red as int, colour.green as int, colour.blue as int);
+    let most = if red >= green && red >= blue {
+        red
+    } else if green >= blue {
+        green
+    } else {
+        blue
+    };
+    let least = if red <= green && red <= blue {
+        red
+    } else if green <= blue {
+        green
+    } else {
+        blue
+    };
+    let spread = most - least;
+    // How far round the wheel, where a sixth of it is `spread`.
+    let along = if red == most {
+        if green >= blue {
+            green - blue
+        } else {
+            6 * spread + green - blue
+        }
+    } else if green == most {
+        2 * spread + blue - red
+    } else {
+        4 * spread + red - green
+    };
+    if spread == 0 {
+        0
+    } else {
+        (6_000 * along) / spread
+    }
+}
+
+/// UC-2. The hue a seed asks for, in hundredths of a degree: a whole degree,
+/// the remainder of the seed by 360.
+pub closed spec fn spec_seed_hue(seed: u64) -> int {
+    (seed as int % 360) * 100
+}
+
+/// UC-4. How far apart two hues are, the shorter way round the wheel, in
+/// hundredths of a degree.
+pub closed spec fn spec_hue_distance(one: int, other: int) -> int {
+    let apart = if one >= other {
+        one - other
+    } else {
+        other - one
+    };
+    if apart <= 18_000 {
+        apart
+    } else {
+        36_000 - apart
+    }
+}
+
+/// UC-4. Whether the colour at `place` is the one a seed gets: no colour's
+/// hue is nearer to the hue the seed asks for, and every colour before it is
+/// farther from it.
+pub closed spec fn spec_user_colour(seed: u64, colours: Seq<Rgb>, place: int) -> bool {
+    &&& 0 <= place < colours.len()
+    &&& forall|j: int|
+        0 <= j < colours.len() ==> spec_hue_distance(spec_seed_hue(seed), spec_hue(colours[place]))
+            <= spec_hue_distance(spec_seed_hue(seed), spec_hue(#[trigger] colours[j]))
+    &&& forall|j: int|
+        0 <= j < place ==> spec_hue_distance(spec_seed_hue(seed), spec_hue(colours[place]))
+            < spec_hue_distance(spec_seed_hue(seed), spec_hue(#[trigger] colours[j]))
+}
+
+/// Decides which of a theme's `user_colors` a sender gets, as a place in
+/// `colours`. `seed` is the number the account's actor makes of the sender's
+/// Matrix ID; the ID itself never comes here.
+///
+/// The actor sends a whole degree, a `seed` below 360, and not the hash it
+/// made, so that no wider hash of a Matrix ID leaves it: many IDs share a
+/// degree, where a wide hash could be matched against known IDs. Nothing is
+/// lost by that, since only the remainder by 360 counts
+/// (`lemma_uc2_the_seed_counts_by_its_remainder`).
+///
+/// - UC-1: the answer is `None` exactly when the theme gives no colour, and
+///   a place in the list otherwise.
+/// - UC-2: the seed asks for a hue, the whole degree `seed % 360`.
+/// - UC-3: a colour's hue is its HSV hue in hundredths of a degree, and a
+///   grey's is 0, which is red's.
+/// - UC-4: the colour whose hue is nearest to the one asked for, round the
+///   wheel either way, is the answer, and of several as near the first.
+/// - UC-6: the function has no precondition and never panics.
+pub fn user_colour(seed: u64, colours: &[Rgb]) -> (place: Option<usize>)
+    ensures
+// UC-1. None only for an empty list.
+
+        place is None <==> colours@.len() == 0,
+        // UC-4. The nearest, and the first of those as near.
+        place matches Some(at) ==> at < colours@.len() && spec_user_colour(
+            seed,
+            colours@,
+            at as int,
+        ),
+{
+    // A stub (D71): the verus-prover writes the body. It gives no colour,
+    // which the contract refuses for a theme that has one.
+    let _ = (seed, colours);
+    None
+}
+
+/// UC-4. One answer: no two places of a list are both the one a seed gets.
+pub proof fn lemma_uc4_one_colour_for_a_seed(seed: u64, colours: Seq<Rgb>, a: int, b: int)
+    requires
+        spec_user_colour(seed, colours, a),
+        spec_user_colour(seed, colours, b),
+    ensures
+        a == b,
+{
+}
+
+/// UC-2. Two seeds with the same remainder by 360 get the same colour, and
+/// the hues asked for are the 360 whole degrees.
+pub proof fn lemma_uc2_the_seed_counts_by_its_remainder(
+    seed: u64,
+    other: u64,
+    colours: Seq<Rgb>,
+    place: int,
+)
+    ensures
+        seed % 360 == other % 360 ==> spec_user_colour(seed, colours, place) == spec_user_colour(
+            other,
+            colours,
+            place,
+        ),
+        0 <= spec_seed_hue(seed) <= 35_900,
+        spec_seed_hue(0) == 0,
+        spec_seed_hue(359) == 35_900,
+        spec_seed_hue(360) == 0,
+        spec_seed_hue(725) == 500,
+{
+}
+
+/// UC-3, in values: the corners of the wheel, whatever their brightness; a
+/// grey, black and white; and five swatches of the Suzuri proposal, whose
+/// table gives them 0, 15, 30, 240 and 345 degrees.
+pub proof fn lemma_uc3_hues_in_values()
+    ensures
+        ({
+            let hue = |red: u8, green: u8, blue: u8| spec_hue(Rgb { red, green, blue });
+            &&& hue(255, 0, 0) == 0
+            &&& hue(255, 255, 0) == 6_000
+            &&& hue(0, 255, 0) == 12_000
+            &&& hue(0, 255, 255) == 18_000
+            &&& hue(0, 0, 255) == 24_000
+            &&& hue(255, 0, 255) == 30_000
+            &&& hue(90, 40, 40) == 0
+            &&& hue(0, 0, 0) == 0
+            &&& hue(128, 128, 128) == 0
+            &&& hue(255, 255, 255) == 0
+            &&& hue(0xED, 0x8A, 0x8A) == 0
+            &&& hue(0xED, 0x8D, 0x6D) == 1_500
+            &&& hue(0xE3, 0x98, 0x4D) == 3_000
+            &&& hue(0x51, 0x51, 0xA8) == 24_000
+            &&& hue(0xEB, 0x88, 0xA1) == 34_484
+        }),
+{
+}
+
+/// UC-3. The wheel's three thirds are alike: moving each channel's value on
+/// to the next channel turns a hue by a third of the wheel. Every hue is on
+/// the wheel, and only a colour with three equal channels is a grey.
+pub proof fn lemma_uc3_turning_the_channels_turns_the_hue(colour: Rgb)
+    ensures
+        0 <= spec_hue(colour) < 36_000,
+        !(colour.red == colour.green && colour.green == colour.blue) ==> spec_hue(
+            Rgb { red: colour.blue, green: colour.red, blue: colour.green },
+        ) == (spec_hue(colour) + 12_000) % 36_000,
+        colour.red == colour.green && colour.green == colour.blue ==> spec_hue(colour) == 0,
+{
+}
+
+/// UC-3. Between red and yellow, where red is the largest channel and blue
+/// the smallest, the hue is the part of a sixth of the wheel that green has
+/// covered from blue's value to red's, rounded down to a hundredth of a
+/// degree. The other sixths follow from this one, from
+/// `lemma_uc3_turning_the_channels_turns_the_hue`, and from the sixth
+/// between red and magenta, where the hue runs back from a full turn.
+pub proof fn lemma_uc3_the_sixths_beside_red(colour: Rgb)
+    ensures
+        colour.red >= colour.green && colour.green >= colour.blue && colour.red > colour.blue ==> ({
+            let spread = colour.red - colour.blue;
+            spec_hue(colour) * spread <= 6_000 * (colour.green - colour.blue) < (spec_hue(colour)
+                + 1) * spread
+        }),
+        colour.red >= colour.blue && colour.blue > colour.green ==> ({
+            let spread = colour.red - colour.green;
+            (36_000 - spec_hue(colour) - 1) * spread < 6_000 * (colour.blue - colour.green) <= (
+            36_000 - spec_hue(colour)) * spread
+        }),
+{
+}
+
+/// UC-4, in values: red, green and blue, in that order. Round the wheel, 359
+/// degrees is beside red. At 60 degrees red and green are as near, at 180
+/// green and blue, and at 300 blue and red: the first in the list wins. A
+/// grey stands for red, and a second red never gets a sender.
+pub proof fn lemma_uc4_cases(place: int)
+    ensures
+        ({
+            let red = Rgb { red: 255, green: 0, blue: 0 };
+            let green = Rgb { red: 0, green: 255, blue: 0 };
+            let blue = Rgb { red: 0, green: 0, blue: 255 };
+            let grey = Rgb { red: 128, green: 128, blue: 128 };
+            let colours = seq![red, green, blue];
+            &&& spec_user_colour(0, colours, 0)
+            &&& spec_user_colour(59, colours, 0)
+            &&& spec_user_colour(60, colours, 0)
+            &&& spec_user_colour(61, colours, 1)
+            &&& spec_user_colour(180, colours, 1)
+            &&& spec_user_colour(181, colours, 2)
+            &&& spec_user_colour(299, colours, 2)
+            &&& spec_user_colour(300, colours, 0)
+            &&& spec_user_colour(359, colours, 0)
+            &&& spec_user_colour(480, colours, 1)
+            &&& spec_user_colour(350, seq![blue, grey, red], 1)
+            &&& spec_user_colour(200, seq![grey], 0)
+            &&& !spec_user_colour(0, Seq::empty(), place)
+        }),
+{
+}
+
+/// UC-5. A colour added at the end of a theme's list takes senders to itself
+/// and moves none between the others.
+pub proof fn lemma_uc5_an_added_colour_moves_senders_only_to_itself(
+    seed: u64,
+    colours: Seq<Rgb>,
+    added: Rgb,
+    before: int,
+    after: int,
+)
+    requires
+        spec_user_colour(seed, colours, before),
+        spec_user_colour(seed, colours.push(added), after),
+    ensures
+        after == before || after == colours.len(),
+{
+}
+
+/// UC-5. Even slices: in the Suzuri proposal's dark and light themes, whose
+/// 24 colours stand 15 degrees apart, each gets exactly the 15 whole degrees
+/// around its own, seven to each side. So a sender keeps its place in the
+/// list when the window changes between the two.
+pub proof fn lemma_uc5_even_slices_for_the_suzuri_themes(seed: u64)
+    ensures
+        ({
+            let rgb = |red: u8, green: u8, blue: u8| Rgb { red, green, blue };
+            let dark = seq![
+                rgb(0xED, 0x8A, 0x8A),
+                rgb(0xED, 0x8D, 0x6D),
+                rgb(0xE3, 0x98, 0x4D),
+                rgb(0xC9, 0xA7, 0x40),
+                rgb(0xB2, 0xB2, 0x4B),
+                rgb(0xA0, 0xB8, 0x58),
+                rgb(0x8F, 0xBA, 0x65),
+                rgb(0x81, 0xBD, 0x6D),
+                rgb(0x77, 0xBF, 0x77),
+                rgb(0x6D, 0xC2, 0x82),
+                rgb(0x59, 0xC2, 0x8D),
+                rgb(0x3F, 0xC4, 0xA3),
+                rgb(0x08, 0xC2, 0xC2),
+                rgb(0x37, 0xBA, 0xE6),
+                rgb(0x68, 0xB0, 0xF7),
+                rgb(0x8C, 0xA7, 0xFA),
+                rgb(0xA0, 0xA0, 0xFA),
+                rgb(0xB1, 0x9B, 0xF2),
+                rgb(0xBE, 0x95, 0xE8),
+                rgb(0xCC, 0x90, 0xE0),
+                rgb(0xD6, 0x8D, 0xD6),
+                rgb(0xDB, 0x8C, 0xC8),
+                rgb(0xE6, 0x8A, 0xB8),
+                rgb(0xEB, 0x88, 0xA1),
+            ];
+            let light = seq![
+                rgb(0x9C, 0x35, 0x35),
+                rgb(0x99, 0x3B, 0x1C),
+                rgb(0x8F, 0x47, 0x00),
+                rgb(0x75, 0x59, 0x02),
+                rgb(0x63, 0x63, 0x00),
+                rgb(0x4E, 0x69, 0x00),
+                rgb(0x3B, 0x6E, 0x09),
+                rgb(0x2E, 0x6E, 0x18),
+                rgb(0x22, 0x70, 0x22),
+                rgb(0x12, 0x70, 0x2A),
+                rgb(0x00, 0x70, 0x38),
+                rgb(0x00, 0x6E, 0x52),
+                rgb(0x00, 0x6B, 0x6B),
+                rgb(0x00, 0x67, 0x8A),
+                rgb(0x17, 0x5E, 0xA6),
+                rgb(0x3D, 0x58, 0xA8),
+                rgb(0x51, 0x51, 0xA8),
+                rgb(0x61, 0x4B, 0xA3),
+                rgb(0x70, 0x46, 0x99),
+                rgb(0x7C, 0x42, 0x8F),
+                rgb(0x85, 0x3D, 0x85),
+                rgb(0x8C, 0x3B, 0x78),
+                rgb(0x94, 0x35, 0x65),
+                rgb(0x99, 0x34, 0x4D),
+            ];
+            let place = ((seed as int % 360 + 7) / 15) % 24;
+            &&& spec_user_colour(seed, dark, place)
+            &&& spec_user_colour(seed, light, place)
+        }),
+{
 }
 
 /// BC-1. What a contrast is. A pair meets the need for text exactly when
