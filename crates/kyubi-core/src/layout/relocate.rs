@@ -2007,6 +2007,327 @@ impl Arena {
         }
         Ok(MoveOut { start, changed: true })
     }
+
+    /// `join_group`: moves every panel of `g`, in order and keeping its
+    /// active tab, into `into` before the tab at `index`, removes `g` and
+    /// focuses `into` (LT-56).
+    pub(crate) fn join_group_op(
+        &mut self,
+        g: NodeId,
+        into: NodeId,
+        index: usize,
+        next_panel: u64,
+        start_key: ContextKey,
+    ) -> (r: Result<Option<PanelId>, EditError>)
+        requires
+            old(self).repr_ok(),
+            old(self)@.wf(),
+            old(self)@.panels_below(next_panel as nat),
+        ensures
+            final(self).aged(*old(self)),
+            match r {
+                Ok(start) => {
+                    &&& old(self)@.is_group(g)
+                    &&& old(self)@.is_group(into)
+                    &&& g != into
+                    &&& start_of(old(self)@, g) is None
+                    &&& index <= old(self)@.tabs(into).len()
+                    &&& (start is Some ==> next_panel < u64::MAX)
+                    &&& final(self).repr_ok()
+                    &&& final(self)@.wf()
+                    &&& join_group_post(
+                        old(self)@,
+                        final(self)@,
+                        g,
+                        into,
+                        index as int,
+                        next_panel as nat,
+                        start_key,
+                        start,
+                    )
+                    &&& final(self)@.panels_below(
+                        next_panel as nat + if start is Some {
+                            1nat
+                        } else {
+                            0nat
+                        },
+                    )
+                },
+                Err(e) => join_group_err(old(self)@, g, into, index as int, next_panel as nat, e),
+            },
+    {
+        let ghost m = self@;
+        match self.check_group(g) {
+            Ok(()) => {},
+            Err(e) => {
+                return Err(e);
+            },
+        }
+        match self.check_group(into) {
+            Ok(()) => {},
+            Err(e) => {
+                return Err(e);
+            },
+        }
+        if g.same(into) {
+            return Err(EditError::Alone);
+        }
+        proof {
+            m.lemma_node(g);
+            m.lemma_node(into);
+            m.lemma_tab(g, 0);
+            m.lemma_tab(into, 0);
+        }
+        let tabs = self.tabs(g);
+        if is_start(self.panel_facts(get(&tabs, 0)).role) {
+            return Err(EditError::StartPanel);
+        }
+        let into_len = self.tab_count(into);
+        if index > into_len {
+            return Err(EditError::OutOfRange);
+        }
+        let a = self.active(g);
+        // The facts of `g`'s panels, read before they leave.
+        let mut facts: Vec<PanelFacts> = Vec::new();
+        let mut k: usize = 0;
+        while k < tabs.len()
+            invariant
+                k <= tabs@.len(),
+                self@ == m,
+                self.repr_ok(),
+                m.core(),
+                m.is_group(g),
+                tabs@ == m.tabs(g),
+                facts@.len() == k,
+                forall|j: int|
+                    0 <= j < k ==> m.info.contains_key(#[trigger] tabs@[j]) && facts@[j]
+                        == m.info[tabs@[j]].facts && m.info[tabs@[j]].group == g,
+            decreases tabs@.len() - k,
+        {
+            proof {
+                m.lemma_tab(g, k as int);
+            }
+            facts.push(self.panel_facts(get(&tabs, k)));
+            k += 1;
+        }
+        let into_first = get(&self.tabs(into), 0);
+        let into_start = is_start(self.panel_facts(into_first).role);
+        let start = match self.take_group_out(g, &tabs, next_panel, start_key) {
+            Ok(start) => start,
+            Err(e) => {
+                return Err(e);
+            },
+        };
+        let ghost m1 = self@;
+        let ghost rest = if into_start {
+            m1.info.dom().remove(into_first)
+        } else {
+            m1.info.dom()
+        };
+        proof {
+            assert forall|i: int| 0 <= i < tabs@.len() implies !m1.info.contains_key(
+                #[trigger] tabs@[i],
+            ) && facts@[i].role !is Start by {
+                m.lemma_tab(g, i);
+                if m.info[tabs@[i]].facts.role is Start {
+                    assert(m.tabs(g).len() == 1);
+                }
+            }
+            assert(m1.is_group(into));
+            assert(m1.tabs(into) == m.tabs(into));
+            assert(m1.info.contains_key(into_first));
+            assert(m1.info[into_first] == m.info[into_first]);
+            assert(into_start == replaces_start(m, into));
+        }
+        let mut j: usize = 0;
+        if into_start {
+            proof {
+                m.lemma_panel(into_first);
+                assert(m.tabs(into) =~= seq![into_first]);
+            }
+            let _r = self.replace_panel(into_first, get(&tabs, 0), get(&facts, 0));
+            j = 1;
+            proof {
+                assert(self@.tabs(into) =~= tabs@.take(1));
+                assert forall|x: PanelId| seq_set(tabs@.take(1)).contains(x) <==> x == tabs@[0] by {
+                    if tabs@.take(1).contains(x) {
+                        let y = choose|y: int|
+                            0 <= y < tabs@.take(1).len() && tabs@.take(1)[y] == x;
+                        assert(y == 0);
+                    }
+                    assert(tabs@.take(1)[0] == tabs@[0]);
+                }
+                assert(self@.info.dom() =~= rest.union(seq_set(tabs@.take(1))));
+            }
+        } else {
+            proof {
+                assert(self@.info.dom() =~= rest.union(seq_set(tabs@.take(0))));
+                assert(m.tabs(into).take(index as int) + tabs@.take(0) + m.tabs(into).skip(
+                    index as int,
+                ) =~= m.tabs(into));
+            }
+        }
+        let base: usize = if into_start {
+            0
+        } else {
+            index
+        };
+        let ghost aged_from_join = *self;
+        while j < tabs.len()
+            invariant
+                self.aged(aged_from_join),
+                j <= tabs@.len(),
+                self.repr_ok(),
+                self@.core(),
+                m.core(),
+                m.is_group(g),
+                m.is_group(into),
+                g != into,
+                tabs@ == m.tabs(g),
+                tabs@.no_duplicates(),
+                facts@.len() == tabs@.len(),
+                forall|x: int|
+                    0 <= x < tabs@.len() ==> m.info.contains_key(#[trigger] tabs@[x]) && facts@[x]
+                        == m.info[tabs@[x]].facts && facts@[x].role !is Start
+                        && m.info[tabs@[x]].group == g && !m1.info.contains_key(tabs@[x]),
+                into_len == m.tabs(into).len(),
+                index <= into_len,
+                into_start ==> base == 0 && j >= 1,
+                !into_start ==> base == index,
+                rest == (if into_start {
+                    m1.info.dom().remove(into_first)
+                } else {
+                    m1.info.dom()
+                }),
+                self@.is_group(into),
+                self@.tabs(into) == (if into_start {
+                    tabs@.take(j as int)
+                } else {
+                    m.tabs(into).take(index as int) + tabs@.take(j as int) + m.tabs(into).skip(
+                        index as int,
+                    )
+                }),
+                self@.nodes[into] == (NodeModel {
+                    kind: KindModel::TabGroup {
+                        panels: self@.tabs(into),
+                        active: self@.nodes[into].kind->active,
+                        collapsed: m1.nodes[into].kind->collapsed,
+                    },
+                    ..m1.nodes[into]
+                }),
+                self@.nodes == m1.nodes.insert(into, self@.nodes[into]),
+                m1.nodes.contains_key(into),
+                self@.info.contains_key(self@.tabs(into)[0]),
+                self@.info[self@.tabs(into)[0]].facts.role !is Start,
+                self@.info.dom() == rest.union(seq_set(tabs@.take(j as int))),
+                forall|x: int|
+                    0 <= x < j ==> self@.info[#[trigger] tabs@[x]] == (PanelInfoModel {
+                        facts: facts@[x],
+                        opened_by: None,
+                        group: into,
+                    }),
+                forall|q: PanelId| #[trigger]
+                    m1.info.contains_key(q) && self@.info.contains_key(q) ==> self@.info[q]
+                        == m1.info[q],
+                self@.roots == m1.roots,
+                self@.dock_size == m1.dock_size,
+                self@.dock_visibility == m1.dock_visibility,
+                self@.links == m1.links,
+                self@.focus == m1.focus,
+                self@.zoomed == m1.zoomed,
+                self@.mru == m1.mru,
+            decreases tabs@.len() - j,
+        {
+            let ghost before = self@;
+            let _cur_len = self.tab_count(into);
+            proof {
+                lemma_push_contains(tabs@.take(j as int), tabs@[j as int]);
+                assert(tabs@.take(j as int + 1) =~= tabs@.take(j as int).push(tabs@[j as int]));
+                before.lemma_node(into);
+                if tabs@.take(j as int).contains(tabs@[j as int]) {
+                    let x = choose|x: int|
+                        0 <= x < tabs@.take(j as int).len() && tabs@.take(j as int)[x]
+                            == tabs@[j as int];
+                    assert(tabs@[x] == tabs@[j as int]);
+                }
+                assert(!before.info.contains_key(tabs@[j as int])) by {
+                    assert(!before.info.dom().contains(tabs@[j as int]));
+                }
+                assert(base + j <= _cur_len);
+            }
+            self.add_panel(into, base + j, get(&tabs, j), get(&facts, j), 0);
+            proof {
+                let t = tabs@.take(j as int);
+                if into_start {
+                    assert(t.insert(j as int, tabs@[j as int]) =~= tabs@.take(j as int + 1));
+                } else {
+                    let left = m.tabs(into).take(index as int);
+                    let right = m.tabs(into).skip(index as int);
+                    assert((left + t + right).insert(index + j, tabs@[j as int]) =~= left
+                        + tabs@.take(j as int + 1) + right);
+                }
+                assert(self@.info.dom() =~= rest.union(seq_set(tabs@.take(j as int + 1))));
+                assert(self@.tabs(into)[0] == before.tabs(into)[0] || self@.tabs(into)[0]
+                    == tabs@[j as int]);
+                assert forall|x: int| 0 <= x < j + 1 implies self@.info[#[trigger] tabs@[x]] == (
+                PanelInfoModel { facts: facts@[x], opened_by: None, group: into }) by {
+                    if x < j {
+                        assert(tabs@[x] != tabs@[j as int]);
+                    }
+                }
+                assert(self@.nodes =~= m1.nodes.insert(into, self@.nodes[into]));
+            }
+            j += 1;
+        }
+        proof {
+            assert(tabs@.take(tabs@.len() as int) =~= tabs@);
+            self@.lemma_node(into);
+            m.lemma_node(g);
+        }
+        let _now_len = self.tab_count(into);
+        proof {
+            assert(a < tabs@.len());
+            assert(!into_start ==> index + a < _now_len);
+        }
+        let act: usize = if into_start {
+            a
+        } else {
+            index + a
+        };
+        self.activate(into, act);
+        let ghost m2 = self@;
+        proof {
+            assert(m2.nodes =~= m1.nodes.insert(
+                into,
+                NodeModel {
+                    kind: KindModel::TabGroup {
+                        panels: joined_tabs(m, g, into, index as int),
+                        active: joined_active(m, g, into, index as int),
+                        collapsed: m1.nodes[into].kind->collapsed,
+                    },
+                    ..m1.nodes[into]
+                },
+            ));
+        }
+        self.finish(into, Some(g), Some(into), false);
+        proof {
+            lemma_join_group_post(
+                m,
+                m1,
+                m2,
+                self@,
+                g,
+                into,
+                index as int,
+                tabs@,
+                facts@,
+                next_panel as nat,
+                start_key,
+                start,
+            );
+        }
+        Ok(start)
+    }
 }
 
 /// LT-5: whether `split`'s rules allow a new group beside `target` does not
@@ -2440,6 +2761,198 @@ proof fn lemma_move_group_post(
         if m.info.contains_key(x) {
         } else {
             assert(Some(x) == start);
+        }
+    }
+}
+
+/// The account of `join_group` from its steps: `m1` after `g`'s panels
+/// left, `m2` after they joined `into`, `m3` after repair.
+proof fn lemma_join_group_post(
+    m: LayoutModel,
+    m1: LayoutModel,
+    m2: LayoutModel,
+    m3: LayoutModel,
+    g: NodeId,
+    into: NodeId,
+    index: int,
+    tabs: Seq<PanelId>,
+    facts: Seq<PanelFacts>,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        m.wf(),
+        m.panels_below(next),
+        m.is_group(g),
+        m.is_group(into),
+        g != into,
+        start_of(m, g) is None,
+        0 <= index <= m.tabs(into).len(),
+        tabs == m.tabs(g),
+        facts.len() == tabs.len(),
+        forall|i: int|
+            0 <= i < tabs.len() ==> m.info.contains_key(#[trigger] tabs[i]) && facts[i]
+                == m.info[tabs[i]].facts && m.info[tabs[i]].group == g && !m1.info.contains_key(
+                tabs[i],
+            ),
+        group_taken(m, m1, g, next, start_key, start),
+        m2.nodes == m1.nodes.insert(
+            into,
+            NodeModel {
+                kind: KindModel::TabGroup {
+                    panels: joined_tabs(m, g, into, index),
+                    active: joined_active(m, g, into, index),
+                    collapsed: m1.nodes[into].kind->collapsed,
+                },
+                ..m1.nodes[into]
+            },
+        ),
+        m2.info.dom() == (if replaces_start(m, into) {
+            m1.info.dom().remove(m.tabs(into)[0])
+        } else {
+            m1.info.dom()
+        }).union(seq_set(tabs)),
+        forall|i: int|
+            0 <= i < tabs.len() ==> m2.info[#[trigger] tabs[i]] == (PanelInfoModel {
+                facts: facts[i],
+                opened_by: None,
+                group: into,
+            }),
+        forall|q: PanelId| #[trigger]
+            m1.info.contains_key(q) && m2.info.contains_key(q) ==> m2.info[q] == m1.info[q],
+        m2.roots == m1.roots,
+        m2.dock_size == m1.dock_size,
+        m2.dock_visibility == m1.dock_visibility,
+        m2.links == m1.links,
+        m2.zoomed == m1.zoomed,
+        m2.mru == m1.mru,
+        m3.nodes == m2.nodes,
+        m3.roots == m2.roots,
+        m3.dock_size == m2.dock_size,
+        info_kept(m2, m3),
+        marks_finished(m2, m3),
+        m3.links == repaired_links(m3, m2.links, Some(g), Some(into), false),
+        m3.focus == into,
+        m3.zoomed == zoom_after(m2, into),
+        m3.mru == mru_after(m2, into),
+        m3.dock_visibility == shown_for(m2, into),
+    ensures
+        join_group_post(m, m3, g, into, index, next, start_key, start),
+        m3.panels_below(next + one_more(start)),
+{
+    let from = m.nodes[g].region;
+    let first = m.tabs(into)[0];
+    m.lemma_node(g);
+    m.lemma_node(into);
+    m.lemma_tab(into, 0);
+    if m.nodes[g].parent is None && m.nodes[into].region == from {
+        // `g` is all of its region, so `into` is not in it.
+        m.lemma_root_group_alone(g, into);
+    }
+    assert(m1.is_group(into));
+    assert(m1.nodes[into].region == m.nodes[into].region);
+    if start is Some {
+        reveal(nodes_after_removal);
+        assert(m1.is_group(g));
+    }
+    // The tab that was active in `g` is active in `into`.
+
+    let a = m.nodes[g].kind->active as int;
+    if !replaces_start(m, into) {
+        let jt = joined_tabs(m, g, into, index);
+        assert(jt[index + a] == tabs[a]);
+    }
+    assert(m3.focused_panel() == m.tabs(g)[a]);
+    // The other groups, and the regions the join does not touch.
+    assert forall|x: NodeId| #[trigger] m.is_group(x) && x != g && x != into implies m3.is_group(x)
+        && m3.tabs(x) == m.tabs(x) && m3.nodes[x].kind->active == m.nodes[x].kind->active
+        && m3.nodes[x].region == m.nodes[x].region by {
+        assert(m1.is_group(x));
+    }
+    assert forall|n: NodeId| #[trigger]
+        m.nodes.contains_key(n) && m.nodes[n].region != from && m.nodes[n].region
+            != m.nodes[into].region implies m3.nodes.contains_key(n) && m3.nodes[n]
+        == m.nodes[n] by {
+        assert(m1.nodes.contains_key(n));
+    }
+    assert forall|d: Region| d != from implies #[trigger] same_root(m, m3, d) by {
+        match d {
+            Region::Centre => {},
+            Region::Left => {},
+            Region::Right => {},
+            Region::Bottom => {},
+        }
+    }
+    // The panels.
+    assert forall|q: PanelId| #[trigger]
+        m3.info.dom().contains(q) <==> joined_panels(m, into, start).contains(q) by {
+        if seq_set(tabs).contains(q) {
+            let i = choose|i: int| 0 <= i < tabs.len() && tabs[i] == q;
+            assert(tabs[i] == q);
+        }
+        if m.info.contains_key(q) {
+            m.lemma_panel(q);
+            if m.info[q].group == g {
+                let i = choose|i: int| 0 <= i < tabs.len() && tabs[i] == q;
+                assert(tabs[i] == q);
+                assert(seq_set(tabs).contains(q));
+            }
+        }
+        if start == Some(q) {
+            assert(m1.info.contains_key(q));
+        }
+    }
+    assert(m3.info.dom() =~= joined_panels(m, into, start));
+    assert forall|o: PanelId| #[trigger] m.info.contains_key(o) implies (m2.info.contains_key(o)
+        && m2.info[o].facts == m.info[o].facts) || (!m2.info.contains_key(o)
+        && m.info[o].facts.role is Start) by {
+        m.lemma_panel(o);
+        if m.info[o].group == g {
+            let i = choose|i: int| 0 <= i < tabs.len() && tabs[i] == o;
+            assert(tabs[i] == o);
+            assert(seq_set(tabs).contains(o));
+        } else {
+            assert(m1.info.contains_key(o));
+            if m2.info.contains_key(o) {
+            } else {
+                assert(o == first);
+            }
+        }
+    }
+    lemma_marks_held(m, m2, m3);
+    assert forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && m3.info.contains_key(q) implies m3.info[q] == (if m.info[q].group
+        == g {
+        PanelInfoModel { facts: m.info[q].facts, opened_by: None, group: into }
+    } else {
+        m.info[q]
+    }) by {
+        assert(m2.info.contains_key(q));
+        if m.info[q].group == g {
+            m.lemma_panel(q);
+            let i = choose|i: int| 0 <= i < tabs.len() && tabs[i] == q;
+            assert(tabs[i] == q);
+            assert(m2.info[q].opened_by is None);
+        } else {
+            assert(m1.info.contains_key(q));
+            assert(m2.info[q] == m.info[q]);
+        }
+    }
+    if start is Some {
+        let s = start.unwrap();
+        assert(m1.info.contains_key(s));
+        assert(s != first);
+        assert(!seq_set(tabs).contains(s));
+        assert(m2.info.contains_key(s));
+        assert(m2.info[s] == m1.info[s]);
+        assert(m3.info[s] == m2.info[s]);
+    }
+    assert forall|x: PanelId| #[trigger] m3.info.contains_key(x) implies (x.spec_raw() as nat)
+        < next + one_more(start) by {
+        if m.info.contains_key(x) {
+        } else {
+            assert(joined_panels(m, into, start).contains(x));
         }
     }
 }
