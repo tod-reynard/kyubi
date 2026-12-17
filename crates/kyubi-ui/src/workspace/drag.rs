@@ -94,6 +94,10 @@ struct Over {
     slot: Slot,
     at: DropAt,
     plan: DropPlan,
+    /// The layout's revision it was read from. After an edit the element
+    /// may stand elsewhere or be gone, and the pointer has to say again
+    /// what it is over.
+    revision: u64,
 }
 
 /// The drag that is on, if one is.
@@ -136,6 +140,14 @@ fn toward(direction: Towards) -> Direction {
 }
 
 impl Workspace {
+    /// What the drag is over in the layout as it is now.
+    fn over(&self) -> Option<&Over> {
+        self.drag
+            .over
+            .as_ref()
+            .filter(|o| o.revision == self.revision)
+    }
+
     /// Forgets the last drag once GPUI has ended it. Each frame starts so.
     pub(super) fn settle_drag(&mut self, cx: &App) {
         if !cx.has_active_drag() && self.drag.what.is_some() {
@@ -179,9 +191,8 @@ impl Workspace {
             }
         }))
         .on_drop(cx.listener(|this, dragging: &Dragging, window, cx| {
-            if let Some(over) = this.drag.over.take()
-                && let Some(action) = this.drop_action(dragging.what, over.at)
-            {
+            let at = this.over().map(|o| o.at);
+            if let Some(action) = at.and_then(|at| this.drop_action(dragging.what, at)) {
                 window.dispatch_action(Box::new(action), cx);
             }
             this.drag = DragUi::default();
@@ -220,7 +231,7 @@ impl Workspace {
         what: What,
         cx: &mut Context<'_, Self>,
     ) {
-        let over = self.drag.over.as_ref();
+        let over = self.over();
         match at {
             Some(at) => {
                 if over.is_some_and(|o| o.slot == slot && o.at == at) {
@@ -233,7 +244,12 @@ impl Workspace {
                     }
                     None => DropPlan::Refused,
                 };
-                self.drag.over = Some(Over { slot, at, plan });
+                self.drag.over = Some(Over {
+                    slot,
+                    at,
+                    plan,
+                    revision: self.revision,
+                });
                 cx.notify();
             }
             // The element the pointer is in now may have been heard first,
@@ -361,7 +377,7 @@ impl Workspace {
     /// Where a drop would be, if the drag is over `slot` and the drop would
     /// do something.
     fn lands_on(&self, slot: Slot) -> Option<DropAt> {
-        let over = self.drag.over.as_ref().filter(|o| o.slot == slot)?;
+        let over = self.over().filter(|o| o.slot == slot)?;
         match over.plan {
             DropPlan::Refused | DropPlan::Nothing => None,
             _ => Some(over.at),
@@ -373,11 +389,7 @@ impl Workspace {
     /// role: the actions say the same without it.
     pub(super) fn render_landing(&self, group: NodeId) -> Option<AnyElement> {
         let t = &self.tokens;
-        let over = self
-            .drag
-            .over
-            .as_ref()
-            .filter(|o| o.slot == Slot::Body(group))?;
+        let over = self.over().filter(|o| o.slot == Slot::Body(group))?;
         let shown = match &over.plan {
             DropPlan::Refused | DropPlan::Nothing => return None,
             DropPlan::Split(..) | DropPlan::Move(_, Dest::Beside(..)) => match over.at {
@@ -524,11 +536,7 @@ impl Workspace {
                 let Some((room, facts)) = self.dropped_room(room) else {
                     return;
                 };
-                let mut made = None;
-                self.edit(window, cx, |l| {
-                    made = Some(l.insert(facts, group, index)?);
-                    Ok(())
-                });
+                let made = self.edited(window, cx, |l| l.insert(facts, group, index));
                 if let Some(panel) = made {
                     self.activate_panel(panel.raw(), window, cx);
                     self.ask_timeline(room.0, room.1, cx);
@@ -538,8 +546,10 @@ impl Workspace {
                 let Some((room, facts)) = self.dropped_room(room) else {
                     return;
                 };
-                self.edit(window, cx, |l| l.split(group, axis, side, facts));
-                self.ask_timeline(room.0, room.1, cx);
+                let made = self.edited(window, cx, |l| l.split(group, axis, side, facts));
+                if made.is_some() {
+                    self.ask_timeline(room.0, room.1, cx);
+                }
             }
         }
     }

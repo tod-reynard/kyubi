@@ -367,6 +367,7 @@ impl Arena {
             }
             self.finish(old_focus, None, None, true);
             proof {
+                lemma_marks_left(m, m1, self@);
                 assert(m.tabs(g).index_of(p) == i as int);
                 assert(self@.info.dom() =~= m.info.dom().remove(p));
                 assert(same_outside(m, self@, m.nodes[g].region)) by {
@@ -400,6 +401,7 @@ impl Arena {
                 }
                 self.finish(old_focus, None, None, true);
                 proof {
+                    lemma_marks_left(m, m1, self@);
                     assert(_r.1 == 0);
                     assert(self@.info.dom() =~= m.info.dom().remove(p).insert(s));
                     assert(self@.info.contains_key(s));
@@ -452,6 +454,7 @@ impl Arena {
                 }
                 self.finish(q, Some(g), replacement, true);
                 proof {
+                    lemma_marks_left(m, m1, self@);
                     assert(m.tabs(g) =~= seq![p]);
                     assert(self@.info.dom() =~= m.info.dom().remove(p)) by {
                         assert forall|x: PanelId|

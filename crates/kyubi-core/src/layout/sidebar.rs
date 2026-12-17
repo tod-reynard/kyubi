@@ -275,6 +275,25 @@ proof fn lemma_the_sidebar_fills_the_dock(m: LayoutModel, navigator: ContextKey)
     }
 }
 
+/// What [`spec_sidebar_answer`] says of a split and of a move of a panel,
+/// told by regions.
+pub(crate) proof fn lemma_runs_by_region(m: LayoutModel, navigator: ContextKey)
+    requires
+        m.core(),
+    ensures
+        forall|n: NodeId| #[trigger]
+            spec_sidebar_answer(m, navigator, SidebarEdit::Split(n)) is Run <==> spec_sidebar(
+                m,
+                navigator,
+            ) is None || !left_group(m, n),
+        forall|p: PanelId, to: Region| #[trigger]
+            spec_sidebar_answer(m, navigator, SidebarEdit::MovePanel(p, to)) is Run <==> (
+            spec_sidebar(m, navigator) is None || !(left_panel(m, p) || (m.info.contains_key(p)
+                && to is Left))),
+{
+    lemma_the_sidebar_fills_the_dock(m, navigator);
+}
+
 /// SB-1, told by panels. Where the sidebar stands, its group holds the
 /// left dock's one panel, and that panel shows the navigator. And a panel
 /// that shows the navigator, alone in a group that is the left dock's root,

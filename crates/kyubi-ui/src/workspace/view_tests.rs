@@ -138,7 +138,7 @@ impl AccountHandle for Joined {
 
 /// An account model of `handle`, labelled `Account <n>`, that has joined
 /// room 1, `general`.
-fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel {
+pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel {
     let mut model = AccountModel {
         removed: false,
         policy: kyubi_core::egress::NetworkPolicy::Direct,
@@ -542,7 +542,7 @@ impl AccountHandle for Locating {
 }
 
 /// A message row with `key`, pinned or not.
-fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows::TimelineRow {
+pub(super) fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows::TimelineRow {
     use kyubi_matrix::account::rows::{RowContent, RowKey, SendState, TimelineRow};
     TimelineRow {
         time: None,

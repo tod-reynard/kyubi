@@ -1240,9 +1240,9 @@ impl Arena {
         }
     }
 
-    /// Rule 1: focuses the panel `q` that already shows the context, or
-    /// reveals it for a preview open (LT-19, LT-29).
-    pub(crate) fn open_existing(&mut self, q: PanelId, reveal: bool)
+    /// Makes panel `q` the active tab of its group, which it returns.
+    /// Nothing else changes.
+    fn activate_panel(&mut self, q: PanelId) -> (g: NodeId)
         requires
             old(self).repr_ok(),
             old(self)@.wf(),
@@ -1251,12 +1251,16 @@ impl Arena {
             final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.wf(),
-            final(self)@.info.dom() == old(self)@.info.dom(),
-            if reveal {
-                open_reveal_post(old(self)@, final(self)@, q)
-            } else {
-                open_focus_post(old(self)@, final(self)@, q)
-            },
+            g == old(self)@.info[q].group,
+            final(self)@.is_group(g),
+            final(self)@ == (LayoutModel {
+                nodes: with_kind(
+                    old(self)@,
+                    g,
+                    with_active(old(self)@, g, old(self)@.tabs(g).index_of(q) as nat),
+                ),
+                ..old(self)@
+            }),
     {
         let ghost m = self@;
         let g = self.panel_group(q);
@@ -1280,11 +1284,51 @@ impl Arena {
             assert(m.tabs(g).index_of(q) == i as int);
         }
         self.activate(g, i);
-        let ghost m1 = self@;
         proof {
+            let m1 = self@;
             assert(m1.nodes =~= with_kind(m, g, with_active(m, g, i as nat)));
             lemma_wf_local(m, m1);
         }
+        g
+    }
+
+    /// Focuses the panel `q` that already shows the context of a jump or a
+    /// send-as, and leaves its mark (LT-31, LT-35, D99).
+    pub(crate) fn jump_existing(&mut self, q: PanelId)
+        requires
+            old(self).repr_ok(),
+            old(self)@.wf(),
+            old(self)@.info.contains_key(q),
+        ensures
+            final(self).aged(*old(self)),
+            final(self).repr_ok(),
+            final(self)@.wf(),
+            jump_focus_post(old(self)@, final(self)@, q),
+    {
+        let g = self.activate_panel(q);
+        self.focus_set(g);
+    }
+
+    /// Rule 1: focuses the panel `q` that already shows the context, or
+    /// reveals it for a preview open (LT-19, LT-29).
+    pub(crate) fn open_existing(&mut self, q: PanelId, reveal: bool)
+        requires
+            old(self).repr_ok(),
+            old(self)@.wf(),
+            old(self)@.info.contains_key(q),
+        ensures
+            final(self).aged(*old(self)),
+            final(self).repr_ok(),
+            final(self)@.wf(),
+            final(self)@.info.dom() == old(self)@.info.dom(),
+            if reveal {
+                open_reveal_post(old(self)@, final(self)@, q)
+            } else {
+                open_focus_post(old(self)@, final(self)@, q)
+            },
+    {
+        let ghost m = self@;
+        let g = self.activate_panel(q);
         if reveal {
             self.show_region(g);
             let other_zoom = match self.zoomed() {
@@ -1664,9 +1708,16 @@ impl Arena {
     {
         let ghost m = self@;
         if let Some(q) = self.find_op(facts.context) {
-            self.open_existing(q, false);
-            proof {
-                lemma_focused_is(m, self@, q);
+            if place.is_some() {
+                self.open_existing(q, false);
+                proof {
+                    lemma_focused_is(m, self@, q);
+                }
+            } else {
+                self.jump_existing(q);
+                proof {
+                    lemma_jumped_to_is(m, self@, q);
+                }
             }
             return Ok(OpenOut { panel: q, created: false, entry: None });
         }
@@ -1902,6 +1953,24 @@ pub(crate) proof fn lemma_focused_is(m: LayoutModel, m2: LayoutModel, q: PanelId
     let x = choose|x: int| 0 <= x < tabs.len() && tabs[x] == q;
     assert(tabs.index_of(q) == x);
     assert(m2.info.dom() =~= m.info.dom());
+}
+
+/// After a jump focused the panel `q` that shows a context, `q` is the
+/// focused panel (LT-35).
+pub(crate) proof fn lemma_jumped_to_is(m: LayoutModel, m2: LayoutModel, q: PanelId)
+    requires
+        m.core(),
+        m.info.contains_key(q),
+        jump_focus_post(m, m2, q),
+    ensures
+        m2.focused_panel() == q,
+        m2.info == m.info,
+{
+    let g = m.info[q].group;
+    m.lemma_panel(q);
+    let tabs = m.tabs(g);
+    let x = choose|x: int| 0 <= x < tabs.len() && tabs[x] == q;
+    assert(tabs.index_of(q) == x);
 }
 
 /// LT-43: from a timeline in the centre, the plan of a thread tab lands
@@ -2235,11 +2304,15 @@ proof fn lemma_open_create(
     }
     // Every other panel record, step by step.
 
+    lemma_marks_left(m, m1, m2);
     assert forall|x: PanelId| #[trigger]
         m3.info.contains_key(x) && x != p implies m.info.contains_key(x) && m3.info[x].facts
-        == m.info[x].facts && m3.info[x].group == m.info[x].group && (m3.info[x].opened_by
-        == m.info[x].opened_by || m3.info[x].opened_by is None) && (mark is Some
-        ==> m3.info[x].opened_by != mark) by {
+        == m.info[x].facts && m3.info[x].group == m.info[x].group && m3.info[x].opened_by == (
+    if mark is Some && m.info[x].opened_by == mark {
+        None
+    } else {
+        mark_left(m.info[x].opened_by, m3)
+    }) by {
         assert(m1.info.dom().contains(x));
         assert(m1.info.contains_key(x));
         assert(m0.info.contains_key(x));

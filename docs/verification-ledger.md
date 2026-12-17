@@ -32135,3 +32135,120 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (`local.rs`), which failed in the runs of the first freeze, passed in
   both of these, and an assertion in `move_group_op` (`relocate.rs`)
   that passed then fails now, with neither text touched.
+
+### 2026-12-17, Drops and previews, verified
+
+- **Component and properties**: [44. Drops](verification.md#44-drops),
+  DP-1 to DP-11, and
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  LT-5, LT-16, LT-20, LT-31, LT-32, LT-34, LT-35 and LT-40 and the
+  refusals of `activate`, as amended for
+  [D99](architecture.md#decision-records). This entry continues the
+  three before it. Proved, on the spec as frozen (commit `c5ca2faf9`)
+  and without changing a public contract, a property lemma or a
+  specification function they name: all of them. Not proved: none of the
+  numbered properties; what they leave out is under "Not proved" in
+  section 44.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification, revision and audit: as the three entries before this
+    one say. The specifier got nothing back.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    thread (Claude Code harness), in the worktree and on the branch of
+    the thread that writes the shell's side. The task asked for effort
+    high; the harness ran the session with a reasoning-effort setting of
+    8. No switch of model, and the advisor tool was not called.
+
+- **Size**: counted by a script, without blank and comment lines,
+  contracts, proof blocks, invariants, assertions, lemmas and the
+  imports only Verus sees as proof lines. `drop.rs`: 191 exec lines, 151
+  of specification functions and 544 of proof, where the frozen file had
+  45, 151 and 346; so 3.6 lines of specification and proof to one of
+  exec. The whole change against the frozen commit, in 13 files of
+  `layout`: 166 exec lines, 7 of specification and 485 of proof more.
+
+- **Effort**: one agent session, from 17:31 UTC to about 18:35 UTC, with
+  one compaction of its context. Nothing compiled on the machine (D93).
+  The bodies went to CI first and were committed at 17:46 UTC, before
+  the proofs, so that the shell's tests could use them; `kyubi-core`
+  whole verified for the first time in the run started at about 18:01
+  UTC. The runs, each of the whole crate with `--no-cheating`:
+  1. The bodies: 4386 verified, 29 errors. One was in a new body, the
+     clause of `drop_plan` for `Nothing`: a sequence of one tab needed
+     `=~=`. The others were the proofs not written yet.
+  2. The first draft of all the proofs: 4419 verified, 2 errors. The
+     lemma of DP-8 lacked a term to instantiate the sidebar's facts, and
+     the precondition of `put_group_in` in `move_group_op` was not
+     found, the assertion the entry before this one calls fragile.
+  3. With that precondition in a lemma of its own (`lemma_group_ready`):
+     4420 verified, 2 errors, both the same trigger. The statement had
+     one `forall` over `tabs[i]` and `facts[i]`; split in two, one for
+     each, it went through.
+  4. Everything: 4422 verified, 0 errors.
+  5. Trimming: 183 clones, each with one hint left out. 86 hints could
+     go alone, and all but three were taken out together. The gate then
+     had 4420 verified and 2 errors, in two lemmas of LT-20 that need
+     one of two hints saying that the preview is still there; that one
+     is back in each.
+
+  The gate on the final sources, with `--no-cheating` and
+  `--check-toolchain`: `kyubi-core` whole, 4422 verified and 0 errors,
+  in 136 s by `--time`; clippy on the crate with warnings denied passed
+  in the same run. `kyubi-core` has no tests of its own, so
+  `cargo nextest run -p kyubi-core` finds none and fails; the layout's
+  tests are in `kyubi-ui`, and all 347 of that crate that run passed on
+  CI on the same exec code.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Exec changed**: the bodies the specifier left. `jump` and
+  `replace_context`, finding the context open, no longer end that
+  panel's mark (`jump_existing`); `open`, and `reopen_closed` with a
+  place to return to, still do. `focus_move` and `move_plan` share the
+  search for the neighbour (`neighbour`), so a move by key and a focus
+  move cannot differ.
+
+- **Contracts of private helpers changed**, as the freeze left them to
+  the prover: `fix_marks` says exactly which marks go; `plan_move`,
+  `take_out` and `put_in` say exactly when each refusal comes;
+  `taken_out` says that the other panels' records and the tree around
+  the panel's group stay; `lemma_merge_post`, `lemma_move_post` and
+  `lemma_move_group_post` carry the marks. `taken_out` is a public
+  specification function, but only these helpers name it.
+
+- **Second statements**: as the three entries before this one list them;
+  all are now proved.
+
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  three lists stand, for the independent mutation pass.
+
+- **Second check**: none yet, as in the entries before this one; the
+  tests are open items of [TODO.md](../TODO.md), for neither Verus role
+  (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit of the first freeze, in the entry before
+  this one. The revision that was proved has not been audited, nor
+  reviewed by a person. The proof found no statement that is wrong.
+  Neither component is on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the shell's part and the rest of "Not proved" in
+  section 44.
+
+- **Notes**: the marks are carried by four lemmas in `repair.rs` about
+  what `finish` leaves of them, used by every edit. `lemma_equal_prefix`
+  (`local.rs`), which failed in the first freeze's runs, passed in every
+  run here with its text untouched, so nothing was done to it: it may
+  still hang on what else its module holds.

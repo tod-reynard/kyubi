@@ -577,6 +577,7 @@ impl Arena {
         self.finish(h, None, None, false);
         proof {
             let m3 = self@;
+            lemma_marks_held(m, m2, m3);
             assert(m.tabs(g).index_of(p) == _i as int);
             assert(m1.is_group(g));
             assert(m2.is_group(g));
@@ -784,6 +785,10 @@ impl Arena {
                             into
                         } else {
                             m.info[q].group
+                        }) && self@.info[q].opened_by == (if m.info[q].group == g {
+                            None
+                        } else {
+                            m.info[q].opened_by
                         }),
                     forall|x: NodeId| #[trigger]
                         m1.nodes.contains_key(x) && x != into ==> self@.nodes.contains_key(x)
@@ -1061,6 +1066,10 @@ proof fn lemma_merge_post(
                 into
             } else {
                 m.info[q].group
+            }) && m2.info[q].opened_by == (if m.info[q].group == g {
+                None
+            } else {
+                m.info[q].opened_by
             }),
         forall|x: NodeId| #[trigger]
             m1.nodes.contains_key(x) && x != into ==> m2.nodes.contains_key(x) && m2.nodes[x]
@@ -1072,6 +1081,7 @@ proof fn lemma_merge_post(
         m3.roots == m2.roots,
         m3.dock_size == m2.dock_size,
         info_kept(m2, m3),
+        marks_finished(m2, m3),
         m3.links == repaired_links(m3, m1.links, Some(g), Some(into), false),
         m3.focus == into,
     ensures
@@ -1079,11 +1089,16 @@ proof fn lemma_merge_post(
 {
     let r = m.nodes[g].region;
     assert(m3.info.dom() =~= m2.info.dom());
+    lemma_marks_held(m, m2, m3);
     assert forall|q: PanelId| #[trigger] m3.info.contains_key(q) implies m3.info[q].group == (
     if m.info[q].group == g {
         into
     } else {
         m.info[q].group
+    }) && m3.info[q].opened_by == (if m.info[q].group == g {
+        None
+    } else {
+        m.info[q].opened_by
     }) by {
         assert(m2.info.dom().contains(q));
     }

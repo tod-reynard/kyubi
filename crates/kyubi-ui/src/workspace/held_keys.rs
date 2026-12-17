@@ -1,0 +1,127 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the window hears of a key before its binding runs
+//! ([ui-and-keyboard.md, Held keys](../../../../docs/ui-and-keyboard.md#held-keys)).
+//!
+//! - A key held down repeats, which moves a selection on and must not send
+//!   one message after another, nor answer the question that the first press
+//!   opened. GPUI runs a binding for a repeat as for a press and does not say
+//!   which it was, so the window remembers the key that is down until a key
+//!   is released, and drops its repeats where the binding sends, confirms or
+//!   starts a reply.
+//! - `escape` ends a drag, before any binding of `escape`.
+//!
+//! Keystrokes made by `kyubi-ctl` and by tests have no release, and count as
+//! presses until the window has heard one.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpui::{Action, App, InputPreference, Keystroke, Subscription, Window};
+
+use super::{
+    account_removal_actions as removal, attachment_review_actions as review,
+    device_rename_actions as rename, invite_actions as invite, link_actions as link,
+    members_actions as members, poll_dialog_actions as poll, report_dialog_actions as report,
+    verification_actions as verification,
+};
+use crate::accounts::{self, composer, pooled_row, send_as};
+use crate::actions::palette;
+
+/// The actions of the spaces module that answer a question, which this crate
+/// knows by name.
+const SPACES: [&str; 3] = [
+    "spaces::ConfirmJoin",
+    "spaces::ConfirmLeave",
+    "spaces::ConfirmEdit",
+];
+
+/// The key that is down.
+#[derive(Default)]
+pub(super) struct HeldKeys {
+    down: Option<Keystroke>,
+    /// Whether the window has heard a key released, so that a key with no
+    /// release since is known to be held.
+    hears_releases: bool,
+}
+
+impl HeldKeys {
+    /// Notes `key` pressed, and says whether it is a repeat.
+    fn pressed(&mut self, key: &Keystroke) -> bool {
+        let repeat = self.hears_releases && self.down.as_ref() == Some(key);
+        self.down = Some(key.clone());
+        repeat
+    }
+
+    /// Notes a key released.
+    pub(super) fn released(&mut self) {
+        self.down = None;
+        self.hears_releases = true;
+    }
+
+    /// Forgets the key that is down: its release may go unheard, as when the
+    /// window loses the keyboard, or a key is let go with `cmd` held.
+    pub(super) fn forget(&mut self) {
+        self.down = None;
+    }
+}
+
+/// Whether `action` runs once for each press: it sends, answers a question,
+/// or leads to where the same key does.
+fn once_a_press(action: &dyn Action) -> bool {
+    let name = action.name();
+    SPACES.contains(&name)
+        || [
+            accounts::React::name_for_type(),
+            accounts::ToggleNthReaction::name_for_type(),
+            accounts::PickReaction::name_for_type(),
+            accounts::Reply::name_for_type(),
+            accounts::Quote::name_for_type(),
+            composer::Send::name_for_type(),
+            pooled_row::Continue::name_for_type(),
+            send_as::Confirm::name_for_type(),
+            palette::Confirm::name_for_type(),
+            link::Confirm::name_for_type(),
+            report::Send::name_for_type(),
+            invite::Send::name_for_type(),
+            poll::Send::name_for_type(),
+            review::Send::name_for_type(),
+            members::StartDm::name_for_type(),
+            verification::Confirm::name_for_type(),
+            removal::Confirm::name_for_type(),
+            removal::ConfirmKeyLoss::name_for_type(),
+            rename::Continue::name_for_type(),
+            rename::Submit::name_for_type(),
+            rename::SendAnyway::name_for_type(),
+        ]
+        .contains(&name)
+}
+
+/// Listens to `window`'s keystrokes before their bindings run, keeping the
+/// key that is down in `held`.
+pub(super) fn listen(held: &Rc<RefCell<HeldKeys>>, window: &Window, cx: &mut App) -> Subscription {
+    let id = window.window_handle().window_id();
+    let held = Rc::clone(held);
+    cx.intercept_keystrokes(move |event, window, cx| {
+        if window.window_handle().window_id() != id {
+            return;
+        }
+        let key = &event.keystroke;
+        let repeat = held.borrow_mut().pressed(key);
+        if key.key == "escape" && !key.modifiers.modified() && cx.stop_active_drag(window) {
+            cx.stop_propagation();
+            return;
+        }
+        if !repeat || event.input_preference == InputPreference::CharacterInput {
+            return;
+        }
+        let keymap = cx.key_bindings();
+        let (bindings, _) = keymap
+            .borrow()
+            .bindings_for_input(std::slice::from_ref(key), &event.context_stack);
+        if bindings.iter().any(|b| once_a_press(b.action())) {
+            cx.stop_propagation();
+        }
+    })
+}
