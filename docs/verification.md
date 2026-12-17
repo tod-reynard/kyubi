@@ -82,6 +82,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [40. Pinned events](#40-pinned-events)
   - [41. Room tree](#41-room-tree)
   - [42. User colours](#42-user-colours)
+  - [43. The navigator's sidebar](#43-the-navigators-sidebar)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -147,6 +148,7 @@ attempt, successful or not, is recorded in
 | 40 | Pinned events | `kyubi-core::pins` | PN-1 to PN-4 | A pin or an unpin sends the room's whole list of pinned events with one entry more or one fewer and every other entry where it was, and sends nothing when the list already says what was asked ([features-and-mscs.md](features-and-mscs.md#pinned-events)); specified and proved 2026-12-14; `kyubi-matrix` asks it for a pin since 2026-12-14, and an unpin keeps the shell's own rule until [Q316](open-questions.md#for-the-user) is answered |
 | 41 | Room tree | `kyubi-core::room_tree` | RT-1 to RT-12 | Under the browsed tab a room has a row under each open space that holds it, and a subspace one place, the first; folding a subspace takes away the rows under it and changes no other, and only its subspaces may appear elsewhere; a space graph with loops ends, with no more rows than the tab's entries and the open spaces' children; the tab and the folds that show a room give it a row; an avatar's mark says exactly whether a panel of the account is open and on screen ([D38](architecture.md#decision-records), [Q341](open-questions.md#for-the-user)); verified 2026-12-16 |
 | 42 | User colours | `kyubi-core::theme` | UC-1 to UC-6 | A sender's seed gets the theme colour whose hue is nearest to the one it asks for, the first of several as near, and a colour added to a theme moves senders only to itself ([ui-and-keyboard.md](ui-and-keyboard.md#user-colours)); verified 2026-12-16 |
+| 43 | The navigator's sidebar | `kyubi-core::layout` | SB-1 to SB-7 | While the left dock holds the navigator alone, it is the sidebar: splitting, splitting out, zooming, collapsing or moving it, moving anything else into the left dock and linking a target to it are refused, closing it hides the dock instead, and every other edit runs; an edit that runs, the two moves apart, leaves the sidebar standing ([D94](architecture.md#decision-records)); specified 2026-12-17, not yet proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -17118,6 +17120,126 @@ colour gets 14 to 16 degrees and not exactly 15 (computed outside Verus,
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 43. The navigator's sidebar
+
+**Purpose.** The owner asked on 2026-12-17 that the navigator's sidebar
+be "special, not a normal pane to split or duplicate". It narrows D17's
+"any view goes anywhere" for that one view
+([D94](architecture.md#decision-records)). Both built-in layouts start
+with the navigator alone in the left dock. This component decides two
+things over the layout of [component 1](#1-workspace-and-layout-tree):
+whether the left dock is the sidebar, and what the shell does with an
+edit that would end it. It is `kyubi-core::layout`'s `sidebar` module.
+No edit, invariant or proof of component 1 changes: `Layout` refuses
+nothing for the sidebar's sake, and the shell asks first.
+
+**Specified, not yet proved**, on 2026-12-17 (ledger entry "The
+navigator's sidebar"): the bodies are stubs, and no landed shell code
+may rest on an answer before the proof.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum SidebarEdit {
+    Split(NodeId), SplitOut(PanelId), Zoom(NodeId), Collapse(NodeId),
+    Close(PanelId), CloseGroup(NodeId),
+    MovePanel(PanelId, Region), MoveGroup(NodeId, Region), Target(NodeId),
+}
+pub enum SidebarAnswer { Run, HideDock, Refused }
+
+impl Layout {
+    pub fn sidebar(&self, navigator: ContextKey) -> (r: Option<NodeId>)
+        ensures r == spec_sidebar(self@.now, navigator);
+    pub fn sidebar_answer(&self, navigator: ContextKey, edit: SidebarEdit) -> (r: SidebarAnswer)
+        ensures r == spec_sidebar_answer(self@.now, navigator, edit), /* SB-2 to SB-4 by regions */;
+}
+```
+
+**What a caller must give.** `navigator` is the key the shell gave the
+navigator's panel when it made it, the same at every call. The shell
+asks about the edit it is about to run, on the layout it runs it on, and
+runs it only on `Run`. On `HideDock` it sets the left dock's visibility
+to `Hidden` (LT-23), which touches no tree. An edit that is not in
+`SidebarEdit` is not asked about.
+
+**Properties.**
+
+- SB-1. What the sidebar is. The left dock is the sidebar exactly when
+  its root is a tab group that holds exactly one panel and that panel's
+  context key is the navigator's; `sidebar` then answers that group.
+  Where the dock is empty, a split, a group of several tabs or another
+  view, it answers nothing. Second statement:
+  `lemma_sb1_the_left_docks_only_panel`, told by panels: the sidebar's
+  group holds the only panel of the left dock, and a navigator alone in
+  the dock's root group makes that group the sidebar.
+- SB-2. No sidebar, no rule. While there is none, every edit runs.
+  Second statement: the literal clause of `sidebar_answer`.
+- SB-3. What is refused. While the sidebar stands, exactly these are:
+  splitting, collapsing or zooming its group; splitting out its panel;
+  moving its panel or its group to any region; moving any other panel or
+  group into the left dock; and a target link that names its group.
+  Second statement: the literal clause of `sidebar_answer`, told by
+  regions: what an edit names is in the left dock, or it goes there.
+- SB-4. What hides the dock. While the sidebar stands, closing its panel
+  or its group is answered by `HideDock`, and nothing else is. Second
+  statement: the literal clause, told by regions.
+- SB-5. The rest runs. Every other edit is answered by `Run`, and then
+  the layout's own rules decide. An ID that names no panel, or no tab
+  group, is not the sidebar's, so the layout says why it refuses it
+  (LT-10). Second statement: `lemma_sb5_a_stale_id_runs`.
+- SB-6. The sidebar stays. After an edit answered by `Run`, as the
+  layout carries it out, the same group is the sidebar: a split, a
+  split-out, a zoom, a collapse, a close, a group's close and a target
+  link. Stated by `lemma_sb6_an_edit_that_runs_keeps_the_sidebar`, over
+  the contracts of those seven edits (`edit_done`). The property relates
+  two arrangements, so the lemma is its only statement. The two moves
+  are under "Not proved".
+- SB-7. Totality. Neither function has a precondition or changes the
+  layout, and neither panics. The signatures state it.
+
+**Readings chosen**, where the design is silent:
+
+1. **Taking a zoom off runs.** `toggle_zoom` on a group that is zoomed
+   ends the zoom, so for a sidebar that is zoomed already the edit runs.
+   Refusing it would hold the user in the zoom. No built-in layout gets
+   there; a left dock zoomed with two tabs, one of which then closes,
+   does.
+2. A move of the sidebar into the left dock, where it is, is refused
+   like any other move of it, though the layout would change nothing.
+3. Only a live panel or tab group is refused the left dock. A stale ID
+   runs and the layout answers `Stale`; a split's ID runs and it answers
+   `NotTabGroup`. A start panel is refused here, before the layout
+   answers `StartPanel`.
+4. The sidebar stands while its dock is hidden, so nothing moves into a
+   hidden left dock either.
+5. `HideDock` does not depend on how the dock is shown. An auto-hiding
+   dock is hidden too, and showing it again makes it `Shown` (LT-42).
+6. Where two panels show the navigator, the one alone in the left dock
+   is the sidebar and the other is an ordinary panel.
+7. `close_other_tabs` and `close_others` are not asked about: on the
+   sidebar's group they close nothing, and on another group they close
+   nothing in the left dock.
+
+**Not proved.** That `move_panel` and `move_group`, answered by `Run`,
+keep the sidebar. SB-3 gives that neither what moves nor where it goes
+is in the left dock, but `move_post` and `move_group_post` do not say
+that a region the move does not touch keeps its tree, so it does not
+follow from their contracts. That the edits nobody asks about keep it.
+From a built-in layout none should end it: an open lands in the centre,
+in the opener's own group or at a target link, which never names the
+sidebar's group; a closed panel reopens in its old group, which was
+never the sidebar's; undo and redo go to arrangements that had a
+sidebar; `close_account` leaves a panel of all accounts (LT-32); and a
+merge needs a second group in the region (LT-38). In a left dock that
+became a sidebar later, a link made before, or a reopened tab, can still
+put a second panel there, and the dock is then an ordinary one. A
+property test is to check all of this
+([Property tests in the shell](#property-tests-in-the-shell)); it is not
+built. And that the shell asks, carries out the answer, and passes the
+navigator's key.
+
+**Effort.** Small; the ledger entry gives what was measured.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -17292,6 +17414,7 @@ island lands.
 | Pinned events | `kyubi-matrix` | In `tests/pins.rs`, `pins::a_pin_sends_what_the_rule_and_the_sdk_send` (2026-12-14, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four entries over three events, repeats included, served by `MatrixMockServer`, and a pin of each event through the actor, against a rule written with the standard library and against the body matrix-sdk's own `Room::pin_event` sends for the same list. Not built for an unpin, whose call waits on [Q316](open-questions.md#for-the-user) |
 | Room tree | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/room_tree.rs`: random space graphs, loops and spaces that hold themselves included, drawn by a recursive reference written from ui-and-keyboard.md and D38, row for row; the tab and the folds of a shown room against a closure over pairs, and that the room then has a row; the mark against the most visible panel |
 | User colours | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/user_colours.rs`: every seed of two turns over every list of three colours made from six known hues, the nearest round the wheel and the first of two as near; no colour for an empty list; a grey as red |
+| The navigator's sidebar | none yet | Not built: a test by neither Verus role ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md) ("The navigator's sidebar"), which is also to cover the two moves and the edits nobody asks about |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

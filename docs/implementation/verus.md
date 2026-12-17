@@ -207,8 +207,8 @@ From
   (announcements), `CT-` (kyubi-ctl's decisions), `TL-` (the timeline's
   list), `BC-` (theme contrast), `MB-` (member order and filter), `CE-`
   (custom-event edits and reaction rows), `PN-` (pinned events), `RT-`
-  (room tree), `UC-` (user colours). The ranges are in the
-  [summary table](../verification.md#summary).
+  (room tree), `UC-` (user colours), `SB-` (the navigator's sidebar).
+  The ranges are in the [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a
