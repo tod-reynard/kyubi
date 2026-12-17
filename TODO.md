@@ -940,6 +940,27 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] The navigator's sidebar: audit, proof and test
+  ([verification.md, 43](docs/verification.md#43-the-navigators-sidebar),
+  [D94](docs/architecture.md#decision-records)). *Problem:*
+  `Layout::sidebar` and `Layout::sidebar_answer` (SB-1 to SB-7) are
+  specified since 2026-12-17 with stub bodies: the first sees no sidebar
+  and the second refuses every edit. *Left:*
+
+  - the verus-auditor's audit (D89), then the bodies and the three
+    lemmas by the verus-prover;
+  - a test by neither Verus role (D77), with its row in
+    verification.md's *Property tests in the shell*: from each built-in
+    layout, random runs of every layout edit the shell makes, each
+    `SidebarEdit` asked about first and carried out as answered, after
+    each of which the left dock holds the navigator alone. The runs
+    include what no proof covers: the two moves, opens, target links,
+    undo, redo, reopening and jumps. And each answer against a table
+    written from D94, for a left dock that is empty, split, of two tabs
+    and of another view.
+
+  *Done when:* Verus accepts the module and the test passes.
+
 - [ ] Layout contracts that a wrong body meets, for the verus-specifier
   ([audit batch L1](docs/audits/2026-12-16-core-specs/L1.md), L1-1 to
   L1-12, and [L2](docs/audits/2026-12-16-core-specs/L2.md), L2-1 to

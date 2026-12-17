@@ -31665,3 +31665,79 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   same as walking without them. The trees in values go through a second
   walk written over plain tuples, which the interpreter can run, with a
   lemma that says the two agree.
+
+### 2026-12-17, The navigator's sidebar, not verified
+
+- **Component and properties**:
+  [43. The navigator's sidebar](verification.md#43-the-navigators-sidebar),
+  in `kyubi-core::layout`'s `sidebar` module, a new module and a new
+  component. Attempted: SB-1 to SB-7 (what the sidebar is, which edits
+  are refused, hide the dock or run, that an edit that runs keeps it,
+  totality). Specified and frozen; none is proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-5`, as the verus-specifier (D71)
+  in a T3 Code thread (Claude Code harness), in the worktree of the
+  thread that writes the shell's side. The session was told to read the
+  agent definition and act as it, so the definition's effort (high) did
+  not apply: the harness ran it with a reasoning-effort setting of 8. No
+  switch of model; the advisor tool was not called.
+- **Size**: one file, `sidebar.rs`: two enums, two public functions with
+  stub bodies, six specification functions and three lemmas with empty
+  bodies. Lines are for the prover's entry to count.
+- **Effort**: one session; its first clock reading is 08:51 UTC, after
+  the reading. Nothing compiled on the machine (D93). Verus ran on CI
+  after the frozen commit was pushed, so this entry cannot say how; the
+  prover's entry records it.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: SB-1 `lemma_sb1_the_left_docks_only_panel`;
+  SB-2, SB-3 and SB-4 a literal clause each of `sidebar_answer`, told by
+  regions where the specification function compares IDs; SB-5
+  `lemma_sb5_a_stale_id_runs`; SB-6 is itself a relation between two
+  arrangements, with one statement,
+  `lemma_sb6_an_edit_that_runs_keeps_the_sidebar`; SB-7 the signatures.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Slips, each a change to a body once it is written. Of `sidebar`:
+  (1) it sees none; (2) it reads the right dock's root; (3) it does not
+  compare the key; (4) it takes a group of two tabs whose first is the
+  navigator. Of `sidebar_answer`: (5) it refuses everything; (6) it runs
+  everything; (7) `CloseGroup` runs; (8) `MoveGroup` ignores the region;
+  (9) `MovePanel` refuses the right dock; (10) `Target` runs; (11) it
+  refuses a zoom that ends one. Misreadings, each applied to the
+  specification functions and the body together: (12) SB-1, the active
+  tab of any group in the root decides, however many tabs it has: the
+  lemma of SB-1 rejects it; (13) SB-1, a navigator in any dock makes a
+  sidebar: the lemma of SB-1; (14) SB-2, the left dock takes no panel
+  even without a sidebar: the literal clause; (15) SB-3, only the
+  sidebar itself is kept from moving, and other panels may join it: the
+  literal clause for moves, which a test of SB-6 for moves would catch
+  too; (16) SB-3, a stale panel moved to the left dock is refused:
+  `lemma_sb5_a_stale_id_runs`; (17) SB-4, closing the panel is refused,
+  not answered by hiding: the literal clauses of SB-3 and SB-4; (18)
+  SB-4, closing any panel hides the dock while the sidebar stands: the
+  literal clause of SB-4; (19) SB-3, a zoomed sidebar cannot leave its
+  zoom: the literal clause of SB-3.
+- **Second check**: none yet. The row "The navigator's sidebar" of
+  verification.md's *Property tests in the shell* says so; the test is
+  an open item of [TODO.md](../TODO.md), for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the specifier checked it against the owner's request
+  and the design the shell's thread wrote down for
+  [D94](architecture.md#decision-records), against the contracts of the
+  nine edits, and against the calls in `kyubi-ui`'s `workspace.rs` and
+  `hints.rs`, which were being written at the same time. The
+  verus-auditor's audit (D89) is due before the proof. Not reviewed by a
+  person. The component is not on the high-stakes list: it decides
+  nothing about what leaves the machine or is kept secret.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the two bodies and the three lemmas, the
+  verus-prover's; and what section 43 lists under "Not proved", the two
+  moves first.
+- **Notes**: for SB-3 and SB-4 by regions, the prover wants
+  `LayoutModel::lemma_root_group_alone`: a tab group that is its
+  region's root is the region's only node. A stronger contract of
+  `move_panel` and `move_group`, saying that a third region keeps its
+  tree, would let SB-6 cover the moves; it is component 1's to change.

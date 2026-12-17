@@ -53,6 +53,7 @@ mod repair;
 mod reshape;
 mod restore;
 mod shape;
+mod sidebar;
 mod tiling;
 mod trace;
 mod tree;
@@ -74,6 +75,7 @@ pub use profile::{AccountHome, ProfileError, ProfileLoadError, ProfileRef, admit
 pub use rects::{Area, GroupRect};
 pub use relocate::Plan;
 pub use restore::{SessionCase, SessionReport};
+pub use sidebar::{SidebarAnswer, SidebarEdit};
 pub use trace::CloseTrace;
 pub use weights::normalize_weights;
 
