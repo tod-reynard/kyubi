@@ -31205,3 +31205,314 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `network.require_tor` (N-2), and a token that could go unsaved (V-2).
   Proofs could show neither, since the proved functions answered rightly
   for what they were given.
+
+### 2026-12-16, Room tree, not verified
+
+- **Component and properties**:
+  [41. Room tree](verification.md#41-room-tree), in
+  `kyubi-core::room_tree`, a new module and a new component. Attempted:
+  RT-1 to RT-12 (the rows of the navigator's tree and how folding
+  changes them, the tab and the folds that show a room, the mark of an
+  account's avatar, totality). Specified and frozen; of them only the
+  measure of the walk (part of RT-12) is proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-5`, as the verus-specifier (D71)
+  in a T3 Code child task (Claude Code harness) in a git worktree of its
+  own, with the next entry in one session. The session was a delegated
+  task told to read the agent definition and act as it, so the
+  definition's effort (high) did not apply: the harness ran it with a
+  reasoning-effort setting of 8. No switch of model; the advisor tool
+  was not called. The session's context was summarized once, between the
+  first Verus runs and the documents.
+- **Size**: 194 spec lines, 391 proof lines and 51 exec lines in
+  `room_tree.rs`, counted without blank and comment lines, the contracts
+  and lemmas' statements as proof lines; and the four `Debug` impls in
+  `fmt.rs`.
+- **Effort**: one session for both entries, its first clock reading at
+  19:47 UTC, after the reading and much of the drafting. Runs:
+  - a model of the rules in Python, outside the repository: 150,000
+    random space graphs with loops, repeated entries and contradicting
+    `space` flags, on which RT-1 to RT-7, RT-10 and the bound of RT-12
+    held as stated; folding showed a room elsewhere in 146 of them. It
+    covered neither `presence` nor the order of `reveal_tab`. The same
+    model printed the rows, tabs and folds written in the three lemmas
+    of cases;
+  - `verus` on the two modules, 19:52: one type error in `theme.rs`,
+    fixed; the next run was well formed, with 29 verified and 22 errors,
+    all on the stubs' clauses and on lemmas with empty bodies;
+  - the same on a scratch copy with trial bodies for the short lemmas,
+    19:57 to 20:02 (Notes);
+  - `just quick`, 20:06 to 20:31, most of it a first build of the
+    worktree's target directory, and the stages behind the gate, 20:31
+    to 20:42 (Notes).
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: named under each property in verification.md.
+  RT-1 to RT-6, RT-8, RT-9 and RT-11 have literal clauses in the
+  contracts; RT-2, RT-3, RT-7 and RT-10 have relational lemmas; and
+  `lemma_rt_cases_folds`, `lemma_rt_cases_own_children_and_cycles`,
+  `lemma_rt_cases_reveal` and `lemma_rt11_cases` give answers in values.
+  RT-12 is the signatures (no `requires`), the bound on the length and
+  the walk's measure.
+- **Mutants**: planned for the independent mutation pass (D84); the
+  specifier ran none but the stubs, which are the first of each
+  function. Slips, each a change to a body once it is written. Of
+  `tree_rows`: (1) it draws nothing; (2) the rows under a space get its
+  own depth; (3) spaces come before rooms; (4) a child already placed is
+  drawn again; (5) the browsed space is drawn when a loop leads to it;
+  (6) a folded space's children are drawn; (7) a plain room is marked
+  open when it is not folded; (8) a child that `rooms` does not hold is
+  drawn; (9) only the first `spaces` entry of a space is read. Of
+  `reveal_tab`: (10) it names the pinned tab; (11) it names the last tab
+  that holds the room; (12) it looks at direct children only. Of
+  `opened_for`: (13) it opens every space; (14) it opens the room's own
+  fold; (15) it returns the folds it opened. Of `presence`: (16) it sees
+  no panel; (17) the last panel of the key decides; (18) it ignores the
+  key. Misreadings, each applied to the specification functions and the
+  body together: (19) RT-2, the children are placed depth first, one at
+  a time, so that a subspace may land under its sibling:
+  `lemma_rt_cases_own_children_and_cycles` must reject it; (20) RT-2,
+  the last open space that holds a room shows it: the lemma of RT-2 and
+  `lemma_rt_cases_folds`; (21) RT-3, rooms and spaces are mixed in the
+  list's order: the lemma of RT-3; (22) RT-4, a room is drawn under each
+  open space that holds it (D38's sentence): the literal clause; (23)
+  RT-5, a child whose place is taken by a folded space's is hidden: the
+  literal clause for children, and the second case of
+  `lemma_rt_cases_folds`; (24) RT-6, a space with no row under it is not
+  open: the literal clause and space 20 in the first case; (25) RT-7,
+  folding a space folds the spaces under it wherever they stand: the
+  literal clause of RT-6; (26) RT-1, a folded space at depth 0 leaves
+  the tab: the literal clause; (27) RT-8, the first tab wins over the
+  one browsed: the literal clause and the first case of
+  `lemma_rt_cases_reveal`; (28) RT-8, a space in a loop holds itself:
+  the first clause of `lemma_rt8_holding_goes_through_children`; (29)
+  RT-9, only the spaces of the first chain found are opened: the literal
+  clause; (30) RT-11, one panel behind another tab makes the mark
+  `Background` though another is on screen: the literal clause; (31)
+  RT-10, `opened_for` opens only the spaces the room is directly in: the
+  literal clause of RT-9 and the lemma of RT-10; (32) RT-12, a loop ends
+  at a fixed depth: the case of loops passes it when the depth is large,
+  so only the clause of RT-5 rejects it.
+- **Second check**: none yet. The row "Room tree" of verification.md's
+  *Property tests in the shell* says so; the test is an open item of
+  [TODO.md](../TODO.md), for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor's (D89) is due before the proof.
+  Not reviewed by a person. The specifier checked it against D38, the
+  plan for the navigator and matrix-sdk-ui 0.20.0's `spaces` module. One
+  reading departs from D38's wording (one row for each room in a tab)
+  and is [Q341](open-questions.md#for-the-user). The caller was being
+  written at the same time and was not read.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the four bodies and ten lemmas, the
+  verus-prover's; and the shell's part, under "Not proved" in
+  verification.md.
+- **Notes**: in the scratch copy
+  `lemma_rt8_holding_goes_through_children` and `lemma_rt11_cases` went
+  through with short bodies, so those statements are true; the trial
+  bodies are not in the commit. The other eight lemmas rest on the model
+  alone. The gate on the whole crate (`cargo verus verify`,
+  `--no-cheating`) ended with 4184 verified and 22 errors: the five
+  stubs and 17 of the 18 lemmas with empty bodies. The eighteenth,
+  `lemma_uc5_an_added_colour_moves_senders_only_to_itself`, needs no
+  body. `just quick` passed `just fast` and clippy on the workspace with
+  warnings denied, and stopped at that gate as intended; the stages it
+  did not reach passed apiece in the same target directory: the erasure
+  build of `kyubi-core`, and the gates of `kyubi-settings` and
+  `kyubi-media` (0 verified, 0 errors each, as before). The crate's
+  rustdoc built without a warning.
+
+### 2026-12-16, User colours, not verified
+
+- **Component and properties**:
+  [42. User colours](verification.md#42-user-colours), in
+  `kyubi-core::theme`, a new component in the module of component 37,
+  which did not change. Attempted: UC-1 to UC-6 (the colour a sender's
+  seed gets from a theme's list). Specified and frozen; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: as in the entry above.
+- **Model and effort**: as in the entry above, the same session.
+- **Size**: 58 spec lines, 179 proof lines and 5 exec lines added to
+  `theme.rs`, counted as in the entry above; 48 of the proof lines are
+  the swatches of two themes.
+- **Effort**: the session of the entry above. A check in Python, outside
+  the repository, of the answers in `lemma_uc4_cases` and of
+  `lemma_uc5_even_slices_for_the_suzuri_themes` over all 360 degrees:
+  every answer as stated.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: named under each property in verification.md.
+  UC-1 is written once, as the literal clause; UC-5 is stated by its two
+  lemmas alone; UC-6 is the signature.
+- **Mutants**: planned for the independent mutation pass; none run but
+  the stub. Slips: (1) it gives no colour; (2) the last of several as
+  near wins; (3) the distance does not go round the wheel; (4) the hue
+  of a colour whose largest channel is red and whose blue is above its
+  green is negative; (5) the search skips the first colour. Misreadings,
+  applied to the specification functions and the body together: (6)
+  UC-2, the seed counts by its remainder by the list's length: the cases
+  of `lemma_uc4_cases`; (7) UC-2, the remainder is by 36,000 hundredths:
+  `lemma_uc2_the_seed_counts_by_its_remainder`; (8) UC-3, the sectors of
+  green and blue are swapped: `lemma_uc3_hues_in_values` and the lemma
+  of the turned channels; (9) UC-3, the hue is rounded to whole degrees:
+  the hue 34,484 in `lemma_uc3_hues_in_values`; (10) UC-3, a grey is
+  never chosen: the last cases of `lemma_uc4_cases`; (11) UC-4, the next
+  hue at or above the one asked for wins, not the nearest: the cases at
+  59 and 180 degrees; (12) UC-5, the place is found by the seed over the
+  list's length, so a colour added moves many senders:
+  `lemma_uc5_an_added_colour_moves_senders_only_to_itself`; (13) UC-1, a
+  list of greys gives no colour: the literal clause; (14) UC-6, an empty
+  list gives place 0: the literal clause for `None`.
+- **Second check**: none yet; its row in verification.md says so, and
+  the test is part of [TODO.md](../TODO.md)'s "Deterministic hashed user
+  colours from theme palette", for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor's (D89) is due before the proof.
+  Not reviewed by a person. Checked against ui-and-keyboard.md's "User
+  colours", which is proposed, and the swatches of the Suzuri proposal's
+  palette table.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body of `user_colour` and seven lemmas, the
+  verus-prover's; and the actor's seed.
+- **Notes**: in the scratch copy the lemmas of UC-2, UC-3 and the added
+  colour, and `lemma_uc4_cases`, went through with short bodies.
+  `lemma_uc4_one_colour_for_a_seed` did not with the one assertion tried
+  (its argument is that each of two such places would come before the
+  other), and the even slices were not tried. The gate's counts are in
+  the entry above.
+
+### 2026-12-16, Room tree and user colours, revised after the audit, not verified
+
+- **Component and properties**:
+  [41. Room tree](verification.md#41-room-tree), in
+  `kyubi-core::room_tree`: RT-1, RT-2, RT-4, RT-5, RT-7, RT-8, RT-10 and
+  RT-12 changed, RT-3, RT-6, RT-9 and RT-11 state what they did; and
+  [42. User colours](verification.md#42-user-colours), in
+  `kyubi-core::theme`, whose statements did not change. Frozen again and
+  not proved, but for the measure of the walk.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the two entries above.
+
+- **Model and effort**: the revision, `claude-opus-5-5`, as the
+  verus-specifier, a new session (a T3 Code child task, Claude Code
+  harness, told to read the agent definition; the harness ran it with a
+  reasoning-effort setting of 8, not the definition's high). The audit
+  before it, Claude Fable 5.2, as the verus-auditor (D89); its effort is
+  not known to this session. No switch of model in the revision; the
+  advisor tool was not called.
+
+- **Size**: `room_tree.rs` now has 233 spec lines, 472 proof lines and
+  49 exec lines, counted by a script without blank and comment lines,
+  contracts and lemmas as proof lines; it counts the first version as
+  194, 390 and 48.
+
+- **Effort**: one session, first clock reading 21:25 UTC, after the
+  reading. Runs:
+  - a model of the new rules in Python, outside the repository, before
+    any Verus text: 150,000 random graphs with loops, shared rooms and
+    subspaces, repeated keys and, in half of them, contradicting `space`
+    flags. RT-1 to RT-8, the bound of RT-12 and, in the 15,699 graphs
+    whose lists agree, RT-10 held as stated. A fold moved a subspace in
+    1,381 checks, and 11,242 trees showed a room more than once. A chain
+    of 40 doubled subspaces gave 121 rows against a bound of 161;
+  - `verus` on the module alone, 21:30: well formed on the first run, 13
+    verified and 15 errors, on the stubs and the empty lemmas;
+  - three runs on a scratch copy with trial proofs, 21:30 to 21:41
+    (Notes), and one stopped by a timeout;
+  - `just fmt`, 21:42 to 21:47, then the gate, `just quick`, 21:48 to
+    22:08, and the stages behind it, to 22:17 (Notes).
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  New: literal clauses for a plain room under every open space that
+  holds it, for the parent, for parent and room naming a row, for the
+  one place of a space, for a room that is itself a tab, and for the new
+  bound; and `lemma_rt_cases_shared_subspace`.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. They are those of the entry "Room tree", with these
+  changes. Withdrawn: (22), which is the rule now, and (4) for a plain
+  room. Changed: (4) is that a *space* already placed is drawn again;
+  (20) is of subspaces only; (23) is that a subspace folded away with
+  its first place is shown nowhere, for the clause of RT-5 and the
+  second tree of `lemma_rt_cases_shared_subspace`. New slips, of
+  `tree_rows`: (33) every row's parent is none; (34) the parent is the
+  space at depth 0 above the row; of `reveal_tab`: (35) it does not look
+  whether the room is a tab. New misreadings, applied to the
+  specification functions and the body together: (36) RT-2, a plain room
+  stands under the first open space only, the first version's rule: the
+  literal clause for plain rooms; (37) RT-2, a room `top` lists is not
+  shown again deeper: the same clause, and room 2 in
+  `lemma_rt_cases_folds`; (38) RT-2, a subspace is repeated under each
+  open space that holds it, loops cut along the path: the clause that a
+  space stands in one place, and the shared subspace's first tree; (39)
+  the same, the second one drawn folded: the same clause; (40) RT-3, a
+  room shown a second time goes after the spaces: the lemma of RT-3;
+  (41) RT-8, the browsed space that holds a tab's own space wins over
+  that tab: the literal clause and `lemma_rt_cases_reveal`; (42) RT-12,
+  the sum counts every children list, open or not, which weakens the
+  bound: the sum of 6 in `lemma_rt_cases_shared_subspace`. The mutants
+  of the user colours stand.
+
+- **Second check**: none yet, as in the entries above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor, Claude Fable 5.2, audited the
+  first version on 2026-12-16: 1 WRONG, 5 WEAK, 5 DOUBT. The specifier
+  was given the changes that follow from it, and not the report, so the
+  list here is of the answers and does not match them to findings.
+  - The WRONG: one row for each room in a tab contradicts accepted D38.
+    The rule came from the brief of the first version and not from the
+    owner. Changed: a room stands under every open space that holds it.
+  - Changed: a room that is itself a tab's space is shown by that tab;
+    and the properties that follow from the new rows (a row is named by
+    parent and room, what a fold may move, the bound).
+  - Said where a caller reads it: `tabs` is the strip RL-20 holds,
+    `rooms` holds no room the account left, a panel hidden by zoom or
+    with its dock is not on screen, RT-10 does not cover the pinned tab,
+    and a seed is a whole degree.
+  - Put to the owner: [Q341](open-questions.md#for-the-user), rewritten:
+    a subspace's one place, which tab wins, and `opened_for` opening
+    every space that holds the room.
+
+  The revision itself has not been audited. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the four bodies and eleven lemmas of `room_tree`,
+  and what the entry "User colours" lists, the verus-prover's; and the
+  shell's part, under "Not proved" in verification.md.
+
+- **Notes**: in the scratch copy all three lemmas of trees in values
+  (`lemma_rt_cases_folds`, `lemma_rt_cases_own_children_and_cycles`,
+  `lemma_rt_cases_shared_subspace`) and `lemma_rt11_cases` went through,
+  so those statements are true. Unfolding the walk at once with
+  `reveal_with_fuel` exceeded the rlimit; a script wrote 186 small
+  lemmas instead, one for each list and each step of each walk, and each
+  needed a single unfolding. The trial proofs are not in the commit. The
+  other six lemmas of `room_tree` rest on the model alone, and
+  `lemma_rt8_holding_goes_through_children`, which did not change, on
+  the trial of the first version.
+  `lemma_rt2_under_the_first_open_space_that_holds_it` is now
+  `lemma_rt2_under_an_open_space_that_holds_it`, since its old name is
+  no longer true of a plain room. The gate on the whole crate
+  (`--no-cheating`) ended with 4184 verified and 23 errors: the five
+  stubs and 18 of the 19 lemmas with empty bodies, one lemma more than
+  before. `just quick` passed `just fast` and clippy on the workspace
+  with warnings denied, and stopped at that gate as intended; the stages
+  it did not reach passed apiece in the same target directory: the
+  erasure build of `kyubi-core`, the gates of `kyubi-settings` and
+  `kyubi-media` (0 verified, 0 errors each, as before), and the rustdoc
+  of `kyubi-core`.

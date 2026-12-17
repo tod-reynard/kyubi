@@ -2736,6 +2736,24 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, smaller findings of the one-time audit]
 
+- **Q341. Shared subspaces and "show this room" in the navigator.** In
+  one tab a room shows under every unfolded space that holds it, as D38
+  says. Three readings are left (2026-12-16):
+  - (a) Should a **subspace** held by two spaces also show under both?
+    As specified it has one place, the first, since repeating it with
+    its contents can grow exponentially on a hostile space graph.
+    Showing it under both would need a limit on the rows.
+  - (b) When a room is in several tabs and the browsed one does not hold
+    it, which tab shows it: the first in the strip, as specified, or the
+    space whose settings the room inherits, as the navigator's plan
+    proposes?
+  - (c) Showing a room unfolds every space that holds it, even when the
+    room is already visible. Is that right, or should folds change only
+    when the room has no row?
+
+  [verification.md, component 41; D38; plans/navigator-and-splits.md;
+  TODO.md, The navigator's room tree]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
