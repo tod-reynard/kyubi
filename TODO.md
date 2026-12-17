@@ -4274,11 +4274,10 @@ What M6 built is under Done. What is left of the rules in
 - [ ] What D93's tools have not been seen to do
       ([D93](docs/architecture.md#decision-records), 2026-12-17). Not
       run yet: `just app-install` on Linux with a real build;
-      `on-ci.yml`, which GitHub can start only once it is on the default
-      branch; `ci-macos.yml` closing its own issue; a Windows release
-      build printing to the terminal it was started from, and its dialog
-      when it refuses to start; a fork. Done when each has run and what
-      it showed is recorded here, or a failure is an item of its own.
+      `ci-macos.yml` closing its own issue; a Windows release build
+      printing to the terminal it was started from, and its dialog when
+      it refuses to start; a fork. Done when each has run and what it
+      showed is recorded here, or a failure is an item of its own.
 
 - [ ] `just quick` misses rustdoc and the fuzz crate
       ([D83](docs/architecture.md#decision-records), 2026-12-13). Twice
@@ -8218,6 +8217,9 @@ choices as `D`-records.
       full run of `ci.yml` in its new form (run 49998423702: every job
       passed, trial jobs included, `gate` after 13.8 minutes with several
       caches missing). The quick check took 93 s.
+      After landing (069b1245): `on-ci.yml` on Linux and Windows (runs
+      50005338968 and 50005344495), and `just ctl-fetch` of the Windows
+      build.
 
 - [x] The Suzuri design language
       ([D91](docs/architecture.md#decision-records),
