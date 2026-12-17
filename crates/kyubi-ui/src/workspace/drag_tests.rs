@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! View tests of previews (D99), of dragging (D100) and of the actions the
+//! View tests of previews (D99), of dragging (D100, D102) and of the actions the
 //! `kyubi` preset brought (D101), each through the action a key, a click or
-//! a drop dispatches, and one drag by the mouse. Which zone a point is in
+//! a drop dispatches, and two drags by the mouse. Which zone a point is in
 //! and where a drop lands are the core's, proved there (DP-1 and on).
 
 use gpui::{
-    Entity, Focusable as _, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px,
+    Entity, Focusable as _, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext,
+    point, px,
 };
 use kyubi_core::layout::{PanelId, Region};
 use kyubi_matrix::account::avatars::Face;
@@ -63,7 +64,8 @@ pub(super) fn press(cx: &mut VisualTestContext, keys: &str) {
     cx.run_until_parked();
 }
 
-/// The open rooms in reading order, each with whether it is a preview.
+/// The open rooms in the layout's order of panels, each with whether it is
+/// a preview.
 pub(super) fn open(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<(u64, bool)> {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
@@ -342,6 +344,123 @@ fn a_panel_moves_by_key(cx: &mut TestAppContext) {
     assert_eq!(reading(&workspace, cx), Some(2));
 }
 
+/// Rooms 1 and 2 in one group, 2 a preview and active, and room 3 in a
+/// group to its right.
+fn two_and_one(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
+    let (workspace, cx) = rooms(cx);
+    press(cx, "shift-enter");
+    run(cx, actions::OpenNavigator);
+    press(cx, "j j shift-enter ctrl-shift-l ctrl-h");
+    run(cx, actions::OpenNavigator);
+    press(cx, "k enter");
+    assert_eq!(groups(&workspace, cx), [vec![1, 2], vec![3]]);
+    assert_eq!(
+        sorted(open(&workspace, cx)),
+        [(1, false), (2, true), (3, false)],
+        "the group's active tab is a preview"
+    );
+    (workspace, cx)
+}
+
+/// The rooms of `open` by number.
+fn sorted(mut rooms: Vec<(u64, bool)>) -> Vec<(u64, bool)> {
+    rooms.sort_unstable();
+    rooms
+}
+
+/// Drops the group that holds panel `group` onto the one that holds `onto`.
+fn drop_group(cx: &mut VisualTestContext, group: u64, onto: u64, place: Place) {
+    let what = What::Group(group);
+    run(cx, Drop { what, onto, place });
+}
+
+/// A group is dropped with all its tabs. On itself nothing happens, on an
+/// edge it is a group there, and in another group its tabs join in their
+/// order, last or where they were dropped. The tab that was active stays so
+/// and has focus, and its preview is kept (D102).
+#[gpui::test]
+fn a_group_is_dropped_with_its_tabs(cx: &mut TestAppContext) {
+    let (workspace, cx) = two_and_one(cx);
+    let [first, second, third] = [1, 2, 3].map(|room| panel_of(&workspace, room, cx).raw());
+    for place in [Place::Centre, Place::Left, Place::Tab(2)] {
+        drop_group(cx, first, second, place);
+        assert_eq!(groups(&workspace, cx), [vec![1, 2], vec![3]], "on itself");
+        assert_eq!(
+            sorted(open(&workspace, cx))[1],
+            (2, true),
+            "and changes nothing"
+        );
+        assert_eq!(status(&workspace, cx), None);
+    }
+    drop_group(cx, first, third, Place::Right);
+    assert_eq!(groups(&workspace, cx), [vec![3], vec![1, 2]]);
+    assert_eq!(
+        sorted(open(&workspace, cx)),
+        [(1, false), (2, false), (3, false)],
+        "what is dropped is kept"
+    );
+    assert_eq!(reading(&workspace, cx), Some(2));
+    drop_group(cx, second, third, Place::Tab(0));
+    assert_eq!(groups(&workspace, cx), [vec![1, 2, 3]]);
+    assert_eq!(reading(&workspace, cx), Some(2), "the same tab is active");
+    drop_group(cx, 9999, third, Place::Centre);
+    let said = status(&workspace, cx).unwrap_or_default();
+    assert!(said.starts_with("Refused"), "{said}");
+}
+
+/// The middle of another group takes the tabs last, also from a dock into
+/// the centre, where a dock's panels are.
+#[gpui::test]
+fn a_group_joins_one_in_another_region(cx: &mut TestAppContext) {
+    let (workspace, cx) = two_and_one(cx);
+    let [first, third] = [1, 3].map(|room| panel_of(&workspace, room, cx).raw());
+    run(
+        cx,
+        actions::MoveGroupToRegion {
+            region: actions::RegionArg::Right,
+        },
+    );
+    assert_eq!(
+        groups(&workspace, cx),
+        [vec![3]],
+        "the group is in the dock"
+    );
+    drop_group(cx, first, third, Place::Centre);
+    assert_eq!(groups(&workspace, cx), [vec![3, 1, 2]]);
+    assert_eq!(reading(&workspace, cx), Some(2));
+}
+
+/// The navigator's group is not dragged, and no group is dropped on it
+/// (D94).
+#[gpui::test]
+fn the_navigators_group_stays(cx: &mut TestAppContext) {
+    let (workspace, cx) = two_and_one(cx);
+    run(cx, actions::OpenNavigator);
+    let navigator = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    let first = panel_of(&workspace, 1, cx).raw();
+    for (group, onto) in [(first, navigator), (navigator, first)] {
+        drop_group(cx, group, onto, Place::Centre);
+        let said = status(&workspace, cx).unwrap_or_default();
+        assert!(said.starts_with("Refused"), "{said}");
+    }
+    assert_eq!(groups(&workspace, cx), [vec![1, 2], vec![3]]);
+}
+
+/// `alt-shift-l` and `alt-shift-h` move the focused group past the one
+/// beside it, and with none there it stays.
+#[gpui::test]
+fn a_group_moves_by_key(cx: &mut TestAppContext) {
+    let (workspace, cx) = two_and_one(cx);
+    press(cx, "alt-shift-l");
+    assert_eq!(groups(&workspace, cx), [vec![3], vec![1, 2]]);
+    press(cx, "alt-shift-l");
+    assert_eq!(groups(&workspace, cx), [vec![3], vec![1, 2]]);
+    assert_eq!(status(&workspace, cx), None);
+    press(cx, "alt-shift-h");
+    assert_eq!(groups(&workspace, cx), [vec![1, 2], vec![3]]);
+    assert_eq!(reading(&workspace, cx), Some(2));
+}
+
 /// `secondary-w` closes the panel from its composer, `secondary-shift-t`
 /// brings it back, and `alt-left` and `alt-right` walk the panels that had
 /// focus.
@@ -372,7 +491,16 @@ fn a_header_is_dragged_onto_another_group(cx: &mut TestAppContext) {
     run(cx, actions::OpenNavigator);
     press(cx, "j shift-enter ctrl-shift-l");
     assert_eq!(groups(&workspace, cx), [vec![1], vec![2]]);
-    // The left dock is hidden, so the centre is the window's whole width.
+    // Below the window bar, in the left group's header, past its edge.
+    drag_right(cx, |_| px(40.), 0.5);
+    assert_eq!(groups(&workspace, cx), [vec![2, 1]]);
+    assert_eq!(reading(&workspace, cx), Some(1));
+}
+
+/// Hides the left dock, so that the centre is the window's whole width, and
+/// drags from 20 pixels below the window bar, at the place `from` gives for
+/// the width, to the right group, `across` of the way over it.
+fn drag_right(cx: &mut VisualTestContext, from: impl Fn(Pixels) -> Pixels, across: f32) {
     run(
         cx,
         actions::ToggleDock {
@@ -380,20 +508,46 @@ fn a_header_is_dragged_onto_another_group(cx: &mut TestAppContext) {
         },
     );
     let size = cx.update(|window, _| window.viewport_size());
-    // Below the window bar, in the left group's header, past its edge.
-    let from = point(px(40.), px(36. + 20.));
-    let onto = point(size.width * 0.75, size.height * 0.5);
+    let from = point(from(size.width), px(36. + 20.));
+    let onto = point(size.width * (0.5 + across / 2.), size.height * 0.5);
     let none = Modifiers::default();
     cx.simulate_mouse_down(from, MouseButton::Left, none);
-    cx.simulate_mouse_move(from + point(px(12.), px(4.)), MouseButton::Left, none);
+    cx.simulate_mouse_move(from + point(px(-12.), px(4.)), MouseButton::Left, none);
     cx.simulate_mouse_move(onto, MouseButton::Left, none);
     cx.run_until_parked();
     cx.simulate_mouse_up(onto, MouseButton::Left, none);
     cx.run_until_parked();
-    assert_eq!(groups(&workspace, cx), [vec![2, 1]]);
-    assert_eq!(reading(&workspace, cx), Some(1));
     let dragging = cx.update(|_, cx| cx.has_active_drag());
     assert!(!dragging);
+}
+
+/// The X at the end of a lone room's header closes it. With tabs, the tab
+/// has the X and the header none.
+#[gpui::test]
+fn a_lone_rooms_header_closes_it(cx: &mut TestAppContext) {
+    let (workspace, cx) = two_and_one(cx);
+    run(
+        cx,
+        actions::ToggleDock {
+            side: actions::Side::Left,
+        },
+    );
+    let width = cx.update(|window, _| window.viewport_size()).width;
+    // In the right group's header, 8 pixels of padding and half a button in.
+    let close = point(width - px(8. + 13.), px(36. + 20.));
+    cx.simulate_click(close, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(groups(&workspace, cx), [vec![1, 2]]);
+}
+
+/// A drag by the mouse: the free end of a tab bar drags the group, here
+/// onto the right edge of the group beside it.
+#[gpui::test]
+fn a_group_is_dragged_by_its_tab_bar(cx: &mut TestAppContext) {
+    let (workspace, cx) = two_and_one(cx);
+    drag_right(cx, |width| width * 0.5 - px(24.), 0.9);
+    assert_eq!(groups(&workspace, cx), [vec![3], vec![1, 2]]);
+    assert_eq!(reading(&workspace, cx), Some(2));
 }
 
 /// A numbered `panel::KeepOpen`, as a double click on a tab sends it, keeps

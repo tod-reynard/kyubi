@@ -263,6 +263,7 @@ impl fmt::Debug for crate::layout::Dragged {
         match self {
             Self::Panel(panel) => f.debug_tuple("Panel").field(panel).finish(),
             Self::Context(context) => f.debug_tuple("Context").field(context).finish(),
+            Self::Group(group) => f.debug_tuple("Group").field(group).finish(),
         }
     }
 }
@@ -283,6 +284,15 @@ impl fmt::Debug for crate::layout::DropPlan {
             Self::Nothing => f.write_str("Nothing"),
             Self::Keep(panel) => f.debug_tuple("Keep").field(panel).finish(),
             Self::Move(panel, dest) => f.debug_tuple("Move").field(panel).field(dest).finish(),
+            Self::MoveGroup(group, dest) => {
+                f.debug_tuple("MoveGroup").field(group).field(dest).finish()
+            }
+            Self::JoinGroup(group, into, index) => f
+                .debug_tuple("JoinGroup")
+                .field(group)
+                .field(into)
+                .field(index)
+                .finish(),
             Self::Insert(group, index) => {
                 f.debug_tuple("Insert").field(group).field(index).finish()
             }

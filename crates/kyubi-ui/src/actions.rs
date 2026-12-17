@@ -167,6 +167,16 @@ pub struct MovePanel {
     pub direction: Towards,
 }
 
+/// Move the whole group past the one that lies towards a side of the
+/// screen, with all its tabs. The keyboard's form of dragging a group
+/// (D102).
+#[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = tab_group)]
+pub struct MoveGroup {
+    /// Which way.
+    pub direction: Towards,
+}
+
 /// Focus a group of the centre by its place in reading order.
 #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
 #[action(namespace = workspace)]
@@ -176,7 +186,7 @@ pub struct FocusGroup {
 }
 
 /// The actions on one panel: keeping a preview (D99) and dropping a
-/// dragged panel or room (D100).
+/// dragged panel, room (D100) or group (D102).
 pub mod panel {
     use gpui::Action;
     use schemars::JsonSchema;
@@ -203,6 +213,8 @@ pub mod panel {
         /// A room of the navigator, by its interned (account, room) key,
         /// as in its `.entry.<k>` ID.
         Entry(u64),
+        /// A whole tab group, by the number of any panel in it.
+        Group(u64),
     }
 
     /// Where in a group it was dropped.
@@ -223,9 +235,10 @@ pub mod panel {
         Tab(usize),
     }
 
-    /// Drop a panel or a room of the navigator onto a group. What letting
-    /// go of a drag does; `tab_group::MovePanel` and the navigator's open
-    /// actions are its keyboard forms.
+    /// Drop a panel, a room of the navigator or a whole group onto a
+    /// group. What letting go of a drag does; `tab_group::MovePanel`,
+    /// `tab_group::MoveGroup` and the navigator's open actions are its
+    /// keyboard forms.
     #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = panel)]
     pub struct Drop {

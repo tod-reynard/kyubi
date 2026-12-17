@@ -2953,3 +2953,35 @@ modal layer, and other programs' keymaps.
 Reason: the vim-like preset puts everything behind `ctrl-w` and `space`,
 which nobody guesses, and neither works while a message is being
 written, which is where the focus usually is.
+
+### D102. A whole tab group is dragged by its tab bar (accepted)
+
+The owner asked on 2026-12-17 to drag a group with all its tabs. The
+mockup drags single panels only, so the rules are this record's, and
+they follow D100's.
+
+- **What is dragged.** The part of a tab bar that its tabs leave free
+  drags the group. A part of it is always left, however many tabs there
+  are. A tab still drags its panel alone, and a room alone in its group
+  is dragged by its header, as a panel, which puts it in the same place.
+- **Where it lands** is found as for a panel. Near an edge of another
+  group, in any region, it becomes a group there, with its tabs in their
+  order and the same one active. On the middle of another group, or on
+  its tab bar, all its tabs join that group in their order, last or
+  before the tab that was named. The active one stays active. A group
+  that shows a start panel has no edges, and the tabs take the start
+  panel's place.
+- **On itself nothing happens,** wherever it is dropped.
+- **It is moved and focused, and its previews are kept,** as a dragged
+  panel's is. It is one edit, so one undo takes it back.
+- **The core decides, and by key it is the same decision.**
+  `panel::Drop` takes a group too. `tab_group::MoveGroup {direction}`
+  moves the focused group past its neighbour on that side: a drop on the
+  neighbour's far edge. With no neighbour there it does nothing. The
+  `kyubi` preset binds it to `alt-shift-h/j/k/l`. Joining by key is
+  `tab_group::Merge`, which is there already.
+- **The navigator's sidebar** is neither dragged nor dropped on (D94).
+
+Reason: the owner's request. A group's tabs belong together as often as
+not, and moving them one at a time loses their order and takes as many
+undos.

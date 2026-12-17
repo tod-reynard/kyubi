@@ -35,7 +35,7 @@ use super::reshape::*;
 #[cfg(verus_only)]
 use super::trace::*;
 #[cfg(verus_only)]
-use super::tree::{placed_beside, split_fits};
+use super::tree::{beside_err, placed_beside, split_fits};
 #[cfg(verus_only)]
 use super::util::*;
 #[cfg(verus_only)]
@@ -1064,6 +1064,398 @@ pub proof fn lemma_lt33_move_group_keeps_panels(
             assert(m2.info.dom() =~= m.info.dom().insert(s));
         },
     }
+}
+
+/// LT-33: `move_group` beside a group is never mistaken for nothing. A live
+/// group asked to go beside itself stays, and is not refused; beside any
+/// other live group it moves, also when it stands there already.
+pub proof fn lemma_lt33_only_beside_itself_a_group_stays(
+    m: LayoutModel,
+    g: NodeId,
+    t: NodeId,
+    dir: Direction,
+    next: nat,
+    e: EditError,
+)
+    requires
+        m.is_group(g),
+        m.is_group(t),
+        start_of(m, g) is None,
+    ensures
+        group_plan_meets(m, g, Dest::Beside(t, dir), Plan::Noop) <==> t == g,
+        t == g ==> !move_group_err(m, g, Dest::Beside(t, dir), next, e),
+{
+}
+
+/// LT-33, told by the children of a split: a group moved beside `t` is
+/// `t`'s neighbour on the side asked for. The two are children of one
+/// split, side by side for left and right and stacked for up and down, and
+/// the moved group comes first for left and up.
+pub proof fn lemma_lt33_a_moved_group_stands_on_the_side_asked(
+    m: LayoutModel,
+    m2: LayoutModel,
+    g: NodeId,
+    t: NodeId,
+    dir: Direction,
+    plan: Plan,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        t != g,
+        group_plan_meets(m, g, Dest::Beside(t, dir), plan),
+        move_group_post(m, m2, g, plan, next, start_key, start),
+    ensures
+        ({
+            let h = m2.focus;
+            let s = m2.nodes[t].parent.unwrap();
+            let ch = m2.children(s);
+            &&& m2.tabs(h) == m.tabs(g)
+            &&& m2.nodes[h].region == m.nodes[t].region
+            &&& m2.nodes[h].parent == Some(s)
+            &&& m2.is_split(s)
+            &&& m2.nodes[s].kind->axis is Horizontal <==> dir is Left || dir is Right
+            &&& exists|i: int|
+                0 <= i < ch.len() - 1 && (if dir is Left || dir is Up {
+                    #[trigger] ch[i] == h && ch[i + 1] == t
+                } else {
+                    ch[i] == t && ch[i + 1] == h
+                })
+        }),
+{
+}
+
+/// LT-33: into a region, a group ends in that region, focused, and it stays
+/// only when it is there already.
+pub proof fn lemma_lt33_a_group_moved_to_a_region_is_in_it(
+    m: LayoutModel,
+    m2: LayoutModel,
+    g: NodeId,
+    r: Region,
+    plan: Plan,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        m.wf(),
+        m.is_group(g),
+        group_plan_meets(m, g, Dest::Region(r), plan),
+        plan !is Noop ==> move_group_post(m, m2, g, plan, next, start_key, start),
+    ensures
+        plan is Noop <==> m.region_of(g) == r,
+        plan !is Noop ==> m2.region_of(m2.focus) == r && m2.tabs(m2.focus) == m.tabs(g),
+{
+    if m.roots.contains_key(r) {
+        m.lemma_roots();
+        lemma_first_such(m.mru, pick_pred(m.nodes, Some(r), None, false));
+        super::background::lemma_edge_leaf_is_a_group(m, m.roots[r], false);
+    }
+}
+
+/// LT-33: a live group that holds no start panel is refused a place beside
+/// another live group only for want of room. While the counter is not
+/// spent, what decides is whether `split`'s rules allow a group there once
+/// `g` has left: if they do, only a full arena refuses.
+pub proof fn lemma_lt33_a_group_move_is_refused_only_for_want_of_room(
+    m: LayoutModel,
+    g: NodeId,
+    t: NodeId,
+    dir: Direction,
+    next: nat,
+    e: EditError,
+)
+    requires
+        m.is_group(g),
+        m.is_group(t),
+        start_of(m, g) is None,
+        move_group_err(m, g, Dest::Beside(t, dir), next, e),
+    ensures
+        e is TooSmall || e is DepthLimit || e is Full || e is Exhausted,
+        e is Exhausted ==> next == u64::MAX && m.region_of(g) is Centre
+            && m.nodes[g].parent is None,
+        next < u64::MAX ==> (e is Full <==> split_fits(
+            LayoutModel { nodes: nodes_after_removal(m, g), ..m },
+            t,
+            dir_axis(dir).0,
+        )),
+{
+}
+
+/// LT-33, LT-15, LT-23: what a moved group leaves, told by panels and by
+/// docks. A panel of another group stays in its group, in its region and
+/// among the same tabs. The dock the group was alone in has no tree and is
+/// hidden; every dock the move neither starts nor ends in keeps its root and
+/// is shown as it was. One it ends in is shown as it was unless it was hidden.
+/// When the focused group moves, the focus history is the same but for the
+/// group's new ID. And no want of room but a full arena speaks against a
+/// move that was made.
+pub proof fn lemma_lt33_a_group_move_leaves_the_rest(
+    m: LayoutModel,
+    m2: LayoutModel,
+    g: NodeId,
+    plan: Plan,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+    q: PanelId,
+    d: Region,
+    e: EditError,
+)
+    requires
+        m.wf(),
+        m2.wf(),
+        m.is_group(g),
+        move_group_post(m, m2, g, plan, next, start_key, start),
+    ensures
+        m.panels().contains(q) && m.group_of(q) != g ==> m2.group_of(q) == m.group_of(q)
+            && m2.panel_region(q) == m.panel_region(q) && m2.tabs(m2.group_of(q)) == m.tabs(
+            m.group_of(q),
+        ),
+        d !is Centre && m.roots.contains_key(d) && m.roots[d] == g ==> !m2.roots.contains_key(d)
+            && m2.dock_visibility[d] is Hidden,
+        d !is Centre && m.region_of(g) != d && m2.region_of(m2.focus) != d ==> (
+        m2.roots.contains_key(d) <==> m.roots.contains_key(d)) && (m.roots.contains_key(d)
+            ==> m2.roots[d] == m.roots[d]) && m2.dock_visibility[d] == m.dock_visibility[d],
+        d !is Centre && m.region_of(g) != d && m.dock_visibility[d] !is Hidden
+            ==> m2.dock_visibility[d] == m.dock_visibility[d],
+        m.focus == g && start is None ==> m2.mru == m.mru.update(0, m2.focus),
+        plan matches Plan::Beside(t, axis, _) ==> (beside_err(
+            LayoutModel { nodes: nodes_after_removal(m, g), ..m },
+            t,
+            axis,
+            e,
+        ) ==> e is Full),
+{
+    m.lemma_node(g);
+    m2.lemma_region_root(m2.focus);
+    if m.panels().contains(q) {
+        m.lemma_panel(q);
+    }
+    if m.roots.contains_key(d) && m.roots[d] == g {
+        m.lemma_roots();
+    }
+    assert(d != m.region_of(g) && d != m2.region_of(m2.focus) ==> same_root(m, m2, d));
+    if m.focus == g && start is None {
+        let pred = live_other(m2.nodes, m2.focus);
+        assert forall|i: int| 1 <= i < m.mru.len() implies pred(#[trigger] m.mru[i]) by {
+            assert(m.is_group(m.mru[i]));
+            assert(m.mru[i] != m.mru[0]);
+        }
+        lemma_keep_drop_first(m.mru, pred);
+        assert(m2.mru =~= m.mru.update(0, m2.focus));
+    }
+}
+
+/// LT-56: `join_group` loses no panel but a start panel that `into` showed,
+/// and gains none but the start panel it made. Every panel of `g` is in
+/// `into` with its facts and no mark.
+pub proof fn lemma_lt56_a_join_loses_no_panel(
+    m: LayoutModel,
+    m2: LayoutModel,
+    g: NodeId,
+    into: NodeId,
+    index: int,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        m.wf(),
+        m.is_group(g),
+        m.is_group(into),
+        g != into,
+        join_group_post(m, m2, g, into, index, next, start_key, start),
+    ensures
+        forall|q: PanelId| #[trigger]
+            m.panels().contains(q) ==> m2.panels().contains(q) || (m.info[q].facts.role is Start
+                && m.info[q].group == into),
+        forall|q: PanelId| #[trigger]
+            m2.panels().contains(q) ==> m.panels().contains(q) || Some(q) == start,
+        forall|q: PanelId| #[trigger]
+            m.panels().contains(q) && m.group_of(q) == g && m.info[q].facts.role !is Start
+                ==> m2.panels().contains(q) && m2.group_of(q) == into && m2.info[q].facts
+                == m.info[q].facts && m2.info[q].opened_by is None,
+{
+    assert forall|q: PanelId| #[trigger] m.panels().contains(q) implies m2.panels().contains(q) || (
+    m.info[q].facts.role is Start && m.info[q].group == into) by {
+        m.lemma_node(into);
+        m.lemma_tab(into, 0);
+    }
+    assert forall|q: PanelId| #[trigger]
+        m.panels().contains(q) && m.group_of(q) == g
+            && m.info[q].facts.role !is Start implies m2.panels().contains(q) && m2.group_of(q)
+        == into && m2.info[q].facts == m.info[q].facts && m2.info[q].opened_by is None by {
+        m.lemma_node(into);
+        m.lemma_tab(into, 0);
+    }
+}
+
+/// LT-56, in values. The group of the tabs C and D, with D active, joins
+/// the group of A and B: before A, before B, and after both. D is active
+/// each time. And it takes the place of a start panel S.
+pub proof fn lemma_lt56_a_join_in_values(
+    m: LayoutModel,
+    m2: LayoutModel,
+    g: NodeId,
+    into: NodeId,
+    index: int,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+    a: PanelId,
+    b: PanelId,
+    c: PanelId,
+    d: PanelId,
+    s: PanelId,
+)
+    requires
+        m.wf(),
+        m.is_group(g),
+        m.is_group(into),
+        g != into,
+        join_group_post(m, m2, g, into, index, next, start_key, start),
+        m.tabs(g) == seq![c, d],
+        m.nodes[g].kind->active == 1,
+    ensures
+        m.tabs(into) == seq![a, b] ==> {
+            &&& index == 0 ==> m2.tabs(into) == seq![c, d, a, b] && m2.nodes[into].kind->active == 1
+            &&& index == 1 ==> m2.tabs(into) == seq![a, c, d, b] && m2.nodes[into].kind->active == 2
+            &&& index == 2 ==> m2.tabs(into) == seq![a, b, c, d] && m2.nodes[into].kind->active == 3
+        },
+        m.tabs(into) == seq![s] && m.info[s].facts.role is Start ==> m2.tabs(into) == seq![c, d]
+            && m2.nodes[into].kind->active == 1 && !m2.panels().contains(s),
+        m2.focus == into,
+        m2.focused_panel() == d,
+{
+    m.lemma_node(into);
+    m.lemma_tab(into, 0);
+    if fills_centre(m, g) && replaces_start(m, into) {
+        m.lemma_root_group_alone(g, into);
+    }
+    if m.tabs(into) == seq![a, b] {
+        if index == 0 {
+            assert(m2.tabs(into) =~= seq![c, d, a, b]);
+        } else if index == 1 {
+            assert(m2.tabs(into) =~= seq![a, c, d, b]);
+        } else if index == 2 {
+            assert(m2.tabs(into) =~= seq![a, b, c, d]);
+        }
+    }
+    if m.tabs(into) == seq![s] {
+        assert(m.tabs(into)[0] == s);
+    }
+}
+
+/// LT-56, LT-26: in one region, joining a group after its active tab is
+/// what `merge` does, in the tabs and in every panel's record. Neither group
+/// holds a start panel here: `merge` closes one that `g` holds, and
+/// `join_group` refuses.
+pub proof fn lemma_lt56_a_merge_is_a_join_after_the_active_tab(
+    m: LayoutModel,
+    merged: LayoutModel,
+    joined: LayoutModel,
+    g: NodeId,
+    into: NodeId,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        m.wf(),
+        m.is_group(g),
+        m.is_group(into),
+        g != into,
+        m.region_of(g) == m.region_of(into),
+        start_of(m, g) is None,
+        start_of(m, into) is None,
+        merge_post(m, merged, g, into),
+        join_group_post(
+            m,
+            joined,
+            g,
+            into,
+            m.nodes[into].kind->active as int + 1,
+            next,
+            start_key,
+            start,
+        ),
+    ensures
+        start is None,
+        joined.tabs(into) == merged.tabs(into),
+        joined.info == merged.info,
+        joined.focus == merged.focus,
+{
+    if fills_centre(m, g) {
+        m.lemma_root_group_alone(g, into);
+    }
+    assert(joined.info =~= merged.info);
+}
+
+/// LT-56, LT-18: a target link that named the group that went names the one
+/// it joined, unless its source is in either, where it would target its own
+/// group (LT-28).
+pub proof fn lemma_lt56_links_to_the_group_name_the_one_it_joined(
+    m: LayoutModel,
+    m2: LayoutModel,
+    g: NodeId,
+    into: NodeId,
+    index: int,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+    from: PanelId,
+)
+    requires
+        m.wf(),
+        m.is_group(g),
+        m.is_group(into),
+        g != into,
+        join_group_post(m, m2, g, into, index, next, start_key, start),
+        m.links.contains(Link::Target { from, to: g }),
+    ensures
+        !m2.links.contains(Link::Target { from, to: g }),
+        m2.links.contains(Link::Target { from, to: into }) <==> m.group_of(from) != into,
+{
+    let l = Link::Target { from, to: g };
+    let x = Link::Target { from, to: into };
+    reveal(LayoutModel::links_wf);
+    assert(m.link_ok(l));
+    assert(repaired_link(m2, l, Some(g), Some(into), false) == if m2.link_ok(x) {
+        Some(x)
+    } else {
+        None
+    });
+    m.lemma_panel(from);
+    if m.group_of(from) == into {
+        assert(!m2.link_ok(x));
+    } else {
+        assert(m2.link_ok(x));
+    }
+}
+
+/// LT-56: a join needs no room. Any live group that holds no start panel
+/// joins any other live group at any place in it, unless it is the centre's
+/// only group and the counter is spent.
+pub proof fn lemma_lt56_a_join_is_not_refused_for_room(
+    m: LayoutModel,
+    g: NodeId,
+    into: NodeId,
+    index: int,
+    next: nat,
+    e: EditError,
+)
+    requires
+        m.is_group(g),
+        m.is_group(into),
+        g != into,
+        start_of(m, g) is None,
+        index <= m.tabs(into).len(),
+        next < u64::MAX || m.region_of(g) !is Centre || m.nodes[g].parent is Some,
+    ensures
+        !join_group_err(m, g, into, index, next, e),
+{
 }
 
 /// LT-33: `close_group` and `close_other_tabs` remove exactly the panels
