@@ -89,7 +89,7 @@ jobs:
 
   # Clippy, rustdoc and the lint canary on Linux and Windows; cargo-deny on
   # Linux.
-  lint:
+  clippy:
     needs: plan
     if: needs.plan.outputs.run == 'all'
     strategy:
@@ -119,7 +119,7 @@ jobs:
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,cargo-deny@0.22.2
-      - run: just lint
+      - run: just clippy
       - if: runner.os == 'Linux'
         run: just deny
 
@@ -235,17 +235,17 @@ jobs:
   # Windows (the two first-tier Verus platforms): the two verified crates and
   # the four island crates. `just verify-heavy` checks kyubi-matrix's and
   # kyubi-tor's graphs (matrix-sdk, arti) under the Verus driver, which no
-  # local check does, so the job needs what lint needs to build them. On
+  # local check does, so the job needs what `clippy` needs to build them. On
   # Windows its first run (2026-12-07) stopped in kyubi-matrix with "Option
   # 'edition' given more than once": the rustc command line passed Windows'
   # limit, and the driver misreads the argument file cargo passes instead. The
   # recipe shortens the command line there (docs/implementation/verus.md, "The
   # rustc argument file on Windows"; TODO.md, "verify-heavy on Windows"). Then
-  # the test that `just quick`, which builds Verus and clippy locally, gives
+  # the test that `just check`, which builds Verus and clippy locally, gives
   # each git worktree its own target directory and result
-  # (scripts/quick-target-test.sh),
-  # and the test that `just fast` and `just quick` check what a change can
-  # affect (scripts/quick-plan-test.py, D83), and the test of landing and
+  # (scripts/check-target-test.sh),
+  # and the test that `just lint` and `just check` check what a change can
+  # affect (scripts/check-plan-test.py, D83), and the test of landing and
   # installing (scripts/land-test.py, D93).
   verify:
     needs: plan
@@ -277,8 +277,8 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - run: just verify erasure
       - run: just verify-heavy
-      - run: just quick-target-test
-      - run: just quick-plan-test
+      - run: just check-target-test
+      - run: just check-plan-test
       - run: just land-test
 
   # The end-to-end tiers on Linux: T0, then T1a against the pinned tuwunel,
@@ -497,8 +497,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # The Windows `test` job's cache, since a cache of its own (1.5 GB)
-          # took the total past the repository's 10 GB, and the Linux `lint`
-          # cache, which every quick check reads, was evicted (2026-12-17,
+          # took the total past the repository's 10 GB, and the Linux `clippy`
+          # cache, which every push's check reads, was evicted (2026-12-17,
           # Q278). What this job builds with other features it builds anew.
           shared-key: test
           workspaces: |
@@ -558,7 +558,7 @@ jobs:
   # the owner agrees.
   gate:
     if: always()
-    needs: [plan, fmt, lint, test, test-ui, verify, e2e, gui-linux]
+    needs: [plan, fmt, clippy, test, test-ui, verify, e2e, gui-linux]
     runs-on: ubuntu-26.04
     steps:
       - name: Every job this run needs passed

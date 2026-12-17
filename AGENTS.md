@@ -237,14 +237,14 @@ agents may share a tree.
 
 **Nothing compiles on the user's machine** unless the user asks for
 local builds: no `cargo build`, `check`, `clippy` or `nextest`, no
-Verus, no `just quick`, `check`, `test`, `verify` or `e2e`. What builds
-nothing runs here: `just fmt`, `just fast`, the scripts.
+Verus, no `just check`, `ci`, `clippy`, `test`, `verify` or `e2e`. What
+builds nothing runs here: `just fmt`, `just lint`, the scripts.
 
-**Before every commit**, run `just fmt`, then `just fast`. That is the
+**Before every commit**, run `just fmt`, then `just lint`. That is the
 whole local gate.
 
 **While you work**, push your branch whenever you want its state
-checked: `git push -u origin HEAD`. `quick.yml` type-checks and lints
+checked: `git push -u origin HEAD`. `check.yml` type-checks and lints
 the workspaces you changed, on Linux, and runs Verus on the verified
 crates you changed. It gates nothing: carry on, and read the result when
 it comes or before you build more on the same code. Batch your edits,

@@ -1,12 +1,12 @@
 # SPDX-FileCopyrightText: 2026 The Kyubi contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Test that `just fast` and `just quick` check what a change can affect (D83).
+"""Test that `just lint` and `just check` check what a change can affect (D83).
 
-    uv run --no-project python scripts/quick-plan-test.py   (`just quick-plan-test`)
+    uv run --no-project python scripts/check-plan-test.py   (`just check-plan-test`)
 
-Three parts, over scripts/quick-plan.py:
+Three parts, over scripts/check-plan.py:
 
-1. the cargo stages of `just quick` for fixed lists of changed paths,
+1. the cargo stages of `just check` for fixed lists of changed paths,
    against this repository's own manifests: a documentation change runs
    no stage and no cargo at all (cargo is pointed at a program that does
    not exist), a kyubi-ui change runs root clippy alone, a kyubi-core
@@ -14,7 +14,7 @@ Three parts, over scripts/quick-plan.py:
    that depend on it, and kyubi-core's erasure build, a kyubi-socks
    change tor clippy, its gate and its erasure build, and a path nobody
    classified, or a crate change when cargo cannot be read, every stage;
-2. the format check of `just fast` for such lists: cargo fmt on the
+2. the format check of `just lint` for such lists: cargo fmt on the
    changed packages formatted as Rust, verusfmt on the changed files of
    the packages verusfmt formats, and the whole `just fmt-check` when a
    formatting setting or the justfile changed;
@@ -25,7 +25,7 @@ Three parts, over scripts/quick-plan.py:
    for.
 
 The crates gated by Verus and built for erasure are read from the
-justfile, as `just quick` passes them. Standard library and git only.
+justfile, as `just check` passes them. Standard library and git only.
 """
 
 from __future__ import annotations
@@ -47,12 +47,12 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 NO_CARGO = str(ROOT / "no-such-cargo")
 
-spec = importlib.util.spec_from_file_location("quick_plan", HERE / "quick-plan.py")
+spec = importlib.util.spec_from_file_location("check_plan", HERE / "check-plan.py")
 assert spec is not None and spec.loader is not None
 qp = importlib.util.module_from_spec(spec)
-sys.modules["quick_plan"] = qp
+sys.modules["check_plan"] = qp
 spec.loader.exec_module(qp)
-qp.BASE_REF = "origin/master"  # whatever KYUBI_QUICK_BASE says
+qp.BASE_REF = "origin/master"  # whatever KYUBI_CHECK_BASE says
 
 failures: list[str] = []
 
@@ -60,7 +60,7 @@ failures: list[str] = []
 def justfile_list(name: str) -> list[str]:
     m = re.search(rf'^{name} := "([^"]*)"$', (ROOT / "justfile").read_text(encoding="utf-8"), re.M)
     if not m:
-        sys.exit(f"quick-plan-test: the justfile has no `{name} := \"...\"` line")
+        sys.exit(f"check-plan-test: the justfile has no `{name} := \"...\"` line")
     return m.group(1).split()
 
 
@@ -73,22 +73,22 @@ SOCKS = {"clippy-tor", "verus:kyubi-socks", "erasure:kyubi-socks"}
 
 @contextlib.contextmanager
 def cargo(program: str):
-    old = os.environ.get("KYUBI_QUICK_PLAN_CARGO")
-    os.environ["KYUBI_QUICK_PLAN_CARGO"] = program
+    old = os.environ.get("KYUBI_CHECK_PLAN_CARGO")
+    os.environ["KYUBI_CHECK_PLAN_CARGO"] = program
     try:
         yield
     finally:
         if old is None:
-            del os.environ["KYUBI_QUICK_PLAN_CARGO"]
+            del os.environ["KYUBI_CHECK_PLAN_CARGO"]
         else:
-            os.environ["KYUBI_QUICK_PLAN_CARGO"] = old
+            os.environ["KYUBI_CHECK_PLAN_CARGO"] = old
 
 
 def main_of(root: Path, *args: str, stdin: str = "") -> tuple[int, str, str]:
-    """Run quick-plan.py's main() in-process at the given root: status, stdout, stderr."""
+    """Run check-plan.py's main() in-process at the given root: status, stdout, stderr."""
     out, err = io.StringIO(), io.StringIO()
     old_root, old_argv, old_stdin = qp.ROOT, sys.argv, sys.stdin
-    qp.ROOT, sys.argv, sys.stdin = root, ["quick-plan.py", *args], io.StringIO(stdin)
+    qp.ROOT, sys.argv, sys.stdin = root, ["check-plan.py", *args], io.StringIO(stdin)
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             status = qp.main()
@@ -103,13 +103,13 @@ def stages(root: Path, paths: list[str] | None, *extra: str) -> tuple[set[str], 
         args += ["--paths", "-"]
     status, out, err = main_of(root, *args, stdin="\n".join(paths or []))
     if status != 0:
-        failures.append(f"quick-plan.py exited {status}:\n{err}")
+        failures.append(f"check-plan.py exited {status}:\n{err}")
     return set(out.split()), err
 
 
 def expect(label: str, got: object, want: object, report: str) -> None:
     if got == want:
-        print(f"quick-plan-test: ok: {label}")
+        print(f"check-plan-test: ok: {label}")
     else:
         failures.append(f"{label}: got {sorted(got) if isinstance(got, set) else got!r}, "
                         f"expected {sorted(want) if isinstance(want, set) else want!r}\n{report}")
@@ -119,7 +119,7 @@ STAGE_CASES: list[tuple[str, list[str], set[str], str]] = [
     ("documentation, CI and the other workspaces run no stage and no cargo",
      ["docs/architecture.md", "AGENTS.md", "TODO.md", "README.md", ".github/workflows/ci.yml",
       ".agents/skills/rust/SKILL.md", "fuzz/fuzz_targets/socks_feed.rs", "lint-canary/src/main.rs",
-      "e2e/harness/e2e.sh", "scripts/sweep.py", "scripts/quick-plan-test.py", "rustfmt.toml",
+      "e2e/harness/e2e.sh", "scripts/sweep.py", "scripts/check-plan-test.py", "rustfmt.toml",
       ".config/nextest.toml"],
      set(), NO_CARGO),
     ("no change runs no stage", [], set(), NO_CARGO),
@@ -141,7 +141,7 @@ STAGE_CASES: list[tuple[str, list[str], set[str], str]] = [
     ("the justfile runs everything", ["justfile"], ALL, NO_CARGO),
     ("the toolchain pin runs everything", ["rust-toolchain.toml"], ALL, NO_CARGO),
     ("the cargo configuration runs everything", [".cargo/config.toml"], ALL, NO_CARGO),
-    ("the plan itself runs everything", ["scripts/quick-plan.py"], ALL, NO_CARGO),
+    ("the plan itself runs everything", ["scripts/check-plan.py"], ALL, NO_CARGO),
     ("an unclassified path runs everything", ["somewhere-new/file.txt"], ALL, NO_CARGO),
     ("a crate change with no cargo to read it runs everything", ["crates/kyubi-ui/src/lib.rs"], ALL, NO_CARGO),
 ]
@@ -157,7 +157,7 @@ def part_one() -> None:
     expect("--all runs everything", got, ALL, report)
     # As the recipe runs it: one stage name a line, without a \r on Windows.
     out = subprocess.run(
-        [sys.executable, str(HERE / "quick-plan.py"), "--verified", " ".join(VERIFIED), "--erased", " ".join(ERASED),
+        [sys.executable, str(HERE / "check-plan.py"), "--verified", " ".join(VERIFIED), "--erased", " ".join(ERASED),
          "--paths", "-"],
         input=b"justfile\n", capture_output=True, check=True,
     ).stdout
@@ -228,7 +228,7 @@ def part_three() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         repo = Path(tmp) / "repo"
         (repo / "scripts").mkdir(parents=True)
-        shutil.copy2(HERE / "quick-plan.py", repo / "scripts" / "quick-plan.py")
+        shutil.copy2(HERE / "check-plan.py", repo / "scripts" / "check-plan.py")
         write(repo / ".gitignore", "ignored.md\n")
         for name in ("README.md", "docs/a.md", "docs/b.md"):
             write(repo / name, "one\n")
@@ -273,9 +273,9 @@ def main() -> int:
     part_three()
     if failures:
         for f in failures:
-            print(f"quick-plan-test: FAILED: {f}", file=sys.stderr)
+            print(f"check-plan-test: FAILED: {f}", file=sys.stderr)
         return 1
-    print("quick-plan-test: passed")
+    print("check-plan-test: passed")
     return 0
 
 

@@ -332,7 +332,7 @@ uv run --no-project python scripts/verus-api-check.py
 ```
 
 The island crates take the same gate form, `-p kyubi-settings` and
-`-p kyubi-media` (in `just verify`, and in `just quick` when the island
+`-p kyubi-media` (in `just verify`, and in `just check` when the island
 or `kyubi-core` changed, D83), and `-p kyubi-matrix` and, with
 `--manifest-path tor/Cargo.toml`, `-p kyubi-tor` (in
 `just verify-heavy`, which only CI runs: those two check matrix-sdk's
@@ -385,9 +385,9 @@ the MSVC tools ahead of Git's `/usr/bin` on `PATH`
 ([verification.md, CI](../verification.md#ci)).
 
 The gate, erasure and format commands are `just verify`, `just erasure`
-and `just fmt-check`, all three part of `just check`. `just fast` runs
-the format check over the changed files only, and `just quick` runs the
-gate and erasure only for the crates a change can affect (D83). The full
+and `just fmt-check`, all three part of `just ci`. `just lint` runs the
+format check over the changed files only, and `just check` runs the gate
+and erasure only for the crates a change can affect (D83). The full
 pre-commit gate is in
 [testing-and-automation.md](../testing-and-automation.md#what-an-agent-runs-before-committing).
 
@@ -605,8 +605,8 @@ SA-15, SH-14, SH-15 and `kyubi-core::ctl`; each is in its ledger entry.
   about 10 s with the API-safety check, against three and a half minutes
   for the gate while another agent was building.
 - **A run can be answered from another worktree's build** in a
-  `target/quick` that several worktrees share (gotcha 10 below). Since
-  2026-12-07 each worktree's `just quick` builds into its own.
+  `target/check` that several worktrees share (gotcha 10 below). Since
+  2026-12-07 each worktree's `just check` builds into its own.
 
 Found by the verus-prover's run on those frozen specs, the same day:
 
@@ -697,7 +697,7 @@ frozen specs of ST-11 and ST-12, ID-15, NP-9, EG-21 to EG-24 and AT-9 to
 AT-19); each is in its ledger entry.
 
 - **Lint the frozen spec and its tests before they reach the tree.**
-  `just quick` takes ten to twenty minutes on a busy machine, and three
+  `just check` takes ten to twenty minutes on a busy machine, and three
   of this run's rounds were lost to clippy. A copy of `kyubi-core` in a
   crate of its own outside the repository, with the workspace's lint
   tables and `clippy.toml` copied into its manifest, lints in seconds;
@@ -795,7 +795,7 @@ Found by the fourth run of the verus-specifier, the same day: the frozen
 specs of SL-6 to SL-11, components 37 and 38, PL-20 to PL-25 and KT-12
 to KT-18; each is in its ledger entry.
 
-- **A script that runs the stages of `just quick` apiece must export
+- **A script that runs the stages of `just check` apiece must export
   `CARGO_BUILD_WARNINGS=deny`.** The justfile sets it for every recipe;
   without it clippy prints its warnings and exits 0. Three frozen-spec
   commits went in with lints unseen that way and needed a fix-up commit.
@@ -938,9 +938,9 @@ Found by the fifth run of the verus-specifier the same day (M6 R4-C: the
 frozen specs of AS-9 to AS-15, ST-13 to ST-17, KV-9 to KV-12, LT-44 to
 LT-46 and MK-2 and MK-3); each is in its ledger entry.
 
-- **`just quick` stops at the core's gate on a frozen spec**, so the
+- **`just check` stops at the core's gate on a frozen spec**, so the
   `kyubi-socks` gate and `just erasure` never run in it. Run both after
-  it with `CARGO_TARGET_DIR` set to what `scripts/quick-target.sh`
+  it with `CARGO_TARGET_DIR` set to what `scripts/check-target.sh`
   prints, the first with `just verify`'s own command line. In the same
   directory `cargo clippy -p kyubi-core --all-targets --locked`, with
   `CARGO_BUILD_WARNINGS=deny`, lints the core alone in seconds, before a
@@ -1020,7 +1020,7 @@ Found by the verus-prover's run of M6 R5-C on the other parts (the
 account state's edges, the removal, cross-verification and profiles in
 the layout); each is in its ledger entry.
 
-- **Draft on a copy while the gate runs.** `just quick` wants a still
+- **Draft on a copy while the gate runs.** `just check` wants a still
   tree for its ten minutes. A copy of `kyubi-core`'s `src` in a scratch
   directory, verified with the release's `verus` binary and
   `--verify-module`, let the next part's proofs be drafted and trimmed
@@ -1571,15 +1571,15 @@ skill's own gotchas cover Verus in general.
     unchanged sources can be a cargo cache hit that prints no
     `verification results` line. Touch a source file before reading a
     result. A focused run is a cache hit too when only the Verus
-    arguments change. In a `target/quick` that several worktrees share
+    arguments change. In a `target/check` that several worktrees share
     the hit can come from another worktree's build (seen 2026-12-07,
     with a second agent building there): a gate run exited 0 without a
-    result line while a lemma of the tree failed, and `just quick`'s
+    result line while a lemma of the tree failed, and `just check`'s
     clippy stage reported `kyubi-core` fresh and missed a lint. Since
-    2026-12-07 `just quick` builds into the worktree's own
-    `target/quick`
+    2026-12-07 `just check` builds into the worktree's own
+    `target/check`
     ([testing-and-automation.md](../testing-and-automation.md#one-target-directory-per-worktree)),
-    so this needs a worktree on an older base, or a `KYUBI_QUICK_TARGET`
+    so this needs a worktree on an older base, or a `KYUBI_CHECK_TARGET`
     that another worktree also names. The cache hit within one worktree
     remains: still touch a source before reading a result.
 11. **A match arm with both an or-pattern and a guard is refused by

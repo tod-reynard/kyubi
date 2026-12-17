@@ -1,14 +1,14 @@
 # SPDX-FileCopyrightText: 2026 The Kyubi contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Choose the checks of `just fast` and `just quick` that a branch's changes can affect (D83).
+"""Choose the checks of `just lint` and `just check` that a branch's changes can affect (D83).
 
-    quick-plan.py --verified "<crates>" --erased "<crates>" [--all]
+    check-plan.py --verified "<crates>" --erased "<crates>" [--all]
                   [--paths FILE] [--print-paths]
-    quick-plan.py --fmt-check [--islands "<files>"] [--all] [--paths FILE]
+    check-plan.py --fmt-check [--islands "<files>"] [--all] [--paths FILE]
                   [--dry-run]
-    quick-plan.py --docs-only [--paths FILE]
+    check-plan.py --docs-only [--paths FILE]
 
-`just quick` runs `just fast` (Markdown, the skill mirror, REUSE, the Rust
+`just check` runs `just lint` (Markdown, the skill mirror, REUSE, the Rust
 format check and the Verus API scan, none of which builds) and then the
 stages this script prints on stdout, one per line:
 
@@ -21,15 +21,15 @@ The changes are every path that differs from the merge base of HEAD with
 unstaged and untracked (not ignored) files, a rename counted as both its
 old and its new path. `origin/master` is read as it is, never fetched;
 an older one only adds paths. Without a merge base every stage runs, as
-with `--all`. KYUBI_QUICK_BASE names another ref than origin/master,
+with `--all`. KYUBI_CHECK_BASE names another ref than origin/master,
 to measure or show the checks of one change on top of one's own commit;
 the gate before a commit is the default. `--paths` reads the paths from
-a file (`-`: stdin) instead, for the tests (scripts/quick-plan-test.py).
+a file (`-`: stdin) instead, for the tests (scripts/check-plan-test.py).
 
 A path selects stages by these rules, first match wins; the report on
 stderr names, for every stage, whether it runs and why:
 
-1. the files that decide how `just quick` builds (the justfile, these
+1. the files that decide how `just check` builds (the justfile, these
    scripts, rust-toolchain.toml, .cargo/): every stage;
 2. the root workspace's Cargo.toml, Cargo.lock and clippy.toml: root
    clippy and every root crate's stages; clippy.toml also tor clippy,
@@ -43,7 +43,7 @@ stderr names, for every stage, whether it runs and why:
    crate that is the package or depends on it by path, directly or not,
    as any kind of dependency;
 5. any other file under crates/ or tor/: that workspace's clippy;
-6. documentation, CI, the workspaces `just quick` does not build
+6. documentation, CI, the workspaces `just check` does not build
    (fuzz/, lint-canary/), e2e/ and the other scripts: no stage;
 7. anything else: every stage, so a path nobody classified never skips
    a check.
@@ -52,7 +52,7 @@ cargo runs (for `cargo metadata`) only when a path falls under rule 4 or
 5, so a change to documentation alone runs no cargo at all. If git or
 cargo fails, every stage runs.
 
-`--fmt-check` runs the format check of `just fast` instead: what `cargo
+`--fmt-check` runs the format check of `just lint` instead: what `cargo
 verus fmt --check` runs for `just fmt-check`, narrowed to the same
 changed paths. cargo-verus formats a package with verusfmt, given every
 .rs file under it, when its manifest has a [package.metadata.verus]
@@ -76,7 +76,7 @@ document when it runs is not seen here: kyubi-e2e's inventory test is the
 one there is, and ci.yml's `fmt` job runs it for such a change.
 
 Standard library only; run as
-`uv run --no-project python scripts/quick-plan.py`.
+`uv run --no-project python scripts/check-plan.py`.
 """
 
 from __future__ import annotations
@@ -97,15 +97,15 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent.parent
 
 # The ref whose merge base with HEAD the changes are counted from.
-BASE_REF = os.environ.get("KYUBI_QUICK_BASE") or "origin/master"
+BASE_REF = os.environ.get("KYUBI_CHECK_BASE") or "origin/master"
 
-# Rule 1: what decides how `just quick` builds.
+# Rule 1: what decides how `just check` builds.
 RUN_ALL_FILES = {
     "justfile",
     "rust-toolchain.toml",
-    "scripts/quick-plan.py",
-    "scripts/quick-target.sh",
-    "scripts/quick-seed.py",
+    "scripts/check-plan.py",
+    "scripts/check-target.sh",
+    "scripts/check-seed.py",
 }
 RUN_ALL_DIRS = (".cargo/",)
 
@@ -113,8 +113,8 @@ RUN_ALL_DIRS = (".cargo/",)
 ROOT_BUILD_FILES = {"Cargo.toml", "Cargo.lock", "clippy.toml"}
 TOR_BUILD_FILES = {"tor/Cargo.toml", "tor/Cargo.lock", "tor/clippy.toml"}
 
-# Rule 6: read by no cargo stage of `just quick`. rustfmt.toml and
-# .rumdl.toml are read by `just fast`, which always runs.
+# Rule 6: read by no cargo stage of `just check`. rustfmt.toml and
+# .rumdl.toml are read by `just lint`, which always runs.
 NO_CARGO_DIRS = (
     "docs/",
     ".agents/",
@@ -136,7 +136,7 @@ NO_CARGO_FILES = {
     ".rumdl.toml",
     "rustfmt.toml",
     "deny.toml",
-    # nextest reads it, and `just quick` runs no test.
+    # nextest reads it, and `just check` runs no test.
     ".config/nextest.toml",
     ".gitignore",
     ".gitattributes",
@@ -152,12 +152,12 @@ DOC_FILES = {"AGENTS.md", "CLAUDE.md", "README.md", "TODO.md", "LICENSE", "REUSE
 WORKSPACES = {"root": "", "tor": "tor/"}
 WORKSPACE_DIRS = ("crates/", "tor/")
 
-# The format check of `just fast` checks every file when one of these
+# The format check of `just lint` checks every file when one of these
 # changed: the formatters' settings or pins, or the workspaces' layout.
 FMT_ALL_FILES = RUN_ALL_FILES | {"rustfmt.toml", "Cargo.toml", "tor/Cargo.toml"}
 FMT_EVERYTHING = 3  # --fmt-check's exit status asking for the whole `just fmt-check`
 
-# The workspaces `just fmt-check` formats but `just quick` does not build.
+# The workspaces `just fmt-check` formats but `just check` does not build.
 OTHER_WORKSPACES = ("lint-canary/", "fuzz/")
 
 INCLUDE = re.compile(r'(?:include_str|include_bytes)!\(\s*"([^"]+)"|#\[path\s*=\s*"([^"]+)"\]')
@@ -203,7 +203,7 @@ def relative(path: Path) -> str:
 
 def packages() -> dict[str, Package]:
     """Both workspaces' members, from `cargo metadata --no-deps`."""
-    cargo = os.environ.get("KYUBI_QUICK_PLAN_CARGO", "cargo")
+    cargo = os.environ.get("KYUBI_CHECK_PLAN_CARGO", "cargo")
     found: dict[str, Package] = {}
     for workspace, prefix in WORKSPACES.items():
         meta = json.loads(
@@ -313,7 +313,7 @@ def plan(paths: list[str], verified: list[str], erased: list[str]) -> list[Stage
 
     for path in paths:
         if path in RUN_ALL_FILES or path.startswith(RUN_ALL_DIRS):
-            everything(f"{path} decides how quick builds")
+            everything(f"{path} decides how `just check` builds")
             continue
         if path in ROOT_BUILD_FILES:
             workspace_stages("root", path)
@@ -438,7 +438,7 @@ def main() -> int:
     ap.add_argument("--paths", help="read the changed paths from this file (-: stdin), not from git")
     ap.add_argument("--print-paths", action="store_true", help="print the changed paths and stop")
     ap.add_argument("--fmt-check", action="store_true",
-                    help="run the format check of `just fast` instead; exit 3 asks for the whole `just fmt-check`")
+                    help="run the format check of `just lint` instead; exit 3 asks for the whole `just fmt-check`")
     ap.add_argument("--docs-only", action="store_true",
                     help="print whether the changes are documentation alone, and stop")
     ap.add_argument("--islands", default="", help="with --fmt-check: the justfile's `islands`, space-separated")
@@ -451,7 +451,7 @@ def main() -> int:
     paths: list[str] = []
     forced = None
     if args.all:
-        forced = "`just quick-all` runs every stage"
+        forced = "`just check all` runs every stage"
     elif args.paths is not None:
         text = sys.stdin.read() if args.paths == "-" else Path(args.paths).read_text(encoding="utf-8")
         paths = sorted({line.strip() for line in text.splitlines() if line.strip()})
@@ -469,7 +469,7 @@ def main() -> int:
         return 0
     if args.fmt_check:
         if args.all:
-            print("fmt: every file: `just quick-all`", file=sys.stderr)
+            print("fmt: every file: `just check all`", file=sys.stderr)
             return FMT_EVERYTHING
         return fmt_check(None if forced else paths, args.islands.split(), args.dry_run)
 
@@ -484,14 +484,14 @@ def main() -> int:
             s.reasons = [forced]
     else:
         where = f"the merge base with {BASE_REF}, {base}" if base else "the paths given"
-        print(f"quick: {len(paths)} path(s) changed since {where}", file=sys.stderr)
+        print(f"check: {len(paths)} path(s) changed since {where}", file=sys.stderr)
     for s in stages:
         if s.reasons:
             more = f" (+{len(s.reasons) - 1} more)" if len(s.reasons) > 1 else ""
-            print(f"quick: run  {s.name:<22} {s.reasons[0]}{more}", file=sys.stderr)
+            print(f"check: run  {s.name:<22} {s.reasons[0]}{more}", file=sys.stderr)
             print(s.name)
         else:
-            print(f"quick: skip {s.name:<22} nothing it reads changed", file=sys.stderr)
+            print(f"check: skip {s.name:<22} nothing it reads changed", file=sys.stderr)
     return 0
 
 

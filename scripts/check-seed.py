@@ -1,11 +1,11 @@
 # SPDX-FileCopyrightText: 2026 The Kyubi contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Seed a new worktree's `target/quick` from the main checkout's (`just quick`).
+"""Seed a new worktree's `target/check` from the main checkout's (`just check`).
 
-    quick-seed.py <destination> <source>
+    check-seed.py <destination> <source>
 
-Each git worktree builds into its own `target/quick` (scripts/quick-target.sh),
-so a new worktree's first `just quick` would build every dependency again. When
+Each git worktree builds into its own `target/check` (scripts/check-target.sh),
+so a new worktree's first `just check` would build every dependency again. When
 the destination does not exist yet, this copies the source's units of the
 registry crates into it, keeping their files' times, so cargo finds those
 dependencies fresh and only kyubi's own crates are built.
@@ -14,16 +14,16 @@ It copies no unit of a workspace member, the crates of this worktree (both
 workspaces, from `cargo metadata --no-deps`). One target directory does not
 tell two worktrees' copies of a member apart, and a copied member unit newer
 than this worktree's sources would be taken as fresh: its diagnostics and its
-code would be the other worktree's (scripts/quick-target-test.sh shows both,
+code would be the other worktree's (scripts/check-target-test.sh shows both,
 and that a seeded directory reports this worktree's own warning).
 
 Only `<profile>/build/` is copied, without cargo's lock files, while it holds
 cargo's locks on the source's profiles (as scripts/sweep.py takes them). If a
 build holds one, or the source is missing or is the destination, nothing is
-seeded and `just quick` builds from nothing. The copy goes to a sibling
+seeded and `just check` builds from nothing. The copy goes to a sibling
 directory first and is renamed into place, so an interrupted seed leaves no
 half-filled destination. Standard library only; run as
-`uv run --no-project python scripts/quick-seed.py`.
+`uv run --no-project python scripts/check-seed.py`.
 """
 
 from __future__ import annotations
@@ -72,13 +72,13 @@ def main() -> int:
     if destination.exists():
         return 0
     if not source.is_dir() or source.resolve() == destination.resolve():
-        print(f"quick: no seed at {source}; building from nothing")
+        print(f"check: no seed at {source}; building from nothing")
         return 0
     names = members()
     # A unit directory is named by the package, or by the crate (with `_`).
     skip = set(names) | {name.replace("-", "_") for name in names}
     if not names:
-        print("quick: no workspace members found; not seeding")
+        print("check: no workspace members found; not seeding")
         return 0
     started = time.monotonic()
     staging = destination.with_name(destination.name + ".seeding")
@@ -88,7 +88,7 @@ def main() -> int:
     with contextlib.ExitStack() as stack:
         for profile in profiles:
             if not stack.enter_context(profile_locks(profile)):
-                print(f"quick: a build holds {profile}'s lock; building from nothing")
+                print(f"check: a build holds {profile}'s lock; building from nothing")
                 return 0
         for profile in profiles:
             for unit in sorted((profile / "build").iterdir()):
@@ -107,7 +107,7 @@ def main() -> int:
     staging.rename(destination)
     seconds = time.monotonic() - started
     print(
-        f"quick: seeded {destination} from {source}: {human(copied)} in"
+        f"check: seeded {destination} from {source}: {human(copied)} in"
         f" {seconds:.0f} s, without the units of {len(names)} workspace"
         " members"
     )

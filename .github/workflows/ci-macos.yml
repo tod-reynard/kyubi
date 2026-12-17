@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 The Kyubi contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# The macOS half of CI (docs/testing-and-automation.md, CI matrix): lint and
+# The macOS half of CI (docs/testing-and-automation.md, CI matrix): clippy and
 # test on macOS, nightly and when started by hand, not on every push.
 # GitHub's macOS arm64 runners turned every per-push macOS job away for
 # capacity on 2026-12-02 ("not acquired by Runner of type hosted"), which
@@ -28,7 +28,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  lint:
+  clippy:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,7 +40,7 @@ jobs:
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0
-      - run: just lint
+      - run: just clippy
 
   test:
     runs-on: macos-26
@@ -77,7 +77,7 @@ jobs:
   # Only for the nightly run: a run started by hand is watched by whoever
   # started it.
   report:
-    needs: [lint, test]
+    needs: [clippy, test]
     if: ${{ !cancelled() && github.event_name == 'schedule' }}
     runs-on: ubuntu-26.04
     permissions:
@@ -89,7 +89,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SHA: ${{ github.sha }}
-          RESULTS: ${{ needs.lint.result }} ${{ needs.test.result }}
+          RESULTS: ${{ needs.clippy.result }} ${{ needs.test.result }}
         run: |
           number=$(gh issue list --label ci-macos --state open --limit 1 --json number --jq '.[0].number // empty')
           case " $RESULTS " in

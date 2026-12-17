@@ -1,5 +1,5 @@
 # rumdl: the Markdown formatter and linter for every .md file in the repository.
-# `just fmt` formats, `just check` fails on anything left over. The version is
+# `just fmt` formats, `just ci` fails on anything left over. The version is
 # pinned in the justfile.
 
 [global]

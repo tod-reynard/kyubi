@@ -72,7 +72,7 @@ every question it lists under "Needs answered first" is answered; if one
 is not, report it and stop. Follow AGENTS.md's rules ... Hand Verus
 proof work to the verus-prover subagent. Never weaken a spec or add to a
 trusted.rs without approval; write a ledger entry for every verification
-attempt. Commit each coherent change once `just fast` passes and land
+attempt. Commit each coherent change once `just lint` passes and land
 the feature with `just land` (AGENTS.md, Committing). The goal is met when: <exit condition>. Before claiming it, print the milestone's
 commits and any trusted.rs diff. Stop instead if a decision only the
 user can make blocks progress, after reporting it, or after <N> turns.
@@ -102,7 +102,7 @@ milestone. Settling one means recording the answer in
   `--no-cheating`.
 - The vendored `gpui_tokio`, with its notice.
 - `just` recipes for fmt, lint, test, deny and verify, added to
-  `just check`.
+  `just ci`.
 - CI on Windows, Linux and macOS.
 
 **Closes** the TODO items under *Workspace*.
@@ -132,8 +132,8 @@ Never weaken a spec, never add to a trusted.rs without the user's
 approval, and write a docs/verification-ledger.md entry for every
 verification attempt. Record each question the milestone settles in
 docs/open-questions.md with its date. Commit each coherent change once
-`just check` exits 0, naming only your paths, and move finished TODO.md
-items to Done with their evidence. The goal is met when: `just check`
+`just ci` exits 0, naming only your paths, and move finished TODO.md
+items to Done with their evidence. The goal is met when: `just ci`
 exits 0 on Windows and its output shows rustfmt, clippy, cargo-deny and
 `cargo verus verify --no-cheating` running for both workspaces; plain
 `cargo build` of kyubi-core exits 0; and open-questions.md records what
@@ -196,14 +196,14 @@ verus-prover subagent. Never weaken a spec, never add to a trusted.rs
 without the user's approval, and write a docs/verification-ledger.md
 entry for every verification attempt. Record each question the milestone
 settles in docs/open-questions.md with its date. Commit each coherent
-change once `just check` exits 0, naming only your paths, and move
+change once `just ci` exits 0, naming only your paths, and move
 finished TODO.md items to Done with their evidence. The goal is met
 when: `just verify` exits 0 with every layout operation proved; the
 layout's ledger entry is written; `kyubi-ctl launch`, then
 `kyubi-ctl do` for a split, a move into the left dock and a tab merge,
 then `kyubi-ctl snapshot` prints the expected regions and focus;
 `kyubi-ctl screenshot` writes a PNG that you have opened and described;
-and `just check` exits 0. Before claiming it, print `git log --oneline`
+and `just ci` exits 0. Before claiming it, print `git log --oneline`
 for the milestone's commits and `git diff --stat` of any trusted.rs
 since the milestone began. Stop instead if a decision only the user can
 make blocks progress, after reporting it, or after 80 turns.
@@ -263,13 +263,13 @@ the verus-prover subagent. Never weaken a spec, never add to a
 trusted.rs without the user's approval, and write a
 docs/verification-ledger.md entry for every verification attempt. Record
 each question the milestone settles in docs/open-questions.md with its
-date. Commit each coherent change once `just check` exits 0, naming only
+date. Commit each coherent change once `just ci` exits 0, naming only
 your paths, and move finished TODO.md items to Done with their evidence.
 The goal is met when: `just e2e` exits 0 and its output shows a fixture
 account logging in to the local tuwunel, sending a message and reading
 it back from a scripted peer; the D23 header test passes; `kyubi-ctl`
 does the same against a live dev build, ending with `kyubi-ctl snapshot`
-showing the message; and `just check` exits 0. Before claiming it, print
+showing the message; and `just ci` exits 0. Before claiming it, print
 `git log --oneline` for the milestone's commits and `git diff --stat` of
 any trusted.rs since the milestone began. Stop instead if a decision
 only the user can make blocks progress, after reporting it, or after 80
@@ -331,14 +331,14 @@ the verus-prover subagent. Never weaken a spec, never add to a
 trusted.rs without the user's approval, and write a
 docs/verification-ledger.md entry for every verification attempt. Record
 each question the milestone settles in docs/open-questions.md with its
-date. Commit each coherent change once `just check` exits 0, naming only
+date. Commit each coherent change once `just ci` exits 0, naming only
 your paths, and move finished TODO.md items to Done with their evidence.
 The goal is met when: `just verify` exits 0 with the settings resolver's
 properties proved and its ledger entry written; `just test` exits 0
 including the JSONC and TOML round-trip property tests (and YAML's, if
 Q8 allows UI editing of YAML); `just e2e` shows two fixture accounts
 live at once, each sending and reading in its own panel; and
-`just check` exits 0. Before claiming it, print `git log --oneline` for
+`just ci` exits 0. Before claiming it, print `git log --oneline` for
 the milestone's commits and `git diff --stat` of any trusted.rs since
 the milestone began. Stop instead if a decision only the user can make
 blocks progress, after reporting it, or after 100 turns.
@@ -394,13 +394,13 @@ verus-prover subagent. Never weaken a spec, never add to a trusted.rs
 without the user's approval, and write a docs/verification-ledger.md
 entry for every verification attempt. Record each question the milestone
 settles in docs/open-questions.md with its date. Commit each coherent
-change once `just check` exits 0, naming only your paths, and move
+change once `just ci` exits 0, naming only your paths, and move
 finished TODO.md items to Done with their evidence. The goal is met
 when: `just leak-test` exits 0 and its output shows it failing on a
 deliberately injected direct request and passing without it; `just e2e`
 shows an account logging in through the kyubi-tor helper; the egress
 decision's properties verify with their ledger entry written; the
-fingerprint golden tests pass; and `just check` exits 0. Before claiming
+fingerprint golden tests pass; and `just ci` exits 0. Before claiming
 it, print `git log --oneline` for the milestone's commits and
 `git diff --stat` of any trusted.rs since the milestone began. Stop
 instead if a decision only the user can make blocks progress, after
@@ -459,14 +459,14 @@ the verus-prover subagent. Never weaken a spec, never add to a
 trusted.rs without the user's approval, and write a
 docs/verification-ledger.md entry for every verification attempt. Record
 each question the milestone settles in docs/open-questions.md with its
-date. Commit each coherent change once `just check` exits 0, naming only
+date. Commit each coherent change once `just ci` exits 0, naming only
 your paths, and move finished TODO.md items to Done with their evidence.
 The goal is met when: `just e2e` exits 0 and its output shows the E2EE
 scenarios passing: two accounts verify each other, a backup restores on
 a new device, MSC4268 shares history on invite, and the local key pool
 lets the second account decrypt and shows the shared-key badge; the
 key-pool policy verifies with its ledger entry written; and
-`just check` exits 0. Before claiming it, print `git log --oneline` for
+`just ci` exits 0. Before claiming it, print `git log --oneline` for
 the milestone's commits and `git diff --stat` of any trusted.rs since
 the milestone began. Stop instead if a decision only the user can make
 blocks progress, after reporting it, or after 120 turns.
@@ -528,7 +528,7 @@ the verus-prover subagent. Never weaken a spec, never add to a
 trusted.rs without the user's approval, and write a
 docs/verification-ledger.md entry for every verification attempt. Record
 each question the milestone settles in docs/open-questions.md with its
-date. Commit each coherent change once `just fast` passes, naming only
+date. Commit each coherent change once `just lint` passes, naming only
 your paths, land it on master with `just land`, and move finished TODO.md items to Done with their evidence.
 The goal is met when: every roadmap row in features-and-mscs.md marked
 first release is implemented and its tests pass under `just test` and
