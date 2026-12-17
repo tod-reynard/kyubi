@@ -12,14 +12,15 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       [open-questions.md](docs/open-questions.md#for-the-user). Those
       listed on 2026-12-03, after Q19, Q20, Q68, Q102, Q106 and Q112
       were answered for M6, and still open: Q84 (Kani on Linux), Q85
-      (live keystroke sessions in a separate Windows session), Q116 and
-      Q117 (the typeface and the design language) and Q120 (Tor gate
-      delays). Q114, Q115 and Q119 were answered on 2026-12-12 (D78),
-      and Q138 on 2026-12-12 (D80). Q121 (the key request a pooled
-      decryption can still queue), listed here then, had been answered
-      on 2026-12-02 (corrected 2026-12-12). Later questions are listed
-      in the file alone. Done when each has a recorded answer and the
-      documents that link to it are updated.
+      (live keystroke sessions in a separate Windows session) and Q120
+      (Tor gate delays). Q114, Q115 and Q119 were answered on 2026-12-12
+      (D78), Q138 on 2026-12-12 (D80), and Q116 and Q117 (typeface and
+      design language/marks) on 2026-12-16 (D91) and 2026-12-17 (D97,
+      D98). Q121 (the key request a pooled decryption can still queue),
+      listed here then, had been answered on 2026-12-02 (corrected
+      2026-12-12). Later questions are listed in the file alone. Done
+      when each has a recorded answer and the documents that link to it
+      are updated.
 
 - [ ] Review what the M6 F4c run wrote where the design was silent
       (2026-12-04). Each is in the code and proposed in its document:
@@ -645,9 +646,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] The rest of Suzuri's window
   ([design-language.md](docs/design-language.md#what-the-spec-shows-and-the-app-does-not),
   [design/README.md](docs/design/README.md),
-  [D91](docs/architecture.md#decision-records)), left out of the pass of
-  2026-12-16, which put looks and navigation first. Each part is done
-  with its action, binding, palette entry and view test:
+  [D91, D98](docs/architecture.md#decision-records)), left out of the
+  pass of 2026-12-16, which put looks and navigation first. Each part is
+  done with its action, binding, palette entry and view test:
   - the space rail's `+` button directly after the spaces and its Create
     / Join popover (`navigator::OpenCreateJoin`, `space n c`), plus
     sentence-cased `Kyubi` and the nine-tails monochrome mark
@@ -690,7 +691,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       Done when a release build shows the icon in the title bar and
       taskbar on Windows and the start panel draws the mascot as a
       bundled resource, never fetched
-      ([D23](docs/architecture.md#decision-records)).
+      ([D23, D98](docs/architecture.md#decision-records)).
 
 ## Accessibility
 
@@ -3151,15 +3152,16 @@ What M6 built is under Done. What is left of the rules in
       `check_surface`, `contrast_findings`, and the lemmas of BC-1, BC-3
       and BC-4, so the whole of BC-1 to BC-5 verifies in the gate.
 
-      Left for the shell, once the proofs have landed and a design
-      language is chosen ([Q117](docs/open-questions.md#for-the-user)):
-      the theme loader converts each token to an opaque colour and
-      shows each finding as a diagnostic, the theme still loading; a
-      test runs the check over the built-in themes (Design language,
-      above). The owner's answer to
+      Built-in themes now use Suzuri's values (D91, D98) and
+      `kyubi-ui`'s `theme::tests` runs `contrast_findings` over
+      `kyubi-dark` and `kyubi-light` since 2026-12-16. Left for the
+      shell: run the check in the user theme loader (converting each
+      token to an opaque colour and showing findings as diagnostics
+      while still loading) and cover the high-contrast built-in themes
+      once added. The owner's answer to
       [Q177](docs/open-questions.md#for-the-user) may change the pairs.
-      Done when the gate passes with these functions in it and the
-      loader and the built-ins' test call the check.
+      Done when the theme loader and all four built-in themes run the
+      check.
 
 - [ ] The keymap's conflict findings, for the verus-prover and then a
       shell task. Specified 2026-12-07 by the verus-specifier in
@@ -7854,34 +7856,33 @@ choices as `D`-records.
 
 - [ ] Reconcile the multi-account navigator with free split panels
       ([plan](docs/plans/navigator-and-splits.md),
-      [D17, D38, D59](docs/architecture.md#decision-records),
-      [kurogane/README.md](docs/design/proposals/kurogane/README.md),
-      [Q117](docs/open-questions.md#for-the-user)). *Problem:* an
-      account rail, space tabs and room tree read like a single-focus
-      container, creating visual contradiction and unclear split setup
-      when D17 centre splits show rooms from several accounts and spaces
-      at once; D38's single-column dock also clips after 2–3 space tabs,
-      while extending space tabs over the centre triggers the
-      containment illusion. *Intended outcome:* keep the navigator
-      strictly decoupled inside the left dock using **G2** (owner
-      preference 2026-12-08: horizontal account avatar strip across the
-      top of the left dock — showing each account's Matrix profile
-      picture or deterministic initials on an MXID-hashed colour with no
-      3-letter tag, owner preference 2026-12-09 — over a single vertical
-      space rail beside the room tree, with an optional expanded
-      icon+label toggle and `G5` searchable space popover fallback when
-      narrow; rejects dual vertical rails `G6` to avoid competing icon
-      columns), allow **optional additive multi-select** (`ctrl-click`,
-      `navigator::ToggleAccount` / `ToggleSpace`) over a unified
-      non-empty `BrowseSelection` set (plain click stays single-select;
-      multi-select groups rooms under collapsible `(avatar) Space`
-      section headers in rail order without reshuffling, keys spaces by
-      `(AcctRef, SpaceTab)` per D59, unifies with D38's "all accounts"
-      view, and resets on `escape` or clear pill), default to
-      **VS Code-style preview tabs** (single-click replaces the preview
-      tab; double-click / `shift-enter` / `panel::KeepOpen` keeps a non-
-      preview tab; focusing/scrolling no longer auto-promotes, refining
-      `ui-and-keyboard.md`),
+      [design/README.md](docs/design/README.md),
+      [D17, D38, D59, D91, D94, D98](docs/architecture.md#decision-records)).
+      *Problem:* an account rail, space tabs and room tree read like a
+      single-focus container, creating visual contradiction and unclear
+      split setup when D17 centre splits show rooms from several
+      accounts and spaces at once; D38's single-column dock also clips
+      after 2–3 space tabs, while extending space tabs over the centre
+      triggers the containment illusion. *Intended outcome:* keep the
+      navigator strictly decoupled inside the left dock using **G2**
+      (owner preference 2026-12-08: horizontal account avatar strip
+      across the top of the left dock — showing each account's Matrix
+      profile picture or deterministic initials on an MXID-hashed colour
+      with no 3-letter tag, owner preference 2026-12-09 — over a single
+      vertical space rail beside the room tree, with an optional
+      expanded icon+label toggle and `G5` searchable space popover
+      fallback when narrow; rejects dual vertical rails `G6` to avoid
+      competing icon columns), allow **optional additive multi-select**
+      (`ctrl-click`, `navigator::ToggleAccount` / `ToggleSpace`) over a
+      unified non-empty `BrowseSelection` set (plain click stays
+      single-select; multi-select groups rooms under collapsible
+      `(avatar) Space` section headers in rail order without
+      reshuffling, keys spaces by `(AcctRef, SpaceTab)` per D59, unifies
+      with D38's "all accounts" view, and resets on `escape` or clear
+      pill), default to **VS Code-style preview tabs** (single-click
+      replaces the preview tab; double-click / `shift-enter` /
+      `panel::KeepOpen` keeps a non- preview tab; focusing/scrolling no
+      longer auto-promotes, refining `ui-and-keyboard.md`),
       **hide each tab group's tab bar when it holds only 1 panel**
       (`tabs.visibility = "auto"` so single-room and simple splits look
       like a standard Matrix client), embed the
@@ -7966,8 +7967,9 @@ choices as `D`-records.
 
 - [ ] Runtime declarative theming beyond colours
       ([plan](docs/plans/runtime-theming.md),
+      [design/themes/](docs/design/themes/),
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#theme-files-and-tokens),
-      [Q117, Q177](docs/open-questions.md#for-the-user)). *Problem:* the
+      [Q177](docs/open-questions.md#for-the-user)). *Problem:* the
       existing theme table covers only semantic colours, while themes
       should safely customise widget geometry and material at runtime
       (rounded/squared/folder/pill tabs, flat vs faux-3D bevels, drop

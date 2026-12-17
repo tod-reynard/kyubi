@@ -394,8 +394,14 @@ document in brackets at the end of an entry is the one that raised it.
   and any tokens they add, and becomes a D-record. [design-language.md]
 
   *Answered by the user, 2026-12-16:* Suzuri, for its looks and its
-  navigation first ([D91](architecture.md#decision-records)). Its marks
-  are the ones it reuses from Foxfire and Kitsune & Iron.
+  navigation first ([D91](architecture.md#decision-records)).
+  *Completed 2026-12-17:* branding is based on Kitsune & Iron's coiled
+  nine-tails icon (`kyubi-icon.png`) with a new nine-tails monochrome
+  SVG mark, sentence-cased `Kyubi` in the window titlebar, space and
+  room avatars, and a `+` create/join button directly after the spaces
+  in the space rail, promoted to a living specification edited in place
+  under [docs/design/](design/README.md)
+  ([D98](architecture.md#decision-records)).
 
 - **Q118. YAML after Q8.** YAML is read-only in the UI (Q8, 2026-12-01),
   so two choices follow. Does `yaml-edit` leave the manifest, the crate
@@ -1312,9 +1318,11 @@ document in brackets at the end of an entry is the one that raised it.
   controls at 3:1 and `divider` for structure), `selection`, `hover`,
   `danger`, `warning`, `success`, the Matrix group, text on
   `code_background` or a token a design language adds (text on
-  `accent`): should any of them be? The answer goes with
-  [Q117](#for-the-user), since the built-in themes must pass the check.
-  [verification.md, ui-and-keyboard.md]
+  `accent`): should any of them be? ([Q117](#for-the-user) is now
+  answered by D91 and D98, with canonical theme values in
+  [docs/design/themes/](design/themes/), so this question now settles
+  the validator's pair table on its own.) [verification.md,
+  ui-and-keyboard.md]
 
 - **Q178. How does the members view order and filter a room's members?**
   The design says only that the view lists them and that creators are

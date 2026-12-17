@@ -16127,10 +16127,11 @@ so it needs no floating point"
 ([ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)). That
 function is `kyubi-core::theme::contrast_findings`, specified 2026-12-07
 by the verus-specifier and proved by the verus-prover the same day
-(ledger entry "Theme contrast"). No shell code calls it yet:
-`kyubi-ui`'s `theme.rs` still holds M1's placeholder colours under its
-own names, and the built-in themes' values wait on
-[Q117](open-questions.md#for-the-user).
+(ledger entry "Theme contrast"). Since 2026-12-16 (D91, D98),
+`kyubi-ui`'s `theme.rs` holds Suzuri's light and dark palettes and
+`theme::tests` runs `contrast_findings` over both built-in themes;
+calling it from the user theme loader and covering the two high-contrast
+themes remain open ([Q177](open-questions.md#for-the-user)).
 
 **Account badge shapes are not specified, because the design has none.**
 This document's list of decisions without a section named "account badge
@@ -17057,9 +17058,10 @@ the active theme's `user_colors` list", by the nearest entry "using
 integer distance", so that most senders keep "the same or an adjacent
 hue when a user switches themes or adds one swatch"
 ([User colours](ui-and-keyboard.md#user-colours), proposed). The
-[Suzuri proposal](design/proposals/suzuri/README.md) gives each theme 24
-colours for it. The choice is `kyubi-core::theme::user_colour`,
-specified and frozen on 2026-12-16 (ledger entry "User colours"), beside
+[design specification](design/README.md#computed-wcag-22-contrast-ratios)
+(from Suzuri, D91) gives each theme 24 colours for it. The choice is
+`kyubi-core::theme::user_colour`, specified and frozen on 2026-12-16
+(ledger entry "User colours"), beside
 [component 37](#37-theme-contrast), which it leaves as it was. The audit
 of 2026-12-16 covered it with component 41 and found no WRONG.
 **Verified**: UC-1 to UC-6 were proved the same day, on the statements
