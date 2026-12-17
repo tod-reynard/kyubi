@@ -1,10 +1,15 @@
 # Kyubi. Recipes for both Cargo workspaces (the root and tor/, D5), the lint
 # canary, REUSE and the Markdown. Work compiles on CI (D93): `just fmt` and
-# `just fast` before a commit, quick.yml on a push, `just land` to
-# check and land a feature, `just app-install` to install what landed
-# (AGENTS.md, Committing). The recipes that compile are what CI runs, and work
-# here too for whoever prefers local builds. Recipes run under sh; on Windows that is Git for Windows' sh, where
-# rustc still finds MSVC's link.exe itself.
+# `just lint` before a commit, check.yml on a push, `just land` to check and
+# land a feature, `just app-install` to install what landed (AGENTS.md,
+# Committing). The recipes that compile are what CI runs, and work here too
+# for whoever prefers local builds. Recipes run under sh; on Windows that is
+# Git for Windows' sh, where rustc still finds MSVC's link.exe itself.
+#
+# The checks, from least to most (D95): `lint` builds nothing, `check` adds
+# clippy and Verus on what changed, `ci` runs the gate's clippy, test and verify
+# jobs in full. A `[doc]` line is what `just --list` shows; the comment above
+# it is for whoever reads or edits the recipe.
 
 # rumdl, the Markdown formatter and linter, pinned and run through uvx.
 # Its settings are in .rumdl.toml.
@@ -20,13 +25,14 @@ export CARGO_BUILD_WARNINGS := "deny"
 # The crates `just verify` runs Verus on, in this order: both verified crates,
 # then the island crates whose graphs are cheap to check here, kyubi-settings
 # and kyubi-media (docs/verification.md, Verified islands; `verify-heavy` has
-# the other two). `just quick` passes the list to scripts/quick-plan.py.
+# the other two). `just check` passes the list to scripts/check-plan.py.
 verified := "kyubi-core kyubi-socks kyubi-settings kyubi-media"
 
 # The crates `just erasure` builds with plain cargo, ghost code erased (Q13).
 erased := "kyubi-core kyubi-socks"
 
 # List the recipes.
+[doc("List the recipes")]
 default:
     @just --list
 
@@ -38,6 +44,7 @@ islands := ""
 
 # Format Rust (verusfmt inside verus!, rustfmt elsewhere) and Markdown, then
 # refresh the skill mirror.
+[doc("Format the Rust and Markdown, and refresh the skill mirror")]
 fmt:
     cargo verus fmt --all -- --edition 2024
     cargo verus fmt --all --manifest-path tor/Cargo.toml -- --edition 2024
@@ -49,48 +56,51 @@ fmt:
 
 # Each step prints what it runs. The sweep comes first, so a check never builds
 # on top of copies nobody has used for days. CI is the gate (AGENTS.md,
-# Committing); this runs CI's lint, test and verify jobs here, to reproduce a
+# Committing); this runs CI's clippy, test and verify jobs here, to reproduce a
 # CI failure locally.
-check: sweep md-check skills-check reuse fmt-check lint deny test verify erasure
+[doc("Run CI's clippy, test and verify jobs here, to reproduce a failure (slow)")]
+ci: sweep md-check skills-check reuse fmt-check clippy deny test verify erasure
 
 # The checks that build nothing, for while you iterate (D83): Markdown, the
 # skill mirror, REUSE, the Rust format check of what changed
 # (`fmt-check-changed`) and the scan of what shells can reach in verified code.
-# `just quick` runs them first; `just fast all` checks the format of every file.
-fast scope="changed": md-check skills-check reuse (fmt-check-changed scope) api-check
+# `just check` runs them first; `just lint all` checks the format of every file.
+[doc("Check formatting, Markdown, licences and the Verus API; builds nothing")]
+lint scope="changed": md-check skills-check reuse (fmt-check-changed scope) api-check
 
-# `just fast`, then the cargo stages the
-# branch's changes can affect, and only those: clippy on the root workspace
-# and on tor/ with warnings denied, `just verus` on each crate of `verified`
-# and `just erase` on each of `erased`. scripts/quick-plan.py compares the
+# `just lint`, then the cargo stages the branch's changes can affect, and only
+# those (every stage with the scope `all`): clippy on the root workspace and
+# on tor/ with warnings denied, `just verus` on each crate of `verified`
+# and `just erase` on each of `erased`. scripts/check-plan.py compares the
 # worktree, staged, unstaged and untracked files included, with its merge base
 # with origin/master, and prints which stages run and why; without a merge
-# base every stage runs, as under `just quick-all`. Documentation alone runs no
+# base every stage runs, as under `just check all`. Documentation alone runs no
 # cargo. The stages build into a check-only target directory of this
-# worktree's own, <worktree>/target/quick (KYUBI_QUICK_TARGET names another;
-# scripts/quick-target.sh). A new one is seeded with the main checkout's units
-# of the registry crates (scripts/quick-seed.py); it is swept first once a
-# day. Nothing links GPUI or matrix-sdk and no test runs: CI does that. Since
-# D93 quick.yml runs its stages on CI instead.
-quick scope="changed": (fast scope)
+# worktree's own, <worktree>/target/check (KYUBI_CHECK_TARGET names another;
+# scripts/check-target.sh). A new one is seeded with the main checkout's units
+# of the registry crates (scripts/check-seed.py); it is swept first once a
+# day. Nothing links GPUI or matrix-sdk and no test runs: CI does that. Agents
+# leave it to check.yml, which runs its stages on CI (D93).
+[doc("`just lint`, then clippy and Verus on what changed (`all`: on everything)")]
+check scope="changed": (lint scope)
     #!/usr/bin/env sh
     set -eu
     case "{{ scope }}" in
         changed) all= ;;
         all) all=--all ;;
-        *) echo "quick: the scope is changed or all, not {{ scope }}" >&2; exit 2 ;;
+        *) echo "check: the scope is changed or all, not {{ scope }}" >&2; exit 2 ;;
     esac
-    stages=$(uv run --no-project python scripts/quick-plan.py $all --verified "{{ verified }}" --erased "{{ erased }}")
+    stages=$(uv run --no-project python scripts/check-plan.py $all --verified "{{ verified }}" --erased "{{ erased }}")
     if [ -z "$stages" ]; then
-        echo "quick: no cargo stage to run"
+        echo "check: no cargo stage to run"
         exit 0
     fi
-    dir=$(sh scripts/quick-target.sh)
+    dir=$(sh scripts/check-target.sh)
     # A new worktree's directory starts with the main checkout's units of
     # the registry crates, never its units of kyubi's own crates.
-    if [ -z "${KYUBI_QUICK_TARGET:-}" ] && [ ! -e "$dir" ]; then
+    if [ -z "${KYUBI_CHECK_TARGET:-}" ] && [ ! -e "$dir" ]; then
         common=$(git rev-parse --path-format=absolute --git-common-dir)
-        uv run --no-project python scripts/quick-seed.py "$dir" "$(dirname "$common")/target/quick"
+        uv run --no-project python scripts/check-seed.py "$dir" "$(dirname "$common")/target/check"
         # The copies keep their old times; the seed counts as today's sweep.
         if [ -d "$dir" ]; then touch "$dir/.swept"; fi
     fi
@@ -100,12 +110,13 @@ quick scope="changed": (fast scope)
         mkdir -p "$dir" && touch "$dir/.swept"
     fi
     export CARGO_TARGET_DIR="$dir"
-    echo "quick: the cargo stages in $dir"
+    echo "check: the cargo stages in $dir"
     for stage in $stages; do just stage "$stage"; done
 
-# One cargo stage of `just quick`, as scripts/quick-plan.py names it:
-# clippy-root, clippy-tor, verus:<crate> or erasure:<crate>. quick.yml runs
+# One cargo stage of `just check`, as scripts/check-plan.py names it:
+# clippy-root, clippy-tor, verus:<crate> or erasure:<crate>. check.yml runs
 # the stages one by one on CI (D93).
+[doc("Run one stage of `just check`, such as clippy-root or verus:kyubi-core")]
 stage name:
     #!/usr/bin/env sh
     set -eu
@@ -115,16 +126,17 @@ stage name:
         clippy-tor) (set -x; cargo clippy --workspace --all-targets --all-features --locked --manifest-path tor/Cargo.toml) ;;
         verus:*) just verus "${stage#verus:}" ;;
         erasure:*) just erase "${stage#erasure:}" ;;
-        *) echo "quick: unknown stage $stage" >&2; exit 1 ;;
+        *) echo "check: unknown stage $stage" >&2; exit 1 ;;
     esac
 
-# The stages of `just quick` the branch's changes can affect, of the kinds
-# named (clippy, verus, erasure), on one line: what each job of quick.yml
+# The stages of `just check` the branch's changes can affect, of the kinds
+# named (clippy, verus, erasure), on one line: what each job of check.yml
 # runs. The plan and its reasons go to stderr.
-quick-stages +kinds:
+[doc("Print the stages of `just check` the changes need, of the kinds named")]
+check-stages +kinds:
     #!/usr/bin/env sh
     set -eu
-    stages=$(uv run --no-project python scripts/quick-plan.py --verified "{{ verified }}" --erased "{{ erased }}")
+    stages=$(uv run --no-project python scripts/check-plan.py --verified "{{ verified }}" --erased "{{ erased }}")
     out=
     for stage in $stages; do
         for kind in {{ kinds }}; do
@@ -133,58 +145,64 @@ quick-stages +kinds:
     done
     echo "${out# }"
 
-# Every stage of `just quick`, whatever changed.
-quick-all: (quick "all")
-
-# Test that `just quick` chooses the stages a change can affect, and counts
-# committed, staged, unstaged and untracked changes (scripts/quick-plan-test.py,
+# Test that `just check` chooses the stages a change can affect, and counts
+# committed, staged, unstaged and untracked changes (scripts/check-plan-test.py,
 # D83). CI's verify jobs run it.
-quick-plan-test:
-    uv run --no-project python scripts/quick-plan-test.py
+[doc("Test which stages `just check` chooses for a change")]
+check-plan-test:
+    uv run --no-project python scripts/check-plan-test.py
 
 # Test `just land` and `just app-install` in throwaway repositories and
 # directories, with GitHub's answers made up (scripts/land-test.py, D93). CI's
 # verify jobs run it.
+[doc("Test `just land`, `just app-install` and `just attention` without GitHub")]
 land-test:
     uv run --no-project python scripts/land-test.py
 
-# Test that `just quick` gives each git worktree its own target directory and
+# Test that `just check` gives each git worktree its own target directory and
 # result, in a throwaway repository with two worktrees
-# (scripts/quick-target-test.sh). CI's verify jobs run it.
-quick-target-test:
-    sh scripts/quick-target-test.sh
+# (scripts/check-target-test.sh). CI's verify jobs run it.
+[doc("Test that each worktree checks in a target directory of its own")]
+check-target-test:
+    sh scripts/check-target-test.sh
 
 # Delete build output unused for `hours` hours (default 72) from target/,
-# tor/target/ and the target/quick of every worktree of this checkout: older
+# tor/target/ and the target/check of every worktree of this checkout: older
 # copies of a unit built with other features or dependencies, stale
 # incremental caches, and a profile nothing built within the window. It takes
 # cargo's lock on each profile and skips one a build holds (scripts/sweep.py;
 # Python 3.10 or later through uv, standard library only).
 # `just sweep 72 --dry-run` says what it would free.
+[doc("Delete build output unused for some hours (`--dry-run` only lists it)")]
 sweep hours="72" *args:
     uv run --no-project python scripts/sweep.py --hours {{ hours }} {{ args }}
 
 # Fail on Markdown that is unformatted or breaks a lint rule, or on AGENTS.md
 # exceeding 22,000 bytes (Antigravity truncates rule files at 24,000 bytes).
+[doc("Check the Markdown, and the size of AGENTS.md")]
 md-check:
     {{ rumdl }} check .
     @bytes=$(wc -c < AGENTS.md | tr -d '[:space:]'); [ "$bytes" -le 22000 ] || { echo "AGENTS.md is $bytes bytes; cap is 22000 bytes (move reference detail to docs/development.md)" >&2; exit 1; }
 
 # Regenerate .claude/skills from the canonical copy in .agents/skills.
+[doc("Copy .agents/skills to its mirror, .claude/skills")]
 sync-skills:
     rm -rf .claude/skills
     mkdir -p .claude/skills
     cp -r .agents/skills/. .claude/skills/
 
 # Fail if the .claude/skills copy has drifted from .agents/skills.
+[doc("Check that .claude/skills matches .agents/skills")]
 skills-check:
     diff -r .agents/skills .claude/skills
 
 # Fail on a file without copyright and licence information.
+[doc("Check that every file states its copyright and licence")]
 reuse:
     {{ reuse }} lint
 
 # Fail on unformatted Rust in either workspace, the canary or the fuzz targets.
+[doc("Check the format of every Rust file")]
 fmt-check:
     verusfmt --version | grep -q ' 0.7.4' || (echo 'verusfmt 0.7.4 required' >&2; exit 1)
     cargo verus fmt --check --all -- --edition 2024
@@ -193,14 +211,15 @@ fmt-check:
     cargo fmt --check --manifest-path fuzz/Cargo.toml
     [ -z "{{ islands }}" ] || verusfmt --check --verus-only --edition 2024 {{ islands }}
 
-# The format check of `just fast` (D83): `fmt-check` narrowed to what changed
-# since the merge base with origin/master, as scripts/quick-plan.py chooses:
+# The format check of `just lint` (D83): `fmt-check` narrowed to what changed
+# since the merge base with origin/master, as scripts/check-plan.py chooses:
 # cargo fmt on each changed crate formatted as Rust, verusfmt on each changed
 # .rs file of a crate verusfmt formats (kyubi-core, kyubi-socks), and the
 # canary's and the fuzz targets' check when they changed. verusfmt over every
 # file of kyubi-core takes two to three minutes. The whole `fmt-check` runs
 # when a formatter setting, the toolchain, a workspace manifest or the
 # justfile changed, without a merge base, and for scope `all`.
+[doc("Check the format of the Rust files that changed")]
 fmt-check-changed scope="changed":
     #!/usr/bin/env sh
     set -u
@@ -211,18 +230,20 @@ fmt-check-changed scope="changed":
         *) echo "fmt: the scope is changed or all, not {{ scope }}" >&2; exit 2 ;;
     esac
     status=0
-    uv run --no-project python scripts/quick-plan.py --fmt-check $all --islands "{{ islands }}" || status=$?
+    uv run --no-project python scripts/check-plan.py --fmt-check $all --islands "{{ islands }}" || status=$?
     if [ "$status" -eq 3 ]; then exec just fmt-check; fi
     exit "$status"
 
 # Clippy and rustdoc on both workspaces with warnings denied, then the canary.
-lint: lint-canary
+[doc("Run clippy and rustdoc on both workspaces, and the lint canary")]
+clippy: lint-canary
     cargo clippy --workspace --all-targets --all-features --locked
     cargo clippy --workspace --all-targets --all-features --locked --manifest-path tor/Cargo.toml
     cargo doc --workspace --no-deps --locked
     cargo doc --workspace --no-deps --locked --manifest-path tor/Cargo.toml
 
 # Fail unless clippy rejects every disallowed path the canary calls (Q54).
+[doc("Check that clippy rejects every disallowed path")]
 lint-canary:
     #!/usr/bin/env sh
     set -u
@@ -248,11 +269,13 @@ lint-canary:
 
 # cargo-deny on both workspaces: advisories, bans, licences, sources. Errors
 # only: the duplicate-version warnings are reviewed with `just deny-dups`.
+[doc("Check dependencies for advisories, bans, licences and sources")]
 deny:
     cargo deny --log-level error check
     cargo deny --log-level error --manifest-path tor/Cargo.toml check
 
 # List the duplicate crate versions cargo-deny warns about, in both workspaces.
+[doc("List the crates present in more than one version")]
 deny-dups:
     cargo deny check bans 2>&1 | grep 'duplicate entries' || true
     cargo deny --manifest-path tor/Cargo.toml check bans 2>&1 | grep 'duplicate entries' || true
@@ -262,6 +285,7 @@ deny-dups:
 # unreferenced snapshot file fails (docs/testing-and-automation.md, 6). Without
 # cargo-insta it runs nextest with INSTA_UPDATE=no, which still fails on a
 # changed snapshot, and reports the unreferenced-file check as skipped.
+[doc("Run every unit, integration and doc test of both workspaces")]
 test:
     #!/usr/bin/env sh
     set -eu
@@ -280,22 +304,26 @@ test:
 # The GPUI view tests alone: the tests of kyubi-ui and the feature crates,
 # where every #[gpui::test] lives. SEED and ITERATIONS pass through to GPUI's
 # test dispatcher (docs/testing-and-automation.md, 4).
+[doc("Run the GPUI view tests alone")]
 test-ui:
     INSTA_UPDATE=no cargo nextest run --workspace --locked -E 'package(kyubi-ui) | package(/^kyubi-feature-/)'
 
 # List the insta snapshots a test run left pending, for review with
 # `cargo insta review`. Never accept one without reading its diff and saying
 # why in the commit (docs/testing-and-automation.md, 6).
+[doc("List the insta snapshots waiting for review")]
 snapshots:
     cargo insta pending-snapshots --workspace
 
 # Run the fuzz targets in fuzz/ for `seconds` each (default 60): every target,
 # or the one named. cargo-fuzz on the nightly toolchain; on Windows with the
-# MSVC AddressSanitizer runtime (scripts/fuzz.sh). Not part of `check`.
+# MSVC AddressSanitizer runtime (scripts/fuzz.sh). Not part of `ci`.
+[doc("Fuzz one target, or all, for some seconds each")]
 fuzz target="all" seconds="60":
     sh scripts/fuzz.sh {{ target }} {{ seconds }}
 
 # Verus on every crate of `verified` (`just verus`), then the API scan.
+[doc("Run Verus on the verified crates and the light islands, then the API scan")]
 verify:
     #!/usr/bin/env sh
     set -eu
@@ -308,6 +336,7 @@ verify:
 # Verus the verus! macro adds undocumented pub methods (is_X, get_X_0) to every
 # pub enum, so missing_docs fires on code nobody wrote (Q56). Clippy, rustdoc
 # and the erasure build still deny warnings on the source.
+[doc("Run Verus on one crate")]
 verus crate:
     #!/usr/bin/env sh
     set -eux
@@ -320,13 +349,14 @@ verus crate:
 # `impl Trait` return, no public trait in verus!. It replaced
 # `-V check-api-safety` (D75), an experimental flag that also refused
 # `vec[i]`, `?`, `unwrap` and `for` everywhere in the crate. It reads source
-# only, so `just fast` runs it.
+# only, so `just lint` runs it.
+[doc("Scan what unverified code can reach in the verified core")]
 api-check:
     uv run --no-project python scripts/verus-api-check.py
 
 # The same gate on the island crates whose graphs hold matrix-sdk and arti,
-# kyubi-matrix and kyubi-tor. CI's verify job runs it; `just quick` and
-# `just check` do not, since checking those graphs under the Verus driver is
+# kyubi-matrix and kyubi-tor. CI's verify job runs it; `just check` and
+# `just ci` do not, since checking those graphs under the Verus driver is
 # what D72 keeps off this machine. On Windows, cargo 1.100's build-dir layout
 # makes kyubi-matrix's rustc command line longer than Windows allows, and the
 # Verus driver misreads the argument file cargo then passes
@@ -335,6 +365,7 @@ api-check:
 # holds for cargo 1.100, and builds into target directories of its own so
 # the two layouts never share one. It first passed on Windows in CI run
 # 49147685512 (2026-12-13).
+[doc("Run Verus on kyubi-matrix and kyubi-tor")]
 verify-heavy:
     #!/usr/bin/env sh
     set -eu
@@ -348,6 +379,7 @@ verify-heavy:
     fi
 
 # Plain cargo builds of every crate of `erased`, ghost code erased (Q13).
+[doc("Build the verified crates with plain cargo, their proofs erased")]
 erasure:
     #!/usr/bin/env sh
     set -eu
@@ -355,6 +387,7 @@ erasure:
 
 # The plain cargo build of one crate of either workspace, as `just verus`
 # finds it.
+[doc("Build one verified crate with plain cargo, its proofs erased")]
 erase crate:
     #!/usr/bin/env sh
     set -eux
@@ -364,6 +397,7 @@ erase crate:
 # Install the pinned tuwunel, tor and chutney for the end-to-end harness: into
 # the dedicated WSL2 distribution `kyubi-harness` on Windows (Q81), natively on
 # Linux. `--no-tor` installs tuwunel alone.
+[doc("Install the homeserver and Tor the end-to-end tests use")]
 e2e-setup *args:
     sh e2e/harness/e2e.sh setup {{ args }}
 
@@ -374,6 +408,7 @@ e2e-setup *args:
 # public Tor network) and `--tier gui-order` (two gui tests in the other
 # order) run only when named. Each tier prints RAN, SKIPPED or
 # FAILED, and target/e2e/summary.json records the same.
+[doc("Run the end-to-end tests (`--tier` names one tier)")]
 e2e *args:
     sh e2e/harness/e2e.sh run {{ args }}
 
@@ -381,17 +416,20 @@ e2e *args:
 # with the fixture at target/e2e/fixture.json; for kyubi-ctl sessions.
 # `--fetched` seeds with the seeder `just ctl-fetch` installed and builds
 # nothing.
+[doc("Start a seeded homeserver for kyubi-ctl sessions")]
 e2e-up *args:
     sh e2e/harness/e2e.sh up {{ args }}
 
 # Stop the live homeserver and remove its fixture file (`--fetched` as for
 # e2e-up).
+[doc("Stop that homeserver")]
 e2e-down *args:
     sh e2e/harness/e2e.sh down {{ args }}
 
 # Build the automation binary (`kyubi --features automation` under the dev
 # profile, or automation-opt) and `kyubi-ctl`, which `kyubi-ctl launch` starts
 # from the copy in <target>/kyubi-ctl/bin/<profile>/ (D25).
+[doc("Build the app that kyubi-ctl drives, and kyubi-ctl")]
 automation-build profile="dev":
     sh e2e/harness/automation-build.sh {{ profile }}
 
@@ -400,6 +438,7 @@ automation-build profile="dev":
 # while another thread lands, changes nothing in the worktree, and takes the
 # length of a CI run, so run it in the background. `-F <file>` is the commit
 # message; `--first <rev> <file>` lands a frozen spec as a commit of its own.
+[doc("Have CI check this branch as one commit, then move master to it")]
 [positional-arguments]
 [script("uv", "run", "--no-project", "python")]
 land *args:
@@ -409,6 +448,7 @@ land *args:
 # List what GitHub has found wrong with master that no landing waits for:
 # failed nightly and after-landing runs, the issues workflows filed, and open
 # security alerts (D93; scripts/attention.py). `just land` ends with it.
+[doc("List failed nightly runs, workflow issues and security alerts on master")]
 attention:
     uv run --no-project python scripts/attention.py
 
@@ -416,6 +456,7 @@ attention:
 # may read and start the runs of the repository it was forked from. Python runs
 # this recipe, `land` and `app-install` rather than sh, since the sh of Git for
 # Windows would rewrite arguments such as `{owner}` and C:\path.
+[doc("Run gh on this clone's own repository")]
 [positional-arguments]
 [script("uv", "run", "--no-project", "python")]
 gh *args:
@@ -425,6 +466,7 @@ gh *args:
 # Install the app CI built from master as a normal app for this user, on
 # Windows or Linux, with a menu entry (D93; scripts/app-install.py). `--wait`
 # waits for the build of origin/master, `--rollback` returns to the version before.
+[doc("Install the app CI built from master (`--wait`, `--rollback`)")]
 [positional-arguments]
 [script("uv", "run", "--no-project", "python")]
 app-install *args:
@@ -436,6 +478,7 @@ app-install *args:
 # takes it, with kyubi-ctl and the seeder beside it, so a live session needs
 # no local build (scripts/ctl-fetch.sh). on-ci.yml makes the build on request,
 # and ci.yml makes the Windows one. Needs `gh`, logged in.
+[doc("Download CI's automation build of a commit, for a live session")]
 ctl-fetch commit="HEAD":
     sh scripts/ctl-fetch.sh {{ commit }}
 
@@ -443,6 +486,7 @@ ctl-fetch commit="HEAD":
 # for people. It builds nothing; agents and the other recipes run
 # target/debug/kyubi-ctl directly (docs/implementation/kyubi-ctl.md). Without
 # a local build it runs the one `just ctl-fetch` installed.
+[doc("Run the built kyubi-ctl")]
 [positional-arguments]
 ctl *args:
     #!/usr/bin/env sh
@@ -460,6 +504,7 @@ ctl *args:
 # harness seeded with `scenario` unless its fixture file is already there,
 # launch the instance `dev` on it and log every kyubi fixture user in.
 # Prints launch's JSON. `just e2e-down` stops the harness.
+[doc("Build the app, start a homeserver and log the fixture accounts in")]
 dev-run scenario="default":
     #!/usr/bin/env sh
     set -eu
@@ -484,6 +529,7 @@ dev-run scenario="default":
 # `cargo build --release -p kyubi`, then checks its dependency graph and its
 # binary, with an automation build as the positive control
 # (scripts/release-check.py). `--no-build` checks target/release as it is.
+[doc("Prove that a release build has no automation endpoint")]
 release-check *args:
     uv run --no-project python scripts/release-check.py {{ args }}
 
@@ -492,5 +538,6 @@ release-check *args:
 # prints each run's verdict, then RAN or FAILED. --os adds the OS-level tier,
 # which needs administrator or root rights and is reported SKIPPED without
 # them.
+[doc("Check that no connection leaves outside an account's route")]
 leak-test *args:
     sh e2e/harness/leak.sh {{ args }}

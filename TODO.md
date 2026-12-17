@@ -377,7 +377,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `workspace::preset_tests` (each chord, typed in the composer, runs
       its action; the palette lists every action the vim-like preset
       binds and `standard` leaves unbound, except six that take
-      arguments, which the test names). Compiled under `just quick`;
+      arguments, which the test names). Compiled under `just check`;
       CI's test job is their first run.
 
       Built 2026-12-12 (M6 4B): `secondary-shift-o` runs
@@ -386,7 +386,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `MoveToRegion`, `MoveGroupToRegion` and
       `navigator::BrowseAccount` in `standard`; `preset_tests` checks
       both (its list of unreachable actions is empty) and
-      `keymap::tests` the new chord. Compiled under `just quick`; CI's
+      `keymap::tests` the new chord. Compiled under `just check`; CI's
       test job is their first run.
 
       Left: `secondary-shift-s` has no action to bind (saving a named
@@ -426,7 +426,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       the room being read and its draft with no stale composer; `space
       w r` resets; no state of a replaced panel stays; an unknown name
       is refused) and `preset_tests` (`secondary-shift-o` from the
-      composer). Compiled under `just quick`; CI's test job is their
+      composer). Compiled under `just check`; CI's test job is their
       first run.
 
       Left:
@@ -486,8 +486,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       writes the description from those tables. Two lemmas in
       `layout/arena.rs` give the docks' domains and that live nodes are
       at most `u32::MAX`. Evidence: the gate on `kyubi-core`
-      (`--no-cheating`, in `just quick`) passes with 3978 verified and 0
-      errors, and `just fast`'s Verus API scan passes.
+      (`--no-cheating`, in `just check`) passes with 3978 verified and 0
+      errors, and `just lint`'s Verus API scan passes.
 
       Specified again 2026-12-14 by the verus-specifier, for the second
       independent mutation pass's findings (the item "Take the second
@@ -541,7 +541,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `kyubi-core` passed in three consecutive runs, each with another
       unrelated function added to `describe.rs` (a lemma at its top,
       clones of the five proofs, a spec function and a lemma at its
-      end), and on the committed bytes in `just quick`. The pass's
+      end), and on the committed bytes in `just check`. The pass's
       failures themselves were not reproduced: clones beside the
       original bodies passed too, so that the five no longer tip is
       tested against these three changes, not shown in general.
@@ -612,7 +612,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       the accessibility ID `kyubi.palette.item.<action>.<j>`.
       `preset_tests` asserts the list of unreachable actions empty,
       counts each action's entries and runs "Toggle the right dock" from
-      its entry. Compiled under `just quick`; done once CI's test job
+      its entry. Compiled under `just check`; done once CI's test job
       passes those tests.
 
 - [ ] The feature-unification audits as a recipe and a CI job
@@ -1368,7 +1368,7 @@ What M6 built is under Done. What is left of the rules in
     `permalink::an_identifier_the_core_refuses_is_an_error` (ruma takes
     `$` alone as an event ID, the core does not), and `kyubi-ui`'s
     `workspace::view_tests::links::the_selected_rows_permalink_is_copied`;
-    compiled under `just quick`, first run in CI. A permalink from a
+    compiled under `just check`, first run in CI. A permalink from a
     thread panel or an event panel is not built (`shift-y` is bound in
     the timeline only). Left: mentions. No shell path writes one: the
     composer has the core's mention edits (SL-7, its rules
@@ -1983,7 +1983,7 @@ What M6 built is under Done. What is left of the rules in
     `workspace/rich_rows.rs` draws the sanitizer's tokens, falling back
     to `body` when it keeps nothing. The fuzz target `formatted_body`
     exists since 2026-12-06 (testing-and-automation.md, Fuzzing). Built
-    2026-12-13 (M6 task 11B), compiled under `just quick` and first run
+    2026-12-13 (M6 task 11B), compiled under `just check` and first run
     by CI: the corpus test (`kyubi_ui::html::corpus`: 28 real-shaped and
     hostile synthetic bodies and the fuzzer's 12 seeds through the real
     parser and the sanitizer, checked against HS-1 to HS-8 restated over
@@ -3085,7 +3085,7 @@ What M6 built is under Done. What is left of the rules in
       `id_before`, `stands`, `placed`, `key_met` and `group_of`,
       `applied_edit` and `reaction_row`, and the thirteen lemmas that
       were open, so the whole of CE-1 to CE-13 verifies in the gate
-      (`just quick`: 3,595 verified and 0 errors in `kyubi-core`). The
+      (`just check`: 3,595 verified and 0 errors in `kyubi-core`). The
       frozen bodies and the private functions' contracts were kept, with
       one change to an exec body that leaves its answer as it was:
       `reaction_row` binds each group before it pushes it, so that a
@@ -4299,20 +4299,20 @@ What M6 built is under Done. What is left of the rules in
       it refuses to start; a fork. Done when each has run and what it
       showed is recorded here, or a failure is an item of its own.
 
-- [ ] `just quick` misses rustdoc and the fuzz crate
+- [ ] `just check` misses rustdoc and the fuzz crate
       ([D83](docs/architecture.md#decision-records), 2026-12-13). Twice
-      since D83 a change passed `just quick` and failed CI's `lint` job
-      on a rustdoc link (stack C's `layout::background`, 2026-12-12;
+      since D83 a change passed `just check` and failed CI's `clippy`
+      job on a rustdoc link (stack C's `layout::background`, 2026-12-12;
       5C's `kyubi-matrix` attachments module linking private items,
       2026-12-13), and once its `fuzz` job, because `fuzz/` is its own
       workspace that no quick stage builds (5C's change to
       `kyubi_media::Settings`, 2026-12-13). Intended outcome: a stage of
-      `just quick` that runs `cargo doc --no-deps` with warnings denied
+      `just check` that runs `cargo doc --no-deps` with warnings denied
       for the root-workspace crates the change touches and their
       dependents, and a `cargo check` of the fuzz targets whose crates
-      the change touches, both chosen by `scripts/quick-plan.py` as the
+      the change touches, both chosen by `scripts/check-plan.py` as the
       other stages are. Done when each stage runs only when a change can
-      affect it, `just quick-plan-test` covers its selection, and D83's
+      affect it, `just check-plan-test` covers its selection, and D83's
       table has its time.
 
 - [ ] The restore tests' stop hang came back after the re-ask fix
@@ -4377,17 +4377,17 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] `just fmt` formats every file
       ([D83](docs/architecture.md#decision-records), 2026-12-12). The
-      rule is `just fmt` then `just fast` before every commit (D93), and
-      `just fast` is change-aware, but `just fmt` still runs
+      rule is `just fmt` then `just lint` before every commit (D93), and
+      `just lint` is change-aware, but `just fmt` still runs
       `cargo verus fmt --all` over both workspaces and verusfmt over the
       islands: 218 s on a tree with nothing to format (measured
       2026-12-12 on a Windows development machine shared with other
-      builds), against 47 s for `just quick` after a `kyubi-ui` change.
+      builds), against 47 s for `just check` after a `kyubi-ui` change.
       Intended outcome: `just fmt` formats only the files and crates the
-      narrowed check of `just fast` would check (`fmt_plan` in
-      `scripts/quick-plan.py`), with the whole run kept as
+      narrowed check of `just lint` would check (`fmt_plan` in
+      `scripts/check-plan.py`), with the whole run kept as
       `just fmt all` and the same fall-backs to it. Done when `just fmt`
-      after a one-file change takes seconds, `just quick-plan-test`
+      after a one-file change takes seconds, `just check-plan-test`
       covers its selection, and D83's table has the measurement.
 
 - [ ] What the test layers still lack, after each runs from one command
@@ -5907,7 +5907,7 @@ What is left:
     `threads.subscriptions` in each registry account's
     `Context::Account`, after `set_account` registered it, and
     `Manager::restore` builds each client with them. Tested since
-    2026-12-07 (M6 R10-B), by CI only (`just quick` runs no test):
+    2026-12-07 (M6 R10-B), by CI only (`just check` runs no test):
     `kyubi`'s
     `tests::the_restore_resolves_threading_in_each_accounts_own_context`
     (one account's layer turns subscriptions on, another's turns threads
@@ -5959,7 +5959,7 @@ What is left:
   the pinned entry as a focused timeline through the actor's
   `Command::Focus` (the entry resolved to its event, the event's row
   named). Built 2026-12-13 (M6 task 10B), each compiled under
-  `just quick`, with CI's test job their first run:
+  `just check`, with CI's test job their first run:
   - the key pool: the focused timeline's rows are marked from the
     account's seat (D46) and its undecryptable rows reported to the
     pool's asker, as a thread timeline's are, and a change in the pool
@@ -6258,7 +6258,7 @@ What is left:
     `pooled_row::Continue` and then carry the confirmation; the
     account's own row and a list entry go out without it); the actor's
     refusal of an unconfirmed one is in the T1a key-pool test. Compiled
-    under `just quick`; CI's test job is its first run.
+    under `just check`; CI's test job is its first run.
 
   - A pinned mark on the timeline's rows, and jumping from a list entry
     to its event. Built 2026-12-06 (M6 S5a): a live row carries
@@ -6318,7 +6318,7 @@ What is left:
     `a_change_reads_the_homeservers_list_over_the_stores` (the store
     holds one list, the homeserver another; the sent list is built from
     the homeserver's, and an unpin it makes needless sends nothing) and
-    `a_failed_read_sends_no_list`. Compiled under `just quick`; CI's
+    `a_failed_read_sends_no_list`. Compiled under `just check`; CI's
     test job is their first run. Adding or removing the event is a
     decision over the list, made in the shell as the SDK made it.
     Specified 2026-12-14 by the verus-specifier and frozen, not proved
@@ -6501,7 +6501,7 @@ What is left:
     (mock server: one `createRoom`, `is_direct`, inviting the member)
     and `kyubi-ui`'s
     `workspace::view_tests::members::a_member_without_a_direct_room_is_offered_one_and_it_starts_on_yes`;
-    compiled under `just quick`, first run in CI. While the account
+    compiled under `just check`, first run in CI. While the account
     creates the room the panel asks no new question and starts no second
     chat, so one yes creates one room (the view test
     `a_chat_being_started_blocks_a_second_one`). Left: a member who is
@@ -6538,7 +6538,7 @@ What is left:
     name shows as "A member without a display name". What a yes would
     change is in Q207.
 
-  - Tests (M6 R7-C; compiled under `just quick`, first run in CI):
+  - Tests (M6 R7-C; compiled under `just check`, first run in CI):
     `kyubi-matrix`'s
     `members::the_members_arrive_by_key_with_membership_power_and_role`,
     `members::a_creator_of_a_version_12_room_has_the_creators_power`,
@@ -6651,7 +6651,7 @@ What is left:
     the fault (`kyubi_matrix::account::polls::draft_text`), and `/poll`
     alone opens the dialog. Test: `kyubi-feature-polls`'s
     `module::the_poll_command_makes_a_create_the_core_allows` (compiled
-    under `just quick`; CI's test job is its first run). From a thread
+    under `just check`; CI's test job is its first run). From a thread
     panel the poll starts in the room's timeline, as `polls::Create`
     does from anywhere, and `/poll` alone is refused there, since the
     host opens the dialog in timeline panels only; whether a thread
@@ -6705,7 +6705,7 @@ What is left:
       injected through `Polls::with_waits`), and the unit tests
       `a_failed_end_waits_and_the_wait_asks_again` and
       `a_dropped_watchs_reports_reach_no_later_watch` in `polls.rs`
-      (compiled under `just quick`; CI's test job is their first run);
+      (compiled under `just check`; CI's test job is their first run);
 
     - a response still in the send queue from an earlier run of kyubi is
       noted: built 2026-12-07 (M6 R9-B). The notes are kept for the room
@@ -6716,7 +6716,7 @@ What is left:
       `polls::a_response_the_queue_held_before_is_noted` (a response
       held back by a disabled queue) and the unit test
       `held_responses_come_before_later_notes` (compiled under
-      `just quick`; CI's test job is their first run);
+      `just check`; CI's test job is their first run);
 
     - the lagged-broadcast and aggregator-ordering races: built
       2026-12-07 (M6 R9-B). A report of the queue that no note matched
@@ -6730,7 +6730,7 @@ What is left:
       `a_cancel_before_its_note_keeps_it_from_being_noted`,
       `an_echo_with_the_notes_transaction_drops_it`,
       `an_echo_kept_before_the_note_keeps_it_from_being_noted` and
-      `unmatched_reports_are_bounded` (compiled under `just quick`; CI's
+      `unmatched_reports_are_bounded` (compiled under `just check`; CI's
       test job is their first run). Left open:
       - a cancellation the actor misses by a lagged broadcast has no
         echo and leaves its note until the room's polls are dropped.
@@ -6915,7 +6915,7 @@ What is left:
     `workspace::view_tests::the_selection_follows_its_row_across_a_splice`
     and `the_timeline_asks_for_older_rows_one_request_at_a_time`, and
     the T1a test `the_actor_answers_a_request_for_older_rows`; compiled
-    under `just quick`, first run by CI. Left:
+    under `just check`, first run by CI. Left:
     - rows hold no focus handle, so the selected row does not take GPUI
       focus and `Replace` splices with none (ui-and-keyboard.md,
       Keyboard selection and focusable rows);
@@ -7385,8 +7385,8 @@ What is left:
       was. `lemma_ks42_a_row_fetches_at_most_once` rests on KS-30's
       `lemma_ks30_a_sight_takes_up_an_unseen_row`; the other two lemmas
       needed no proof. Evidence: the gate on `kyubi-core`
-      (`--no-cheating`, in `just quick`) passes with 3,987 verified
-      and 0 errors, and `just fast`'s Verus API scan passes.
+      (`--no-cheating`, in `just check`) passes with 3,987 verified
+      and 0 errors, and `just lint`'s Verus API scan passes.
 
       Left, for the shell, after the owner's answer: the
       account's own asker keeps a `SessionFetch` for each room and

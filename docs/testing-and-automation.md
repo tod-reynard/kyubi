@@ -138,8 +138,8 @@ recipes are planned ([Planned just recipes](#planned-just-recipes)).
 
 | # | Layer | Catches | Crates | Command (planned) |
 |---|---|---|---|---|
-| 1 | Types | Wrong account, skipped permission check, mixed-up IDs, ignored results | all shell crates | `just check` (it compiles) |
-| 2 | Lints | Forbidden constructors and calls, panics on input, unsafe | all | `just lint` |
+| 1 | Types | Wrong account, skipped permission check, mixed-up IDs, ignored results | all shell crates | `just ci` (it compiles) |
+| 2 | Lints | Forbidden constructors and calls, panics on input, unsafe | all | `just clippy` |
 | 3 | Unit and integration tests | Logic and glue bugs | all | `just test` |
 | 4 | GPUI view tests | Keystroke, focus and view wiring | `kyubi-ui`, `kyubi-feature-*` | `just test-ui` |
 | 5 | Property and model-based tests | Edge cases; shell glue diverging from the core | `kyubi-ui`, `kyubi-settings`, `kyubi-matrix`, `kyubi-net`, `kyubi-tor` | `just test` |
@@ -235,7 +235,7 @@ sites; this section lists what it catches for testing purposes.
 - **Lint canary.** A lint that silently stops firing is worse than none.
   `lint-canary/`, its own workspace outside both kyubi workspaces and
   not in the crate map, calls the disallowed paths it can load once
-  each; `just lint-canary` (part of `just lint`) fails if clippy
+  each; `just lint-canary` (part of `just clippy`) fails if clippy
   *passes* or misses one. It settled
   [Q54](open-questions.md#settled-by-a-test-or-prototype) on 2026-11-29:
   an entry for a crate the linted crate does not load is silent.
@@ -247,7 +247,7 @@ sites; this section lists what it catches for testing purposes.
   does not enable `system-proxy` through another crate (the audits of
   [Q52](open-questions.md#settled-by-a-test-or-prototype), 2026-11-29).
 
-**Command:** `just lint` runs clippy on both workspaces with
+**Command:** `just clippy` runs clippy on both workspaces with
 `--all-targets --locked`, the canaries, and `cargo deny check`.
 
 ### 3. Unit and integration tests
@@ -753,12 +753,12 @@ Windows it puts the MSVC AddressSanitizer runtime's directory on `PATH`
 first. The first run, 60 seconds each on Windows on 2026-12-06, found
 nothing: 2,096 runs of `formatted_body` (33 a second, 415 corpus
 entries), 15,771 of `matrix_uri` and 17,131 of `socks_feed`, on a
-machine other builds were loading. Fuzzing is not part of `just check`:
-it needs the nightly toolchain and a sanitizer build of its own, about
-five minutes cold for these three targets, so it runs from `just fuzz`
-and from `.github/workflows/fuzz.yml` (Linux, a dated nightly, 60
-seconds per target on a push or pull request that touches a fuzzed
-parser, 15 minutes nightly).
+machine other builds were loading. Fuzzing is not part of `just ci`: it
+needs the nightly toolchain and a sanitizer build of its own, about five
+minutes cold for these three targets, so it runs from `just fuzz` and
+from `.github/workflows/fuzz.yml` (Linux, a dated nightly, 60 seconds
+per target on a push or pull request that touches a fuzzed parser, 15
+minutes nightly).
 
 *Built, 2026-12-12 (M6 task 1C):* five more targets.
 
@@ -2316,8 +2316,8 @@ mechanics below are this document's and proposed.
   `cargo build --release -p kyubi`, and the workspace's
   `default-members` lists only shipping crates, so a bare `cargo build`
   at the root builds the shipping set. `--workspace` ignores
-  `default-members`, so recipes that pass it (`just lint`, `just test`)
-  run in debug and never produce an artifact that ships.
+  `default-members`, so recipes that pass it (`just clippy`,
+  `just test`) run in debug and never produce an artifact that ships.
 - **CI proof that the release binary lacks it.** The release job (a)
   asks Cargo for `kyubi`'s dependency graph and features under the
   release feature set and fails if any dev crate is in it
@@ -3396,7 +3396,7 @@ and automation. Where the two differ, ui-and-keyboard.md wins:
 
 **Proposed.** This list is the plan. Per
 [AGENTS.md](../AGENTS.md#committing), a recipe is documented there only
-once it runs. These exist: `fmt`, `lint`, `test`, `verify`, `check` and
+once it runs. These exist: `fmt`, `clippy`, `test`, `verify`, `ci` and
 `automation-build` since M0 and M1, `e2e-setup`, `e2e`, `e2e-up` and
 `e2e-down` since 2026-11-30, in part
 ([One command](#a-throwaway-local-homeserver)), and `test-ui`,
@@ -3413,17 +3413,17 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | Recipe | Runs | Needs |
 |---|---|---|
 | `just fmt` | rumdl, `cargo fmt` on both workspaces, verusfmt, skill mirror | exists today for Markdown; the rest is planned |
-| `just lint` | clippy on both workspaces with warnings denied, lint canaries, `cargo deny check` | toolchain |
+| `just clippy` | clippy on both workspaces with warnings denied, lint canaries, `cargo deny check` | toolchain |
 | `just test` | `cargo nextest run --workspace --locked` on both workspaces, snapshot tests through `cargo insta test --check --unreferenced=reject`, then `cargo test --doc` | toolchain, nextest, cargo-insta |
 | `just test-ui` | the GPUI view tests alone, passing `SEED` and `ITERATIONS` through | toolchain |
 | `just snapshots` | `cargo insta pending-snapshots` | cargo-insta |
 | `just verify` | `cargo verus verify` with `--no-cheating` on `kyubi-core`, `kyubi-socks` and, since 2026-12-07, the island crates `kyubi-settings` and `kyubi-media` ([verification.md](verification.md#ci)) | Verus release |
-| `just verify-heavy` | the same gate on the island crates `kyubi-matrix` and `kyubi-tor`, whose graphs hold matrix-sdk and arti; CI's `verify` job runs it on Linux (passing on master, run 49137744976, 2026-12-13) and on Windows, where it sets cargo's layout opt-out because the Verus driver misreads the argument file cargo passes for a long command line, passing there since CI run 49147685512 (2026-12-13) ([verus.md](implementation/verus.md#the-rustc-argument-file-on-windows-2026-12-13)); `just quick` and `just check` do not run it ([verification.md](verification.md#verified-islands)) | Verus release |
-| `just check` | `sweep`, `md-check`, `skills-check`, `reuse`, format check, `lint`, `deny`, `test`, `verify`, `erasure`: every job of `ci.yml` but `e2e`, here; since 2026-12-06 for reproducing a CI failure, not before each commit | all of the above |
-| `just fast` | the checks that build nothing, while iterating (D83): `md-check`, `skills-check`, `reuse`, the format check of the Rust files changed since the merge base with `origin/master` (`fmt-check-changed`), `api-check`; exists since 2026-12-12 | toolchain, verusfmt |
-| `just quick` | the checks `quick.yml` and `quick-verus.yml` make of a branch, here ([CI while you work](#ci-while-you-work)): `just fast`, then of clippy on both workspaces with warnings denied, `verify` and `erasure` only the stages the changes since the merge base with `origin/master` can affect (`scripts/quick-plan.py`, D83, since 2026-12-12; `just quick-all` runs every stage), all built into the worktree's own `<worktree>/target/quick` (`scripts/quick-target.sh`; `KYUBI_QUICK_TARGET` names another; one directory per worktree since 2026-12-07), which a new worktree's first run seeds with the main checkout's units of the registry crates (`scripts/quick-seed.py`, [Q156](open-questions.md#for-the-user)), swept first once a day; exists since 2026-12-06 | toolchain, Verus |
-| `just quick-plan-test` | checks which cargo stages and which files' format check `just quick` and `just fast` choose for fixed lists of changed paths, and which paths count as changed in a throwaway git repository (`scripts/quick-plan-test.py`, D83); CI's verify jobs run it; exists since 2026-12-12 | toolchain, git |
-| `just quick-target-test` | shows in a throwaway repository with two worktrees that one shared target directory gives a worktree the other's clippy result, and that `just quick`'s directory per worktree gives each its own ([One target directory per worktree](#one-target-directory-per-worktree)); CI's verify jobs run it; exists since 2026-12-07 | toolchain, git |
+| `just verify-heavy` | the same gate on the island crates `kyubi-matrix` and `kyubi-tor`, whose graphs hold matrix-sdk and arti; CI's `verify` job runs it on Linux (passing on master, run 49137744976, 2026-12-13) and on Windows, where it sets cargo's layout opt-out because the Verus driver misreads the argument file cargo passes for a long command line, passing there since CI run 49147685512 (2026-12-13) ([verus.md](implementation/verus.md#the-rustc-argument-file-on-windows-2026-12-13)); `just check` and `just ci` do not run it ([verification.md](verification.md#verified-islands)) | Verus release |
+| `just ci` | `sweep`, `md-check`, `skills-check`, `reuse`, format check, `clippy`, `deny`, `test`, `verify`, `erasure`: every job of `ci.yml` but `e2e`, here; since 2026-12-06 for reproducing a CI failure, not before each commit | all of the above |
+| `just lint` | the checks that build nothing, while iterating (D83): `md-check`, `skills-check`, `reuse`, the format check of the Rust files changed since the merge base with `origin/master` (`fmt-check-changed`), `api-check`; exists since 2026-12-12 | toolchain, verusfmt |
+| `just check` | the checks `check.yml` and `check-verus.yml` make of a branch, here ([CI while you work](#ci-while-you-work)): `just lint`, then of clippy on both workspaces with warnings denied, `verify` and `erasure` only the stages the changes since the merge base with `origin/master` can affect (`scripts/check-plan.py`, D83, since 2026-12-12; `just check all` runs every stage), all built into the worktree's own `<worktree>/target/check` (`scripts/check-target.sh`; `KYUBI_CHECK_TARGET` names another; one directory per worktree since 2026-12-07), which a new worktree's first run seeds with the main checkout's units of the registry crates (`scripts/check-seed.py`, [Q156](open-questions.md#for-the-user)), swept first once a day; exists since 2026-12-06 | toolchain, Verus |
+| `just check-plan-test` | checks which cargo stages and which files' format check `just check` and `just lint` choose for fixed lists of changed paths, and which paths count as changed in a throwaway git repository (`scripts/check-plan-test.py`, D83); CI's verify jobs run it; exists since 2026-12-12 | toolchain, git |
+| `just check-target-test` | shows in a throwaway repository with two worktrees that one shared target directory gives a worktree the other's clippy result, and that `just check`'s directory per worktree gives each its own ([One target directory per worktree](#one-target-directory-per-worktree)); CI's verify jobs run it; exists since 2026-12-07 | toolchain, git |
 | `just land -F <file>` | checks HEAD on CI as one commit on the latest master and lands that commit ([CI as the gate](#ci-as-the-gate)); exists since 2026-12-17 | `gh`, logged in, with the right to push |
 | `just land-test` | tests landing and installing in throwaway directories; CI's verify jobs run it; exists since 2026-12-17 | git |
 | `just gh <args>` | `gh` on this clone's `origin` (`scripts/origin_repo.py`); exists since 2026-12-17 | `gh`, logged in |
@@ -3471,12 +3471,12 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 
 *Built, 2026-12-02:* `.github/workflows/ci.yml` runs on every push to
 `master` and every pull request, on Linux and Windows: fmt and the
-Markdown checks, lint, test, verify and erasure, and e2e on Linux. A
+Markdown checks, clippy, test, verify and erasure, and e2e on Linux. A
 newer push to the same ref cancels the run still going for an older one.
-macOS lint and test run in `.github/workflows/ci-macos.yml`, nightly at
-03:17 UTC and when started by hand, because GitHub's macOS arm64 runners
-turned every per-push macOS job away for capacity on 2026-12-02. A
-failed nightly run opens an issue labelled `ci-macos`, or comments on
+macOS clippy and test run in `.github/workflows/ci-macos.yml`, nightly
+at 03:17 UTC and when started by hand, because GitHub's macOS arm64
+runners turned every per-push macOS job away for capacity on 2026-12-02.
+A failed nightly run opens an issue labelled `ci-macos`, or comments on
 the open one, and since 2026-12-17 the next nightly run that passes
 closes it; a run cancelled for want of a runner does neither. The rows
 above marked for every PR are the plan; what `ci.yml` runs is the list
@@ -3594,17 +3594,17 @@ rule does not filter loopback
 push to any branch but `master` and `ci/*` gets two runs, on Linux
 alone:
 
-- `quick.yml`: `just fast`, and clippy on each workspace the branch's
+- `check.yml`: `just lint`, and clippy on each workspace the branch's
   changes touch. Clippy type-checks everything the compiler would. Its
   first run, on 2026-12-17 (49998423947, both workspaces), took 93 s: 30
   s of clippy, 24 s restoring the dependencies' cache and 19 s
   installing system libraries, which are now installed only when a
   dependency has to be built.
-- `quick-verus.yml`: Verus and the erasure build on each verified crate
+- `check-verus.yml`: Verus and the erasure build on each verified crate
   the changes reach. It takes minutes when `kyubi-core` changed, so it
   is a run of its own.
 
-`scripts/quick-plan.py` chooses the stages as it does for `just quick`
+`scripts/check-plan.py` chooses the stages as it does for `just check`
 ([D83](architecture.md#decision-records)), and a change to documentation
 alone compiles nothing. Neither run gates anything, and nobody waits for
 them. They are there so that an agent hears of broken code while it
@@ -3890,28 +3890,28 @@ accounts: an agent installs it and does not start, drive or stop it.
 ### What an agent runs before committing
 
 **Decided** with [D93](architecture.md#decision-records), consistent
-with [AGENTS.md](../AGENTS.md#committing): `just fmt`, then `just fast`,
+with [AGENTS.md](../AGENTS.md#committing): `just fmt`, then `just lint`,
 which build nothing, and commit when they pass. Code is compiled, tested
 and verified on CI, during the work as feedback
 ([CI while you work](#ci-while-you-work)) and once as the gate
-([CI as the gate](#ci-as-the-gate)). `just fast` checks Markdown, the
+([CI as the gate](#ci-as-the-gate)). `just lint` checks Markdown, the
 skill mirror, REUSE, the format of the Rust files changed since the
 merge base with `origin/master`, and runs the Verus API scan.
 
 The recipes that compile still work locally, for a person who prefers
-them or asks an agent to use them. `just quick` adds to `just fast` the
+them or asks an agent to use them. `just check` adds to `just lint` the
 cargo stages the changes can affect: clippy on each workspace whose
 crates or build configuration changed, with warnings denied,
 `cargo verus verify` on each verified crate whose sources or path
 dependencies changed, and the erasure build of `kyubi-core` or
 `kyubi-socks` when it changed. A change to the justfile, the toolchain
-pin, `.cargo/` or the `quick` scripts runs every stage, as
-`just quick-all` does. `scripts/quick-plan.py` decides;
+pin, `.cargo/` or the `check-*` scripts runs every stage, as
+`just check all` does. `scripts/check-plan.py` decides;
 [development.md](development.md#just-recipes) lists its rules, and
-`just quick-plan-test` checks them. `just check` is CI's lint, test and
-verify jobs. A cold `just quick` took 25 min 27 s and 3.2 GB in a new
+`just check-plan-test` checks them. `just ci` is CI's clippy, test and
+verify jobs. A cold `just check` took 25 min 27 s and 3.2 GB in a new
 worktree (2026-12-06, a laptop-class Windows machine shared with other
-builds), and a cold `just check` needs about 10 GB a worktree.
+builds), and a cold `just ci` needs about 10 GB a worktree.
 
 In addition:
 
@@ -3951,25 +3951,25 @@ in Linux CI (the Synapse and MAS tests on Windows), no elevation.
 ### One target directory per worktree
 
 **Answered by the owner** on 2026-12-07
-([Q156](open-questions.md#for-the-user)): `just quick` builds into the
-worktree's own `target/quick`, which `scripts/quick-target.sh` names
-(`KYUBI_QUICK_TARGET` overrides), and a new worktree's directory is
+([Q156](open-questions.md#for-the-user)): `just check` builds into the
+worktree's own `target/check`, which `scripts/check-target.sh` names
+(`KYUBI_CHECK_TARGET` overrides), and a new worktree's directory is
 seeded from the main checkout's. Until then every git worktree of a
-checkout built into the main checkout's `target/quick`, and that gave
-wrong answers. On 2026-12-07 a worktree's `just quick` passed a commit
+checkout built into the main checkout's `target/check`, and that gave
+wrong answers. On 2026-12-07 a worktree's `just check` passed a commit
 clippy refuses, its Verus gate exited 0 without verifying, and clippy
 failed on a field that existed only in another worktree's source
 (TODO.md, Done, "`just quick` in the shared `target/quick`").
 
-The cause, inferred at the time, is shown by `just quick-target-test`.
+The cause, inferred at the time, is shown by `just check-target-test`.
 Cargo hashes a workspace member by its path relative to the workspace,
 so two worktrees' copies of a crate are one unit in one target
 directory. It takes the unit as fresh when the last build, whichever
 worktree made it, is newer than this worktree's sources, then replays
 that build's diagnostics and checks dependent crates against its code.
 
-**Seeding.** When the directory does not exist yet, `just quick` runs
-`scripts/quick-seed.py`, which copies the main checkout's units of every
+**Seeding.** When the directory does not exist yet, `just check` runs
+`scripts/check-seed.py`, which copies the main checkout's units of every
 crate that is not a workspace member, keeping their files' times, while
 it holds cargo's locks on the source's profiles. It copies none of the
 members' units (both workspaces' members, from
@@ -3983,7 +3983,7 @@ and the first run builds everything. The copy is a plain one (Python's
 file in place would then change the main checkout's copy too (not
 tested).
 
-**The test.** `just quick-target-test` builds a toy crate, which uses a
+**The test.** `just check-target-test` builds a toy crate, which uses a
 crate outside the workspace standing in for a registry dependency, in a
 throwaway repository with three worktrees, one of which adds a clippy
 warning and one another. In one shared directory a worktree's run
@@ -4001,7 +4001,7 @@ agents' builds sharing it, at master `2e75c6e`:
 | First run in a new worktree | Wall time | Directory |
 |---|---|---|
 | unseeded (clippy, Verus and erasure run directly) | about 51 min: clippy 25 min 6 s and 10 min 33 s, Verus 8 min 28 s and 4 min 11 s, erasure 2 min 31 s | 3.2 GB, 14,024 files |
-| seeded, `just quick` whole | 11 min 16 s: the Markdown, REUSE and format checks about 5 min, the seed 87 s (2.5 GB copied, the units of 23 members left out), clippy 1 min 27 s and 25 s, Verus 2 min 43 s and 23 s, erasure 28 s | 3.3 GB, 14,031 files |
+| seeded, `just check` whole | 11 min 16 s: the Markdown, REUSE and format checks about 5 min, the seed 87 s (2.5 GB copied, the units of 23 members left out), clippy 1 min 27 s and 25 s, Verus 2 min 43 s and 23 s, erasure 28 s | 3.3 GB, 14,031 files |
 
 In the seeded run cargo checked only kyubi's own crates and the vendored
 `gpui_tokio`; every registry crate was fresh, and both Verus runs
@@ -4011,11 +4011,11 @@ clippy on that function's `dead_code` warning, as it must (the seed took
 55 s that time). Seeding saves time, not space: each worktree's
 directory is as large as an unseeded one.
 
-`just quick` sweeps its own directory at most once a day (a `.swept`
+`just check` sweeps its own directory at most once a day (a `.swept`
 stamp inside it, which the seed writes too, since the copies keep their
 old times), as the sweep reads every file: a dry run over six worktrees'
 directories took about two and a half minutes on 2026-12-07.
-`just sweep` with no arguments visits the `target/quick` of every
+`just sweep` with no arguments visits the `target/check` of every
 worktree `git worktree list` names, so a finished worktree's directory
 goes once nothing has built in it for 72 hours. A worktree removed with
 `git worktree remove` takes its directory with it (tried 2026-12-07).
@@ -4042,8 +4042,8 @@ raised here.
   development machine for the OS-level leak tier still needs the user's
   go-ahead, and no question records it.
 - Answered by the user on 2026-12-07:
-  [Q156](open-questions.md#for-the-user) (each worktree's `just quick`
-  builds in a `target/quick` of its own, seeded from the main
+  [Q156](open-questions.md#for-the-user) (each worktree's `just check`
+  builds in a `target/check` of its own, seeded from the main
   checkout's).
 - For the user: [Q84](open-questions.md#for-the-user) (Kani),
   [Q85](open-questions.md#for-the-user) (a separate Windows session for

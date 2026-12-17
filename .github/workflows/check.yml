@@ -5,13 +5,13 @@
 # you work): on every push to a working branch, the checks its changes can
 # affect, on Linux alone. It gates nothing and nobody waits for it: what
 # it leaves out (Windows, the tests, rustdoc, the end-to-end tiers) runs in
-# ci.yml before a feature lands. Verus is quick-verus.yml, so that its minutes
+# ci.yml before a feature lands. Verus is check-verus.yml, so that its minutes
 # do not hold back this run's result. Each job chooses its own stages with
-# scripts/quick-plan.py, as `just quick` does, so none waits for another, and
+# scripts/check-plan.py, as `just check` does, so none waits for another, and
 # a change to documentation installs and compiles nothing.
 # Actions are pinned by commit SHA; each comment names the tag the SHA was
 # read from.
-name: quick
+name: check
 
 on:
   push:
@@ -23,20 +23,20 @@ permissions:
 
 # A newer push to the same branch cancels the run still going for an older one.
 concurrency:
-  group: quick-${{ github.ref }}
+  group: check-${{ github.ref }}
   cancel-in-progress: true
 
 # The same variables as ci.yml: rust-cache hashes them into the cache key, and
-# `check` reads the cache ci.yml's `lint` saves.
+# `clippy` reads the cache ci.yml's `clippy` saves.
 env:
   CARGO_BUILD_WARNINGS: deny
   CARGO_TERM_COLOR: always
   VERUS_VERSION: 0.2026.11.22.1ce6a59 # for the whole format check
 
 jobs:
-  # `just fast`: Markdown, the skill mirror, REUSE, the format of the Rust
+  # `just lint`: Markdown, the skill mirror, REUSE, the format of the Rust
   # files that changed, the Verus API scan.
-  fast:
+  lint:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,15 +54,15 @@ jobs:
         id: fmt
         run: |
           status=0
-          uv run --no-project python scripts/quick-plan.py --fmt-check --dry-run || status=$?
+          uv run --no-project python scripts/check-plan.py --fmt-check --dry-run || status=$?
           [ "$status" -eq 3 ] && echo "whole=true" >> "$GITHUB_OUTPUT"
           exit 0
       - if: steps.fmt.outputs.whole == 'true'
         run: .github/scripts/install-verus.sh x86-linux c955d5958877f4f907cce80aa996d4239a481984829d82e325938c7bf242b0db
-      - run: just fast
+      - run: just lint
 
   # Type checking and lints: clippy on each workspace the changes touch.
-  check:
+  clippy:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,12 +75,12 @@ jobs:
           tool: just@1.59.0
       - name: Which workspaces changed?
         id: plan
-        run: echo "stages=$(just quick-stages clippy)" >> "$GITHUB_OUTPUT"
+        run: echo "stages=$(just check-stages clippy)" >> "$GITHUB_OUTPUT"
       - if: steps.plan.outputs.stages != ''
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # ci.yml's `lint` cache: the same key and the same workspaces.
-          shared-key: lint
+          # ci.yml's `clippy` cache: the same key and the same workspaces.
+          shared-key: clippy
           workspaces: |
             . -> target
             tor -> target

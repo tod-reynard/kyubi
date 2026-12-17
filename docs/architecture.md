@@ -2759,3 +2759,31 @@ aside a second navigator as a layout of its own
 Reason: the owner's choice. The navigator shows what the window is
 signed in to and how to add an account, so a window without it, or with
 two, was a state a key press could reach and nobody wanted.
+
+### D95. The checks are named for what they do: `lint`, `check`, `ci` (accepted)
+
+The owner chose it on 2026-12-17. It renames recipes and changes nothing
+they run, except that `just check all` replaces `just quick-all`.
+
+| Before | Now | What it is |
+|---|---|---|
+| `just fast` | `just lint` | Everything that builds nothing; with `just fmt`, the local gate (D93) |
+| `just quick` | `just check` | `just lint`, then clippy and Verus on what the branch changed |
+| `just quick-all` | `just check all` | The same on everything |
+| `just check` | `just ci` | CI's jobs but the end-to-end tiers, to reproduce a CI failure |
+| `just lint` | `just clippy` | Clippy, rustdoc and the lint canary |
+
+What was named after them follows: `check.yml` and `check-verus.yml`
+(`quick.yml`, `quick-verus.yml`), `scripts/check-*` (`quick-*`),
+`target/check` (`target/quick`), the `KYUBI_CHECK_*` variables
+(`KYUBI_QUICK_*`), and the `clippy` job of `ci.yml` and `ci-macos.yml`
+(`lint`).
+
+Two names changed meaning, `just check` and `just lint`. Records before
+this one, the verification ledger, research, audits, answered questions
+and TODO.md's Done items keep the names of their day; read them with the
+table.
+
+Reason: `quick` and `fast` each named a speed, relative to a recipe that
+was slower at the time, and said nothing about what ran. `just check`
+now means about what `cargo check` leads one to expect.

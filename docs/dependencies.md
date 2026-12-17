@@ -279,7 +279,7 @@ yet on the development machine still needs the user's go-ahead.
 | `cargo-insta` | 1.49.0 | 2026-10-03 | Apache-2.0 | 1.66.0 | cargo-binstall (installed 2026-12-06) | `cargo insta review` for insta snapshots ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)) |
 | `cargo-fuzz` | 0.13.2 | 2026-06-09 | MIT OR Apache-2.0 | not declared | cargo-binstall (installed 2026-12-06); runs on a nightly toolchain | fuzz targets in `fuzz/` ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)); Linux CI, and Windows with MSVC's AddressSanitizer runtime ([Q94](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-06) |
 | `kani-verifier` | 0.68.0 | 2026-09-16 | MIT OR Apache-2.0 | not declared | `cargo install`, then `cargo kani setup` (not installed) | candidate only: bounded model checking of shell parsers (below; [Q84](open-questions.md#for-the-user)) |
-| `rumdl` | 0.3.8 | 2026-11-27 | MIT | 1.98.0 | nothing: the `justfile` pins it and runs `uvx rumdl@0.3.8` | Markdown formatter and linter for every `.md` file (`just fmt`, `just check`), with settings in `.rumdl.toml` |
+| `rumdl` | 0.3.8 | 2026-11-27 | MIT | 1.98.0 | nothing: the `justfile` pins it and runs `uvx rumdl@0.3.8` | Markdown formatter and linter for every `.md` file (`just fmt`, `just ci`), with settings in `.rumdl.toml` |
 
 All rows are API (crates.io, 2026-11-28; the cargo-insta, cargo-fuzz and
 kani-verifier rows were read again on 2026-11-29 and had not changed).

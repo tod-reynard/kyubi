@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: 2026 The Kyubi contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# quick.yml's other half (D93): on a push to a working branch, Verus on
+# check.yml's other half (D93): on a push to a working branch, Verus on
 # the verified crates its changes reach, on Linux. It gates nothing. One
 # module alone is faster through on-ci.yml
 # (docs/implementation/verus.md, On CI).
 # Actions are pinned by commit SHA; each comment names the tag the SHA was
 # read from.
-name: quick-verus
+name: check-verus
 
 on:
   push:
@@ -20,7 +20,7 @@ permissions:
 
 # A newer push to the same branch cancels the run still going for an older one.
 concurrency:
-  group: quick-verus-${{ github.ref }}
+  group: check-verus-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -43,7 +43,7 @@ jobs:
           tool: just@1.59.0
       - name: Which verified crates changed?
         id: plan
-        run: echo "stages=$(just quick-stages verus erasure)" >> "$GITHUB_OUTPUT"
+        run: echo "stages=$(just check-stages verus erasure)" >> "$GITHUB_OUTPUT"
       - if: steps.plan.outputs.stages != ''
         run: .github/scripts/install-verus.sh x86-linux c955d5958877f4f907cce80aa996d4239a481984829d82e325938c7bf242b0db
       # Every stage runs, so one failing proof does not hide another.
