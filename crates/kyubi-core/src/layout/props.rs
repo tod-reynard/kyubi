@@ -173,9 +173,9 @@ pub proof fn lemma_lt16_open_stays_out_of_docks(
 }
 
 /// LT-20: a preview open leaves focus and the focus history as they were,
-/// marks the new panel as the opener's preview unless it landed in the
-/// focused group, leaves no other panel with that mark, and clears a zoom
-/// on any group but the one the panel landed in.
+/// marks the new panel as the opener's preview, also when it landed in the
+/// focused group (D99), leaves no other panel with that mark, and clears a
+/// zoom on any group but the one the panel landed in.
 pub proof fn lemma_lt20_preview_open_keeps_focus(
     m: LayoutModel,
     m2: LayoutModel,
@@ -190,7 +190,7 @@ pub proof fn lemma_lt20_preview_open_keeps_focus(
     ensures
         m2.focus == m.focus,
         m2.mru == m.mru,
-        m2.info[p].group != m.focus ==> m2.info[p].opened_by == Some((from, OpenedAs::Preview)),
+        m2.info[p].opened_by == Some((from, OpenedAs::Preview)),
         forall|q: PanelId| #[trigger]
             m2.info.contains_key(q) && q != p ==> m2.info[q].opened_by != Some(
                 (from, OpenedAs::Preview),
@@ -199,26 +199,88 @@ pub proof fn lemma_lt20_preview_open_keeps_focus(
 {
 }
 
-/// LT-20: the next open from a navigation panel that makes a panel takes
-/// its preview's place. When `u` is `from`'s preview, in a region the
-/// opening rules allow, the plan of any open but a thread open is to
-/// replace `u`.
-pub proof fn lemma_lt20_next_open_replaces_preview(
+/// LT-20, as amended by D99: a focused preview is a preview like any
+/// other. `m1` is `m` after focus moved to the group of `from`'s preview
+/// `u`, where `u` is the active tab, and `m2` is `m1` after `from`
+/// previewed another context. `u` carried its mark through the focus move;
+/// the new panel stands where `u` stood, is the focused panel and carries
+/// the mark; `u` is the only panel that left. So reading one room after
+/// another leaves one tab.
+pub proof fn lemma_lt20_a_focused_preview_is_replaced_in_place(
     m: LayoutModel,
+    m1: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    u: PanelId,
+    facts: PanelFacts,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        m1.wf(),
+        is_marked(m, u, from, OpenedAs::Preview),
+        u != from,
+        focused_post(m, m1, m.info[u].group),
+        m1.focused_panel() == u,
+        allowed_region(m, from, m.panel_region(u)),
+        forall|x: PanelId| #[trigger]
+            m.info.contains_key(x) ==> m.info[x].facts.context != facts.context,
+        open_post(m1, m2, from, facts, OpenKind::Preview, p, next),
+    ensures
+        is_marked(m1, u, from, OpenedAs::Preview),
+        m2.info.dom() == m.info.dom().remove(u).insert(p),
+        m2.tabs(m.info[u].group).len() == m.tabs(m.info[u].group).len(),
+        m2.focused_panel() == p,
+        is_marked(m2, p, from, OpenedAs::Preview),
+{
+}
+
+/// LT-20, as amended by D99: what keeps a preview. A `Target` or `Beside`
+/// open of the context the preview `u` shows, which is what a double click
+/// on its room asks for, leaves it an ordinary tab where it was: no panel
+/// comes or goes, its group has the same tabs, and it is focused.
+pub proof fn lemma_lt20_open_keeps_the_preview_it_finds(
+    m: LayoutModel,
+    m2: LayoutModel,
     from: PanelId,
     facts: PanelFacts,
     kind: OpenKind,
+    u: PanelId,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        found(m, facts.context) == Some(u),
+        kind is Target || kind is Beside,
+        open_post(m, m2, from, facts, kind, p, next),
+    ensures
+        p == u,
+        forall|by: PanelId| !is_marked(m2, u, by, OpenedAs::Preview),
+        m2.info.dom() == m.info.dom(),
+        m2.tabs(m.info[u].group) == m.tabs(m.info[u].group),
+        m2.focused_panel() == u,
+{
+}
+
+/// LT-20: the next preview from a navigation panel takes its preview's
+/// place. When `u` is `from`'s preview, in a region the opening rules
+/// allow, the plan of a preview open that makes a panel is to replace `u`.
+pub proof fn lemma_lt20_next_preview_replaces_preview(
+    m: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
     u: PanelId,
 )
     requires
         m.core(),
         found(m, facts.context) is None,
-        kind !is Thread,
         is_marked(m, u, from, OpenedAs::Preview),
         u != from,
         allowed_region(m, from, m.panel_region(u)),
     ensures
-        open_plan(m, from, facts, kind) == OpenPlan::Replace(u),
+        open_plan(m, from, facts, OpenKind::Preview) == OpenPlan::Replace(u),
 {
     let c = choose|x: PanelId| is_marked(m, x, from, OpenedAs::Preview);
     assert(is_marked(m, c, from, OpenedAs::Preview));
@@ -226,6 +288,70 @@ pub proof fn lemma_lt20_next_open_replaces_preview(
         reveal(LayoutModel::marks_unique);
         assert(m.info[c].opened_by == m.info[u].opened_by);
     }
+}
+
+/// LT-20: only a preview takes a preview's place (rule 4 of "Where an open
+/// lands"). When `from`, whose preview is `u`, opens another context to
+/// keep, `u` stays where it was and stays `from`'s preview; the new panel
+/// is another one, is focused and has no mark, so `from` has one preview
+/// still (WF-12). `u` is no start panel, which any open may replace.
+pub proof fn lemma_lt20_a_kept_open_leaves_the_preview(
+    m: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    kind: OpenKind,
+    u: PanelId,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        found(m, facts.context) is None,
+        kind is Target || kind is Beside,
+        is_marked(m, u, from, OpenedAs::Preview),
+        m.info[u].facts.role !is Start,
+        open_post(m, m2, from, facts, kind, p, next),
+    ensures
+        is_marked(m2, u, from, OpenedAs::Preview),
+        m2.info[u].facts == m.info[u].facts,
+        m2.info[u].group == m.info[u].group,
+        p != u,
+        m2.info[p].opened_by is None,
+        m2.focused_panel() == p,
+        forall|q: PanelId| is_marked(m2, q, from, OpenedAs::Preview) ==> q == u,
+{
+}
+
+/// LT-20: `v` beside a preview splits. The opener has no target link, and
+/// its opens land in the group of its preview `u`, as when the centre has
+/// no other. An open of kind `Beside` then leaves that group with the tabs
+/// it had, and the new panel is alone in a new group.
+pub proof fn lemma_lt20_a_split_beside_a_preview_makes_a_group(
+    m: LayoutModel,
+    m2: LayoutModel,
+    from: PanelId,
+    facts: PanelFacts,
+    axis: Axis,
+    side: Side,
+    u: PanelId,
+    p: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        found(m, facts.context) is None,
+        is_marked(m, u, from, OpenedAs::Preview),
+        m.info[u].facts.role !is Start,
+        link_target(m, from) is None,
+        default_target(m, from) == OpenTarget::Group(m.info[u].group),
+        open_post(m, m2, from, facts, OpenKind::Beside(axis, side), p, next),
+    ensures
+        m2.tabs(m.info[u].group) == m.tabs(m.info[u].group),
+        m2.info[p].group != m.info[u].group,
+        m2.tabs(m2.info[p].group) == seq![p],
+        is_marked(m2, u, from, OpenedAs::Preview),
+{
 }
 
 /// LT-20, LT-30: an open that replaces panel `u` puts the new panel in
@@ -719,6 +845,60 @@ pub proof fn lemma_lt32_no_panel_of_the_account_remains(
         m.info.contains_key(q) && bound_to(m.info[q].facts, a) ==> !m2.info.contains_key(q),
         m.info.contains_key(q) && !bound_to(m.info[q].facts, a) ==> m2.info.contains_key(q)
             && m2.info[q].facts == m.info[q].facts && m2.info[q].group == m.info[q].group,
+{
+}
+
+/// LT-32, LT-20, LT-30: a removed account takes no other account's preview
+/// or thread panel with it. The panel `q` that stays and that `opener`
+/// opened keeps its mark while `opener` stays, and has none when `opener`
+/// was the removed account's.
+pub proof fn lemma_lt32_other_accounts_keep_their_marks(
+    m: LayoutModel,
+    m2: LayoutModel,
+    a: AcctRef,
+    next: nat,
+    next2: nat,
+    start_key: ContextKey,
+    q: PanelId,
+    opener: PanelId,
+    kind: OpenedAs,
+)
+    requires
+        close_account_post(m, m2, a, next, next2, start_key),
+        m.info.contains_key(q),
+        !bound_to(m.info[q].facts, a),
+        m.info.contains_key(opener),
+        m.info[q].opened_by == Some((opener, kind)),
+    ensures
+        m2.info[q].opened_by == (if bound_to(m.info[opener].facts, a) {
+            None
+        } else {
+            Some((opener, kind))
+        }),
+{
+}
+
+/// LT-31, LT-20: to send as another account whose timeline of the room is
+/// open already focuses that panel and changes no panel's record, so a
+/// preview that is found stays one.
+pub proof fn lemma_lt31_an_open_panel_is_only_focused(
+    m: LayoutModel,
+    m2: LayoutModel,
+    p: PanelId,
+    facts: PanelFacts,
+    q: PanelId,
+    r: PanelId,
+    next: nat,
+)
+    requires
+        m.wf(),
+        found(m, facts.context) == Some(q),
+        replace_context_post(m, m2, p, facts, r, next),
+    ensures
+        r == q,
+        m2.info == m.info,
+        m2.links == m.links,
+        m2.focused_panel() == q,
 {
 }
 

@@ -21,7 +21,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Window, container_query, div, list, px, relative,
 };
 use gpui_base::input::{Textarea, TextareaState};
-use kyubi_core::layout::PanelId;
+use kyubi_core::layout::{NodeView, PanelId};
 use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::AccountState;
@@ -35,6 +35,7 @@ use super::{DrawnRows, Workspace, hints, labels, row_actions, send_as, send_stat
 use crate::a11y;
 use crate::accounts::{self, AccountModel, Reader, Text, composer};
 use crate::actions;
+use crate::actions::panel::What;
 use crate::assets::{Icon, MONO, icon};
 use crate::module_rows;
 use crate::theme::{RADIUS_CONTROL, scaled};
@@ -144,7 +145,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .size_full()
-            .child(self.render_timeline_header(p, account, room, model, &room_name))
+            .child(self.render_timeline_header(panel, account, room, model, &room_name))
             .child(
                 div()
                     .flex()
@@ -204,7 +205,7 @@ impl Workspace {
     }
 
     /// The room as the account's lists hold it.
-    fn timeline_entry(model: &AccountModel, room: RoomKey) -> Option<&RoomEntry> {
+    pub(super) fn timeline_entry(model: &AccountModel, room: RoomKey) -> Option<&RoomEntry> {
         model
             .rooms
             .iter()
@@ -216,15 +217,22 @@ impl Workspace {
     /// topic, whether it is encrypted, and the panel's buttons. The account
     /// it is seen through is its colour down the left edge (D38); its name
     /// is in the label and its user ID in the tooltip and the composer.
+    ///
+    /// Where the panel has no tab, the header stands in for it: the name is
+    /// slanted while the panel is a preview, a double click or the button
+    /// keeps it (D99), and dragging it moves the panel (D100).
     fn render_timeline_header(
         &self,
-        p: u64,
+        panel: PanelId,
         account: usize,
         room: RoomKey,
         model: &AccountModel,
         room_name: &str,
     ) -> AnyElement {
         let t = &self.tokens;
+        let p = panel.raw();
+        let alone = self.alone(panel);
+        let preview = self.layout.is_preview(panel);
         let entry = Self::timeline_entry(model, room);
         let topic = entry.and_then(|e| e.topic.as_deref()).map(|topic| {
             // One line: a topic's own line breaks would grow the header.
@@ -252,6 +260,73 @@ impl Workspace {
             )
         };
         let shown = self.members_shown(p);
+        let keep = actions::panel::KeepOpen { panel: Some(p) };
+        // The buttons are no part of it: a press that slips a little on one
+        // is still a click.
+        let grip = div()
+            .id(SharedString::from(format!("timeline-grip-{p}")))
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(9.));
+        let grip = if alone {
+            let keep = keep.clone();
+            self.draggable(grip, What::Panel(p), room_name.to_owned())
+                .on_click(move |event, window, cx| {
+                    if event.click_count() > 1 {
+                        window.dispatch_action(Box::new(keep.clone()), cx);
+                    }
+                })
+        } else {
+            grip
+        };
+        let keep = (alone && preview)
+            .then(|| button("keep", Icon::Pin, "Keep open", false, Box::new(keep)));
+        let heading = div()
+            .id(SharedString::from(format!("timeline-header-{p}")))
+            .role(Role::Heading)
+            .aria_label(format!(
+                "{room_name}, as {}{}{}",
+                model.label,
+                self.crypto_marks_label(account),
+                if preview { ", preview" } else { "" }
+            ))
+            .tooltip(tip(tooltip))
+            .flex_shrink(1.)
+            .min_w_0()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(9.))
+            .child(self.room_avatar(account, room, face, room_name, 24.))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(scaled(14.))
+                    .when(preview, gpui::Styled::italic)
+                    .child(room_name.to_owned()),
+            )
+            .children(self.crypto_marks(account, format!("timeline-header-{p}-crypto")));
+        // One line high: a topic with no room for a few words wraps out of
+        // sight instead of showing as dots.
+        let topic = div()
+            .flex_1()
+            .min_w_0()
+            .h(scaled(18.))
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .overflow_hidden()
+            .text_size(scaled(12.))
+            .line_height(scaled(18.))
+            .text_color(t.text_muted)
+            .child(div().h_full().w(px(1.)))
+            .children(topic.map(|topic| div().flex_1().min_w(scaled(90.)).truncate().child(topic)));
         div()
             .relative()
             .flex_none()
@@ -265,53 +340,7 @@ impl Workspace {
             .border_b_1()
             .border_color(t.divider)
             .child(account_edge(t.account(model.marker.colour), 4.))
-            .child(
-                div()
-                    .id(SharedString::from(format!("timeline-header-{p}")))
-                    .role(Role::Heading)
-                    .aria_label(format!(
-                        "{room_name}, as {}{}",
-                        model.label,
-                        self.crypto_marks_label(account)
-                    ))
-                    .tooltip(tip(tooltip))
-                    .flex_shrink(1.)
-                    .min_w_0()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(9.))
-                    .child(self.room_avatar(account, room, face, room_name, 24.))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(scaled(14.))
-                            .child(room_name.to_owned()),
-                    )
-                    .children(self.crypto_marks(account, format!("timeline-header-{p}-crypto"))),
-            )
-            .child(
-                // One line high: a topic with no room for a few words wraps
-                // out of sight instead of showing as dots.
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h(scaled(18.))
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .overflow_hidden()
-                    .text_size(scaled(12.))
-                    .line_height(scaled(18.))
-                    .text_color(t.text_muted)
-                    .child(div().h_full().w(px(1.)))
-                    .children(
-                        topic
-                            .map(|topic| div().flex_1().min_w(scaled(90.)).truncate().child(topic)),
-                    ),
-            )
+            .child(grip.child(heading).child(topic))
             .child(
                 // Always in the accessibility tree, drawn only when there
                 // is something to say.
@@ -332,6 +361,7 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .gap(px(3.))
+                    .children(keep)
                     .children(self.threads_button(p, account))
                     .child(
                         button(
@@ -359,6 +389,15 @@ impl Workspace {
                     )),
             )
             .into_any_element()
+    }
+
+    /// Whether `panel` is its group's only one, so that no tab is drawn.
+    fn alone(&self, panel: PanelId) -> bool {
+        let group = self.layout.group_of(panel);
+        matches!(
+            group.and_then(|g| self.layout.node(g)),
+            Some(NodeView::TabGroup { panels, .. }) if panels.len() == 1
+        )
     }
 
     /// The button that opens the room's thread list, where the threads

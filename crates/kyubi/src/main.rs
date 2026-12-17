@@ -74,7 +74,7 @@ const RECEIVE_FROM: &str = "encryption.receive_from";
 const THREADS_FLAG: &str = "features.threads";
 const THREADS_SUBSCRIPTIONS: &str = "threads.subscriptions";
 
-/// The default keymap's preset (D28), read once at startup.
+/// The default keymap's preset (D101), read once at startup.
 const KEYMAP_PRESET: &str = "keymap.preset";
 
 /// The longest start delay of an account (D11).
@@ -453,18 +453,22 @@ fn resolved_threading(settings: &Settings, context: &Context<'_>) -> Threading {
 }
 
 /// `keymap.preset` as the store resolves it, an application-scope setting
-/// (D28) read once: the default keymap of a session is bound at its start.
-/// The vim-like preset, the default, when the value does not resolve or is
-/// not `standard`: a keymap decides nothing the user's privacy rests on.
+/// (D101) read once: the default keymap of a session is bound at its start.
+/// The `kyubi` preset, the default, when the value does not resolve or names
+/// no other: a keymap decides nothing the user's privacy rests on.
 fn resolved_keymap_preset(settings: &Settings) -> KeymapPreset {
     let resolved = settings
         .stack(&Context::Window {
             profile: kyubi_core::settings::DEFAULT_PROFILE,
         })
         .and_then(|stack| stack.get(KEYMAP_PRESET));
-    match resolved {
-        Ok(resolved) if resolved.value.as_str() == Some("standard") => KeymapPreset::Standard,
-        _ => KeymapPreset::VimLike,
+    let Ok(resolved) = resolved else {
+        return KeymapPreset::default();
+    };
+    match resolved.value.as_str() {
+        Some("standard") => KeymapPreset::Standard,
+        Some("vim-like") => KeymapPreset::VimLike,
+        _ => KeymapPreset::Kyubi,
     }
 }
 

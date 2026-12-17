@@ -31816,3 +31816,322 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   contract. The drafts ran on CI without a commit: the command given to
   `on-ci.yml` carried the file, compressed, and unpacked it over the
   checkout's before it started Verus.
+
+### 2026-12-17, Workspace and layout tree (LT-20, D99), not verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  `kyubi-core::layout`. Attempted: LT-20 amended for
+  [D99](architecture.md#decision-records) (focus ends no preview), with
+  LT-34, LT-35 and LT-40 where they rest on it, and the new query
+  `is_preview`. Specified and frozen, and not proved: these contracts
+  were proved before and are not now, and the properties that rest on
+  them are unproved until the prover is done.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-5`, as the verus-specifier (D71)
+  in a T3 Code thread (Claude Code harness), in the worktree of the
+  thread that writes the shell's side. The session was told to read the
+  agent definition and act as it, and the harness ran it with a
+  reasoning-effort setting of 8, not the definition's. No switch of
+  model; the advisor tool was not called.
+- **Size**: changed contracts in twelve files of `layout`; three new
+  specification functions (`mark_left`, `marks_stay`,
+  `jump_focus_post`), one new public function with a stub body and two
+  new lemmas with empty bodies. Lines are for the prover's entry to
+  count.
+- **Effort**: one session for this entry and the next; its first clock
+  reading is 16:13 UTC. Nothing compiled on the machine (D93). Two
+  drafts ran on CI before the commit, pushed to the task's own branch.
+  The second had these statements: clippy passed on `kyubi-core` without
+  Verus, and Verus read every statement and answered 4361 verified and
+  29 errors, each of them an unmet postcondition or, in `finish`, an
+  unmet assertion. The specifier read each and found a missing proof or
+  a stub, not a false statement. Outside `drop.rs` they are in
+  `account.rs`, `focus.rs`, `keyboard.rs`, `local.rs`, `moves.rs`,
+  `open.rs`, `ops.rs`, `props.rs`, `read.rs`, `relocate.rs` and
+  `repair.rs`.
+- **Exec bugs a failed proof exposed**: none. The exec code met its old
+  contract; D99 changed the rule.
+- **Exec changed with the spec**: the code that ended a preview by focus
+  is deleted, in `finish`, `activate_op` and the end of `open`
+  (`open_settle`, which no longer takes the old focus). Left to the
+  prover: `is_preview`'s body, and `jump`, whose shared step with
+  `reopen_closed` still ends the mark of the panel it focuses.
+- **Second statements**: LT-20
+  `lemma_lt20_a_focused_preview_is_replaced_in_place` (the next open
+  from the navigator replaces the preview also when it has focus, and
+  focus is then on the new panel),
+  `lemma_lt20_open_keeps_the_preview_it_finds` (a `Target` or `Beside`
+  open of its context ends it), `lemma_lt20_preview_open_keeps_focus`
+  (the new panel is always marked), and the clause of `is_preview` by
+  the mark's opener. LT-35 has `jump_focus_post`, which says `info` is
+  equal; it has no second statement of that.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Slips: (1) `activate_op` ends the preview of a focused group's
+  new active tab, as before; (2) `finish` does; (3) a `Preview` open
+  whose panel lands in the focused group sets no mark; (4) `jump` ends
+  the mark; (5) `close` clears the marks of the panels that stay; (6)
+  `is_preview` answers for a `Thread` mark too; (7) `is_preview` answers
+  for the preview's opener; (8) `split_out` keeps the mark of the panel
+  it moves. Misreadings, each applied to the specification functions and
+  the body together: (9) focus still ends a preview unless it came by
+  `open`: the replacement lemma, whose focus is any; (10) an open of any
+  kind that finds a preview leaves it one: the lemma that it is kept;
+  (11) a preview in the focused group is not marked:
+  `lemma_lt20_preview_open_keeps_focus`; (12) `reopen_closed` leaves the
+  preview it finds one: not caught by a second statement, as it is a
+  reading.
+- **Second check**: none yet for the amended rule. The tests of LT-20
+  that stand were written from the old one, and those that expect focus
+  to end a preview must change with the shell. The row "Drops, and
+  previews since D99" of verification.md's *Property tests in the shell*
+  says what is owed, for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the specifier checked it against D99 and against
+  every place in `layout` that reads or writes `opened_by`. Audited the
+  same day (D89); the entry "Drops and previews, revised after the
+  audit" has the findings and their answers. Not reviewed by a person.
+  The component is not on the high-stakes list.
+- **Upgrade breakage**: none.
+- **Left unverified**: every function whose contract changed, until the
+  prover is done.
+- **Notes**: two weak contracts the
+  [L1 audit](audits/2026-12-16-core-specs/L1.md) found are closed on the
+  way, as they spoke of the same marks and as the drops need the first:
+  L1-2 (`move` may always refuse, or do nothing) by an exact
+  `plan_meets` and `move_err`, and the part of L1-10 that is about marks
+  for the edits that `marks_stay` and the equal `info` cover. The
+  private contracts that lead there need the same facts: `taken_out` on
+  the marks of the panels that stay, `plan_move` and `put_in` on their
+  refusals, and the lemmas that assume only `info_kept`. One of the 29
+  errors is not of this change: `lemma_equal_prefix` (`local.rs`, LT-7)
+  failed in both drafts with its text untouched, so its proof hangs on
+  what else the module holds, and it needs a firmer one.
+
+### 2026-12-17, Drops, not verified
+
+- **Component and properties**: [44. Drops](verification.md#44-drops),
+  in `kyubi-core::layout`'s `drop` module, a new module and a new
+  component for [D100](architecture.md#decision-records). Attempted:
+  DP-1 to DP-11 (the zone under the pointer, what is dragged, what is
+  refused, what a drop does on one's own group, on another and for a
+  room no panel shows, where a tab lands, the sidebar, why the edit may
+  be refused, the move by key, totality). Specified and frozen; none is
+  proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: as the entry before this one.
+- **Model and effort**: as the entry before this one: the same session.
+- **Size**: one file, `drop.rs`: four enums, three public functions with
+  stub bodies, the specification functions and nine lemmas with empty
+  bodies; and four `Debug` impls in `fmt.rs`. Lines are for the prover's
+  entry to count.
+- **Effort**: the entry before this one gives the session and the CI
+  runs of both.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: DP-1 the literal clauses of `drop_zone`,
+  `lemma_dp1_the_zone_in_values` and
+  `lemma_dp1_opposite_edges_are_alike`; DP-2
+  `lemma_dp2_an_open_room_is_dragged_as_its_panel`; DP-3 `drop_refused`,
+  told by regions; DP-4 to DP-6 the literal clauses of `drop_plan`, and
+  for their indices DP-7, three lemmas over the contracts of
+  `move_panel` and `insert`; DP-8
+  `lemma_dp8_a_plan_leaves_the_sidebar_alone`, in component 43's terms;
+  DP-9 `lemma_dp9_the_edit_is_refused_only_for_want_of_room`, a relation
+  with one statement; DP-10 the literal clauses of `move_plan` and
+  `lemma_dp10_a_move_by_key_is_a_drop`; DP-11 the signatures.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Slips, each a change to a body once it is written. Of
+  `drop_zone`: (1) the products are made in `u32` and overflow; (2) `<=`
+  for `<` at 26 %; (3) left is asked before top; (4) `h - y` is made for
+  a `y` past `h`; (5) the share of `x` is taken over `h`. Of
+  `drop_plan`: (6) it refuses everything; (7) it does not ask `find`, so
+  an open room is inserted again; (8) it does not ask about the sidebar;
+  (9) an own tab moved to the right is not adjusted by one; (10) an own
+  tab dropped on its far half moves; (11) the edge of one's own group
+  splits also when alone; (12) the middle of another group puts the
+  panel after the active tab; (13) a start panel has edges; (14) `Up`
+  gives `Side::After`; (15) an index past the end is passed on. Of
+  `move_plan`: (16) the neighbour may be in a dock; (17) without a
+  neighbour nothing happens. Misreadings, each applied to the
+  specification functions and the body together: (18) DP-1, 26 % in
+  pixels of the shorter side, not shares: the worked examples; (19)
+  DP-1, the threshold is 25 %: the worked examples; (20) DP-1, at a
+  corner the side edge wins: the worked examples; (21) DP-2, an open
+  room dropped elsewhere opens again there: the lemma of DP-2 and the
+  literal clause for `Insert` and `Split`; (22) DP-3, the sidebar may
+  not be dropped on but may be dragged: the clause by regions and the
+  lemma of DP-8; (23) DP-4, the index is taken after the dragged tab is
+  out: the first lemma of DP-7; (24) DP-4, a tab dropped beside itself
+  is "nothing": the literal clause for `Nothing`; (25) DP-5, the tab
+  lands after the one named: DP-7; (26) DP-5, a start panel's index is
+  passed on as 1 and refused: DP-9 cannot tell, since `move_panel` takes
+  index 1 there, and it does no harm; (27) DP-10, a move by key lands at
+  the neighbour's nearest edge: the literal clauses of `move_plan`.
+- **Second check**: none yet. The row "Drops, and previews since D99" of
+  verification.md's *Property tests in the shell* says what is owed, for
+  neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the specifier checked it against D100, D94 and the
+  mockup's `computeDropZone` and `handleDropOnGroup`, against the
+  contracts of `move_panel`, `insert`, `split` and `focus_move`, and
+  against the shell's `workspace/drag.rs`, which was being written at
+  the same time. Audited the same day (D89); the next entry has the
+  findings and their answers. Not reviewed by a person. The component is
+  not on the high-stakes list: it decides nothing about what leaves the
+  machine or is kept secret.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the three bodies and the nine lemmas, the
+  verus-prover's; and what section 44 lists under "Not proved".
+- **Notes**: DP-8 and DP-3 by regions want
+  `LayoutModel::lemma_root_group_alone`, as component 43 did. DP-9 rests
+  on the exact `plan_meets` and `move_err` of the entry before this one.
+  The lemma for a drop on the middle assumes that a group's tabs can be
+  counted in a `usize`, which the model does not say and the arena's
+  `Vec` gives. The first draft left that out, and the lemma could not
+  hold; with it Verus proves the lemma without a hint.
+
+### 2026-12-17, Drops and previews, revised after the audit, not verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  LT-5, LT-16, LT-20, LT-31, LT-32 and the refusals of `move_panel` and
+  `activate`, and [44. Drops](verification.md#44-drops), DP-9. The other
+  statements of the two entries before this one stand. Frozen again and
+  not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the two entries before this one.
+
+- **Model and effort**: the revision, `claude-opus-5-5`, as the
+  verus-specifier, a new session (a Claude Code subagent); the harness
+  ran it with a reasoning-effort setting of 8, not the definition's
+  high. The audit before it, `claude-opus-5-5` at high, as the
+  verus-auditor. No switch of model in the revision; the advisor tool
+  was not called.
+
+- **Size**: changed statements in seven files of `layout`; one
+  specification function gone (`mark_kind`) and one new
+  (`without_vacated`); six new lemmas with empty bodies and one renamed.
+  Lines are for the prover's entry to count.
+
+- **Effort**: one session; its first clock reading is 17:06 UTC. Nothing
+  compiled on the machine (D93). Two drafts ran on CI, on the task's own
+  branch. The first had these statements: clippy passed on `kyubi-core`
+  without Verus, and Verus read every statement and answered 4363
+  verified and 33 errors, each an unmet postcondition, precondition or
+  assertion. The second had trial proofs of four lemmas (Notes): 4367
+  verified and 29 errors.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Exec changed with the spec**: `open`'s private steps look for an
+  earlier panel to replace, and end its mark, only for a `Preview` or a
+  `Thread` open, as the new rule 4 asks. Left to the prover:
+  `replace_context`, which still ends the preview it finds, through the
+  step it shares with `jump`, `reopen_closed` and `open`.
+
+- **Second statements**: LT-5 `lemma_lt5_a_move_to_a_tab_is_not_refused`
+  (the audit's example, any index) and
+  `lemma_lt5_a_move_beside_is_judged_after_the_panel_left`; LT-20
+  `lemma_lt20_next_preview_replaces_preview` (was
+  `lemma_lt20_next_open_replaces_preview`, of any open),
+  `lemma_lt20_a_kept_open_leaves_the_preview` and
+  `lemma_lt20_a_split_beside_a_preview_makes_a_group`; LT-31
+  `lemma_lt31_an_open_panel_is_only_focused`; LT-32
+  `lemma_lt32_other_accounts_keep_their_marks`. DP-9's lemma now says
+  which refusal each kind of move may get. The clause of `activate` has
+  none: it is literal.
+
+- **Mutants**: planned for the independent mutation pass (D84), beside
+  those of the two entries before this one; none was run. Slips: (1)
+  `move_panel` answers `Full` for a tab moved in its own group; (2) it
+  asks for a start panel's number when the group has other tabs; (3) it
+  judges the split before the panel has left; (4) `activate` refuses the
+  last tab; (5) `close_account` clears every `Preview` mark; (6)
+  `replace_context` ends the preview it finds; (7) a `Target` open ends
+  the mark of the opener's preview; (8) a `Beside` open replaces the
+  preview. Misreadings, each applied to the specification functions and
+  the body together: (9) any open replaces the preview, the rule before:
+  the two new lemmas of LT-20; (10) a kept open leaves the preview open
+  but ends its mark: the first of them; (11) the split of a move is
+  judged on the arrangement before it: the second lemma of LT-5; (12) a
+  removed account ends every preview: the lemma of LT-32; (13) send-as
+  keeps the panel it finds, as an open does: the lemma of LT-31.
+
+- **Second check**: none yet, as in the two entries before this one. The
+  test of previews that is owed must be written from rule 4 as it is
+  now.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor audited the first freeze (commit
+  `0c015d2a1`) on 2026-12-17: `claude-opus-5-5`, effort high, in a fresh
+  session that had not written the spec.
+  [D89](architecture.md#decision-records) asks for Fable, whose quota
+  was spent that day. It found component 44 sound and made nine
+  findings:
+  1. `move_panel` might refuse every drop with `Full` or `Exhausted`,
+     and DP-9 rests on it (L1-2). Changed: `move_err` takes the panel
+     counter and says exactly when each refusal may come. The audit left
+     open what a split beside a group may answer when the panel's own
+     group goes with it; that is the common drop, so it is fixed too, on
+     the tree after the removal (`without_vacated`). A move that would
+     change nothing is never refused.
+  2. `activate` might refuse every call, and `Keep` runs it (L1-6, for
+     this one edit). Changed: `OutOfRange` only for an index past the
+     tabs. `activate_op` ensured it before.
+  3. `close_account` might clear every survivor's mark, against LT-20.
+     Changed: `marks_stay`.
+  4. `replace_context`, finding the context open, ended that panel's
+     preview, where LT-31 says nothing else changes and D99 that focus
+     ends nothing. Changed: the contract of a jump, `jump_focus_post`.
+  5. Any open took the preview's place, so `v` beside a preview did not
+     split. The design was changed (rule 4 of
+     [Where an open lands](ui-and-keyboard.md#where-an-open-lands)), and
+     `create_plan` with it: only a `Preview` replaces a preview. Any
+     other open leaves the marks alone and sets none, so WF-12 holds.
+     Thread opens keep the rule of LT-30.
+  6. A jump to a room whose preview was replaced makes a kept tab. The
+     spec stands, as a reading, and is put to the owner in
+     [Q343](open-questions.md#for-the-user).
+  7. `undo` restores marks, so a tab kept since can become a preview
+     again. The same: a reading, in Q343.
+  8. An edge whose split would be too small is still drawn as a place to
+     drop. Accepted: DP-9 does not look ahead, the shell reports the
+     refusal, and [ui-and-keyboard.md](ui-and-keyboard.md#drag-and-drop)
+     says so.
+  9. `Keep` was described as running `pin_preview` always, which would
+     end a thread's mark too. Changed in section 44 and in the
+     documentation of `DropPlan::Keep`: only if the panel is a preview.
+
+  The revision itself has not been audited. Not reviewed by a person.
+  Neither component is on the high-stakes list.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: every function whose contract changed here or in
+  the two entries before this one, the stubs, and the lemmas with empty
+  bodies that Verus does not prove by itself.
+
+- **Notes**: the trial proofs, a few assertions each and not in the
+  commit, went through on the first run for
+  `lemma_lt20_a_kept_open_leaves_the_preview`,
+  `lemma_lt20_a_split_beside_a_preview_makes_a_group`,
+  `lemma_lt31_an_open_panel_is_only_focused` and
+  `lemma_dp9_the_edit_is_refused_only_for_want_of_room`, so those
+  statements are true; the other three new lemmas need no hint. Two
+  proofs hang on what else their module holds: `lemma_equal_prefix`
+  (`local.rs`), which failed in the runs of the first freeze, passed in
+  both of these, and an assertion in `move_group_op` (`relocate.rs`)
+  that passed then fails now, with neither text touched.

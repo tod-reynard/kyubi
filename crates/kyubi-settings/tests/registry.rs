@@ -83,7 +83,7 @@ fn defaults_are_the_documented_ones() {
     let expect = [
         ("log.filter", json!("warn,kyubi=info")),
         ("appearance.mode", json!("system")),
-        ("keymap.preset", json!("vim-like")),
+        ("keymap.preset", json!("kyubi")),
         ("keyboard.hint_alphabet", json!("asdfghjkl")),
         ("accounts.marker_color", json!("auto")),
         ("accounts.marker_tag", json!("")),

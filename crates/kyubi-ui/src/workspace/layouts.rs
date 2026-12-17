@@ -18,6 +18,7 @@ use kyubi_core::layout::{
 };
 
 use super::{PanelKind, Workspace};
+use crate::palette::Listing;
 use crate::views::ViewKind;
 
 /// How wide the left dock starts, in em: the space rail and a room tree
@@ -155,7 +156,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let Some(name) = name else {
-            self.open_palette_with(Some(LAYOUT_QUERY), window, cx);
+            self.open_palette_with(Some(LAYOUT_QUERY), Listing::Actions, window, cx);
             return;
         };
         // Named layouts are files that nothing reads yet (TODO.md,

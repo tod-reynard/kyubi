@@ -55,6 +55,17 @@ pub(super) struct NavRow {
     pub(super) parent: Option<RoomKey>,
 }
 
+/// How a room of the navigator is opened (D99).
+#[derive(Clone, Copy)]
+pub(super) enum OpenRoom {
+    /// As a preview, with focus left where it is (`navigator::Preview`).
+    Peek,
+    /// As a preview that takes focus (`navigator::Open`).
+    Read,
+    /// In a tab that is kept, where this open lands.
+    Keep(OpenKind),
+}
+
 /// What the navigator keeps beside what it browses.
 #[derive(Default)]
 pub(super) struct NavUi {
@@ -327,13 +338,14 @@ impl Workspace {
     }
 
     /// `navigator::Open` and its variants: opens the selected room's
-    /// timeline through the browsed account, from the focused panel, by the
-    /// core's rules for where an open lands, and asks that account's actor,
-    /// and no other, to stream it (D11, D38). A space has no timeline here:
-    /// it folds or unfolds. An open from the filter field clears it.
+    /// timeline through the browsed account, by the core's rules for where
+    /// an open lands, and asks that account's actor, and no other, to
+    /// stream it (D11, D38). A space has no timeline here: it folds or
+    /// unfolds. Every open but `navigator::Preview` goes to the room, and
+    /// one from the filter field clears it.
     pub(super) fn open_selected_room(
         &mut self,
-        kind: OpenKind,
+        how: OpenRoom,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
@@ -346,8 +358,12 @@ impl Workspace {
             self.set_fold(row.room, row.open, cx);
             return;
         }
-        self.open_room(self.nav.account, row.room, kind, window, cx);
-        if !matches!(kind, OpenKind::Preview) {
+        match how {
+            OpenRoom::Peek => self.preview_room(self.nav.account, row.room, false, window, cx),
+            OpenRoom::Read => self.preview_room(self.nav.account, row.room, true, window, cx),
+            OpenRoom::Keep(kind) => self.open_room(self.nav.account, row.room, kind, window, cx),
+        }
+        if !matches!(how, OpenRoom::Peek) {
             self.clear_nav_filter(window, cx);
         }
     }
@@ -379,7 +395,7 @@ impl Workspace {
     pub(super) fn expand_entry(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         match self.nav_selected() {
             Some(row) if row.space => self.set_fold(row.room, false, cx),
-            _ => self.open_selected_room(OpenKind::Target, window, cx),
+            _ => self.open_selected_room(OpenRoom::Read, window, cx),
         }
     }
 

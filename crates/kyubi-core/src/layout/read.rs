@@ -3,9 +3,13 @@
 //! The queries of the workspace. They change nothing (LT-1); each says what
 //! it returns in terms of the model.
 #[cfg(verus_only)]
+use super::describe::is_preview_mark;
+#[cfg(verus_only)]
 use super::geometry::*;
 #[cfg(verus_only)]
 use super::model::*;
+#[cfg(verus_only)]
+use super::open::is_marked;
 use super::util::get;
 #[cfg(verus_only)]
 use super::util::*;
@@ -200,6 +204,23 @@ impl Layout {
         } else {
             None
         }
+    }
+
+    /// Whether `p` is a preview (LT-20): a live panel that a navigation
+    /// panel opened as its preview, and that nothing has kept since. The
+    /// shell draws its title as a preview's. A panel that is not of the
+    /// workspace is none (LT-10), and neither is a timeline's thread panel
+    /// (LT-30). Whether it is focused makes no difference (D99).
+    pub fn is_preview(&self, p: PanelId) -> (r: bool)
+        ensures
+            r == (self@.now.info.contains_key(p) && is_preview_mark(self@.now.info[p].opened_by)),
+            r <==> exists|by: PanelId| #[trigger] is_marked(self@.now, p, by, OpenedAs::Preview),
+    {
+        // A stub (D71): the verus-prover writes the body. It knows no
+        // preview, which the contract refuses where there is one. It reads
+        // its arguments so that the build without Verus has none unused.
+        let _ = (self, p);
+        false
     }
 
     /// The tab group that holds panel `p` (LT-13).

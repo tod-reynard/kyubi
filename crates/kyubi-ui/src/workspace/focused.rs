@@ -239,6 +239,10 @@ fn row_kind(row: &TimelineRow) -> RowKind {
 #[derive(Default)]
 pub(super) struct FocusedUi {
     contexts: HashMap<u64, FocusedPanel>,
+    /// What the closed event panels showed, by their context key: the
+    /// account, the room and the event, for a panel that comes back
+    /// (`history.rs`). An account's are dropped with it.
+    closed: HashMap<u64, (usize, RoomKey, FocusTarget)>,
 }
 
 impl FocusedUi {
@@ -377,37 +381,20 @@ impl Workspace {
         let (key, ask) = if let Some((key, loading)) = existing {
             (key, loading == Loading::Failed)
         } else {
-            let key = self.next_context;
-            self.next_context += 1;
-            let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
-            let this = cx.entity().downgrade();
-            list.set_scroll_handler(move |event, _window, cx| {
-                // Inside the list's borrow: only the event is read, and the
-                // workspace hears of it once the borrow has ended (the gpui
-                // skill's gotcha 8).
-                let start = event.visible_range.start;
-                let this = this.clone();
-                cx.defer(move |cx| {
-                    let _heard = this.update(cx, |ws, cx| ws.focused_scrolled(key, start, cx));
-                });
+            // A panel that showed it before is the same panel, so that it
+            // is not opened beside itself when the old one comes back.
+            let before = self
+                .focused
+                .closed
+                .iter()
+                .find(|(_, closed)| **closed == (account, room, target))
+                .map(|(key, _)| *key);
+            let key = before.unwrap_or_else(|| {
+                let key = self.next_context;
+                self.next_context += 1;
+                key
             });
-            self.focused.contexts.insert(
-                key,
-                FocusedPanel {
-                    account,
-                    room,
-                    target,
-                    rows: Vector::new(),
-                    at: None,
-                    selected: None,
-                    loading: Loading::Asked,
-                    list,
-                    first_visible: None,
-                    watch: Rc::new(RefCell::new(PageWatch::idle())),
-                    step_due: false,
-                    unfit: false,
-                },
-            );
+            self.make_focused(key, account, room, target, cx);
             (key, true)
         };
         let facts = PanelFacts {
@@ -422,6 +409,66 @@ impl Workspace {
         }
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Makes closed event panel `context` again, if it was one, and asks
+    /// its account's actor for its rows.
+    pub(super) fn revive_focused(&mut self, context: u64, cx: &mut Context<'_, Self>) {
+        let Some(&(account, room, target)) = self.focused.closed.get(&context) else {
+            return;
+        };
+        self.make_focused(context, account, room, target, cx);
+        self.ask_focused(context, account, room, target);
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Forgets what account `index`'s closed event panels showed.
+    pub(super) fn forget_focused_account(&mut self, index: usize) {
+        self.focused
+            .closed
+            .retain(|_, (account, ..)| *account != index);
+    }
+
+    /// Makes the state of event panel `key`, which has no rows yet.
+    fn make_focused(
+        &mut self,
+        key: u64,
+        account: usize,
+        room: RoomKey,
+        target: FocusTarget,
+        cx: &Context<'_, Self>,
+    ) {
+        self.focused.closed.remove(&key);
+        let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
+        let this = cx.entity().downgrade();
+        list.set_scroll_handler(move |event, _window, cx| {
+            // Inside the list's borrow: only the event is read, and the
+            // workspace hears of it once the borrow has ended (the gpui
+            // skill's gotcha 8).
+            let start = event.visible_range.start;
+            let this = this.clone();
+            cx.defer(move |cx| {
+                let _heard = this.update(cx, |ws, cx| ws.focused_scrolled(key, start, cx));
+            });
+        });
+        self.focused.contexts.insert(
+            key,
+            FocusedPanel {
+                account,
+                room,
+                target,
+                rows: Vector::new(),
+                at: None,
+                selected: None,
+                loading: Loading::Asked,
+                list,
+                first_visible: None,
+                watch: Rc::new(RefCell::new(PageWatch::idle())),
+                step_due: false,
+                unfit: false,
+            },
+        );
     }
 
     /// Asks `account`'s actor for focused timeline `key` on `target` of
@@ -462,7 +509,14 @@ impl Workspace {
             .map(|(key, f)| (*key, f.account))
             .collect();
         for (key, account) in closed {
-            self.focused.contexts.remove(&key);
+            // Nothing brings back a panel of a removed account (LT-32).
+            let kept = self.accounts.get(account).is_some_and(|a| !a.removed);
+            let gone = self.focused.contexts.remove(&key);
+            if let Some(gone) = gone.filter(|_| kept) {
+                self.focused
+                    .closed
+                    .insert(key, (account, gone.room, gone.target));
+            }
             if let Some(model) = self.accounts.get(account) {
                 let _sent = model
                     .handle

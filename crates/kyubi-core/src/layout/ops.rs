@@ -178,10 +178,13 @@ pub open spec fn close_post(
 /// sibling. Otherwise only `p`'s group changes, and only in its panels and
 /// its active tab: every other node, the roots, the focus history and the
 /// zoom are as they were. Focus that was on a removed group with a sibling
-/// stays in the group's region.
+/// stays in the group's region. Every other panel keeps its mark, unless
+/// `p` opened it: a preview that focus falls on is a preview still (LT-20,
+/// D99).
 pub open spec fn close_frame(m: LayoutModel, m2: LayoutModel, p: PanelId) -> bool {
     let g = m.info[p].group;
-    if empties_group(m, p) {
+    &&& marks_stay(m, m2)
+    &&& if empties_group(m, p) {
         &&& m2.nodes == nodes_after_removal(m, g)
         &&& (m.focus == g && m.nodes[g].parent is Some ==> m2.nodes[m2.focus].region
             == m.nodes[g].region)

@@ -14,8 +14,8 @@ use gpui::{
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 
-use crate::accounts::navigator;
-use crate::actions::{self, RegionArg, Side};
+use crate::accounts::{self, navigator};
+use crate::actions::{self, RegionArg, Side, Towards};
 use crate::assets::{Icon, MONO, icon};
 use crate::features::{self, PaletteOffer};
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
@@ -83,6 +83,100 @@ impl Entry {
     }
 }
 
+/// What the palette lists.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Listing {
+    /// The actions.
+    Actions,
+    /// The common reactions, each the `timeline::React` that sends it
+    /// (`timeline::PickReaction`).
+    Reactions,
+}
+
+impl Listing {
+    /// What the query field says while it is empty.
+    fn placeholder(self) -> &'static str {
+        match self {
+            Self::Actions => "Run an action",
+            Self::Reactions => "Pick a reaction",
+        }
+    }
+
+    /// The query field's accessible label.
+    fn label(self) -> &'static str {
+        match self {
+            Self::Actions => "Filter actions",
+            Self::Reactions => "Filter reactions",
+        }
+    }
+}
+
+/// The reactions the picker lists, the most used first, each with the words
+/// that find it. A reaction sends the characters as they stand here, so one
+/// with a variation selector has it.
+const REACTIONS: &[(&str, &str)] = &[
+    ("\u{1f44d}", "thumbs up, yes, agree"),
+    ("\u{2764}\u{fe0f}", "heart, love"),
+    ("\u{1f602}", "tears of joy, laugh"),
+    ("\u{1f389}", "party popper, congratulations"),
+    ("\u{1f44e}", "thumbs down, no, disagree"),
+    ("\u{1f440}", "eyes, looking"),
+    ("\u{2705}", "check mark, done"),
+    ("\u{1f64f}", "folded hands, thanks, please"),
+    ("\u{1f525}", "fire"),
+    ("\u{1f680}", "rocket, ship"),
+    ("\u{1f60a}", "smile, happy"),
+    ("\u{1f604}", "grin"),
+    ("\u{1f609}", "wink"),
+    ("\u{1f60d}", "heart eyes"),
+    ("\u{1f914}", "thinking, hmm"),
+    ("\u{1f615}", "confused"),
+    ("\u{1f62e}", "surprised, wow"),
+    ("\u{1f622}", "crying, sad"),
+    ("\u{1f62d}", "sobbing"),
+    ("\u{1f621}", "angry"),
+    ("\u{1f605}", "nervous laugh, sweat"),
+    ("\u{1f643}", "upside-down face"),
+    ("\u{1f644}", "rolling eyes"),
+    ("\u{1f937}", "shrug"),
+    ("\u{1f926}", "facepalm"),
+    ("\u{1f44f}", "clapping hands, applause"),
+    ("\u{1f64c}", "raised hands, hooray"),
+    ("\u{1f44b}", "waving hand, hello, goodbye"),
+    ("\u{1f44c}", "ok hand"),
+    ("\u{1f91d}", "handshake, deal"),
+    ("\u{1f4aa}", "flexed arm, strong"),
+    ("\u{1f4af}", "hundred"),
+    ("\u{2b50}", "star"),
+    ("\u{2728}", "sparkles"),
+    ("\u{1f4a1}", "light bulb, idea"),
+    ("\u{2753}", "question mark"),
+    ("\u{2757}", "exclamation mark"),
+    ("\u{274c}", "cross mark, wrong"),
+    ("\u{26a0}\u{fe0f}", "warning"),
+    ("\u{23f3}", "hourglass, waiting"),
+    ("\u{2795}", "plus one"),
+    ("\u{2615}", "coffee"),
+    ("\u{1f37b}", "beer, cheers"),
+    ("\u{1f98a}", "fox"),
+];
+
+/// The picker's entries, each with its title.
+fn reactions() -> Vec<(Box<dyn Action>, String)> {
+    REACTIONS
+        .iter()
+        .map(|(key, words)| {
+            let action = accounts::React {
+                key: (*key).to_owned(),
+            };
+            (
+                Box::new(action) as Box<dyn Action>,
+                format!("{key}  {words}"),
+            )
+        })
+        .collect()
+}
+
 /// What the workspace hands the palette when it opens it.
 pub struct Offer {
     /// The theme mode to draw in.
@@ -91,6 +185,8 @@ pub struct Offer {
     pub accounts: Vec<usize>,
     /// A query to open with, already typed.
     pub query: Option<String>,
+    /// What it lists.
+    pub listing: Listing,
 }
 
 /// The preset entries of the actions that take arguments: each action with
@@ -130,6 +226,29 @@ fn presets(accounts: &[usize]) -> Vec<(Box<dyn Action>, String)> {
         out.push((
             Box::new(actions::MoveGroupToRegion { region }),
             format!("Move the group to {words}"),
+        ));
+    }
+    for (direction, word) in [
+        (Towards::Left, "left"),
+        (Towards::Down, "down"),
+        (Towards::Up, "up"),
+        (Towards::Right, "right"),
+    ] {
+        out.push((
+            Box::new(actions::MovePanel { direction }),
+            format!("Move the panel {word}"),
+        ));
+    }
+    for group in 1..=9 {
+        out.push((
+            Box::new(actions::FocusGroup { group }),
+            format!("Focus group {group}"),
+        ));
+    }
+    for nth in 1..=9 {
+        out.push((
+            Box::new(accounts::ToggleNthReaction { nth }),
+            format!("Add or take back reaction {nth}"),
         ));
     }
     for preset in Preset::ALL {
@@ -187,13 +306,14 @@ impl Palette {
             mode,
             accounts,
             query,
+            listing,
         } = offer;
         let input = cx.new(|cx| {
-            let mut state = InputState::new(window, cx).placeholder("Run an action");
+            let mut state = InputState::new(window, cx).placeholder(listing.placeholder());
             state.set_accessibility(
                 InputAccessibility::new(Some(Role::TextInput))
-                    .with_label(Some("Filter actions".into()))
-                    .with_placeholder(Some("Run an action".into()))
+                    .with_label(Some(listing.label().into()))
+                    .with_placeholder(Some(listing.placeholder().into()))
                     .with_accessibility_id(Some("kyubi.palette.query".into())),
             );
             if let Some(query) = query {
@@ -225,7 +345,14 @@ impl Palette {
         // The preset entries, each numbered among its action's.
         let mut counts: std::collections::HashMap<&'static str, usize> =
             std::collections::HashMap::new();
-        for (action, title) in presets(&accounts) {
+        let offered = match listing {
+            Listing::Actions => presets(&accounts),
+            Listing::Reactions => {
+                entries.clear();
+                reactions()
+            }
+        };
+        for (action, title) in offered {
             let name = action.name();
             let j = counts.entry(name).or_default();
             entries.push(Entry::new(name, Some((*j, action)), title));

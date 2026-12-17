@@ -138,6 +138,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        // Sending from a preview keeps it (D99).
+        self.keep_preview(panel, cx);
         let Some(model) = self.accounts.get(account) else {
             return;
         };

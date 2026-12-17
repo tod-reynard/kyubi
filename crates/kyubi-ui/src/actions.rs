@@ -95,6 +95,12 @@ actions!(
         OpenLog,
         /// Replace the workspace with the `classic` layout, keeping the room being read.
         ResetLayout,
+        /// Open the panel closed last again, where it was.
+        ReopenClosed,
+        /// Go back to the panel that had focus before this one.
+        JumpBack,
+        /// Go forward again after going back.
+        JumpForward,
     ]
 );
 
@@ -136,6 +142,101 @@ actions!(
         Quit,
     ]
 );
+
+/// A direction on the screen, as an action argument.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Towards {
+    /// To the left.
+    Left,
+    /// Down.
+    Down,
+    /// Up.
+    Up,
+    /// To the right.
+    Right,
+}
+
+/// Move the active panel one step towards a side of the screen: into the
+/// group that lies there, else into a new group at that edge of its own.
+/// The keyboard's form of dragging a tab (D100).
+#[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = tab_group)]
+pub struct MovePanel {
+    /// Which way.
+    pub direction: Towards,
+}
+
+/// Focus a group of the centre by its place in reading order.
+#[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = workspace)]
+pub struct FocusGroup {
+    /// The group's place, from 1.
+    pub group: usize,
+}
+
+/// The actions on one panel: keeping a preview (D99) and dropping a
+/// dragged panel or room (D100).
+pub mod panel {
+    use gpui::Action;
+    use schemars::JsonSchema;
+    use serde::Deserialize;
+
+    /// Keep a preview: it stays when the next preview opens. What a double
+    /// click on its tab does.
+    #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = panel)]
+    pub struct KeepOpen {
+        /// The panel's number, as in its `kyubi.panel.<view>.<p>` ID. The
+        /// focused panel when absent, or the navigator's preview while the
+        /// navigator has focus.
+        #[serde(default)]
+        pub panel: Option<u64>,
+    }
+
+    /// What was dragged.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum What {
+        /// An open panel, by its number.
+        Panel(u64),
+        /// A room of the navigator, by its interned (account, room) key,
+        /// as in its `.entry.<k>` ID.
+        Entry(u64),
+    }
+
+    /// Where in a group it was dropped.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum Place {
+        /// Into the group, as its last tab.
+        Centre,
+        /// Into a new group above.
+        Top,
+        /// Into a new group below.
+        Bottom,
+        /// Into a new group to the left.
+        Left,
+        /// Into a new group to the right.
+        Right,
+        /// Into the group's tabs, before the tab at this place from 0.
+        Tab(usize),
+    }
+
+    /// Drop a panel or a room of the navigator onto a group. What letting
+    /// go of a drag does; `tab_group::MovePanel` and the navigator's open
+    /// actions are its keyboard forms.
+    #[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = panel)]
+    pub struct Drop {
+        /// What is dropped.
+        pub what: What,
+        /// The group, by the number of any panel in it.
+        pub onto: u64,
+        /// Where in the group.
+        pub place: Place,
+    }
+}
 
 /// A dock, as an action argument.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]

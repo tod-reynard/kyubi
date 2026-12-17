@@ -15,9 +15,9 @@
 //! (`kyubi_matrix::account::receipts`), or tell an account's actor to end
 //! its typing notice. This file decides nothing (D15). Only a timeline or a
 //! thread panel has a context of one account and one room; every other
-//! panel reports none, so it sends nothing. A preview never has focus
-//! (ui-and-keyboard.md, Previews and unfocused panels), so the focused
-//! panel is never one.
+//! panel reports none, so it sends nothing. A preview without focus is
+//! never asked about, as no unfocused panel is; one with focus is a panel
+//! like any other (D99).
 //!
 //! What is reported:
 //!
@@ -253,9 +253,13 @@ impl Workspace {
                 let watch = cx.subscribe_in(
                     &composer,
                     window,
-                    move |this: &mut Self, _, event: &InputEvent, _, cx| {
+                    move |this: &mut Self, composer, event: &InputEvent, _, cx| {
                         if matches!(event, InputEvent::Change) {
                             this.receipts.typed = Some(raw);
+                            // A draft in a preview keeps it (D99).
+                            if !composer.read(cx).value().is_empty() {
+                                this.keep_preview(raw, cx);
+                            }
                         }
                         cx.notify();
                     },

@@ -242,8 +242,9 @@ fn secondary_shift_o_lists_the_layouts_from_the_composer(cx: &mut TestAppContext
 /// unbound: the palette reaches each through its preset entries
 /// (ui-and-keyboard.md, Command palette). `timeline::React` builds with its
 /// default key, a thumbs-up, so it is listed as a plain entry.
-const NEEDS_ARGUMENTS: [&str; 5] = [
+const NEEDS_ARGUMENTS: [&str; 6] = [
     "navigator::BrowseAccount",
+    "timeline::ToggleNthReaction",
     "workspace::MoveGroupToRegion",
     "workspace::MoveToRegion",
     "workspace::ToggleDock",
@@ -287,8 +288,9 @@ fn the_palette_lists_what_the_standard_preset_leaves_unbound(cx: &mut TestAppCon
     assert_eq!(unlisted, Vec::<&'static str>::new());
 
     // Each action with arguments has as many preset entries as the
-    // vim-like preset has bindings for it (three docks, three regions), and
-    // `navigator::BrowseAccount` one for the one account.
+    // vim-like preset has bindings for it (nine reactions, three docks,
+    // three regions), and `navigator::BrowseAccount` one for the one
+    // account.
     let entries: Vec<&'static str> = cx.update(|_, cx| {
         workspace
             .read(cx)
@@ -296,7 +298,7 @@ fn the_palette_lists_what_the_standard_preset_leaves_unbound(cx: &mut TestAppCon
             .as_ref()
             .map_or_default(|p| p.read(cx).names())
     });
-    for (name, wanted) in NEEDS_ARGUMENTS.iter().zip([1, 3, 3, 3, 3]) {
+    for (name, wanted) in NEEDS_ARGUMENTS.iter().zip([1, 9, 3, 3, 3, 3]) {
         assert!(
             rest.contains(name),
             "{name} is bound in the vim-like preset alone"

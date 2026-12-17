@@ -27,6 +27,7 @@ use super::{PanelKind, Workspace, labels, notifier};
 use crate::a11y;
 use crate::accounts::{self, AccountModel, navigator};
 use crate::actions;
+use crate::actions::panel::What;
 use crate::assets::{Icon, MONO, icon};
 use crate::theme::{RADIUS_ACCOUNT, RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
@@ -713,13 +714,14 @@ impl Workspace {
                 a11y::select_handler(Some(p), Box::new(select.clone())),
             )
             // A click shows the room as a preview, as `p` does, and a
-            // second opens it, as `enter` does. A subspace folds at once.
+            // second keeps it, as `shift-enter` does (D99). A subspace
+            // folds at once.
             .on_click(move |event, window, cx| {
                 window.dispatch_action(Box::new(select.clone()), cx);
                 if space {
                     window.dispatch_action(Box::new(navigator::ToggleFold), cx);
                 } else if event.click_count() > 1 {
-                    window.dispatch_action(Box::new(navigator::Open), cx);
+                    window.dispatch_action(Box::new(navigator::OpenTab), cx);
                 } else {
                     window.dispatch_action(Box::new(navigator::Preview), cx);
                 }
@@ -761,7 +763,15 @@ impl Workspace {
             .when(badge.unread && !space, |d| {
                 d.child(self.count_pill(badge.count, badge.mentions > 0))
             })
-            .when(open_here, |d| d.child(edge));
+            .when(open_here, |d| d.child(edge))
+            .map(|d| {
+                // A space has no timeline to put anywhere.
+                if space {
+                    d
+                } else {
+                    self.draggable(d, What::Entry(k), row.name.clone())
+                }
+            });
         // A line runs down beside each subspace's children.
         let guides = (0..row.depth).map(|_| {
             div()
@@ -838,10 +848,11 @@ impl Workspace {
         let avatar = self
             .panel_account(panel)
             .map(|account| self.account_avatar(account, 14.));
-        div()
-            .id(SharedString::from(format!("onscreen-{p}-{raw}")))
+        let name = self.tab_title(panel);
+        let row = div().id(SharedString::from(format!("onscreen-{p}-{raw}")));
+        self.draggable(row, What::Panel(raw), name.clone())
             .role(Role::Button)
-            .aria_label(self.panel_title(panel))
+            .aria_label(self.marked_title(panel))
             .accessibility_id(format!("kyubi.panel.navigator.{p}.shown.{raw}"))
             .on_click(a11y::click_handler(
                 None,
@@ -866,7 +877,8 @@ impl Workspace {
                     .truncate()
                     .text_size(scaled(12.))
                     .text_color(if focused { t.text } else { t.text_muted })
-                    .child(self.tab_title(panel)),
+                    .when(self.layout.is_preview(panel), gpui::Styled::italic)
+                    .child(name),
             )
             .into_any_element()
     }

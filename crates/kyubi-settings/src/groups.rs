@@ -65,8 +65,12 @@ pub struct Appearance {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum KeymapPreset {
-    /// Modal keys in the style of vim: `j` and `k` move, `i` writes.
+    /// Single chords for panels and tabs, and one-letter keys for rooms and
+    /// messages outside text.
     #[default]
+    Kyubi,
+    /// Modal keys in the style of vim: `j` and `k` move, `i` writes, and
+    /// `ctrl-w` leads the panel keys.
     VimLike,
     /// Arrow keys and the usual shortcuts of desktop applications.
     Standard,

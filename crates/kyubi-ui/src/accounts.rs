@@ -107,12 +107,25 @@ actions!(
         ViewSource,
         /// Copy the shown source to the clipboard.
         CopySource,
+        /// Copy the selected message's text to the clipboard.
+        CopyText,
+        /// Pick a reaction to the selected row from a list.
+        PickReaction,
     ]
 );
 
+/// Add or take back the selected row's `nth` reaction, in the order they
+/// are drawn. A row decrypted with another account's keys asks first.
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = timeline)]
+pub struct ToggleNthReaction {
+    /// The reaction's place, from 1.
+    pub nth: usize,
+}
+
 /// React to the selected row with `key`. A row decrypted with another
-/// account's keys asks first. `+` reacts with a thumbs-up until the
-/// reaction picker exists.
+/// account's keys asks first. `timeline::PickReaction` lists the common
+/// ones.
 #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
 #[action(namespace = timeline)]
 pub struct React {
@@ -241,8 +254,13 @@ pub mod navigator {
             /// Show the previous space tab's rooms.
             PrevTab,
             /// Open the selected room's timeline, through the browsed
-            /// account, in the navigator's target.
+            /// account, as a preview in the navigator's target, and focus
+            /// it. The next preview replaces it unless it is kept.
             Open,
+            /// Open the selected room in a tab that is kept, in the
+            /// navigator's target, or keep its preview. What a double click
+            /// on the room does.
+            OpenTab,
             /// Open the selected room in a new group right of the target.
             OpenRight,
             /// Open the selected room in a new group below the target.

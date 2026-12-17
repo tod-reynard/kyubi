@@ -112,6 +112,8 @@ pub struct PanelSnap {
     pub view: &'static str,
     /// Its accessible label: the view's title, or a timeline's room name.
     pub label: String,
+    /// Whether it is a preview, which the next preview replaces (D99).
+    pub preview: bool,
     /// Its view model, for the views that have one.
     pub model: Option<ModelSnap>,
 }

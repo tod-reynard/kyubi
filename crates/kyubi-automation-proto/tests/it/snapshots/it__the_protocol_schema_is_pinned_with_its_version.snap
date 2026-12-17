@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 26,
+  "protocol_version": 27,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -710,6 +710,11 @@ expression: schema
           "label": {
             "description": "The panel's accessible label, or a length marker for a timeline's\nroom name.",
             "type": "string"
+          },
+          "preview": {
+            "description": "Whether the panel is a preview, which the next preview replaces\nunless it is kept.",
+            "type": "boolean",
+            "default": false
           },
           "model": {
             "description": "The panel's view model, for the views that have one.",

@@ -53,6 +53,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
         id: 1,
         view: "navigator".to_owned(),
         label: "Rooms".to_owned(),
+        preview: false,
         model: Some(PanelModel::Navigator {
             account: Some("acct:1".to_owned()),
             rail: vec![RailSnapshot {
@@ -101,6 +102,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
         id: 3,
         view: "timeline".to_owned(),
         label: text("general"),
+        preview: false,
         model: Some(PanelModel::Timeline {
             account: "acct:1".to_owned(),
             account_label: text("Alice"),
@@ -872,6 +874,7 @@ fn removal_snapshot(fake: &RemovalFake) -> Snapshot {
         id: 5,
         view: "account_manager".to_owned(),
         label: "Accounts".to_owned(),
+        preview: false,
         model: Some(PanelModel::AccountManager {
             selected: Some("acct:1".to_owned()),
             rename: None,

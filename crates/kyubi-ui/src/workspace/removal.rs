@@ -520,6 +520,8 @@ impl Workspace {
         self.forget_manager_account(index);
         self.avatars.forget_account(index);
         self.source.forget_account(index);
+        self.forget_focused_account(index);
+        self.forget_closed_browsers(index);
         if self.nav.account == index
             && let Some(&next) = self.live_accounts().first()
         {

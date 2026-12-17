@@ -656,7 +656,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     in the window titlebar;
   - a timeline's member sidebar gives way, or lies over the messages,
     when the panel is too narrow for both;
-  - the title of a preview's tab is italic until it is kept;
   - the space rail's buttons for direct messages, threads and invites,
     and its wide form with names;
   - successive messages of one sender under one name;
@@ -996,6 +995,15 @@ What M6 built is under Done. What is left of the rules in
   edit that changes nothing pushes an undo entry (L1-17). Done when each
   contract above refuses an always-refusing and a wrong-place body, and
   each of the last three is fixed, shown to hold, or put to the owner.
+  Since 2026-12-17 (D99) the contract of `move_panel` says which calls
+  it may refuse (L1-2), and the edits changed that day fix the other
+  panels' marks (part of L1-10).
+
+- [ ] Property tests for drops and for previews since D99, in
+      `kyubi-ui`, written by neither Verus role (D77), as
+      [verification.md](docs/verification.md#property-tests-in-the-shell)
+      describes. Done when both exist, with expected values written from
+      [D99 and D100](docs/architecture.md#decision-records).
 
 - [ ] Fable's second look at the high-stakes specs of the one-time audit
       ([D89](docs/architecture.md#decision-records)). Every component of
@@ -7909,9 +7917,12 @@ choices as `D`-records.
       over the space rail and the tree, the presence dots, "On screen",
       previews on a single click, no tab bar for a single panel, the
       member sidebar and `navigator::RevealFocused` (`space n r`), with
-      the reveal and presence rules in `kyubi_core::room_tree`. Left:
-      the rest of the above, from several accounts or spaces browsed at
-      once to the split targeting and layout perspectives.
+      the reveal and presence rules in `kyubi_core::room_tree`.
+      *Built (2026-12-17, D99, D100):* previews that focus does not
+      keep, `navigator::OpenTab`, and dragging a room or a panel into a
+      split or a tab bar. Left: the rest of the above, from several
+      accounts or spaces browsed at once to the hint-group targeting and
+      layout perspectives.
 
 - [ ] Discord-grade threads: independent notifications, sidebar listing
       and cross-room inbox ([plan](docs/plans/discord-grade-threads.md),
@@ -8182,6 +8193,20 @@ choices as `D`-records.
       rebinding writes losslessly, the `Kyubi` base and fuzzy reaction
       menu pass conflict-checker and view tests, and `kyubi-core::modal`
       passes Verus proofs and composer modal tests for Vim and Helix.
+      *Built (2026-12-17,
+      [D101](docs/architecture.md#decision-records)):* the default table
+      as the `kyubi` preset of `keymap.preset`, which is the default
+      ([The kyubi preset](docs/ui-and-keyboard.md#the-kyubi-preset)),
+      with the actions it needed: reopening a closed panel, back and
+      forward, moving a panel, the n-th group, copying a message, the
+      n-th reaction and a picker over a short list. Left of the table,
+      each with the action it names: the quick switcher, the help sheet,
+      editing and redacting a message, multi-select, a sender's details,
+      mentioning, the first unread message, search, a context menu, the
+      composer's bold, italic and code chords, and the picker's full
+      emoji list. Left of the plan: everything else above. `ctrl-w`'s
+      functions without a chord in `kyubi` (zoom, merge, swap, rotate,
+      equal sizes, collapse, resize) are in the palette alone.
 
 - [ ] Configuration ergonomics: XDG directories, CLI path flags, TOML
       default, full schemas and Vim `:make` validation
