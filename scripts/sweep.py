@@ -20,8 +20,8 @@ the most recently built directory and every directory built within the last
 `--hours` hours (default 72), and deletes the rest. It deletes incremental
 caches not written within that time. A directory without a fingerprint is a
 leftover and goes once it is that old, and a profile none of whose units
-was built within the window goes whole. `just check` runs the sweep first,
-and `just quick` sweeps its own worktree's `target/quick` before it builds,
+was built within the window goes whole. `just ci` runs the sweep first,
+and `just check` sweeps its own worktree's `target/check` before it builds,
 at most once a day.
 
 What it deletes may be rebuilt: a copy last built before the window is
@@ -242,14 +242,14 @@ def human(size: float) -> str:
     return f"{size:.1f} GB"
 
 
-def quick_targets(repo: Path) -> list[Path]:
-    """`just quick`'s check-only target directories (scripts/quick-target.sh).
+def check_targets(repo: Path) -> list[Path]:
+    """`just check`'s check-only target directories (scripts/check-target.sh).
 
-    Each git worktree of the checkout builds into its own `target/quick`, so
+    Each git worktree of the checkout builds into its own `target/check`, so
     the sweep visits every worktree's, also one whose agent has finished and
-    will run nothing more, and the directory KYUBI_QUICK_TARGET names.
+    will run nothing more, and the directory KYUBI_CHECK_TARGET names.
     """
-    found = [repo / "target" / "quick"]
+    found = [repo / "target" / "check"]
     try:
         listing = subprocess.run(
             ["git", "worktree", "list", "--porcelain"],
@@ -262,9 +262,9 @@ def quick_targets(repo: Path) -> list[Path]:
         listing = ""
     for line in listing.splitlines():
         if line.startswith("worktree "):
-            found.append(Path(line.removeprefix("worktree ")) / "target" / "quick")
-    if os.environ.get("KYUBI_QUICK_TARGET"):
-        found.append(Path(os.environ["KYUBI_QUICK_TARGET"]))
+            found.append(Path(line.removeprefix("worktree ")) / "target" / "check")
+    if os.environ.get("KYUBI_CHECK_TARGET"):
+        found.append(Path(os.environ["KYUBI_CHECK_TARGET"]))
     unique: dict[Path, Path] = {}
     for path in found:
         unique.setdefault(path.resolve(), path)
@@ -287,8 +287,8 @@ def main() -> int:
         nargs="*",
         help=(
             "target directories (default: $CARGO_TARGET_DIR, else target,"
-            " tor/target, target/quick of every worktree of this checkout and"
-            " $KYUBI_QUICK_TARGET)"
+            " tor/target, target/check of every worktree of this checkout and"
+            " $KYUBI_CHECK_TARGET)"
         ),
     )
     args = parser.parse_args()
@@ -297,7 +297,7 @@ def main() -> int:
     if os.environ.get("CARGO_TARGET_DIR"):
         default = [Path(os.environ["CARGO_TARGET_DIR"])]
     else:
-        default = [repo / "target", repo / "tor" / "target"] + quick_targets(repo)
+        default = [repo / "target", repo / "tor" / "target"] + check_targets(repo)
     targets = [Path(t) for t in args.targets] or default
     cutoff = time.time() - args.hours * 3600
     verb = "would free" if args.dry_run else "freed"

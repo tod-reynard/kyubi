@@ -20,7 +20,7 @@ set -euo pipefail
 
 # The keys rust-cache gives the caches of ci.yml's jobs, without their hashes.
 caches=(
-  lint-Linux lint-Windows_NT test-Linux test-Windows_NT
+  clippy-Linux clippy-Windows_NT test-Linux test-Windows_NT
   e2e-Linux gui-linux-Linux
 )
 
@@ -52,7 +52,7 @@ if [ "$GITHUB_REF" = refs/heads/master ]; then
   fi
 fi
 
-docs=$(KYUBI_QUICK_BASE=$base uv run --no-project python scripts/quick-plan.py --docs-only)
+docs=$(KYUBI_CHECK_BASE=$base uv run --no-project python scripts/check-plan.py --docs-only)
 if [ "$docs" = true ]; then
   answer docs "documentation alone changed since $base"
 fi

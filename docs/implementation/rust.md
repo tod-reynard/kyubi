@@ -537,7 +537,7 @@ Kyubi's values in that block:
   inside a character.
 - Every member has `[lints] workspace = true`, except the vendored
   `gpui_tokio` (below).
-- CI and `just check` run with `CARGO_BUILD_WARNINGS=deny`, never
+- CI and `just ci` run with `CARGO_BUILD_WARNINGS=deny`, never
   `-D warnings`.
 
 ### Per crate
@@ -819,8 +819,8 @@ fmt-check:
 ```
 
 Never drop the rumdl and `just sync-skills` steps from `fmt`, or
-`md-check` and `skills-check` from `check`: the next `just check` would
-fail on skill drift. How `check` composes the rest is in
+`md-check` and `skills-check` from `ci`: the next `just ci` would fail
+on skill drift. How `ci` composes the rest is in
 [Tooling, commands and CI](#tooling-commands-and-ci).
 
 ### Naming
@@ -839,8 +839,8 @@ fail on skill drift. How `check` composes the rest is in
   British spelling (`behaviour`, `licence`), as the design documents do.
   Optional detector: typos-cli 1.52.2 with a root `_typos.toml` holding
   `[default] locale = "en-gb"` and `[type.rust] locale = "en"` (the
-  per-type split is inferred from typos' reference); add it to
-  `just check` only once it runs clean.
+  per-type split is inferred from typos' reference); add it to `just ci`
+  only once it runs clean.
 - No `prelude` modules of kyubi's own.
 
 ### Comments and doc comments
@@ -945,8 +945,8 @@ tools can read.
   root `LICENSE` stays for readers and for forges that look for it.
 
 - **Checking**: `uvx reuse@6.3.0 lint` (reuse 6.3.0, released
-  2026-10-30, checked on PyPI 2026-11-29) runs in `just check` from M0
-  on. It fails on a file with no notice or an unknown licence. Pin the
+  2026-10-30, checked on PyPI 2026-11-29) runs in `just ci` from M0 on.
+  It fails on a file with no notice or an unknown licence. Pin the
   version in the justfile, as rumdl's is.
 
 - **No personal names** in any notice
@@ -1239,23 +1239,23 @@ the skill.
 
 ## Tooling, commands and CI
 
-- **Recipes.** The justfile has, since M0: `fmt`, `fmt-check`, `lint`
+- **Recipes.** The justfile has, since M0: `fmt`, `fmt-check`, `clippy`
   (with `lint-canary`), `deny` (errors only) and `deny-dups`, `test`,
   `verify`, `erasure` (plain `cargo build` of both verified crates) and
-  `reuse`, and `check` runs
-  `sweep md-check skills-check reuse fmt-check lint deny test verify erasure`
+  `reuse`, and `ci` runs
+  `sweep md-check skills-check reuse fmt-check clippy deny test verify erasure`
   (`sweep` since 2026-12-02). The plan they follow is
   [testing-and-automation.md, Planned just recipes](../testing-and-automation.md#planned-just-recipes):
-  `lint` runs clippy on both workspaces, the canaries and
+  `clippy` runs clippy on both workspaces, the canaries and
   `cargo deny check`; `test` runs nextest on both workspaces, insta and
   `cargo test --doc`; `verify` runs `cargo verus verify` with
-  `--no-cheating` ([verus.md, Commands](verus.md#commands)); `check`
-  runs `md-check`, `skills-check`, the format check, `lint`, `test` and
+  `--no-cheating` ([verus.md, Commands](verus.md#commands)); `ci` runs
+  `md-check`, `skills-check`, the format check, `clippy`, `test` and
   `verify`. The Rust-specific `fmt` and `fmt-check` bodies are under
   [Formatting](#formatting). Every recipe runs for both workspaces;
   `cargo deny` runs as `cargo deny check` and
   `cargo deny --manifest-path tor/Cargo.toml check`.
-- **Edit loop.** `just fast` here; a push for the type check and lints
+- **Edit loop.** `just lint` here; a push for the type check and lints
   ([CI while you work](../testing-and-automation.md#ci-while-you-work));
   one test or build on request
   ([Anything else on CI](../testing-and-automation.md#anything-else-on-ci));
@@ -1263,7 +1263,7 @@ the skill.
   ([AGENTS.md, Committing](../../AGENTS.md#committing)). In a build or
   test command, select by filter, not by `-p`:
   `cargo nextest run --workspace -E 'package(kyubi-net)'` and
-  `cargo build --workspace --bin <name>` reuse what `just check` built,
+  `cargo build --workspace --bin <name>` reuse what `just ci` built,
   while `-p` resolves features over that package alone and builds a
   second copy of each dependency whose features differ
   ([testing-and-automation.md, Unit and integration tests](../testing-and-automation.md#3-unit-and-integration-tests)).
@@ -1287,9 +1287,9 @@ the skill.
 work is done when, for every workspace it touched, the format check,
 clippy and rustdoc with `CARGO_BUILD_WARNINGS=deny`, nextest plus
 `cargo test --doc`, and `cargo deny check` pass, on Linux and Windows,
-in CI's run on the commit (`just check` runs the same locally). The
-commit rules and the extra checks for network, parser, UI, verification
-and logging changes are in
+in CI's run on the commit (`just ci` runs the same locally). The commit
+rules and the extra checks for network, parser, UI, verification and
+logging changes are in
 [testing-and-automation.md, What an agent runs before committing](../testing-and-automation.md#what-an-agent-runs-before-committing)
 and [AGENTS.md, Committing](../../AGENTS.md#committing).
 

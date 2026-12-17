@@ -6,7 +6,7 @@
 # pull request, that touches a fuzzed parser or the fuzz workspace, and a
 # longer run nightly. `just land` waits for the smoke run, so master's push
 # does not repeat it (D93).
-# Fuzzing is not part of `just check` or ci.yml: it needs a nightly
+# Fuzzing is not part of `just ci` or ci.yml: it needs a nightly
 # toolchain and a sanitizer build of its own. The nightly is pinned by date
 # here; locally `just fuzz` uses the installed `nightly`. Actions are pinned
 # by commit SHA; each comment names the tag the SHA was read from.
