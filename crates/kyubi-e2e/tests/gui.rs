@@ -928,7 +928,7 @@ fn send_in(ctl: &Ctl, account: &str, room: &str, text: &str) {
 fn key_pool(ctl: &Ctl, fixture: &Fixture) {
     ctl.run(&["peer", "peer-a", "invite", "vault", "kyubi-a"]);
     ctl.run(&["peer", "kyubi-a", "join", "vault"]);
-    open_room(ctl, 1, "vault", "navigator::Open");
+    open_room(ctl, 1, "vault", "navigator::OpenTab");
     let secret = format!("pooled from kyubi-a {}", fixture.run_id);
     send_in(ctl, "acct:1", "vault", &secret);
     ctl.until("A's message sent", Duration::from_secs(60), |s| {
@@ -1130,7 +1130,7 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
     // `general` through each account, the second beside the first. After
     // the kyubi-ctl test (`just e2e --tier gui-order`) `kyubi-b`'s pinned
     // tab lists `cellar` too, which that test joined.
-    open_general(&ctl, 1, &[], "navigator::Open");
+    open_general(&ctl, 1, &[], "navigator::OpenTab");
     open_general(&ctl, 2, &["cellar"], "navigator::OpenRight");
     let snapshot = ctl.until("two timeline panels", Duration::from_secs(30), |s| {
         (timeline_of(s, "acct:1").is_some() && timeline_of(s, "acct:2").is_some())
@@ -1823,7 +1823,7 @@ fn focused_timeline<'a>(snapshot: &'a Value, account: &str, room: &str) -> Optio
 )]
 fn focus_room(ctl: &Ctl, n: usize, room: &str) -> u64 {
     let account = format!("acct:{n}");
-    open_room(ctl, n, room, "navigator::Open");
+    open_room(ctl, n, room, "navigator::OpenTab");
     for step in 0..24 {
         let snapshot = ctl.snapshot();
         if focused_timeline(&snapshot, &account, room).is_some() {
@@ -2485,7 +2485,7 @@ fn with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back() {
     assert_eq!(b["account"], "acct:1");
     assert_eq!(b["recovery"], "recovered", "{b}");
     ctl.run(&["wait", "account", "acct:1", "syncing", "--timeout", "60s"]);
-    open_room(&ctl, 1, "general", "navigator::Open");
+    open_room(&ctl, 1, "general", "navigator::OpenTab");
     let snapshot = ctl.snapshot();
     let panel = timeline_panel(&snapshot, "acct:1").expect("the timeline panel");
     let panel_ref = format!("panel:timeline#{panel}");
@@ -2588,7 +2588,7 @@ fn with_kyubi_ctl_alone_a_room_is_opened_and_a_message_read_back() {
     // (TODO.md, a T1b instance of a seeded user after the first).
     ctl.run(&["peer", "peer-b", "invite", "cellar", "kyubi-b"]);
     ctl.run(&["peer", "kyubi-b", "join", "cellar"]);
-    open_room(&ctl, 1, "cellar", "navigator::Open");
+    open_room(&ctl, 1, "cellar", "navigator::OpenTab");
 
     ctl.until("the cellar's timeline", Duration::from_secs(60), |s| {
         timeline_in(s, "acct:1", "cellar").map(|_| ())
@@ -2969,7 +2969,7 @@ fn with_the_account_manager_a_renamed_device_shows_on_the_server_and_removal_sig
 
     // The other account goes on.
     ctl.run(&["wait", "account", "acct:2", "syncing", "--timeout", "60s"]);
-    open_room(&ctl, 2, "general", "navigator::Open");
+    open_room(&ctl, 2, "general", "navigator::OpenTab");
     ctl.until("account 2's general", Duration::from_secs(60), |s| {
         timeline_in(s, "acct:2", "general").map(|_| ())
     });
@@ -4183,7 +4183,7 @@ fn verification_with_a_peer_user_runs_through_the_panels_named_actions() {
     });
 
     // The members view of `chat`, with the peer selected.
-    open_room(&ctl, 1, "chat", "navigator::Open");
+    open_room(&ctl, 1, "chat", "navigator::OpenTab");
     ctl.until("account 1's chat", Duration::from_secs(60), |s| {
         timeline_in(s, "acct:1", "chat").map(|_| ())
     });
@@ -4370,7 +4370,7 @@ fn with_the_verification_panel_a_peers_request_is_accepted_and_its_emoji_compare
     ctl.run(&["wait", "account", ACCOUNT, "syncing", "--timeout", "60s"]);
 
     // A message each way, the peer's shown decrypted.
-    open_room(&ctl, 1, ROOM, "navigator::Open");
+    open_room(&ctl, 1, ROOM, "navigator::OpenTab");
     ctl.until("the cellar's timeline", Duration::from_secs(60), |s| {
         timeline_in(s, ACCOUNT, ROOM).map(|_| ())
     });
@@ -4552,7 +4552,7 @@ fn with_the_window_relaunched_its_accounts_return_to_the_rail_and_sync() {
     // Both sync: a message sent after the relaunch reaches each panel.
     let text = format!("after the relaunch {}", fixture.run_id);
     ctl.run(&["peer", "peer-a", "send", "general", &text]);
-    open_room(&ctl, 1, "general", "navigator::Open");
+    open_room(&ctl, 1, "general", "navigator::OpenTab");
     open_room(&ctl, 2, "general", "navigator::OpenRight");
     for account in ["acct:1", "acct:2"] {
         ctl.until(

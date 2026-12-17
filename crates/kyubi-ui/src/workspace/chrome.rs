@@ -10,9 +10,9 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, FontWeight, InteractiveElement as _, IntoElement as _, MouseButton,
-    ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
-    div, px, transparent_black,
+    Action, AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement as _,
+    MouseButton, ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, div, px, transparent_black,
 };
 use gpui_component::TitleBar;
 use kyubi_core::egress::NetworkPolicy;
@@ -23,6 +23,7 @@ use super::navigator_view::tip;
 use super::{PanelKind, Workspace, node_name, region_name};
 use crate::a11y;
 use crate::accounts::{self, Reader, Text};
+use crate::actions::panel::What;
 use crate::actions::{self, Side};
 use crate::assets::{Icon, MONO, icon};
 use crate::theme::{RADIUS_CONTROL, scaled};
@@ -260,6 +261,17 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// A panel's accessible title, which says when it is a preview: the
+    /// slant of its name alone does not (WCAG 2.2 SC 1.3.1).
+    pub(super) fn marked_title(&self, panel: PanelId) -> String {
+        let title = self.panel_title(panel);
+        if self.layout.is_preview(panel) {
+            format!("{title}, preview")
+        } else {
+            title
+        }
+    }
+
     /// A panel's name on its tab: the room alone, since the avatar beside
     /// it says the account, or the panel's title.
     pub(super) fn tab_title(&self, panel: PanelId) -> String {
@@ -286,14 +298,23 @@ impl Workspace {
     /// A tab group's tabs. The bar is always in the accessibility tree, and
     /// is drawn only when there is more than one tab to choose between: a
     /// group with one panel names it in the panel's own header.
-    pub(super) fn render_tabs(&self, id: NodeId, panels: &[PanelId], active: usize) -> AnyElement {
+    /// A preview's name is slanted, and a double click keeps it (D99). A tab
+    /// is dragged, and dropped on, as `drag.rs` has it.
+    pub(super) fn render_tabs(
+        &self,
+        id: NodeId,
+        panels: &[PanelId],
+        active: usize,
+        cx: &Context<'_, Self>,
+    ) -> AnyElement {
         let t = &self.tokens;
         let count = panels.len();
         let drawn = count > 1;
         let tabs = panels.iter().enumerate().map(|(i, panel)| {
             let p = panel.raw();
             let shown = i == active;
-            let title = self.panel_title(*panel);
+            let preview = self.layout.is_preview(*panel);
+            let title = self.marked_title(*panel);
             let tab = div()
                 .id(SharedString::from(format!("tab-{p}")))
                 .role(Role::Tab)
@@ -305,10 +326,13 @@ impl Workspace {
                     gpui::AccessibleAction::Click,
                     a11y::select_handler(None, Box::new(actions::ActivatePanel { panel: p })),
                 )
-                .on_click(a11y::click_handler(
-                    None,
-                    Box::new(actions::ActivatePanel { panel: p }),
-                ));
+                .on_click(move |event, window, cx| {
+                    window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
+                    if event.click_count() > 1 {
+                        let keep = actions::panel::KeepOpen { panel: Some(p) };
+                        window.dispatch_action(Box::new(keep), cx);
+                    }
+                });
             if !drawn {
                 return tab.into_any_element();
             }
@@ -321,6 +345,8 @@ impl Workspace {
                 .panel_account(*panel)
                 .filter(|_| self.panel_room(*panel).is_some())
                 .map(|account| self.account_avatar(account, 15.));
+            let tab = self.draggable(tab, What::Panel(p), self.tab_title(*panel));
+            let tab = self.drop_tab(tab, (id, i), *panel, cx);
             tab.on_mouse_up(MouseButton::Middle, move |_, window, cx| close(window, cx))
                 .tooltip(tip(self.title_for(Reader::Eye, *panel)))
                 .cursor_pointer()
@@ -361,6 +387,7 @@ impl Workspace {
                         .flex_1()
                         .min_w_0()
                         .truncate()
+                        .when(preview, gpui::Styled::italic)
                         .child(self.tab_title(*panel)),
                 )
                 .child(
@@ -383,8 +410,8 @@ impl Workspace {
                 )
                 .into_any_element()
         });
-        div()
-            .id(SharedString::from(format!("tabs-{}", node_name(id))))
+        let bar = div().id(SharedString::from(format!("tabs-{}", node_name(id))));
+        Self::drop_bar(id, bar, cx)
             .role(Role::TabList)
             .aria_label("Tabs")
             .aria_expanded(true)
@@ -399,6 +426,7 @@ impl Workspace {
                     .overflow_x_scroll()
             })
             .children(tabs)
+            .when(drawn, |d| d.child(self.drop_rest(id, count, cx)))
             .into_any_element()
     }
 

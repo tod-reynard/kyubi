@@ -2801,6 +2801,17 @@ document in brackets at the end of an entry is the one that raised it.
   Until answered, neither is done. [privacy-and-security.md, row 36;
   accounts-and-crypto.md, Route 1]
 
+- **Q343. The focused preview when the layout is saved.** Previews are
+  never saved. Since D99 (2026-12-17) a preview that has focus stays
+  one, so a room being read in a preview is gone after a restart, and
+  another tab has focus. Should a save keep the focused preview as an
+  ordinary tab? Also to confirm: going back or forward to a preview
+  leaves it a preview; going back to a room whose preview was replaced
+  opens it as a tab that stays; undoing a layout change can make a tab
+  kept since then a preview again; and reopening a closed panel that a
+  preview shows keeps it. Until answered, no preview is saved.
+  [ui-and-keyboard.md, Preview panels; verification.md, LT-20, LT-53]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

@@ -74,10 +74,14 @@ mod tests {
 
     /// The modules this build links pass the startup duplicate check as a
     /// debug build, which refuses on any duplicate (RG-6), against the
-    /// core's own slash commands and default bindings of either preset.
+    /// core's own slash commands and default bindings of each preset.
     #[test]
     fn the_linked_modules_pass_the_startup_check() {
-        for preset in [KeymapPreset::VimLike, KeymapPreset::Standard] {
+        for preset in [
+            KeymapPreset::Kyubi,
+            KeymapPreset::VimLike,
+            KeymapPreset::Standard,
+        ] {
             let modules = super::modules(true, preset).expect("no registration clashes");
             assert_eq!(
                 modules.modules().len(),

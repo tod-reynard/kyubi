@@ -52,9 +52,10 @@ pub open spec fn entry_not_of(a: AcctRef) -> spec_fn(ClosedPanel) -> bool {
 
 /// What `close_account(a)` does to the arrangement (LT-32): exactly the
 /// panels bound to `a` are removed, by `close`'s rules. Every panel that
-/// stays keeps its facts, its group and its region; any panel that joins
-/// is a fresh start panel, made when the centre lost its last panel; and
-/// no dock's size changes.
+/// stays keeps its facts, its group, its region and, unless the panel that
+/// opened it is gone, its mark (LT-20, LT-30); any panel that joins is a
+/// fresh start panel, made when the centre lost its last panel; and no
+/// dock's size changes.
 pub open spec fn close_account_post(
     m: LayoutModel,
     m2: LayoutModel,
@@ -69,6 +70,7 @@ pub open spec fn close_account_post(
         m2.info.contains_key(q) && !m.info.contains_key(q) ==> next <= q.spec_raw() < next2
             && m2.info[q].facts == start_facts(start_key)
     &&& survivors_stay(m, m2)
+    &&& marks_stay(m, m2)
     &&& next <= next2
     &&& m2.dock_size == m.dock_size
 }
@@ -353,9 +355,9 @@ pub open spec fn swapped(m: LayoutModel, p: PanelId, n: PanelId, facts: PanelFac
 
 /// What `replace_context` does when it makes the panel `n` (LT-31). The
 /// result is [`swapped`], except that a mark or a link the new panel's
-/// role cannot carry is dropped (WF-11, WF-12), as is a preview mark on
-/// the panel that has focus. Focus, zoom, the focus history and the docks
-/// are as they were.
+/// role cannot carry is dropped (WF-11, WF-12). So `n` is a preview when
+/// `p` was one, focused or not (LT-20, D99). Focus, zoom, the focus history
+/// and the docks are as they were.
 pub open spec fn replaced_post(
     m: LayoutModel,
     m2: LayoutModel,
@@ -375,12 +377,14 @@ pub open spec fn replaced_post(
     &&& m2.zoomed == m.zoomed
     &&& m2.mru == m.mru
     &&& info_kept(s, m2)
+    &&& forall|x: PanelId| #[trigger]
+        s.info.contains_key(x) && s.mark_ok(x) ==> m2.info[x].opened_by == s.info[x].opened_by
     &&& m2.links == repaired_links(m2, s.links, None, None, false)
 }
 
 /// What `replace_context(p, facts)` does and returns (LT-31). When a panel
-/// already shows the key, that panel is focused (LT-19) and nothing else
-/// changes. Otherwise the new panel takes `p`'s place.
+/// already shows the key, that panel is focused and nothing else changes:
+/// a preview stays one, as focus ends none (LT-20, D99). Otherwise the new panel takes `p`'s place.
 pub open spec fn replace_context_post(
     m: LayoutModel,
     m2: LayoutModel,
@@ -391,7 +395,7 @@ pub open spec fn replace_context_post(
 ) -> bool {
     match found(m, facts.context) {
         Some(q) => r == q && m.info.contains_key(q) && m.info[q].facts.context == facts.context
-            && open_focus_post(m, m2, q),
+            && jump_focus_post(m, m2, q),
         None => {
             &&& forall|q: PanelId| #[trigger]
                 m.info.contains_key(q) ==> m.info[q].facts.context != facts.context
@@ -960,7 +964,8 @@ impl Layout {
 
     /// Replaces `panel` by a new panel with `facts`, for send-as (LT-31).
     /// If a panel already shows the context of `facts`, that panel is
-    /// focused and nothing else changes (LT-19). Otherwise the new panel
+    /// focused and nothing else changes, its preview mark included (LT-19,
+    /// LT-20). Otherwise the new panel
     /// takes `panel`'s place, in its group and at its tab index; every
     /// link end and every mark that named `panel` names the new panel,
     /// which also takes over `panel`'s own mark; and `panel` goes to the

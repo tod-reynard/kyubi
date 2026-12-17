@@ -190,9 +190,7 @@ pub open spec fn insert_post(
 /// LT-3: what `insert` into `group` leaves alone. In the trees only
 /// `group` changes, and only in its panels and its active tab; the roots
 /// are the same. The new panel `p` has no mark. Every panel that stays
-/// keeps its record, except that a `Preview` mark on the focused panel is
-/// ended when focus is on another group than `group`: `insert` sets focus
-/// where it was, and an edit that sets focus ends that preview.
+/// keeps its record with its mark, the focused panel too (LT-20, D99).
 pub open spec fn insert_frame(m: LayoutModel, m2: LayoutModel, group: NodeId, p: PanelId) -> bool {
     &&& m2.nodes == m.nodes.insert(group, m2.nodes[group])
     &&& m2.nodes[group].parent == m.nodes[group].parent
@@ -201,12 +199,7 @@ pub open spec fn insert_frame(m: LayoutModel, m2: LayoutModel, group: NodeId, p:
     &&& m2.roots == m.roots
     &&& m2.info[p].opened_by is None
     &&& forall|q: PanelId| #[trigger]
-        m.info.contains_key(q) && m2.info.contains_key(q) ==> m2.info[q] == (if q
-            == m.focused_panel() && m.focus != group {
-            unpreviewed(m.info[q])
-        } else {
-            m.info[q]
-        })
+        m.info.contains_key(q) && m2.info.contains_key(q) ==> m2.info[q] == m.info[q]
 }
 
 /// Why `insert` was refused.
@@ -231,7 +224,9 @@ pub open spec fn insert_err(
 
 /// What `split_out(p, axis, side)` does (LT-26): the panel set is
 /// unchanged, `p` is the single panel of the new tab group `h` beside its
-/// old group, which keeps its other panels, and `h` is focused.
+/// old group, which keeps its other panels, and `h` is focused. It is a
+/// move of `p`, so `p` loses its mark, and no other mark changes (LT-20,
+/// LT-30).
 pub open spec fn split_out_post(m: LayoutModel, m2: LayoutModel, p: PanelId, h: NodeId) -> bool {
     let g = m.info[p].group;
     let r = m.nodes[g].region;
@@ -241,6 +236,8 @@ pub open spec fn split_out_post(m: LayoutModel, m2: LayoutModel, p: PanelId, h: 
     &&& m2.info[p].group == h
     &&& forall|q: PanelId| #[trigger]
         m.info.contains_key(q) && q != p ==> m2.info[q].group == m.info[q].group
+            && m2.info[q].opened_by == m.info[q].opened_by
+    &&& m2.info[p].opened_by is None
     &&& !m.nodes.contains_key(h)
     &&& m2.is_group(h)
     &&& m2.tabs(h) == seq![p]
@@ -310,7 +307,8 @@ pub open spec fn merge_closes(m: LayoutModel, g: NodeId, into: NodeId) -> Option
 /// after its active tab, `g` is removed as `close` removes a group, the
 /// target links that named `g` name `into`, and `into` is focused. The
 /// panel set is unchanged, except that a start panel in either group is
-/// closed, not moved (WF-10).
+/// closed, not moved (WF-10). The panels that move lose their marks, and no
+/// other mark changes (LT-20, LT-30).
 pub open spec fn merge_post(m: LayoutModel, m2: LayoutModel, g: NodeId, into: NodeId) -> bool {
     let r = m.nodes[g].region;
     &&& m2.info.dom() == (match merge_closes(m, g, into) {
@@ -323,6 +321,10 @@ pub open spec fn merge_post(m: LayoutModel, m2: LayoutModel, g: NodeId, into: No
             into
         } else {
             m.info[q].group
+        }) && m2.info[q].opened_by == (if m.info[q].group == g {
+            None
+        } else {
+            m.info[q].opened_by
         })
     &&& !m2.nodes.contains_key(g)
     &&& m2.is_group(into)
@@ -900,7 +902,7 @@ proof fn lemma_split_frame(
         beside_frame(m, m1, group),
         m2.nodes == m1.nodes,
         m2.info.dom() == m1.info.dom(),
-        marks_finished(m1, m2, h),
+        marks_finished(m1, m2),
         m2.mru == mru_after(m1, h),
     ensures
         split_frame(m, m2, group, p, axis, side),
@@ -958,7 +960,7 @@ proof fn lemma_insert_frame(
             m.info.contains_key(q) ==> (m1.info.contains_key(q) && m1.info[q] == m.info[q]) || (
             !m1.info.contains_key(q) && m.info[q].facts.role is Start),
         m2.info.dom() == m1.info.dom(),
-        marks_finished(m1, m2, m.focus),
+        marks_finished(m1, m2),
         m3.nodes == m1.nodes,
         m3.roots == m1.roots,
         m3.info == m2.info,
@@ -969,12 +971,7 @@ proof fn lemma_insert_frame(
     reveal(LayoutModel::marks_wf);
     assert(m1.mark_ok(p));
     assert forall|q: PanelId| #[trigger]
-        m.info.contains_key(q) && m3.info.contains_key(q) implies m3.info[q] == (if q
-        == m.focused_panel() && m.focus != group {
-        unpreviewed(m.info[q])
-    } else {
-        m.info[q]
-    }) by {
+        m.info.contains_key(q) && m3.info.contains_key(q) implies m3.info[q] == m.info[q] by {
         assert(m1.info.contains_key(q));
         assert(m.mark_ok(q));
         assert(m1.mark_ok(q)) by {

@@ -28,8 +28,11 @@ use kyubi_matrix::account::send_as::Target;
 use kyubi_matrix::storage::AcctId;
 
 use super::send_as::PendingSend;
+use super::status::StatusLine;
 use super::{PanelKind, Workspace};
 use crate::accounts::Reader;
+use crate::clipboard;
+use crate::palette::Listing;
 
 /// A timeline panel's own state beside its composer.
 #[derive(Default)]
@@ -220,19 +223,7 @@ impl Workspace {
         let Some((panel, account, room)) = self.focused_timeline() else {
             return;
         };
-        let selected = self.timeline_ui.get(&panel).and_then(|u| u.selected);
-        let row = selected.and_then(|s| {
-            self.accounts
-                .get(account)?
-                .timelines
-                .get(&room)?
-                .iter()
-                .find(|r| r.key == s)
-                .cloned()
-        });
-        let Some(row) = row else {
-            self.status = Some("Refused: no row selected".into());
-            cx.notify();
+        let Some(row) = self.chosen_row(cx) else {
             return;
         };
         if self.asks_first(panel, &act, &row) {
@@ -241,6 +232,70 @@ impl Workspace {
             return;
         }
         self.carry_out(panel, account, room, act, &row, false, window, cx);
+    }
+
+    /// The focused timeline's selected row, or none, with the reason in the
+    /// status line.
+    fn chosen_row(&mut self, cx: &mut Context<'_, Self>) -> Option<TimelineRow> {
+        let row = self.focused_timeline().and_then(|(panel, account, room)| {
+            let selected = self.timeline_ui.get(&panel)?.selected?;
+            self.accounts
+                .get(account)?
+                .timelines
+                .get(&room)?
+                .iter()
+                .find(|r| r.key == selected)
+                .cloned()
+        });
+        if row.is_none() {
+            self.status = Some("Refused: no row selected".into());
+            cx.notify();
+        }
+        row
+    }
+
+    /// `timeline::CopyText`: puts the selected message's text on the
+    /// clipboard, with its spoilers masked as a quote has them.
+    pub(super) fn copy_text(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(row) = self.chosen_row(cx) else {
+            return;
+        };
+        self.status = Some(match &row.content {
+            RowContent::Message { body } => {
+                let text = self.masked_body(&row, body);
+                StatusLine::copied("Message", clipboard::copy(&text, cx))
+            }
+            _ => "Refused: the selected row has no text to copy".into(),
+        });
+        cx.notify();
+    }
+
+    /// `timeline::PickReaction`: lists the common reactions in the palette.
+    /// The one chosen goes to the selected row as `timeline::React` does.
+    pub(super) fn pick_reaction(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.chosen_row(cx).is_some() {
+            self.open_palette_with(None, Listing::Reactions, window, cx);
+        }
+    }
+
+    /// `timeline::ToggleNthReaction`: adds or takes back the selected row's
+    /// `nth` reaction, from 1, as a click on it does.
+    pub(super) fn toggle_nth_reaction(
+        &mut self,
+        nth: usize,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(row) = self.chosen_row(cx) else {
+            return;
+        };
+        let reaction = nth.checked_sub(1).and_then(|i| row.reactions.get(i));
+        if let Some(reaction) = reaction {
+            self.row_action(Act::React(reaction.key.clone()), window, cx);
+        } else {
+            self.status = Some("Refused: the message has no reaction at that place".into());
+            cx.notify();
+        }
     }
 
     /// Whether `act` on `row` waits for the user's confirmation, which the

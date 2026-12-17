@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Tests of the default keymap's two presets: every row loads, binding a
+//! Tests of the default keymap's three presets: every row loads, binding a
 //! preset adds exactly its rows, the `standard` preset has no bare-key or
 //! `space` binding and has D50's chords, and each preset's rows are free
 //! of duplicates in the startup check.
@@ -13,7 +13,11 @@ use kyubi_settings::groups::KeymapPreset;
 
 use super::{DefaultFailures, bind_preset, defaults, texts};
 
-const PRESETS: [KeymapPreset; 2] = [KeymapPreset::VimLike, KeymapPreset::Standard];
+const PRESETS: [KeymapPreset; 3] = [
+    KeymapPreset::Kyubi,
+    KeymapPreset::VimLike,
+    KeymapPreset::Standard,
+];
 
 /// Every row of each preset loads, and binding a preset adds exactly its
 /// rows to the keymap: nothing is bound beside the table.
@@ -88,6 +92,54 @@ fn the_standard_preset_has_the_chords_of_d50() {
         assert!(standard.contains(&chord), "{chord:?}");
         assert!(!vim.contains(&chord), "{chord:?}");
     }
+}
+
+/// The `kyubi` preset has D101's chords, with their actions. Closing a panel
+/// is bound in text too, under the input as well as beside it, and no
+/// binding starts with `ctrl-w`, which would make that chord wait for a
+/// second key.
+#[test]
+fn the_kyubi_preset_has_the_chords_of_d101() {
+    let rows = defaults(KeymapPreset::Kyubi);
+    let has = |keys: &str, action: &str| {
+        rows.iter()
+            .any(|d| d.keystrokes == keys && d.action.name() == action)
+    };
+    for (keys, action) in [
+        ("secondary-shift-p", "palette::Open"),
+        ("f4", "workspace::ToggleDock"),
+        ("ctrl-b", "workspace::ToggleDock"),
+        ("secondary-,", "workspace::OpenSettings"),
+        ("secondary-w", "tab_group::Close"),
+        ("secondary-shift-t", "workspace::ReopenClosed"),
+        ("secondary-\\", "tab_group::SplitRight"),
+        ("secondary-|", "tab_group::SplitDown"),
+        ("secondary-1", "workspace::FocusGroup"),
+        ("ctrl-tab", "tab_group::NextTab"),
+        ("ctrl-h", "tab_group::FocusLeft"),
+        ("ctrl-shift-l", "tab_group::MovePanel"),
+        ("alt-left", "workspace::JumpBack"),
+        ("alt-right", "workspace::JumpForward"),
+        ("shift-p", "panel::KeepOpen"),
+        ("shift-enter", "navigator::OpenTab"),
+        ("enter", "timeline::Reply"),
+        ("r", "timeline::PickReaction"),
+        ("y", "timeline::CopyText"),
+    ] {
+        assert!(has(keys, action), "{keys}: {action}");
+    }
+    let sequences: Vec<&str> = rows
+        .iter()
+        .map(|d| d.keystrokes)
+        .filter(|k| k.starts_with("ctrl-w"))
+        .collect();
+    assert_eq!(sequences, Vec::<&str>::new());
+    let close: Vec<&str> = rows
+        .iter()
+        .filter(|d| d.keystrokes == "secondary-w")
+        .map(|d| d.context)
+        .collect();
+    assert!(close.iter().any(|c| c.contains("> Input")), "{close:?}");
 }
 
 /// Each preset's rows, with the composer's own slash commands, pass the

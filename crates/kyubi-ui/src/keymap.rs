@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The default keymap, in its two presets (D28): the vim-like preset, from
-//! the tables in [ui-and-keyboard.md](../../docs/ui-and-keyboard.md#default-keymap),
-//! and the chord-only `standard` preset
+//! The default keymap, in its three presets: `kyubi`, the default (D101;
+//! [The kyubi preset](../../docs/ui-and-keyboard.md#the-kyubi-preset)), the
+//! vim-like preset, from the tables in
+//! [ui-and-keyboard.md](../../docs/ui-and-keyboard.md#default-keymap), and
+//! the chord-only `standard` preset
 //! ([The standard preset](../../docs/ui-and-keyboard.md#the-standard-preset),
 //! D50). Bindings whose first keystroke is a bare printable key carry
 //! `!Input`, and every `ctrl-w` sequence is bound `TabGroup && !Input`. They
@@ -16,8 +18,8 @@
 //! of them again (`kyubi_feature_api::registry::Modules::check`). Which
 //! rows a preset has is data, not a rule: the `standard` preset leaves out
 //! every row whose first keystroke is a bare printable key or `space`, and
-//! `ctrl-,`, and adds D50's chords (`secondary-,` in place of `ctrl-,`),
-//! which a test checks against GPUI's parse.
+//! adds D50's chords; `kyubi` leaves out the `ctrl-w` sequences, whose
+//! first key is its `secondary-w`, and adds D101's chords.
 
 use std::rc::Rc;
 
@@ -26,7 +28,7 @@ use kyubi_feature_api::keys::BindingError;
 use kyubi_settings::groups::KeymapPreset;
 
 use crate::accounts::{self, navigator};
-use crate::actions::{self, RegionArg, Side};
+use crate::actions::{self, RegionArg, Side, Towards, panel};
 use crate::settings_editor;
 use crate::workspace::event_panel_actions as event;
 use crate::workspace::source_actions as source;
@@ -54,10 +56,17 @@ impl std::fmt::Debug for DefaultBinding {
 /// The presets a row of the table belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Presets {
-    /// Both presets.
-    Both,
-    /// The vim-like preset alone: a bare printable key or a `space`
+    /// Every preset.
+    All,
+    /// `kyubi` and the vim-like preset: a bare printable key or a `space`
     /// sequence.
+    Bare,
+    /// The vim-like and the `standard` preset: the `ctrl-w` sequences,
+    /// which `kyubi` cannot have beside its `secondary-w` (D101).
+    Classic,
+    /// The `kyubi` preset alone: D101's chords.
+    Kyubi,
+    /// The vim-like preset alone.
     VimLike,
     /// The `standard` preset alone: D50's chords.
     Standard,
@@ -66,12 +75,15 @@ enum Presets {
 impl Presets {
     /// Whether `preset` has the row.
     fn has(self, preset: KeymapPreset) -> bool {
-        matches!(
-            (self, preset),
-            (Self::Both, _)
-                | (Self::VimLike, KeymapPreset::VimLike)
-                | (Self::Standard, KeymapPreset::Standard)
-        )
+        match preset {
+            KeymapPreset::Kyubi => matches!(self, Self::All | Self::Bare | Self::Kyubi),
+            KeymapPreset::VimLike => {
+                matches!(self, Self::All | Self::Bare | Self::Classic | Self::VimLike)
+            }
+            KeymapPreset::Standard => {
+                matches!(self, Self::All | Self::Classic | Self::Standard)
+            }
+        }
     }
 }
 
@@ -97,9 +109,24 @@ fn row(
     }
 }
 
-/// A row of both presets.
-fn both(keystrokes: &'static str, action: impl Action, context: &'static str) -> Row {
-    row(Presets::Both, keystrokes, action, context)
+/// A row of every preset.
+fn all(keystrokes: &'static str, action: impl Action, context: &'static str) -> Row {
+    row(Presets::All, keystrokes, action, context)
+}
+
+/// A row of `kyubi` and the vim-like preset.
+fn bare(keystrokes: &'static str, action: impl Action, context: &'static str) -> Row {
+    row(Presets::Bare, keystrokes, action, context)
+}
+
+/// A row of the vim-like and the `standard` preset.
+fn classic(keystrokes: &'static str, action: impl Action, context: &'static str) -> Row {
+    row(Presets::Classic, keystrokes, action, context)
+}
+
+/// A row of the `kyubi` preset alone.
+fn kyubi(keystrokes: &'static str, action: impl Action, context: &'static str) -> Row {
+    row(Presets::Kyubi, keystrokes, action, context)
 }
 
 /// A row of the vim-like preset alone.
@@ -138,11 +165,6 @@ pub struct DefaultFailures(pub Vec<(&'static str, BindingError)>);
 
 impl Global for DefaultFailures {}
 
-/// Binds the vim-like preset, the default (D28).
-pub fn bind_defaults(cx: &mut App) {
-    bind_preset(cx, KeymapPreset::VimLike);
-}
-
 /// Binds `preset`'s default keymap, with `KeyBinding::load`, which resolves
 /// `secondary-` for the operating system, and records each row that did
 /// not load in [`DefaultFailures`].
@@ -174,7 +196,7 @@ fn load(d: DefaultBinding, cx: &App) -> Result<KeyBinding, BindingError> {
     .map_err(BindingError::Keystrokes)
 }
 
-/// Every row of both presets, in the order they are bound.
+/// Every row of every preset, in the order they are bound.
 fn rows() -> Vec<Row> {
     const WS: &str = "Workspace && !Input";
     const TG: &str = "TabGroup && !Input";
@@ -191,86 +213,86 @@ fn rows() -> Vec<Row> {
     const SOURCE: &str = "EventSource && !Input";
     let mut rows = Vec::new();
     rows.extend([
-        both("ctrl-shift-p", actions::palette::Open, "Workspace"),
-        both("f1", actions::palette::Open, "Workspace"),
-        vim(":", actions::palette::Open, WS),
-        both("ctrl-q", actions::Quit, "Workspace"),
-        vim("space o r", actions::OpenNavigator, WS),
-        vim("space o a", actions::OpenAccountManager, WS),
-        vim("space o s", actions::OpenSettings, WS),
-        vim("space o l", actions::OpenLog, WS),
-        vim("space o f", crate::features::actions::Open, WS),
-        vim("space d h", actions::FocusDock { side: Side::Left }, WS),
-        vim("space d l", actions::FocusDock { side: Side::Right }, WS),
-        vim("space d j", actions::FocusDock { side: Side::Bottom }, WS),
-        vim(
+        all("secondary-shift-p", actions::palette::Open, "Workspace"),
+        all("f1", actions::palette::Open, "Workspace"),
+        bare(":", actions::palette::Open, WS),
+        all("ctrl-q", actions::Quit, "Workspace"),
+        bare("space o r", actions::OpenNavigator, WS),
+        bare("space o a", actions::OpenAccountManager, WS),
+        bare("space o s", actions::OpenSettings, WS),
+        bare("space o l", actions::OpenLog, WS),
+        bare("space o f", crate::features::actions::Open, WS),
+        bare("space d h", actions::FocusDock { side: Side::Left }, WS),
+        bare("space d l", actions::FocusDock { side: Side::Right }, WS),
+        bare("space d j", actions::FocusDock { side: Side::Bottom }, WS),
+        bare(
             "space d shift-h",
             actions::ToggleDock { side: Side::Left },
             WS,
         ),
-        vim(
+        bare(
             "space d shift-l",
             actions::ToggleDock { side: Side::Right },
             WS,
         ),
-        vim(
+        bare(
             "space d shift-j",
             actions::ToggleDock { side: Side::Bottom },
             WS,
         ),
-        vim(
+        bare(
             "space d a h",
             actions::ToggleDockAutoHide { side: Side::Left },
             WS,
         ),
-        vim(
+        bare(
             "space d a l",
             actions::ToggleDockAutoHide { side: Side::Right },
             WS,
         ),
-        vim(
+        bare(
             "space d a j",
             actions::ToggleDockAutoHide { side: Side::Bottom },
             WS,
         ),
         // Nothing moves to the left dock, which is the navigator's (D94),
         // so `space m h` and `space m shift-h` are not bound.
-        vim(
+        bare(
             "space m l",
             actions::MoveToRegion {
                 region: RegionArg::Right,
             },
             WS,
         ),
-        vim(
+        bare(
             "space m j",
             actions::MoveToRegion {
                 region: RegionArg::Bottom,
             },
             WS,
         ),
-        vim(
+        bare(
             "space m c",
             actions::MoveToRegion {
                 region: RegionArg::Centre,
             },
             WS,
         ),
-        vim(
+        bare(
             "space m shift-l",
             actions::MoveGroupToRegion {
                 region: RegionArg::Right,
             },
             WS,
         ),
-        vim(
+        bare(
             "space m shift-j",
             actions::MoveGroupToRegion {
                 region: RegionArg::Bottom,
             },
             WS,
         ),
-        vim(
+        bare(
             "space m shift-c",
             actions::MoveGroupToRegion {
                 region: RegionArg::Centre,
@@ -280,8 +302,8 @@ fn rows() -> Vec<Row> {
         // Without a name, `OpenLayout` lists the layouts in the palette.
         // Saving a layout has no action yet (TODO.md, Workspace, "Named
         // layouts"), so `space w s` is not bound.
-        vim("space w o", actions::OpenLayout { name: None }, WS),
-        vim("space w r", actions::ResetLayout, WS),
+        bare("space w o", actions::OpenLayout { name: None }, WS),
+        bare("space w r", actions::ResetLayout, WS),
     ]);
     // The `standard` preset's chords for the common `space` actions (D50).
     // They work in text too, so they reach the docks from the composer.
@@ -312,143 +334,170 @@ fn rows() -> Vec<Row> {
         standard("secondary-,", actions::OpenSettings, "Workspace"),
     ]);
     rows.extend([
-        both("ctrl-w h", actions::FocusLeft, TG),
-        both("ctrl-w j", actions::FocusDown, TG),
-        both("ctrl-w k", actions::FocusUp, TG),
-        both("ctrl-w l", actions::FocusRight, TG),
-        both("ctrl-w left", actions::FocusLeft, TG),
-        both("ctrl-w down", actions::FocusDown, TG),
-        both("ctrl-w up", actions::FocusUp, TG),
-        both("ctrl-w right", actions::FocusRight, TG),
-        both("ctrl-w w", actions::FocusNext, TG),
-        both("ctrl-w shift-w", actions::FocusPrev, TG),
-        both("ctrl-w d", actions::ToggleDockFocus, TG),
-        both("ctrl-w p", actions::FocusPreviousGroup, TG),
-        both("ctrl-w v", actions::SplitRight, TG),
-        both("ctrl-w s", actions::SplitDown, TG),
-        both("ctrl-w shift-v", actions::SplitOutRight, TG),
-        both("ctrl-w shift-s", actions::SplitOutDown, TG),
-        both("ctrl-w m", actions::Merge, TG),
-        both("ctrl-w x", actions::SwapNext, TG),
-        both("ctrl-w shift-x", actions::FlipAxis, TG),
-        both("ctrl-w r", actions::RotateForward, TG),
-        both("ctrl-w shift-r", actions::RotateBack, TG),
-        both("ctrl-w q", actions::Close, TG),
-        both("ctrl-w c", actions::Close, TG),
-        both("ctrl-w shift-q", actions::CloseGroup, TG),
-        both("ctrl-w shift-o", actions::CloseOthers, TG),
-        both("ctrl-w o", actions::ToggleZoom, TG),
-        both("ctrl-w z", actions::ToggleZoom, TG),
-        both("ctrl-w shift-c", actions::Collapse, TG),
-        both("ctrl-w =", actions::Equalize, TG),
-        both("ctrl-w <", actions::Narrower, TG),
-        both("ctrl-w >", actions::Wider, TG),
-        both("ctrl-w -", actions::Shorter, TG),
-        both("ctrl-w +", actions::Taller, TG),
-        both("ctrl-tab", actions::NextTab, "TabGroup"),
-        both("ctrl-shift-tab", actions::PrevTab, "TabGroup"),
-        vim("g t", actions::NextTab, TG),
-        vim("g shift-t", actions::PrevTab, TG),
-        both("up", actions::palette::SelectPrev, PAL),
-        both("down", actions::palette::SelectNext, PAL),
-        both("ctrl-p", actions::palette::SelectPrev, PAL),
-        both("ctrl-n", actions::palette::SelectNext, PAL),
-        both("enter", actions::palette::Confirm, PAL),
-        both("escape", actions::palette::Close, PAL),
+        classic("ctrl-w h", actions::FocusLeft, TG),
+        classic("ctrl-w j", actions::FocusDown, TG),
+        classic("ctrl-w k", actions::FocusUp, TG),
+        classic("ctrl-w l", actions::FocusRight, TG),
+        classic("ctrl-w left", actions::FocusLeft, TG),
+        classic("ctrl-w down", actions::FocusDown, TG),
+        classic("ctrl-w up", actions::FocusUp, TG),
+        classic("ctrl-w right", actions::FocusRight, TG),
+        classic("ctrl-w w", actions::FocusNext, TG),
+        classic("ctrl-w shift-w", actions::FocusPrev, TG),
+        classic("ctrl-w d", actions::ToggleDockFocus, TG),
+        classic("ctrl-w p", actions::FocusPreviousGroup, TG),
+        classic("ctrl-w v", actions::SplitRight, TG),
+        classic("ctrl-w s", actions::SplitDown, TG),
+        classic("ctrl-w shift-v", actions::SplitOutRight, TG),
+        classic("ctrl-w shift-s", actions::SplitOutDown, TG),
+        classic("ctrl-w m", actions::Merge, TG),
+        classic("ctrl-w x", actions::SwapNext, TG),
+        classic("ctrl-w shift-x", actions::FlipAxis, TG),
+        classic("ctrl-w r", actions::RotateForward, TG),
+        classic("ctrl-w shift-r", actions::RotateBack, TG),
+        classic("ctrl-w q", actions::Close, TG),
+        classic("ctrl-w c", actions::Close, TG),
+        classic("ctrl-w shift-q", actions::CloseGroup, TG),
+        classic("ctrl-w shift-o", actions::CloseOthers, TG),
+        classic("ctrl-w o", actions::ToggleZoom, TG),
+        classic("ctrl-w z", actions::ToggleZoom, TG),
+        classic("ctrl-w shift-c", actions::Collapse, TG),
+        classic("ctrl-w =", actions::Equalize, TG),
+        classic("ctrl-w <", actions::Narrower, TG),
+        classic("ctrl-w >", actions::Wider, TG),
+        classic("ctrl-w -", actions::Shorter, TG),
+        classic("ctrl-w +", actions::Taller, TG),
+        classic(
+            "ctrl-w shift-h",
+            actions::MovePanel {
+                direction: Towards::Left,
+            },
+            TG,
+        ),
+        classic(
+            "ctrl-w shift-j",
+            actions::MovePanel {
+                direction: Towards::Down,
+            },
+            TG,
+        ),
+        classic(
+            "ctrl-w shift-k",
+            actions::MovePanel {
+                direction: Towards::Up,
+            },
+            TG,
+        ),
+        classic(
+            "ctrl-w shift-l",
+            actions::MovePanel {
+                direction: Towards::Right,
+            },
+            TG,
+        ),
+        all("secondary-shift-t", actions::ReopenClosed, "Workspace"),
+        vim("ctrl-o", actions::JumpBack, WS),
+        vim("ctrl-i", actions::JumpForward, WS),
+        bare("shift-p", panel::KeepOpen::default(), TG),
+        all("ctrl-tab", actions::NextTab, "TabGroup"),
+        all("ctrl-shift-tab", actions::PrevTab, "TabGroup"),
+        bare("g t", actions::NextTab, TG),
+        bare("g shift-t", actions::PrevTab, TG),
+        all("up", actions::palette::SelectPrev, PAL),
+        all("down", actions::palette::SelectNext, PAL),
+        all("ctrl-p", actions::palette::SelectPrev, PAL),
+        all("ctrl-n", actions::palette::SelectNext, PAL),
+        all("enter", actions::palette::Confirm, PAL),
+        all("escape", actions::palette::Close, PAL),
     ]);
     // The navigator (ui-and-keyboard.md, Default keymap: Navigator), the
     // timeline and the composer.
     rows.extend([
-        vim("j", navigator::SelectNext, NAV),
-        both("down", navigator::SelectNext, NAV),
-        vim("k", navigator::SelectPrev, NAV),
-        both("up", navigator::SelectPrev, NAV),
-        vim("a", navigator::NextAccount, NAV),
-        vim("shift-a", navigator::PrevAccount, NAV),
-        vim("]", navigator::NextTab, NAV),
-        vim("[", navigator::PrevTab, NAV),
-        both("enter", navigator::Open, NAV),
-        vim("o", navigator::Open, NAV),
-        vim("p", navigator::Preview, NAV),
-        vim("l", navigator::Expand, NAV),
-        both("right", navigator::Expand, NAV),
-        vim("h", navigator::Collapse, NAV),
-        both("left", navigator::Collapse, NAV),
-        vim("z", navigator::ToggleFold, NAV),
-        vim("/", navigator::FocusFilter, NAV),
-        both("down", navigator::SelectNext, NAV_FILTER),
-        both("up", navigator::SelectPrev, NAV_FILTER),
-        both("enter", navigator::Open, NAV_FILTER),
-        both("escape", navigator::ClearFilter, NAV_FILTER),
-        vim("space n r", navigator::RevealFocused, WS),
-        vim("v", navigator::OpenRight, NAV),
-        vim("s", navigator::OpenBelow, NAV),
-        vim("i", accounts::FocusComposer, TL),
-        vim("a", accounts::FocusComposer, TL),
-        both(
+        bare("j", navigator::SelectNext, NAV),
+        all("down", navigator::SelectNext, NAV),
+        bare("k", navigator::SelectPrev, NAV),
+        all("up", navigator::SelectPrev, NAV),
+        bare("a", navigator::NextAccount, NAV),
+        bare("shift-a", navigator::PrevAccount, NAV),
+        bare("]", navigator::NextTab, NAV),
+        bare("[", navigator::PrevTab, NAV),
+        all("enter", navigator::Open, NAV),
+        all("shift-enter", navigator::OpenTab, NAV),
+        bare("o", navigator::Open, NAV),
+        bare("p", navigator::Preview, NAV),
+        bare("l", navigator::Expand, NAV),
+        all("right", navigator::Expand, NAV),
+        bare("h", navigator::Collapse, NAV),
+        all("left", navigator::Collapse, NAV),
+        bare("z", navigator::ToggleFold, NAV),
+        bare("/", navigator::FocusFilter, NAV),
+        all("down", navigator::SelectNext, NAV_FILTER),
+        all("up", navigator::SelectPrev, NAV_FILTER),
+        all("enter", navigator::Open, NAV_FILTER),
+        all("escape", navigator::ClearFilter, NAV_FILTER),
+        bare("space n r", navigator::RevealFocused, WS),
+        bare("v", navigator::OpenRight, NAV),
+        bare("s", navigator::OpenBelow, NAV),
+        bare("i", accounts::FocusComposer, TL),
+        bare("a", accounts::FocusComposer, TL),
+        all(
             "enter",
             accounts::composer::Send::default(),
             "Composer > Input",
         ),
-        both(
+        all(
             "secondary-enter",
             accounts::composer::Send { secondary: true },
             "Composer > Input",
         ),
-        both("escape", accounts::composer::Leave, "Composer > Input"),
+        all("escape", accounts::composer::Leave, "Composer > Input"),
     ]);
     // The timeline's rows (ui-and-keyboard.md, Default keymap: Timeline and
     // TimelineEvent), and the confirmation before acting on a row decrypted
     // with another account's keys (D46), which the panel's context names
     // `confirming` while it waits.
     rows.extend([
-        vim("j", accounts::SelectNextRow, TL),
-        both("down", accounts::SelectNextRow, TL),
-        vim("k", accounts::SelectPrevRow, TL),
-        both("up", accounts::SelectPrevRow, TL),
-        vim("g g", accounts::SelectOldestRow, TL),
-        both("home", accounts::SelectOldestRow, TL),
-        vim("shift-g", accounts::SelectNewestRow, TL),
-        both("end", accounts::SelectNewestRow, TL),
+        bare("j", accounts::SelectNextRow, TL),
+        all("down", accounts::SelectNextRow, TL),
+        bare("k", accounts::SelectPrevRow, TL),
+        all("up", accounts::SelectPrevRow, TL),
+        bare("g g", accounts::SelectOldestRow, TL),
+        all("home", accounts::SelectOldestRow, TL),
+        bare("shift-g", accounts::SelectNewestRow, TL),
+        all("end", accounts::SelectNewestRow, TL),
         // The event panel's moves, as the timeline's (D68, D25).
-        vim("j", event::SelectNextRow, EVENT),
-        both("down", event::SelectNextRow, EVENT),
-        vim("k", event::SelectPrevRow, EVENT),
-        both("up", event::SelectPrevRow, EVENT),
-        vim("g g", event::SelectOldestRow, EVENT),
-        both("home", event::SelectOldestRow, EVENT),
-        vim("shift-g", event::SelectNewestRow, EVENT),
-        both("end", event::SelectNewestRow, EVENT),
+        bare("j", event::SelectNextRow, EVENT),
+        all("down", event::SelectNextRow, EVENT),
+        bare("k", event::SelectPrevRow, EVENT),
+        all("up", event::SelectPrevRow, EVENT),
+        bare("g g", event::SelectOldestRow, EVENT),
+        all("home", event::SelectOldestRow, EVENT),
+        bare("shift-g", event::SelectNewestRow, EVENT),
+        all("end", event::SelectNewestRow, EVENT),
         vim("r", accounts::Reply, TL),
-        vim(">", accounts::Quote, TL),
-        vim("g s", accounts::ViewSource, TL),
-        vim("g c", accounts::CopySource, TL),
+        bare(">", accounts::Quote, TL),
+        bare("g s", accounts::ViewSource, TL),
+        bare("g c", accounts::CopySource, TL),
         // The source panel's copy and its scrolling (`source.rs`); its
         // paging keys wait on Q272, as the timeline's do.
-        vim("g c", accounts::CopySource, SOURCE),
-        vim("j", source::ScrollDown, SOURCE),
-        both("down", source::ScrollDown, SOURCE),
-        vim("k", source::ScrollUp, SOURCE),
-        both("up", source::ScrollUp, SOURCE),
-        vim("g g", source::ScrollToTop, SOURCE),
-        both("home", source::ScrollToTop, SOURCE),
-        vim("shift-g", source::ScrollToBottom, SOURCE),
-        both("end", source::ScrollToBottom, SOURCE),
-        vim("g r", accounts::SelectThreadRoot::default(), TL),
-        vim(
-            "+",
-            accounts::React {
-                key: "\u{1f44d}".to_owned(),
-            },
-            TL,
-        ),
-        both("enter", accounts::pooled_row::Continue, CONFIRM),
-        vim("o", accounts::pooled_row::OpenInDecrypter, CONFIRM),
-        both("escape", accounts::pooled_row::Cancel, CONFIRM),
-        both("enter", accounts::send_as::Confirm, SEND_AS),
-        both("escape", accounts::send_as::Cancel, SEND_AS),
-        both("enter", accounts::send_as::Confirm, SEND_AS_THREAD),
-        both("escape", accounts::send_as::Cancel, SEND_AS_THREAD),
+        bare("g c", accounts::CopySource, SOURCE),
+        bare("j", source::ScrollDown, SOURCE),
+        all("down", source::ScrollDown, SOURCE),
+        bare("k", source::ScrollUp, SOURCE),
+        all("up", source::ScrollUp, SOURCE),
+        bare("g g", source::ScrollToTop, SOURCE),
+        all("home", source::ScrollToTop, SOURCE),
+        bare("shift-g", source::ScrollToBottom, SOURCE),
+        all("end", source::ScrollToBottom, SOURCE),
+        bare("g r", accounts::SelectThreadRoot::default(), TL),
+        bare("+", accounts::PickReaction, TL),
+        all("enter", accounts::pooled_row::Continue, CONFIRM),
+        bare("o", accounts::pooled_row::OpenInDecrypter, CONFIRM),
+        all("escape", accounts::pooled_row::Cancel, CONFIRM),
+        all("enter", accounts::send_as::Confirm, SEND_AS),
+        all("escape", accounts::send_as::Cancel, SEND_AS),
+        all("enter", accounts::send_as::Confirm, SEND_AS_THREAD),
+        all("escape", accounts::send_as::Cancel, SEND_AS_THREAD),
     ]);
     // Hint mode (ui-and-keyboard.md, Hint mode). Not inside its own overlay,
     // where `f` is a letter of the default alphabet.
@@ -456,17 +505,17 @@ fn rows() -> Vec<Row> {
         use crate::workspace::hint_actions as hint;
         const HINT: &str = "Workspace && !Input && !HintMode";
         rows.extend([
-            vim("f", hint::Start, HINT),
-            vim("shift-f", hint::StartSplit, HINT),
-            vim("space l t", hint::SetTarget, HINT),
-            vim("space l f", hint::ToggleFilter, HINT),
+            bare("f", hint::Start, HINT),
+            bare("shift-f", hint::StartSplit, HINT),
+            bare("space l t", hint::SetTarget, HINT),
+            bare("space l f", hint::ToggleFilter, HINT),
         ]);
     }
     // The first Matrix link of the selected message, opened in the app
     // (ui-and-keyboard.md, Mouse gestures and their keyboard equivalents).
     // Not while a pooled row's confirmation is open, where `o` opens the
     // row in the decrypting account.
-    rows.push(vim(
+    rows.push(bare(
         "o",
         crate::workspace::rich_text_actions::OpenLink::default(),
         "Timeline && !Input && !confirming",
@@ -474,14 +523,24 @@ fn rows() -> Vec<Row> {
     // The selected message's spoilers, revealed or masked again
     // (ui-and-keyboard.md, Rich text). `standard` reaches it from the
     // palette (D50).
-    rows.push(vim(
+    rows.push(bare(
         "g h",
         crate::workspace::rich_text_actions::ToggleSpoilers::default(),
         TL,
     ));
+    // The selected row's text, and `1` to `9` for the reactions it already
+    // has (ui-and-keyboard.md, Default keymap: TimelineEvent).
+    rows.push(bare("y", accounts::CopyText, TL));
+    rows.extend(DIGITS.into_iter().zip(1..).map(|(digit, nth)| {
+        bare(
+            digit,
+            accounts::ToggleNthReaction { nth },
+            "Timeline && !Input && !MembersSidebar && !confirming && !send_confirming",
+        )
+    }));
     // The selected row's permalink (ui-and-keyboard.md, Default keymap:
     // TimelineEvent). `standard` reaches it from the palette (D50).
-    rows.push(vim(
+    rows.push(bare(
         "shift-y",
         crate::workspace::link_actions::CopyPermalink,
         TL,
@@ -492,10 +551,10 @@ fn rows() -> Vec<Row> {
         use crate::workspace::link_actions as link;
         const LINK: &str = "Timeline && link_asking && !Input";
         rows.extend([
-            both("enter", link::Confirm, LINK),
-            both("ctrl-c", link::Copy, LINK),
-            vim("c", link::Copy, LINK),
-            both("escape", link::Cancel, LINK),
+            all("enter", link::Confirm, LINK),
+            all("ctrl-c", link::Copy, LINK),
+            bare("c", link::Copy, LINK),
+            all("escape", link::Cancel, LINK),
         ]);
     }
     // The pinned-events list of a timeline panel, offered where the pins
@@ -511,22 +570,22 @@ fn rows() -> Vec<Row> {
         const MEMBERS: &str = "Members && !Input";
 
         rows.extend([
-            vim("space o p", pins::ShowPinned, TL),
-            vim("space o m", members::OpenMembers, TL),
-            vim("m", members::ToggleMembers, TL),
-            vim("shift-m", members::FocusMembers, TL),
-            vim("m", members::ToggleMembers, SIDEBAR),
-            both("escape", members::LeaveSidebar, SIDEBAR),
-            vim("j", members::SelectNext, MEMBERS),
-            both("down", members::SelectNext, MEMBERS),
-            vim("k", members::SelectPrev, MEMBERS),
-            both("up", members::SelectPrev, MEMBERS),
-            vim("r", members::Refresh, MEMBERS),
-            vim("]", pins::NextPinned, TL),
-            vim("[", pins::PrevPinned, TL),
-            vim("g p", pins::GoToPinned, TL),
-            both("enter", report::Send, REPORT),
-            both("escape", report::Cancel, REPORT),
+            bare("space o p", pins::ShowPinned, TL),
+            bare("space o m", members::OpenMembers, TL),
+            bare("m", members::ToggleMembers, TL),
+            bare("shift-m", members::FocusMembers, TL),
+            bare("m", members::ToggleMembers, SIDEBAR),
+            all("escape", members::LeaveSidebar, SIDEBAR),
+            bare("j", members::SelectNext, MEMBERS),
+            all("down", members::SelectNext, MEMBERS),
+            bare("k", members::SelectPrev, MEMBERS),
+            all("up", members::SelectPrev, MEMBERS),
+            bare("r", members::Refresh, MEMBERS),
+            bare("]", pins::NextPinned, TL),
+            bare("[", pins::PrevPinned, TL),
+            bare("g p", pins::GoToPinned, TL),
+            all("enter", report::Send, REPORT),
+            all("escape", report::Cancel, REPORT),
         ]);
     }
     // The members view's memberships, filter field and direct rooms
@@ -542,16 +601,16 @@ fn rows() -> Vec<Row> {
         const ASKING: &str = "Members && chat_asking && !Input";
         const FILTER: &str = "MembersFilter > Input";
         rows.extend([
-            vim("]", members::NextMembership, MEMBERS),
-            vim("[", members::PrevMembership, MEMBERS),
-            vim("/", members::FocusFilter, MEMBERS),
-            both("enter", members::OpenChat, OPEN),
-            vim("o", members::OpenChat, OPEN),
-            vim("l", members::OpenChat, OPEN),
-            both("enter", members::StartDm, ASKING),
-            both("escape", members::CancelStartDm, ASKING),
-            both("escape", members::ClearFilter, FILTER),
-            both("enter", members::LeaveFilter, FILTER),
+            bare("]", members::NextMembership, MEMBERS),
+            bare("[", members::PrevMembership, MEMBERS),
+            bare("/", members::FocusFilter, MEMBERS),
+            all("enter", members::OpenChat, OPEN),
+            bare("o", members::OpenChat, OPEN),
+            bare("l", members::OpenChat, OPEN),
+            all("enter", members::StartDm, ASKING),
+            all("escape", members::CancelStartDm, ASKING),
+            all("escape", members::ClearFilter, FILTER),
+            all("enter", members::LeaveFilter, FILTER),
         ]);
     }
     // The verification panel (`workspace/verification.rs`), its recovery
@@ -566,24 +625,24 @@ fn rows() -> Vec<Row> {
         const ENTRY: &str = "RecoveryEntry > Input";
         const MEMBERS: &str = "Members && !Input";
         rows.extend([
-            vim("space o v", verification::Open::default(), WS),
-            vim("j", verification::SelectNext, VERIFY),
-            both("down", verification::SelectNext, VERIFY),
-            vim("k", verification::SelectPrev, VERIFY),
-            both("up", verification::SelectPrev, VERIFY),
-            vim("a", verification::Accept, VERIFY),
-            vim("s", verification::StartSas, VERIFY),
-            vim("shift-a", verification::AcceptSas, VERIFY),
-            vim("y", verification::Confirm, VERIFY),
-            vim("x", verification::Cancel, VERIFY),
-            vim("v", verification::VerifyDevice, VERIFY),
-            vim("shift-r", verification::SetUpRecovery, VERIFY),
-            vim("e", verification::EnterRecoveryKey, VERIFY),
-            vim("c", verification::CopyRecoveryKey, KEY_SHOWN),
-            vim("d", verification::DismissRecoveryKey, KEY_SHOWN),
-            both("enter", verification::SubmitRecoveryKey, ENTRY),
-            both("escape", verification::CancelRecoveryKey, ENTRY),
-            vim("shift-v", verification::RequestVerification, MEMBERS),
+            bare("space o v", verification::Open::default(), WS),
+            bare("j", verification::SelectNext, VERIFY),
+            all("down", verification::SelectNext, VERIFY),
+            bare("k", verification::SelectPrev, VERIFY),
+            all("up", verification::SelectPrev, VERIFY),
+            bare("a", verification::Accept, VERIFY),
+            bare("s", verification::StartSas, VERIFY),
+            bare("shift-a", verification::AcceptSas, VERIFY),
+            bare("y", verification::Confirm, VERIFY),
+            bare("x", verification::Cancel, VERIFY),
+            bare("v", verification::VerifyDevice, VERIFY),
+            bare("shift-r", verification::SetUpRecovery, VERIFY),
+            bare("e", verification::EnterRecoveryKey, VERIFY),
+            bare("c", verification::CopyRecoveryKey, KEY_SHOWN),
+            bare("d", verification::DismissRecoveryKey, KEY_SHOWN),
+            all("enter", verification::SubmitRecoveryKey, ENTRY),
+            all("escape", verification::CancelRecoveryKey, ENTRY),
+            bare("shift-v", verification::RequestVerification, MEMBERS),
         ]);
     }
     // Inviting to a timeline's room, and the choices for a failed invite
@@ -594,11 +653,11 @@ fn rows() -> Vec<Row> {
         use crate::workspace::invite_actions as invite;
         const DIALOG: &str = "InviteDialog > Input";
         rows.extend([
-            vim("space i u", invite::Open, TL),
-            vim("space i r", invite::RetryWithHistory::default(), TL),
-            vim("space i w", invite::SendWithoutHistory::default(), TL),
-            both("enter", invite::Send, DIALOG),
-            both("escape", invite::Cancel, DIALOG),
+            bare("space i u", invite::Open, TL),
+            bare("space i r", invite::RetryWithHistory::default(), TL),
+            bare("space i w", invite::SendWithoutHistory::default(), TL),
+            all("enter", invite::Send, DIALOG),
+            all("escape", invite::Cancel, DIALOG),
         ]);
     }
     // The poll dialog (`polls::Create` from the palette): its two fields
@@ -608,17 +667,17 @@ fn rows() -> Vec<Row> {
         const QUESTION: &str = "PollQuestion > Input";
         const ANSWER: &str = "PollAnswer > Input";
         rows.extend([
-            both("enter", poll::Next, QUESTION),
-            both("enter", poll::AddAnswer, ANSWER),
+            all("enter", poll::Next, QUESTION),
+            all("enter", poll::AddAnswer, ANSWER),
         ]);
         rows.extend([QUESTION, ANSWER].into_iter().flat_map(|field| {
             [
-                both("ctrl-enter", poll::Send, field),
-                both("escape", poll::Cancel, field),
-                both("alt-x", poll::RemoveAnswer, field),
-                both("alt-d", poll::ToggleDisclosed, field),
-                both("alt-up", poll::MoreSelections, field),
-                both("alt-down", poll::FewerSelections, field),
+                all("ctrl-enter", poll::Send, field),
+                all("escape", poll::Cancel, field),
+                all("alt-x", poll::RemoveAnswer, field),
+                all("alt-d", poll::ToggleDisclosed, field),
+                all("alt-up", poll::MoreSelections, field),
+                all("alt-down", poll::FewerSelections, field),
             ]
         }));
     }
@@ -629,16 +688,16 @@ fn rows() -> Vec<Row> {
         use crate::workspace::attachment_review_actions as review;
         const CAPTION: &str = "AttachmentCaption > Input";
         rows.extend([
-            both(
+            all(
                 "secondary-u",
                 accounts::composer::Attach::default(),
                 "Composer",
             ),
-            both("ctrl-enter", review::Send, CAPTION),
-            both("escape", review::Cancel, CAPTION),
-            both("alt-n", review::ToggleKeepName, CAPTION),
-            both("alt-q", review::ToggleOriginalQuality, CAPTION),
-            both("alt-c", review::ConfirmFindings, CAPTION),
+            all("ctrl-enter", review::Send, CAPTION),
+            all("escape", review::Cancel, CAPTION),
+            all("alt-n", review::ToggleKeepName, CAPTION),
+            all("alt-q", review::ToggleOriginalQuality, CAPTION),
+            all("alt-c", review::ConfirmFindings, CAPTION),
         ]);
     }
     // The account manager: its list, and its device-rename dialog, whose
@@ -650,9 +709,9 @@ fn rows() -> Vec<Row> {
         const AM: &str = "AccountManager && !Input";
         const DIALOG: &str = "AccountManager && renaming && !Input";
         const FIELD: &str = "DeviceRenameName > Input";
-        // The removal dialog's keys are no bare printable keys, so both
-        // presets have them. `shift-d` and `shift-f` type a letter, so they
-        // are the vim-like preset's alone, as `r` is; `standard` reaches
+        // The removal dialog's keys are no bare printable keys, so every
+        // preset has them. `shift-d` and `shift-f` type a letter, so they
+        // are not in `standard`, as `r` is not; it reaches
         // `account_manager::RemoveAccount` and `ForgetAccount` from the
         // palette (D50: what has no chord stays in the palette).
         const REMOVING: &str = "AccountManager && removing && !Input";
@@ -665,63 +724,71 @@ fn rows() -> Vec<Row> {
         use crate::workspace::add_account_actions as add;
         rows.extend([ADD_FIELD, ADD_PASSWORD].into_iter().flat_map(|field| {
             [
-                both("tab", add::NextField, field),
-                both("shift-tab", add::PrevField, field),
-                both("alt-h", add::ToggleHomeserver, field),
-                both("escape", add::Cancel, field),
+                all("tab", add::NextField, field),
+                all("shift-tab", add::PrevField, field),
+                all("alt-h", add::ToggleHomeserver, field),
+                all("escape", add::Cancel, field),
             ]
         }));
         rows.extend([
-            vim("j", manager::SelectNext, AM),
-            both("down", manager::SelectNext, AM),
-            vim("k", manager::SelectPrev, AM),
-            both("up", manager::SelectPrev, AM),
-            vim("a", add::Add, AM),
-            both("enter", add::NextField, ADDING),
-            both("escape", add::Cancel, ADDING),
-            both("enter", add::NextField, ADD_FIELD),
-            both("enter", add::Submit, ADD_PASSWORD),
-            vim("r", manager::RenameDevice, AM),
-            vim("shift-d", manager::RemoveAccount, AM),
-            vim("shift-f", manager::ForgetAccount, AM),
-            both("enter", removal::Confirm, REMOVING),
-            both("ctrl-enter", removal::ConfirmKeyLoss, REMOVING),
-            both("alt-r", removal::SetUpRecoveryFirst, REMOVING),
-            both("alt-k", removal::KeepSettings, REMOVING),
-            both("escape", removal::Cancel, REMOVING),
-            both("enter", rename::Continue, DIALOG),
-            both("escape", rename::Cancel, DIALOG),
-            both("enter", rename::Submit, FIELD),
-            both("alt-g", rename::Generate, FIELD),
-            both("ctrl-enter", rename::SendAnyway, FIELD),
-            both("escape", rename::Cancel, FIELD),
+            bare("j", manager::SelectNext, AM),
+            all("down", manager::SelectNext, AM),
+            bare("k", manager::SelectPrev, AM),
+            all("up", manager::SelectPrev, AM),
+            bare("a", add::Add, AM),
+            all("enter", add::NextField, ADDING),
+            all("escape", add::Cancel, ADDING),
+            all("enter", add::NextField, ADD_FIELD),
+            all("enter", add::Submit, ADD_PASSWORD),
+            bare("r", manager::RenameDevice, AM),
+            bare("shift-d", manager::RemoveAccount, AM),
+            bare("shift-f", manager::ForgetAccount, AM),
+            all("enter", removal::Confirm, REMOVING),
+            all("ctrl-enter", removal::ConfirmKeyLoss, REMOVING),
+            all("alt-r", removal::SetUpRecoveryFirst, REMOVING),
+            all("alt-k", removal::KeepSettings, REMOVING),
+            all("escape", removal::Cancel, REMOVING),
+            all("enter", rename::Continue, DIALOG),
+            all("escape", rename::Cancel, DIALOG),
+            all("enter", rename::Submit, FIELD),
+            all("alt-g", rename::Generate, FIELD),
+            all("ctrl-enter", rename::SendAnyway, FIELD),
+            all("escape", rename::Cancel, FIELD),
         ]);
     }
     // The settings editor (ui-and-keyboard.md, Default keymap: SettingsEditor).
-    // The `standard` preset opens settings with `secondary-,` instead.
+    // The other presets open settings with `secondary-,` instead.
     rows.extend([
         vim("ctrl-,", actions::OpenSettings, "Workspace"),
-        vim("j", settings_editor::SelectNext, SET),
-        both("down", settings_editor::SelectNext, SET),
-        vim("k", settings_editor::SelectPrev, SET),
-        both("up", settings_editor::SelectPrev, SET),
-        vim("]", settings_editor::NextTarget, SET),
-        vim("[", settings_editor::PrevTarget, SET),
-        both("enter", settings_editor::Edit, SET),
-        vim("e", settings_editor::Edit, SET),
-        vim("x", settings_editor::Reset, SET),
-        both("enter", settings_editor::Apply, SET_INPUT),
-        both("escape", settings_editor::Cancel, SET_INPUT),
+        bare("j", settings_editor::SelectNext, SET),
+        all("down", settings_editor::SelectNext, SET),
+        bare("k", settings_editor::SelectPrev, SET),
+        all("up", settings_editor::SelectPrev, SET),
+        bare("]", settings_editor::NextTarget, SET),
+        bare("[", settings_editor::PrevTarget, SET),
+        all("enter", settings_editor::Edit, SET),
+        bare("e", settings_editor::Edit, SET),
+        bare("x", settings_editor::Reset, SET),
+        all("enter", settings_editor::Apply, SET_INPUT),
+        all("escape", settings_editor::Cancel, SET_INPUT),
     ]);
     // The latest desktop notification's room (D62), as activating it does.
     rows.extend([
-        vim("space o n", crate::notify::actions::Open::default(), WS),
-        vim(
+        bare("space o n", crate::notify::actions::Open::default(), WS),
+        bare(
             "space n d",
             crate::notify::actions::DoNotDisturb::default(),
             WS,
         ),
     ]);
+    rows.extend(kyubi_rows());
+    // `secondary-1` to `secondary-9` focus that tab group of the centre.
+    rows.extend(
+        GROUP_KEYS
+            .into_iter()
+            .zip(1..)
+            .map(|(keys, group)| all(keys, actions::FocusGroup { group }, "Workspace")),
+    );
     // The space browser's bindings are the spaces module's
     // (`kyubi-feature-spaces`), loaded after these.
     // `1` to `9` browse that account of the rail.
@@ -729,13 +796,83 @@ fn rows() -> Vec<Row> {
         DIGITS
             .into_iter()
             .zip(1..)
-            .map(|(digit, account)| vim(digit, navigator::BrowseAccount { account }, NAV)),
+            .map(|(digit, account)| bare(digit, navigator::BrowseAccount { account }, NAV)),
     );
+    rows
+}
+
+/// The rows of the `kyubi` preset alone (D101): single chords in place of
+/// the `ctrl-w` sequences, and the timeline's one-letter keys.
+fn kyubi_rows() -> Vec<Row> {
+    const WS: &str = "Workspace && !Input";
+    const TG: &str = "TabGroup && !Input";
+    // The message actions that send. `!Input` and the others look at the
+    // whole context stack, so the keys are free again in the member list
+    // beside the messages, and while a question waits for its answer.
+    const ROW: &str = "Timeline && !Input && !MembersSidebar && !confirming \
+                       && !send_confirming && !link_asking";
+    let mut rows = vec![
+        kyubi("f4", actions::ToggleDock { side: Side::Left }, "Workspace"),
+        // Not in the composer, where the chord is kept for bold text.
+        kyubi(
+            "ctrl-b",
+            actions::ToggleDock { side: Side::Left },
+            "Workspace && !Composer",
+        ),
+        kyubi("secondary-,", actions::OpenSettings, "Workspace"),
+        kyubi("ctrl-h", actions::FocusLeft, WS),
+        kyubi("ctrl-j", actions::FocusDown, WS),
+        kyubi("ctrl-k", actions::FocusUp, WS),
+        kyubi("ctrl-l", actions::FocusRight, WS),
+        // In text too, over the input's own meaning of the chord, if it
+        // has one: at the same depth the later binding wins.
+        kyubi("secondary-w", actions::Close, "TabGroup && !Input"),
+        kyubi("secondary-w", actions::Close, "TabGroup > Input"),
+        // `secondary-shift-\` on the key itself: GPUI reports the shifted
+        // character, as for `ctrl-w <`.
+        kyubi("secondary-\\", actions::SplitRight, "TabGroup"),
+        kyubi("secondary-|", actions::SplitDown, "TabGroup"),
+        kyubi("alt-left", actions::JumpBack, WS),
+        kyubi("alt-right", actions::JumpForward, WS),
+        kyubi("enter", accounts::Reply, ROW),
+        kyubi("r", accounts::PickReaction, ROW),
+    ];
+    for (keys, direction) in [
+        ("ctrl-shift-h", Towards::Left),
+        ("ctrl-shift-j", Towards::Down),
+        ("ctrl-shift-k", Towards::Up),
+        ("ctrl-shift-l", Towards::Right),
+    ] {
+        rows.push(kyubi(keys, actions::MovePanel { direction }, TG));
+    }
+    for (keys, reaction) in [
+        ("l", "\u{1f44d}"),
+        ("h", "\u{2764}\u{fe0f}"),
+        ("d", "\u{1f44e}"),
+    ] {
+        let action = accounts::React {
+            key: reaction.to_owned(),
+        };
+        rows.push(kyubi(keys, action, ROW));
+    }
     rows
 }
 
 /// The digit keys `1` to `9`, as the table writes them.
 const DIGITS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+
+/// The chords of the centre's tab groups, the first to the ninth.
+const GROUP_KEYS: [&str; 9] = [
+    "secondary-1",
+    "secondary-2",
+    "secondary-3",
+    "secondary-4",
+    "secondary-5",
+    "secondary-6",
+    "secondary-7",
+    "secondary-8",
+    "secondary-9",
+];
 
 #[cfg(test)]
 mod tests;

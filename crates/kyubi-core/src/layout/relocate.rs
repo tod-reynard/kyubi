@@ -56,20 +56,23 @@ pub open spec fn plan_ok(m: LayoutModel, p: PanelId, plan: Plan) -> bool {
     }
 }
 
-/// A plan puts the panel where `dest` says (LT-5).
+/// A plan puts the panel where `dest` says (LT-5). Into or beside its own
+/// group, a panel that is alone there stays as it is; any other is moved.
 pub open spec fn plan_meets(m: LayoutModel, p: PanelId, dest: Dest, plan: Plan) -> bool {
     let g1 = m.info[p].group;
     match dest {
-        Dest::Into(g2, idx) => if g2 == g1 {
-            plan is Noop || plan == Plan::Reorder(idx)
+        Dest::Into(g2, idx) => plan == (if g2 != g1 {
+            Plan::Into(g2, idx)
+        } else if m.tabs(g1).len() == 1 {
+            Plan::Noop
         } else {
-            plan == Plan::Into(g2, idx)
-        },
-        Dest::Beside(g2, dir) => plan is Noop || plan == Plan::Beside(
-            g2,
-            dir_axis(dir).0,
-            dir_axis(dir).1,
-        ),
+            Plan::Reorder(idx)
+        }),
+        Dest::Beside(g2, dir) => plan == (if g2 == g1 && m.tabs(g1).len() == 1 {
+            Plan::Noop
+        } else {
+            Plan::Beside(g2, dir_axis(dir).0, dir_axis(dir).1)
+        }),
         Dest::Region(r) => plan == region_plan(m, p, r) && match plan {
             Plan::Noop => m.nodes[g1].region == r,
             Plan::Into(g2, _) => m.nodes[g2].region == r,
@@ -150,13 +153,62 @@ pub open spec fn vacated_target(m: LayoutModel, p: PanelId) -> Option<NodeId> {
     }
 }
 
-/// Why `move(p, dest)` was refused. A move into a region is refused only
-/// for a stale or start panel, a spent panel counter or a full arena: a
-/// navigation panel whose split would fail becomes a tab instead (LT-5).
-pub open spec fn move_err(m: LayoutModel, p: PanelId, dest: Dest, e: EditError) -> bool {
-    &&& (!m.info.contains_key(p) ==> e is Stale)
-    &&& (m.info.contains_key(p) && m.info[p].facts.role is Start ==> e is StartPanel)
-    &&& (dest is Region ==> e is Stale || e is StartPanel || e is Exhausted || e is Full)
+/// The arrangement whose splits a new group for `p` joins: `p` has left its
+/// group, and the group went with it when `p` was its only panel (LT-5,
+/// [`vacated`]). Only the nodes matter here, so `p`'s own record stays.
+pub open spec fn without_vacated(m: LayoutModel, p: PanelId) -> LayoutModel {
+    match vacated(m, p) {
+        Some(g1) => LayoutModel { nodes: nodes_after_removal(m, g1), ..m },
+        None => m,
+    }
+}
+
+/// Why `move(p, dest)` was refused, `next` being the panel counter: a panel
+/// that is not live, a start panel, a destination group that is not live or
+/// not a tab group, or a tab index past the end (within `p`'s own group the
+/// last index is the last tab's). A move that names none of these is
+/// refused only for want of room, and never when `p` is there already:
+///
+/// - `Exhausted`, and nothing else, when `p` is the centre's last panel and
+///   the counter cannot give the start panel that takes its place;
+/// - beside a group, what [`beside_err`] says of the splits after `p` has
+///   left;
+/// - into a region, `Full` when the panel gets a group of its own there. A
+///   navigation panel whose split would fail becomes a tab instead.
+///
+/// So a move to a tab index of a live group is refused for no other want of
+/// room than the first.
+pub open spec fn move_err(m: LayoutModel, p: PanelId, dest: Dest, next: nat, e: EditError) -> bool {
+    let spent = next == u64::MAX && last_centre_panel(m, p);
+    if !m.info.contains_key(p) {
+        e is Stale
+    } else if m.info[p].facts.role is Start {
+        e is StartPanel
+    } else {
+        match dest {
+            Dest::Into(g, idx) => if !m.is_group(g) {
+                group_err(m, g, e)
+            } else if idx > m.tabs(g).len() || (g == m.info[p].group && idx == m.tabs(g).len()) {
+                e is OutOfRange
+            } else {
+                !plan_meets(m, p, dest, Plan::Noop) && spent && e is Exhausted
+            },
+            Dest::Beside(g, dir) => if !m.is_group(g) {
+                group_err(m, g, e)
+            } else {
+                !plan_meets(m, p, dest, Plan::Noop) && if spent {
+                    e is Exhausted
+                } else {
+                    beside_err(without_vacated(m, p), g, dir_axis(dir).0, e)
+                }
+            },
+            Dest::Region(r) => !plan_meets(m, p, dest, Plan::Noop) && if spent {
+                e is Exhausted
+            } else {
+                e is Full && (region_plan(m, p, r) is Beside || region_plan(m, p, r) is NewDock)
+            },
+        }
+    }
 }
 
 /// The moved panel `p` is where the plan put it (LT-5, LT-14): at the tab
@@ -194,7 +246,9 @@ pub open spec fn landed(m: LayoutModel, m2: LayoutModel, p: PanelId, plan: Plan)
 /// gone (WF-10). The links are repaired: a target link that named the group
 /// the move removed names [`vacated_target`], and a link that is no longer
 /// sound, such as one from `p` to the group it joined, is cleared (LT-28).
-/// A dock the move emptied has no tree and is hidden (LT-23).
+/// A dock the move emptied has no tree and is hidden (LT-23). Every other
+/// panel keeps its mark, the one focus leaves and the one it passes by
+/// alike (LT-20, D99).
 pub open spec fn move_post(
     m: LayoutModel,
     m2: LayoutModel,
@@ -216,7 +270,7 @@ pub open spec fn move_post(
     &&& facts_stay(m, m2)
     &&& forall|q: PanelId| #[trigger]
         m.info.contains_key(q) && m2.info.contains_key(q) && q != p ==> m2.info[q].group
-            == m.info[q].group
+            == m.info[q].group && m2.info[q].opened_by == m.info[q].opened_by
     &&& forall|q: PanelId| #[trigger]
         m2.info.contains_key(q) ==> m.info.contains_key(q) || Some(q) == start
     &&& forall|q: PanelId| #[trigger]
@@ -359,7 +413,8 @@ pub open spec fn group_plan_ok(m: LayoutModel, g: NodeId, plan: Plan) -> bool {
 /// one new tab group `h` at the destination, which is focused. Every panel
 /// keeps its ID and facts; the panel set is unchanged, except that one
 /// fresh start panel takes `g`'s place when `g` was the centre's only
-/// group. The target links that named `g` name `h`.
+/// group. The panels that move lose their marks, and no other mark changes
+/// (LT-20, LT-30). The target links that named `g` name `h`.
 pub open spec fn move_group_post(
     m: LayoutModel,
     m2: LayoutModel,
@@ -385,6 +440,10 @@ pub open spec fn move_group_post(
             h
         } else {
             m.info[q].group
+        }) && m2.info[q].opened_by == (if m.info[q].group == g {
+            None
+        } else {
+            m.info[q].opened_by
         })
     &&& forall|q: PanelId| #[trigger]
         m2.info.contains_key(q) ==> m.info.contains_key(q) || Some(q) == start
@@ -908,7 +967,7 @@ impl Arena {
                         out.start is None && plan_meets(old(self)@, p, dest, Plan::Noop)
                     }
                 },
-                Err(e) => move_err(old(self)@, p, dest, e),
+                Err(e) => move_err(old(self)@, p, dest, next_panel as nat, e),
             },
     {
         let ghost m = self@;

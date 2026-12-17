@@ -249,6 +249,53 @@ impl fmt::Debug for Plan {
     }
 }
 
+impl fmt::Debug for crate::layout::DropZone {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Centre => f.write_str("Centre"),
+            Self::Edge(direction) => f.debug_tuple("Edge").field(direction).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::layout::Dragged {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Panel(panel) => f.debug_tuple("Panel").field(panel).finish(),
+            Self::Context(context) => f.debug_tuple("Context").field(context).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::layout::DropAt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Body(group, zone) => f.debug_tuple("Body").field(group).field(zone).finish(),
+            Self::Tab(group, index) => f.debug_tuple("Tab").field(group).field(index).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::layout::DropPlan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused => f.write_str("Refused"),
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Keep(panel) => f.debug_tuple("Keep").field(panel).finish(),
+            Self::Move(panel, dest) => f.debug_tuple("Move").field(panel).field(dest).finish(),
+            Self::Insert(group, index) => {
+                f.debug_tuple("Insert").field(group).field(index).finish()
+            }
+            Self::Split(group, axis, side) => f
+                .debug_tuple("Split")
+                .field(group)
+                .field(axis)
+                .field(side)
+                .finish(),
+        }
+    }
+}
+
 impl fmt::Debug for Drawn {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

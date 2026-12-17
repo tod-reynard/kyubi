@@ -383,8 +383,9 @@ impl Layout {
     /// `NotTabGroup` when the destination node is a split, `StartPanel`
     /// when `p` is a start panel, `OutOfRange` when the tab index is past
     /// the end, `Exhausted` when a start panel is needed and the panel
-    /// counter is spent, and `TooSmall`, `DepthLimit` or `Full` as for
-    /// [`Layout::split`]. The workspace is unchanged (LT-2).
+    /// counter is spent, and, when `p` gets a new group, `TooSmall`,
+    /// `DepthLimit` or `Full` as for [`Layout::split`], judged after `p` has
+    /// left its old one. The workspace is unchanged (LT-2).
     pub fn move_panel(&mut self, p: PanelId, dest: Dest) -> (r: Result<Option<PanelId>, EditError>)
         ensures
             match r {
@@ -412,7 +413,13 @@ impl Layout {
                             start,
                         ))
                 },
-                Err(e) => final(self)@ == old(self)@ && move_err(old(self)@.now, p, dest, e),
+                Err(e) => final(self)@ == old(self)@ && move_err(
+                    old(self)@.now,
+                    p,
+                    dest,
+                    old(self)@.next_panel,
+                    e,
+                ),
             },
     {
         proof {
@@ -610,9 +617,9 @@ impl Layout {
         }
     }
 
-    /// Makes tab `index` of `group` the active tab. When `group` is
-    /// focused, a preview on the newly active panel ends; when another
-    /// group is zoomed, the zoom is cleared.
+    /// Makes tab `index` of `group` the active tab. When another group is
+    /// zoomed, the zoom is cleared. No panel's record changes: a preview
+    /// stays one, also when `group` is focused (LT-20, D99).
     ///
     /// # Errors
     ///
@@ -628,29 +635,17 @@ impl Layout {
                     &&& m.is_group(group)
                     &&& index < m.tabs(group).len()
                     &&& m2.nodes == with_kind(m, group, with_active(m, group, index as nat))
-                    &&& m2.info == (if m.focus == group {
-                        m.info.insert(
-                            m.tabs(group)[index as int],
-                            unpreviewed(m.info[m.tabs(group)[index as int]]),
-                        )
-                    } else {
-                        m.info
-                    })
+                    &&& m2.info == m.info
                     &&& m2.zoomed == (if m.zoomed == Some(group) {
                         m.zoomed
                     } else {
                         None
                     })
-                    &&& m2 == (LayoutModel {
-                        nodes: m2.nodes,
-                        info: m2.info,
-                        zoomed: m2.zoomed,
-                        ..m
-                    })
+                    &&& m2 == (LayoutModel { nodes: m2.nodes, zoomed: m2.zoomed, ..m })
                     &&& final(self)@ == replaced(old(self)@, m2)
                 },
                 Err(e) => final(self)@ == old(self)@ && if old(self)@.now.is_group(group) {
-                    e is OutOfRange
+                    e is OutOfRange && index >= old(self)@.now.tabs(group).len()
                 } else {
                     group_err(old(self)@.now, group, e)
                 },

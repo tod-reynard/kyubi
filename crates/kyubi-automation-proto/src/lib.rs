@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 26;
+pub const PROTOCOL_VERSION: u32 = 27;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1414,6 +1414,10 @@ pub struct PanelSnapshot {
     /// The panel's accessible label, or a length marker for a timeline's
     /// room name.
     pub label: String,
+    /// Whether the panel is a preview, which the next preview replaces
+    /// unless it is kept.
+    #[serde(default)]
+    pub preview: bool,
     /// The panel's view model, for the views that have one.
     pub model: Option<PanelModel>,
 }

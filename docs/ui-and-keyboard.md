@@ -322,20 +322,23 @@ open (D15):
    its group is focused, which clears a zoom on any other group. Among
    several, the one whose group is most recent in `mru` wins. No
    duplicate is made. `ctrl-w v` and `ctrl-w s` are the one deliberate
-   way to get a second panel of one context. **Proposed:** an open of
-   kind `Preview` (`p`) only *reveals* the existing panel: it activates
-   its tab and shows its region, clearing a zoom if the panel is outside
-   the zoomed group, but focus stays in the navigation panel and no
-   preview is made or closed. Glancing at a room that is already open in
-   a background tab therefore sends no read receipt (D11).
+   way to get a second panel of one context. An open of kind `Preview`
+   (a click or `p` in the navigator) only *reveals* the existing panel:
+   it activates its tab and shows its region, clearing a zoom if the
+   panel is outside the zoomed group, but focus stays in the navigation
+   panel and no preview is made or closed. Glancing at a room that is
+   already open in a background tab therefore sends no read receipt
+   (D11).
 2. **Explicit target.** If the opening panel has a target link to a live
    group, the open lands there, in a dock too.
 3. **Default target.** Otherwise it lands in the default target above,
    which is always a centre group.
-4. **A preview is replaced.** If the opening panel already has a preview
-   open, the new panel takes the preview's place, in its group and at
-   its tab index, and the preview closes. A navigation panel has at most
-   one preview at a time.
+4. **A preview replaces a preview.** If the opening panel already has a
+   preview open, a new preview takes its place, in its group and at its
+   tab index, and the old one closes. A navigation panel has at most one
+   preview at a time. Any other open leaves the preview where it is, as
+   in VS Code and the mockup (2026-12-17; until then every open replaced
+   it, so `v` on a second room did not split).
 5. **The start panel is replaced.** If the target group's active panel
    is the centre's start panel (below), the new panel replaces it.
 6. **Otherwise** the new panel is inserted as a new tab after the active
@@ -364,34 +367,43 @@ instead of opening a second one (**proposed**).
 
 ### Preview panels
 
-**Proposed.** A **preview panel** is opened only to glance at. `p` in a
-navigation panel opens the selected entry as a preview: it lands by the
-rules above (rule 4 puts it in place of the previous one), but focus
-stays in the navigation panel, and its tab title is in italics with a
-"preview" label, the convention VS Code uses for preview editors
+**Decided** ([D99](architecture.md#decision-records)), built on
+2026-12-17. A **preview panel** is a room opened to look at. A click on
+a room in the navigator, `p` and `enter` open one, by the rules above
+(rule 4 puts it in place of the previous one). A click and `p` leave
+focus in the navigator; `enter` focuses the preview. Its title is in
+italics in the tab, in the header of a room without a tab bar and in the
+navigator's *On screen*, and its accessible name ends in "preview", the
+convention of VS Code's preview editors
 ([VS Code user interface](https://code.visualstudio.com/docs/editing/getting-started/userinterface),
-read 2026-11-28). The next open from the same navigation panel that
-creates a panel replaces it. It stops being a preview, and stays, when
-any of these happens:
+read 2026-11-28). The next preview from the same navigation panel
+replaces it. It becomes an ordinary tab when:
 
-- focus enters it by any means;
-- the user runs `panel::KeepOpen` (`shift-p`);
-- it is moved;
+- the user double-clicks the room in the navigator, or the tab;
+- `navigator::OpenTab` (`shift-enter`) opens the room, or
+  `panel::KeepOpen` (`shift-p`, the pin in a lone preview's header)
+  keeps the panel;
+- it is moved or dragged;
+- a draft is typed in it, or a message is sent from it;
 - its navigation panel's target link changes. Without this rule, a
   preview left in a dock after the link was cleared would let the next
   open land in that dock.
 
-The core's edits end the preview, so the shell has no separate
-"interaction" to report. Previews open only on an explicit key, never as
-the selection moves, because each opened room starts that account's room
-subscription. Because a preview is not focused, it sends no read
-receipts and no typing notices (D11), so glancing at a room does not
-mark it read. `shift-j` and `shift-k` in the navigation panel scroll the
-preview half a page down and up without focusing it, so a glance is not
-limited to the last screen. A `p` on a room that is already open only
-reveals that panel ([Where an open lands](#where-an-open-lands), rule
-1). Previews are never saved: a layout written while one is open leaves
-it out ([Persistence](#persistence)).
+Focusing it, scrolling it and selecting a message in it do not keep it.
+Until 2026-12-17 focus did, so reading one room after another left a tab
+for each.
+
+Previews open only on a click or a key, never as the selection moves,
+because each opened room starts that account's room subscription. A
+preview without focus sends no read receipts and no typing notices
+(D11), so glancing at a room does not mark it read; with focus it is a
+panel like any other ([Focus rules](#focus-rules)).
+*Proposed, not built:* `shift-j` and `shift-k` in the navigation panel
+scroll the preview half a page down and up without focusing it. A `p` on
+a room that is already open only reveals that panel
+([Where an open lands](#where-an-open-lands), rule 1). Previews are
+never saved: a layout written while one is open leaves it out
+([Persistence](#persistence)).
 
 ### Threads beside their timeline
 
@@ -806,7 +818,7 @@ each row:
 | `focus_move(direction)` | Moves focus to the neighbouring tab group by the rule in [Directional focus](#directional-focus): inside the focused region, or across the region's edge into the adjacent region when nothing inside qualifies. It pushes the old focus onto `mru`. |
 | `insert(panel, group, index)` | Opens a panel as a tab in an existing group and makes it active. |
 | `activate(group, index)` | Makes a tab active. |
-| `focus(group)` | Focuses a group directly, in any region (hint mode, the switcher, `secondary-1..9`, the dock bindings). Focusing a group in a hidden dock shows the dock. Focus entering a preview panel ends its preview. |
+| `focus(group)` | Focuses a group directly, in any region (hint mode, the switcher, `secondary-1..9`, the dock bindings). Focusing a group in a hidden dock shows the dock. A preview that gets focus stays one (D99). |
 | `toggle_zoom(group)` | Sets or clears the workspace's `zoomed`. Zoom moves focus to `group` and hides every other group, docks included. |
 | `equalize(region)` | Sets every split's weights in the focused region to `WEIGHT_TOTAL / n`, giving the remainder to the first children one unit each. Collapsed groups stay collapsed. |
 | `rotate(group, forward)` | Rotates the children of `group`'s parent split by one position. Weights stay with the positions, as in `swap`. |
@@ -824,7 +836,7 @@ each row:
 | `focus_dock(dock)`, `toggle_dock_focus()` | `focus_dock` focuses the dock's first group in `mru`, else its first group in reading order, showing the dock if hidden. It fails with `EmptyDock` on a dock with no panels. The toggle goes from the centre to the dock whose group comes first in `mru`; with none in `mru`, to the first non-empty dock in the order left, right, bottom; with every dock empty it fails with `NoDock`. From a dock it goes back to the centre's first group in `mru`, else the centre's first in reading order. |
 | `set_dock_visibility(dock, visibility)`, `resize_dock(dock, delta)` | Change a dock's visibility, or its size clamped to between its minimum and `DOCK_MAX`. Neither touches any tree. Hiding the dock that holds focus moves focus to the centre's most recent group. |
 | `link(link)`, `unlink(link)`, `clear_links(panel)`, `clear_incoming(group)` | Edit the link graph. A `Target` link replaces its source's previous one and fails with `NotNavigation` unless the source is a navigation panel or a timeline (whose target is its thread place), and with `SelfTarget` when `to` is the group that holds the source. Changing a navigation panel's target ends its preview. A `Filter` link fails with `Cycle` when it would close a cycle and with `Incompatible` for a pair the views do not support, an account-list link to a one-account panel included. `space l f` on an existing filter link calls `unlink`. `clear_incoming` removes the target links that name `group` (`space l shift-c`). |
-| `pin_preview(panel)` | Ends a panel's preview, or its thread mark (`panel::KeepOpen`); `focus` ends a preview, not a thread mark, when focus enters the panel. |
+| `pin_preview(panel)` | Ends a panel's preview, or its thread mark (`panel::KeepOpen`). Nothing else but a move, a draft, a sent message or a changed target link ends a preview (D99). |
 | `reopen_closed()` | Takes the front of `closed` and opens it again: open-existing first, else as a tab at its old index in its old group if that group is still live, else in the default target. Fails with `NothingClosed` when the list is empty. |
 | `jump(back)`, `jump(forward)` | Walks `jumps`, which records each room, thread or space panel that receives focus, dropping the entries after `jump_at` as vim's jump list does. A step focuses the entry's panel when it is open, and otherwise opens it in the default target. |
 | `undo()`, `redo()` | Restore the arrangement on top of `undo` (or `redo`) and push the current one onto the other stack. Every restored node gets a generation higher than any its slot has had, so a `NodeId` the shell held before the restore never resolves to a restored node, and `next_panel` keeps its current value, so no `PanelId` is reused. Panels the restored arrangement lacks are closed; panels it brings back are re-created by `kyubi-ui` from the specs it keeps for every key an undo entry names. |
@@ -1278,14 +1290,14 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   closes the dialog before the run starts. A removed account leaves the
   rail and the account manager's list; its `acct:<n>` stays its own,
   with the state `removed`. `shift-d` and `shift-f` type a letter, so
-  they are the vim-like preset's alone; in `standard` the palette runs
-  both, as it runs `account_manager::RenameDevice`, and the dialog's own
-  keys are in both presets. With the keys at stake, `alt-r`
-  (`account_removal::SetUpRecoveryFirst`, since 2026-12-13) answers the
-  warning the other way: the dialog closes with nothing removed, the
-  account's verification panel opens and the account starts setting up
-  recovery there, as `verification::SetUpRecovery` does; the user runs
-  the removal again afterwards, and its facts are read again.
+  they are bound in the `kyubi` and the vim-like preset; in `standard`
+  the palette runs both, as it runs `account_manager::RenameDevice`, and
+  the dialog's own keys are in every preset. With the keys at stake,
+  `alt-r` (`account_removal::SetUpRecoveryFirst`, since 2026-12-13)
+  answers the warning the other way: the dialog closes with nothing
+  removed, the account's verification panel opens and the account starts
+  setting up recovery there, as `verification::SetUpRecovery` does; the
+  user runs the removal again afterwards, and its facts are read again.
 - **Settings that name kyubi to the homeserver.** Turning on a setting
   whose data sits in kyubi's own namespace, such as
   `accounts.settings_sync` ([Q18](open-questions.md#for-the-user)),
@@ -1329,9 +1341,13 @@ cannot get out of sync because the mode *is* the focus. The chord layer
 means a user who never learns the bare keys can still drive everything
 from the palette.
 
-The vim-like preset is the default
-([D28](architecture.md#decision-records), Q17); the chord-only
-`standard` preset is opt-in. The tables below are the vim-like preset.
+The `kyubi` preset is the default
+([D101](architecture.md#decision-records), 2026-12-17). The vim-like
+preset, the default until then (D28, Q17), and the chord-only `standard`
+preset are opt-in. The tables below are the vim-like preset;
+[The kyubi preset](#the-kyubi-preset) and
+[The standard preset](#the-standard-preset) say how each differs from
+it.
 
 ### Key contexts
 
@@ -1583,10 +1599,11 @@ the current row or column, which is where vim's `CTRL-W x` stops (Vim's
 work only outside text; from the composer, press `escape` first, or use
 the palette. The which-key group names are `space d` "Docks", `space m`
 "Move to", `space l` "Links" and `space w` "Layouts and windows". These
-tables are the vim-like preset, the default
-([D28](architecture.md#decision-records)).
-The chord-only preset gives the common `space`-prefixed actions single
-shifted chords and leaves the rest to the palette
+tables are the vim-like preset. The `kyubi` preset, the default, has
+single chords in place of the `ctrl-w` sequences
+([The kyubi preset](#the-kyubi-preset), D101). The chord-only preset
+gives the common `space`-prefixed actions single shifted chords and
+leaves the rest to the palette
 ([The standard preset](#the-standard-preset), D50).
 
 #### Navigation panels
@@ -1687,8 +1704,11 @@ tab's rooms are a tree.
   selects it. Focus does not move.
 - **On screen** lists the open panels below the tree, by tab group, once
   there are two.
-- A click previews a room and a double click opens it; a click on a
-  subspace folds or unfolds it.
+- A click previews a room and a double click opens it as a tab that
+  stays (D99); a click on a subspace folds or unfolds it. A room's row
+  and a row of *On screen* can be dragged into the workspace
+  ([Drag and drop](#drag-and-drop)). A preview's name in *On screen* is
+  in italics.
 
 | Keys | Action | Not in text |
 |---|---|---|
@@ -1696,7 +1716,8 @@ tab's rooms are a tree.
 | `a` / `shift-a` | browse the next / previous account on the rail (`navigator::NextAccount`, `PrevAccount`) | yes |
 | `1` … `9` | browse that account of the rail (`navigator::BrowseAccount {account}`) | yes |
 | `]` / `[` | the next / previous space tab (`navigator::NextTab`, `PrevTab`) | yes |
-| `enter`, `o` | open the selected room through the browsed account, or fold or unfold the selected space (`navigator::Open`) | yes |
+| `enter`, `o` | open the selected room through the browsed account as the preview and focus it, or fold or unfold the selected space (`navigator::Open`) | yes |
+| `shift-enter` | open the selected room as a tab that stays, and focus it (`navigator::OpenTab`) | yes |
 | `p` | open it as a preview, which the next preview replaces; focus stays (`navigator::Preview`) | yes |
 | `l` / `right` | unfold the selected space, or open the selected room (`navigator::Expand`) | yes |
 | `h` / `left` | fold the selected space, or go up to the space the entry is under (`navigator::Collapse`) | yes |
@@ -2392,10 +2413,44 @@ Context `Palette`, with `mode=commands` for the command palette and
 `HintMode` (below) reads raw key-down events instead of bindings,
 because its labels change every time it opens.
 
+#### The kyubi preset
+
+The default (`keymap.preset = kyubi`,
+[D101](architecture.md#decision-records)), built on 2026-12-17. It has
+the bare keys and the `space` sequences of the tables above and none of
+the `ctrl-w` sequences, because `ctrl-w` closes a panel. In their place,
+and beside the rest:
+
+| Keys | Where | Action |
+|---|---|---|
+| `secondary-w` | everywhere, text too | close the panel (`tab_group::Close`) |
+| `secondary-\` / `secondary-shift-\` | everywhere, text too | split right / down |
+| `secondary-1` … `secondary-9` | everywhere, text too; every preset | focus that tab group of the centre, in reading order (`workspace::FocusGroup {group}`) |
+| `f4`; `ctrl-b` | everywhere; `ctrl-b` not in the composer | show or hide the navigator |
+| `secondary-,` | everywhere, text too | open settings |
+| `ctrl-h` / `-j` / `-k` / `-l` | outside text | focus the group to the left / below / above / to the right |
+| `ctrl-shift-h` / `-j` / `-k` / `-l` | outside text | move the panel that way (`tab_group::MovePanel {direction}`): into the group there, or into a new one at that edge when there is none |
+| `alt-left` / `alt-right` | outside text | back / forward through the panels that had focus (`workspace::JumpBack`, `JumpForward`) |
+| `enter` | a selected message | reply |
+| `r`, `+` | a selected message | pick a reaction (`timeline::PickReaction`) |
+| `l`, `h`, `d` | a selected message | react with 👍, ❤️, 👎 at once; a pooled message asks first (D46, D80) |
+
+Bound with it in the other presets too, where their keys are free:
+`secondary-shift-t` (reopen the panel closed last,
+`workspace::ReopenClosed`), `shift-p` (`panel::KeepOpen`), `y` (copy the
+selected message's text, `timeline::CopyText`), `1` to `9` on a message
+(add or take back that reaction, `timeline::ToggleNthReaction`), and in
+the vim-like preset `ctrl-o` and `ctrl-i` for the jump list.
+
+Zoom, merging, swapping, rotating, equal sizes, collapsing and keyboard
+resizing have no chord in this preset and are run from the palette. The
+plan's other keys wait for the actions they name
+([TODO.md](../TODO.md#planned-features-and-exploratory-plans)).
+
 #### The standard preset
 
 The chord-only `standard` preset (`keymap.preset = standard`, opt-in by
-[D28](architecture.md#decision-records)) has no `space`-led sequences.
+[D50](architecture.md#decision-records)) has no `space`-led sequences.
 The owner chose on 2026-12-03 that the common `space` actions get one
 shifted chord each and the rest stay in the palette
 ([D50](architecture.md#decision-records), Q102). The letters are
@@ -2415,8 +2470,8 @@ as". Every other `space` action (dock toggles and sizes, moves, links,
 the other openers, window focus) has no chord in `standard` and is run
 from the palette, and a user can bind it in a keymap file.
 
-**Built 2026-12-07** (`kyubi-ui`'s `keymap.rs`): one table holds both
-presets, each row marked with the presets that have it. `standard` has
+**Built 2026-12-07** (`kyubi-ui`'s `keymap.rs`): one table holds every
+preset, each row marked with the presets that have it. `standard` has
 every row of the vim-like preset but those whose first keystroke is a
 bare printable key or `space` and `ctrl-,`, which `secondary-,`
 replaces, and the chords above but `secondary-shift-s`, whose action
@@ -2427,7 +2482,9 @@ are bound whatever the preset ([Q202](open-questions.md#for-the-user)).
 `keymap.preset` is read at startup. Since 2026-12-12 the palette's
 preset entries reach the dock toggles, the moves and
 `navigator::BrowseAccount` in `standard`
-([Command palette](#command-palette)).
+([Command palette](#command-palette)). Since 2026-12-17 it has
+`secondary-1` to `-9`, `secondary-shift-t` and `shift-enter` too, as the
+other presets do.
 
 ## Keyboard tools: which-key, palette, switcher, hints
 
@@ -2508,12 +2565,21 @@ dock" (`ToggleDockAutoHide`), "Move the panel to the right dock" and
 (`MoveToRegion`, `MoveGroupToRegion`), "Open the classic layout" for
 each layout preset (`OpenLayout`), and "Browse account 1" for each
 account on the navigator's rail (`navigator::BrowseAccount`, by
-position, never by label or ID). The query matches the name and the
-title together. A preset entry's accessibility ID is the action's with
-`.<j>` appended, `j` counted from 0 in the order above. So in the
-`standard` preset every action of the vim-like preset is reached by a
-chord or from the palette. Groups, the run history and greyed
-unavailable actions are not built.
+position, never by label or ID). Since 2026-12-17 also "Move the panel
+left" and the other three directions (`tab_group::MovePanel`), "Focus
+tab group 1" to 9 (`workspace::FocusGroup`) and "Toggle reaction 1" to 9
+of the selected message (`timeline::ToggleNthReaction`). The query
+matches the name and the title together. A preset entry's accessibility
+ID is the action's with `.<j>` appended, `j` counted from 0 in the order
+above. So in the `standard` preset every action of the vim-like preset
+is reached by a chord or from the palette. Groups, the run history and
+greyed unavailable actions are not built.
+
+**The reaction picker, built 2026-12-17.** `timeline::PickReaction`
+opens the palette over a short fixed list of emoji, found by name, in
+place of the actions. Choosing one runs `timeline::React` on the message
+that was selected, with its questions. Any other emoji is
+`kyubi-ctl do`'s, until the picker holds them all (TODO.md).
 
 ### Quick switcher
 
@@ -2592,7 +2658,9 @@ below lists the ones that most often lack one.
 | Mouse gesture | Keyboard equivalent |
 |---|---|
 | Drag a split divider | `ctrl-w <`, `>`, `-`, `+`, `=`; the divider is also an accessibility `Splitter` with increment and decrement actions |
-| Drag a tab to another group or an edge | `ctrl-w shift-h/j/k/l`; `ctrl-shift-pageup/pagedown` within a group; `ctrl-w shift-v`/`shift-s` to split it out; `ctrl-w m` to merge |
+| Drag a tab, a lone room's header or an *On screen* row to another group or an edge | `ctrl-shift-h/j/k/l` in the `kyubi` preset; `ctrl-w shift-h/j/k/l`; `ctrl-shift-pageup/pagedown` within a group; `ctrl-w shift-v`/`shift-s` to split it out; `ctrl-w m` to merge |
+| Drag a room from the navigator | `shift-enter` for a tab, `v` or `s` for a new group |
+| Double-click a tab, or press the pin in a lone preview's header | `shift-p` |
 | Drag a tab into a dock or out of one | `space m l`/`j`/`c`; `space m shift-l`/`j`/`c` for the whole group |
 | Drag a tab out of the window | `ctrl-w shift-t`, `space m w` |
 | Drag a dock's edge | `space d <`/`>`/`-`/`+` from anywhere outside text; `ctrl-w <`/`>` in a side dock, `ctrl-w -`/`+` in the bottom dock |
@@ -2610,7 +2678,38 @@ below lists the ones that most often lack one.
 | Click a link, mention or avatar | `o` on the event, hint mode, `u` for the sender |
 | Click a reaction | `1` … `9` on the selected event, `+` for the picker |
 | Drop a file on the composer | `secondary-u`, or paste an image from the clipboard |
-| Double-click a room in the list | `enter`, `o` or `l` in the navigator, the quick switcher |
+| Double-click a room in the list | `shift-enter` in the navigator, the quick switcher |
+
+### Drag and drop
+
+**Decided** ([D100](architecture.md#decision-records)), built on
+2026-12-17 after the mockup
+([design/mockups/workspace.html](design/mockups/workspace.html)).
+
+- **What can be dragged:** a room's row in the navigator, a row of
+  *On screen*, a tab, and the header of a room that has no tab bar. A
+  chip with the name follows the pointer.
+- **Where it can be dropped:** on a tab group's panel, near an edge for
+  a new group on that side (within 26 % of it) or further in to join the
+  group, and on a tab bar, before or after the tab under the pointer or
+  after the last. While dragging, the area the panel would take is
+  washed in the accent colour, or a line shows the place in the tab bar.
+  Nothing is shown where a drop is refused or does nothing. A split that
+  turns out too small is refused when it is dropped, and the status line
+  says so.
+- **What it does:** the panel is moved, not copied, then kept, made
+  active and focused. A room that is not open is opened there. The
+  navigator is neither dragged nor dropped on. `escape` or a release
+  elsewhere cancels.
+- **Who decides.** `kyubi-core`'s `drop_zone` picks the zone and
+  `Layout::drop_plan` names the edit, from integers and the layout
+  ([verification.md §1](verification.md#1-workspace-and-layout-tree)).
+  The overlay draws the same plan the drop then runs. A drop dispatches
+  `panel::Drop { what, onto, place }`, which `kyubi-ctl do` can run too;
+  `tab_group::MovePanel` asks the core's `move_plan`.
+
+Dragging out of the window, dragging a whole group, and dragging a room
+onto the composer are not built.
 
 ## Focus rules
 
@@ -2635,10 +2734,12 @@ below lists the ones that most often lack one.
   one account alone, the entry's account as [Views](#views) picks it for
   a shared entry. D11 restricts automatic sending and fan-out, and a
   deliberate action on one account is neither.
-- **Previews and unfocused panels** send nothing automatically. A
-  preview never has focus until it stops being a preview, so peeking at
-  a room with `p` sends no receipt ([Preview panels](#preview-panels)),
-  and `p` on a room that is already open reveals it without focusing it.
+- **Unfocused panels** send nothing automatically, previews among them.
+  A click or `p` in the navigator leaves focus there, so peeking at a
+  room sends no receipt ([Preview panels](#preview-panels)), and on a
+  room that is already open it reveals it without focusing it. A preview
+  that has focus, after `enter` or a click in it, is a focused panel
+  like any other and sends what one sends (D99).
 - **The focused group is always drawn in full.** A panel in a hidden or
   auto-hide dock cannot hold focus while undrawn: focusing it shows the
   dock first. A focused collapsed group is drawn in full until focus
@@ -3800,16 +3901,15 @@ above, with the gaps listed below. The roles in use:
   neither SelectionItem nor Invoke, so on Windows the OS tree cannot
   select one; AT-SPI's `click` can
   ([Q165](open-questions.md#for-the-user)). Selecting an element inside
-  a panel that is already its group's active tab only focuses the group,
-  so it does not end the panel's preview. Since 2026-12-13 (M6 task 8A)
-  the other elements with a selected state have one too, each with an
-  absolute select of no default binding: a members view's members
-  (`members::Select { member }`), a timeline panel's pinned-events
-  entries (`timeline::SelectPinned { entry }`), a space browser's rows
-  (`space_browser::Select { entry, list }`, `list` the expansion number
-  of a row shown in place) and the rooms of its leave question
-  (`space_browser::SelectLeaveRoom { room }`), a thread panel's rows
-  (`thread::SelectRow { row }`), a thread list's entries
+  a panel that is already its group's active tab only focuses the group.
+  Since 2026-12-13 (M6 task 8A) the other elements with a selected state
+  have one too, each with an absolute select of no default binding: a
+  members view's members (`members::Select { member }`), a timeline
+  panel's pinned-events entries (`timeline::SelectPinned { entry }`), a
+  space browser's rows (`space_browser::Select { entry, list }`, `list`
+  the expansion number of a row shown in place) and the rooms of its
+  leave question (`space_browser::SelectLeaveRoom { room }`), a thread
+  panel's rows (`thread::SelectRow { row }`), a thread list's entries
   (`thread_list::Select { thread }`) and an event panel's rows
   (`event::SelectRow { row }`). The spaces and threads modules' actions
   carry no arguments, so the selects of their views are the host's. Each

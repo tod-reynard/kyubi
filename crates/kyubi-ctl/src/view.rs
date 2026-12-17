@@ -154,7 +154,8 @@ fn panel_node(panel: &PanelSnapshot, active: bool, snapshot: &Snapshot) -> Node 
     let node = Node::new("panel", panel.label.clone())
         .with_ref(panel_ref(panel))
         .flag("focused", panel.id == snapshot.focus_panel)
-        .flag("active", active);
+        .flag("active", active)
+        .flag("preview", panel.preview);
     match &panel.model {
         None => node,
         Some(model) => model_nodes(node, model),

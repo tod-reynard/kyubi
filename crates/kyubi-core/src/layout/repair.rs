@@ -122,8 +122,8 @@ pub open spec fn info_kept(a: LayoutModel, b: LayoutModel) -> bool {
             || b.info[p].opened_by is None)
 }
 
-/// Panel `p`'s record with a `Preview` mark cleared: focus entering a
-/// preview ends it.
+/// Panel `p`'s record with a `Preview` mark cleared, as an `open` that is
+/// not a preview leaves the panel it finds open (LT-19, LT-20).
 pub open spec fn unpreviewed(i: PanelInfoModel) -> PanelInfoModel {
     match i.opened_by {
         Some((_, OpenedAs::Preview)) => PanelInfoModel { opened_by: None, ..i },
@@ -131,20 +131,44 @@ pub open spec fn unpreviewed(i: PanelInfoModel) -> PanelInfoModel {
     }
 }
 
-/// What `finish(q, ..)` leaves of the panel records (WF-12): a `Preview`
-/// mark on `q`'s active panel is ended, since focus entering a preview
-/// ends it, and every other record whose mark names a live panel of the
-/// right role is as it was.
+/// What `finish` leaves of the panel records (WF-12): a record whose mark
+/// names a live panel of the right role is as it was, the focused panel's
+/// too, since focus ends no preview (LT-20, D99), and every other mark is
+/// cleared.
 #[verifier::opaque]
-pub open spec fn marks_finished(m: LayoutModel, m2: LayoutModel, q: NodeId) -> bool {
+pub open spec fn marks_finished(m: LayoutModel, m2: LayoutModel) -> bool {
     forall|p: PanelId| #[trigger]
-        m.info.contains_key(p) && m.mark_ok(p) ==> m2.info[p] == (if p == m.tabs(
-            q,
-        )[m.nodes[q].kind->active as int] {
-            unpreviewed(m.info[p])
-        } else {
+        m.info.contains_key(p) ==> m2.info[p] == (if m.mark_ok(p) {
             m.info[p]
+        } else {
+            PanelInfoModel { opened_by: None, ..m.info[p] }
         })
+}
+
+/// The mark `o` after an edit that does not name its panel: the same while
+/// the panel that opened it is still there, and else none (WF-12).
+pub open spec fn mark_left(o: Option<(PanelId, OpenedAs)>, m2: LayoutModel) -> Option<
+    (PanelId, OpenedAs),
+> {
+    match o {
+        Some((by, _)) => if m2.info.contains_key(by) {
+            o
+        } else {
+            None
+        },
+        None => None,
+    }
+}
+
+/// LT-20, LT-30: every panel that is in both arrangements has the mark it
+/// had, unless the panel that opened it is gone ([`mark_left`]). So an edit
+/// ends no preview by where it puts focus (D99).
+pub open spec fn marks_stay(m: LayoutModel, m2: LayoutModel) -> bool {
+    forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && m2.info.contains_key(q) ==> m2.info[q].opened_by == mark_left(
+            m.info[q].opened_by,
+            m2,
+        )
 }
 
 /// Why node `g` is not a live tab group: `Stale` when it is not a live node
@@ -575,8 +599,7 @@ impl Arena {
     /// Ends an edit: repairs marks and links and moves focus to `q`
     /// (LT-1). `removed` and `replacement` say which group the edit took
     /// away and which took its place, for the target links that named it
-    /// (LT-18). A `Preview` mark on `q`'s active panel is cleared, since
-    /// focus entering a preview ends it.
+    /// (LT-18). A preview that focus enters stays one (LT-20, D99).
     pub(crate) fn finish(
         &mut self,
         q: NodeId,
@@ -608,26 +631,9 @@ impl Arena {
             final(self)@.zoomed == zoom_after(old(self)@, q),
             final(self)@.mru == mru_after(old(self)@, q),
             final(self)@.dock_visibility == shown_for(old(self)@, q),
-            marks_finished(old(self)@, final(self)@, q),
+            marks_finished(old(self)@, final(self)@),
     {
         let ghost m = self@;
-        proof {
-            m.lemma_node(q);
-        }
-        let a = self.active(q);
-        let p = get(&self.tabs(q), a);
-        proof {
-            m.lemma_tab(q, a as int);
-        }
-        let preview = matches!(self.panel_mark(p), Some((_, OpenedAs::Preview)));
-        if preview {
-            self.table_set_mark(p, None);
-            proof {
-                assert(self@.info.dom() =~= m.info.dom());
-                lemma_core_info(m, self@);
-            }
-        }
-        let ghost m1 = self@;
         self.fix_marks();
         let ghost m2 = self@;
         self.fix_links(removed, replacement, drop_thread);
@@ -636,18 +642,8 @@ impl Arena {
         proof {
             assert(self@.info.dom() =~= m.info.dom());
             lemma_repair_same(m2, self@, m.links, removed, replacement, drop_thread);
-            assert(marks_finished(m, self@, q)) by {
+            assert(marks_finished(m, self@)) by {
                 reveal(marks_finished);
-                assert forall|x: PanelId| #[trigger]
-                    m.info.contains_key(x) && m.mark_ok(x) implies self@.info[x] == (if x == p {
-                    unpreviewed(m.info[x])
-                } else {
-                    m.info[x]
-                }) by {
-                    assert(m1.info.contains_key(x));
-                    assert(m1.mark_ok(x));
-                    assert(m2.info[x] == m1.info[x]);
-                }
             }
         }
     }

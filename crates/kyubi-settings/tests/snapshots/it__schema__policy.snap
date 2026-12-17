@@ -310,20 +310,23 @@ expression: s
       "description": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
       "type": "string",
       "enum": [
+        "kyubi",
         "vim-like",
         "standard"
       ],
       "enumDescriptions": [
-        "Modal keys in the style of vim: j and k move, i writes.",
+        "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
+        "Modal keys in the style of vim: j and k move, i writes, and\nctrl-w leads the panel keys.",
         "Arrow keys and the usual shortcuts of desktop applications."
       ],
       "markdownEnumDescriptions": [
-        "Modal keys in the style of vim: `j` and `k` move, `i` writes.",
+        "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
+        "Modal keys in the style of vim: `j` and `k` move, `i` writes, and\n`ctrl-w` leads the panel keys.",
         "Arrow keys and the usual shortcuts of desktop applications."
       ],
       "title": "Preset",
       "markdownDescription": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
-      "default": "vim-like",
+      "default": "kyubi",
       "x-kyubi-max-scope": "application",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -1290,20 +1293,23 @@ expression: s
           "description": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
           "type": "string",
           "enum": [
+            "kyubi",
             "vim-like",
             "standard"
           ],
           "enumDescriptions": [
-            "Modal keys in the style of vim: j and k move, i writes.",
+            "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
+            "Modal keys in the style of vim: j and k move, i writes, and\nctrl-w leads the panel keys.",
             "Arrow keys and the usual shortcuts of desktop applications."
           ],
           "markdownEnumDescriptions": [
-            "Modal keys in the style of vim: `j` and `k` move, `i` writes.",
+            "Single chords for panels and tabs, and one-letter keys for rooms and\nmessages outside text.",
+            "Modal keys in the style of vim: `j` and `k` move, `i` writes, and\n`ctrl-w` leads the panel keys.",
             "Arrow keys and the usual shortcuts of desktop applications."
           ],
           "title": "Preset",
           "markdownDescription": "The preset the default keymap starts from. Your own keymap file is\napplied over it either way.",
-          "default": "vim-like",
+          "default": "kyubi",
           "x-kyubi-max-scope": "application",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"

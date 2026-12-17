@@ -136,15 +136,16 @@ pub open spec fn toggle_target(m: LayoutModel, q: NodeId) -> bool {
 }
 
 /// What moving focus to `q` does and leaves alone (LT-8, LT-15, LT-21):
-/// the trees, the roots, the dock sizes and the links are as they were,
-/// every panel keeps its facts and its group, `q` is focused and at the
-/// front of the focus history, a zoom on another group is cleared, and a
-/// hidden dock that holds `q` is shown.
+/// the trees, the roots, the dock sizes and the links are as they were, and
+/// so is every panel's record with its mark: a preview that focus enters is
+/// a preview still (LT-20, D99). `q` is focused and at the front of the
+/// focus history, a zoom on another group is cleared, and a hidden dock
+/// that holds `q` is shown.
 pub open spec fn focused_post(m: LayoutModel, m2: LayoutModel, q: NodeId) -> bool {
     &&& m2.nodes == m.nodes
     &&& m2.roots == m.roots
     &&& m2.dock_size == m.dock_size
-    &&& info_kept(m, m2)
+    &&& m2.info == m.info
     &&& m2.links == m.links
     &&& m2.focus == q
     &&& m2.zoomed == zoom_after(m, q)
@@ -157,14 +158,14 @@ pub open spec fn focused_post(m: LayoutModel, m2: LayoutModel, q: NodeId) -> boo
 /// other expanded group of `g`'s region in the focus history, else to the
 /// first other expanded group of that region in reading order, with `g`
 /// staying behind it in the history. Focus always moves: the region has
-/// such a group (WF-14).
+/// such a group (WF-14). No panel's record changes, nor its mark (LT-20).
 pub open spec fn collapse_post(m: LayoutModel, m2: LayoutModel, g: NodeId) -> bool {
     let m1 = LayoutModel { nodes: with_kind(m, g, with_collapsed(m, g, true)), ..m };
     let pred = pick_pred(m1.nodes, Some(m.nodes[g].region), Some(g), true);
     &&& m2.nodes == m1.nodes
     &&& m2.roots == m.roots
     &&& m2.dock_size == m.dock_size
-    &&& info_kept(m, m2)
+    &&& m2.info == m.info
     &&& m2.links == m.links
     &&& if m.focus != g {
         m2 == m1
@@ -207,8 +208,8 @@ pub open spec fn swap_partner(s: Seq<NodeId>, g: NodeId) -> NodeId {
 }
 
 impl Arena {
-    /// Clears a `Preview` mark on panel `p`: focus entering a preview ends
-    /// it.
+    /// Clears a `Preview` mark on panel `p`, for an `open` that keeps the
+    /// tab it finds (LT-19, LT-20).
     pub(crate) fn end_preview(&mut self, p: PanelId)
         requires
             old(self).repr_ok(),
@@ -237,8 +238,8 @@ impl Arena {
     }
 
     /// `activate`: makes tab `index` of `group` the active one. When
-    /// `group` is focused, focus enters the newly active panel, which ends
-    /// its preview; when another group is zoomed, the zoom is cleared.
+    /// another group is zoomed, the zoom is cleared. No mark changes, also
+    /// when `group` is focused and the tab is a preview (LT-20, D99).
     pub(crate) fn activate_op(&mut self, group: NodeId, index: usize) -> (r: Result<(), EditError>)
         requires
             old(self).repr_ok(),
@@ -254,26 +255,13 @@ impl Arena {
                     &&& m.is_group(group)
                     &&& index < m.tabs(group).len()
                     &&& m2.nodes == with_kind(m, group, with_active(m, group, index as nat))
-                    &&& m2.info == (if m.focus == group {
-                        m.info.insert(
-                            m.tabs(group)[index as int],
-                            unpreviewed(m.info[m.tabs(group)[index as int]]),
-                        )
-                    } else {
-                        m.info
-                    })
+                    &&& m2.info == m.info
                     &&& m2.zoomed == (if m.zoomed == Some(group) {
                         m.zoomed
                     } else {
                         None
                     })
-                    &&& m2.info.dom() == m.info.dom()
-                    &&& m2 == (LayoutModel {
-                        nodes: m2.nodes,
-                        info: m2.info,
-                        zoomed: m2.zoomed,
-                        ..m
-                    })
+                    &&& m2 == (LayoutModel { nodes: m2.nodes, zoomed: m2.zoomed, ..m })
                 },
                 Err(e) => if old(self)@.is_group(group) {
                     e is OutOfRange && index >= old(self)@.tabs(group).len()
@@ -296,13 +284,6 @@ impl Arena {
         proof {
             lemma_wf_local(m, self@);
         }
-        if self.focus().same(group) {
-            let p = get(&self.tabs(group), index);
-            proof {
-                m.lemma_tab(group, index as int);
-            }
-            self.end_preview(p);
-        }
         let other_zoom = match self.zoomed() {
             Some(z) => !z.same(group),
             None => false,
@@ -322,11 +303,7 @@ impl Arena {
             final(self).aged(*old(self)),
             match r {
                 Ok(()) => final(self).repr_ok() && final(self)@.wf() && old(self)@.is_group(group)
-                    && focused_post(old(self)@, final(self)@, group) && marks_finished(
-                    old(self)@,
-                    final(self)@,
-                    group,
-                ),
+                    && focused_post(old(self)@, final(self)@, group),
                 Err(e) => group_err(old(self)@, group, e),
             },
     {

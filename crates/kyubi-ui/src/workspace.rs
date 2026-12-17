@@ -44,7 +44,7 @@ use crate::actions::{self, RegionArg};
 use crate::capture::{self, Capture};
 use crate::features::FeatureState;
 use crate::module_rows;
-use crate::palette::Palette;
+use crate::palette::{Listing, Palette};
 use crate::settings::SettingsGlobal;
 use crate::settings_editor::{self, EditorState, Subject};
 use crate::snapshot::{
@@ -67,12 +67,16 @@ mod avatars;
 mod chrome;
 pub use attachment_review::ReviewSnap;
 mod dividers;
+mod drag;
+#[cfg(test)]
+mod drag_tests;
 #[cfg(test)]
 mod drift_tests;
 mod focused;
 #[cfg(test)]
 mod golden_tests;
 mod hints;
+mod history;
 mod invites;
 pub use invites::{FailedInviteSnap, InviteSnap};
 #[cfg(test)]
@@ -135,6 +139,7 @@ pub use hints::actions as hint_actions;
 pub use invites::actions as invite_actions;
 pub use link_opener::actions as link_actions;
 pub use members::actions as members_actions;
+use navigator::OpenRoom;
 pub use pins::actions as pins_actions;
 pub use poll_dialog::actions as poll_dialog_actions;
 pub use removal::removal_actions as account_removal_actions;
@@ -284,6 +289,11 @@ pub struct Workspace {
     features: FeatureState,
     /// Each space browser's state, by its context key (`space_browser.rs`).
     browsers: HashMap<u64, BrowserUi>,
+    /// What is kept of each space browser that closed, by its context key
+    /// (`history.rs`).
+    closed_browsers: HashMap<u64, space_browser::ClosedBrowser>,
+    /// The drag that is on (`drag.rs`).
+    drag: drag::DragUi,
     /// The room picker of `spaces::AddChild`, while it is open
     /// (`room_picker.rs`).
     room_picker: Option<Entity<room_picker::RoomPicker>>,
@@ -395,6 +405,8 @@ impl Workspace {
             frame_keys: select::FrameKeys::default(),
             features: FeatureState::default(),
             browsers: HashMap::new(),
+            closed_browsers: HashMap::new(),
+            drag: drag::DragUi::default(),
             room_picker: None,
             joined: space_edit::JoinedSets::default(),
             pins: pins::PinsUi::default(),
@@ -976,6 +988,22 @@ impl Workspace {
             .map(|(key, _)| *key)
     }
 
+    /// What the timeline panel of (`account`, `room`) is to the core, or
+    /// none, with the reason in the status line, when the account is gone.
+    fn room_facts(&mut self, account: usize, room: RoomKey) -> Option<PanelFacts> {
+        let raw = u32::try_from(account + 1).ok()?;
+        if self.accounts.get(account).is_none_or(|a| a.removed) {
+            self.status = Some("Refused: no such account".into());
+            return None;
+        }
+        Some(PanelFacts {
+            context: self.timeline_context(account, room),
+            role: PanelRole::Timeline,
+            accounts: PanelAccounts::One(AcctRef::new(raw)),
+            per_room: true,
+        })
+    }
+
     /// Opens the timeline of (`account`, `room`) from the focused panel, by
     /// the core's rules for where an open lands, and asks that account's
     /// actor, and no other, to stream it (D11, D38).
@@ -987,27 +1015,50 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.accounts.get(account).is_none_or(|a| a.removed) {
-            self.status = Some("Refused: no such account".into());
+        let Some(facts) = self.room_facts(account, room) else {
             cx.notify();
             return;
-        }
-        let context = self.timeline_context(account, room);
-        let Ok(raw) = u32::try_from(account + 1) else {
-            return;
-        };
-        let facts = PanelFacts {
-            context,
-            role: PanelRole::Timeline,
-            accounts: PanelAccounts::One(AcctRef::new(raw)),
-            per_room: true,
         };
         let from = self.layout.focused_panel();
         self.edit(window, cx, |l| l.open(from, facts, kind));
-        if let Some(model) = self.accounts.get(account) {
-            self.features
-                .open_timeline(account, &model.handle, room, cx);
-        }
+        self.ask_timeline(account, room, cx);
+    }
+
+    /// Shows the timeline of (`account`, `room`) as the navigator's preview
+    /// (D99), in place of the preview before it, or brings it forward if it
+    /// is open, and goes there when `go` says so. Only the navigator or
+    /// another list of rooms may ask the core for a preview, so one asked
+    /// for with focus elsewhere is the navigator's.
+    fn preview_room(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        go: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let focused = self.layout.focused_panel();
+        let lists = self
+            .layout
+            .facts(focused)
+            .is_some_and(|f| f.role == PanelRole::Navigation);
+        let from = if lists {
+            Some(focused)
+        } else {
+            self.layout.find(ViewKind::Navigator.key())
+        };
+        let (Some(from), Some(facts)) = (from, self.room_facts(account, room)) else {
+            cx.notify();
+            return;
+        };
+        self.edit(window, cx, |l| {
+            let panel = l.open(from, facts, OpenKind::Preview)?;
+            match l.group_of(panel) {
+                Some(group) if go => l.focus_group(group),
+                _ => Ok(()),
+            }
+        });
+        self.ask_timeline(account, room, cx);
     }
 
     /// Focuses the focused timeline panel's composer.
@@ -1518,13 +1569,15 @@ impl Workspace {
     }
 
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.open_palette_with(None, window, cx);
+        self.open_palette_with(None, Listing::Actions, window, cx);
     }
 
-    /// Opens the palette with `query` already typed, if one is given.
+    /// Opens the palette on `listing`, with `query` already typed, if one
+    /// is given.
     fn open_palette_with(
         &mut self,
         query: Option<&str>,
+        listing: Listing,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
@@ -1544,6 +1597,7 @@ impl Workspace {
                 .map(|(i, _)| i + 1)
                 .collect(),
             query: query.map(str::to_owned),
+            listing,
         };
         let palette = cx.new(|cx| Palette::new(workspace, offer, window, cx));
         palette.update(cx, |p, cx| p.focus(window, cx));
@@ -1922,6 +1976,7 @@ impl Workspace {
                         id: p.raw(),
                         view: self.panel_view_name(p),
                         label: self.panel_title(p),
+                        preview: self.layout.is_preview(p),
                         model: self.panel_model(p, cx),
                     })
                     .collect(),
@@ -2038,7 +2093,7 @@ impl Workspace {
                 )
                 .into_any_element();
         }
-        group = group.child(self.render_tabs(id, panels, active));
+        group = group.child(self.render_tabs(id, panels, active, cx));
         if let Some(panel) = panels.get(active).copied() {
             let kind = self.panel_kind(panel);
             let view = self.panel_view_name(panel);
@@ -2134,6 +2189,7 @@ impl Workspace {
                 .on_action(cx.listener(move |this, a: &composer::Attach, w, cx| {
                     this.attach(panel, a.path.clone(), w, cx);
                 }));
+            let body = Self::drop_body(id, body, cx);
             // The handlers of the modules active for a timeline's (account,
             // room): an inactive module's actions have none here, so they
             // drop out of the palette (features-and-mscs.md, Actions). The
@@ -2193,7 +2249,10 @@ impl Workspace {
                     let start = kind == ViewKind::Start;
                     if start {
                         return group
-                            .child(body.child(self.render_start(p, kind.empty_state())))
+                            .child(
+                                body.child(self.render_start(p, kind.empty_state()))
+                                    .children(self.render_landing(id)),
+                            )
                             .into_any_element();
                     }
                     body.children(kind.empty_state().iter().enumerate().map(|(i, line)| {
@@ -2211,7 +2270,7 @@ impl Workspace {
                     }))
                 }
             };
-            group = group.child(body);
+            group = group.child(body.children(self.render_landing(id)));
         }
         group.into_any_element()
     }
@@ -2579,6 +2638,7 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.frames = self.frames.wrapping_add(1);
         self.window_units = window_units(window);
+        self.settle_drag(cx);
         self.reconcile_navigator(window, cx);
         self.reconcile_composers(window, cx);
         self.reconcile_lists(cx);
@@ -2620,8 +2680,7 @@ impl Render for Workspace {
                 },
                 |text| Text::from(text.to_string()),
             );
-        div()
-            .id("workspace")
+        Self::drag_root(div().id("workspace"), cx)
             .role(Role::Application)
             .aria_label("kyubi")
             .key_context("Workspace")
@@ -2658,6 +2717,27 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &actions::SplitOutDown, w, cx| {
                 this.split_out(Axis::Vertical, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &actions::MovePanel, w, cx| {
+                this.move_toward(a.direction, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &actions::panel::Drop, w, cx| {
+                this.drop_onto(a, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &actions::panel::KeepOpen, _, cx| {
+                this.keep_open(a.panel, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::ReopenClosed, w, cx| {
+                this.reopen_closed(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::JumpBack, w, cx| {
+                this.jump(true, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::JumpForward, w, cx| {
+                this.jump(false, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &actions::FocusGroup, w, cx| {
+                this.focus_nth_group(a.group, w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::SwapNext, w, cx| {
                 let g = this.layout.focus();
@@ -2846,7 +2926,7 @@ impl Render for Workspace {
                 this.editor_action(settings_editor::EditorAction::Reset, w, cx);
             }))
             .on_action(cx.listener(|this, _: &nav_actions::Preview, w, cx| {
-                this.open_selected_room(OpenKind::Preview, w, cx);
+                this.open_selected_room(OpenRoom::Peek, w, cx);
             }))
             .on_action(cx.listener(|this, _: &nav_actions::Expand, w, cx| {
                 this.expand_entry(w, cx);
@@ -2921,13 +3001,18 @@ impl Render for Workspace {
                 this.select_entry(a.entry, a.under, cx);
             }))
             .on_action(cx.listener(|this, _: &nav_actions::Open, w, cx| {
-                this.open_selected_room(OpenKind::Target, w, cx);
+                this.open_selected_room(OpenRoom::Read, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &nav_actions::OpenTab, w, cx| {
+                this.open_selected_room(OpenRoom::Keep(OpenKind::Target), w, cx);
             }))
             .on_action(cx.listener(|this, _: &nav_actions::OpenRight, w, cx| {
-                this.open_selected_room(OpenKind::Beside(Axis::Horizontal, Side::After), w, cx);
+                let beside = OpenKind::Beside(Axis::Horizontal, Side::After);
+                this.open_selected_room(OpenRoom::Keep(beside), w, cx);
             }))
             .on_action(cx.listener(|this, _: &nav_actions::OpenBelow, w, cx| {
-                this.open_selected_room(OpenKind::Beside(Axis::Vertical, Side::After), w, cx);
+                let beside = OpenKind::Beside(Axis::Vertical, Side::After);
+                this.open_selected_room(OpenRoom::Keep(beside), w, cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::FocusComposer, w, cx| {
                 this.focus_composer(w, cx);
@@ -2975,6 +3060,15 @@ impl Render for Workspace {
                     this.scroll_source(source::Scroll::Bottom, w, cx);
                 }),
             )
+            .on_action(cx.listener(|this, _: &accounts::CopyText, _, cx| {
+                this.copy_text(cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::PickReaction, w, cx| {
+                this.pick_reaction(w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &accounts::ToggleNthReaction, w, cx| {
+                this.toggle_nth_reaction(a.nth, w, cx);
+            }))
             .on_action(cx.listener(|this, a: &accounts::SelectThreadRoot, w, cx| {
                 this.select_thread_root(a.row, w, cx);
             }))

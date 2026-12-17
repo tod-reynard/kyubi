@@ -134,10 +134,9 @@ zones, named window layouts, threads in the tree, the space rail's `+`
 create/join button and popover, the rail's buttons for direct messages,
 threads and invites and its wide form, the updated nine-tails monochrome
 mark and sentence-cased `Kyubi` titlebar label in `crates/kyubi-ui`, the
-italic title of a preview's tab, verification shields in the member
-list, the high-contrast themes, and the screens for the plans in
-[docs/plans/](plans/README.md). [TODO.md](../TODO.md) tracks them under
-"Design language".
+verification shields in the member list, the high-contrast themes, and
+the screens for the plans in [docs/plans/](plans/README.md).
+[TODO.md](../TODO.md) tracks them under "Design language".
 
 ## The proposals
 

@@ -83,6 +83,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [41. Room tree](#41-room-tree)
   - [42. User colours](#42-user-colours)
   - [43. The navigator's sidebar](#43-the-navigators-sidebar)
+  - [44. Drops](#44-drops)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -149,6 +150,7 @@ attempt, successful or not, is recorded in
 | 41 | Room tree | `kyubi-core::room_tree` | RT-1 to RT-12 | Under the browsed tab a room has a row under each open space that holds it, and a subspace one place, the first; folding a subspace takes away the rows under it and changes no other, and only its subspaces may appear elsewhere; a space graph with loops ends, with no more rows than the tab's entries and the open spaces' children; the tab and the folds that show a room give it a row; an avatar's mark says exactly whether a panel of the account is open and on screen ([D38](architecture.md#decision-records), [Q341](open-questions.md#for-the-user)); verified 2026-12-16 |
 | 42 | User colours | `kyubi-core::theme` | UC-1 to UC-6 | A sender's seed gets the theme colour whose hue is nearest to the one it asks for, the first of several as near, and a colour added to a theme moves senders only to itself ([ui-and-keyboard.md](ui-and-keyboard.md#user-colours)); verified 2026-12-16 |
 | 43 | The navigator's sidebar | `kyubi-core::layout` | SB-1 to SB-7 | While the left dock holds the navigator alone, it is the sidebar: splitting, splitting out, zooming, collapsing or moving it, moving anything else into the left dock and linking a target to it are refused, closing it hides the dock instead, and every other edit runs; an edit that runs, the two moves apart, leaves the sidebar standing ([D94](architecture.md#decision-records)); verified 2026-12-17 |
+| 44 | Drops | `kyubi-core::layout` | DP-1 to DP-11 | The zone of a panel under the pointer is the nearest edge within 26 %, else the centre; a drop moves the panel that was dragged, or that shows the room dragged, and only a room no panel shows gets a new one; it lands before the tab it was dropped on, last, or in a new group on the edge named; the navigator's sidebar is neither dragged nor dropped on; the edit a plan names is refused only for want of room; moving the focused panel by key is the same decision ([D100](architecture.md#decision-records)); specified and frozen 2026-12-17, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -1537,9 +1539,10 @@ Q24).
   `flip_axis`, `close_group`, `close_other_tabs`, `move_group`,
   `replace_context`, `close_account`, `reopen_closed`, `jump`, `undo`
   and `redo`. The queries (`reading_order`, `default_target`,
-  `dock_extents`, `draw_state`, `filters_for`, `find`) change nothing.
-  The loaders (`from_nested`, `restore_session`, `normalize_weights`,
-  `prune`, `shape_only`, `apply_layout`) are LT-12 and LT-37.
+  `dock_extents`, `draw_state`, `filters_for`, `find`, `is_preview`)
+  change nothing. The loaders (`from_nested`, `restore_session`,
+  `normalize_weights`, `prune`, `shape_only`, `apply_layout`) are LT-12
+  and LT-37.
 - LT-2. Every edit that returns an error leaves the layout unchanged.
 - LT-3. `split(group, axis, side)` succeeds only if `group` is a live
   tab group, and then adds exactly one panel in `group`'s region: the
@@ -1565,7 +1568,14 @@ Q24).
   removed as in LT-4. A navigation panel moved by `Region(Centre)` from
   a dock lands `Beside` the most recent centre group on the edge nearest
   that dock, and becomes a tab only when that split fails. A moved
-  panel's `opened_by` is cleared.
+  panel's `opened_by` is cleared. A move that names live things is
+  refused only for want of room, and never when `p` is there already:
+  with `Exhausted` when `p` is the centre's last panel and the counter
+  is spent; when `p` gets a group of its own, as `split` is (LT-3), on
+  the splits as they are once `p` has left its old group. So a move to a
+  tab index is refused for nothing else than the first. Second
+  statements: `lemma_lt5_a_move_to_a_tab_is_not_refused` and
+  `lemma_lt5_a_move_beside_is_judged_after_the_panel_left`.
 - LT-6. `swap(a, b)` on two tab groups of one region leaves the panel
   set unchanged and exchanges the two groups' positions in the tree; the
   weights stay with the positions. `swap_next(g)` is `swap(g, h)` for
@@ -1680,7 +1690,8 @@ The properties:
   panel puts it in a dock group only when that dock holds the group the
   opening panel's target link names (a `Beside` open may then make a new
   group in that dock). Otherwise it lands in `default_target`, a centre
-  group, or replaces a preview or the start panel there, by the rules in
+  group, or replaces the start panel there, and a `Preview` the opener's
+  earlier preview, by the rules in
   [Where an open lands](ui-and-keyboard.md#where-an-open-lands). A
   thread opened from a timeline lands in the timeline's thread place, a
   target link, so a timeline in a dock with no thread place opens its
@@ -1716,16 +1727,49 @@ The properties:
   are not used to duplicate a context is the shell's (not proved).
 - LT-20. Previews. An `open` of kind `Preview` from navigation panel `N`
   marks the new panel as `N`'s preview and leaves focus on `N`. The next
-  `open` from `N` that creates a panel puts it in the preview's group at
-  the preview's tab index and closes the preview; no other panel is
-  removed. `pin_preview(p)`, and `focus` entering `p`, end the preview
-  and change nothing else. So that a preview's place is always one the
-  opening rules allow, a `move` of a preview and any change to `N`'s
-  target link also end `N`'s preview (proposed; without it, a preview
-  left in a dock after its link is cleared would let the next open land
-  there). A `Preview` open whose new panel lands outside `zoomed` clears
-  the zoom, although focus stays on `N`. LT-29 covers a `Preview` open
-  of a context that is already open.
+  `open` of kind `Preview` from `N` that creates a panel puts it in the
+  preview's group at the preview's tab index and closes the preview; no
+  other panel is removed. An `open` of kind `Target` or `Beside` leaves
+  the preview where it is and a preview, and lands by the other rules:
+  it makes a tab, a new group, or takes the start panel's place, and
+  sets no mark, so `N` still has one preview at most (WF-12). Focus
+  entering `p` does not end the preview
+  ([D99](architecture.md#decision-records)), so a focused preview is
+  replaced in place like any other, and the new panel then has focus.
+  What ends it: `pin_preview(p)`, which changes nothing else; an `open`
+  of its context of any other kind than `Preview` (LT-19), which is how
+  a double click keeps it, and `reopen_closed` finding it open; and, so
+  that a preview's place is always one the opening rules allow, any move
+  of it (`move`, `split_out`, `merge`, `move_group`) and any change to
+  `N`'s target link (without it, a preview left in a dock after its link
+  is cleared would let the next one land there). It also ends when `N`
+  closes or loses its role (WF-12), and when a new preview of `N` could
+  not take its place, since `N` has one preview at a time. Every other
+  edit leaves every mark as it was; `undo` and `redo` restore the marks
+  of the arrangement they return to. A `Preview` open whose new panel
+  lands outside `zoomed` clears the zoom, although focus stays on `N`.
+  LT-29 covers a `Preview` open of a context that is already open.
+  `is_preview(p)` says whether `p` is live and carries a `Preview` mark.
+  **Amended 2026-12-17 for D99**, and frozen again the same day after
+  its audit; the changed contracts are not proved again yet. Until that
+  day every `open` but a thread's replaced the preview, so `v` beside
+  one did not split, and "`focus` entering `p`" ended the preview, in
+  every edit that sets focus, and a preview that landed in the focused
+  group got no mark. Both clauses are gone, because the owner wants a
+  preview to end by a deliberate act. The contracts now also say what
+  they left open, that no other panel's mark changes: for a focus move,
+  a collapse, `activate` and a jump `info` is equal, and for an edit
+  that removes a panel `marks_stay` gives every survivor the mark it had
+  unless its opener is gone (L1-10 of the
+  [audit](audits/2026-12-16-core-specs/L1.md)), `close_account` among
+  them. `move` and `activate` state when they change nothing and when
+  they are refused exactly (L1-2, and L1-6 for `activate`). Second
+  statements: `lemma_lt20_next_preview_replaces_preview`,
+  `lemma_lt20_a_focused_preview_is_replaced_in_place`,
+  `lemma_lt20_a_kept_open_leaves_the_preview`,
+  `lemma_lt20_a_split_beside_a_preview_makes_a_group`,
+  `lemma_lt20_open_keeps_the_preview_it_finds` and, for the mark,
+  `lemma_lt20_preview_open_keeps_focus`.
 - LT-21. Dock focus and reading order. `focus_dock(d)` focuses `d`'s
   first group in `mru`, else its first group in `reading_order`, shows
   `d` if hidden and clears any zoom; on a dock with no tree it returns
@@ -1816,19 +1860,24 @@ The properties:
   it `(T, Thread)` and closes `u`; no other panel is removed. Otherwise
   it inserts the new panel by LT-16 and marks it. With
   `threads.open_in = "tab"` no thread place is set (WF-16).
-  `pin_preview(u)` clears the mark; `focus` entering `u` does not.
+  `pin_preview(u)` clears the mark; `focus` entering `u` does not, as
+  for a preview (LT-20).
 - LT-31. Send-as. `replace_context(p, k, info)`, when no live panel has
   key `k`, gives the panel set `old - p + n` for a fresh `n` with key
   `k` in `p`'s group at `p`'s tab index, rewrites every link end and
   `opened_by` that named `p` to name `n`, and returns `n`. When a live
-  panel has key `k`, it focuses that panel by LT-19 and changes nothing
-  else. LT-11 is untouched: `p`'s `ContextKey` never changes; `p` goes.
+  panel has key `k`, it focuses that panel and changes nothing else: a
+  preview it finds stays one (LT-20), where an `open` would keep it.
+  Second statement of that: `lemma_lt31_an_open_panel_is_only_focused`.
+  LT-11 is untouched: `p`'s `ContextKey` never changes; `p` goes.
 - LT-32. Account removal. After `close_account(a)` no live panel, no
   `closed` entry and no `jumps` entry has `accounts == One(a)`, and
   exactly the panels that had it are removed, by LT-4's rules (one fresh
   start panel if the centre empties). Panels whose `accounts` is `All`
   or `NoAccount` stay. `undo` and `redo` are emptied, so no undo brings
-  back a panel of the removed account.
+  back a panel of the removed account. A panel that stays keeps its mark
+  unless the panel that opened it was the account's
+  (`lemma_lt32_other_accounts_keep_their_marks`).
 - LT-33. Group-level edits. `move_group(g, dest)` leaves the panel set
   unchanged, keeps `g`'s panels in order with the same active panel, and
   moves the links whose ends are `g` or its panels with them.
@@ -1839,13 +1888,14 @@ The properties:
   then behaves as `open` of its key: open-existing first, else into its
   recorded group at its recorded index when that `NodeId` is still live
   in the same region, else `default_target`. It returns `NothingClosed`
-  on an empty list.
+  on an empty list. A preview it finds open is kept (LT-20).
 - LT-35. Jump list. Whenever `focus` moves to a panel with `per_room`
   whose key differs from `jumps[jump_at - 1]`, its facts are written at
   `jump_at` and the entries after it are dropped, keeping `JUMPS_MAX`.
   `jump(back)` and `jump(forward)` move `jump_at` by one within bounds
   and focus the entry's panel, or open it in `default_target` when it is
-  closed; at either end they change nothing.
+  closed; at either end they change nothing. A preview that a jump
+  focuses stays one (LT-20, amended with it on 2026-12-17).
 - LT-36. Layout undo. `undo()` with a non-empty `undo` stack makes `now`
   equal to its top entry up to a renaming of `NodeId`s in which every
   restored node's generation is greater than any generation its slot had
@@ -1894,8 +1944,9 @@ properties:
   group in another region (LT-15).
 - LT-40. Tabs. `activate_relative(g, forward)` (`ctrl-tab`, `g t`) makes
   the tab after (or before) the active one active, wrapping, as
-  `activate` would: it also ends a preview when `g` is focused and
-  clears a zoom on another group, and changes nothing else.
+  `activate` would: it also clears a zoom on another group, and changes
+  nothing else. It ends no preview (LT-20, amended with it on
+  2026-12-17).
 - LT-41. Directional resize. `resize_toward(g, dir, step)` (`ctrl-w <`,
   `>`, `-`, `+`) resizes the nearest ancestor split of `g` on `dir`'s
   axis by `step`, as LT-7 does. `dir` names the effect on `g`: `Right`
@@ -2489,16 +2540,17 @@ them so:
   yields when it and `CENTRE_MIN` do not fit the height.
 - `move_group` clears its panels' `opened_by` marks, refuses
   `Dest::Into` (that is `merge`), and stacks vertically into a side dock
-  that has a tree. `swap` carries collapsed flags with positions. Every
-  edit that sets focus ends the preview mark of the focused group's
-  active panel.
+  that has a tree. `swap` carries collapsed flags with positions. No
+  edit ends a preview by setting focus (D99; until 2026-12-17 every one
+  did).
 - `open` (LT-16, LT-19, LT-20, LT-29, LT-30) checks, in order: stale
-  opener, open-existing, thread, preview, target link, default target.
-  Among panels of one context the one in the most recent group wins,
-  else the least `PanelId`. A preview is replaced in place only in an
-  allowed region; one landing in the focused group gets no mark; a
-  thread with no place lands by LT-16 and is marked. `open` pushes undo
-  only when it makes a panel; a replaced preview or thread panel goes to
+  opener, open-existing, then for a `Thread` the thread panel and for a
+  `Preview` the preview to replace, target link, default target. Among
+  panels of one context the one in the most recent group wins, else the
+  least `PanelId`. A preview is replaced in place only in an allowed
+  region; one landing in the focused group is marked too (D99); a thread
+  with no place lands by LT-16 and is marked. `open` pushes undo only
+  when it makes a panel; a replaced preview or thread panel goes to
   `closed`.
 - Links (LT-17, LT-24): `link` takes a `FilterPair`, as the core cannot
   see view kinds; `Cycle` is checked before `Incompatible`; `unlink` of
@@ -2506,7 +2558,17 @@ them so:
   `pin_preview` with nothing to change succeed and push nothing.
 - LT-35: whether an edit records a jump is a function of the arrangement
   after it; `jump(back)` needs two entries before the position; `jump`
-  and `reopen_closed` open into the centre's most recent group.
+  and `reopen_closed` open into the centre's most recent group. Of a
+  context that a preview shows, `jump` only moves focus, so the preview
+  stays, and `reopen_closed` is an open, so it keeps the tab (D99 names
+  neither). A jump to a room that no panel shows, as when its preview
+  was replaced since, makes a tab with no mark, which stays: the jump
+  list holds a panel's facts, not who opened it.
+- LT-36 and LT-20: `undo` and `redo` restore the marks with the rest of
+  the arrangement. `pin_preview` pushes nothing, so undoing an edit made
+  while a tab was a preview makes it a preview again, also when the user
+  has kept it since. This and the readings of LT-35 are for the owner to
+  confirm ([Q343](open-questions.md#for-the-user)).
 - LT-31 and LT-32: `replace_context` records the old panel in `closed`
   and drops the marks and links the new role cannot carry;
   `close_account` returns `Result<(), EditError>` and records nothing in
@@ -2567,16 +2629,15 @@ them so:
   the active one of the region's most recent group, and a group becomes
   a new group after that group, stacked in a side dock and side by side
   elsewhere. The destination loses only filter links to a start panel a
-  tab arrival replaced. A tab arrival in a group other than the focused
-  one ends the focused panel's preview mark, as `insert` does. Errors
-  are checked in the order: item (`Stale`, `NotTabGroup`, `StartPanel`),
-  destination counter (`Exhausted`), `Incompatible`, destination group,
-  `OutOfRange`, `TooSmall` or `DepthLimit`, `Full` (only when a new
-  group is needed), then the source's `Exhausted`, and any refusal
-  leaves both workspaces unchanged. The model cannot say when the arena
-  is full, so `Full` is stated as possible, not as exact. After a new
-  group beside another, the trees are stated to `split`'s precision:
-  every split but the named group's parent is fixed.
+  tab arrival replaced. Errors are checked in the order: item (`Stale`,
+  `NotTabGroup`, `StartPanel`), destination counter (`Exhausted`),
+  `Incompatible`, destination group, `OutOfRange`, `TooSmall` or
+  `DepthLimit`, `Full` (only when a new group is needed), then the
+  source's `Exhausted`, and any refusal leaves both workspaces
+  unchanged. The model cannot say when the arena is full, so `Full` is
+  stated as possible, not as exact. After a new group beside another,
+  the trees are stated to `split`'s precision: every split but the named
+  group's parent is fixed.
 - LT-4: `close` returns `Exhausted` only for the centre's last panel
   that is not a start panel.
 - LT-3 and LT-26 (2026-12-05): the public `split` and `split_out` say on
@@ -2756,9 +2817,9 @@ Readings made where the design is silent, for the owner to confirm
   mark. A thread mark whose timeline was a preview is dropped with it.
 - **A dock's visibility is its own**, except that a dock the previews
   emptied is hidden, and a hidden dock that focus fell into is shown
-  (WF-15). In a workspace reached by edits focus never falls for this,
-  because focus entering a preview ends it (every edit that sets focus
-  ends the preview mark of the focused group's active panel).
+  (WF-15). Since D99 focus can be in a preview, and then it falls as
+  LT-4 says when the preview is left out: the description's focus is on
+  the group's next tab, or on another group, and not where the user was.
 - **The focus history is always written.** A description may leave it
   out; a save never does.
 - **A spent panel counter refuses the save**, also when no start panel
@@ -2784,46 +2845,47 @@ pub fn close(&mut self, p: PanelId) -> (r: Result<Option<PanelId>, CloseError>) 
 **Not proved.** That the GPUI reconciliation renders the workspace
 faithfully; pixel rounding when integer units become pixels, and how
 many pixels a dock's text units are (EX-1, EX-2); the conversion of the
-window's size into whole text units for `dock_extents`; drag-and-drop
-and mouse gestures; auto-hide drawing; the keymap that maps keys to
-edits; that `kyubi-ui` interns `ContextKey`s so that equal keys mean the
-same view and context, and the `accounts` and `per_room` facts
-truthfully; that the interner keeps the spec behind every key that
-`closed`, `jumps`, `undo` or `redo` names; that the shell runs
-`close_account` in every window when an account is removed; that it
-draws each group as `draw_state` says; that the shell does not duplicate
-a context through `insert`, `transfer` or a saved layout; the
-serialization format of saved layouts (only that loading checks
-well-formedness, LT-12 and LT-37) and the renaming of a rejected session
-file; and that the focus, opening and link-repair rules match what users
-expect (property tests with hand-drawn workspaces from
-ui-and-keyboard.md check them). A normal form, such as "no split has a
-child split on the same axis", is not part of `wf`; adding it later is a
-strengthening. For LT-44 to LT-46: that `kyubi-ui` opens through
-`open_within`, which it does not yet (plain `open` is public and
-unchecked); that `insert`, `split`, `replace_context`, `open_thread_tab`
-and the loaders are handed only facts of the window's own profile; that
-the other edits keep a workspace confined (none of them takes facts from
-outside, and `reopen_closed`, `jump`, `undo` and `redo` make panels only
-from what the workspace named, but that is not stated or proved); that
-`kyubi-ui` interns one `AcctRef` for an account and one `ProfileRef` for
-a profile across every window, passes the registry's rows as they are at
-the call and the window's own profile, and runs `close_account` in every
-window of an account's old profile when it moves; and that the shell
-holds its `AccountHandle`s by profile, which is D37's other half. For
-LT-47: that `kyubi-ui` asks, which it does not yet, and only for events
-the user did not make, at the moments "When the shell asks" gives; that
-the facts it passes are those of the panel the event is to show, and the
-rows and the profile the ones LT-44 needs; that its views follow the
-workspace without moving focus, since the layout's focus is the group
-and which element of a panel holds the keyboard is GPUI's; and that a
-tab made out of sight is shown to the user in some way. For LT-53 to
-LT-55: that `kyubi-ui` saves through `describe`, which it does not yet;
-that it writes the description's tables into the nested file form and
-reads them back without changing what they say, and writes for each
-`ContextKey` the context it interned; that it calls `shape_only` before
-`describe` for a shape-only save and for no other; and that the file
-reaches the disk.
+window's size into whole text units for `dock_extents`; mouse gestures
+(what a drop does is [component 44](#44-drops), and the pointer is the
+shell's); auto-hide drawing; the keymap that maps keys to edits; that
+`kyubi-ui` interns `ContextKey`s so that equal keys mean the same view
+and context, and the `accounts` and `per_room` facts truthfully; that
+the interner keeps the spec behind every key that `closed`, `jumps`,
+`undo` or `redo` names; that the shell runs `close_account` in every
+window when an account is removed; that it draws each group as
+`draw_state` says; that the shell does not duplicate a context through
+`insert`, `transfer` or a saved layout; the serialization format of
+saved layouts (only that loading checks well-formedness, LT-12 and
+LT-37) and the renaming of a rejected session file; and that the focus,
+opening and link-repair rules match what users expect (property tests
+with hand-drawn workspaces from ui-and-keyboard.md check them). A normal
+form, such as "no split has a child split on the same axis", is not part
+of `wf`; adding it later is a strengthening. For LT-44 to LT-46: that
+`kyubi-ui` opens through `open_within`, which it does not yet (plain
+`open` is public and unchecked); that `insert`, `split`,
+`replace_context`, `open_thread_tab` and the loaders are handed only
+facts of the window's own profile; that the other edits keep a workspace
+confined (none of them takes facts from outside, and `reopen_closed`,
+`jump`, `undo` and `redo` make panels only from what the workspace
+named, but that is not stated or proved); that `kyubi-ui` interns one
+`AcctRef` for an account and one `ProfileRef` for a profile across every
+window, passes the registry's rows as they are at the call and the
+window's own profile, and runs `close_account` in every window of an
+account's old profile when it moves; and that the shell holds its
+`AccountHandle`s by profile, which is D37's other half. For LT-47: that
+`kyubi-ui` asks, which it does not yet, and only for events the user did
+not make, at the moments "When the shell asks" gives; that the facts it
+passes are those of the panel the event is to show, and the rows and the
+profile the ones LT-44 needs; that its views follow the workspace
+without moving focus, since the layout's focus is the group and which
+element of a panel holds the keyboard is GPUI's; and that a tab made out
+of sight is shown to the user in some way. For LT-53 to LT-55: that
+`kyubi-ui` saves through `describe`, which it does not yet; that it
+writes the description's tables into the nested file form and reads them
+back without changing what they say, and writes for each `ContextKey`
+the context it interned; that it calls `shape_only` before `describe`
+for a shape-only save and for no other; and that the file reaches the
+disk.
 
 **Effort.** 1,400 to 2,100 exec lines; 4,800 to 9,500 proof lines; 9 to
 14 weeks (raised on 2026-11-29 from 1,000 to 1,500, 3,500 to 7,000 and 7
@@ -17271,6 +17333,191 @@ A property test checks the first two and that there is one navigator
 
 **Effort.** Small; the ledger entry gives what was measured.
 
+### 44. Drops
+
+**Purpose.** A room, a tab or a header dragged onto a tab group moves
+there, as the mockup has it ([D100](architecture.md#decision-records)).
+Which of two edges is nearest, and what a drop on one's own group means,
+are rules a shell gets wrong silently, so the core decides both: the
+zone of a panel the pointer is over, from whole pixels, and what a drop
+does to the layout of [component 1](#1-workspace-and-layout-tree).
+Moving the focused panel by key asks the same decision, so the two
+cannot differ (D25). It is `kyubi-core::layout`'s `drop` module. It
+changes nothing itself: the shell runs the edit it names.
+
+**Status**: DP-1 to DP-11 were specified and frozen on 2026-12-17, and
+frozen again the same day after their audit (D89), which changed DP-9;
+none is proved. The bodies are stubs until the proof.
+
+*Sketch (as frozen):*
+
+```rust
+pub enum DropZone { Centre, Edge(Direction) }
+pub enum Dragged { Panel(PanelId), Context(ContextKey) }
+pub enum DropAt { Body(NodeId, DropZone), Tab(NodeId, usize) }
+pub enum DropPlan {
+    Refused, Nothing, Keep(PanelId), Move(PanelId, Dest),
+    Insert(NodeId, usize), Split(NodeId, Axis, Side),
+}
+
+pub fn drop_zone(x: u32, y: u32, w: u32, h: u32) -> (r: DropZone)
+    ensures r == spec_drop_zone(x as nat, y as nat, w as nat, h as nat), /* DP-1 edge by edge */;
+
+impl Layout {
+    pub fn drop_plan(&self, navigator: ContextKey, dragged: Dragged, at: DropAt) -> (r: DropPlan)
+        ensures r == spec_drop_plan(self@.now, navigator, dragged, at), /* DP-3 to DP-6 in literal terms */;
+    pub fn move_plan(&self, navigator: ContextKey, dir: Direction) -> (r: DropPlan)
+        ensures /* spec_move_plan for the neighbour focus_move would focus (DP-10) */;
+}
+```
+
+**What a caller must give.** `navigator` is the key the shell gave the
+navigator's panel, as for [component 43](#43-the-navigators-sidebar).
+The point and the size given to `drop_zone` are of the panel under the
+tab bar, from its top left corner, in whole pixels. A tab index counts
+the tabs as the bar is drawn, the dragged one included: the index of the
+tab the pointer is on the near half of, or one more on its far half. The
+shell runs the plan on the layout it asked about, with no edit between.
+What it runs for each answer:
+
+- `Move`: `move_panel`, which makes the panel active, focuses it and
+  ends its preview.
+- `Keep`: `activate` of the panel's tab, `focus_group` of its group, and
+  `pin_preview` if it is a preview (`is_preview`). That edit also ends a
+  `Thread` mark (LT-30), which a drop in place must not.
+- `Insert`: `insert` at the index, then `focus_group`. The new panel has
+  no mark.
+- `Split`: `split` on that axis and side, which focuses the new panel.
+- `Nothing` and `Refused`: no edit. `Refused` is also the answer a drag
+  in progress shows as "not here".
+
+**Properties.**
+
+- DP-1. The zone. The distance from a point to an edge is its share of
+  the panel's width, for the left and the right edge, or height, for the
+  top and the bottom one. When the least of the four is less than 26 %,
+  the zone is that edge; otherwise it is the centre. Of edges at the
+  same distance the first in the order top, bottom, left, right is
+  taken. The shares are compared exactly, with no rounding. Second
+  statements: the literal clauses of `drop_zone`, which tell the centre
+  edge by edge in pixels and never by a least;
+  `lemma_dp1_the_zone_in_values`, worked examples in a panel of 200 by
+  100 at 26 % and one pixel nearer on each side, at the corners, outside
+  and without a size; and `lemma_dp1_opposite_edges_are_alike`, that a
+  mirrored panel gives the mirrored answer.
+- DP-2. What is dragged. A dragged panel is itself. A dragged room is
+  the panel that shows it, `find`'s answer, when there is one. Second
+  statement: `lemma_dp2_an_open_room_is_dragged_as_its_panel`, that the
+  two drags give the same plan wherever they are dropped.
+- DP-3. Refused. A drop is refused exactly when the group it names is no
+  live tab group, the panel dragged is not live or is a start panel, or
+  the group or the panel is the navigator's sidebar (SB-1). Second
+  statement: the literal clause of `drop_plan` (`drop_refused`), told by
+  regions: while the left dock is the sidebar, whatever is in the left
+  dock.
+- DP-4. On its own group. A panel dropped on the middle of its group is
+  kept there. On an edge it goes into a new group beside its own on that
+  side, and when it is alone in its group nothing happens. On the tab
+  bar it goes to the place named, and it is kept when that is either
+  side of its own tab. Second statements: the literal clauses of
+  `drop_plan` for `Nothing`, `Keep` and `Move`, and DP-7.
+- DP-5. On another group. On the middle the panel becomes the last tab,
+  on the tab bar it goes to the place named, or last past the end, and
+  on an edge it goes into a new group beside that group on that side. A
+  group that shows a start panel has no edges and no places: what is
+  dropped takes the start panel's place. Second statements: the literal
+  clauses of `drop_plan` for `Move` and for a start panel, and DP-7.
+- DP-6. A room no panel shows. It gets a new panel by the rule of DP-5:
+  an insertion where DP-5 says a tab, a split where it says a new group.
+  So a room that is open is never opened twice by a drop. Second
+  statement: the literal clauses of `drop_plan`: a plan inserts or
+  splits exactly when the drop is not refused and no live panel has the
+  key, and a split's axis and side are the edge's.
+- DP-7. Where a tab lands, by its neighbours. After the move or the
+  insertion a drop on a tab bar asks for, the panel stands right before
+  the tab the pointer was on, or last when the pointer was after the
+  last, and the other tabs keep their order. After a drop on the middle
+  of another group it is the last tab. Stated over the contracts of
+  `move_panel` and `insert`, and not by indices, by
+  `lemma_dp7_a_tab_lands_before_the_one_it_was_dropped_on`,
+  `lemma_dp7_a_new_tab_lands_before_the_one_it_was_dropped_on` and
+  `lemma_dp7_on_the_middle_it_is_the_last_tab`. It is the second
+  statement of the indices in DP-4 to DP-6, and relates two
+  arrangements, so it has no third.
+- DP-8. The sidebar is left alone. The edit a plan names is one
+  `sidebar_answer` lets run (SB-5), and an insertion, which is not asked
+  about, is never into the sidebar. Stated by
+  `lemma_dp8_a_plan_leaves_the_sidebar_alone`; it is a second statement
+  of DP-3, in component 43's terms.
+- DP-9. A plan can be run. The edit a plan names is refused only for
+  want of room: a spent panel counter, a split too small or too deep, or
+  a full arena. It is never refused as `Stale`, `NotTabGroup`,
+  `StartPanel` or `OutOfRange`. A drop that makes a panel a tab of a
+  live group is refused only with the counter spent, and a move even
+  then only of the centre's last panel; so a tab dropped in its own
+  group's bar always moves. A move is never one that leaves the layout
+  as it was. Stated by
+  `lemma_dp9_the_edit_is_refused_only_for_want_of_room`, over the
+  refusals of `move_panel`, `insert` and `split`, and, for `Keep`, over
+  that of `activate`, which is refused only for an index past the tabs.
+  It relates a plan to the edits' contracts, so the lemma is its only
+  statement.
+- DP-10. Moving by key. `move_plan(dir)` is the drop of the focused
+  panel on the middle of the neighbour on that side, the group
+  `focus_move(dir)` would focus within the region, and with no neighbour
+  its drop on that edge of its own group. So it never takes a panel into
+  a dock or out of one. Second statements: the literal clauses of
+  `move_plan`, outcome by outcome, and
+  `lemma_dp10_a_move_by_key_is_a_drop`.
+- DP-11. Totality. None of the three functions has a precondition,
+  overflows or panics, and none changes the layout. The signatures state
+  it.
+
+**Readings chosen**, where D100 is silent. The first four are the
+mockup's (`computeDropZone`):
+
+1. A panel without width or height is all centre.
+2. A point outside the panel is on the edge it is past.
+3. Edges at the same distance are taken in the order top, bottom, left,
+   right.
+4. Exactly 26 % is the centre.
+5. Of several panels that show a dragged room, `find`'s is moved: the
+   one in the most recent group, else the lowest `PanelId` (LT-19). The
+   others stay.
+6. A tab dropped on either half next to itself is kept, not "nothing":
+   the user dropped it, so a preview becomes an ordinary tab, as on the
+   middle of its group.
+7. A tab index past the end is the last place, not an error.
+8. A drop on the edge of one's own group, alone there, does not keep a
+   preview. D100 says it "stays as it is".
+9. A plan does not look ahead for room. A split that does not fit is
+   drawn as a place to drop, then refused by the edit, and the shell
+   says why, as for a key
+   ([Drag and drop](ui-and-keyboard.md#drag-and-drop)).
+10. A move by key of a start panel or of the navigator's sidebar is
+    refused also where it is alone and nothing would happen.
+11. A second navigator's panel, outside the sidebar, is dragged like any
+    other.
+
+**Not proved.**
+
+- That a plan's move leaves the sidebar standing after it ran.
+  `move_post` does not say that a region the move does not touch keeps
+  its tree ([L1-3](audits/2026-12-16-core-specs/L1.md)), as under "Not
+  proved" in component 43.
+- That the edit succeeds. DP-9 says only why it may not.
+- That the shell gives the pointer's place and the tab index as "What a
+  caller must give" says, draws the zone that `drop_zone` answered, asks
+  and runs on one layout, and runs the edits listed for each answer. A
+  test of `kyubi-ui` is to check the last
+  ([Property tests in the shell](#property-tests-in-the-shell)).
+- That dropping a room with no panel opens it with the account it was
+  dragged from.
+
+**Effort.** Small to medium: the decisions are short, and DP-7 needs
+facts of sequences with one element moved. The ledger entry gives what
+was measured.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -17446,6 +17693,7 @@ island lands.
 | Room tree | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/room_tree.rs`: random space graphs, loops and spaces that hold themselves included, drawn by a recursive reference written from ui-and-keyboard.md and D38, row for row; the tab and the folds of a shown room against a closure over pairs, and that the room then has a row; the mark against the most visible panel |
 | User colours | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/user_colours.rs`: every seed of two turns over every list of three colours made from six known hues, the nearest round the wheel and the first of two as near; no colour for an empty list; a grey as red |
 | The navigator's sidebar | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `workspace/sidebar_tests.rs`: from each built-in layout, random runs of the shell's layout edits, each `SidebarEdit` asked about and carried out as answered, after each of which the left dock holds the one navigator alone; the two moves, opens, threads, target links, undo, redo, reopening, jumps and a removed account among them. And every answer against a table written from D94, for a left dock that is the sidebar (shown, hidden, zoomed), empty, a split, of two tabs or of another view, with stale IDs |
+| Drops, and previews since D99 (LT-20) | `kyubi-ui` | Not built for either, as open items of [TODO.md](../TODO.md), for neither Verus role ([D77](architecture.md#decision-records)). Drops: `drop_zone` over every point of small panels against a comparison in fractions written from D100; a table of plans for hand-drawn workspaces, each carried out by the shell's own steps and compared with the tabs drawn by hand; and random drops, after which the panel set has grown by one only for a room no panel showed. Previews: random runs of edits, with the test's own record of which panel is a preview and what ends it by D99 |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

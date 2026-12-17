@@ -174,7 +174,7 @@ if [ "$selected" != history ]; then
     echo "Q131: the navigator lists [$names]"
     result window-not-ready
 fi
-ctl do navigator::Open >/dev/null
+ctl do navigator::OpenTab >/dev/null
 
 # The focused panel's timeline model, once it is `history`'s and has rows.
 timeline() {

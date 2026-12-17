@@ -153,10 +153,8 @@ impl Workspace {
 
     /// `tab_group::ActivatePanel`: focuses the panel's group and makes the
     /// panel its active tab, by the core's `focus_group` and `activate`.
-    /// A panel that is already its group's active tab is only focused:
-    /// `activate` on a focused group ends the panel's preview, which
-    /// selecting a row or an entry inside the panel must not do, as `j`
-    /// and `k` do not.
+    /// A panel that is already its group's active tab is only focused.
+    /// Neither edit keeps a preview (D99).
     pub(super) fn activate_panel(
         &mut self,
         raw: u64,

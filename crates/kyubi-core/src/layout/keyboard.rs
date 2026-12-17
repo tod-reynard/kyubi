@@ -130,22 +130,17 @@ pub open spec fn relative_tab(m: LayoutModel, g: NodeId, forward: bool) -> nat {
 }
 
 /// What making tab `index` of tab group `g` active does (LT-40), as
-/// `activate` does it: only `g`'s active tab changes, except that when `g`
-/// is focused a preview on the newly active panel ends (LT-20), and a zoom
-/// on another group is cleared.
+/// `activate` does it: only `g`'s active tab changes, and a zoom on another
+/// group is cleared. No panel's record changes, nor its mark (LT-20, D99).
 pub open spec fn activated(m: LayoutModel, m2: LayoutModel, g: NodeId, index: nat) -> bool {
     &&& m2.nodes == with_kind(m, g, with_active(m, g, index))
-    &&& m2.info == (if m.focus == g {
-        m.info.insert(m.tabs(g)[index as int], unpreviewed(m.info[m.tabs(g)[index as int]]))
-    } else {
-        m.info
-    })
+    &&& m2.info == m.info
     &&& m2.zoomed == (if m.zoomed == Some(g) {
         m.zoomed
     } else {
         None
     })
-    &&& m2 == (LayoutModel { nodes: m2.nodes, info: m2.info, zoomed: m2.zoomed, ..m })
+    &&& m2 == (LayoutModel { nodes: m2.nodes, zoomed: m2.zoomed, ..m })
 }
 
 /// The nodes above `n`, nearest first: its parent, its parent's parent and

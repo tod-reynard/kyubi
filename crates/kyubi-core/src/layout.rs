@@ -28,6 +28,7 @@ mod check;
 mod desc;
 mod describe;
 mod describe_props;
+mod drop;
 mod edit;
 mod extents;
 mod focus;
@@ -66,6 +67,7 @@ pub use desc::{
     RegionSpec,
 };
 pub use describe::Renumbering;
+pub use drop::{Dragged, DropAt, DropPlan, DropZone, drop_zone};
 pub use extents::{DockExtent, DockExtents};
 pub use links::FilterPair;
 pub use load::LoadError;

@@ -286,14 +286,71 @@ pub proof fn lemma_lt5_region_move_is_refused_only_for_capacity(
     m: LayoutModel,
     p: PanelId,
     r: Region,
+    next: nat,
     e: EditError,
 )
     requires
-        move_err(m, p, Dest::Region(r), e),
+        move_err(m, p, Dest::Region(r), next, e),
     ensures
         e is Stale || e is StartPanel || e is Exhausted || e is Full,
         e !is TooSmall,
         e !is DepthLimit,
+        e is Exhausted ==> next == u64::MAX,
+{
+}
+
+/// LT-5: a move of a tab needs no room. A panel that shares its group moves
+/// to any tab index of any live group, its own included, and no error is
+/// one `move` may answer: with the tabs A and B, B goes before A. The same
+/// holds of a panel that is alone in a dock, and of any panel while the
+/// counter is not spent.
+pub proof fn lemma_lt5_a_move_to_a_tab_is_not_refused(
+    m: LayoutModel,
+    p: PanelId,
+    g: NodeId,
+    idx: usize,
+    next: nat,
+    e: EditError,
+)
+    requires
+        m.info.contains_key(p),
+        m.info[p].facts.role !is Start,
+        m.is_group(g),
+        idx < m.tabs(g).len(),
+        m.tabs(m.info[p].group).len() >= 2 || m.panel_region(p) !is Centre || next < u64::MAX,
+    ensures
+        !move_err(m, p, Dest::Into(g, idx), next, e),
+{
+}
+
+/// LT-5: beside a group, a move is judged as `split` is. For a panel that
+/// shares its group, whatever `split_fits` allows on the arrangement as it
+/// is, only a full arena refuses. A panel alone in its group takes the
+/// group with it first, and its weight goes to a sibling, so the room is
+/// that of the arrangement `close` would leave.
+pub proof fn lemma_lt5_a_move_beside_is_judged_after_the_panel_left(
+    m: LayoutModel,
+    p: PanelId,
+    g: NodeId,
+    dir: Direction,
+    next: nat,
+    e: EditError,
+)
+    requires
+        m.info.contains_key(p),
+        m.info[p].facts.role !is Start,
+        m.is_group(g),
+        next < u64::MAX,
+        move_err(m, p, Dest::Beside(g, dir), next, e),
+    ensures
+        m.tabs(m.info[p].group).len() >= 2 ==> (e is Full <==> split_fits(m, g, dir_axis(dir).0)),
+        m.tabs(m.info[p].group).len() == 1 && m.nodes[m.info[p].group].parent is Some ==> (e is Full
+            <==> split_fits(
+            LayoutModel { nodes: nodes_after_removal(m, m.info[p].group), ..m },
+            g,
+            dir_axis(dir).0,
+        )),
+        e is Full || e is TooSmall || e is DepthLimit,
 {
 }
 
@@ -1171,10 +1228,10 @@ pub proof fn lemma_lt39_cycle_wraps(s: Seq<NodeId>, g: NodeId, forward: bool)
 
 /// LT-40: `activate_relative` makes the tab after the active tab of `g`
 /// active, or the one before it, wrapping at the ends, so that a step the
-/// other way comes back. It changes no other node, no panel's facts or
-/// group, no link, no dock and neither focus nor its history; and it
-/// changes nothing else at all unless, as for `activate`, focus enters a
-/// preview (`g` is focused) or another group is zoomed.
+/// other way comes back. It changes no other node, no panel's record, its
+/// mark included (LT-20, D99), no link, no dock and neither focus nor its
+/// history; and it changes nothing else at all unless, as for `activate`,
+/// another group is zoomed.
 pub proof fn lemma_lt40_activate_relative_changes_one_tab(
     m: LayoutModel,
     m2: LayoutModel,
@@ -1195,14 +1252,14 @@ pub proof fn lemma_lt40_activate_relative_changes_one_tab(
         m2.tabs(g) == m.tabs(g),
         m2.nodes[g].kind->collapsed == m.nodes[g].kind->collapsed,
         m2.nodes[n] == m.nodes[n],
-        info_kept(m, m2),
+        m2.info == m.info,
         m2.roots == m.roots,
         m2.links == m.links,
         m2.focus == m.focus,
         m2.mru == m.mru,
         m2.dock_size == m.dock_size,
         m2.dock_visibility == m.dock_visibility,
-        m.focus != g && (m.zoomed is None || m.zoomed == Some(g)) ==> m2 == (LayoutModel {
+        m.zoomed is None || m.zoomed == Some(g) ==> m2 == (LayoutModel {
             nodes: with_kind(m, g, with_active(m, g, relative_tab(m, g, forward))),
             ..m
         }),
