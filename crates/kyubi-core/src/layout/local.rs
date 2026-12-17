@@ -316,6 +316,7 @@ impl Arena {
         }
         self.finish(group, None, None, false);
         proof {
+            lemma_marks_kept(m, self@);
             lemma_links_kept(m, self@, false);
         }
         Ok(())
@@ -366,6 +367,7 @@ impl Arena {
         } else {
             self.finish(group, None, None, false);
             proof {
+                lemma_marks_kept(m, self@);
                 lemma_links_kept(m, self@, false);
             }
             self.zoom_focus();
@@ -525,6 +527,7 @@ impl Arena {
             if !q.same(g) {
                 self.finish(q, None, None, false);
                 proof {
+                    lemma_marks_kept(m1, self@);
                     lemma_links_kept(m1, self@, false);
                     assert(info_kept(m, self@));
                     assert(shown_for(m1, q) == m1.dock_visibility);
@@ -1088,6 +1091,7 @@ impl Arena {
         }
         self.finish(q, None, None, false);
         proof {
+            lemma_marks_kept(m, self@);
             lemma_links_kept(m, self@, false);
         }
         Ok(())
@@ -1150,6 +1154,7 @@ impl Arena {
         };
         self.finish(q, None, None, false);
         proof {
+            lemma_marks_kept(m, self@);
             lemma_links_kept(m, self@, false);
         }
         Ok(())
@@ -1253,6 +1258,7 @@ impl Arena {
         if let Some(q) = q {
             self.finish(q, None, None, false);
             proof {
+                lemma_marks_kept(m1, self@);
                 lemma_links_kept(m1, self@, false);
             }
         } else {

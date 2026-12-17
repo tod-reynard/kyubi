@@ -308,8 +308,8 @@ pub open spec fn taken_out(
         == g1)
     &&& !m1.info.contains_key(p)
     &&& forall|x: PanelId| #[trigger]
-        m1.info.contains_key(x) ==> (m.info.contains_key(x) && m1.info[x].facts == m.info[x].facts
-            && m1.info[x].group == m.info[x].group) || Some(x) == start
+        m1.info.contains_key(x) ==> (m.info.contains_key(x) && m1.info[x] == m.info[x]) || Some(x)
+            == start
     &&& forall|x: PanelId| #[trigger] m.info.contains_key(x) && x != p ==> m1.info.contains_key(x)
     &&& removed == (if empties_group(m, p) {
         Some(g1)
@@ -319,6 +319,13 @@ pub open spec fn taken_out(
     &&& forall|x: NodeId| #[trigger]
         m.is_group(x) && Some(x) != removed ==> m1.is_group(x) && m1.nodes[x].region
             == m.nodes[x].region && (x != g1 ==> m1.tabs(x) == m.tabs(x))
+    &&& if removed is Some {
+        m1.nodes == nodes_after_removal(m, g1)
+    } else {
+        &&& m1.nodes == m.nodes.insert(g1, m1.nodes[g1])
+        &&& m1.nodes[g1].parent == m.nodes[g1].parent
+        &&& m1.nodes[g1].depth == m.nodes[g1].depth
+    }
     &&& (removed is None && start is None ==> m1.tabs(g1) == m.tabs(g1).remove(
         m.tabs(g1).index_of(p),
     ))
@@ -633,7 +640,16 @@ impl Arena {
             self@.info.contains_key(p),
         ensures
             r matches Ok(plan) ==> plan_ok(self@, p, plan) && plan_meets(self@, p, dest, plan),
-            r is Err ==> !(dest is Region),
+            r matches Err(e) ==> match dest {
+                Dest::Into(g, idx) => if !self@.is_group(g) {
+                    group_err(self@, g, e)
+                } else {
+                    e is OutOfRange && (idx > self@.tabs(g).len() || (g == self@.info[p].group
+                        && idx == self@.tabs(g).len()))
+                },
+                Dest::Beside(g, _) => !self@.is_group(g) && group_err(self@, g, e),
+                Dest::Region(_) => false,
+            },
     {
         let ghost m = self@;
         proof {
@@ -768,7 +784,10 @@ impl Arena {
                     &&& (out.0 is Some ==> next_panel < u64::MAX)
                     &&& out.2 == vacated_target(old(self)@, p)
                 },
-                Err(e) => e is Exhausted,
+                Err(e) => e is Exhausted && next_panel == u64::MAX && last_centre_panel(
+                    old(self)@,
+                    p,
+                ),
             },
     {
         let ghost m = self@;
@@ -852,8 +871,11 @@ impl Arena {
                     g1,
                     q,
                 ),
-                Err(e) => (e is TooSmall || e is DepthLimit || e is Full) && (e is Full || (
-                plan matches Plan::Beside(g2, axis, _) && !split_fits(old(self)@, g2, axis))),
+                Err(e) => match plan {
+                    Plan::Beside(g2, axis, _) => beside_err(old(self)@, g2, axis, e),
+                    Plan::NewDock(_) => e is Full,
+                    _ => false,
+                },
             },
     {
         let ghost m1 = self@;
@@ -1008,9 +1030,22 @@ impl Arena {
                     // A navigation panel's split into the centre was checked
                     // before the panel left its dock, which the centre does
                     // not see: only a full arena can refuse it now.
-                    if let Dest::Region(_) = dest {
-                        if let Plan::Beside(g2, axis, _) = plan {
+                    if let Plan::Beside(g2, axis, _) = plan {
+                        if dest is Region {
                             lemma_split_fits_outside(m, m1, g2, axis, m.nodes[g1].region);
+                        } else {
+                            lemma_beside_err_taken(
+                                m,
+                                m1,
+                                p,
+                                next_panel as nat,
+                                start_key,
+                                start,
+                                removed,
+                                g2,
+                                axis,
+                                e,
+                            );
                         }
                     }
                 }
@@ -1520,26 +1555,7 @@ impl Arena {
         };
         let ghost m1 = self@;
         proof {
-            assert forall|i: int| 0 <= i < tabs@.len() implies !m1.info.contains_key(
-                #[trigger] tabs@[i],
-            ) && facts@[i].role !is Start by {
-                m.lemma_tab(g, i);
-                if m.info[tabs@[i]].facts.role is Start {
-                    assert(m.tabs(g).len() == 1);
-                }
-                if m1.info.contains_key(tabs@[i]) {
-                    assert(Some(tabs@[i]) == start);
-                }
-            }
-            match plan {
-                Plan::Beside(t, _, _) => {
-                    assert(m1.is_group(t));
-                },
-                Plan::NewDock(d) => {
-                    assert(!m1.roots.contains_key(d));
-                },
-                _ => {},
-            }
+            lemma_group_ready(m, m1, g, tabs@, facts@, plan, next_panel as nat, start_key, start);
         }
         let h = match self.put_group_in(&tabs, &facts, a, plan) {
             Ok(h) => h,
@@ -1589,6 +1605,33 @@ proof fn lemma_split_fits_outside(
     if m.nodes[target].parent is Some {
         m.lemma_node(m.nodes[target].parent.unwrap());
     }
+}
+
+/// Why a new group does not fit beside `target` once `p` has left its
+/// group is told by the nodes [`without_vacated`] keeps: the group `p` left
+/// is no split, so no check reads what is left in it.
+proof fn lemma_beside_err_taken(
+    m: LayoutModel,
+    m1: LayoutModel,
+    p: PanelId,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+    removed: Option<NodeId>,
+    target: NodeId,
+    axis: Axis,
+    e: EditError,
+)
+    requires
+        m.wf(),
+        m.info.contains_key(p),
+        m.is_group(target),
+        taken_out(m, m1, p, next, start_key, start, removed),
+    ensures
+        beside_err(m1, target, axis, e) == beside_err(without_vacated(m, p), target, axis, e),
+{
+    m.lemma_panel(p);
+    m.lemma_node(target);
 }
 
 /// A plan that was sound before panel `p` left its group can still be
@@ -1674,6 +1717,7 @@ proof fn lemma_move_post(
         m3.roots == m2.roots,
         m3.dock_size == m2.dock_size,
         info_kept(m2, m3),
+        marks_finished(m2, m3),
         m3.focus == q,
         m3.links == repaired_links(m3, m2.links, removed, replacement, false),
         m3.dock_visibility == shown_for(m2, q),
@@ -1727,9 +1771,10 @@ proof fn lemma_move_post(
             }
         }
     }
+    lemma_marks_held(m, m2, m3);
     assert forall|x: PanelId| #[trigger]
         m.info.contains_key(x) && m3.info.contains_key(x) && x != p implies m3.info[x].group
-        == m.info[x].group by {
+        == m.info[x].group && m3.info[x].opened_by == m.info[x].opened_by by {
         assert(m2.info.dom().contains(x));
         assert(m1.info.contains_key(x));
     }
@@ -1754,6 +1799,48 @@ proof fn lemma_move_post(
         } else {
             assert(Some(x) == start);
         }
+    }
+}
+
+/// Once the panels of `g` have left, they and the plan are as
+/// `put_group_in` needs them.
+proof fn lemma_group_ready(
+    m: LayoutModel,
+    m1: LayoutModel,
+    g: NodeId,
+    tabs: Seq<PanelId>,
+    facts: Seq<PanelFacts>,
+    plan: Plan,
+    next: nat,
+    start_key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        m.wf(),
+        m.is_group(g),
+        tabs == m.tabs(g),
+        facts.len() == tabs.len(),
+        forall|i: int|
+            0 <= i < tabs.len() ==> m.info.contains_key(#[trigger] tabs[i]) && facts[i]
+                == m.info[tabs[i]].facts,
+        m.info[tabs[0]].facts.role !is Start,
+        group_plan_ok(m, g, plan),
+        !(plan is Noop),
+        group_taken(m, m1, g, next, start_key, start),
+    ensures
+        forall|i: int| 0 <= i < tabs.len() ==> !m1.info.contains_key(#[trigger] tabs[i]),
+        forall|i: int| 0 <= i < tabs.len() ==> (#[trigger] facts[i]).role !is Start,
+        match plan {
+            Plan::Beside(t, _, _) => m1.is_group(t),
+            Plan::NewDock(d) => d !is Centre && !m1.roots.contains_key(d),
+            _ => false,
+        },
+{
+    assert forall|i: int| 0 <= i < tabs.len() implies !m1.info.contains_key(#[trigger] tabs[i]) by {
+        m.lemma_tab(g, i);
+    }
+    assert forall|i: int| 0 <= i < tabs.len() implies (#[trigger] facts[i]).role !is Start by {
+        m.lemma_tab(g, i);
     }
 }
 
@@ -1790,6 +1877,7 @@ proof fn lemma_move_group_post(
         m4.roots == m3.roots,
         m4.dock_size == m3.dock_size,
         info_kept(m3, m4),
+        marks_finished(m3, m4),
         m4.links == repaired_links(m4, m3.links, Some(g), Some(h), false),
         m4.focus == h,
     ensures
@@ -1802,6 +1890,11 @@ proof fn lemma_move_group_post(
         h
     } else {
         m.info[q].group
+    }) && m3.info.contains_key(q) && m3.info[q].facts == m.info[q].facts && m3.info[q].opened_by
+        == (if m.info[q].group == g {
+        None
+    } else {
+        m.info[q].opened_by
     }) by {
         m.lemma_panel(q);
         if m.info[q].group == g {
@@ -1815,6 +1908,7 @@ proof fn lemma_move_group_post(
         }
         assert(m4.info.dom().contains(q));
     }
+    lemma_marks_held(m, m3, m4);
     assert forall|q: PanelId| #[trigger] m4.info.contains_key(q) implies m.info.contains_key(q)
         || Some(q) == start by {
         assert(m3.info.dom().contains(q));

@@ -226,12 +226,49 @@ impl Workspace {
         let Some(row) = self.chosen_row(cx) else {
             return;
         };
-        if self.asks_first(panel, &act, &row) {
+        self.act_on((panel, account, room), act, &row, window, cx);
+    }
+
+    /// Carries out `act` on `row` of the focused timeline, or asks first.
+    fn act_on(
+        &mut self,
+        (panel, account, room): (u64, usize, RoomKey),
+        act: Act,
+        row: &TimelineRow,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.asks_first(panel, &act, row) {
             self.data_revision += 1;
             cx.notify();
             return;
         }
-        self.carry_out(panel, account, room, act, &row, false, window, cx);
+        self.carry_out(panel, account, room, act, row, false, window, cx);
+    }
+
+    /// `timeline::React`: reacts with `key` to the message the reaction
+    /// picker was opened for, when it was chosen there, and otherwise to
+    /// the selected one. The picker's message is never another: where the
+    /// focus has gone to another panel or the message is gone, nothing is
+    /// sent.
+    pub(super) fn react(&mut self, key: String, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let act = Act::React(key);
+        // While the picker is still open the reaction came from elsewhere.
+        let picked = self.palette.is_none().then(|| self.picking.take());
+        let Some((panel, picked)) = picked.flatten() else {
+            return self.row_action(act, window, cx);
+        };
+        let here = self.focused_timeline().filter(|(p, ..)| *p == panel);
+        let row = here.and_then(|(_, account, room)| {
+            let rows = self.accounts.get(account)?.timelines.get(&room)?;
+            rows.iter().find(|r| r.key == picked).cloned()
+        });
+        if let (Some(here), Some(row)) = (here, row) {
+            self.act_on(here, act, &row, window, cx);
+        } else {
+            self.status = Some("Refused: the message picked for is not here any more".into());
+            cx.notify();
+        }
     }
 
     /// The focused timeline's selected row, or none, with the reason in the
@@ -271,9 +308,14 @@ impl Workspace {
     }
 
     /// `timeline::PickReaction`: lists the common reactions in the palette.
-    /// The one chosen goes to the selected row as `timeline::React` does.
+    /// The one chosen goes to the row that is selected now
+    /// ([`Self::react`]), wherever the selection moves meanwhile.
     pub(super) fn pick_reaction(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.chosen_row(cx).is_some() {
+        let panel = self.layout.focused_panel().raw();
+        if self.palette.is_none()
+            && let Some(row) = self.chosen_row(cx)
+        {
+            self.picking = Some((panel, row.key));
             self.open_palette_with(None, Listing::Reactions, window, cx);
         }
     }
@@ -396,7 +438,7 @@ impl Workspace {
             per_room: true,
         };
         let from = self.layout.focused_panel();
-        self.edit(window, cx, |l| {
+        let opened = self.edited(window, cx, |l| {
             l.open(
                 from,
                 facts,
@@ -406,9 +448,8 @@ impl Workspace {
                 ),
             )
         });
-        if let Some(model) = self.accounts.get(account) {
-            self.features
-                .open_timeline(account, &model.handle, pending.by_room, cx);
+        if opened.is_some() {
+            self.ask_timeline(account, pending.by_room, cx);
         }
     }
 
@@ -459,6 +500,8 @@ impl Workspace {
                     composer.update(cx, |state, cx| {
                         state.set_value(format!("{quoted}\n{draft}"), window, cx);
                     });
+                    // A draft keeps the panel, and this one was not typed.
+                    self.keep_preview(panel, cx);
                 }
                 self.focus_composer(window, cx);
             }

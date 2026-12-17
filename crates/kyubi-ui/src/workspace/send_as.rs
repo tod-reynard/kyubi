@@ -247,7 +247,7 @@ impl Workspace {
             self.review_sent(panel, outcome.is_ok());
             if outcome.is_ok() {
                 // The dialog closed: focus goes back to the panel.
-                self.sync_focus(window, cx);
+                self.sync_focus_from(panel, window, cx);
             }
         }
         match outcome {
@@ -267,7 +267,7 @@ impl Workspace {
                 }
                 // The dialog takes the keys: focus leaves the composer for
                 // the panel.
-                self.sync_focus(window, cx);
+                self.sync_focus_from(panel, window, cx);
             }
             Err(e) => {
                 self.give_reply_back(panel, &pending);

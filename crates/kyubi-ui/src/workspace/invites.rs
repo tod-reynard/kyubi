@@ -149,6 +149,11 @@ pub(super) struct InvitesUi {
 }
 
 impl InvitesUi {
+    /// Whether panel `panel` has an invite dialog open.
+    pub(super) fn is_open(&self, panel: u64) -> bool {
+        self.dialogs.contains_key(&panel)
+    }
+
     /// Invites and choices in flight.
     pub(super) const fn pending(&self) -> usize {
         self.pending

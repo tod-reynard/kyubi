@@ -384,7 +384,8 @@ replaces it. It becomes an ordinary tab when:
   `panel::KeepOpen` (`shift-p`, the pin in a lone preview's header)
   keeps the panel;
 - it is moved or dragged;
-- a draft is typed in it, or a message is sent from it;
+- a draft is typed in it or quoted into it, or a message is sent from
+  it;
 - its navigation panel's target link changes. Without this rule, a
   preview left in a dock after the link was cleared would let the next
   open land in that dock.
@@ -2442,6 +2443,11 @@ selected message's text, `timeline::CopyText`), `1` to `9` on a message
 (add or take back that reaction, `timeline::ToggleNthReaction`), and in
 the vim-like preset `ctrl-o` and `ctrl-i` for the jump list.
 
+The keys that act on a message at once (`enter`, `r`, `+`, `l`, `h`, `d`
+and the digits) rest while the panel asks something or has a dialog
+open: its context then holds `confirming`, `send_confirming`,
+`link_asking` or `dialog_open`.
+
 Zoom, merging, swapping, rotating, equal sizes, collapsing and keyboard
 resizing have no chord in this preset and are run from the palette. The
 plan's other keys wait for the actions they name
@@ -2485,6 +2491,15 @@ preset entries reach the dock toggles, the moves and
 ([Command palette](#command-palette)). Since 2026-12-17 it has
 `secondary-1` to `-9`, `secondary-shift-t` and `shift-enter` too, as the
 other presets do.
+
+### Held keys
+
+A key held down repeats. That moves a selection on, and runs an action
+that sends, answers a question or starts a reply only once: its repeats
+do nothing until the key is released (built 2026-12-17). So holding `l`
+reacts once, and holding `enter` starts a reply without sending the
+draft. Keystrokes from `kyubi-ctl` have no release and always count as
+presses.
 
 ## Keyboard tools: which-key, palette, switcher, hints
 
@@ -2578,8 +2593,10 @@ greyed unavailable actions are not built.
 **The reaction picker, built 2026-12-17.** `timeline::PickReaction`
 opens the palette over a short fixed list of emoji, found by name, in
 place of the actions. Choosing one runs `timeline::React` on the message
-that was selected, with its questions. Any other emoji is
-`kyubi-ctl do`'s, until the picker holds them all (TODO.md).
+the picker was opened for, with its questions, though the selection has
+moved since. It is refused where the focus has gone to another panel or
+the message is gone. Any other emoji is `kyubi-ctl do`'s, until the
+picker holds them all (TODO.md).
 
 ### Quick switcher
 
@@ -2700,7 +2717,8 @@ below lists the ones that most often lack one.
 - **What it does:** the panel is moved, not copied, then kept, made
   active and focused. A room that is not open is opened there. The
   navigator is neither dragged nor dropped on. `escape` or a release
-  elsewhere cancels.
+  elsewhere cancels. When the layout changes during a drag, nothing is
+  under the pointer until it moves again.
 - **Who decides.** `kyubi-core`'s `drop_zone` picks the zone and
   `Layout::drop_plan` names the edit, from integers and the layout
   ([verification.md §1](verification.md#1-workspace-and-layout-tree)).
@@ -2738,8 +2756,10 @@ onto the composer are not built.
   A click or `p` in the navigator leaves focus there, so peeking at a
   room sends no receipt ([Preview panels](#preview-panels)), and on a
   room that is already open it reveals it without focusing it. A preview
-  that has focus, after `enter` or a click in it, is a focused panel
-  like any other and sends what one sends (D99).
+  asked for from another panel, as the palette can, moves the focus to
+  the navigator, so that it never lands on the new one. A preview that
+  has focus, after `enter` or a click in it, is a focused panel like any
+  other and sends what one sends (D99).
 - **The focused group is always drawn in full.** A panel in a hidden or
   auto-hide dock cannot hold focus while undrawn: focusing it shows the
   dock first. A focused collapsed group is drawn in full until focus

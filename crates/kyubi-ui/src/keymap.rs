@@ -196,6 +196,13 @@ fn load(d: DefaultBinding, cx: &App) -> Result<KeyBinding, BindingError> {
     .map_err(BindingError::Keystrokes)
 }
 
+/// Where a key acts on the selected message at once. `!Input` and the others
+/// look at the whole context stack, so the keys are free again in the member
+/// list beside the messages, while a question waits for its answer and while
+/// a dialog is open over them.
+const ROW: &str = "Timeline && !Input && !MembersSidebar && !confirming \
+                   && !send_confirming && !link_asking && !dialog_open";
+
 /// Every row of every preset, in the order they are bound.
 fn rows() -> Vec<Row> {
     const WS: &str = "Workspace && !Input";
@@ -490,7 +497,7 @@ fn rows() -> Vec<Row> {
         bare("shift-g", source::ScrollToBottom, SOURCE),
         all("end", source::ScrollToBottom, SOURCE),
         bare("g r", accounts::SelectThreadRoot::default(), TL),
-        bare("+", accounts::PickReaction, TL),
+        bare("+", accounts::PickReaction, ROW),
         all("enter", accounts::pooled_row::Continue, CONFIRM),
         bare("o", accounts::pooled_row::OpenInDecrypter, CONFIRM),
         all("escape", accounts::pooled_row::Cancel, CONFIRM),
@@ -531,13 +538,12 @@ fn rows() -> Vec<Row> {
     // The selected row's text, and `1` to `9` for the reactions it already
     // has (ui-and-keyboard.md, Default keymap: TimelineEvent).
     rows.push(bare("y", accounts::CopyText, TL));
-    rows.extend(DIGITS.into_iter().zip(1..).map(|(digit, nth)| {
-        bare(
-            digit,
-            accounts::ToggleNthReaction { nth },
-            "Timeline && !Input && !MembersSidebar && !confirming && !send_confirming",
-        )
-    }));
+    rows.extend(
+        DIGITS
+            .into_iter()
+            .zip(1..)
+            .map(|(digit, nth)| bare(digit, accounts::ToggleNthReaction { nth }, ROW)),
+    );
     // The selected row's permalink (ui-and-keyboard.md, Default keymap:
     // TimelineEvent). `standard` reaches it from the palette (D50).
     rows.push(bare(
@@ -806,11 +812,6 @@ fn rows() -> Vec<Row> {
 fn kyubi_rows() -> Vec<Row> {
     const WS: &str = "Workspace && !Input";
     const TG: &str = "TabGroup && !Input";
-    // The message actions that send. `!Input` and the others look at the
-    // whole context stack, so the keys are free again in the member list
-    // beside the messages, and while a question waits for its answer.
-    const ROW: &str = "Timeline && !Input && !MembersSidebar && !confirming \
-                       && !send_confirming && !link_asking";
     let mut rows = vec![
         kyubi("f4", actions::ToggleDock { side: Side::Left }, "Workspace"),
         // Not in the composer, where the chord is kept for bold text.

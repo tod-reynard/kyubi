@@ -330,3 +330,29 @@ fn a_preset_entry_runs_its_action_with_its_arguments(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(visibility(cx), kyubi_core::layout::Visibility::Shown);
 }
+
+/// The start panel names the keys of the keymap in force, not the vim-like
+/// preset's, whose `ctrl-w` closes a panel in `kyubi` (D101).
+#[gpui::test]
+fn the_start_panel_names_the_presets_own_keys(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace_with(cx, KeymapPreset::Kyubi);
+    workspace.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    let leads: Vec<(String, &str)> = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let start = ws
+            .layout
+            .panels()
+            .into_iter()
+            .find(|p| ws.panel_kind(*p) == PanelKind::View(ViewKind::Start))
+            .expect("a start panel");
+        ws.frame_keys
+            .start_leads(start.raw())
+            .iter()
+            .map(|(keys, what)| (keys.to_string(), *what))
+            .collect()
+    });
+    assert!(!leads.is_empty(), "it names some");
+    assert!(leads.contains(&("ctrl-h j k l".to_owned(), "move between panels")));
+    assert!(leads.iter().all(|(keys, _)| !keys.contains("ctrl-w")));
+}

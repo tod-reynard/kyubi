@@ -531,6 +531,7 @@ impl Arena {
         }
         self.finish(q, None, None, false);
         proof {
+            lemma_marks_kept(m, self@);
             lemma_links_kept(m, self@, false);
         }
         true

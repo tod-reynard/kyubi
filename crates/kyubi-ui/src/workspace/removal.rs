@@ -411,11 +411,15 @@ impl Workspace {
         let Some(raw) = index.checked_add(1).and_then(|r| u32::try_from(r).ok()) else {
             return false;
         };
+        let focused = self.layout.focused_panel();
         let closed = self.layout.close_account(AcctRef::new(raw)).is_ok();
         if closed {
             self.revision += 1;
         }
-        self.sync_focus(window, cx);
+        // The user may be typing elsewhere meanwhile.
+        if self.layout.focused_panel() != focused {
+            self.sync_focus(window, cx);
+        }
         cx.notify();
         closed
     }
@@ -441,6 +445,7 @@ impl Workspace {
         self.removal.pending = self.removal.pending.saturating_sub(1);
         match next {
             RemovalNext::Finished => {
+                let focused = self.layout.focused_panel();
                 self.removal.dialogs.remove(&panel);
                 if let Some(index) = self.accounts.iter().position(|a| a.acct == acct) {
                     self.account_removed(index, cx);
@@ -452,7 +457,11 @@ impl Workspace {
                     {
                         self.revision += 1;
                     }
-                    self.sync_focus(window, cx);
+                    if self.layout.focused_panel() == focused {
+                        self.sync_focus_from(panel, window, cx);
+                    } else {
+                        self.sync_focus(window, cx);
+                    }
                 }
                 self.notice = Some("Account removed".into());
             }

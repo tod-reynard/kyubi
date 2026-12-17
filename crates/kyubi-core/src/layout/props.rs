@@ -234,6 +234,10 @@ pub proof fn lemma_lt20_a_focused_preview_is_replaced_in_place(
         m2.focused_panel() == p,
         is_marked(m2, p, from, OpenedAs::Preview),
 {
+    assert(is_marked(m1, u, from, OpenedAs::Preview));
+    assert(marked_by(m1, from, OpenedAs::Preview) == Some(u)) by {
+        reveal(LayoutModel::marks_unique);
+    }
 }
 
 /// LT-20, as amended by D99: what keeps a preview. A `Target` or `Beside`
@@ -262,6 +266,7 @@ pub proof fn lemma_lt20_open_keeps_the_preview_it_finds(
         m2.tabs(m.info[u].group) == m.tabs(m.info[u].group),
         m2.focused_panel() == u,
 {
+    lemma_focused_is(m, m2, u);
 }
 
 /// LT-20: the next preview from a navigation panel takes its preview's
@@ -321,6 +326,13 @@ pub proof fn lemma_lt20_a_kept_open_leaves_the_preview(
         m2.focused_panel() == p,
         forall|q: PanelId| is_marked(m2, q, from, OpenedAs::Preview) ==> q == u,
 {
+    assert(m.mark_ok(u) && m.mark_ok(from)) by {
+        reveal(LayoutModel::marks_wf);
+    }
+    assert(m2.info.dom().contains(u) && m2.info.dom().contains(from));
+    assert forall|q: PanelId| is_marked(m2, q, from, OpenedAs::Preview) implies q == u by {
+        reveal(LayoutModel::marks_unique);
+    }
 }
 
 /// LT-20: `v` beside a preview splits. The opener has no target link, and
@@ -352,6 +364,13 @@ pub proof fn lemma_lt20_a_split_beside_a_preview_makes_a_group(
         m2.tabs(m2.info[p].group) == seq![p],
         is_marked(m2, u, from, OpenedAs::Preview),
 {
+    let g = m.info[u].group;
+    m.lemma_panel(u);
+    m.lemma_tab(g, 0);
+    assert(m.mark_ok(u)) by {
+        reveal(LayoutModel::marks_wf);
+    }
+    assert(m2.info.dom().contains(u) && m2.info.dom().contains(from));
 }
 
 /// LT-20, LT-30: an open that replaces panel `u` puts the new panel in
@@ -900,6 +919,7 @@ pub proof fn lemma_lt31_an_open_panel_is_only_focused(
         m2.links == m.links,
         m2.focused_panel() == q,
 {
+    lemma_jumped_to_is(m, m2, q);
 }
 
 /// LT-32: after `close_account(a)` neither the closed list nor the jump

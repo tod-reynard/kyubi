@@ -450,10 +450,13 @@ impl Palette {
             .get(self.selected)
             .and_then(|i| self.entries.get(*i))
             .and_then(|e| e.action(cx));
-        self.close(window, cx);
-        if let Some(action) = chosen {
-            window.dispatch_action(action, cx);
+        let Some(action) = chosen else {
+            return self.close(window, cx);
+        };
+        if let Some(workspace) = self.workspace.upgrade() {
+            workspace.update(cx, |w, cx| w.close_palette_to_run(window, cx));
         }
+        window.dispatch_action(action, cx);
     }
 
     fn step(&mut self, forward: bool, cx: &mut Context<'_, Self>) {

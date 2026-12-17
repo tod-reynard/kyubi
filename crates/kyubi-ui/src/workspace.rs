@@ -33,7 +33,7 @@ use kyubi_core::timeline_list::Move;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountState, Command, Tab};
 use kyubi_matrix::account::manager::{AddFailure, PasswordLogin};
-use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, SendState};
+use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState};
 
 use crate::a11y;
 use crate::accounts::navigator as nav_actions;
@@ -75,6 +75,9 @@ mod drift_tests;
 mod focused;
 #[cfg(test)]
 mod golden_tests;
+#[cfg(test)]
+mod guard_tests;
+mod held_keys;
 mod hints;
 mod history;
 mod invites;
@@ -294,6 +297,11 @@ pub struct Workspace {
     closed_browsers: HashMap<u64, space_browser::ClosedBrowser>,
     /// The drag that is on (`drag.rs`).
     drag: drag::DragUi,
+    /// The key that is down (`held_keys.rs`).
+    held_keys: std::rc::Rc<std::cell::RefCell<held_keys::HeldKeys>>,
+    /// The panel and the message the open reaction picker is for
+    /// (`row_actions.rs`).
+    picking: Option<(u64, RowKey)>,
     /// The room picker of `spaces::AddChild`, while it is open
     /// (`room_picker.rs`).
     room_picker: Option<Entity<room_picker::RoomPicker>>,
@@ -370,6 +378,8 @@ impl Workspace {
             this.apply_appearance(window, cx);
         });
         let dnd_end = notifier::observe_dnd_end(cx);
+        let held_keys = std::rc::Rc::default();
+        let keystrokes = held_keys::listen(&held_keys, window, cx);
         let mut this = Self {
             layout,
             focus_handles: HashMap::new(),
@@ -407,6 +417,8 @@ impl Workspace {
             browsers: HashMap::new(),
             closed_browsers: HashMap::new(),
             drag: drag::DragUi::default(),
+            held_keys,
+            picking: None,
             room_picker: None,
             joined: space_edit::JoinedSets::default(),
             pins: pins::PinsUi::default(),
@@ -427,7 +439,7 @@ impl Workspace {
             notifier: notifier::Notifier::default(),
             title: None,
             window: window.window_handle().window_id(),
-            _subscriptions: vec![appearance, dnd_end],
+            _subscriptions: vec![appearance, dnd_end, keystrokes],
         };
         threads::register_host(window, cx.entity().downgrade(), cx);
         this.apply_appearance(window, cx);
@@ -1020,15 +1032,19 @@ impl Workspace {
             return;
         };
         let from = self.layout.focused_panel();
-        self.edit(window, cx, |l| l.open(from, facts, kind));
-        self.ask_timeline(account, room, cx);
+        let opened = self.edited(window, cx, |l| l.open(from, facts, kind));
+        if opened.is_some() {
+            self.ask_timeline(account, room, cx);
+        }
     }
 
     /// Shows the timeline of (`account`, `room`) as the navigator's preview
     /// (D99), in place of the preview before it, or brings it forward if it
     /// is open, and goes there when `go` says so. Only the navigator or
     /// another list of rooms may ask the core for a preview, so one asked
-    /// for with focus elsewhere is the navigator's.
+    /// for with focus elsewhere is the navigator's, which then takes the
+    /// focus: the room may be drawn where the focused one was, and would
+    /// have focus without being asked to.
     fn preview_room(
         &mut self,
         account: usize,
@@ -1051,14 +1067,19 @@ impl Workspace {
             cx.notify();
             return;
         };
-        self.edit(window, cx, |l| {
+        if !lists && !go {
+            self.activate_panel(from.raw(), window, cx);
+        }
+        let opened = self.edited(window, cx, |l| {
             let panel = l.open(from, facts, OpenKind::Preview)?;
             match l.group_of(panel) {
                 Some(group) if go => l.focus_group(group),
                 _ => Ok(()),
             }
         });
-        self.ask_timeline(account, room, cx);
+        if opened.is_some() {
+            self.ask_timeline(account, room, cx);
+        }
     }
 
     /// Focuses the focused timeline panel's composer.
@@ -1464,25 +1485,64 @@ impl Workspace {
         window.focus(&handle, cx);
     }
 
-    /// Runs one core edit. On success the revision moves and focus follows
-    /// the core; on refusal the layout is unchanged (LT-2) and the status line
-    /// names the reason.
+    /// [`Self::sync_focus`] after something in `panel` ended by itself, such
+    /// as a send that was answered: only where the panel still holds the
+    /// focus, so that the keys stay with what the user has gone on to.
+    fn sync_focus_from(&mut self, panel: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.holds_focus(panel, window, cx) {
+            self.sync_focus(window, cx);
+        }
+    }
+
+    /// Whether GPUI's focus is in `panel` or in something drawn in it.
+    fn holds_focus(&self, panel: u64, window: &Window, cx: &gpui::App) -> bool {
+        self.focus_handles
+            .get(&panel)
+            .is_some_and(|handle| handle.contains_focused(window, cx))
+    }
+
+    /// Whether timeline panel `panel` draws a dialog over its messages.
+    fn dialog_open(&self, panel: u64) -> bool {
+        self.review_dialogs.dialogs.contains_key(&panel)
+            || self.poll_dialogs.dialogs.contains_key(&panel)
+            || self.reports.is_open(panel)
+            || self.invites.is_open(panel)
+    }
+
+    /// Runs one core edit, as [`Self::edited`] does.
     fn edit<T>(
         &mut self,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
         f: impl FnOnce(&mut Layout) -> Result<T, EditError>,
     ) {
-        match f(&mut self.layout) {
-            Ok(_) => {
+        let _made = self.edited(window, cx, f);
+    }
+
+    /// Runs one core edit and gives what it made. On success the revision
+    /// moves and focus follows the core; on refusal the layout is unchanged
+    /// (LT-2), the status line names the reason and there is nothing.
+    fn edited<T>(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+        f: impl FnOnce(&mut Layout) -> Result<T, EditError>,
+    ) -> Option<T> {
+        let made = match f(&mut self.layout) {
+            Ok(made) => {
                 self.revision += 1;
                 self.status = None;
                 self.notice = None;
+                Some(made)
             }
-            Err(err) => self.status = Some(format!("Refused: {err:?}").into()),
-        }
+            Err(err) => {
+                self.status = Some(format!("Refused: {err:?}").into());
+                None
+            }
+        };
         self.sync_focus(window, cx);
         cx.notify();
+        made
     }
 
     fn focus_move(&mut self, dir: Direction, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -1607,6 +1667,13 @@ impl Workspace {
 
     /// Closes the palette and gives focus back to the core's focused panel.
     pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.picking = None;
+        self.close_palette_to_run(window, cx);
+    }
+
+    /// Closes the palette before the action chosen in it runs, which still
+    /// finds the message a reaction was picked for.
+    pub(crate) fn close_palette_to_run(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.palette = None;
         self.sync_focus(window, cx);
         cx.notify();
@@ -2125,6 +2192,7 @@ impl Workspace {
                     "Timeline send_confirming"
                 }
                 PanelKind::Timeline(..) if self.link_asking(panel.raw()) => "Timeline link_asking",
+                PanelKind::Timeline(..) if self.dialog_open(panel.raw()) => "Timeline dialog_open",
                 PanelKind::Timeline(..) => "Timeline",
                 PanelKind::Settings(_) => ViewKind::Settings.key_context(),
                 PanelKind::SpaceBrowser(context) => self
@@ -2681,6 +2749,12 @@ impl Render for Workspace {
                 |text| Text::from(text.to_string()),
             );
         Self::drag_root(div().id("workspace"), cx)
+            .capture_key_up(cx.listener(|this, _: &gpui::KeyUpEvent, _, _| {
+                this.held_keys.borrow_mut().released();
+            }))
+            .on_modifiers_changed(cx.listener(|this, _: &gpui::ModifiersChangedEvent, _, _| {
+                this.held_keys.borrow_mut().forget();
+            }))
             .role(Role::Application)
             .aria_label("kyubi")
             .key_context("Workspace")
@@ -3073,7 +3147,7 @@ impl Render for Workspace {
                 this.select_thread_root(a.row, w, cx);
             }))
             .on_action(cx.listener(|this, a: &accounts::React, w, cx| {
-                this.row_action(Act::React(a.key.clone()), w, cx);
+                this.react(a.key.clone(), w, cx);
             }))
             .on_action(cx.listener(|this, _: &pooled_row::Continue, w, cx| {
                 this.confirm_continue(w, cx);

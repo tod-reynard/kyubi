@@ -886,7 +886,11 @@ impl Workspace {
             context,
             BrowserUi::new(closed.account, closed.space, closed.room, handle),
         );
-        self.start_browser(context, closed.target, cx);
+        // Spaces may have been turned off for the account since.
+        match self.spaces_active(closed.account, cx) {
+            Ok(()) => self.start_browser(context, closed.target, cx),
+            Err(why) => self.refuse(why, cx),
+        }
     }
 
     /// Forgets account `index`'s closed space browsers.

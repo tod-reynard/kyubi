@@ -102,6 +102,17 @@ impl Workspace {
         // so they are made again from what is kept of them.
         self.revive_focused(context, cx);
         self.revive_browser(context, cx);
+        // What a module shows is asked for only while the module is on for
+        // the account, as when the panel was opened.
+        if let PanelKind::Thread(account, ..) | PanelKind::ThreadList(account, _) =
+            self.panel_kind(panel)
+            && self
+                .features
+                .account_active(account, super::timeline_view::THREADS)
+                != Some(true)
+        {
+            return self.refuse("Refused: threads are not on for this account", cx);
+        }
         let thread = |command| Command::Threads(command);
         let (account, command) = match self.panel_kind(panel) {
             PanelKind::Timeline(account, room) => return self.ask_timeline(account, room, cx),
