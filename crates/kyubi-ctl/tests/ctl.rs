@@ -882,6 +882,7 @@ fn removal_snapshot(fake: &RemovalFake) -> Snapshot {
                 stage: stage.to_owned(),
                 step: None,
             }),
+            add: None,
         }),
     };
     snap.regions[0].tree = Some(NodeSnapshot::TabGroup {

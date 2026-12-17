@@ -26,15 +26,16 @@ use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Keystroke};
 use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ListenerOptions};
 use kyubi_automation_proto::{
-    AccountSnapshot, ActionInfo, AttachmentReviewSnapshot, ChatAskSnapshot, ConfirmSnapshot,
-    DISCOVERY_DIR, Discovery, EmojiSnapshot, EntrySnapshot, ErrorCode, FailedInviteSnapshot,
-    FeatureRowSnapshot, FieldOutline, FlowSnapshot, HintSnapshot, InviteDialogSnapshot,
-    LinkAskSnapshot, LogOutline, MemberSnapshot, NodeSnapshot, NotificationsSnapshot,
-    PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot,
-    PollDraftSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot, RemovalSnapshot,
-    RenameSnapshot, Reply, ReportSnapshot, Request, Response, RichSnapshot, RowSnapshot,
-    RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
-    SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
+    AccountSnapshot, ActionInfo, AddAccountSnapshot, AttachmentReviewSnapshot, ChatAskSnapshot,
+    ConfirmSnapshot, DISCOVERY_DIR, Discovery, EmojiSnapshot, EntrySnapshot, ErrorCode,
+    FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, HintSnapshot,
+    InviteDialogSnapshot, LinkAskSnapshot, LogOutline, MemberSnapshot, NodeSnapshot,
+    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot,
+    PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot,
+    RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, Response, RichSnapshot,
+    RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
+    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot,
+    ThreadEntrySnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1553,6 +1554,13 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 keep_settings: r.keep_settings,
                 stage: r.stage.to_owned(),
                 step: r.step.map(str::to_owned),
+            }),
+            add: manager.add.as_ref().map(|a| AddAccountSnapshot {
+                homeserver_chars: a.homeserver_chars,
+                user_chars: a.user_chars,
+                password: a.password,
+                sending: a.sending,
+                problem: a.problem.map(str::to_owned),
             }),
         },
         ModelSnap::Features { rows } => PanelModel::Features {

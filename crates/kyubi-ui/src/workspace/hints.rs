@@ -30,11 +30,12 @@ use gpui::{
     Role, SharedString, Styled, Window, canvas, div, prelude::*,
 };
 use kyubi_core::keys::{HintKey, HintLabel, HintState, HintTarget, hint_labels, hint_narrow};
-use kyubi_core::layout::{FilterPair, Link, NodeId, PanelId};
+use kyubi_core::layout::{FilterPair, Link, NodeId, PanelId, SidebarEdit};
 use kyubi_matrix::account::rows::RowKey;
 
 use super::{Workspace, node_name};
 use crate::snapshot::HintSnap;
+use crate::views::ViewKind;
 
 /// The alphabet when `keyboard.hint_alphabet` cannot be read.
 const DEFAULT_ALPHABET: &str = "asdfghjkl";
@@ -223,6 +224,8 @@ impl Workspace {
     /// `hint::Start`, `hint::StartSplit`, `link::SetTarget` and
     /// `link::ToggleFilter`: labels the last frame's targets.
     fn start_hints(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<'_, Self>) {
+        // No link names the navigator's sidebar (D94), so it is no target.
+        let sidebar = self.layout.sidebar(ViewKind::Navigator.key());
         let targets: Vec<(HintAction, Bounds<Pixels>)> = self
             .hints
             .seen
@@ -230,7 +233,10 @@ impl Workspace {
             .iter()
             .filter(|(action, _)| match mode {
                 Mode::All | Mode::Split => true,
-                Mode::Target | Mode::Filter => matches!(action, HintAction::Group(_)),
+                Mode::Target => {
+                    matches!(action, HintAction::Group(group) if Some(*group) != sidebar)
+                }
+                Mode::Filter => matches!(action, HintAction::Group(_)),
             })
             .copied()
             .collect();
@@ -338,7 +344,7 @@ impl Workspace {
             }
             (Mode::Target, HintAction::Group(group)) => {
                 let from = self.layout.focused_panel();
-                self.edit(window, cx, |l| {
+                self.sidebar_edit(SidebarEdit::Target(group), window, cx, |l| {
                     l.link(Link::Target { from, to: group }, FilterPair::Supported)
                 });
             }

@@ -142,8 +142,9 @@ const UNREACHED: &[(&str, &str, &[&str])] = &[
     ),
     (
         "account_manager::AddPassword",
-        "TODO.md, Masked inputs: login takes its password as arguments",
-        &[],
+        "takes its password as arguments, for the automation endpoint; the \
+         account manager's form reaches the same login",
+        &["account_manager::Add", "add_account::Submit"],
     ),
     (
         "account_manager::Recover",

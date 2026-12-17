@@ -279,7 +279,7 @@ pub(super) fn contract(dump: &Value) -> Vec<String> {
 
 /// The labels of the masked fields, which publish no value
 /// (ui-and-keyboard.md, Accessibility, "Masked inputs publish no value").
-const SECRET_FIELDS: [&str; 1] = ["Recovery key"];
+const SECRET_FIELDS: [&str; 2] = ["Recovery key", "Password"];
 
 /// The accessibility actions a node takes (`"Click"`, `"Focus"`, ...).
 pub(super) fn actions(node: &Value) -> Vec<&str> {
@@ -491,6 +491,8 @@ fn palette_shortcuts_are_the_bindings(ctl: &Ctl) -> Vec<String> {
         .filter_map(|a| Some((a["name"].as_str()?.to_owned(), a["binding"].is_string())))
         .collect();
     ctl.act("palette::Open");
+    // The list draws what fits, by action name; these are bound.
+    ctl.run(&["type", "tab_group::split"]);
     let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
     ctl.act("palette::Close");
     let Some(nodes) = nodes(&dump) else {
@@ -810,6 +812,7 @@ fn every_view_meets_the_accessibility_contract() {
         ctl.act(action);
         problems.extend(check(action));
     }
+    problems.extend(the_password_field_is_masked(&ctl));
     // Before the split and the collapse, while the settings panel is
     // drawn in full.
     let (found, report) = active_descendant_is_the_selected_setting(&ctl);
@@ -832,6 +835,30 @@ fn every_view_meets_the_accessibility_contract() {
         "the accessibility contract is broken:\n{}",
         problems.join("\n")
     );
+}
+
+/// The password field of the account manager's form with text typed into it:
+/// the tree has the field and neither a value nor text runs ([`contract`]'s
+/// secret-field rule). The text is a placeholder and is never submitted.
+fn the_password_field_is_masked(ctl: &Ctl) -> Vec<String> {
+    ctl.act("account_manager::Add");
+    for _ in 0..2 {
+        ctl.act("add_account::NextField");
+    }
+    ctl.run(&["type", "not a password"]);
+    let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
+    let mut problems = contract(&dump);
+    let fields = nodes(&dump).map_or(0, |nodes| {
+        nodes.values().filter(|n| label(n) == "Password").count()
+    });
+    if fields != 1 {
+        problems.push(format!("{fields} password fields in the tree, wanted one"));
+    }
+    ctl.act("add_account::Cancel");
+    problems
+        .into_iter()
+        .map(|p| format!("password field: {p}"))
+        .collect()
 }
 
 #[test]
@@ -879,6 +906,8 @@ fn a_fresh_window_exposes_its_tree_and_takes_press_and_set_value() {
 
     // ValuePattern.SetValue on gpui-base's input: the query filters the
     // palette down to the four split actions, the first of them selected.
+    // The navigator, focused at first, does not split (D94).
+    ctl.act("workspace::OpenLog");
     ctl.act("palette::Open");
     let query = if cfg!(windows) {
         "kyubi.palette.query".to_owned()

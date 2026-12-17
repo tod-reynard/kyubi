@@ -21,7 +21,7 @@ use kyubi_core::network::Environment;
 use kyubi_core::timing::{Draw, startup_schedule};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorHandle, Command, Events};
 use kyubi_matrix::account::manager::{
-    AddError, ClientSettings, Manager, PasswordLogin, RestoreInputs, Restored, Seeds,
+    AddError, AddFailure, ClientSettings, Manager, PasswordLogin, RestoreInputs, Restored, Seeds,
 };
 use kyubi_matrix::account::{BackupDownload, ReceiveFrom, Threading, url_parts};
 use kyubi_matrix::key_pool::KeyPool;
@@ -560,6 +560,79 @@ fn require_tor_keeps_direct_accounts_from_starting_or_being_added() {
             .await
             .unwrap_or_default();
         assert!(requests.is_empty(), "nothing reached the server");
+    });
+}
+
+/// A login the server refuses is told as refused, and one it accepts, with
+/// a fault after it, as signed in: the server then holds a device, and
+/// "try again" would add another.
+#[test]
+fn a_failed_add_says_whether_the_server_accepted_the_login() {
+    use matrix_sdk::test_utils::wiremock::matchers::{method, path};
+    use matrix_sdk::test_utils::wiremock::{Mock, Request, ResponseTemplate};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    run(async {
+        for (accepts, wanted) in [
+            (false, AddFailure::Credentials),
+            (true, AddFailure::SignedIn),
+        ] {
+            let temp = Temp::new("accepted");
+            let store = Arc::new(MemoryStore::default());
+            let server = MatrixMockServer::new().await;
+            // The server stops saying what it supports once it has answered
+            // the login, so the account's own client cannot be built.
+            let answered = Arc::new(AtomicBool::new(false));
+            let gone = Arc::clone(&answered);
+            Mock::given(method("GET"))
+                .and(path("/_matrix/client/versions"))
+                .respond_with(move |_: &Request| {
+                    if gone.load(Ordering::SeqCst) {
+                        ResponseTemplate::new(404)
+                    } else {
+                        ResponseTemplate::new(200).set_body_json(json!({
+                            "versions": ["v1.11"],
+                            "unstable_features": { "org.matrix.simplified_msc3575": true }
+                        }))
+                    }
+                })
+                .mount(server.server())
+                .await;
+            Mock::given(method("POST"))
+                .and(path("/_matrix/client/v3/login"))
+                .respond_with(move |_: &Request| {
+                    answered.store(true, Ordering::SeqCst);
+                    if accepts {
+                        ResponseTemplate::new(200).set_body_json(json!({
+                            "user_id": "@restore:example.org",
+                            "access_token": "synthetic-token",
+                            "device_id": "SYNTHETIC"
+                        }))
+                    } else {
+                        ResponseTemplate::new(403).set_body_json(json!({
+                            "errcode": "M_FORBIDDEN",
+                            "error": "synthetic"
+                        }))
+                    }
+                })
+                .mount(server.server())
+                .await;
+            let homeserver = server.uri();
+            let refused = step(
+                "the add fails",
+                manager(&temp, &store, std::slice::from_ref(&homeserver)).add_password(
+                    PasswordLogin {
+                        homeserver: homeserver.clone(),
+                        user: "restore".to_owned(),
+                        password: "synthetic".to_owned(),
+                        profile: DEFAULT_PROFILE.to_owned(),
+                    },
+                ),
+            )
+            .await
+            .expect("answered");
+            assert_eq!(refused.err().map(|e| e.failure()), Some(wanted));
+        }
     });
 }
 

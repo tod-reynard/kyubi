@@ -212,6 +212,26 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Workspace
 
+- [ ] The form for a new account asks for the network policy, and offers
+      more than a password. The account manager's form (built
+      2026-12-17, `workspace/add_account.rs`) adds `direct` accounts by
+      password alone, because `Manager::add_password` takes no policy
+      and the app starts no Tor helper. The design asks for the policy
+      first, with the core's preselection
+      ([accounts-and-crypto.md](docs/accounts-and-crypto.md#adding-an-account),
+      [privacy-and-security.md](docs/privacy-and-security.md#network-policies)),
+      and for OAuth where the server offers it. Also missing: the
+      warning that the user is already signed in here, and deriving the
+      homeserver from a whole user ID; stopping a login that is out; and
+      signing the new device out when the server accepted the login and
+      the account could not be kept (`AddFailure::SignedIn`: the form
+      only says so, since 2026-12-17). With `network.require_tor` on,
+      the form refuses only once it is submitted. Done when the form
+      offers each policy `policy_check` allows, with its endpoint where
+      it has one, a login can be stopped, a failed add leaves no device
+      behind, a server without password login can be used, and a second
+      login of the same user warns first, each with a view test.
+
 - [ ] An account still starting at exit.
       `kyubi_matrix::account::actor`'s start spawns the account's tasks
       (the room list among them) and then the actor itself,
@@ -840,14 +860,14 @@ What M6 built is under Done. What is left of the rules in
       "Masked inputs publish no value"). The one such field that exists,
       the verification panel's recovery-key field, is masked and read in
       a live window (under Done, "Masked inputs: the verification
-      panel's recovery-key field"). Login still takes its password as
-      action arguments, so no password field exists, and the account
-      manager has no masked field yet; `account_manager::AddPassword`
-      and `Recover` cite this item in the drift test's exceptions
-      (`workspace/drift_tests.rs`). Intended outcome: each such field,
-      once built, masked and unexposed as the recovery-key field is.
-      Done when each is masked and unexposed and the contract test has
-      read each one in a live window.
+      panel's recovery-key field"), and so is the password field of the
+      account manager's form (2026-12-17; the a11y tier's
+      `the_password_field_is_masked`). `account_manager::Recover` still
+      takes its key as an argument alone, and cites this item in the
+      drift test's exceptions (`workspace/drift_tests.rs`). Intended
+      outcome: each such field, once built, masked and unexposed as the
+      recovery-key field is. Done when each is masked and unexposed and
+      the contract test has read each one in a live window.
 
 - [ ] The live-region announcer: a `Status` element with `live` written
       from `write_a11y_info`. Which events are announced, how they are
@@ -939,27 +959,6 @@ What M6 built is under Done. What is left of the rules in
       timeline rows, with a pin that carries the fix.
 
 ## Verified core
-
-- [ ] The navigator's sidebar: audit, proof and test
-  ([verification.md, 43](docs/verification.md#43-the-navigators-sidebar),
-  [D94](docs/architecture.md#decision-records)). *Problem:*
-  `Layout::sidebar` and `Layout::sidebar_answer` (SB-1 to SB-7) are
-  specified since 2026-12-17 with stub bodies: the first sees no sidebar
-  and the second refuses every edit. *Left:*
-
-  - the verus-auditor's audit (D89), then the bodies and the three
-    lemmas by the verus-prover;
-  - a test by neither Verus role (D77), with its row in
-    verification.md's *Property tests in the shell*: from each built-in
-    layout, random runs of every layout edit the shell makes, each
-    `SidebarEdit` asked about first and carried out as answered, after
-    each of which the left dock holds the navigator alone. The runs
-    include what no proof covers: the two moves, opens, target links,
-    undo, redo, reopening and jumps. And each answer against a table
-    written from D94, for a left dock that is empty, split, of two tabs
-    and of another view.
-
-  *Done when:* Verus accepts the module and the test passes.
 
 - [ ] Layout contracts that a wrong body meets, for the verus-specifier
   ([audit batch L1](docs/audits/2026-12-16-core-specs/L1.md), L1-1 to
@@ -2631,9 +2630,9 @@ What M6 built is under Done. What is left of the rules in
       [verification.md §13](docs/verification.md#account-policy-and-accepted-urls)),
       and no shell code asks it. Onboarding is to ask it before it
       prefills a new `tor-external` account's endpoint or preselects a
-      policy, and no onboarding form exists yet. Done when one does and
-      a view test shows the Tails preselection made with detection on
-      and not with it off.
+      policy, and the form for a new account offers no policy yet. Done
+      when it does and a view test shows the Tails preselection made
+      with detection on and not with it off.
 
 - [ ] Which timeline rows are newly failed sends, and when a Tor
       connection is lost, for the verus-specifier (from "The live-region
@@ -8237,6 +8236,14 @@ choices as `D`-records.
       lock teardown, and opaque SQLite files on disk.
 
 ## Done
+
+- [x] The navigator's sidebar (2026-12-17,
+      [D94](docs/architecture.md#decision-records),
+      [verification.md, 43](docs/verification.md#43-the-navigators-sidebar)).
+      `Layout::sidebar` and `Layout::sidebar_answer` (SB-1 to SB-7) are
+      specified, audited and proved, the shell asks them before each
+      edit that could end the sidebar, and `workspace/sidebar_tests.rs`
+      checks what the proof leaves out, by neither Verus role (D77).
 
 - [x] Work compiles on CI and lands one feature at a time
       ([D93](docs/architecture.md#decision-records)). Chosen by the

@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 24,
+  "protocol_version": 25,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1521,6 +1521,18 @@ expression: schema
                   }
                 ],
                 "default": null
+              },
+              "add": {
+                "description": "The form for a new account, while it is open (protocol 25).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/AddAccountSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               }
             },
             "required": [
@@ -2904,6 +2916,45 @@ expression: schema
           "kind",
           "keep_settings",
           "stage"
+        ]
+      },
+      "AddAccountSnapshot": {
+        "description": "The account manager's form for a new account, without what was typed.",
+        "type": "object",
+        "properties": {
+          "homeserver_chars": {
+            "description": "How many characters the homeserver field holds.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "user_chars": {
+            "description": "How many characters the user field holds.",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          },
+          "password": {
+            "description": "Whether the password field holds anything.",
+            "type": "boolean"
+          },
+          "sending": {
+            "description": "Whether the login is out.",
+            "type": "boolean"
+          },
+          "problem": {
+            "description": "Why the last try added no account: `empty`, `address`,\n`not_allowed`, `no_server`, `no_sliding_sync`, `tor_required`,\n`credentials`, `too_many_tries`, `no_password_login`, `closed`,\n`login`, `unclear`, `signed_in` or `local`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "homeserver_chars",
+          "user_chars",
+          "password",
+          "sending"
         ]
       },
       "FlowSnapshot": {

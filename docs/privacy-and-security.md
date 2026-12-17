@@ -420,7 +420,8 @@ random credentials, and its connect gate. `kyubi_matrix::account`'s
 gate from that lease, waiting until the gate is open, and
 `login_password` removes the throwaway slot once the onboarding client
 is dropped. The app's account manager still adds `direct` accounts only:
-onboarding has no policy step yet (TODO.md).
+its form (built 2026-12-17) says so before anything is sent, and has no
+policy step yet (TODO.md, "The form for a new account").
 
 **In the core.** Which policies an account may have, and whether it may
 start, is one `kyubi-core` function. Its inputs are plain data: the

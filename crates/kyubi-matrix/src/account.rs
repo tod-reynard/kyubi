@@ -627,6 +627,10 @@ pub enum LoginError {
     /// The login returned no session to keep.
     #[error("the login produced no session")]
     NoSession,
+    /// The server accepted the login, and what follows it failed: the
+    /// server holds the new device.
+    #[error("the account could not be set up after the login")]
+    Accepted(#[source] Box<LoginError>),
     /// Restoring the session on the account's own client failed.
     #[error("the session could not be restored")]
     Restore(#[source] Box<matrix_sdk::Error>),
@@ -661,8 +665,9 @@ pub fn resolved_homeserver(typed: &str, client: &Client) -> String {
 ///
 /// # Errors
 ///
-/// When either client cannot be built, the server refuses the login, or
-/// the session cannot be restored.
+/// When the onboarding client cannot be built or the server refuses the
+/// login; and [`LoginError::Accepted`] when the server accepted it and the
+/// session is missing, or the account's client cannot be built or restored.
 pub async fn login_password(
     spec: &ClientSpec<'_>,
     user: &str,
@@ -688,7 +693,7 @@ pub async fn login_password(
         .await
         .map_err(|e| LoginError::Rejected(Box::new(e)))?;
     let Some(AuthSession::Matrix(session)) = client.session() else {
-        return Err(LoginError::NoSession);
+        return Err(LoginError::Accepted(Box::new(LoginError::NoSession)));
     };
     tell(session.meta.user_id.server_name().host());
     // The SDK's encryption setup runs in a task it spawned at login: the
@@ -716,7 +721,9 @@ pub async fn login_password(
         stage: Stage::Account,
         ..*spec
     };
-    let client = restore(&account, session.clone()).await?;
+    let client = restore(&account, session.clone())
+        .await
+        .map_err(|e| LoginError::Accepted(Box::new(e)))?;
     Ok((client, StoredSession::Matrix(session)))
 }
 

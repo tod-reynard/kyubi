@@ -31741,3 +31741,78 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   region's root is the region's only node. A stronger contract of
   `move_panel` and `move_group`, saying that a third region keeps its
   tree, would let SB-6 cover the moves; it is component 1's to change.
+
+### 2026-12-17, The navigator's sidebar, verified
+
+- **Component and properties**:
+  [43. The navigator's sidebar](verification.md#43-the-navigators-sidebar),
+  in `kyubi-core::layout`'s `sidebar` module. This entry continues "The
+  navigator's sidebar, not verified" of the same day. Proved, on the
+  spec as frozen (afbc6316) and without changing a statement: SB-1 to
+  SB-7, which is `Layout::sidebar`, `Layout::sidebar_answer` and the
+  lemmas of SB-1, SB-5 and SB-6. Not proved: none of the numbered
+  properties; what they leave out is under "Not proved" in section 43.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: `claude-opus-5-5`, as the verus-specifier, as the
+    entry this one continues says. The specifier got nothing back.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    thread (Claude Code harness), in the worktree and on the branch of
+    the thread that writes the shell's side. The session was told to
+    read the agent definition and act as it; the harness ran it with a
+    reasoning-effort setting of 8, not the definition's. No switch of
+    model, and the advisor tool was not called.
+- **Size**: counted by a script, without blank and comment lines,
+  contracts, proof blocks, lemmas and the imports only Verus sees as
+  proof lines. `sidebar.rs`: 76 exec lines, 87 of specification
+  functions and 165 of proof, where the frozen file had 34, 87 and 95;
+  so 3.3 lines of specification and proof to one of exec. The proof adds
+  two private exec helpers (`shows_alone`, `holds`) and one private
+  lemma (`lemma_the_sidebar_fills_the_dock`).
+- **Effort**: one agent session; its first clock reading is 09:20 UTC,
+  after the reading, and the whole crate's gate passed on the final
+  sources at about 09:38 UTC. Nothing compiled on the machine (D93). The
+  frozen file's own run on CI had 4364 verified and 4 errors, the two
+  stubs and the two lemmas left to prove. The proof went through on its
+  first run: the module alone, 10 verified and 0 errors. No run of it
+  failed. Three more runs only trimmed the hints, over 42 clones of the
+  three lemmas with hints left out: of the hints in the lemma of SB-6,
+  nine were not needed and went. The lemma of SB-1 and the private lemma
+  could spare none of those tried. The gate on the final sources, with
+  `--no-cheating` and `--check-toolchain`: `kyubi-core` whole, 4371
+  verified and 0 errors, in 126 s by `--time`; clippy on the crate with
+  warnings denied passed in the same run.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as the specifier's entry lists them; all are
+  now proved.
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plan stands.
+- **Second check**: none yet, as in the specifier's entry; the test is
+  an open item of [TODO.md](../TODO.md), for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor, Claude Fable 5.2, audited the
+  frozen spec on 2026-12-17 (D89), before the proof. It found no WRONG
+  and asked for no change to a statement, and it checked that each arm
+  of `edit_done` follows from that edit's contract. Its four findings
+  are about the prose of section 43, corrected with this entry: the
+  reason SB-6 leaves out `move_group` is also that its contract does not
+  tie where the group lands (L1-4), not only the missing frame that
+  `move_panel` lacks too (L1-3); `insert` and `replace_context` were
+  missing from the edits nobody asks about; a caller of `Dest::Into` or
+  `Dest::Beside` must pass the region of the group it names; and nothing
+  states that there is one navigator only. Not reviewed by a person. The
+  component is not on the high-stakes list.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the shell's part and the rest of "Not proved" in
+  section 43.
+- **Notes**: the proof rests on one fact, that the sidebar's group is
+  the left dock's only node (`LayoutModel::lemma_root_group_alone`), so
+  "in the left dock" and "the sidebar's" mean the same while it stands.
+  The answers by regions and SB-6 follow from it and from each edit's
+  contract. The drafts ran on CI without a commit: the command given to
+  `on-ci.yml` carried the file, compressed, and unpacked it over the
+  checkout's before it started Verus.

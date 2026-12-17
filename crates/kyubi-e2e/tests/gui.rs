@@ -2620,6 +2620,8 @@ fn with_a_reset_instance_a_recorded_session_replays() {
     ctl.root = launched["data_root"].as_str().map(PathBuf::from);
     let started_at = launched["started_at"].as_u64().expect("started_at");
 
+    // The navigator, focused at first, does not split (D94).
+    ctl.run(&["do", "workspace::OpenLog"]);
     ctl.run(&["do", "tab_group::SplitRight"]);
     ctl.run(&["do", "tab_group::FocusLeft", "--no-settle"]);
     ctl.run(&["wait", "idle"]);
@@ -2775,6 +2777,72 @@ fn submit_name(ctl: &Ctl, name: &str) {
         (rename_dialog(s)?["name_chars"].as_u64()? == chars).then_some(())
     });
     ctl.act("device_rename::Submit", None);
+}
+
+/// The account manager's form adds an account as a user does, with keys
+/// alone: a wrong password is told in the form, which keeps the rest, and
+/// the right one closes it and the navigator browses the new account. The
+/// user is this test's own, so no seeded user gains a device.
+#[test]
+#[ignore = "needs the T1b homeserver and the automation build; run it through `just e2e`"]
+fn the_form_for_a_new_account_logs_in() {
+    const PASSWORD: &str = "synthetic-password";
+    let fixture = fixture();
+    let localpart = format!("form-{}", fixture.run_id);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime for the registration");
+    rt.block_on(Peer::register(
+        &fixture.homeserver,
+        &localpart,
+        PASSWORD,
+        &fixture.registration_token,
+        None,
+    ))
+    .expect("the user registers");
+
+    let mut ctl = Ctl::new(&fixture);
+    ctl.instance = format!("gui-form-{}", fixture.run_id);
+    let window = window_mode();
+    let launched = ctl.run(&["launch", "--window", &window, "--timeout", "120"]);
+    ctl.root = launched["data_root"].as_str().map(PathBuf::from);
+    let form = |s: &Value| -> Option<Value> {
+        let manager = model(s, "account_manager")?;
+        manager["add"].is_object().then(|| manager["add"].clone())
+    };
+
+    ctl.run(&["keys", "space o a"]);
+    ctl.until("the form", Duration::from_secs(10), |s| form(s).map(|_| ()));
+    ctl.run(&["type", &fixture.homeserver]);
+    ctl.run(&["keys", "enter"]);
+    ctl.run(&["type", &localpart]);
+    ctl.run(&["keys", "enter"]);
+    ctl.run(&["type", "not-the-password"]);
+    ctl.run(&["keys", "enter"]);
+    let refused = ctl.until("the refusal", Duration::from_secs(60), |s| {
+        form(s).filter(|f| f["sending"] == false && !f["problem"].is_null())
+    });
+    assert_eq!(refused["problem"], "credentials", "{refused}");
+    assert_eq!(refused["password"], false, "{refused}");
+    assert_eq!(refused["user_chars"], localpart.len(), "{refused}");
+    assert_eq!(
+        ctl.snapshot()["accounts"].as_array().map(Vec::len),
+        Some(0),
+        "no account was added"
+    );
+
+    // Focus is still in the password.
+    ctl.run(&["type", PASSWORD]);
+    ctl.run(&["keys", "enter"]);
+    ctl.until("the account", Duration::from_secs(90), |s| {
+        (account_state(s, "acct:1").is_some() && form(s).is_none()).then_some(())
+    });
+    ctl.run(&["wait", "account", "acct:1", "syncing", "--timeout", "60s"]);
+    let rail = ctl.until("the account on the rail", Duration::from_secs(10), |s| {
+        Some(model(s, "navigator")?["rail"].clone())
+    });
+    assert_eq!(rail.as_array().map(Vec::len), Some(1), "{rail}");
 }
 
 /// The account manager in the live window against tuwunel (D23, and

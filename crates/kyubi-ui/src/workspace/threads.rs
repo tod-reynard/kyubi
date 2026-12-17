@@ -31,6 +31,7 @@ use gpui::{
 use gpui_base::input::{InputAccessibility, TextareaState};
 use kyubi_core::layout::{
     AcctRef, ContextKey, FilterPair, Link, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
+    SidebarAnswer, SidebarEdit,
 };
 use kyubi_core::navigator::Step;
 use kyubi_core::send::{PrivacyRead, receipt_public};
@@ -59,6 +60,7 @@ use super::timeline_view::RowFrame;
 use super::{PanelKind, Workspace, move_in};
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{ModelSnap, RowSnap, SendAsSnap, ThreadEntrySnap};
+use crate::views::ViewKind;
 
 /// The key-context and view names of the two views.
 pub(super) const THREAD_VIEW: &str = "thread";
@@ -1195,7 +1197,7 @@ impl Workspace {
                 | HostRequest::ReportSelectedSender,
                 PanelKind::Timeline(account, room),
             ) => self.open_report(request, panel.raw(), account, room, window, cx),
-            (HostRequest::ReportRoom, PanelKind::View(crate::views::ViewKind::Navigator)) => {
+            (HostRequest::ReportRoom, PanelKind::View(ViewKind::Navigator)) => {
                 self.open_navigator_report(panel.raw(), window, cx)
             }
             (HostRequest::ReportSelectedSender, PanelKind::Members(account, room)) => {
@@ -1464,8 +1466,15 @@ impl Workspace {
                     && let Some(group) = self.layout.group_of(self.layout.focused_panel())
                     && Some(group) != self.layout.group_of(from)
                 {
-                    let link = Link::Target { from, to: group };
-                    let _linked = self.layout.link(link, FilterPair::Supported);
+                    // No link names the navigator's sidebar (D94): where the
+                    // open was refused, focus may still be there.
+                    let ask = SidebarEdit::Target(group);
+                    if self.layout.sidebar_answer(ViewKind::Navigator.key(), ask)
+                        == SidebarAnswer::Run
+                    {
+                        let link = Link::Target { from, to: group };
+                        let _linked = self.layout.link(link, FilterPair::Supported);
+                    }
                 }
             }
             (false, _) => self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target)),

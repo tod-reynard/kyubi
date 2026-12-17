@@ -16,6 +16,7 @@ use super::moves::*;
 use super::ops::*;
 #[cfg(verus_only)]
 use super::repair::*;
+use super::util::get;
 #[cfg(verus_only)]
 use super::*;
 use super::{ContextKey, Layout, NodeId, PanelId, Region};
@@ -139,11 +140,10 @@ impl Layout {
         ensures
             r == spec_sidebar(self@.now, navigator),
     {
-        // A stub (D71): the verus-prover writes the body. It sees no
-        // sidebar, which the contract refuses where one stands. It reads
-        // its arguments so that the build without Verus has none unused.
-        let _ = (self, navigator);
-        None
+        match self.arena.root(Region::Left) {
+            Some(g) if self.shows_alone(g, navigator) => Some(g),
+            _ => None,
+        }
     }
 
     /// What the shell does with `edit`, asked before it runs it. Nothing
@@ -187,11 +187,91 @@ impl Layout {
                 _ => false,
             }),
     {
-        // A stub (D71): the verus-prover writes the body. It refuses every
-        // edit, which the contract refuses. It reads its arguments so that
-        // the build without Verus has none unused.
-        let _ = (self, navigator, edit);
-        SidebarAnswer::Refused
+        let Some(g) = self.sidebar(navigator) else {
+            return SidebarAnswer::Run;
+        };
+        proof {
+            use_type_invariant(self);
+            lemma_the_sidebar_fills_the_dock(self@.now, navigator);
+        }
+        let own = match edit {
+            SidebarEdit::SplitOut(p)
+            | SidebarEdit::Close(p)
+            | SidebarEdit::MovePanel(p, _) => self.holds(g, p),
+            SidebarEdit::Split(n)
+            | SidebarEdit::Zoom(n)
+            | SidebarEdit::Collapse(n)
+            | SidebarEdit::CloseGroup(n)
+            | SidebarEdit::MoveGroup(n, _)
+            | SidebarEdit::Target(n) => n.same(g),
+        };
+        let runs = match edit {
+            // The edit takes the zoom off.
+            SidebarEdit::Zoom(_) => !own || match self.arena.zoomed() {
+                Some(z) => z.same(g),
+                None => false,
+            },
+            SidebarEdit::MovePanel(p, Region::Left) => !self.arena.has_panel(p),
+            SidebarEdit::MoveGroup(n, Region::Left) => !self.arena.is_group(n),
+            _ => !own,
+        };
+        if runs {
+            SidebarAnswer::Run
+        } else if matches!(edit, SidebarEdit::Close(_) | SidebarEdit::CloseGroup(_)) {
+            SidebarAnswer::HideDock
+        } else {
+            SidebarAnswer::Refused
+        }
+    }
+
+    /// Whether `g` is a tab group whose only panel shows `context`.
+    fn shows_alone(&self, g: NodeId, context: ContextKey) -> (r: bool)
+        ensures
+            r == (self@.now.is_group(g) && self@.now.tabs(g).len() == 1
+                && self@.now.info[self@.now.tabs(g)[0]].facts.context == context),
+    {
+        if !self.arena.is_group(g) || self.arena.tab_count(g) != 1 {
+            return false;
+        }
+        proof {
+            use_type_invariant(self);
+            self@.now.lemma_tab(g, 0);
+        }
+        self.arena.panel_facts(get(&self.arena.tabs(g), 0)).context.same(context)
+    }
+
+    /// Whether `p` is a panel of the workspace in tab group `g`.
+    fn holds(&self, g: NodeId, p: PanelId) -> (r: bool)
+        ensures
+            r == spec_in_group(self@.now, p, g),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        self.arena.has_panel(p) && self.arena.panel_group(p).same(g)
+    }
+}
+
+/// While the sidebar stands, its group is the left dock's only node and
+/// holds every panel of the left dock.
+proof fn lemma_the_sidebar_fills_the_dock(m: LayoutModel, navigator: ContextKey)
+    requires
+        m.core(),
+    ensures
+        spec_sidebar(m, navigator) matches Some(g) ==> {
+            &&& forall|n: NodeId| #[trigger] left_group(m, n) <==> n == g
+            &&& forall|p: PanelId| #[trigger] left_panel(m, p) <==> spec_in_group(m, p, g)
+        },
+{
+    if let Some(g) = spec_sidebar(m, navigator) {
+        m.lemma_roots();
+        assert forall|n: NodeId| #[trigger] left_group(m, n) implies n == g by {
+            m.lemma_root_group_alone(g, n);
+        }
+        assert forall|p: PanelId| #[trigger] left_panel(m, p) implies spec_in_group(m, p, g) by {
+            m.lemma_panel(p);
+            m.lemma_root_group_alone(g, m.info[p].group);
+        }
     }
 }
 
@@ -215,6 +295,15 @@ pub proof fn lemma_sb1_the_left_docks_only_panel(m: LayoutModel, navigator: Cont
                 && m.nodes[m.info[p].group].parent is None && m.tabs(m.info[p].group).len() == 1
                 ==> spec_sidebar(m, navigator) == Some(m.info[p].group),
 {
+    lemma_the_sidebar_fills_the_dock(m, navigator);
+    if let Some(g) = spec_sidebar(m, navigator) {
+        m.lemma_tab(g, 0);
+    }
+    assert forall|p: PanelId| #[trigger] left_panel(m, p) implies m.tabs(m.info[p].group).contains(
+        p,
+    ) && m.node_wf(m.info[p].group) && m.is_group(m.info[p].group) by {
+        m.lemma_panel(p);
+    }
 }
 
 /// SB-5. An ID that names no panel, or no tab group, is not the sidebar's,
@@ -304,6 +393,31 @@ pub proof fn lemma_sb6_an_edit_that_runs_keeps_the_sidebar(
     ensures
         spec_sidebar(m2, navigator) == spec_sidebar(m, navigator),
 {
+    lemma_the_sidebar_fills_the_dock(m, navigator);
+    let g = spec_sidebar(m, navigator)->0;
+    let p0 = m.tabs(g)[0];
+    m.lemma_tab(g, 0);
+    assert(left_group(m, g));
+    match edit {
+        SidebarEdit::Split(n) => {
+            assert(!left_group(m, n));
+        },
+        SidebarEdit::SplitOut(p) => {
+            assert(!left_panel(m, p));
+        },
+        SidebarEdit::Close(p) => {
+            assert(!left_panel(m, p));
+            assert(m2.info.dom().contains(p0));
+        },
+        SidebarEdit::CloseGroup(n) => {
+            assert(!left_group(m, n));
+            if m.tabs(n).contains(p0) {
+                let i = choose|i: int| 0 <= i < m.tabs(n).len() && m.tabs(n)[i] == p0;
+                m.lemma_tab(n, i);
+            }
+        },
+        _ => {},
+    }
 }
 
 } // verus!

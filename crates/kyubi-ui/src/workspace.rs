@@ -24,14 +24,15 @@ use kyubi_core::composer::{
 use kyubi_core::key_pool::EnabledRead;
 use kyubi_core::layout::{
     AcctRef, Axis, ContextKey, Dest, Direction, Drawn, EditError, Layout, NodeId, NodeView,
-    OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, ProfileRef, Region, Side, Visibility,
+    OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole, ProfileRef, Region, Side,
+    SidebarAnswer, SidebarEdit, Visibility,
 };
 use kyubi_core::navigator::Step;
 use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_core::timeline_list::Move;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountState, Command, Tab};
-use kyubi_matrix::account::manager::PasswordLogin;
+use kyubi_matrix::account::manager::{AddFailure, PasswordLogin};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, SendState};
 
 use crate::a11y;
@@ -53,6 +54,10 @@ use crate::views::ViewKind;
 use crate::which_key::WhichKey;
 
 mod account_manager;
+mod add_account;
+pub use add_account::AddSnap;
+#[cfg(test)]
+mod add_account_tests;
 pub use account_manager::{ManagerSnap, RenameSnap};
 mod announcer;
 mod attachment_review;
@@ -101,6 +106,8 @@ mod select;
 #[cfg(test)]
 mod select_tests;
 mod send_as;
+#[cfg(test)]
+mod sidebar_tests;
 mod slash;
 mod source;
 mod space_browser;
@@ -119,6 +126,7 @@ mod view_tests;
 
 pub use account_manager::manager_actions as account_manager_actions;
 pub use account_manager::rename_actions as device_rename_actions;
+pub use add_account::actions as add_account_actions;
 pub use attachment_review::actions as attachment_review_actions;
 pub use focused::actions as event_panel_actions;
 pub use hints::actions as hint_actions;
@@ -149,6 +157,11 @@ const FIRST_INTERNED_CONTEXT: u64 = 1000;
 /// keeps it between runs yet: the window state file of D32 does not exist.
 static CAPTURE_NOTICE_SHOWN: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+
+/// What the status line says of an edit the navigator's sidebar does not
+/// take (D94).
+const SIDEBAR_REFUSED: &str =
+    "Refused: the left dock is the navigator's, which is not split, moved or shared";
 
 /// Where a list's selection goes on one step: the core's decision (NV-1 to
 /// NV-5). The shell converts between `usize` and the core's `u32`; a list
@@ -303,6 +316,9 @@ pub struct Workspace {
     /// The account manager panels' selections and rename dialogs
     /// (`account_manager.rs`).
     manager: account_manager::ManagerUi,
+    /// The account manager panels' forms for a new account
+    /// (`add_account.rs`).
+    adding: add_account::AddForms,
     /// The account manager panels' removal dialogs and the removal run
     /// (`removal.rs`).
     removal: removal::RemovalUi,
@@ -391,6 +407,7 @@ impl Workspace {
             poll_dialogs: poll_dialog::PollDialogs::default(),
             review_dialogs: attachment_review::ReviewDialogs::default(),
             manager: account_manager::ManagerUi::default(),
+            adding: add_account::AddForms::default(),
             removal: removal::RemovalUi::default(),
             receipts: receipts::ReceiptsUi::default(),
             notifier: notifier::Notifier::default(),
@@ -579,12 +596,20 @@ impl Workspace {
     }
 
     /// Runs a password login through the account manager `kyubi` installed,
-    /// then mirrors the new account and drains its events.
-    fn add_password(&mut self, login: &accounts::AddPassword, cx: &mut Context<'_, Self>) {
+    /// then mirrors the new account and drains its events. `form` is the
+    /// account manager's form that asked, which hears how it went; the
+    /// answer is whether the login runs.
+    fn log_in(
+        &mut self,
+        login: &accounts::AddPassword,
+        form: Option<add_account::FormRef>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
         let Some(manager) = cx.try_global::<AccountsGlobal>().map(|g| Arc::clone(&g.0)) else {
             self.status = Some("Refused: no account manager in this build".into());
             cx.notify();
-            return;
+            return false;
         };
         let reply = manager.add_password(PasswordLogin {
             homeserver: login.homeserver.clone(),
@@ -596,9 +621,9 @@ impl Workspace {
         });
         self.pending_logins += 1;
         cx.notify();
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let result = reply.await;
-            let started = this.update(cx, |this, cx| {
+            let started = this.update_in(cx, |this, window, cx| {
                 this.pending_logins = this.pending_logins.saturating_sub(1);
                 this.data_revision += 1;
                 cx.notify();
@@ -617,13 +642,30 @@ impl Workspace {
                             },
                             cx,
                         );
+                        if let Some(form) = form {
+                            this.account_added(form, index, window, cx);
+                        }
                         Some((index, started.events))
                     }
                     Ok(Err(e)) => {
-                        this.status = Some(format!("Login failed: {e}").into());
+                        let failure = e.failure();
+                        if let Some(form) = form {
+                            this.account_not_added(form, failure);
+                        }
+                        this.status = Some(match failure {
+                            AddFailure::SignedIn => {
+                                "The homeserver accepted the login, but the account could not be \
+                                 set up here"
+                                    .into()
+                            }
+                            _ => format!("Login failed: {e}").into(),
+                        });
                         None
                     }
                     Err(_) => {
+                        if let Some(form) = form {
+                            this.account_not_added(form, AddFailure::Unclear);
+                        }
                         this.status = Some("Login failed: the task ended".into());
                         None
                     }
@@ -635,6 +677,7 @@ impl Workspace {
             drain_events(&this, cx, index, events).await;
         })
         .detach();
+        true
     }
 
     /// Lists the registry's accounts once, when the main window opens: the
@@ -1181,6 +1224,7 @@ impl Workspace {
         self.keep_poll_dialogs(&live);
         self.keep_review_dialogs(&live);
         self.keep_manager(&live);
+        self.keep_add_forms(&live);
         self.keep_removal(&live);
         for panel in panels {
             match self.panel_kind(panel) {
@@ -1392,7 +1436,31 @@ impl Workspace {
         let Some(facts) = self.layout.facts(panel) else {
             return;
         };
-        self.edit(window, cx, |l| l.split(group, axis, Side::After, facts));
+        self.sidebar_edit(SidebarEdit::Split(group), window, cx, |l| {
+            l.split(group, axis, Side::After, facts)
+        });
+    }
+
+    /// Runs one core edit that could end the navigator's sidebar, as the
+    /// core says (D94): the edit itself, or hiding the left dock in place of
+    /// closing the navigator, or nothing.
+    fn sidebar_edit<T>(
+        &mut self,
+        ask: SidebarEdit,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+        f: impl FnOnce(&mut Layout) -> Result<T, EditError>,
+    ) {
+        match self.layout.sidebar_answer(ViewKind::Navigator.key(), ask) {
+            SidebarAnswer::Run => self.edit(window, cx, f),
+            SidebarAnswer::HideDock => self.edit(window, cx, |l| {
+                l.set_dock_visibility(Region::Left, Visibility::Hidden)
+            }),
+            SidebarAnswer::Refused => {
+                self.status = Some(SIDEBAR_REFUSED.into());
+                cx.notify();
+            }
+        }
     }
 
     /// Opens `kind` from the focused panel by the core's rules for where an
@@ -1411,7 +1479,9 @@ impl Workspace {
 
     fn split_out(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
-        self.edit(window, cx, |l| l.split_out(panel, axis, Side::After));
+        self.sidebar_edit(SidebarEdit::SplitOut(panel), window, cx, |l| {
+            l.split_out(panel, axis, Side::After)
+        });
     }
 
     /// The panel's region, as the core names it.
@@ -1964,6 +2034,9 @@ impl Workspace {
                 PanelKind::View(ViewKind::AccountManager) if self.renaming(panel.raw()) => {
                     "AccountManager renaming"
                 }
+                PanelKind::View(ViewKind::AccountManager) if self.adding_account(panel.raw()) => {
+                    "AccountManager adding"
+                }
                 PanelKind::View(kind) => kind.key_context(),
                 PanelKind::Timeline(..)
                     if self
@@ -2066,10 +2139,10 @@ impl Workspace {
                 _ => self.install_space_actions(body, kind, panel.raw(), cx),
             };
             let body = match kind {
-                PanelKind::View(ViewKind::Navigator) if !self.accounts.is_empty() => {
+                PanelKind::View(ViewKind::Navigator) => {
                     body.child(self.render_navigator(panel, cx))
                 }
-                PanelKind::View(ViewKind::AccountManager) if !self.accounts.is_empty() => {
+                PanelKind::View(ViewKind::AccountManager) => {
                     body.child(self.render_account_manager(panel))
                 }
                 PanelKind::View(ViewKind::Features) if !self.live_accounts().is_empty() => {
@@ -2359,11 +2432,34 @@ impl Workspace {
                         ),
                 )
             }));
+        let none = live.is_empty();
+        let adding = self.adding_account(p);
+        let heading = div()
+            .id(SharedString::from(format!("no-accounts-{p}")))
+            .role(Role::Heading)
+            .aria_label("No accounts")
+            .text_size(crate::theme::scaled(16.))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .child("No accounts");
+        let add = div().flex().flex_row().child(self.text_button(
+            p,
+            format!("kyubi.panel.account_manager.{p}.add_account"),
+            "Add an account",
+            none,
+            Box::new(add_account::actions::Add),
+        ));
         div()
+            .id(SharedString::from(format!("manager-{p}")))
+            .size_full()
+            .min_h_0()
+            .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap_1()
-            .child(list)
+            .gap(gpui::px(12.))
+            .when(!none, |d| d.child(list))
+            .when(none && !adding, |d| d.child(heading))
+            .when(!adding, |d| d.child(add))
+            .children(self.render_add_form(p))
             .children(self.render_rename_dialog(p))
             .children(self.render_removal_dialog(p))
             .into_any_element()
@@ -2575,11 +2671,11 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &actions::Close, w, cx| {
                 let p = this.layout.focused_panel();
-                this.edit(w, cx, |l| l.close(p));
+                this.sidebar_edit(SidebarEdit::Close(p), w, cx, |l| l.close(p));
             }))
             .on_action(cx.listener(|this, _: &actions::CloseGroup, w, cx| {
                 let g = this.layout.focus();
-                this.edit(w, cx, |l| l.close_group(g));
+                this.sidebar_edit(SidebarEdit::CloseGroup(g), w, cx, |l| l.close_group(g));
             }))
             .on_action(cx.listener(|this, _: &actions::CloseOtherTabs, w, cx| {
                 let g = this.layout.focus();
@@ -2591,11 +2687,11 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &actions::ToggleZoom, w, cx| {
                 let g = this.layout.focus();
-                this.edit(w, cx, |l| l.toggle_zoom(g));
+                this.sidebar_edit(SidebarEdit::Zoom(g), w, cx, |l| l.toggle_zoom(g));
             }))
             .on_action(cx.listener(|this, _: &actions::Collapse, w, cx| {
                 let g = this.layout.focus();
-                this.edit(w, cx, |l| l.collapse(g));
+                this.sidebar_edit(SidebarEdit::Collapse(g), w, cx, |l| l.collapse(g));
             }))
             .on_action(cx.listener(|this, _: &actions::Equalize, w, cx| {
                 let r = this
@@ -2665,18 +2761,45 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, a: &actions::MoveToRegion, w, cx| {
                 let (p, r) = (this.layout.focused_panel(), Self::region(a.region));
-                this.edit(w, cx, |l| l.move_panel(p, Dest::Region(r)));
+                this.sidebar_edit(SidebarEdit::MovePanel(p, r), w, cx, |l| {
+                    l.move_panel(p, Dest::Region(r))
+                });
             }))
             .on_action(cx.listener(|this, a: &actions::MoveGroupToRegion, w, cx| {
                 let (g, r) = (this.layout.focus(), Self::region(a.region));
-                this.edit(w, cx, |l| l.move_group(g, Dest::Region(r)));
+                this.sidebar_edit(SidebarEdit::MoveGroup(g, r), w, cx, |l| {
+                    l.move_group(g, Dest::Region(r))
+                });
             }))
             .on_action(cx.listener(|this, _: &actions::OpenNavigator, w, cx| {
                 this.open_view(ViewKind::Navigator, w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::OpenAccountManager, w, cx| {
-                this.open_view(ViewKind::AccountManager, w, cx);
+                this.open_account_manager(w, cx);
             }))
+            .on_action(cx.listener(|this, _: &add_account::actions::Add, w, cx| {
+                this.add_account(w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &add_account::actions::NextField, w, cx| {
+                    this.add_step(add_account::AddAct::Next, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &add_account::actions::PrevField, w, cx| {
+                    this.add_step(add_account::AddAct::Prev, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &add_account::actions::Submit, w, cx| {
+                    this.add_step(add_account::AddAct::Submit, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &add_account::actions::Cancel, w, cx| {
+                    this.add_step(add_account::AddAct::Cancel, w, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &actions::OpenSettings, w, cx| {
                 this.open_settings(w, cx);
             }))
@@ -2753,8 +2876,8 @@ impl Render for Workspace {
                 cx.listener(|this, _: &actions::palette::Open, w, cx| this.open_palette(w, cx)),
             )
             .on_action(cx.listener(|_, _: &actions::Quit, _, cx| cx.quit()))
-            .on_action(cx.listener(|this, a: &accounts::AddPassword, _, cx| {
-                this.add_password(a, cx);
+            .on_action(cx.listener(|this, a: &accounts::AddPassword, w, cx| {
+                let _runs = this.log_in(a, None, w, cx);
             }))
             .on_action(cx.listener(|this, a: &accounts::Recover, _, cx| {
                 this.recover(a, cx);
