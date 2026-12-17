@@ -8,17 +8,20 @@
 # Actions are pinned by commit SHA; each comment names the tag the SHA was
 # read from.
 #
-# CI is the gate before master (AGENTS.md, Committing): an agent pushes its
-# commit to a branch `ci/<task>`, and the commit goes to master only once
-# the `gate` job below has passed on it. Every job runs on every push, with
-# no path filter, so `gate` always reports: a documentation change can fail
-# a test too (crates/kyubi-e2e/tests/inventory.rs reads two documents).
+# CI is the gate before master (D93; AGENTS.md, Committing): `just land` pushes
+# a feature as one commit to `ci/landing`, and that same commit goes to master
+# once the `gate` job below has passed on it. The workflow has no path filter,
+# so `gate` always reports; the `plan` job chooses what runs instead. A change
+# to documentation alone runs `fmt` and nothing that compiles the app, and a
+# commit on master that passed on ci/landing is not checked again, unless the
+# build caches, which only master saves for everyone, have to be renewed.
 name: ci
 
 on:
   pull_request:
   push:
     branches: [main, master, "ci/**"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -34,8 +37,32 @@ env:
   VERUS_VERSION: 0.2026.11.22.1ce6a59
 
 jobs:
+  # What this push needs: every job, `fmt` alone, or nothing
+  # (.github/scripts/ci-plan.sh).
+  plan:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: .github/scripts/ci-plan.sh | tee -a "$GITHUB_OUTPUT"
+
   # Markdown, the skill mirror, REUSE and Rust formatting: Linux only.
   fmt:
+    needs: plan
+    if: needs.plan.outputs.run != 'none'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,13 +70,28 @@ jobs:
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,verusfmt@0.7.4
+      - run: just md-check skills-check reuse
+      # The one test that reads documents when it runs: it uses std alone,
+      # so rustc builds it in seconds without the workspace. With code to
+      # check, the `test` jobs run it.
+      - name: The inventory test, for documentation alone
+        if: needs.plan.outputs.run == 'docs'
+        env:
+          CARGO_MANIFEST_DIR: ${{ github.workspace }}/crates/kyubi-e2e
+        run: |
+          rustc --edition 2024 --test crates/kyubi-e2e/tests/inventory.rs -o "$RUNNER_TEMP/inventory"
+          "$RUNNER_TEMP/inventory"
       - name: Install Verus (cargo verus fmt)
+        if: needs.plan.outputs.run == 'all'
         run: .github/scripts/install-verus.sh x86-linux c955d5958877f4f907cce80aa996d4239a481984829d82e325938c7bf242b0db
-      - run: just md-check skills-check reuse fmt-check
+      - if: needs.plan.outputs.run == 'all'
+        run: just fmt-check
 
   # Clippy, rustdoc and the lint canary on Linux and Windows; cargo-deny on
   # Linux.
   lint:
+    needs: plan
+    if: needs.plan.outputs.run == 'all'
     strategy:
       fail-fast: false
       matrix:
@@ -83,6 +125,8 @@ jobs:
 
   # nextest and doctests on Linux and Windows.
   test:
+    needs: plan
+    if: needs.plan.outputs.run == 'all'
     strategy:
       fail-fast: false
       matrix:
@@ -118,13 +162,6 @@ jobs:
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152,cargo-insta@1.49.0
       - run: just test
-      # The GPUI view tests again, each under 50 seeds of GPUI's test
-      # dispatcher, so the wiring tests' async drains run in 50 orders
-      # (docs/testing-and-automation.md, 4, and its CI matrix). kyubi-ui's
-      # 190 tests took 18 s once and 113 s at 50 locally (2026-12-13).
-      - run: just test-ui
-        env:
-          ITERATIONS: "50"
       # The secret copy read back from outside the process (TODO.md, "Secret
       # copies on macOS and Linux"): kyubi-ui's ignored read-back test, run
       # by name on X11 under Xvfb (read with xclip), then on Wayland under
@@ -157,6 +194,43 @@ jobs:
           WAYLAND_DISPLAY=$socket wayland-info | grep -i data_control || true
           DISPLAY= WAYLAND_DISPLAY=$socket read_back
 
+  # The GPUI view tests again, each under 50 seeds of GPUI's test dispatcher,
+  # so the wiring tests' async drains run in 50 orders
+  # (docs/testing-and-automation.md, 4, and its CI matrix). A job of its own
+  # since D93: after `just test` it held the gate back by seven minutes
+  # (437 s on Windows and 412 s on Linux in run 49974402223).
+  test-ui:
+    needs: plan
+    if: needs.plan.outputs.run == 'all'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: runner.os == 'Linux'
+        run: .github/scripts/linux-deps.sh
+      - if: runner.os == 'Windows'
+        run: choco install nasm --no-progress
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: echo CARGO_PROFILE_DEV_DEBUG=line-tables-only >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # The `test` job's cache: the same key and the same workspaces.
+          shared-key: test
+          workspaces: |
+            . -> target
+            tor -> target
+          save-if: false
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0,cargo-nextest@0.9.152
+      - run: just test-ui
+        env:
+          ITERATIONS: "50"
+
   # Verus with --no-cheating, and the plain-cargo erasure build, on Linux and
   # Windows (the two first-tier Verus platforms): the two verified crates and
   # the four island crates. `just verify-heavy` checks kyubi-matrix's and
@@ -171,8 +245,11 @@ jobs:
   # each git worktree its own target directory and result
   # (scripts/quick-target-test.sh),
   # and the test that `just fast` and `just quick` check what a change can
-  # affect (scripts/quick-plan-test.py, D83).
+  # affect (scripts/quick-plan-test.py, D83), and the test of landing and
+  # installing (scripts/land-test.py, D93).
   verify:
+    needs: plan
+    if: needs.plan.outputs.run == 'all'
     strategy:
       fail-fast: false
       matrix:
@@ -202,6 +279,7 @@ jobs:
       - run: just verify-heavy
       - run: just quick-target-test
       - run: just quick-plan-test
+      - run: just land-test
 
   # The end-to-end tiers on Linux: T0, then T1a against the pinned tuwunel,
   # run natively (docs/testing-and-automation.md, Tiers). The job fails if a
@@ -213,6 +291,8 @@ jobs:
   # and the job fails unless the mock, real, leak and tor tiers all ran: a
   # pin the archive no longer has shows as a failure, not as a skip.
   e2e:
+    needs: plan
+    if: needs.plan.outputs.run == 'all'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -266,6 +346,8 @@ jobs:
   # need this job or leak-os-windows yet, so a failure shows but blocks no
   # commit. The captures and strace logs are uploaded either way.
   leak-os-linux:
+    needs: plan
+    if: needs.plan.outputs.run == 'all'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -273,7 +355,9 @@ jobs:
       - run: sudo apt-get install -y --no-install-recommends tcpdump strace
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          # gui-linux's cache, so this one takes no share of the 10 GB.
+          shared-key: gui-linux
+          save-if: false
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152
@@ -297,6 +381,8 @@ jobs:
   # shell is elevated, and both changes are allowed there (Q90). A trial,
   # as leak-os-linux.
   leak-os-windows:
+    needs: plan
+    if: needs.plan.outputs.run == 'all'
     runs-on: windows-2025
     env:
       # As in the Windows test job (D83).
@@ -306,7 +392,9 @@ jobs:
       - run: choco install nasm --no-progress
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          # gui-windows' cache, as leak-os-linux.
+          shared-key: gui-windows
+          save-if: false
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152
@@ -332,6 +420,8 @@ jobs:
   # tree through `kyubi-ctl a11y dump`, which an AT-SPI client activates
   # first (Q87, Q89).
   gui-linux:
+    needs: plan
+    if: needs.plan.outputs.run == 'all'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -391,6 +481,8 @@ jobs:
   # a failing tier still leaves it, and the a11y tier runs after a failed
   # gui tier too, so one tier's flake does not hide the other's result.
   gui-windows:
+    needs: plan
+    if: needs.plan.outputs.run == 'all'
     runs-on: windows-2025
     env:
       KYUBI_HARNESS_DISTRO: Ubuntu-24.04
@@ -409,20 +501,11 @@ jobs:
       - name: Build the automation binaries and the seeder
         id: build
         shell: bash
-        run: |
-          sh e2e/harness/automation-build.sh dev
-          cargo build --workspace --bin kyubi-e2e-seed --locked
-      - name: Stage the files `just ctl-fetch` installs
-        shell: bash
-        run: |
-          mkdir -p automation-windows
-          cp target/kyubi-ctl/bin/dev/kyubi.exe target/kyubi-ctl/bin/dev/kyubi.build-id \
-            target/debug/kyubi-ctl.exe target/debug/kyubi-e2e-seed.exe automation-windows/
-          printf '%s\n' "$GITHUB_SHA" > automation-windows/commit
+        run: .github/scripts/stage-automation.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: automation-windows-${{ github.sha }}
-          path: automation-windows/
+          path: automation/
           if-no-files-found: error
           retention-days: 14
       - uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
@@ -455,22 +538,34 @@ jobs:
           find "$LOCALAPPDATA/kyubi-ctl" -name launch-stderr.log -exec sh -c 'echo "== $1"; tail -n 60 "$1"' _ {} \; 2>/dev/null || true
 
   # The one check master's ruleset is to require (docs/testing-and-automation.md,
-  # CI as the gate): it passes only when every job it needs passed. A job
-  # skipped or cancelled fails it, so a run cut short never counts as green.
+  # CI as the gate): it passes only when every job it needs passed, or was
+  # skipped because `plan` said so. A cancelled job fails it, and so does any
+  # skipped one when every job was to run, so a run cut short never counts
+  # as green.
   # Requiring this one name keeps the ruleset unchanged when a job is added
   # or a matrix entry renamed (the verify jobs' names carry a checksum).
   # gui-linux joined `needs` on 2026-12-07; the trial gui-windows joins once
   # the owner agrees.
   gate:
     if: always()
-    needs: [fmt, lint, test, verify, e2e, gui-linux]
+    needs: [plan, fmt, lint, test, test-ui, verify, e2e, gui-linux]
     runs-on: ubuntu-26.04
     steps:
       - name: Every job this run needs passed
         env:
+          RUN: ${{ needs.plan.outputs.run }}
+          PLAN: ${{ needs.plan.result }}
+          FMT: ${{ needs.fmt.result }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "results: $RESULTS"
+          echo "run: $RUN; results: $RESULTS"
+          [ "$PLAN" = success ] || exit 1
+          case "$RUN" in
+            all) allowed="success" ;;
+            docs) [ "$FMT" = success ] || exit 1; allowed="success skipped" ;;
+            none) allowed="success skipped" ;;
+            *) exit 1 ;;
+          esac
           for result in $RESULTS; do
-            [ "$result" = success ] || exit 1
+            case " $allowed " in *" $result "*) ;; *) exit 1 ;; esac
           done

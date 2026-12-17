@@ -40,9 +40,15 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | `scripts/sweep.py` | Deletes build output cargo no longer uses (`just sweep`) |
 | `scripts/quick-target.sh`, `scripts/quick-seed.py` | Name the worktree's own target directory for `just quick`, and seed a new one from the main checkout's registry-crate units; `scripts/quick-target-test.sh` tests both (`just quick-target-test`) |
 | `scripts/quick-plan.py` | Chooses the cargo stages of `just quick` and the files of `just fast`'s format check from the changes since the merge base with `origin/master` (D83); `scripts/quick-plan-test.py` tests it (`just quick-plan-test`) |
-| `scripts/ctl-fetch.sh` | Installs CI's Windows automation build of a pushed commit for a live session (`just ctl-fetch`; tested end to end with a launch, 2026-12-14) |
+| `scripts/ctl-fetch.sh` | Installs CI's automation build of a pushed commit for a live session (`just ctl-fetch`; tested end to end with a launch on Windows, 2026-12-14) |
+| `scripts/land.py`, `scripts/app-install.py` | Land a feature through CI and install the landed app (D93; `just land`, `just app-install`); `scripts/land-test.py` tests both (`just land-test`) |
+| `scripts/attention.py` | Lists what no landing waits for: failed nightlies, issues workflows filed, security alerts (`just attention`) |
+| `scripts/origin_repo.py` | Names this clone's own repository to `gh`, in a fork too (`just gh`) |
 | `REUSE.toml`, [LICENSES/](../LICENSES/) | REUSE licence metadata and texts |
-| `.github/workflows/ci.yml` | CI for Windows and Linux (macOS nightly, in `ci-macos.yml`), run by GitHub Actions on every push to `master` and to a `ci/*` branch; its `gate` job decides whether a commit may reach `origin/master` (D76) |
+| `.github/workflows/ci.yml` | The full CI for Windows and Linux (macOS nightly, in `ci-macos.yml`); its `gate` job decides whether a commit may reach `origin/master` (D93) |
+| `.github/workflows/quick.yml`, `quick-verus.yml` | Feedback on a push to a working branch; gates nothing |
+| `.github/workflows/on-ci.yml` | Runs any command on a CI machine on request |
+| `.github/workflows/app.yml` | Builds the app `just app-install` installs, after each landing |
 | `justfile` | The build, check and harness recipes below |
 | [LICENSE](../LICENSE) | GPL-3.0; kyubi is GPL-3.0-or-later (D21) |
 | `.rumdl.toml` | Markdown formatting and lint settings |
@@ -68,14 +74,14 @@ checks (D25), are in
   toolchain, a workspace manifest or the justfile changed) and
   `api-check` (`scripts/verus-api-check.py`, D75). Use it while
   iterating.
-- `just quick` (D76, D83) runs `just fast`, then only the cargo stages
-  that the branch's changes can affect, as `scripts/quick-plan.py`
-  chooses them against the merge base of `HEAD` with `origin/master`
-  (committed, staged, unstaged and untracked files; it prints each stage
-  with the reason it runs or is skipped): clippy on the root workspace
-  if its crates or build configuration changed, clippy on `tor/`
-  likewise, `just verus <crate>` (`cargo verus verify` with
-  `--no-cheating`) for each crate of the justfile's `verified` list
+- `just quick` (D83; on CI since D93) runs `just fast`, then only the
+  cargo stages that the branch's changes can affect, as
+  `scripts/quick-plan.py` chooses them against the merge base of `HEAD`
+  with `origin/master` (committed, staged, unstaged and untracked files;
+  it prints each stage with the reason it runs or is skipped): clippy on
+  the root workspace if its crates or build configuration changed,
+  clippy on `tor/` likewise, `just verus <crate>` (`cargo verus verify`
+  with `--no-cheating`) for each crate of the justfile's `verified` list
   (`kyubi-core`, `kyubi-socks`, and the island crates `kyubi-settings`
   and `kyubi-media`) whose sources, or a path dependency's, changed, and
   `just erase <crate>` (the plain `cargo build`) for `kyubi-core` and
@@ -97,6 +103,9 @@ checks (D25), are in
   `just quick-target-test` proves in a throwaway repository that a
   shared directory leaks results across worktrees while per-worktree
   directories do not; CI's verify jobs run both.
+- `just stage <name>` runs one of those stages, and
+  `just quick-stages <kinds>` names the ones the branch's changes can
+  affect: what `quick.yml` and `quick-verus.yml` run.
 - `just verify` runs `just verus` on every crate of `verified`, then
   `just api-check`; `just erasure` runs `just erase` on `kyubi-core` and
   `kyubi-socks`. CI and `just check` run both whole.
@@ -138,18 +147,31 @@ checks (D25), are in
   go-ahead (D44). `just e2e-up` and `just e2e-down` start and stop a
   seeded server for `kyubi-ctl` sessions
   ([testing-and-automation.md](testing-and-automation.md#a-throwaway-local-homeserver)).
-- `just ctl-fetch [<commit>]` downloads CI's Windows automation build of
-  a pushed commit (`HEAD` by default) into `target/kyubi-ctl/bin/dev/`
-  with `kyubi-ctl.exe` and the seeder beside it; `just e2e-up --fetched`
-  starts the harness with that seeder, so a live session needs no local
-  build ([implementation/kyubi-ctl.md](implementation/kyubi-ctl.md)).
-  Status, 2026-12-14: tested end to end. The download, the sidecar
-  check, `just e2e-up --fetched` and a launch whose window rendered ran
-  against CI run 49238794224, once
-  [D86](architecture.md#decision-records) had the CI build embed
-  gpui-pre-windows' compiled shaders (before it, the fetched app could
-  not open its window on another machine; [TODO.md](../TODO.md),
-  "`just ctl-fetch` end to end", under Done).
+- `just land -F <message file>` checks HEAD on CI as one commit on the
+  latest `origin/master` and lands it
+  ([testing-and-automation.md](testing-and-automation.md#ci-as-the-gate)).
+  `just land-test` tests it and the next.
+- `just app-install` installs the app CI built from master for this
+  user; `--wait` waits for the build, `--rollback` returns to the
+  version before
+  ([testing-and-automation.md](testing-and-automation.md#the-installed-app)).
+- `just attention` lists what the nightly and after-landing runs and
+  GitHub's scanners have found on master
+  ([testing-and-automation.md](testing-and-automation.md#what-the-runs-after-a-landing-find)).
+- `just gh <args>` is `gh` on this clone's `origin`. Use it for every
+  `gh` call, so that a fork's clone uses the fork.
+- `just ctl-fetch [<commit>]` downloads CI's automation build of a
+  pushed commit (`HEAD` by default), for the system it runs on, into
+  `target/kyubi-ctl/bin/dev/` with `kyubi-ctl` and the seeder beside it;
+  `just e2e-up --fetched` starts the harness with that seeder, so a live
+  session needs no local build
+  ([implementation/kyubi-ctl.md](implementation/kyubi-ctl.md)). Status,
+  2026-12-14: tested end to end. The download, the sidecar check,
+  `just e2e-up --fetched` and a launch whose window rendered ran against
+  CI run 49238794224, once [D86](architecture.md#decision-records) had
+  the CI build embed gpui-pre-windows' compiled shaders (before it, the
+  fetched app could not open its window on another machine;
+  [TODO.md](../TODO.md), "`just ctl-fetch` end to end", under Done).
 - `just leak-test` runs the network-leak harness in a child process
   under hostile proxy variables, watched by a fake SOCKS recorder and
   listeners that must see nothing; exits 0 only when clean runs pass and
@@ -172,23 +194,21 @@ checks (D25), are in
 
 ## What still runs locally
 
-CI runs lint, test, verify, mock, real, leak and `gui-linux` (Xvfb) on
-every push to `master` or `ci/*` (`gui-windows` runs as a non-gating
-trial); an agent pushes to `ci/*` when it wants a full run and before a
-feature lands on `origin/master` (D76). Run these locally when relevant:
+Nothing that compiles, unless the user asks for it
+([D93](architecture.md#decision-records)): `just fmt`, `just fast`, and
+the scripts and their tests, which need no build. Two things need this
+machine itself:
 
-- `just check` only to reproduce a CI failure whose log does not explain
-  it.
-- `just e2e` and its tiers when working on the harness itself or on what
-  CI does not run: `--tier tor` (CI skips `tor`, as of 2026-12-06) and
-  `--tier tor-live` (only with the user's go-ahead, D44). The OS-level
-  leak tier runs in CI's trial jobs since 2026-12-14, and the `a11y`
-  tier over UIA in `gui-windows` since 2026-12-14.
-- A live `kyubi-ctl` session for a change visible in the UI, from the
-  binaries CI built for a pushed `ci/<task>` commit.
-- `just leak-test` after a change to `kyubi-net`, `kyubi-matrix`'s
-  client construction or anything that opens a connection, and
-  `just fuzz <target> 60` for a parser change where the machine allows.
+- a live `kyubi-ctl` session that someone watches, or that depends on
+  this desktop, from a build CI made (`just ctl-fetch`). A scripted
+  session runs on CI;
+- the installed app (`just app-install`), which is the user's.
+
+Everything else runs on CI
+([CI while you work](testing-and-automation.md#ci-while-you-work),
+[Anything else on CI](testing-and-automation.md#anything-else-on-ci)).
+`--tier tor-live` uses the public Tor network, so it runs only with the
+user's go-ahead, anywhere (D44).
 
 ## Skills and companions
 

@@ -161,19 +161,19 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       owner decides; it has no Q-number. Done when the choice is
       recorded in testing-and-automation.md and ci.yml matches it.
 
-- [ ] Whether master gets a ruleset under D76 (from "CI as the gate
-      before master", now under Done). Master has no ruleset and no
-      branch protection (`gh api` read 2026-12-07). Under
-      [D76](docs/architecture.md#decision-records) the commit pushed to
-      master is a squash whose SHA no run reported on, so a ruleset that
-      requires `gate` on it would refuse it, and matching the check
-      another way is not designed. The four-push probe in
+- [ ] Whether master gets a ruleset (from "CI as the gate before
+      master", now under Done). Master has no ruleset and no branch
+      protection (`gh api` read 2026-12-07). Since
+      [D93](docs/architecture.md#decision-records) the commit pushed to
+      master is the one `gate` passed on, so a ruleset that requires
+      `gate` should admit it; under D76 it would not have. The four-push
+      probe in
       [testing-and-automation.md](docs/testing-and-automation.md#ci-as-the-gate)
       also pushes a branch that is not `ci/*`, which needs the owner's
       go-ahead. The owner decides; it has no Q-number. Done when
       testing-and-automation.md records why master stays without a
-      ruleset, or a ruleset that admits the squashed commit is designed,
-      probed and turned on, with its evidence.
+      ruleset, or the ruleset is probed and turned on, with its
+      evidence.
 
 - [ ] Review what the specifications for the owner's answers of 2026-12-12
   read where the answers were silent (M6 task 2D). Each reading is
@@ -4271,6 +4271,15 @@ What M6 built is under Done. What is left of the rules in
       is pinned, the input is a seed of the `settings_toml` fuzz target,
       and a test of `kyubi_settings::toml::parse` gets an error for it.
 
+- [ ] What D93's tools have not been seen to do
+      ([D93](docs/architecture.md#decision-records), 2026-12-17). Not
+      run yet: `just app-install` on Linux with a real build;
+      `on-ci.yml`, which GitHub can start only once it is on the default
+      branch; `ci-macos.yml` closing its own issue; a Windows release
+      build printing to the terminal it was started from, and its dialog
+      when it refuses to start; a fork. Done when each has run and what
+      it showed is recorded here, or a failure is an item of its own.
+
 - [ ] `just quick` misses rustdoc and the fuzz crate
       ([D83](docs/architecture.md#decision-records), 2026-12-13). Twice
       since D83 a change passed `just quick` and failed CI's `lint` job
@@ -4335,8 +4344,8 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] `just fmt` formats every file
       ([D83](docs/architecture.md#decision-records), 2026-12-12). The
-      rule is `just fmt` then `just quick` before every commit, and
-      `just quick` is change-aware, but `just fmt` still runs
+      rule is `just fmt` then `just fast` before every commit (D93), and
+      `just fast` is change-aware, but `just fmt` still runs
       `cargo verus fmt --all` over both workspaces and verusfmt over the
       islands: 218 s on a tree with nothing to format (measured
       2026-12-12 on a Windows development machine shared with other
@@ -8195,6 +8204,21 @@ choices as `D`-records.
 
 ## Done
 
+- [x] Work compiles on CI and lands one feature at a time
+      ([D93](docs/architecture.md#decision-records)). Chosen by the
+      owner on 2026-12-17 and built the same day: `quick.yml` and
+      `quick-verus.yml` check a pushed working branch on Linux alone;
+      `on-ci.yml` runs any command on request; `just land` has CI check
+      the very commit that becomes master; documentation alone compiles
+      nothing; `app.yml` and `just app-install` put the landed app among
+      the user's applications; `just attention` lists what the nightly
+      runs, CodeQL and the security alerts found. Checked: `just
+      land-test` (landing, locks, conflicts, installing and rolling back,
+      against made-up answers from GitHub), `just quick-plan-test`, and a
+      full run of `ci.yml` in its new form (run 49998423702: every job
+      passed, trial jobs included, `gate` after 13.8 minutes with several
+      caches missing). The quick check took 93 s.
+
 - [x] The Suzuri design language
       ([D91](docs/architecture.md#decision-records),
       [design-language.md](docs/design-language.md#the-language-kyubi-uses)).
@@ -10703,7 +10727,7 @@ choices as `D`-records.
       (never turned on; under squash merges it would need the check
       matched some other way). What "Left" names is open in items of its
       own: "Keep the trial `gui-windows` job or drop it" and "Whether
-      master gets a ruleset under D76" (Decisions waiting on the user),
+      master gets a ruleset" (Decisions waiting on the user),
       and "The tor tier in CI" and "`just ctl-fetch` end to end"
       (Workspace).
 

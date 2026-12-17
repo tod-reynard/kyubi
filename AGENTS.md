@@ -227,85 +227,87 @@ unfinished code is an open `TODO.md` item and returns a real error. Any
 
 ## Committing
 
-Commit finished work without waiting to be asked
-([D76, D83](docs/architecture.md#decision-records)): the change-aware
-`just quick` gates every commit, and GitHub CI gates only pushes to
-`origin/master`. A commit waits for no CI run.
+Commit finished work without waiting to be asked. Work compiles on CI,
+and every commit on `origin/master` passed CI whole
+([D93](docs/architecture.md#decision-records)).
 
-**Where you work.** Commit in your assigned git worktree when delegated
-one, otherwise on the checked-out branch. Other agents may be working in
-the same tree concurrently.
+**Where you work.** In the worktree and on the branch your session
+started with. Do not create another worktree for the same task. Other
+agents may share a tree.
 
-**While iterating**, run `just fast` as often as you like: Markdown,
-skills mirror, REUSE, the format check of changed Rust files and the
-Verus API scan, with no cargo build.
+**Nothing compiles on the user's machine** unless the user asks for
+local builds: no `cargo build`, `check`, `clippy` or `nextest`, no
+Verus, no `just quick`, `check`, `test`, `verify` or `e2e`. What builds
+nothing runs here: `just fmt`, `just fast`, the scripts.
 
-**Before every commit**, run `just fmt`, then `just quick`: `just fast`,
-then only the cargo stages that the changes since the merge base with
-`origin/master` can affect (committed, staged, unstaged and untracked
-alike): clippy per workspace with warnings denied, Verus per verified
-crate and its dependents, erasure. It builds in the worktree's own
-`target/quick`, prints which stages run and why, and runs no cargo for
-documentation alone. `just quick-all` runs every stage. Name the stages
-run in the commit message. The CI run before `origin/master` still runs
-every job (e2e tests read `docs/implementation/rust.md` and
-`docs/privacy-and-security.md`).
+**Before every commit**, run `just fmt`, then `just fast`. That is the
+whole local gate.
 
-See [docs/development.md](docs/development.md#just-recipes) for the full
-recipe catalogue and when to run local tiers (`just check`, `just e2e`,
-`just leak-test`, `just fuzz`, `kyubi-ctl` live sessions), and
-[docs/testing-and-automation.md](docs/testing-and-automation.md#what-an-agent-runs-before-committing)
-for per-area rules.
+**While you work**, push your branch whenever you want its state
+checked: `git push -u origin HEAD`. `quick.yml` type-checks and lints
+the workspaces you changed, on Linux, and runs Verus on the verified
+crates you changed. It gates nothing: carry on, and read the result when
+it comes or before you build more on the same code. Batch your edits,
+since each push cancels the run before it.
 
-**A full CI run is your call during the work.** Push to a scratch branch
-when you want one, for instance after adding tests that Verus and
-`just quick` do not run, or to see a full pass:
-`git push origin <sha>:refs/heads/ci/<task>` (a short lowercase slug;
-agents may push `ci/*` without asking). Watch its runs with
-`gh run list --commit <sha> --branch ci/<task>` and
-`gh run watch <id> --exit-status` in the background, or carry on and
-read them later.
+**Anything else that compiles** runs on demand, on Linux or Windows,
+against a pushed branch
+([how](docs/testing-and-automation.md#anything-else-on-ci)): one test, a
+Verus run on one module, a scripted `kyubi-ctl` session, screenshots.
 
-**Landing a finished feature on `origin/master`.** Work in your worktree
-as incremental commits, each after `just quick`. When the feature is
-done, CI checks it once, and only then is it squash-merged:
+```sh
+just gh workflow run on-ci.yml --ref <branch> -f os=linux -f setup=gui -f run='<command>'
+```
 
-1. Rebase your unmerged commits onto a fresh `origin/master`
-   (`git fetch origin master`), and run `just quick` again if the rebase
-   changed anything. If the feature changes unverified code that touches
-   networking, Tor, encryption keys, account separation or what leaves
-   the machine, have the `shell-reviewer` review it once now, and answer
-   each finding ([D90](docs/architecture.md#decision-records)).
-2. Push the tip to `ci/<task>` and wait until every run concludes
-   `success`. On a failure, read `gh run view <id> --log-failed`, fix it
-   in a new commit, and push again. A suspected flake in a test the
-   change cannot reach may be rerun once (`gh run rerun <id> --failed`)
-   and reported; a second failure is a real failure.
-3. Squash the tested tip into one commit with the same tree, without
-   touching a working tree:
-   `git commit-tree <tip>^{tree} -p origin/master -F <message>`, the
-   message summing up the feature and keeping every `Co-Authored-By`
-   trailer. A Verus feature lands as two commits, its frozen spec and
-   then its proof (D71), built the same way.
-4. If `origin/master` has not moved since step 1, push the squashed
-   commit: `git push origin <squash>:refs/heads/master`, then
-   `git push origin --delete ci/<task>`. If it moved, go back to step 1.
-   Do not wait for the run the push to `master` starts; fix a failure
-   there forward.
+For a live session on this machine, build with `-f setup=automation` and
+`-f os=` naming this machine's system, then `just ctl-fetch`. A
+temporary workflow on your branch may do what is missing; leave it out
+of what lands.
 
-Never push to `origin/master` a tree whose CI runs have not all passed,
-never force-push `master`, and never push to another agent's `ci/*`
-branch. Pushing any other branch, force-pushing anything but your own
-`ci/<task>`, or rewriting history already on `master` requires the
-user's go-ahead.
+**Use `just gh`, never plain `gh`.** It names this clone's `origin`. In
+a fork's clone plain `gh` may read and start the runs of the repository
+it was forked from. Everything here happens in `origin`; a fork offers
+its work upstream by pull request.
+
+**Landing a finished feature on `origin/master`.**
+
+1. If it changes unverified code that touches networking, Tor,
+   encryption keys, account separation or what leaves the machine, have
+   the `shell-reviewer` review it once now, and answer each finding
+   ([D90](docs/architecture.md#decision-records)).
+2. Write the commit message to a file outside the tree: it sums up the
+   feature and keeps every `Co-Authored-By` trailer. Run
+   `just land -F <file>` in the background. It waits its turn, makes one
+   commit of your branch on the latest `origin/master`, has CI check
+   that commit and moves `master` to it. A Verus feature lands its
+   frozen spec first (D71): add `--first <spec commit> <message file>`.
+3. If it names a conflict, merge `origin/master` into your branch,
+   resolve, commit and land again. If CI fails, read the log it names,
+   fix the cause in a new commit and land again. A suspected flake in a
+   test the change cannot reach may be landed again once, unchanged, and
+   reported; a second failure is a real failure.
+4. Unless only documentation changed, run `just app-install --wait` in
+   the background, which installs the landed build for the user, and
+   tell them when it is in.
+5. `just land` ends with what GitHub has found on master that no landing
+   waits for: macOS, fuzzing, CodeQL, security alerts. Fix what your
+   change caused and tell the user of the rest. Asked to clear the list,
+   run `just attention` and follow
+   [this](docs/testing-and-automation.md#what-the-runs-after-a-landing-find).
+
+Never push to `origin/master` yourself, never force-push it, and never
+touch `ci/landing` or another agent's branch. Pushing any branch but
+your own or `ci/<task>`, or rewriting history already on `master`,
+requires the user's go-ahead.
 
 **Which paths a commit holds.** Do not create, switch or delete local
-branches, or stash, reset or rewrite history unless asked (except `ci/*`
-pushes, rebasing your own unmerged commits and the squash above). Never
-run `git checkout -- <file>` or `git restore` on files you did not
-create. Commit only your own edited paths, named explicitly after `--`
-(never from `git diff --name-only`); new files need `git add -- <path>`
-first. Inspect diffs of shared files (`docs/architecture.md`,
+branches, or stash, reset or rewrite history unless asked, except to
+rebase your own unlanded commits and, after a landing, to
+`git reset --keep origin/master` in your own worktree. Never run
+`git checkout -- <file>` or `git restore` on files you did not create.
+Commit only your own edited paths, named explicitly after `--` (never
+from `git diff --name-only`); new files need `git add -- <path>` first.
+Inspect diffs of shared files (`docs/architecture.md`,
 `docs/open-questions.md`, `AGENTS.md`, `TODO.md`) before committing; if
 a file contains foreign edits, stage only your hunks and commit without
 a pathspec only after verifying `git diff --cached` holds solely your

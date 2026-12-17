@@ -1,0 +1,276 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Check a finished feature on CI and land it on origin/master (D93; `just land`).
+
+    just land -F <message file>
+    just land --first <rev> <message file> -F <message file>
+
+HEAD's commits become one commit on the latest origin/master, merged with
+whatever landed since the branch began. That commit is pushed to the branch
+`ci/landing`, CI checks it, and the same commit becomes origin/master, so
+every commit on master passed as it is. Nothing in the worktree, its branch
+or its history changes.
+
+One thread lands at a time. `ci/landing` is the lock: it is created only
+where it does not exist, which the server decides, and deleted at the end,
+whatever the end is. Another thread waits for it here, then starts from the
+new origin/master. A lock whose holder died is taken over once its CI run
+has been over for STALE_MINUTES.
+
+`--first <rev> <file>` lands the tree of <rev>, an ancestor of HEAD, as a
+commit of its own before the rest: a Verus feature's frozen spec, then its
+proof (D71). CI checks the second.
+
+After a landing it lists what GitHub has found on master that no landing waits
+for (scripts/attention.py). That changes nothing about the landing.
+
+Exit status: 0 landed; 1 CI failed, with the jobs named; 2 nothing was
+started (a conflict, a dirty worktree, no right to push).
+
+Run it in the background: a run takes about as long as CI's slowest job.
+Standard library, git and gh only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import attention  # noqa: E402
+import origin_repo  # noqa: E402
+
+ROOT = origin_repo.ROOT
+LOCK = "refs/heads/ci/landing"
+POLL_SECONDS = 20
+STALE_MINUTES = 30
+# How long GitHub may take to list the run of a push.
+RUN_APPEARS_MINUTES = 10
+# Jobs of ci.yml that `gate` does not need: a failure there is reported and
+# blocks nothing (docs/testing-and-automation.md, CI matrix).
+TRIAL_JOBS = ("gui-windows", "leak-os-windows", "leak-os-linux")
+
+
+class Stop(Exception):
+    """Ends the landing with an exit status and a reason."""
+
+    def __init__(self, status: int, reason: str) -> None:
+        super().__init__(reason)
+        self.status = status
+
+
+def say(text: str) -> None:
+    print(f"land: {text}", flush=True)
+
+
+def git(*args: str, check: bool = True, **kw: object) -> subprocess.CompletedProcess[str]:
+    done = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", **kw)  # type: ignore[call-overload]
+    if check and done.returncode != 0:
+        raise Stop(2, f"git {args[0]} failed: {done.stderr.strip()}")
+    return done
+
+
+def out(*args: str) -> str:
+    return git(*args).stdout.strip()
+
+
+def gh_json(env: dict[str, str], *args: str) -> object:
+    """gh's JSON output; None when the call failed, which a poll retries."""
+    done = subprocess.run(["gh", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", env=env)
+    if done.returncode != 0:
+        say(f"gh {args[0]} {args[1]} failed, trying again: {done.stderr.strip().splitlines()[-1:]}")
+        return None
+    return json.loads(done.stdout)
+
+
+def merged_tree(base: str, rev: str) -> str:
+    """The tree of `rev` merged into `base`, without touching the worktree."""
+    done = git("merge-tree", "--write-tree", "--name-only", "--no-messages", base, rev, check=False)
+    lines = done.stdout.split("\n")
+    if done.returncode == 1:
+        files = "\n  ".join(line for line in lines[1:] if line)
+        raise Stop(2, "the branch conflicts with origin/master; merge origin/master into it, resolve and "
+                      f"commit, then land again:\n  {files}")
+    if done.returncode != 0:
+        raise Stop(2, f"git merge-tree failed: {done.stderr.strip()}")
+    return lines[0]
+
+
+def commit(tree: str, parent: str, rev: str, message: Path) -> str:
+    """A commit of `tree` on `parent`, dated as `rev`, so the same landing
+    tried twice is the same commit."""
+    date = out("log", "-1", "--format=%cI", rev)
+    env = {**os.environ, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}
+    return git("commit-tree", tree, "-p", parent, "-F", str(message), env=env).stdout.strip()
+
+
+def build(args: argparse.Namespace, head: str, base: str) -> str:
+    """The commit to land on `base`."""
+    parent = base
+    if args.first:
+        rev, message = args.first
+        first = out("rev-parse", "--verify", f"{rev}^{{commit}}")
+        if git("merge-base", "--is-ancestor", first, head, check=False).returncode != 0:
+            raise Stop(2, f"--first {rev} is not an ancestor of HEAD")
+        parent = commit(merged_tree(base, first), base, first, Path(message))
+    tree = merged_tree(base, head)
+    if tree == out("rev-parse", f"{parent}^{{tree}}"):
+        raise Stop(2, "nothing to land: origin/master already holds these changes")
+    return commit(tree, parent, head, Path(args.message))
+
+
+def remote(ref: str) -> str | None:
+    """The commit a branch of origin is at, or None where there is none."""
+    line = out("ls-remote", "origin", ref)
+    return line.split()[0] if line else None
+
+
+def release(sha: str) -> None:
+    """Delete the lock if it is still ours."""
+    git("push", f"--force-with-lease={LOCK}:{sha}", "origin", f":{LOCK}", check=False)
+
+
+def age_minutes(stamp: str) -> float:
+    when = dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    return (dt.datetime.now(dt.timezone.utc) - when).total_seconds() / 60
+
+
+def stale(env: dict[str, str], holder: str) -> bool:
+    """Whether the thread holding the lock is gone: every run of its commit
+    has been over for STALE_MINUTES. Without a run listed it is not judged."""
+    runs = gh_json(env, "run", "list", "--commit", holder, "--json", "status,updatedAt")
+    return (
+        isinstance(runs, list)
+        and bool(runs)
+        and all(r["status"] == "completed" and age_minutes(r["updatedAt"]) > STALE_MINUTES for r in runs)
+    )
+
+
+def acquire(args: argparse.Namespace, env: dict[str, str], head: str) -> tuple[str, str]:
+    """Take the lock with the commit to land: that commit and its base."""
+    waiting_for = None
+    while True:
+        git("fetch", "--quiet", "origin", "+refs/heads/master:refs/remotes/origin/master")
+        base = out("rev-parse", "refs/remotes/origin/master")
+        sha = build(args, head, base)
+        # `--force-with-lease=<ref>:` (an empty expected value) lets the push
+        # through only if the branch does not exist.
+        done = git("push", f"--force-with-lease={LOCK}:", "origin", f"{sha}:{LOCK}", check=False)
+        if done.returncode == 0:
+            return sha, base
+        holder = remote(LOCK)
+        if holder is None:
+            # Released in between, or the push was refused for another reason.
+            if "stale info" in done.stderr or "already exists" in done.stderr:
+                continue
+            raise Stop(2, "origin refused the push. In a clone of a repository you cannot push to, fork it "
+                          f"and make the fork your origin:\n{done.stderr.strip()}")
+        if stale(env, holder):
+            say(f"the thread landing {holder[:9]} is gone; taking its place")
+            release(holder)
+            continue
+        if holder != waiting_for:
+            say(f"another thread is landing {holder[:9]}; waiting for it")
+            waiting_for = holder
+        time.sleep(POLL_SECONDS)
+
+
+def watch(env: dict[str, str], sha: str) -> None:
+    """Wait until the gate and every other workflow of the push have passed.
+    The first failure ends it, so the lock is free for the next thread."""
+    pushed = time.monotonic()
+    while True:
+        runs = gh_json(env, "run", "list", "--commit", sha, "--branch", "ci/landing", "--json",
+                       "databaseId,workflowName,status,conclusion,event")
+        latest: dict[str, dict] = {}
+        for run in runs if isinstance(runs, list) else []:
+            known = latest.get(run["workflowName"])
+            if run["event"] == "push" and (known is None or run["databaseId"] > known["databaseId"]):
+                latest[run["workflowName"]] = run
+        ci = latest.pop("ci", None)
+        if ci is None:
+            if time.monotonic() - pushed > RUN_APPEARS_MINUTES * 60:
+                raise Stop(1, "no CI run appeared for the push. In a new fork, enable Actions on its Actions tab")
+            time.sleep(POLL_SECONDS)
+            continue
+        view = gh_json(env, "run", "view", str(ci["databaseId"]), "--json", "jobs")
+        jobs = view["jobs"] if isinstance(view, dict) else []
+        bad = ("failure", "cancelled", "timed_out", "startup_failure", "action_required")
+        # A finished job's log by itself: gh shows a run's logs only once the
+        # whole run is over.
+        failed = {j["name"]: f"api repos/{{owner}}/{{repo}}/actions/jobs/{j['databaseId']}/logs"
+                  for j in jobs if j["conclusion"] in bad and j["name"] not in TRIAL_JOBS}
+        failed |= {name: f"run view {run['databaseId']} --log-failed"
+                   for name, run in latest.items() if run["conclusion"] in bad}
+        if len(failed) > 1:
+            failed.pop("gate", None)
+        if failed:
+            logs = "\n  ".join(f"just gh {command}" for command in failed.values())
+            raise Stop(1, f"CI failed on {sha[:9]}: {', '.join(failed)}. Read:\n  {logs}")
+        gate = any(j["name"] == "gate" and j["conclusion"] == "success" for j in jobs)
+        if gate and all(run["status"] == "completed" for run in latest.values()):
+            for job in jobs:
+                if job["name"] in TRIAL_JOBS and job["conclusion"] != "success":
+                    say(f"note: the trial job {job['name']} is {job['conclusion'] or job['status']}; "
+                        f"it blocks nothing (run {ci['databaseId']})")
+            return
+        time.sleep(POLL_SECONDS)
+
+
+def land(args: argparse.Namespace) -> int:
+    for message in (args.message, *(args.first[1:] if args.first else ())):
+        if not Path(message).is_file() or not Path(message).read_text(encoding="utf-8").strip():
+            raise Stop(2, f"{message} is not a commit message file")
+    if out("status", "--porcelain", "--untracked-files=no"):
+        raise Stop(2, "the worktree has uncommitted changes, which would not land; commit them first")
+    env = origin_repo.environment()
+    head = out("rev-parse", "HEAD")
+    sha, base = acquire(args, env, head)
+    try:
+        say(f"CI checks {sha[:9]} on master {base[:9]} in {env['GH_REPO']}")
+        watch(env, sha)
+        if remote(LOCK) != sha:
+            raise Stop(1, "ci/landing changed hands while CI ran; land again")
+        done = git("push", "origin", f"{sha}:refs/heads/master", check=False)
+        if done.returncode != 0:
+            raise Stop(1, f"master moved without this lock, or refused the push; land again:\n{done.stderr.strip()}")
+        git("fetch", "--quiet", "origin", "+refs/heads/master:refs/remotes/origin/master", check=False)
+    finally:
+        release(sha)
+    branch = git("symbolic-ref", "--quiet", "--short", "HEAD", check=False).stdout.strip()
+    copy = remote(f"refs/heads/{branch}") if branch not in ("", "master", "main") else None
+    # Origin's copy of the branch goes, if all it holds has landed.
+    if copy is not None and git("merge-base", "--is-ancestor", copy, head, check=False).returncode == 0:
+        git("push", f"--force-with-lease=refs/heads/{branch}:{copy}", "origin", f":refs/heads/{branch}", check=False)
+    say(f"landed {sha} on master")
+    say("to install it: just app-install --wait")
+    say("to go on in this worktree: git reset --keep origin/master")
+    attention.show(env)
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="just land", description=(__doc__ or "").splitlines()[0])
+    ap.add_argument("-F", "--message", required=True, metavar="FILE", help="the commit message")
+    ap.add_argument("--first", nargs=2, metavar=("REV", "FILE"),
+                    help="land this ancestor of HEAD as a commit of its own first (a frozen spec, D71)")
+    args = ap.parse_args()
+    try:
+        return land(args)
+    except Stop as stop:
+        print(f"land: {stop}", file=sys.stderr, flush=True)
+        return stop.status
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

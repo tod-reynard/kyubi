@@ -161,6 +161,16 @@ def part_one() -> None:
          "--paths", "-"],
         input=b"justfile\n", capture_output=True, check=True,
     ).stdout
+    for label, paths, want in [
+        ("documentation alone is documentation alone", ["docs/architecture.md", "AGENTS.md", ".claude/agents/a.md"], "true"),
+        ("a workflow is not", ["docs/architecture.md", ".github/workflows/ci.yml"], "false"),
+        ("a script is not", ["scripts/land.py"], "false"),
+        ("a Markdown file inside a crate is not", ["crates/kyubi-ui/README.md"], "false"),
+        ("no change is not", [], "false"),
+    ]:
+        with cargo(NO_CARGO):
+            status, text, err = main_of(ROOT, "--docs-only", "--paths", "-", stdin="\n".join(paths))
+        expect(f"docs-only: {label}", (status, text.strip()), (0, want), err)
     expect("the stages print one a line, with no carriage return",
            (b"\r" in out, set(out.decode().split("\n")) - {""}), (False, ALL), out.decode(errors="replace"))
 
@@ -251,6 +261,8 @@ def part_three() -> None:
             expect("git: without origin/master every stage runs", got, ALL, report)
             if "no merge base" not in report:
                 failures.append(f"git: the report does not say there is no merge base:\n{report}")
+            status, out, err = main_of(repo, "--docs-only")
+            expect("git: and the change is not documentation alone", (status, out.strip()), (0, "false"), err)
             status, out, err = main_of(repo, "--fmt-check", "--dry-run")
             expect("git: and the whole format check is asked for", status, qp.FMT_EVERYTHING, err)
 

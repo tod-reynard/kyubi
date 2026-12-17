@@ -1854,7 +1854,10 @@ document in brackets at the end of an entry is the one that raised it.
   Pro, Team or Enterprise account
   ([changelog](https://github.blog/changelog/2025-11-20-github-actions-cache-size-can-now-exceed-10-gb-per-repository/),
   [billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions),
-  read 2026-12-12)? [D83, testing-and-automation.md]
+  read 2026-12-12)? Some caches are shared since D93 (the two test jobs
+  of a system, and gui with leak-os and a11y-linux), so the total has to
+  be measured again before choosing. [D83, D93,
+  testing-and-automation.md]
 
 - **Q263. Are hint rows read right?** The answer to Q145 groups hint
   targets into rows, "targets whose vertical extents overlap", and the

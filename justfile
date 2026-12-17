@@ -1,7 +1,9 @@
 # Kyubi. Recipes for both Cargo workspaces (the root and tor/, D5), the lint
-# canary, REUSE and the Markdown. `just fast` while iterating, `just fmt` then
-# `just quick` before a commit, CI before master (AGENTS.md, Committing; D76,
-# D83). Recipes run under sh; on Windows that is Git for Windows' sh, where
+# canary, REUSE and the Markdown. Work compiles on CI (D93): `just fmt` and
+# `just fast` before a commit, quick.yml on a push, `just land` to
+# check and land a feature, `just app-install` to install what landed
+# (AGENTS.md, Committing). The recipes that compile are what CI runs, and work
+# here too for whoever prefers local builds. Recipes run under sh; on Windows that is Git for Windows' sh, where
 # rustc still finds MSVC's link.exe itself.
 
 # rumdl, the Markdown formatter and linter, pinned and run through uvx.
@@ -57,7 +59,7 @@ check: sweep md-check skills-check reuse fmt-check lint deny test verify erasure
 # `just quick` runs them first; `just fast all` checks the format of every file.
 fast scope="changed": md-check skills-check reuse (fmt-check-changed scope) api-check
 
-# The check before every commit (D83): `just fast`, then the cargo stages the
+# `just fast`, then the cargo stages the
 # branch's changes can affect, and only those: clippy on the root workspace
 # and on tor/ with warnings denied, `just verus` on each crate of `verified`
 # and `just erase` on each of `erased`. scripts/quick-plan.py compares the
@@ -68,7 +70,8 @@ fast scope="changed": md-check skills-check reuse (fmt-check-changed scope) api-
 # worktree's own, <worktree>/target/quick (KYUBI_QUICK_TARGET names another;
 # scripts/quick-target.sh). A new one is seeded with the main checkout's units
 # of the registry crates (scripts/quick-seed.py); it is swept first once a
-# day. Nothing links GPUI or matrix-sdk and no test runs: CI does that.
+# day. Nothing links GPUI or matrix-sdk and no test runs: CI does that. Since
+# D93 quick.yml runs its stages on CI instead.
 quick scope="changed": (fast scope)
     #!/usr/bin/env sh
     set -eu
@@ -98,15 +101,37 @@ quick scope="changed": (fast scope)
     fi
     export CARGO_TARGET_DIR="$dir"
     echo "quick: the cargo stages in $dir"
+    for stage in $stages; do just stage "$stage"; done
+
+# One cargo stage of `just quick`, as scripts/quick-plan.py names it:
+# clippy-root, clippy-tor, verus:<crate> or erasure:<crate>. quick.yml runs
+# the stages one by one on CI (D93).
+stage name:
+    #!/usr/bin/env sh
+    set -eu
+    stage="{{ name }}"
+    case "$stage" in
+        clippy-root) (set -x; cargo clippy --workspace --all-targets --all-features --locked) ;;
+        clippy-tor) (set -x; cargo clippy --workspace --all-targets --all-features --locked --manifest-path tor/Cargo.toml) ;;
+        verus:*) just verus "${stage#verus:}" ;;
+        erasure:*) just erase "${stage#erasure:}" ;;
+        *) echo "quick: unknown stage $stage" >&2; exit 1 ;;
+    esac
+
+# The stages of `just quick` the branch's changes can affect, of the kinds
+# named (clippy, verus, erasure), on one line: what each job of quick.yml
+# runs. The plan and its reasons go to stderr.
+quick-stages +kinds:
+    #!/usr/bin/env sh
+    set -eu
+    stages=$(uv run --no-project python scripts/quick-plan.py --verified "{{ verified }}" --erased "{{ erased }}")
+    out=
     for stage in $stages; do
-        case "$stage" in
-            clippy-root) (set -x; cargo clippy --workspace --all-targets --all-features --locked) ;;
-            clippy-tor) (set -x; cargo clippy --workspace --all-targets --all-features --locked --manifest-path tor/Cargo.toml) ;;
-            verus:*) just verus "${stage#verus:}" ;;
-            erasure:*) just erase "${stage#erasure:}" ;;
-            *) echo "quick: unknown stage $stage" >&2; exit 1 ;;
-        esac
+        for kind in {{ kinds }}; do
+            case "$stage" in "$kind"[-:]*) out="$out $stage" ;; esac
+        done
     done
+    echo "${out# }"
 
 # Every stage of `just quick`, whatever changed.
 quick-all: (quick "all")
@@ -116,6 +141,12 @@ quick-all: (quick "all")
 # D83). CI's verify jobs run it.
 quick-plan-test:
     uv run --no-project python scripts/quick-plan-test.py
+
+# Test `just land` and `just app-install` in throwaway repositories and
+# directories, with GitHub's answers made up (scripts/land-test.py, D93). CI's
+# verify jobs run it.
+land-test:
+    uv run --no-project python scripts/land-test.py
 
 # Test that `just quick` gives each git worktree its own target directory and
 # result, in a throwaway repository with two worktrees
@@ -364,10 +395,47 @@ e2e-down *args:
 automation-build profile="dev":
     sh e2e/harness/automation-build.sh {{ profile }}
 
-# Install CI's Windows automation build of a pushed commit (HEAD by default)
-# in target/kyubi-ctl/bin/dev/, where `kyubi-ctl launch` takes it, with
-# kyubi-ctl.exe and the seeder beside it, so a live session needs no local
-# build (scripts/ctl-fetch.sh). Needs `gh`, logged in.
+# Check HEAD on CI as one squashed commit on the latest origin/master, and
+# move master to it once everything passed (D93; scripts/land.py). It waits
+# while another thread lands, changes nothing in the worktree, and takes the
+# length of a CI run, so run it in the background. `-F <file>` is the commit
+# message; `--first <rev> <file>` lands a frozen spec as a commit of its own.
+[positional-arguments]
+[script("uv", "run", "--no-project", "python")]
+land *args:
+    import subprocess, sys
+    sys.exit(subprocess.run([sys.executable, "scripts/land.py", *sys.argv[1:]]).returncode)
+
+# List what GitHub has found wrong with master that no landing waits for:
+# failed nightly and after-landing runs, the issues workflows filed, and open
+# security alerts (D93; scripts/attention.py). `just land` ends with it.
+attention:
+    uv run --no-project python scripts/attention.py
+
+# gh on this clone's own repository, origin's. In a fork's clone plain `gh`
+# may read and start the runs of the repository it was forked from. Python runs
+# this recipe, `land` and `app-install` rather than sh, since the sh of Git for
+# Windows would rewrite arguments such as `{owner}` and C:\path.
+[positional-arguments]
+[script("uv", "run", "--no-project", "python")]
+gh *args:
+    import subprocess, sys
+    sys.exit(subprocess.run([sys.executable, "scripts/origin_repo.py", "gh", *sys.argv[1:]]).returncode)
+
+# Install the app CI built from master as a normal app for this user, on
+# Windows or Linux, with a menu entry (D93; scripts/app-install.py). `--wait`
+# waits for the build of origin/master, `--rollback` returns to the version before.
+[positional-arguments]
+[script("uv", "run", "--no-project", "python")]
+app-install *args:
+    import subprocess, sys
+    sys.exit(subprocess.run([sys.executable, "scripts/app-install.py", *sys.argv[1:]]).returncode)
+
+# Install CI's automation build of a pushed commit (HEAD by default) for this
+# machine's system in target/kyubi-ctl/bin/dev/, where `kyubi-ctl launch`
+# takes it, with kyubi-ctl and the seeder beside it, so a live session needs
+# no local build (scripts/ctl-fetch.sh). on-ci.yml makes the build on request,
+# and ci.yml makes the Windows one. Needs `gh`, logged in.
 ctl-fetch commit="HEAD":
     sh scripts/ctl-fetch.sh {{ commit }}
 
@@ -380,7 +448,8 @@ ctl *args:
     #!/usr/bin/env sh
     exe=target/debug/kyubi-ctl
     [ -f "$exe.exe" ] && exe=$exe.exe
-    [ -f "$exe" ] || exe=target/kyubi-ctl/bin/dev/kyubi-ctl.exe
+    [ -f "$exe" ] || exe=target/kyubi-ctl/bin/dev/kyubi-ctl
+    [ -f "$exe.exe" ] && exe=$exe.exe
     if [ ! -f "$exe" ]; then
         echo '{"error":{"kind":"NotAutomationBuild","message":"no kyubi-ctl; run `just automation-build` or `just ctl-fetch`"}}'
         exit 3
