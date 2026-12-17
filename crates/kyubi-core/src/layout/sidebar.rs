@@ -1,0 +1,309 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The navigator's sidebar (docs/verification.md, component 43; D94): when
+//! the left dock is one, and what the shell does with an edit that would
+//! end it. [`Layout`] itself knows no sidebar and refuses nothing for it:
+//! the shell asks [`Layout::sidebar_answer`] first.
+#[cfg(verus_only)]
+use super::links::link_post;
+#[cfg(verus_only)]
+use super::local::*;
+#[cfg(verus_only)]
+use super::model::*;
+#[cfg(verus_only)]
+use super::moves::*;
+#[cfg(verus_only)]
+use super::ops::*;
+#[cfg(verus_only)]
+use super::repair::*;
+#[cfg(verus_only)]
+use super::*;
+use super::{ContextKey, Layout, NodeId, PanelId, Region};
+use vstd::prelude::*;
+
+verus! {
+
+/// A layout edit that could end the sidebar, as the shell is about to run
+/// it. The shell asks about no other: focus, and showing, hiding and
+/// resizing a dock, leave the trees alone.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SidebarEdit {
+    /// [`Layout::split`] of this group.
+    Split(NodeId),
+    /// [`Layout::split_out`] of this panel.
+    SplitOut(PanelId),
+    /// [`Layout::toggle_zoom`] of this group.
+    Zoom(NodeId),
+    /// [`Layout::collapse`] of this group.
+    Collapse(NodeId),
+    /// [`Layout::close`] of this panel.
+    Close(PanelId),
+    /// [`Layout::close_group`] of this group.
+    CloseGroup(NodeId),
+    /// [`Layout::move_panel`] of this panel into this region.
+    MovePanel(PanelId, Region),
+    /// [`Layout::move_group`] of this group into this region.
+    MoveGroup(NodeId, Region),
+    /// [`Layout::link`] of a target link that names this group.
+    Target(NodeId),
+}
+
+/// What the shell does with a [`SidebarEdit`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SidebarAnswer {
+    /// Run the edit. The layout's own rules still decide whether it
+    /// succeeds.
+    Run,
+    /// Hide the left dock instead, and do not run the edit.
+    HideDock,
+    /// Do nothing: the edit would end the sidebar.
+    Refused,
+}
+
+/// SB-1. The sidebar's tab group: the root of the left dock, when that root
+/// is a tab group whose only panel shows `navigator`.
+pub closed spec fn spec_sidebar(m: LayoutModel, navigator: ContextKey) -> Option<NodeId> {
+    let root = m.roots[Region::Left];
+    if m.roots.contains_key(Region::Left) && m.is_group(root) && m.tabs(root).len() == 1
+        && m.info[m.tabs(root)[0]].facts.context == navigator {
+        Some(root)
+    } else {
+        None
+    }
+}
+
+/// `p` is a panel of the workspace, in tab group `g`.
+closed spec fn spec_in_group(m: LayoutModel, p: PanelId, g: NodeId) -> bool {
+    m.info.contains_key(p) && m.info[p].group == g
+}
+
+/// SB-2 to SB-5. The answer to `edit`, by whether what it names is the
+/// sidebar's group or the panel in it. An ID that names nothing is neither.
+pub closed spec fn spec_sidebar_answer(
+    m: LayoutModel,
+    navigator: ContextKey,
+    edit: SidebarEdit,
+) -> SidebarAnswer {
+    match spec_sidebar(m, navigator) {
+        None => SidebarAnswer::Run,
+        Some(g) => {
+            let refused = match edit {
+                SidebarEdit::Split(n) => n == g,
+                SidebarEdit::SplitOut(p) => spec_in_group(m, p, g),
+                // Where the group is zoomed, the edit takes the zoom off.
+                SidebarEdit::Zoom(n) => n == g && m.zoomed != Some(g),
+                SidebarEdit::Collapse(n) => n == g,
+                SidebarEdit::MovePanel(p, to) => spec_in_group(m, p, g) || (m.info.contains_key(p)
+                    && to is Left),
+                SidebarEdit::MoveGroup(n, to) => n == g || (m.is_group(n) && to is Left),
+                SidebarEdit::Target(n) => n == g,
+                SidebarEdit::Close(_) | SidebarEdit::CloseGroup(_) => false,
+            };
+            let hides = match edit {
+                SidebarEdit::Close(p) => spec_in_group(m, p, g),
+                SidebarEdit::CloseGroup(n) => n == g,
+                _ => false,
+            };
+            if refused {
+                SidebarAnswer::Refused
+            } else if hides {
+                SidebarAnswer::HideDock
+            } else {
+                SidebarAnswer::Run
+            }
+        },
+    }
+}
+
+/// `n` is a live tab group of the left dock.
+pub open spec fn left_group(m: LayoutModel, n: NodeId) -> bool {
+    m.is_group(n) && m.region_of(n) is Left
+}
+
+/// `p` is a panel of the left dock.
+pub open spec fn left_panel(m: LayoutModel, p: PanelId) -> bool {
+    m.info.contains_key(p) && m.panel_region(p) is Left
+}
+
+impl Layout {
+    /// The sidebar's tab group, or nothing when the left dock is none.
+    /// `navigator` is the context key of the navigator's panel, which the
+    /// shell interned: the core knows no kinds of view.
+    ///
+    /// SB-1: the left dock is the navigator's sidebar exactly when its root
+    /// is a tab group that holds one panel, and that panel shows
+    /// `navigator`. An empty dock, a split, a group of several tabs and
+    /// another view are no sidebar. Whether the dock is shown does not
+    /// matter. SB-7: there is no precondition, and nothing panics.
+    pub fn sidebar(&self, navigator: ContextKey) -> (r: Option<NodeId>)
+        ensures
+            r == spec_sidebar(self@.now, navigator),
+    {
+        // A stub (D71): the verus-prover writes the body. It sees no
+        // sidebar, which the contract refuses where one stands. It reads
+        // its arguments so that the build without Verus has none unused.
+        let _ = (self, navigator);
+        None
+    }
+
+    /// What the shell does with `edit`, asked before it runs it. Nothing
+    /// changes here.
+    ///
+    /// - SB-2: with no sidebar ([`Self::sidebar`]), every edit runs.
+    /// - SB-3: while it stands, these are refused: splitting, zooming,
+    ///   collapsing or moving its group, splitting out or moving its panel,
+    ///   moving any other panel or group into the left dock, and making its
+    ///   group the target of a link. Taking a zoom off its group runs.
+    /// - SB-4: closing its panel or its group hides the left dock instead,
+    ///   so the navigator is never closed.
+    /// - SB-5: every other edit runs, one that names nothing live included:
+    ///   the layout refuses it as stale (LT-10).
+    /// - SB-7: there is no precondition, and nothing panics.
+    pub fn sidebar_answer(&self, navigator: ContextKey, edit: SidebarEdit) -> (r: SidebarAnswer)
+        ensures
+            r == spec_sidebar_answer(self@.now, navigator, edit),
+            // SB-2. With no sidebar, every edit runs.
+            spec_sidebar(self@.now, navigator) is None ==> r is Run,
+            // SB-3. Refused: what would change the left dock's tree, zoom on
+            // it, or open into it, told by regions.
+            r is Refused <==> (spec_sidebar(self@.now, navigator) is Some && match edit {
+                SidebarEdit::Split(n) => left_group(self@.now, n),
+                SidebarEdit::SplitOut(p) => left_panel(self@.now, p),
+                SidebarEdit::Zoom(n) => left_group(self@.now, n) && self@.now.zoomed != Some(n),
+                SidebarEdit::Collapse(n) => left_group(self@.now, n),
+                SidebarEdit::Close(_) => false,
+                SidebarEdit::CloseGroup(_) => false,
+                SidebarEdit::MovePanel(p, to) => left_panel(self@.now, p) || (
+                self@.now.info.contains_key(p) && to == Region::Left),
+                SidebarEdit::MoveGroup(n, to) => left_group(self@.now, n) || (self@.now.is_group(n)
+                    && to == Region::Left),
+                SidebarEdit::Target(n) => left_group(self@.now, n),
+            }),
+            // SB-4. The dock is hidden for a close in it, and for nothing
+            // else.
+            r is HideDock <==> (spec_sidebar(self@.now, navigator) is Some && match edit {
+                SidebarEdit::Close(p) => left_panel(self@.now, p),
+                SidebarEdit::CloseGroup(n) => left_group(self@.now, n),
+                _ => false,
+            }),
+    {
+        // A stub (D71): the verus-prover writes the body. It refuses every
+        // edit, which the contract refuses. It reads its arguments so that
+        // the build without Verus has none unused.
+        let _ = (self, navigator, edit);
+        SidebarAnswer::Refused
+    }
+}
+
+/// SB-1, told by panels. Where the sidebar stands, its group holds the
+/// left dock's one panel, and that panel shows the navigator. And a panel
+/// that shows the navigator, alone in a group that is the left dock's root,
+/// makes that group the sidebar.
+pub proof fn lemma_sb1_the_left_docks_only_panel(m: LayoutModel, navigator: ContextKey)
+    requires
+        m.wf(),
+    ensures
+        spec_sidebar(m, navigator) matches Some(g) ==> {
+            &&& left_group(m, g)
+            &&& m.tabs(g).len() == 1
+            &&& left_panel(m, m.tabs(g)[0])
+            &&& forall|q: PanelId| #[trigger]
+                left_panel(m, q) ==> q == m.tabs(g)[0] && m.info[q].facts.context == navigator
+        },
+        forall|p: PanelId| #[trigger]
+            left_panel(m, p) && m.info[p].facts.context == navigator
+                && m.nodes[m.info[p].group].parent is None && m.tabs(m.info[p].group).len() == 1
+                ==> spec_sidebar(m, navigator) == Some(m.info[p].group),
+{
+}
+
+/// SB-5. An ID that names no panel, or no tab group, is not the sidebar's,
+/// whatever the region asked for: the edit runs, and the layout says why it
+/// refuses it.
+pub proof fn lemma_sb5_a_stale_id_runs(
+    m: LayoutModel,
+    navigator: ContextKey,
+    p: PanelId,
+    n: NodeId,
+    to: Region,
+)
+    requires
+        m.wf(),
+        !m.info.contains_key(p),
+        !m.is_group(n),
+    ensures
+        spec_sidebar_answer(m, navigator, SidebarEdit::SplitOut(p)) is Run,
+        spec_sidebar_answer(m, navigator, SidebarEdit::Close(p)) is Run,
+        spec_sidebar_answer(m, navigator, SidebarEdit::MovePanel(p, to)) is Run,
+        spec_sidebar_answer(m, navigator, SidebarEdit::Split(n)) is Run,
+        spec_sidebar_answer(m, navigator, SidebarEdit::Zoom(n)) is Run,
+        spec_sidebar_answer(m, navigator, SidebarEdit::Collapse(n)) is Run,
+        spec_sidebar_answer(m, navigator, SidebarEdit::CloseGroup(n)) is Run,
+        spec_sidebar_answer(m, navigator, SidebarEdit::MoveGroup(n, to)) is Run,
+        spec_sidebar_answer(m, navigator, SidebarEdit::Target(n)) is Run,
+{
+}
+
+/// `m2` is what `m` becomes when the layout carries out `edit`, as far as
+/// the contract of its edit says. Of the two moves it says nothing: their
+/// contracts do not state that a region the move does not touch keeps its
+/// tree.
+pub open spec fn edit_done(m: LayoutModel, m2: LayoutModel, edit: SidebarEdit) -> bool {
+    match edit {
+        SidebarEdit::Split(n) => m.is_group(n) && exists|p: PanelId, facts: PanelFacts, next: nat|
+         #[trigger]
+            split_post(m, m2, n, p, facts, next),
+        SidebarEdit::SplitOut(p) => m.info.contains_key(p) && exists|h: NodeId| #[trigger]
+            split_out_post(m, m2, p, h),
+        SidebarEdit::Zoom(n) => m.is_group(n) && if m.zoomed == Some(n) {
+            m2 == (LayoutModel { zoomed: None, ..m })
+        } else {
+            m2.zoomed == Some(n) && focused_post(
+                m,
+                LayoutModel { zoomed: zoom_after(m, n), ..m2 },
+                n,
+            )
+        },
+        SidebarEdit::Collapse(n) => m.is_group(n) && collapse_post(m, m2, n),
+        SidebarEdit::Close(p) => m.info.contains_key(p) && exists|
+            next: nat,
+            key: ContextKey,
+            start: Option<PanelId>,
+        | #[trigger]
+            close_post(m, m2, p, next, key, start),
+        SidebarEdit::CloseGroup(n) => m.is_group(n) && exists|
+            next: nat,
+            next2: nat,
+            key: ContextKey,
+            start: Option<PanelId>,
+        | #[trigger]
+            close_all_post(m, m2, m.tabs(n), m.nodes[n].region, next, next2, key, start),
+        SidebarEdit::Target(n) => m.is_group(n) && exists|from: PanelId|
+            m.info.contains_key(from) && #[trigger] link_post(m, m2, Link::Target { from, to: n }),
+        SidebarEdit::MovePanel(_, _) | SidebarEdit::MoveGroup(_, _) => true,
+    }
+}
+
+/// SB-6. An edit the answer lets run leaves the sidebar standing, in the
+/// same group, once the layout has carried it out. The two moves are left
+/// out ([`edit_done`]).
+pub proof fn lemma_sb6_an_edit_that_runs_keeps_the_sidebar(
+    m: LayoutModel,
+    m2: LayoutModel,
+    navigator: ContextKey,
+    edit: SidebarEdit,
+)
+    requires
+        m.wf(),
+        m2.wf(),
+        spec_sidebar(m, navigator) is Some,
+        spec_sidebar_answer(m, navigator, edit) is Run,
+        edit_done(m, m2, edit),
+        !(edit is MovePanel),
+        !(edit is MoveGroup),
+    ensures
+        spec_sidebar(m2, navigator) == spec_sidebar(m, navigator),
+{
+}
+
+} // verus!
