@@ -1,7 +1,9 @@
 # Plan: reconciling the navigator with free split panels
 
-Status: **proposed** (researched 2026-12-08). No code depends on this
-plan yet. Tracked in
+Status: **partly adopted** (researched 2026-12-08). Its navigator was
+built on 2026-12-16 ([D91, D94](../architecture.md#decision-records)),
+its preview tabs and its drag and drop on 2026-12-17 (D99, D100). The
+rest is **proposed** and no code depends on it. Tracked in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
 
 Terminology follows the glossary in

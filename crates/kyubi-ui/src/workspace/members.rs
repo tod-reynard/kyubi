@@ -477,6 +477,16 @@ impl Workspace {
             per_room: true,
         };
         self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        self.follow_members(account, room, cx);
+    }
+
+    /// Follows the members of (account, room) unless they are already.
+    pub(super) fn follow_members(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        cx: &mut Context<'_, Self>,
+    ) {
         if !self.members.lists.contains_key(&(account, room)) {
             self.ask_members(account, room, MembersCommand::Open { room }, cx);
         }

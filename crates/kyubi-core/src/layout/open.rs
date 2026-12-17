@@ -178,15 +178,6 @@ pub open spec fn default_target(m: LayoutModel, from: PanelId) -> OpenTarget {
     }
 }
 
-/// The mark an open of this kind sets, and the one it replaces.
-pub open spec fn mark_kind(kind: OpenKind) -> OpenedAs {
-    if kind is Thread {
-        OpenedAs::Thread
-    } else {
-        OpenedAs::Preview
-    }
-}
-
 /// LT-16: a region an open from `from` may land in: the centre, or the dock
 /// that holds the group `from`'s target link names.
 pub open spec fn allowed_region(m: LayoutModel, from: PanelId, r: Region) -> bool {
@@ -223,33 +214,40 @@ pub open spec fn land_at(m: LayoutModel, t: OpenTarget, kind: OpenKind) -> OpenP
 /// Rules 2 to 6 of "Where an open lands", for a context that is not open.
 ///
 /// A thread lands in the timeline's thread place, where it replaces the
-/// timeline's marked thread panel if that is still there (LT-30). Any other
-/// open replaces the opener's preview, when the preview is where the rules
-/// allow an open to land (LT-20, LT-16). Otherwise the open lands in the
-/// group the opener's target link names, else in the default target.
+/// timeline's marked thread panel if that is still there (LT-30). A preview
+/// replaces the opener's preview, when that is where the rules allow an
+/// open to land (LT-20, LT-16). In every other case, and for an open of any
+/// other kind always, the open lands in the group the opener's target link
+/// names, else in the default target: a panel that is kept takes no
+/// preview's place (rule 4).
 pub open spec fn create_plan(m: LayoutModel, from: PanelId, kind: OpenKind) -> OpenPlan {
-    let old = marked_by(m, from, mark_kind(kind));
     let link = link_target(m, from);
-    if kind is Thread {
-        match link {
-            Some(t) => if old is Some && old.unwrap() != from && m.info[old.unwrap()].group == t {
+    let lands = match link {
+        Some(t) => land_in(m, t, kind),
+        None => land_at(m, default_target(m, from), kind),
+    };
+    match kind {
+        OpenKind::Preview => {
+            let old = marked_by(m, from, OpenedAs::Preview);
+            if old is Some && old.unwrap() != from && allowed_region(
+                m,
+                from,
+                m.panel_region(old.unwrap()),
+            ) {
                 OpenPlan::Replace(old.unwrap())
             } else {
-                land_in(m, t, kind)
-            },
-            None => land_at(m, default_target(m, from), kind),
-        }
-    } else if old is Some && old.unwrap() != from && allowed_region(
-        m,
-        from,
-        m.panel_region(old.unwrap()),
-    ) {
-        OpenPlan::Replace(old.unwrap())
-    } else {
-        match link {
-            Some(t) => land_in(m, t, kind),
-            None => land_at(m, default_target(m, from), kind),
-        }
+                lands
+            }
+        },
+        OpenKind::Thread => {
+            let old = marked_by(m, from, OpenedAs::Thread);
+            if old is Some && old.unwrap() != from && link == Some(m.info[old.unwrap()].group) {
+                OpenPlan::Replace(old.unwrap())
+            } else {
+                lands
+            }
+        },
+        _ => lands,
     }
 }
 
@@ -315,10 +313,21 @@ pub open spec fn refocus(m: LayoutModel, q: NodeId) -> LayoutModel {
     }
 }
 
+/// LT-35: what a jump to a context that panel `q` already shows does.
+/// `q`'s tab is activated, its group is focused and its region shown. No
+/// panel is made or closed, the links are as they were, and no mark
+/// changes: the jump only moves focus, which ends no preview (LT-20, D99).
+pub open spec fn jump_focus_post(m: LayoutModel, m2: LayoutModel, q: PanelId) -> bool {
+    let g = m.info[q].group;
+    let i = m.tabs(g).index_of(q);
+    m2 == refocus(LayoutModel { nodes: with_kind(m, g, with_active(m, g, i as nat)), ..m }, g)
+}
+
 /// LT-19: what `open` does to a context that panel `q` already shows. `q`'s
 /// tab is activated, its group is focused and its region shown, and a
-/// preview mark on `q` ends because focus enters it. No panel is made or
-/// closed, and the links are as they were.
+/// preview mark on `q` ends: to open a context that a preview shows is one
+/// of the ways to keep it (LT-20, D99), as a double click on its room does.
+/// No panel is made or closed, and the links are as they were.
 pub open spec fn open_focus_post(m: LayoutModel, m2: LayoutModel, q: PanelId) -> bool {
     let g = m.info[q].group;
     let i = m.tabs(g).index_of(q);
@@ -399,18 +408,13 @@ pub open spec fn placed(m: LayoutModel, m2: LayoutModel, plan: OpenPlan, p: Pane
     }
 }
 
-/// The mark of the panel an open of `kind` made in group `h` (LT-20,
-/// LT-30): the opener's preview, unless it landed in the focused group,
-/// where focus is in it at once; or the timeline's thread panel.
-pub open spec fn open_mark(m: LayoutModel, from: PanelId, kind: OpenKind, h: NodeId) -> Option<
-    (PanelId, OpenedAs),
-> {
+/// The mark of the panel an open of `kind` made (LT-20, LT-30): the
+/// opener's preview, wherever it landed, the focused group included (D99);
+/// or the timeline's thread panel. An open of any other kind sets none. It
+/// is also the mark the open takes from the panel that carried it.
+pub open spec fn open_mark(from: PanelId, kind: OpenKind) -> Option<(PanelId, OpenedAs)> {
     match kind {
-        OpenKind::Preview => if h == m.focus {
-            None
-        } else {
-            Some((from, OpenedAs::Preview))
-        },
+        OpenKind::Preview => Some((from, OpenedAs::Preview)),
         OpenKind::Thread => Some((from, OpenedAs::Thread)),
         _ => None,
     }
@@ -420,13 +424,16 @@ pub open spec fn open_mark(m: LayoutModel, from: PanelId, kind: OpenKind, h: Nod
 ///
 /// `p` is fresh, has `facts`, and is the active tab of the group the plan
 /// put it in. It is marked as the opener's preview or thread panel when the
-/// kind says so, and no other panel then carries that mark. The plan's
-/// replaced panel is the only panel that leaves. Every other panel keeps
-/// its facts and its group, nothing outside the landing region changes, and
-/// the links are repaired. A preview open leaves focus and the focus
-/// history as they were; any other open focuses the new panel's group. A
-/// zoom on another group is cleared, and a hidden dock that receives the
-/// panel is shown.
+/// kind says so, and no other panel then carries that mark (WF-12); every
+/// other mark stays while the panel that opened it does, the focused
+/// panel's too (LT-20, D99). So an open that sets no mark leaves the
+/// opener's preview one. The plan's replaced panel is the only panel that
+/// leaves.
+/// Every other panel keeps its facts and its group, nothing outside the
+/// landing region changes, and the links are repaired. A preview open
+/// leaves focus and the focus history as they were; any other open focuses
+/// the new panel's group. A zoom on another group is cleared, and a hidden
+/// dock that receives the panel is shown.
 pub open spec fn open_create_post(
     m: LayoutModel,
     m2: LayoutModel,
@@ -445,14 +452,18 @@ pub open spec fn open_create_post(
     &&& m2.info[p].facts == facts
     &&& m2.is_group(h)
     &&& m2.tabs(h)[m2.nodes[h].kind->active as int] == p
-    &&& m2.info[p].opened_by == open_mark(m, from, kind, h)
+    &&& m2.info[p].opened_by == open_mark(from, kind)
     &&& placed(m, m2, plan, p)
     &&& panels_stay(m, m2)
     &&& forall|q: PanelId| #[trigger]
-        m2.info.contains_key(q) && q != p ==> (m2.info[q].opened_by == m.info[q].opened_by
-            || m2.info[q].opened_by is None) && m2.info[q].opened_by != Some(
-            (from, mark_kind(kind)),
-        )
+        m2.info.contains_key(q) && q != p ==> m2.info[q].opened_by == (if open_mark(
+            from,
+            kind,
+        ) is Some && m.info[q].opened_by == open_mark(from, kind) {
+            None
+        } else {
+            mark_left(m.info[q].opened_by, m2)
+        })
     &&& same_outside(m, m2, r)
     &&& m2.dock_size == m.dock_size
     &&& m2.links == repaired_links(m2, m.links, None, None, false)
@@ -636,8 +647,9 @@ pub open spec fn default_group(m: LayoutModel) -> NodeId {
 /// What making panel `p` with `facts` where `plan` says, and focusing it,
 /// does (LT-3): `p` is fresh, unmarked, and the active tab of its group,
 /// which is focused. The plan's replaced panel is the only panel that
-/// leaves; every other panel keeps its facts and its group, nothing
-/// outside the landing region changes, and the links are repaired.
+/// leaves; every other panel keeps its facts, its group and, while the
+/// panel that opened it is there, its mark (LT-20, D99); nothing outside
+/// the landing region changes, and the links are repaired.
 pub open spec fn made_post(
     m: LayoutModel,
     m2: LayoutModel,
@@ -657,9 +669,7 @@ pub open spec fn made_post(
     &&& m2.tabs(h)[m2.nodes[h].kind->active as int] == p
     &&& placed(m, m2, plan, p)
     &&& panels_stay(m, m2)
-    &&& forall|q: PanelId| #[trigger]
-        m2.info.contains_key(q) && q != p ==> m2.info[q].opened_by == m.info[q].opened_by
-            || m2.info[q].opened_by is None
+    &&& marks_stay(m, m2)
     &&& same_outside(m, m2, r)
     &&& m2.dock_size == m.dock_size
     &&& m2.links == repaired_links(m2, m.links, None, None, false)
@@ -704,6 +714,9 @@ pub open spec fn summon_plan(
 
 /// What carrying out [`summon_plan`] does and returns: the panel that was
 /// focused or made. No second panel of an open context is made (LT-19).
+/// With a `place`, as `reopen_closed` gives one, a panel found open is
+/// opened, which ends its preview (LT-34); without one, as for `jump`, it
+/// is only focused, and its preview stays (LT-35, D99).
 pub open spec fn summon_post(
     m: LayoutModel,
     m2: LayoutModel,
@@ -716,7 +729,11 @@ pub open spec fn summon_post(
     &&& m2.focused_panel() == p
     &&& m2.info[p].facts.context == facts.context
     &&& match plan {
-        OpenPlan::Focus(q) => p == q && m.info.contains_key(q) && open_focus_post(m, m2, q),
+        OpenPlan::Focus(q) => p == q && m.info.contains_key(q) && if place is Some {
+            open_focus_post(m, m2, q)
+        } else {
+            jump_focus_post(m, m2, q)
+        },
         _ => {
             &&& forall|q: PanelId| #[trigger]
                 m.info.contains_key(q) ==> m.info[q].facts.context != facts.context
@@ -1101,12 +1118,12 @@ impl Arena {
             plan_lands(self@, from, r),
     {
         let ghost m = self@;
-        let k = if matches!(kind, OpenKind::Thread) {
-            OpenedAs::Thread
-        } else {
-            OpenedAs::Preview
+        // A kept panel takes no preview's place (rule 4).
+        let old = match kind {
+            OpenKind::Preview => self.marked_by_op(from, OpenedAs::Preview),
+            OpenKind::Thread => self.marked_by_op(from, OpenedAs::Thread),
+            _ => None,
         };
-        let old = self.marked_by_op(from, k);
         let link = self.link_target_op(from);
         proof {
             lemma_links_ok(m);
@@ -1387,29 +1404,18 @@ impl Arena {
     /// open clears a zoom on another group, shows a hidden dock that
     /// received the panel and marks the panel as the opener's preview; a
     /// thread open marks it as the timeline's thread panel (LT-20, LT-30).
-    fn open_settle(
-        &mut self,
-        from: PanelId,
-        kind: OpenKind,
-        p: PanelId,
-        h: NodeId,
-        old_focus: NodeId,
-    )
+    fn open_settle(&mut self, from: PanelId, kind: OpenKind, p: PanelId, h: NodeId)
         requires
             old(self).repr_ok(),
             old(self)@.wf(),
             old(self)@.info.contains_key(p),
             old(self)@.is_group(h),
-            kind is Preview || kind is Thread ==> mark_fits(
-                old(self)@,
-                p,
-                Some((from, mark_kind(kind))),
-            ),
+            mark_fits(old(self)@, p, open_mark(from, kind)),
         ensures
             final(self).aged(*old(self)),
             final(self).repr_ok(),
             final(self)@.wf(),
-            final(self)@ == settled(old(self)@, from, kind, p, h, old_focus),
+            final(self)@ == settled(old(self)@, from, kind, p, h),
     {
         match kind {
             OpenKind::Preview => {
@@ -1421,9 +1427,7 @@ impl Arena {
                     self.unzoom();
                 }
                 self.show_region(h);
-                if !h.same(old_focus) {
-                    self.set_mark(p, Some((from, OpenedAs::Preview)));
-                }
+                self.set_mark(p, Some((from, OpenedAs::Preview)));
             },
             OpenKind::Thread => {
                 self.set_mark(p, Some((from, OpenedAs::Thread)));
@@ -1477,20 +1481,20 @@ impl Arena {
         let ghost m = self@;
         let p = PanelId { raw: next_panel };
         let old_focus = self.focus();
-        let k = if matches!(kind, OpenKind::Thread) {
-            OpenedAs::Thread
-        } else {
-            OpenedAs::Preview
+        // The opener's earlier preview or thread panel loses the mark the new
+        // panel takes: it is replaced below, or it is no longer the one to
+        // replace.
+        let earlier = match kind {
+            OpenKind::Preview => self.marked_by_op(from, OpenedAs::Preview),
+            OpenKind::Thread => self.marked_by_op(from, OpenedAs::Thread),
+            _ => None,
         };
-        // The opener's earlier preview or thread panel loses its mark: it
-        // is replaced below, or it is no longer the one to replace.
-        let earlier = self.marked_by_op(from, k);
         if let Some(u0) = earlier {
             self.set_mark(u0, None);
         }
         let ghost m0 = self@;
         proof {
-            lemma_marks_cleared(m, m0, from, k, earlier);
+            lemma_marks_cleared(m, m0, from, kind, earlier);
             assert(m0.nodes == m.nodes);
             match plan {
                 OpenPlan::Replace(u) => {
@@ -1532,7 +1536,7 @@ impl Arena {
             assert(finished(m1, m2, q));
             lemma_settle_ready(m, m0, m1, m2, from, facts, kind, plan, p, h, q);
         }
-        self.open_settle(from, kind, p, h, old_focus);
+        self.open_settle(from, kind, p, h);
         proof {
             lemma_open_create(m, m0, m1, m2, self@, from, facts, kind, plan, p, h);
             lemma_open_below(m, self@, plan, p, next_panel as nat);
@@ -1604,17 +1608,8 @@ impl Arena {
         proof {
             let m2 = self@;
             assert(finished(m1, m2, h));
-            // No panel is the preview of a panel that does not exist yet, so
-            // this is an open of kind `Target` with nothing to clear.
-            assert(marks_cleared(m, m, p, OpenedAs::Preview)) by {
-                reveal(LayoutModel::marks_wf);
-                assert forall|x: PanelId| #[trigger]
-                    m.info.contains_key(x) implies m.info[x].opened_by != Some(
-                    (p, OpenedAs::Preview),
-                ) by {
-                    assert(m.mark_ok(x));
-                }
-            }
+            // This is an open of kind `Target`, which clears no mark.
+            lemma_marks_cleared(m, m, p, OpenKind::Target, None);
             lemma_open_create(m, m, m1, m2, m2, p, facts, OpenKind::Target, plan, p, h);
             lemma_open_below(m, m2, plan, p, next_panel as nat);
         }
@@ -2010,31 +2005,33 @@ pub open spec fn placed_tree(
     &&& same_rest(m, m1)
 }
 
-/// The opener's earlier mark of kind `k` is gone, and nothing else has
-/// changed: no panel is marked `(from, k)`, and every panel keeps its
-/// facts, its group and, unless it was that one, its mark.
+/// The mark an open sets is free, and nothing else has changed: a panel
+/// that carried `mark` has none, and every other panel's record is as it
+/// was. With no mark to set, nothing has changed.
 pub open spec fn marks_cleared(
     m: LayoutModel,
     m0: LayoutModel,
-    from: PanelId,
-    k: OpenedAs,
+    mark: Option<(PanelId, OpenedAs)>,
 ) -> bool {
     &&& m0 == (LayoutModel { info: m0.info, ..m })
     &&& m0.info.dom() == m.info.dom()
     &&& forall|x: PanelId| #[trigger]
-        m0.info.contains_key(x) ==> m0.info[x].facts == m.info[x].facts && m0.info[x].group
-            == m.info[x].group && (m0.info[x].opened_by == m.info[x].opened_by
-            || m0.info[x].opened_by is None) && m0.info[x].opened_by != Some((from, k))
+        m0.info.contains_key(x) ==> m0.info[x] == (if mark is Some && m.info[x].opened_by == mark {
+            PanelInfoModel { opened_by: None, ..m.info[x] }
+        } else {
+            m.info[x]
+        })
 }
 
 /// What `Arena::finish` with no group removed does: the trees, the roots
-/// and the dock sizes stay, marks may be cleared, the links are repaired,
-/// and focus moves to `q`.
+/// and the dock sizes stay, marks that name no live panel are cleared, the
+/// links are repaired, and focus moves to `q`.
 pub open spec fn finished(m1: LayoutModel, m2: LayoutModel, q: NodeId) -> bool {
     &&& m2.nodes == m1.nodes
     &&& m2.roots == m1.roots
     &&& m2.dock_size == m1.dock_size
     &&& info_kept(m1, m2)
+    &&& marks_finished(m1, m2)
     &&& m2.links == repaired_links(m2, m1.links, None, None, false)
     &&& m2.focus == q
     &&& m2.zoomed == zoom_after(m1, q)
@@ -2050,30 +2047,20 @@ pub open spec fn settled(
     kind: OpenKind,
     p: PanelId,
     h: NodeId,
-    old_focus: NodeId,
 ) -> LayoutModel {
     match kind {
-        OpenKind::Preview => {
-            let base = LayoutModel {
-                zoomed: if m.zoomed == Some(h) {
-                    m.zoomed
-                } else {
-                    None
-                },
-                dock_visibility: show_dock(m.dock_visibility, m.nodes[h].region),
-                ..m
-            };
-            if h == old_focus {
-                base
+        OpenKind::Preview => LayoutModel {
+            info: m.info.insert(
+                p,
+                PanelInfoModel { opened_by: Some((from, OpenedAs::Preview)), ..m.info[p] },
+            ),
+            zoomed: if m.zoomed == Some(h) {
+                m.zoomed
             } else {
-                LayoutModel {
-                    info: m.info.insert(
-                        p,
-                        PanelInfoModel { opened_by: Some((from, OpenedAs::Preview)), ..m.info[p] },
-                    ),
-                    ..base
-                }
-            }
+                None
+            },
+            dock_visibility: show_dock(m.dock_visibility, m.nodes[h].region),
+            ..m
         },
         OpenKind::Thread => LayoutModel {
             info: m.info.insert(
@@ -2086,44 +2073,41 @@ pub open spec fn settled(
     }
 }
 
-/// Clearing the one mark `(from, k)`, if a panel carries it, leaves no
-/// panel with that mark.
+/// Clearing the one mark an open of `kind` sets, if a panel carries it,
+/// leaves no panel with that mark; an open that sets none clears nothing.
 proof fn lemma_marks_cleared(
     m: LayoutModel,
     m0: LayoutModel,
     from: PanelId,
-    k: OpenedAs,
+    kind: OpenKind,
     earlier: Option<PanelId>,
 )
     requires
-        earlier matches Some(u) ==> is_marked(m, u, from, k) && (forall|x: PanelId|
-            is_marked(m, x, from, k) ==> x == u) && m0 == (LayoutModel {
-            info: m.info.insert(u, PanelInfoModel { opened_by: None, ..m.info[u] }),
-            ..m
-        }),
-        earlier is None ==> (forall|x: PanelId| !is_marked(m, x, from, k)) && m0 == m,
+        match open_mark(from, kind) {
+            Some((by, k)) => {
+                &&& earlier matches Some(u) ==> is_marked(m, u, by, k) && (forall|x: PanelId|
+                    is_marked(m, x, by, k) ==> x == u) && m0 == (LayoutModel {
+                    info: m.info.insert(u, PanelInfoModel { opened_by: None, ..m.info[u] }),
+                    ..m
+                })
+                &&& earlier is None ==> (forall|x: PanelId| !is_marked(m, x, by, k)) && m0 == m
+            },
+            None => m0 == m,
+        },
     ensures
-        marks_cleared(m, m0, from, k),
+        marks_cleared(m, m0, open_mark(from, kind)),
 {
+    let mark = open_mark(from, kind);
     assert(m0.info.dom() =~= m.info.dom());
-    assert forall|x: PanelId| #[trigger] m0.info.contains_key(x) implies m0.info[x].facts
-        == m.info[x].facts && m0.info[x].group == m.info[x].group && (m0.info[x].opened_by
-        == m.info[x].opened_by || m0.info[x].opened_by is None) && m0.info[x].opened_by != Some(
-        (from, k),
-    ) by {
+    assert forall|x: PanelId| #[trigger] m0.info.contains_key(x) implies m0.info[x] == (
+    if mark is Some && m.info[x].opened_by == mark {
+        PanelInfoModel { opened_by: None, ..m.info[x] }
+    } else {
+        m.info[x]
+    }) by {
         assert(m.info.dom().contains(x));
-        match earlier {
-            Some(u0) => {
-                if x != u0 {
-                    assert(m0.info[x] == m.info[x]);
-                    if m.info[x].opened_by == Some((from, k)) {
-                        assert(is_marked(m, x, from, k));
-                    }
-                }
-            },
-            None => {
-                assert(!is_marked(m, x, from, k));
-            },
+        if let Some((by, k)) = mark {
+            assert(is_marked(m, x, by, k) <==> m.info[x].opened_by == mark);
         }
     }
 }
@@ -2149,17 +2133,16 @@ proof fn lemma_settle_ready(
         kind is Preview ==> m.info[from].facts.role is Navigation,
         kind is Thread ==> m.info[from].facts.role is Timeline,
         kind is Preview || kind is Thread ==> plan != OpenPlan::Replace(from),
-        marks_cleared(m, m0, from, mark_kind(kind)),
+        marks_cleared(m, m0, open_mark(from, kind)),
         placed_tree(m0, m1, plan, p, facts, h),
         finished(m1, m2, q),
     ensures
         m2.info.contains_key(p),
         m2.is_group(h),
-        kind is Preview || kind is Thread ==> mark_fits(m2, p, Some((from, mark_kind(kind)))),
+        mark_fits(m2, p, open_mark(from, kind)),
 {
-    let k = mark_kind(kind);
     assert(m2.info.dom().contains(p));
-    if kind is Preview || kind is Thread {
+    if let Some((_, k)) = open_mark(from, kind) {
         assert(m0.info.dom().contains(from));
         assert(m1.info.dom().contains(from));
         assert(m1.info.contains_key(from));
@@ -2213,7 +2196,7 @@ proof fn lemma_open_create(
     requires
         m.wf(),
         !m.info.contains_key(p),
-        marks_cleared(m, m0, from, mark_kind(kind)),
+        marks_cleared(m, m0, open_mark(from, kind)),
         plan_fits(m0, plan),
         placed_tree(m0, m1, plan, p, facts, h),
         finished(
@@ -2225,11 +2208,11 @@ proof fn lemma_open_create(
                 h
             },
         ),
-        m3 == settled(m2, from, kind, p, h, m.focus),
+        m3 == settled(m2, from, kind, p, h),
     ensures
         open_create_post(m, m3, from, facts, kind, plan, p, p.spec_raw() as nat),
 {
-    let k = mark_kind(kind);
+    let mark = open_mark(from, kind);
     let q = if kind is Preview {
         m.focus
     } else {
@@ -2255,9 +2238,8 @@ proof fn lemma_open_create(
     assert forall|x: PanelId| #[trigger]
         m3.info.contains_key(x) && x != p implies m.info.contains_key(x) && m3.info[x].facts
         == m.info[x].facts && m3.info[x].group == m.info[x].group && (m3.info[x].opened_by
-        == m.info[x].opened_by || m3.info[x].opened_by is None) && m3.info[x].opened_by != Some(
-        (from, k),
-    ) by {
+        == m.info[x].opened_by || m3.info[x].opened_by is None) && (mark is Some
+        ==> m3.info[x].opened_by != mark) by {
         assert(m1.info.dom().contains(x));
         assert(m1.info.contains_key(x));
         assert(m0.info.contains_key(x));
@@ -2526,9 +2508,11 @@ impl Layout {
     ///
     /// A context that is already open is focused, or for a `Preview` open
     /// revealed, and nothing is made (LT-19, LT-29); that pushes nothing
-    /// onto the undo stack. Otherwise one panel is made: in place of the
-    /// opener's preview or thread panel, in the group its target link
-    /// names, or in the default target, which is in the centre (LT-16).
+    /// onto the undo stack. Otherwise one panel is made: a `Preview` in
+    /// place of the opener's preview, a `Thread` in place of its thread
+    /// panel, and else in the group its target link names, or in the default
+    /// target, which is in the centre (LT-16). A `Target` or a `Beside` open
+    /// leaves the opener's preview where it is, and a preview (LT-20).
     ///
     /// # Errors
     ///

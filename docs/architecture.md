@@ -1065,7 +1065,7 @@ GPL-3.0 binary. Refusing them would close off code without protecting
 anything the owner wants, and the forms that cannot be combined still
 fail the check.
 
-### D28. The vim-like keymap preset is the default (accepted)
+### D28. The vim-like keymap preset is the default (superseded by D101 on 2026-12-17)
 
 The owner chose it on 2026-11-29 (Q17). `keymap.preset` defaults to
 `vim-like`: bare keys such as `j`, `k`, `r`, `e`, `space` and `f` act on
@@ -2874,3 +2874,82 @@ Reason: settles the remaining brand and chrome choices out of proposal
 status into one editable source of truth, replaces a monochrome mark
 that read as three tails rather than nine, and gives space and room
 creation a clear affordance right beside the spaces.
+
+### D99. A preview ends by a deliberate act, not by focus (accepted)
+
+The owner asked on 2026-12-17 for preview tabs that a double click
+keeps, as in VS Code. Until then the core ended a preview when focus
+entered it, so reading one room after another left a tab for each.
+
+- A single click on a room, `p` and `enter` open it as the navigator's
+  preview, which replaces the preview before it. A click and `p` leave
+  focus in the navigator; `enter` focuses the preview.
+- A preview becomes an ordinary tab when the user double-clicks the room
+  or the tab, runs `navigator::OpenTab` or `panel::KeepOpen`, moves or
+  drags the panel, types a draft in it, sends from it, or changes the
+  navigator's target link. Focusing it, scrolling it and selecting a
+  message in it do not keep it.
+- A preview without focus sends nothing by itself (D11). With focus it
+  is a panel like any other, so it sends what
+  [Focus rules](ui-and-keyboard.md#focus-rules) allow a focused panel to
+  send.
+
+Reason: the navigator's plan proposed it
+([navigator-and-splits.md](plans/navigator-and-splits.md)), and it is
+the convention people know.
+
+### D100. Dragging moves a panel; the core decides where a drop lands (accepted)
+
+The owner asked on 2026-12-17 for drag and drop as the mockup has it
+([workspace.html](design/mockups/workspace.html)).
+
+- **What is dragged** is a room of the navigator, a row of its
+  *On screen* list, a tab, or the header of a room that has no tab bar.
+- **Where it lands.** Within 26 % of an edge of a tab group's panel, the
+  nearest edge makes a new group there. Further in, it joins the group.
+  On a tab bar it goes before or after the tab under the pointer, or
+  last. A start panel has no edges: what is dropped takes its place.
+- **A panel is moved, never copied.** A room that is open already comes
+  from where it was, so a drag does what an open does not (D17). A panel
+  dropped on its own group's middle stays and is kept (D99), and a
+  group's only panel dropped on that group's own edge stays as it is.
+- **What is dropped is kept, active and focused.** The navigator's
+  sidebar is neither dragged nor dropped on (D94).
+- **The core decides** both the zone, from integers, and what a drop
+  does to the layout, and the shell runs the edit it names (D15). The
+  same decision serves `panel::Drop`, the action a drop dispatches, and
+  `tab_group::MovePanel`, its keyboard form (D25).
+
+Reason: the owner's mockup. Which of two edges is nearest, and what a
+drop on one's own group means, are the rules a shell gets wrong
+silently.
+
+### D101. The `kyubi` keymap preset is the default (accepted)
+
+The owner asked for it on 2026-12-17, adopting the default table of
+[keybindings-and-actions.md](plans/keybindings-and-actions.md) and
+superseding D28's choice of default. `keymap.preset` gains a third
+value, `kyubi`, and defaults to it. `vim-like` and `standard` (D50)
+stay, chosen by name.
+
+- **Single chords do the frequent work, in text too:** the palette, the
+  navigator, closing, splitting, tabs and the n-th group. Back and
+  forward work outside text, where `alt` and an arrow do not move by
+  word. Bare keys act on the selected room or message outside text, as
+  in the vim-like preset.
+- **`ctrl-h/j/k/l` move focus between groups outside text,** and with
+  `shift` they move the panel. In text they keep what the input gives
+  them.
+- **`secondary-w` closes the panel everywhere,** in text too.
+- **A quick reaction sends at once,** except on a pooled message, which
+  asks first (D46).
+- **A key is bound once its action exists.** The table's other keys wait
+  in [TODO.md](../TODO.md) with the actions they name.
+
+The rest of the plan is not adopted by this record: keymap files, `when`
+predicates from a file, the split of `keymap.preset` into a base and a
+modal layer, and other programs' keymaps.
+
+Reason: the vim-like preset puts everything behind `ctrl-w` and `space`,
+which nobody guesses, and neither works while a message is being
+written, which is where the focus usually is.

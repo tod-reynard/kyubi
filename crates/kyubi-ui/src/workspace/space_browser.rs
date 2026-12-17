@@ -165,6 +165,40 @@ pub(super) struct BrowserUi {
     pub(super) expanded: Vec<Expansion>,
 }
 
+impl BrowserUi {
+    /// A browser that has loaded nothing yet.
+    fn new(account: usize, space: u64, room: Option<RoomKey>, handle: Option<SpaceRef>) -> Self {
+        Self {
+            account,
+            space,
+            room,
+            handle,
+            name: String::new(),
+            rows: Vector::new(),
+            paging: Paging::Idle { end: false },
+            selection: 0,
+            confirm: None,
+            preview: None,
+            leave: None,
+            edit: None,
+            expanded: Vec::new(),
+        }
+    }
+}
+
+/// What is kept of a space browser that closed, for a panel that comes back
+/// (`history.rs`).
+pub(super) struct ClosedBrowser {
+    /// The account whose actor held it, by its index.
+    account: usize,
+    /// The space, as this window interns it.
+    space: u64,
+    /// The space's key in the account's interner, if it was known.
+    room: Option<RoomKey>,
+    /// How to open it again.
+    target: SpaceTarget,
+}
+
 /// A subspace a browser shows in place, under the row that lists it
 /// (`spaces::Expand`).
 pub(super) struct Expansion {
@@ -806,26 +840,22 @@ impl Workspace {
         let (context, fresh) = if let Some(context) = existing {
             (context, false)
         } else {
-            let context = self.next_context;
-            let space_key = self.next_context + 1;
-            self.next_context += 2;
+            // A panel that showed it before is the same panel, so that it
+            // is not opened beside itself when the old one comes back.
+            let before = self
+                .closed_browsers
+                .iter()
+                .find(|(_, closed)| closed.account == account && closed.room == Some(space))
+                .map(|(context, closed)| (*context, closed.space));
+            let (context, space_key) = before.unwrap_or_else(|| {
+                let context = self.next_context;
+                self.next_context += 2;
+                (context, context + 1)
+            });
+            self.closed_browsers.remove(&context);
             self.browsers.insert(
                 context,
-                BrowserUi {
-                    account,
-                    space: space_key,
-                    room: Some(space),
-                    handle: None,
-                    name: String::new(),
-                    rows: Vector::new(),
-                    paging: Paging::Idle { end: false },
-                    selection: 0,
-                    confirm: None,
-                    preview: None,
-                    leave: None,
-                    edit: None,
-                    expanded: Vec::new(),
-                },
+                BrowserUi::new(account, space_key, Some(space), None),
             );
             (context, true)
         };
@@ -840,6 +870,28 @@ impl Workspace {
             self.start_browser(context, SpaceTarget::Room(space), cx);
         }
         Ok(())
+    }
+
+    /// Makes closed space browser `context` again, if it was one, and loads
+    /// its first page through its account.
+    pub(super) fn revive_browser(&mut self, context: u64, cx: &mut Context<'_, Self>) {
+        let Some(closed) = self.closed_browsers.remove(&context) else {
+            return;
+        };
+        let handle = match &closed.target {
+            SpaceTarget::Ref(handle) => Some(handle.clone()),
+            SpaceTarget::Room(_) => None,
+        };
+        self.browsers.insert(
+            context,
+            BrowserUi::new(closed.account, closed.space, closed.room, handle),
+        );
+        self.start_browser(context, closed.target, cx);
+    }
+
+    /// Forgets account `index`'s closed space browsers.
+    pub(super) fn forget_closed_browsers(&mut self, index: usize) {
+        self.closed_browsers.retain(|_, b| b.account != index);
     }
 
     /// Asks the browser's account to open it, then loads the first page.
@@ -1777,16 +1829,9 @@ impl Workspace {
             self.browsers.remove(&new_context);
             return Err(HostError::NotHere);
         }
-        if let Some(model) = self.accounts.get(old_account) {
-            let _sent = model
-                .handle
-                .command(Command::CloseHierarchy { browser: context });
-        }
         // Its chains were listed through the old account: none carries over
         // (SH-6).
-        if let Some(old) = self.browsers.remove(&context) {
-            self.close_expansions(&old);
-        }
+        self.close_browser(context, old_account);
         self.start_browser(new_context, SpaceTarget::Ref(handle), cx);
         Ok(())
     }
@@ -1808,14 +1853,33 @@ impl Workspace {
             .map(|(k, ui)| (*k, ui.account))
             .collect();
         for (context, account) in gone {
-            if let Some(old) = self.browsers.remove(&context) {
-                self.close_expansions(&old);
+            self.close_browser(context, account);
+        }
+    }
+
+    /// Closes browser `context` on its `account`, with its expansions, and
+    /// keeps what it takes to open it again.
+    fn close_browser(&mut self, context: u64, account: usize) {
+        if let Some(old) = self.browsers.remove(&context) {
+            self.close_expansions(&old);
+            // Nothing brings back a panel of a removed account (LT-32).
+            let kept = self.accounts.get(account).is_some_and(|a| !a.removed);
+            let room = old.room.map(SpaceTarget::Room);
+            let target = old.handle.map(SpaceTarget::Ref).or(room);
+            if let Some(target) = target.filter(|_| kept) {
+                let closed = ClosedBrowser {
+                    account,
+                    space: old.space,
+                    room: old.room,
+                    target,
+                };
+                self.closed_browsers.insert(context, closed);
             }
-            if let Some(model) = self.accounts.get(account) {
-                let _sent = model
-                    .handle
-                    .command(Command::CloseHierarchy { browser: context });
-            }
+        }
+        if let Some(model) = self.accounts.get(account) {
+            let _sent = model
+                .handle
+                .command(Command::CloseHierarchy { browser: context });
         }
     }
 

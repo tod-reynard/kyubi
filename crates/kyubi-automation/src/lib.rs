@@ -1675,6 +1675,7 @@ fn convert_node(node: &NodeSnap, clear: Option<&RevealPermit>) -> NodeSnapshot {
                     } else {
                         p.label.clone()
                     },
+                    preview: p.preview,
                     model: p.model.as_ref().map(|m| convert_model(m, clear)),
                 })
                 .collect(),

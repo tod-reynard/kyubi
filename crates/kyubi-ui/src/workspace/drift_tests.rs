@@ -6,7 +6,7 @@
 //! D25): every kyubi action GPUI's registry holds has documentation, builds
 //! by name (without arguments, or from arguments its JSON Schema
 //! describes, as `kyubi-ctl do` sends them), and is reachable from a
-//! default binding of either keymap preset or from the palette.
+//! default binding of a keymap preset or from the palette.
 //!
 //! The registry holds the actions linked into this test binary: kyubi-ui's
 //! own and its dependencies'. The feature-module crates (pins, polls,
@@ -136,6 +136,11 @@ const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["tab_group::NextTab", "tab_group::PrevTab"],
     ),
     (
+        "panel::Drop",
+        "letting go of a drag (D100)",
+        &["tab_group::MovePanel", "navigator::OpenRight"],
+    ),
+    (
         "tab_group::ResizeSplit",
         "a divider's accessibility Increment, Decrement and SetValue",
         RESIZES,
@@ -167,6 +172,13 @@ const UNREACHED: &[(&str, &str, &[&str])] = &[
     ),
 ];
 
+/// Every keymap preset.
+const PRESETS: [KeymapPreset; 3] = [
+    KeymapPreset::Kyubi,
+    KeymapPreset::VimLike,
+    KeymapPreset::Standard,
+];
+
 fn is_test_only(name: &str) -> bool {
     TEST_ONLY
         .iter()
@@ -177,7 +189,7 @@ fn is_test_only(name: &str) -> bool {
 #[gpui::test]
 fn every_kyubi_action_is_documented_buildable_and_reachable(cx: &mut TestAppContext) {
     let (workspace, cx) = workspace_with(cx, KeymapPreset::VimLike);
-    let bound: BTreeSet<&'static str> = [KeymapPreset::VimLike, KeymapPreset::Standard]
+    let bound: BTreeSet<&'static str> = PRESETS
         .into_iter()
         .flat_map(|preset| {
             crate::keymap::defaults(preset)
@@ -238,7 +250,7 @@ fn every_kyubi_action_is_documented_buildable_and_reachable(cx: &mut TestAppCont
     cx.update(|_, cx| {
         for (name, _, keyboard) in UNREACHED {
             assert!(cx.all_action_names().contains(name), "{name} is gone");
-            for preset in [KeymapPreset::VimLike, KeymapPreset::Standard] {
+            for preset in PRESETS {
                 let bound_here: BTreeSet<&'static str> = crate::keymap::defaults(preset)
                     .into_iter()
                     .map(|d| d.action.name())

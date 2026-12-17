@@ -1,11 +1,14 @@
 # Plan: remappable scoped keybindings, `when` clauses, base keymaps and modal modes
 
-Status: **proposed** (researched 2026-12-09, updated 2026-12-12). No
-code depends on this plan yet. Adopting `keymap.base = "kyubi"` as the
-default and making `Vim` a full modal mode would
-**supersede accepted [D28](../architecture.md#decision-records)** (and
-refine D50); do not change code until recorded as a new D-record.
-Tracked in
+Status: **partly adopted** (researched 2026-12-09, updated 2026-12-17).
+The default table became the `kyubi` preset, as a third value of
+`keymap.preset`, on 2026-12-17
+([D101](../architecture.md#decision-records), which supersedes D28;
+[The kyubi preset](../ui-and-keyboard.md#the-kyubi-preset) has what is
+built). The rest is **proposed** and no code depends on it: keymap
+files, `when` predicates, scoped bindings, rebinding from the palette,
+the split of `keymap.preset` into a base and a modal layer, other
+programs' keymaps and the full Vim and Helix modes. Tracked in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
 
 ## Current state vs intent (answering "what are presets?")
