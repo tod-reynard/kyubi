@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # The fuzz targets in fuzz/ (docs/testing-and-automation.md, 8. Fuzzing and
-# CI matrix): a smoke run of every target on each push (to master or a
-# `ci/*` branch) or pull request that touches a fuzzed parser or the fuzz
-# workspace, and a longer run nightly.
+# CI matrix): a smoke run of every target on each push to a `ci/*` branch, or
+# pull request, that touches a fuzzed parser or the fuzz workspace, and a
+# longer run nightly. `just land` waits for the smoke run, so master's push
+# does not repeat it (D93).
 # Fuzzing is not part of `just check` or ci.yml: it needs a nightly
 # toolchain and a sanitizer build of its own. The nightly is pinned by date
 # here; locally `just fuzz` uses the installed `nightly`. Actions are pinned
@@ -13,7 +14,7 @@ name: fuzz
 
 on:
   push:
-    branches: [main, master, "ci/**"]
+    branches: ["ci/**"]
     paths:
       - "fuzz/**"
       - "scripts/fuzz.sh"

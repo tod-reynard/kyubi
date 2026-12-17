@@ -5155,6 +5155,7 @@ dependencies = [
  "kyubi-matrix",
  "kyubi-media",
  "kyubi-net",
+ "kyubi-platform",
  "kyubi-settings",
  "kyubi-ui",
  "miette",

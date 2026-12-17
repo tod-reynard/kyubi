@@ -27,6 +27,9 @@ use windows::Win32::Security::{
     SECURITY_MAX_SID_SIZE, TOKEN_QUERY, TOKEN_USER, TokenUser, WELL_KNOWN_SID_TYPE,
     WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinLocalSystemSid,
 };
+use windows::Win32::System::Console::{
+    ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE,
+};
 use windows::Win32::System::SystemInformation::{
     ComputerNamePhysicalDnsHostname, GetComputerNameExW,
 };
@@ -38,6 +41,7 @@ use windows::Win32::System::Threading::{
     STARTUPINFOEXW, UpdateProcThreadAttribute, WaitForSingleObject,
 };
 use windows::Win32::System::WindowsProgramming::GetUserNameW;
+use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW};
 use windows::core::{PCWSTR, PWSTR};
 
 use crate::{AceFact, AceKind, AclFacts, Trustee};
@@ -52,6 +56,37 @@ fn wide(s: &OsStr) -> Vec<u16> {
 
 fn win_err(e: &windows::core::Error) -> io::Error {
     io::Error::from_raw_os_error(e.code().0)
+}
+
+// --- Console and dialog ------------------------------------------------------
+
+/// Attaches the parent's console, if it has one, and says whether stderr
+/// leads anywhere afterwards.
+#[expect(unsafe_code, reason = "Win32 console attachment (D93)")]
+pub(crate) fn attach_parent_console() -> bool {
+    // SAFETY: the call takes no pointer. It fails when the parent has no
+    // console or this process has one already, which changes nothing.
+    let attached = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) }.is_ok();
+    // SAFETY: the call takes no pointer and returns a borrowed handle.
+    let stderr = unsafe { GetStdHandle(STD_ERROR_HANDLE) };
+    attached || stderr.is_ok_and(|handle| !handle.is_invalid())
+}
+
+/// A modal error dialog with an OK button, in front of other windows.
+#[expect(unsafe_code, reason = "Win32 message box (D93)")]
+pub(crate) fn error_dialog(title: &str, text: &str) {
+    let title = wide(OsStr::new(title));
+    let text = wide(OsStr::new(text));
+    // SAFETY: both strings are NUL-terminated and outlive the call, which
+    // returns only once the dialog is closed.
+    unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(text.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            MB_OK | MB_ICONERROR | MB_SETFOREGROUND,
+        );
+    }
 }
 
 // --- SIDs --------------------------------------------------------------------

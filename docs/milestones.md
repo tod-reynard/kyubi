@@ -72,8 +72,8 @@ every question it lists under "Needs answered first" is answered; if one
 is not, report it and stop. Follow AGENTS.md's rules ... Hand Verus
 proof work to the verus-prover subagent. Never weaken a spec or add to a
 trusted.rs without approval; write a ledger entry for every verification
-attempt. Commit each coherent change once `just quick` passes and land
-it on master through CI (AGENTS.md, Committing). The goal is met when: <exit condition>. Before claiming it, print the milestone's
+attempt. Commit each coherent change once `just fast` passes and land
+the feature with `just land` (AGENTS.md, Committing). The goal is met when: <exit condition>. Before claiming it, print the milestone's
 commits and any trusted.rs diff. Stop instead if a decision only the
 user can make blocks progress, after reporting it, or after <N> turns.
 ```
@@ -528,8 +528,8 @@ the verus-prover subagent. Never weaken a spec, never add to a
 trusted.rs without the user's approval, and write a
 docs/verification-ledger.md entry for every verification attempt. Record
 each question the milestone settles in docs/open-questions.md with its
-date. Commit each coherent change once `just quick` passes, naming only
-your paths, land it on master through CI, and move finished TODO.md items to Done with their evidence.
+date. Commit each coherent change once `just fast` passes, naming only
+your paths, land it on master with `just land`, and move finished TODO.md items to Done with their evidence.
 The goal is met when: every roadmap row in features-and-mscs.md marked
 first release is implemented and its tests pass under `just test` and
 `just e2e`; the accessibility checks pass; `just verify` exits 0 with a

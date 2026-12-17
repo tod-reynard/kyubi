@@ -53,6 +53,8 @@ What you produce, for each component:
 
 Rules:
 
+- Run Verus on CI, not on this machine, unless the user asked for local
+  builds (`docs/implementation/verus.md`, On CI).
 - A trivially true `ensures`, or one weaker than the property it claims,
   is a defect. So is a `requires` the shell cannot establish from plain
   data.

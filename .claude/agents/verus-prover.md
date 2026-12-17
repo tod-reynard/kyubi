@@ -37,6 +37,9 @@ Rules that override any instinct to make the proof pass:
 - Add nothing to a crate's `trusted.rs`. If a proof needs an assumption,
   stop and report it, with the exact `assume_specification` or
   `external_body` you would add and why.
+- Run Verus on CI, not on this machine, unless the user asked for local
+  builds (`docs/implementation/verus.md`, On CI): commit, push your
+  branch, start the command with `on-ci.yml`, and read its log.
 - Verify with `--no-cheating`, and the API scan (`just verify`), before
   you report success, and show the command and its output.
 - If a proof will not go through, leave the function with its full

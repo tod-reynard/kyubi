@@ -2105,7 +2105,7 @@ audit found they caused most of the correct Rust rewritten for the tool
 (the core's 342 `while` loops among it). Code already shaped by the flag
 stays as it is until a change touches it.
 
-### D76. CI gates only pushes to origin/master; `just quick` gates every commit (accepted; per-commit gate amended by D83 on 2026-12-12)
+### D76. CI gates only pushes to origin/master; `just quick` gates every commit (superseded by D93 on 2026-12-17)
 
 The owner chose it on 2026-12-12; it supersedes D72. Every commit runs
 `just fmt` and then `just quick` (for documentation alone, the Markdown,
@@ -2266,7 +2266,7 @@ user sees, without the jump to the oldest loaded row that made the
 navigator's rule wrong for a timeline; and a page's two messages may
 arrive in either order.
 
-### D83. `just quick` runs only the checks a change can affect, `just fast` builds nothing, and CI caches Windows targets (accepted)
+### D83. `just quick` runs only the checks a change can affect, `just fast` builds nothing, and CI caches Windows targets (accepted; where and when its stages run superseded by D93 on 2026-12-17)
 
 The owner chose it on 2026-12-12; it amends D76, whose rule that every
 commit runs `just quick` stands with `just quick` made change-aware. The
@@ -2685,3 +2685,52 @@ identifier itself.
 
 Reason: the owner's choice. One language lets the placeholder colours go
 and the views be drawn once.
+
+### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted)
+
+The owner chose it on 2026-12-17. It supersedes D76, and D83 where that
+said when and where the stages of `just quick` run; D83's choice of
+stages stands and CI uses it.
+
+- **Work compiles on CI.** Agents compile, test and verify nothing on
+  the developer's machine unless its user asks for that. The local gate
+  before a commit is `just fmt` and `just fast`, which build nothing.
+  Every recipe still works locally for whoever prefers it.
+- **Work in progress gets feedback, not a gate.** A push to a working
+  branch runs `quick.yml`: clippy on the workspaces changed, and Verus
+  and the erasure build on the verified crates changed, on Linux alone.
+  Nobody waits for it. Windows, the tests, rustdoc and the end-to-end
+  tiers run before the landing. `on-ci.yml` runs any other command on
+  Linux or Windows on request.
+- **Every commit on master passed as it is.** `just land` squashes the
+  feature onto the latest `origin/master` first and has CI check that
+  very commit, which then becomes master; under D76 the commit that
+  landed was made after the check and had no run of its own. The branch
+  `ci/landing` is a lock, so features land one after another and master
+  does not move under a run. A Verus feature's frozen spec (D71) is the
+  one commit checked only with its successor: its proofs are open by
+  design.
+- **Documentation alone compiles nothing**, on any branch.
+- **The landed app is installed.** `app.yml` builds `kyubi` and
+  `kyubi-tor` under the release profile after each landing, and
+  `just app-install` puts them where the user's other applications are,
+  with a menu entry, keeping the version before. On Windows a release
+  build is a windowed program, so it opens no console and shows a
+  refusal to start in a dialog.
+- **What runs after a landing is read at the next one.** The nightly
+  macOS and fuzz runs, CodeQL and the security alerts gate nothing, so
+  `just land` ends by listing what they have found (`just attention`).
+  The agent that landed fixes what its own change caused and reports the
+  rest.
+- **A fork works on its own.** Every script takes the repository from
+  `origin` (`just gh`), so a fork's agents use the fork's CI, its master
+  and its builds, and offer work upstream by pull request.
+
+Reason: local builds filled the disk and took longer than CI in a new
+worktree, which every thread now has (17 minutes for a first
+`just quick`, D83). What remained of the per-commit gate's value is
+early notice of broken code, which needs neither two systems nor anyone
+waiting. Master is kept passing because every thread starts from it, the
+installed app is built from it, and a regression can only be bisected
+through commits that build. Pull requests would add a step and no check,
+with one developer.

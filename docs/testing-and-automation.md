@@ -89,8 +89,11 @@ inference or a search snippet say so.
 - [Commands, CI and the pre-commit gate](#commands-ci-and-the-pre-commit-gate)
   - [Planned just recipes](#planned-just-recipes)
   - [CI matrix](#ci-matrix)
+  - [CI while you work](#ci-while-you-work)
+  - [Anything else on CI](#anything-else-on-ci)
   - [CI as the gate](#ci-as-the-gate)
   - [CI-built binaries for live sessions](#ci-built-binaries-for-live-sessions)
+  - [The installed app](#the-installed-app)
   - [What an agent runs before committing](#what-an-agent-runs-before-committing)
   - [One target directory per worktree](#one-target-directory-per-worktree)
 - [Open items](#open-items)
@@ -3418,10 +3421,14 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | `just verify-heavy` | the same gate on the island crates `kyubi-matrix` and `kyubi-tor`, whose graphs hold matrix-sdk and arti; CI's `verify` job runs it on Linux (passing on master, run 49137744976, 2026-12-13) and on Windows, where it sets cargo's layout opt-out because the Verus driver misreads the argument file cargo passes for a long command line, passing there since CI run 49147685512 (2026-12-13) ([verus.md](implementation/verus.md#the-rustc-argument-file-on-windows-2026-12-13)); `just quick` and `just check` do not run it ([verification.md](verification.md#verified-islands)) | Verus release |
 | `just check` | `sweep`, `md-check`, `skills-check`, `reuse`, format check, `lint`, `deny`, `test`, `verify`, `erasure`: every job of `ci.yml` but `e2e`, here; since 2026-12-06 for reproducing a CI failure, not before each commit | all of the above |
 | `just fast` | the checks that build nothing, while iterating (D83): `md-check`, `skills-check`, `reuse`, the format check of the Rust files changed since the merge base with `origin/master` (`fmt-check-changed`), `api-check`; exists since 2026-12-12 | toolchain, verusfmt |
-| `just quick` | the local checks before each commit ([What an agent runs before committing](#what-an-agent-runs-before-committing)): `just fast`, then of clippy on both workspaces with warnings denied, `verify` and `erasure` only the stages the changes since the merge base with `origin/master` can affect (`scripts/quick-plan.py`, D83, since 2026-12-12; `just quick-all` runs every stage), all built into the worktree's own `<worktree>/target/quick` (`scripts/quick-target.sh`; `KYUBI_QUICK_TARGET` names another; one directory per worktree since 2026-12-07), which a new worktree's first run seeds with the main checkout's units of the registry crates (`scripts/quick-seed.py`, [Q156](open-questions.md#for-the-user)), swept first once a day; exists since 2026-12-06 | toolchain, Verus |
+| `just quick` | the checks `quick.yml` and `quick-verus.yml` make of a branch, here ([CI while you work](#ci-while-you-work)): `just fast`, then of clippy on both workspaces with warnings denied, `verify` and `erasure` only the stages the changes since the merge base with `origin/master` can affect (`scripts/quick-plan.py`, D83, since 2026-12-12; `just quick-all` runs every stage), all built into the worktree's own `<worktree>/target/quick` (`scripts/quick-target.sh`; `KYUBI_QUICK_TARGET` names another; one directory per worktree since 2026-12-07), which a new worktree's first run seeds with the main checkout's units of the registry crates (`scripts/quick-seed.py`, [Q156](open-questions.md#for-the-user)), swept first once a day; exists since 2026-12-06 | toolchain, Verus |
 | `just quick-plan-test` | checks which cargo stages and which files' format check `just quick` and `just fast` choose for fixed lists of changed paths, and which paths count as changed in a throwaway git repository (`scripts/quick-plan-test.py`, D83); CI's verify jobs run it; exists since 2026-12-12 | toolchain, git |
 | `just quick-target-test` | shows in a throwaway repository with two worktrees that one shared target directory gives a worktree the other's clippy result, and that `just quick`'s directory per worktree gives each its own ([One target directory per worktree](#one-target-directory-per-worktree)); CI's verify jobs run it; exists since 2026-12-07 | toolchain, git |
-| `just ctl-fetch [<commit>]` | downloads ci.yml's Windows automation build of a pushed commit and installs it in `target/kyubi-ctl/bin/dev/` ([CI-built binaries for live sessions](#ci-built-binaries-for-live-sessions)); exists since 2026-12-06 | `gh`, logged in; Windows |
+| `just land -F <file>` | checks HEAD on CI as one commit on the latest master and lands that commit ([CI as the gate](#ci-as-the-gate)); exists since 2026-12-17 | `gh`, logged in, with the right to push |
+| `just land-test` | tests landing and installing in throwaway directories; CI's verify jobs run it; exists since 2026-12-17 | git |
+| `just gh <args>` | `gh` on this clone's `origin` (`scripts/origin_repo.py`); exists since 2026-12-17 | `gh`, logged in |
+| `just app-install [--wait, --rollback]` | installs the app CI built from master for this user ([The installed app](#the-installed-app)); exists since 2026-12-17 | `gh`, logged in; Windows or Linux |
+| `just ctl-fetch [<commit>]` | downloads CI's automation build of a pushed commit for this system and installs it in `target/kyubi-ctl/bin/dev/` ([CI-built binaries for live sessions](#ci-built-binaries-for-live-sessions)); exists since 2026-12-06 | `gh`, logged in; Windows or Linux |
 | `just e2e [--tier ..] [--server ..] [--scenario ..] [--keep]` | the [tiers](#tiers); writes `target/e2e/summary.json` with `SKIPPED` entries | for T1a, T1b and T2: the tuwunel binary on Linux, or the dedicated WSL2 distribution on Windows ([Q81](open-questions.md#for-the-user)); Docker on Linux for the Synapse and MAS tests |
 | `just e2e-up`, `just e2e-down` | the local homeserver stack alone; with `--fetched`, using the seeder `just ctl-fetch` installed, so nothing is built | as above |
 | `just leak-test [--os]` | the [leak harness](#11-the-network-leak-harness) | sudo or admin for `--os` |
@@ -3443,7 +3450,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | fmt, Markdown, skill mirror | | yes | | every PR |
 | lint (clippy, canaries, deny) | yes | yes | nightly | every PR |
 | test (nextest, doctests) | yes | yes | nightly | every PR |
-| test-ui with `ITERATIONS=50` (built 2026-12-13, a step of the `test` job) | yes | yes | | every PR |
+| test-ui with `ITERATIONS=50` (built 2026-12-13; a job of its own since 2026-12-17) | yes | yes | | every PR |
 | insta `--check --unreferenced=reject` | yes | yes | | every PR |
 | verus verify and the jobs in verification.md | yes | yes | | every PR |
 | e2e T0 | yes | yes | yes | every PR |
@@ -3454,11 +3461,12 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | leak in-process | yes | yes | yes | every PR |
 | leak OS-level (built 2026-12-14; trial jobs `leak-os-windows` and `leak-os-linux`, outside `gate`) | trial, every push: Filtering Platform auditing and a block rule | trial, every push: sudo netns, tcpdump, strace | | every push |
 | fuzz smoke, then long runs | | yes | | PRs touching a parser; nightly |
-| CodeQL code scanning (Actions, Python, Rust; no build) | | yes | | every push to master and `ci/**`; weekly |
+| CodeQL code scanning (Actions, Python, Rust; no build) | | yes | | every push to master but documentation; weekly |
 | Kani (if adopted) | | yes | | nightly |
 | a11y smoke over AT-SPI | | NixOS VM; built as the GitHub Actions variant in `a11y-linux.yml` (2026-12-03) | | nightly |
 | a11y smoke over UIA (the `a11y` tier) | trial, every push: a step of `gui-windows` since 2026-12-14, expecting UIA's refusal at the divider move until [Q314](open-questions.md#waiting-on-upstream); by hand before (2026-12-03) | | | every push |
 | automation smoke, a shell script over `kyubi-ctl`: `launch`, `snapshot`, one `do`, `wait idle`, `screenshot`, `shutdown`, then `replay` of the recording | Windows desktop runner (unconfirmed) | Xvfb (possible: [Q100](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-07) | | nightly |
+| the installed app (`app.yml`) | yes | yes | | every push to master but documentation |
 | release artifact (`-p kyubi`) lacks `kyubi-automation`, `kyubi-automation-proto`, `kyubi-ctl`, the dev features and the sentinel | yes | yes | yes | every release build |
 
 *Built, 2026-12-02:* `.github/workflows/ci.yml` runs on every push to
@@ -3469,7 +3477,8 @@ macOS lint and test run in `.github/workflows/ci-macos.yml`, nightly at
 03:17 UTC and when started by hand, because GitHub's macOS arm64 runners
 turned every per-push macOS job away for capacity on 2026-12-02. A
 failed nightly run opens an issue labelled `ci-macos`, or comments on
-the open one; a run cancelled for want of a runner does not. The rows
+the open one, and since 2026-12-17 the next nightly run that passes
+closes it; a run cancelled for want of a runner does neither. The rows
 above marked for every PR are the plan; what `ci.yml` runs is the list
 in this paragraph. Since 2026-12-06 it also runs on every push to a
 `ci/*` branch, a `gui-linux` job tries the gui tier under Xvfb, a
@@ -3518,11 +3527,11 @@ read 2026-12-07). Unit tests inside a crate's `src/` are still scanned,
 except, since 2026-12-16, those in files of their own
 (`crates/*/src/**/*_tests.rs` and `crates/*/src/**/tests.rs`, each
 declared under `#[cfg(test)]`), which the owner had left out after three
-false alerts in `contrast_tests.rs`. It runs on every push to master and
-`ci/**`, on Mondays and by hand, and names each analysis
-`/language:<language>`, the category default setup used. Its analyses
-still form a new configuration beside default setup's: an analysis
-carries an `analysis_key` naming its workflow and job, which is
+false alerts in `contrast_tests.rs`. It runs on every push to master
+(also `ci/**` until D93), on Mondays and by hand, and names each
+analysis `/language:<language>`, the category default setup used. Its
+analyses still form a new configuration beside default setup's: an
+analysis carries an `analysis_key` naming its workflow and job, which is
 `dynamic/github-code-scanning/codeql:analyze` for default setup's (read
 from the code scanning analyses endpoint on 2026-12-07) and, by the same
 pattern (inferred, not yet seen), will be
@@ -3579,57 +3588,130 @@ rule does not filter loopback
 ([Q90](open-questions.md#settled-by-a-test-or-prototype), answered
 2026-12-02 by the `probe-q90` workflow).
 
+### CI while you work
+
+**Decided** ([D93](architecture.md#decision-records), 2026-12-17). A
+push to any branch but `master` and `ci/*` gets two runs, on Linux
+alone:
+
+- `quick.yml`: `just fast`, and clippy on each workspace the branch's
+  changes touch. Clippy type-checks everything the compiler would. Its
+  first run, on 2026-12-17 (49998423947, both workspaces), took 93 s: 30
+  s of clippy, 24 s restoring the dependencies' cache and 19 s
+  installing system libraries, which are now installed only when a
+  dependency has to be built.
+- `quick-verus.yml`: Verus and the erasure build on each verified crate
+  the changes reach. It takes minutes when `kyubi-core` changed, so it
+  is a run of its own.
+
+`scripts/quick-plan.py` chooses the stages as it does for `just quick`
+([D83](architecture.md#decision-records)), and a change to documentation
+alone compiles nothing. Neither run gates anything, and nobody waits for
+them. They are there so that an agent hears of broken code while it
+works and not from the gate. They leave out Windows-only code, the
+tests, rustdoc, `fuzz/` and the end-to-end tiers. Type checking starts
+from the dependencies' cache on a fresh machine each time, so kyubi's
+own crates are checked whole; with 30 s for all of them, keeping their
+incremental state between runs was judged not worth its download.
+
+### Anything else on CI
+
+`on-ci.yml` runs one bash command on a CI machine, against a pushed
+branch, for whatever a developer would have run locally. `just gh`
+starts it, so it runs in this clone's own repository:
+
+```sh
+# one test
+just gh workflow run on-ci.yml --ref <branch> -f run='cargo nextest run --workspace --locked -E "test(<name>)"'
+# one module under Verus
+just gh workflow run on-ci.yml --ref <branch> -f setup=verus -f run='cargo verus focus -p kyubi-core -- --verify-only-module <module> --expand-errors'
+# a scripted session in a window under Xvfb, its files in the artifact `out`
+just gh workflow run on-ci.yml --ref <branch> -f setup=gui -f run='just e2e-up && bash <a script on the branch>'
+# the build `just ctl-fetch` installs, for a machine that runs Windows
+just gh workflow run on-ci.yml --ref <branch> -f os=windows -f setup=automation -f run=true
+```
+
+`-f os=` is `linux` (the default) or `windows`. `-f setup=` is `build`
+(the default: compiler, libraries, cached dependencies), `verus`, `gui`
+(Linux only: also a display, the AT-SPI bus, tuwunel and the automation
+build) or `automation`. Files the command writes to `out/` are uploaded.
+The name of the run, in `just gh run list`, holds the command.
+`just gh run watch <id> --exit-status` waits for it, and
+`just gh run download <id> -n out` fetches the files. GitHub runs at
+most 20 jobs at once for a free account, and a full CI run is 14 of
+them, so do not start many together.
+
 ### CI as the gate
 
-**Decided** ([D76](architecture.md#decision-records), 2026-12-12,
-superseding D72 of 2026-12-06). `just quick`, change-aware since
-[D83](architecture.md#decision-records), gates every commit
-([below](#what-an-agent-runs-before-committing)); CI on GitHub gates
-only a push to `origin/master`. During the work a full CI run is the
-agent's call: it pushes to a scratch branch `ci/<task>` when it wants
-one, for instance after adding tests that Verus and `just quick` do not
-run. A finished feature is checked once: its tip, rebased onto the
-current `origin/master`, goes to `ci/<task>`, and only when every run
-passed is it squash-merged into one commit with the same tree (a Verus
-feature into two, its frozen spec and its proof, D71), built with
-`git commit-tree` on that `origin/master`, and pushed to master, a
-fast-forward. If master moved in between, the feature is rebased and
-checked again. The agent then deletes the scratch branch and does not
-wait for the run master's push starts.
-[AGENTS.md](../AGENTS.md#committing) has the commands.
+**Decided** ([D93](architecture.md#decision-records), 2026-12-17,
+superseding D76 of 2026-12-12 and D72 of 2026-12-06). Every commit on
+`origin/master` passed `gate` as that same commit, except a Verus
+feature's frozen spec, which lands right under its proof (D71).
 
-The squashed commit has a SHA of its own on which no run reported, so a
-ruleset that requires `gate` on the commit pushed to master (below)
-would refuse it. The ruleset was never turned on; with squash merges it
-would need the check matched some other way, which is not designed.
+`just land -F <message file>` (`scripts/land.py`) lands HEAD:
 
-*Built, 2026-12-06:* ci.yml, release-check.yml, fuzz.yml and
-a11y-linux.yml run on pushes to `ci/**` as well as master. Since
-2026-12-07 codeql.yml does too, on every push, so the run before
-`origin/master` waits for it as well. It is not part of `gate`, and a
-finding does not fail it; a failed analysis or upload does. ci.yml has a
-job `gate` that needs every other job of the run except the trial
-`gui-windows` (`gui-linux` was a trial too until it joined on
-2026-12-07), and passes only when each of them succeeded; a job skipped
-or cancelled fails it. Master's ruleset is meant to require that one
-name, which a new job or a renamed matrix entry leaves unchanged (the
-verify jobs' names carry the Verus checksum). ci.yml has no path filter,
-so `gate` reports on every commit, documentation-only ones included: a
-required check that a path filter skipped would never report, and the
-push would wait for it for ever. A documentation change can fail a test
-anyway, since kyubi-e2e's inventory test reads
-`docs/implementation/rust.md` and `docs/privacy-and-security.md`.
-rust-cache saves caches only on master runs: a run restores only its own
-branch's caches and the default branch's (GitHub's
+1. It merges HEAD into the latest `origin/master` with `git merge-tree`
+   and makes one commit of the result, in the object database alone: the
+   worktree and its branch stay as they are. A conflict ends it here.
+2. It pushes that commit to `ci/landing`, which the server accepts only
+   if the branch does not exist. The branch is the lock: while another
+   thread holds it, the script waits, then starts again at 1 from the
+   new master. A lock whose CI runs have been over for 30 minutes
+   belonged to a thread that died, and is taken over.
+3. It waits for `gate`, and for `a11y-linux` and `fuzz` where the change
+   started them. The first failure ends it, with the command that prints
+   the failed job's log.
+4. It pushes the same commit to `master`, a fast-forward, and deletes
+   `ci/landing`, which it also does when anything above fails.
+
+It takes as long as CI's slowest gating job, so it runs in the
+background. `just land-test` tests it against a throwaway repository. A
+push to any other `ci/<task>` branch still gets a full run without
+landing.
+
+**What a full run skips.** `ci.yml` has no path filter, so `gate` always
+reports; its `plan` job (`.github/scripts/ci-plan.sh`) decides instead.
+Documentation alone runs the `fmt` job only: Markdown, skills, REUSE and
+the inventory test of `kyubi-e2e`, the one test that reads documents
+(`docs/implementation/rust.md` and `docs/privacy-and-security.md`),
+which `rustc` builds alone in seconds. A commit that reaches master
+having passed on `ci/landing` runs nothing more there, unless a lockfile
+or the toolchain changed or one of master's caches is missing:
+rust-cache saves caches only on master, since a run restores only its
+own branch's caches and the default branch's (GitHub's
 [dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache),
-read 2026-12-06), so a `ci/*` run reads master's caches, and caches it
-saved would serve nobody and evict master's from the repository's 10 GB.
+read 2026-12-06).
 
-**Enforcement on GitHub.** GitHub's documentation says a
-required-status-check rule allows a direct push of a commit whose checks
-passed elsewhere: "After all required status checks pass, any commits
-must either be pushed to another branch and then merged or pushed
-directly to the protected branch"
+`gate` needs every other job of the run except the trial jobs
+`gui-windows`, `leak-os-windows` and `leak-os-linux`. A job that failed
+or was cancelled fails it, and so does one skipped when `plan` asked for
+all of them. Since D93 the 50-seed run of the view tests is a job of its
+own (`test-ui`); it had held the gate back by seven minutes. CodeQL runs
+on master after a landing and weekly, and `release-check.yml` on master
+when what it reads changed: they take 20 and 44 minutes, and did not
+gate before either.
+
+**In a fork** the same workflows run in the fork, on its own allowance,
+once its owner has enabled Actions on the Actions tab
+([Workflows in forked repositories](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflows-in-forked-repositories),
+read 2026-12-17). A workflow with a schedule (`fuzz`, `a11y-linux`,
+`codeql`, `ci-macos`) has to be enabled there by itself
+([Disabling and enabling a workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows),
+read 2026-12-17); landing works without them. Every script takes the
+repository from this clone's `origin` (`scripts/origin_repo.py`),
+because `gh` in a fork's clone may take the parent repository as its
+default. `just land` lands on the fork's master, `just app-install`
+installs the fork's build, and a pull request offers the work upstream,
+where `ci.yml` checks it.
+
+**Enforcement on GitHub.** The gate is the agents' discipline so far.
+Since D93 the commit that lands is the one that was checked, so a
+ruleset that requires `gate` would admit it, which D76's squash after
+the check ruled out. GitHub's documentation says a required-status-check
+rule allows a direct push of a commit whose checks passed elsewhere:
+"After all required status checks pass, any commits must either be
+pushed to another branch and then merged or pushed directly to the
+protected branch"
 ([About protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging)),
 and for rulesets "Choose which status checks must pass before the ref is
 updated. When enabled, commits must first be pushed to another ref where
@@ -3640,9 +3722,9 @@ from any run, and a rule can pin its source to the GitHub Actions app
 (`integration_id` 15368, read from a check run's `app.id` on
 2026-12-06), so no one can set it by hand. The bypass list cannot tell
 agents from the owner, since agents push with the owner's credentials,
-so the ruleset would have none: the owner pushes through `ci/*` like
-everyone else, and keeps the escape hatch of an administrator, who can
-switch the ruleset off.
+so the ruleset would have none: the owner lands through `ci/landing`
+like everyone else, and keeps the escape hatch of an administrator, who
+can switch the ruleset off.
 
 *Status, 2026-12-06: not turned on.* The probe that should confirm the
 documented behaviour for this repository was not run: the agent session
@@ -3727,15 +3809,19 @@ end", under Done). ci.yml's `gui-windows` job builds what
 feature under the dev profile, its build-ID sidecar, and `kyubi-ctl`)
 and the seeder `kyubi-e2e-seed`, and uploads them as the artifact
 `automation-windows-<sha>`, kept 14 days, before it tries the gui tier.
-`just ctl-fetch [<commit>]` (`scripts/ctl-fetch.sh`) finds a completed
-ci.yml run of that commit from a push (never a pull request's),
-downloads the artifact with `gh run download`, checks the binary against
-its sidecar, and installs the files in `target/kyubi-ctl/bin/dev/`, with
-a file `fetched` naming the commit. `just automation-build` removes that
-file when it replaces the binary. Then:
+Since [D93](architecture.md#decision-records) `on-ci.yml` with
+`setup=automation` makes the same artifact for any pushed commit, on
+Windows or Linux (`automation-linux-<sha>`), without the rest of CI.
+`just ctl-fetch [<commit>]` (`scripts/ctl-fetch.sh`) finds the commit's
+artifact for the system it runs on (never one of a fork's pull request),
+downloads it with `gh run download` as soon as it is uploaded, checks
+the binary against its sidecar, and installs the files in
+`target/kyubi-ctl/bin/dev/`, with a file `fetched` naming the commit.
+`just automation-build` removes that file when it replaces the binary.
+Then:
 
 ```sh
-just ctl-fetch                   # the build of HEAD, once CI has run on it
+just ctl-fetch                   # the build of HEAD, once CI has made it
 just e2e-up --fetched            # the harness, seeded by the fetched seeder
 target/kyubi-ctl/bin/dev/kyubi-ctl.exe --instance <yours> launch --fixture default
 ```
@@ -3746,62 +3832,102 @@ workspace (`kyubi_e2e_peer::workspace_root`), and fall back to the one
 they were built in only outside any worktree. So a binary built on a CI
 runner uses the local worktree's `target/`, harness port and fixture
 file. The fetched build is the pushed commit's, so a change visible in
-the UI is pushed to its `ci/<task>` branch first, fetched and checked
-live, and moved to master after.
+the UI is pushed to its branch first, built by `on-ci.yml`, fetched and
+checked live, and landed after.
+
+### What the runs after a landing find
+
+*Built, 2026-12-17* ([D93](architecture.md#decision-records)). Some
+checks are too slow or too unreliable to hold a landing: the nightly
+macOS, fuzz and accessibility runs, CodeQL, `release-check.yml` and the
+app build. Master can therefore pass `gate` and still be broken on
+macOS.
+
+`just attention` (`scripts/attention.py`) lists what they found: each
+workflow whose newest verdict on master is a failure, the open issues a
+workflow filed, and the open code scanning, Dependabot and secret
+scanning alerts. A run that was cancelled or never got a runner is not a
+verdict. `just land` prints the same list after each landing. It blocks
+nothing, since the cause is usually another feature's. An agent fixes
+what its own change caused and tells the user of the rest.
+
+Asked to clear the list, take each entry in turn:
+
+- **A failed workflow.** Read the log with the command given. A failure
+  already in [TODO.md](../TODO.md) or fixed on master since needs no
+  second fix. Check a fix where it failed:
+  `just gh workflow run ci-macos.yml --ref <branch>` for macOS, and for
+  a fuzz crash its input as a seed of the target.
+- **The `ci-macos` issue** closes itself at the next nightly run that
+  passes.
+- **A security alert.** Read the code it names. Fix a real one; its
+  alert closes when the next scan on master no longer finds it. Dismiss
+  a false one only with the user's go-ahead, with the reason as its
+  comment. The repository is public: describe an unfixed vulnerability
+  in no issue, commit message or file.
+
+### The installed app
+
+*Built, 2026-12-17* ([D93](architecture.md#decision-records)). `app.yml`
+runs on master after each landing that changed more than documentation.
+It builds `kyubi` and `kyubi-tor`, which kyubi starts from its own
+directory, under the release profile for Windows and Linux, and uploads
+them with the commit and the files' SHA-256 sums as `app-<os>-<commit>`,
+kept 30 days.
+
+`just app-install` (`scripts/app-install.py`) installs the newest such
+build for the current user, with no administrator: on Windows in
+`%LOCALAPPDATA%\Programs\Kyubi` with a Start menu entry, on Linux in
+`$XDG_DATA_HOME/kyubi-app` with a link in `~/.local/bin` and a menu
+entry. `--wait` waits for the build of `origin/master` as it stands. An
+older build never replaces a newer one. The version replaced is kept,
+and `--rollback` returns to it. A running kyubi keeps running the old
+version until it is started again. The installed app uses the platform's
+ordinary data directories, never a harness's
+([D26](architecture.md#decision-records)), so it holds the user's real
+accounts: an agent installs it and does not start, drive or stop it.
 
 ### What an agent runs before committing
 
-**Decided** with [D76](architecture.md#decision-records) and
-[D83](architecture.md#decision-records), consistent with
-[AGENTS.md](../AGENTS.md#committing): `just fast` while iterating, then
-`just fmt` and `just quick` before each commit, and commit only when
-they pass; no commit waits for CI, which runs everything else before a
-finished feature reaches `origin/master`
-([CI as the gate](#ci-as-the-gate)). `just fast` builds nothing:
-Markdown, the skill mirror, REUSE, the format check of the Rust files
-changed since the merge base with `origin/master`, and the Verus API
-scan. `just quick` adds only the cargo stages those changes can affect:
-clippy on each workspace whose crates or build configuration changed,
-with warnings denied, `cargo verus verify` on each verified crate whose
-sources or path dependencies changed, and the erasure build of
-`kyubi-core` or `kyubi-socks` when it changed. It prints which stages
-ran and why; a documentation-only commit runs no cargo, and a change to
-the justfile, the toolchain pin, `.cargo/` or the `quick` scripts runs
-every stage. `just quick-all` runs every stage whatever changed.
-`scripts/quick-plan.py` decides;
-[development.md](development.md#just-recipes) lists its rules, and
-`just quick-plan-test` checks them. `just check`, which links and runs
-the tests, is for reproducing a CI failure locally, no longer for every
-commit.
+**Decided** with [D93](architecture.md#decision-records), consistent
+with [AGENTS.md](../AGENTS.md#committing): `just fmt`, then `just fast`,
+which build nothing, and commit when they pass. Code is compiled, tested
+and verified on CI, during the work as feedback
+([CI while you work](#ci-while-you-work)) and once as the gate
+([CI as the gate](#ci-as-the-gate)). `just fast` checks Markdown, the
+skill mirror, REUSE, the format of the Rust files changed since the
+merge base with `origin/master`, and runs the Verus API scan.
 
-*Measured 2026-12-06*, one run on the Windows development machine (a
-laptop-class machine) while another project's builds shared it: a cold
-`just quick`, with `target/quick` empty and the cargo registry already
-downloaded, took 25 min 27 s of wall time and left `target/quick` at 3.2
-GB. Of that, the Markdown, REUSE and format checks took about 3.5
-minutes, clippy 10 min 48 s on the root workspace and 6 min 3 s on
-`tor/`, Verus 3 min 8 s on `kyubi-core` and 1 min 3 s on `kyubi-socks`,
-and the erasure builds under a minute. A warm run after edits to three
-crates took 4 min 18 s, of which Verus, which proves everything again,
-took about 2.5 minutes. A cold `just check` builds GPUI, matrix-sdk and
-arti, takes several tens of minutes, and needs about 10 GB a worktree.
+The recipes that compile still work locally, for a person who prefers
+them or asks an agent to use them. `just quick` adds to `just fast` the
+cargo stages the changes can affect: clippy on each workspace whose
+crates or build configuration changed, with warnings denied,
+`cargo verus verify` on each verified crate whose sources or path
+dependencies changed, and the erasure build of `kyubi-core` or
+`kyubi-socks` when it changed. A change to the justfile, the toolchain
+pin, `.cargo/` or the `quick` scripts runs every stage, as
+`just quick-all` does. `scripts/quick-plan.py` decides;
+[development.md](development.md#just-recipes) lists its rules, and
+`just quick-plan-test` checks them. `just check` is CI's lint, test and
+verify jobs. A cold `just quick` took 25 min 27 s and 3.2 GB in a new
+worktree (2026-12-06, a laptop-class Windows machine shared with other
+builds), and a cold `just check` needs about 10 GB a worktree.
 
 In addition:
 
 - a change to `kyubi-net`, `kyubi-matrix`, the Tor helper or any egress
-  path runs `just leak-test`, and `just leak-test --os` where the
-  machine allows it; otherwise the commit message says it was not run
-  (CI runs the in-process leak tier on every push);
-- a change to a parser runs `just fuzz <target> 60` for the targets it
-  touches, where nightly is available (fuzz.yml runs every target for 60
-  seconds on a push that touches a fuzzed parser);
+  path has the in-process leak tier and the trial OS-level one read in
+  its landing's CI run;
+- a change to a parser is fuzzed by fuzz.yml, which runs every target
+  for 60 seconds on a landing that touches a fuzzed parser;
 - a change visible in the UI is checked once in a live automation
-  session with `kyubi-ctl` before it reaches `origin/master`: from the
-  build CI made of a `ci/<task>` push
-  ([CI-built binaries](#ci-built-binaries-for-live-sessions)), or from
-  `just dev-run`, then the subcommands of
-  [the agent loop](#the-agent-loop), and the commit message or the
-  report says which subcommands were driven and against which scenario;
+  session with `kyubi-ctl` before it reaches `origin/master`: scripted
+  on CI ([Anything else on CI](#anything-else-on-ci)) or on this machine
+  from a build CI made
+  ([CI-built binaries](#ci-built-binaries-for-live-sessions)), with the
+  subcommands of [the agent loop](#the-agent-loop), and the commit
+  message or the report says which subcommands were driven and against
+  which scenario;
 - a change that verifies a component or a verified island, or tries to
   and fails, adds its entry to
   [verification-ledger.md](verification-ledger.md) in the same commit

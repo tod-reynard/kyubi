@@ -228,14 +228,19 @@ through [`just`](https://github.com/casey/just) and
 
 ```sh
 just fast         # No build: Markdown, REUSE, rustfmt/verusfmt on changed files, Verus API scan
-just quick        # Before a commit: fast, then the clippy, Verus and erasure stages the branch's changes affect
+just quick        # fast, then the clippy, Verus and erasure stages the branch's changes affect
 just verify       # cargo verus verify --no-cheating, then scripts/verus-api-check.py
 just check        # Full local suite: lint canary, clippy, rustdoc, cargo-deny, nextest, insta, Verus
 just e2e          # End-to-end tiers (mock, real tuwunel, GUI via kyubi-ctl, leak, private Tor)
 just leak-test    # In-process network-leak harness
 just dev-run      # Build automation binaries, seed throwaway tuwunel, launch isolated dev instance
+just land         # Check the branch on CI and land it on master
+just app-install  # No build: install the app CI built from master, on Windows or Linux
 ```
 
+Day to day nothing has to be compiled locally: GitHub Actions checks
+each pushed branch, runs any command on request and builds the app. This
+works in a fork too, once you enable Actions on its Actions tab.
 Building the full GUI, `matrix-sdk`, and `arti` locally requires Visual
 Studio C++ Build Tools and NASM on Windows and takes ~10 GB of disk
 space. See [AGENTS.md](AGENTS.md#committing) and

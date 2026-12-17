@@ -750,7 +750,7 @@ commit with its reason:
 
 | Crate | Unsafe allowed for | Design |
 |---|---|---|
-| `kyubi-platform` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on kyubi's directories on Windows, including, in development builds, the isolated root's `automation` directory, whose ACL the discovery file inherits; starting a child process with an explicit inherited-handle list (`kyubi-ctl launch`); reading the host name and the OS user name for the device rename's check (`GetComputerNameExW` and `GetUserNameW` on Windows, `gethostname` and `getpwuid_r` on Unix; M6, 2026-12-12) | [crash dumps](../privacy-and-security.md#crash-dumps), [file permissions](../privacy-and-security.md#file-permissions) |
+| `kyubi-platform` | `WerAddExcludedApplication` on Windows; `prctl(PR_SET_DUMPABLE, 0)` on Linux; setting and checking the owner-only ACL on kyubi's directories on Windows, including, in development builds, the isolated root's `automation` directory, whose ACL the discovery file inherits; starting a child process with an explicit inherited-handle list (`kyubi-ctl launch`); the parent's console and the dialog for a refused start, for the windowed release build (`AttachConsole`, `MessageBoxW`; 2026-12-17); reading the host name and the OS user name for the device rename's check (`GetComputerNameExW` and `GetUserNameW` on Windows, `gethostname` and `getpwuid_r` on Unix; M6, 2026-12-12) | [crash dumps](../privacy-and-security.md#crash-dumps), [file permissions](../privacy-and-security.md#file-permissions) |
 | `kyubi-tor` | `prctl(PR_SET_DUMPABLE, 0)` on Linux | [crash dumps](../privacy-and-security.md#crash-dumps) |
 | `kyubi-ui` | `SetWindowDisplayAffinity` on Windows, in the `cfg(windows)` module `kyubi_ui::capture::platform` (built, M4, 2026-12-01; D42); platform clipboard calls that mark secret copies, and that make a plain copy whose outcome is known (`kyubi_ui::clipboard`, 2026-12-15), in the `cfg(windows)` module `kyubi_ui::secret_clipboard::platform` (built, M6, 2026-12-07; Q40) | [screen capture](../privacy-and-security.md#screen-capture), [clipboard](../privacy-and-security.md#clipboard) |
 
@@ -1229,9 +1229,13 @@ the skill.
   checks ACLs on its own directories
   ([file permissions](../privacy-and-security.md#file-permissions)).
 - **Processes.** The `kyubi` binary uses
-  `#![windows_subsystem = "windows"]` in release builds (**proposed**),
-  so `main` reports errors itself. `kyubi-tor` stays a console program
-  ([The Tor helper process](#the-tor-helper-process)).
+  `#![windows_subsystem = "windows"]` in release builds (since
+  2026-12-17, [D93](../architecture.md#decision-records)), so it opens
+  no console. `main` first attaches the console of the terminal it was
+  started from, if any, so that `kyubi logs`, `kyubi config` and a
+  refusal print there; started from a menu, it shows a refusal to start
+  in a dialog. Both calls are `kyubi-platform`'s. `kyubi-tor` stays a
+  console program ([The Tor helper process](#the-tor-helper-process)).
 
 ## Tooling, commands and CI
 
@@ -1251,11 +1255,13 @@ the skill.
   [Formatting](#formatting). Every recipe runs for both workspaces;
   `cargo deny` runs as `cargo deny check` and
   `cargo deny --manifest-path tor/Cargo.toml check`.
-- **Edit loop.** `cargo check` and `just fast`, then `just quick` before
-  a commit (only the stages the branch's changes can affect, D83), which
-  CI checks in full before it reaches master
-  ([AGENTS.md, Committing](../../AGENTS.md#committing)). For a build or
-  test you repeat, select by filter, not by `-p`:
+- **Edit loop.** `just fast` here; a push for the type check and lints
+  ([CI while you work](../testing-and-automation.md#ci-while-you-work));
+  one test or build on request
+  ([Anything else on CI](../testing-and-automation.md#anything-else-on-ci));
+  the whole of CI once, before it reaches master
+  ([AGENTS.md, Committing](../../AGENTS.md#committing)). In a build or
+  test command, select by filter, not by `-p`:
   `cargo nextest run --workspace -E 'package(kyubi-net)'` and
   `cargo build --workspace --bin <name>` reuse what `just check` built,
   while `-p` resolves features over that package alone and builds a

@@ -11,8 +11,8 @@
 #
 # A release build takes long (thin LTO, one codegen unit), so this is not a
 # job of ci.yml: it runs on a version tag, when started by hand, and on every
-# push (to master or a `ci/*` branch) or pull request that touches what
-# decides the release feature set
+# push to master or pull request that touches what decides the release feature
+# set; not before a landing, which it would hold back by 44 minutes (D93)
 # (the manifests, the lockfile, the automation crates, the check itself).
 # macOS joins on a tag and by hand only: GitHub's macOS runners turned every
 # per-push job away for capacity on 2026-12-02 (ci-macos.yml). Actions are
@@ -21,7 +21,7 @@ name: release-check
 
 on:
   push:
-    branches: [main, master, "ci/**"]
+    branches: [main, master]
     tags: ["v*"]
     paths:
       - "Cargo.toml"

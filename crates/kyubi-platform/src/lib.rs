@@ -156,6 +156,39 @@ pub fn user_name() -> io::Result<String> {
     }
 }
 
+/// Gives a windowed process (`windows_subsystem = "windows"`) the console
+/// of the terminal it was started from, so that what it prints is read
+/// there. Output redirected to a file or a pipe stays redirected. Whether
+/// the process has a console or a redirected stderr afterwards: started
+/// from a menu it has neither, and what it prints is lost. Elsewhere there
+/// is nothing to attach, and the answer is `true`.
+#[must_use]
+pub fn attach_parent_console() -> bool {
+    #[cfg(windows)]
+    {
+        windows::attach_parent_console()
+    }
+    #[cfg(unix)]
+    {
+        true
+    }
+}
+
+/// Shows `text` in an error dialog titled `title` and returns when the
+/// user closes it: for a start refused where nobody reads stderr. Windows
+/// only; elsewhere it goes to stderr.
+pub fn error_dialog(title: &str, text: &str) {
+    #[cfg(windows)]
+    {
+        windows::error_dialog(title, text);
+    }
+    #[cfg(unix)]
+    {
+        use std::io::Write as _;
+        drop(writeln!(io::stderr(), "{title}: {text}"));
+    }
+}
+
 /// A child process started by [`spawn_detached`].
 #[derive(Debug)]
 pub struct DetachedChild {

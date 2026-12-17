@@ -17,8 +17,11 @@
 name: codeql
 
 on:
+  # Not before a landing (D93): an analysis takes about 20 minutes, and its
+  # findings never blocked one.
   push:
-    branches: [main, master, "ci/**"]
+    branches: [main, master]
+    paths-ignore: ["docs/**", "*.md", ".agents/**", ".claude/**"]
   schedule:
     - cron: "23 4 * * 1"
   workflow_dispatch:
