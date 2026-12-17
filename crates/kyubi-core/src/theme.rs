@@ -26,6 +26,10 @@
 use crate::rich_text::{Rgb, luminance};
 #[cfg(verus_only)]
 use crate::rich_text::{spec_contrast_ok, spec_luminance};
+#[cfg(verus_only)]
+use vstd::arithmetic::div_mod::{
+    lemma_fundamental_div_mod, lemma_fundamental_div_mod_converse, lemma_mod_bound,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -571,6 +575,71 @@ pub closed spec fn spec_user_colour(seed: u64, colours: Seq<Rgb>, place: int) ->
             < spec_hue_distance(spec_seed_hue(seed), spec_hue(#[trigger] colours[j]))
 }
 
+/// UC-3. A colour's hue, in hundredths of a degree.
+fn hue_of(colour: Rgb) -> (hue: u32)
+    ensures
+        hue == spec_hue(colour),
+        hue < 36_000,
+{
+    let red = u32::from(colour.red);
+    let green = u32::from(colour.green);
+    let blue = u32::from(colour.blue);
+    let most = if red >= green && red >= blue {
+        red
+    } else if green >= blue {
+        green
+    } else {
+        blue
+    };
+    let least = if red <= green && red <= blue {
+        red
+    } else if green <= blue {
+        green
+    } else {
+        blue
+    };
+    let spread = most - least;
+    if spread == 0 {
+        return 0;
+    }
+    let along = if red == most {
+        if green >= blue {
+            green - blue
+        } else {
+            6 * spread + green - blue
+        }
+    } else if green == most {
+        2 * spread + blue - red
+    } else {
+        4 * spread + red - green
+    };
+    proof {
+        lemma_share_of_the_wheel(along as int, spread as int);
+    }
+    (6_000 * along) / spread
+}
+
+/// UC-4. How far apart two hues are, the shorter way round the wheel.
+#[expect(clippy::manual_abs_diff, reason = "vstd does not specify `abs_diff`")]
+fn hue_distance(one: u32, other: u32) -> (distance: u32)
+    requires
+        one < 36_000,
+        other < 36_000,
+    ensures
+        distance == spec_hue_distance(one as int, other as int),
+{
+    let apart = if one >= other {
+        one - other
+    } else {
+        other - one
+    };
+    if apart <= 18_000 {
+        apart
+    } else {
+        36_000 - apart
+    }
+}
+
 /// Decides which of a theme's `user_colors` a sender gets, as a place in
 /// `colours`. `seed` is the number the account's actor makes of the sender's
 /// Matrix ID; the ID itself never comes here.
@@ -601,10 +670,238 @@ pub fn user_colour(seed: u64, colours: &[Rgb]) -> (place: Option<usize>)
             at as int,
         ),
 {
-    // A stub (D71): the verus-prover writes the body. It gives no colour,
-    // which the contract refuses for a theme that has one.
-    let _ = (seed, colours);
-    None
+    if colours.is_empty() {
+        return None;
+    }
+    let asked = (seed % 360) as u32 * 100;
+    let mut at: usize = 0;
+    let mut nearest = hue_distance(asked, hue_of(colours[0]));
+    let mut i: usize = 1;
+    while i < colours.len()
+        invariant
+            at < i <= colours@.len(),
+            asked < 36_000,
+            asked == spec_seed_hue(seed),
+            nearest == spec_hue_distance(asked as int, spec_hue(colours@[at as int])),
+            forall|j: int|
+                0 <= j < i ==> nearest <= spec_hue_distance(
+                    asked as int,
+                    spec_hue(#[trigger] colours@[j]),
+                ),
+            forall|j: int|
+                0 <= j < at ==> nearest < spec_hue_distance(
+                    asked as int,
+                    spec_hue(#[trigger] colours@[j]),
+                ),
+        decreases colours@.len() - i,
+    {
+        let distance = hue_distance(asked, hue_of(colours[i]));
+        if distance < nearest {
+            at = i;
+            nearest = distance;
+        }
+        i += 1;
+    }
+    Some(at)
+}
+
+/// UC-3. How far round the wheel a colour is, and what a sixth of the wheel
+/// counts in that measure. The proofs of the hue's lemmas reason about the
+/// two numbers `spec_hue` divides.
+spec fn spec_wheel(colour: Rgb) -> (int, int) {
+    let (red, green, blue) = (colour.red as int, colour.green as int, colour.blue as int);
+    if red >= green && green >= blue {
+        (green - blue, red - blue)
+    } else if red >= blue && blue >= green {
+        (6 * (red - green) + green - blue, red - green)
+    } else if green >= red && red >= blue {
+        (2 * (green - blue) + blue - red, green - blue)
+    } else if green >= blue && blue >= red {
+        (2 * (green - red) + blue - red, green - red)
+    } else if red >= green {
+        (4 * (blue - green) + red - green, blue - green)
+    } else {
+        (4 * (blue - red) + red - green, blue - red)
+    }
+}
+
+/// UC-3. A share of the wheel rounded down: it is on the wheel, and within
+/// one of the share.
+proof fn lemma_share_of_the_wheel(along: int, spread: int)
+    requires
+        0 <= along < 6 * spread,
+    ensures
+        0 <= (6_000 * along) / spread < 36_000,
+        (6_000 * along) / spread * spread <= 6_000 * along < ((6_000 * along) / spread + 1)
+            * spread,
+{
+    let hue = (6_000 * along) / spread;
+    lemma_fundamental_div_mod(6_000 * along, spread);
+    assert(hue * spread <= 6_000 * along < (hue + 1) * spread) by (nonlinear_arith)
+        requires
+            6_000 * along == spread * hue + (6_000 * along) % spread,
+            0 <= (6_000 * along) % spread < spread,
+    ;
+    assert(0 <= hue < 36_000) by (nonlinear_arith)
+        requires
+            hue * spread <= 6_000 * along < (hue + 1) * spread,
+            0 <= along < 6 * spread,
+    ;
+}
+
+/// UC-3. A share of the wheel some whole sixths further on.
+proof fn lemma_share_turned(along: int, spread: int, sixths: int)
+    requires
+        0 < spread,
+    ensures
+        (6_000 * (along + sixths * spread)) / spread == (6_000 * along) / spread + 6_000 * sixths,
+{
+    let hue = (6_000 * along) / spread;
+    let rest = (6_000 * along) % spread;
+    lemma_fundamental_div_mod(6_000 * along, spread);
+    assert(6_000 * (along + sixths * spread) == (hue + 6_000 * sixths) * spread + rest)
+        by (nonlinear_arith)
+        requires
+            6_000 * along == spread * hue + rest,
+    ;
+    lemma_fundamental_div_mod_converse(
+        6_000 * (along + sixths * spread),
+        spread,
+        hue + 6_000 * sixths,
+        rest,
+    );
+}
+
+/// UC-5. How far a colour's hue is from its place's multiple of 15 degrees.
+spec fn spec_off_even(colours: Seq<Rgb>, j: int) -> int {
+    spec_hue(colours[j]) - 1_500 * j
+}
+
+/// UC-5. Whether the first `n` colours, and the first and the 24th, stand
+/// near enough to the multiples of 15 degrees: none is as much as a degree
+/// off, nor are two neighbours together.
+spec fn spec_stand_even(colours: Seq<Rgb>, n: nat) -> bool
+    decreases n,
+{
+    if n == 0 {
+        0 <= spec_off_even(colours, 0) && -100 < spec_off_even(colours, 23) + spec_off_even(
+            colours,
+            0,
+        ) < 100
+    } else {
+        &&& -100 < spec_off_even(colours, n - 1) < 100
+        &&& n >= 2 ==> -100 < spec_off_even(colours, n - 2) + spec_off_even(colours, n - 1) < 100
+        &&& spec_stand_even(colours, (n - 1) as nat)
+    }
+}
+
+/// UC-5. What `spec_stand_even` says of one colour and the next.
+proof fn lemma_stand_even(colours: Seq<Rgb>, n: nat, j: int)
+    requires
+        spec_stand_even(colours, n),
+        0 <= j < n,
+    ensures
+        -100 < spec_off_even(colours, j) < 100,
+        j + 1 < n ==> -100 < spec_off_even(colours, j) + spec_off_even(colours, j + 1) < 100,
+        0 <= spec_off_even(colours, 0),
+        -100 < spec_off_even(colours, 23) + spec_off_even(colours, 0) < 100,
+    decreases n,
+{
+    reveal_with_fuel(spec_stand_even, 2);
+    if n > 1 {
+        lemma_stand_even(
+            colours,
+            (n - 1) as nat,
+            if j + 1 < n {
+                j
+            } else {
+                0
+            },
+        );
+    }
+}
+
+/// UC-5. 24 colours that stand so each get the 15 whole degrees around
+/// their own.
+proof fn lemma_even_slices(seed: u64, colours: Seq<Rgb>)
+    requires
+        colours.len() == 24,
+        spec_stand_even(colours, 24),
+    ensures
+        spec_user_colour(seed, colours, ((seed as int % 360 + 7) / 15) % 24),
+{
+    let place = ((seed as int % 360 + 7) / 15) % 24;
+    let asked = spec_seed_hue(seed);
+    lemma_stand_even(colours, 24, place);
+    if place > 0 {
+    }
+    assert forall|j: int| 0 <= j < 24 implies {
+        let here = spec_hue_distance(asked, spec_hue(colours[place]));
+        let there = spec_hue_distance(asked, spec_hue(#[trigger] colours[j]));
+        here <= there && (j < place ==> here < there)
+    } by {
+        lemma_stand_even(colours, 24, j);
+    }
+}
+
+/// UC-5. The colours of the Suzuri proposal's dark theme.
+spec fn spec_suzuri_dark() -> Seq<Rgb> {
+    seq![
+        Rgb { red: 0xED, green: 0x8A, blue: 0x8A },
+        Rgb { red: 0xED, green: 0x8D, blue: 0x6D },
+        Rgb { red: 0xE3, green: 0x98, blue: 0x4D },
+        Rgb { red: 0xC9, green: 0xA7, blue: 0x40 },
+        Rgb { red: 0xB2, green: 0xB2, blue: 0x4B },
+        Rgb { red: 0xA0, green: 0xB8, blue: 0x58 },
+        Rgb { red: 0x8F, green: 0xBA, blue: 0x65 },
+        Rgb { red: 0x81, green: 0xBD, blue: 0x6D },
+        Rgb { red: 0x77, green: 0xBF, blue: 0x77 },
+        Rgb { red: 0x6D, green: 0xC2, blue: 0x82 },
+        Rgb { red: 0x59, green: 0xC2, blue: 0x8D },
+        Rgb { red: 0x3F, green: 0xC4, blue: 0xA3 },
+        Rgb { red: 0x08, green: 0xC2, blue: 0xC2 },
+        Rgb { red: 0x37, green: 0xBA, blue: 0xE6 },
+        Rgb { red: 0x68, green: 0xB0, blue: 0xF7 },
+        Rgb { red: 0x8C, green: 0xA7, blue: 0xFA },
+        Rgb { red: 0xA0, green: 0xA0, blue: 0xFA },
+        Rgb { red: 0xB1, green: 0x9B, blue: 0xF2 },
+        Rgb { red: 0xBE, green: 0x95, blue: 0xE8 },
+        Rgb { red: 0xCC, green: 0x90, blue: 0xE0 },
+        Rgb { red: 0xD6, green: 0x8D, blue: 0xD6 },
+        Rgb { red: 0xDB, green: 0x8C, blue: 0xC8 },
+        Rgb { red: 0xE6, green: 0x8A, blue: 0xB8 },
+        Rgb { red: 0xEB, green: 0x88, blue: 0xA1 },
+    ]
+}
+
+/// UC-5. The colours of the Suzuri proposal's light theme.
+spec fn spec_suzuri_light() -> Seq<Rgb> {
+    seq![
+        Rgb { red: 0x9C, green: 0x35, blue: 0x35 },
+        Rgb { red: 0x99, green: 0x3B, blue: 0x1C },
+        Rgb { red: 0x8F, green: 0x47, blue: 0x00 },
+        Rgb { red: 0x75, green: 0x59, blue: 0x02 },
+        Rgb { red: 0x63, green: 0x63, blue: 0x00 },
+        Rgb { red: 0x4E, green: 0x69, blue: 0x00 },
+        Rgb { red: 0x3B, green: 0x6E, blue: 0x09 },
+        Rgb { red: 0x2E, green: 0x6E, blue: 0x18 },
+        Rgb { red: 0x22, green: 0x70, blue: 0x22 },
+        Rgb { red: 0x12, green: 0x70, blue: 0x2A },
+        Rgb { red: 0x00, green: 0x70, blue: 0x38 },
+        Rgb { red: 0x00, green: 0x6E, blue: 0x52 },
+        Rgb { red: 0x00, green: 0x6B, blue: 0x6B },
+        Rgb { red: 0x00, green: 0x67, blue: 0x8A },
+        Rgb { red: 0x17, green: 0x5E, blue: 0xA6 },
+        Rgb { red: 0x3D, green: 0x58, blue: 0xA8 },
+        Rgb { red: 0x51, green: 0x51, blue: 0xA8 },
+        Rgb { red: 0x61, green: 0x4B, blue: 0xA3 },
+        Rgb { red: 0x70, green: 0x46, blue: 0x99 },
+        Rgb { red: 0x7C, green: 0x42, blue: 0x8F },
+        Rgb { red: 0x85, green: 0x3D, blue: 0x85 },
+        Rgb { red: 0x8C, green: 0x3B, blue: 0x78 },
+        Rgb { red: 0x94, green: 0x35, blue: 0x65 },
+        Rgb { red: 0x99, green: 0x34, blue: 0x4D },
+    ]
 }
 
 /// UC-4. One answer: no two places of a list are both the one a seed gets.
@@ -615,6 +912,7 @@ pub proof fn lemma_uc4_one_colour_for_a_seed(seed: u64, colours: Seq<Rgb>, a: in
     ensures
         a == b,
 {
+    let (one, other) = (colours[a], colours[b]);
 }
 
 /// UC-2. Two seeds with the same remainder by 360 get the same colour, and
@@ -663,6 +961,21 @@ pub proof fn lemma_uc3_hues_in_values()
             &&& hue(0xEB, 0x88, 0xA1) == 34_484
         }),
 {
+    assert(spec_hue(Rgb { red: 255, green: 0, blue: 0 }) == 0) by (compute_only);
+    assert(spec_hue(Rgb { red: 255, green: 255, blue: 0 }) == 6000) by (compute_only);
+    assert(spec_hue(Rgb { red: 0, green: 255, blue: 0 }) == 12000) by (compute_only);
+    assert(spec_hue(Rgb { red: 0, green: 255, blue: 255 }) == 18000) by (compute_only);
+    assert(spec_hue(Rgb { red: 0, green: 0, blue: 255 }) == 24000) by (compute_only);
+    assert(spec_hue(Rgb { red: 255, green: 0, blue: 255 }) == 30000) by (compute_only);
+    assert(spec_hue(Rgb { red: 90, green: 40, blue: 40 }) == 0) by (compute_only);
+    assert(spec_hue(Rgb { red: 0, green: 0, blue: 0 }) == 0) by (compute_only);
+    assert(spec_hue(Rgb { red: 128, green: 128, blue: 128 }) == 0) by (compute_only);
+    assert(spec_hue(Rgb { red: 255, green: 255, blue: 255 }) == 0) by (compute_only);
+    assert(spec_hue(Rgb { red: 0xED, green: 0x8A, blue: 0x8A }) == 0) by (compute_only);
+    assert(spec_hue(Rgb { red: 0xED, green: 0x8D, blue: 0x6D }) == 1500) by (compute_only);
+    assert(spec_hue(Rgb { red: 0xE3, green: 0x98, blue: 0x4D }) == 3000) by (compute_only);
+    assert(spec_hue(Rgb { red: 0x51, green: 0x51, blue: 0xA8 }) == 24000) by (compute_only);
+    assert(spec_hue(Rgb { red: 0xEB, green: 0x88, blue: 0xA1 }) == 34484) by (compute_only);
 }
 
 /// UC-3. The wheel's three thirds are alike: moving each channel's value on
@@ -676,6 +989,19 @@ pub proof fn lemma_uc3_turning_the_channels_turns_the_hue(colour: Rgb)
         ) == (spec_hue(colour) + 12_000) % 36_000,
         colour.red == colour.green && colour.green == colour.blue ==> spec_hue(colour) == 0,
 {
+    let turned = Rgb { red: colour.blue, green: colour.red, blue: colour.green };
+    let (along, spread) = spec_wheel(colour);
+    let (next, _) = spec_wheel(turned);
+    if spread > 0 {
+        let sixths: int = if along < 4 * spread {
+            2
+        } else {
+            -4
+        };
+        lemma_share_of_the_wheel(along, spread);
+        lemma_share_of_the_wheel(next, spread);
+        lemma_share_turned(along, spread, sixths);
+    }
 }
 
 /// UC-3. Between red and yellow, where red is the largest channel and blue
@@ -697,6 +1023,14 @@ pub proof fn lemma_uc3_the_sixths_beside_red(colour: Rgb)
             36_000 - spec_hue(colour)) * spread
         }),
 {
+    let (along, spread) = spec_wheel(colour);
+    if spread > 0 {
+        let hue = spec_hue(colour);
+        lemma_share_of_the_wheel(along, spread);
+        assert((36_000 - hue) * spread == 36_000 * spread - hue * spread) by (nonlinear_arith);
+        assert((36_000 - hue - 1) * spread == 36_000 * spread - (hue + 1) * spread)
+            by (nonlinear_arith);
+    }
 }
 
 /// UC-4, in values: red, green and blue, in that order. Round the wheel, 359
@@ -726,6 +1060,7 @@ pub proof fn lemma_uc4_cases(place: int)
             &&& !spec_user_colour(0, Seq::empty(), place)
         }),
 {
+    lemma_uc3_hues_in_values();
 }
 
 /// UC-5. A colour added at the end of a theme's list takes senders to itself
@@ -743,6 +1078,10 @@ pub proof fn lemma_uc5_an_added_colour_moves_senders_only_to_itself(
     ensures
         after == before || after == colours.len(),
 {
+    let more = colours.push(added);
+    assert(more[before] == colours[before]);
+    if after < colours.len() {
+    }
 }
 
 /// UC-5. Even slices: in the Suzuri proposal's dark and light themes, whose
@@ -810,6 +1149,10 @@ pub proof fn lemma_uc5_even_slices_for_the_suzuri_themes(seed: u64)
             &&& spec_user_colour(seed, light, place)
         }),
 {
+    assert(spec_stand_even(spec_suzuri_dark(), 24)) by (compute_only);
+    assert(spec_stand_even(spec_suzuri_light(), 24)) by (compute_only);
+    lemma_even_slices(seed, spec_suzuri_dark());
+    lemma_even_slices(seed, spec_suzuri_light());
 }
 
 /// BC-1. What a contrast is. A pair meets the need for text exactly when

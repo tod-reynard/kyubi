@@ -31516,3 +31516,152 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   erasure build of `kyubi-core`, the gates of `kyubi-settings` and
   `kyubi-media` (0 verified, 0 errors each, as before), and the rustdoc
   of `kyubi-core`.
+
+### 2026-12-16, Room tree and user colours, verified
+
+- **Component and properties**:
+  [41. Room tree](verification.md#41-room-tree), in
+  `kyubi-core::room_tree`, and
+  [42. User colours](verification.md#42-user-colours), in
+  `kyubi-core::theme`. This entry continues the three of the same day:
+  "Room tree", "User colours" and "Room tree and user colours, revised
+  after the audit". Proved, on the spec as frozen again (6a64ef88) and
+  without changing a statement: RT-1 to RT-12, which is `tree_rows`,
+  `reveal_tab`, `opened_for`, `presence` and the module's lemmas, and
+  UC-1 to UC-6, which is `user_colour` and its lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+
+  - Specification: `claude-opus-5-5`, as the verus-specifier, as the
+    entries this one continues say. The specifier got nothing back.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a T3 Code
+    child task (Claude Code harness) in a git worktree of its own. The
+    reasoning effort was 8, the setting the session's system turns
+    carry, not the agent definition's. No switch of model, and the
+    advisor tool was not called. The session's context was summarised
+    once during the work.
+
+- **Size**: counted by a script, without blank and comment lines,
+  contracts and lemmas as proof lines. `room_tree.rs`: 324 exec lines,
+  750 of specification functions and 5,120 of proof, where the frozen
+  file had 46, 233 and 471; so 18.1 lines of specification and proof to
+  one of exec. `theme.rs`, whole module: 187, 266 and 682, where it had
+  123, 177 and 523; the proof adds 64 exec lines and 248 others.
+
+- **Effort**: one agent session, from 22:31:36Z by the clock to 01:18Z
+  on 2026-12-17. The proofs were written on scratch copies of the two
+  modules outside the repository, run with the release's `verus` binary
+  one function at a time; a run took 9 to 45 s. The room tree went
+  through between 22:31Z and 23:20Z, the user colours between 23:17Z and
+  23:23Z. Trimming the proofs and splitting the lemmas that were near
+  the resource limit took until 01:09Z. No count of single runs was
+  kept. What failed before it went through, by cause:
+
+  - resource limit: `lemma_walk_rows`,
+    `lemma_nothing_above_is_less_deep` and `lemma_walk_order`, each
+    split into smaller lemmas. `lemma_walk_without` and
+    `lemma_fold_in_the_walk` passed alone and went over the limit in a
+    run of the whole module. Their cost, and that of `tree_rows` and
+    `lemma_fold_first`, moved between 4 and 30 million units with edits
+    elsewhere in the module, so all four were split, as was `push_walk`,
+    which holds the loop of `tree_rows` since then, and hiding the
+    definitions a lemma only passes on brought them down. The proof of
+    `lemma_rt_cases_reveal` ran into a matching loop: the `exists` of
+    `lemma_rt8_holding_goes_through_children` gives a new space to ask
+    about each time. Two helper lemmas keep it out of sight;
+  - missing invariant: `holders`, which had lost that a chain's list is
+    not empty; and in `tree_rows`, the order of the stack before its
+    last row is taken;
+  - missing hint or trigger: in `tree_rows`, that a slice's length is
+    its view's; in `lemma_top_is_drawn`; and in four of the user
+    colours' lemmas, the first time they ran;
+  - mode: a proof function called inside an index expression;
+  - a hang, not a refusal: `compute_only` over values bound by `let` in
+    the proof
+    ([verus.md](implementation/verus.md#findings-of-2026-12-17)).
+
+  The proof was then trimmed by a script that verifies one clone of a
+  function for each of 961 hints left out, then each function without
+  all of those it could spare, and puts back what the real module needs.
+  It took out 291 hints and 543 lines of the room tree. A first try that
+  ran every clone in one solver was stopped after 22 minutes; in the
+  second, two clones never ended and their solvers were stopped. After
+  the splits the module alone verifies with 169 verified and 0 errors,
+  at the default seed and at six others. No function took more than 12
+  million rlimit units in any of the seven runs, but for
+  `lemma_rt_cases_shared_subspace`, which took 23.7 million at one seed
+  and under 5 million at the others: it is the one to split if it ever
+  fails.
+
+  The first `just quick`, 00:38:07Z to 00:39:39Z, stopped at clippy:
+  loops over an index, which this crate writes as `while`, casts that
+  `u32::from` makes, an `if` inside an `if let`, and a `proof` block
+  that ends a branch. A second, 00:48:26Z to 00:57:29Z, passed. Then the
+  children lists of the waiting spaces were looked up through a map,
+  which had been a search of the list for each, and `push_walk` was
+  split. The third, 01:09:31Z to 01:15:24Z, on the sources as committed,
+  passed in full: `just fast` (`scripts/verus-api-check.py`: 371 files,
+  0 findings); clippy on the root workspace with warnings denied; the
+  gate on `kyubi-core` with `--no-cheating`, 4361 verified and 0 errors,
+  in 4 min 3 s; the gates on `kyubi-settings` and `kyubi-media`, each 0
+  verified and 0 errors; and the erasure build of `kyubi-core`. `tor/`
+  and `kyubi-socks` were skipped, as nothing they read changed. After it
+  only documents changed. No test and no end-to-end job ran, and the
+  session pushed nothing.
+
+- **Exec bugs a failed proof exposed**: none. Each failure was a missing
+  hint, an invariant or the resource limit.
+
+- **Second statements**: as the specifier's entries list them; all are
+  now proved.
+
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  plans stand.
+
+- **Second check**: none yet, as in the entries above; `TODO.md` has it.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none that changed the code. A
+  `BTreeSet`'s and a `BTreeMap`'s contracts ask for `btree_set_wf` and
+  `btree_map_wf` in every contract and invariant that carries one.
+
+- **Trusted assumptions added**: none. No `assume`, `admit` or
+  `external_body`, and nothing in `trusted.rs`. `kyubi-core` uses
+  `BTreeMap` and `BTreeSet` with `vstd`'s own specifications of them.
+
+- **Spec review**: the verus-auditor, Claude Fable 5.2, audited the
+  revision on 2026-12-16 (D89) and found no WRONG. Its Python model held
+  every `ensures` of `tree_rows` and the lemmas of RT-2, RT-3, RT-7 and
+  RT-10 on 270,000 random inputs. No specification function, `requires`,
+  `ensures` or lemma statement changed after it. Not reviewed by a
+  person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the shell's part, under "Not proved" in
+  verification.md. Nothing calls the five functions yet.
+
+- **Notes**: `tree_rows` keeps the spaces still to draw on a stack, the
+  next one last, and proves step by step that what is drawn and the walk
+  of what is left make `spec_tree_rows`. Which keys were seen is a
+  `BTreeSet` and where a plain room stands is a `BTreeMap`, so reading
+  the lists takes n log n steps, and no hasher brings random numbers
+  into the core. Each open space then costs one pass over the plain
+  rooms, one over the spaces that wait, whose places are put in a map
+  first, and one lookup for each child in its list. So the work grows
+  with the open spaces times the rooms, plus the length of the children
+  lists, and not with the rooms squared. `closed` is searched from its
+  start for each space row. RT-7
+  (`lemma_rt7_folding_changes_no_row_outside`) was the hard proof, as
+  the audit said. It rests on two facts of the walk: it can be cut after
+  any pending space, the second part starting from the spaces the first
+  left waiting; and taking the rows of the moved spaces out of it is the
+  same as walking without them. The trees in values go through a second
+  walk written over plain tuples, which the interpreter can run, with a
+  lemma that says the two agree.
