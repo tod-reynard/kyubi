@@ -392,8 +392,11 @@ jobs:
       - run: choco install nasm --no-progress
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # gui-windows' cache, as leak-os-linux.
-          shared-key: gui-windows
+          # The Windows `test` job's cache, as gui-windows.
+          shared-key: test
+          workspaces: |
+            . -> target
+            tor -> target
           save-if: false
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
@@ -493,8 +496,15 @@ jobs:
       - run: choco install nasm --no-progress
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Targets cached as in lint (D83).
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          # The Windows `test` job's cache, since a cache of its own (1.5 GB)
+          # took the total past the repository's 10 GB, and the Linux `lint`
+          # cache, which every quick check reads, was evicted (2026-12-17,
+          # Q278). What this job builds with other features it builds anew.
+          shared-key: test
+          workspaces: |
+            . -> target
+            tor -> target
+          save-if: false
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152
