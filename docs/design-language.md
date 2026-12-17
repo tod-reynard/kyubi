@@ -1,9 +1,15 @@
 # Design language
 
 Kyubi's design language is **Suzuri**, chosen on 2026-12-16
-([D91](architecture.md#decision-records)). The first part of this
-document says how the app uses it; the rest keeps the competing
-proposals, what each had to cover, and how they compare.
+([D91](architecture.md#decision-records)). The living visual
+specification, brand marks, canonical theme files, and interactive
+mockups live directly under [design/](design/README.md) (opened in a
+browser via [design/index.html](design/index.html) and
+[design/mockups/workspace.html](design/mockups/workspace.html)) and are
+edited in place from 2026-12-17 onward. The first part of this document
+summarises how `crates/kyubi-ui` implements the design; the rest keeps
+the frozen historical proposals, what each had to cover, and how they
+compare.
 
 ## Contents
 
@@ -12,7 +18,7 @@ proposals, what each had to cover, and how they compare.
   - [Window](#window)
   - [Navigator](#navigator)
   - [Timeline](#timeline)
-  - [What the proposal shows and the app does not](#what-the-proposal-shows-and-the-app-does-not)
+  - [What the spec shows and the app does not](#what-the-spec-shows-and-the-app-does-not)
 - [The proposals](#the-proposals)
 - [What a proposal covers](#what-a-proposal-covers)
 - [Where they differ](#where-they-differ)
@@ -39,23 +45,26 @@ the window's edges to `overlay` on top.
 
 The values are the tokens of
 [Theme files and tokens](ui-and-keyboard.md#theme-files-and-tokens), in
-`theme.rs`, from the proposal's
-[kyubi-dark.toml](design/proposals/suzuri/themes/kyubi-dark.toml) and
-[kyubi-light.toml](design/proposals/suzuri/themes/kyubi-light.toml).
+`theme.rs`, from the canonical
+[kyubi-dark.toml](design/themes/kyubi-dark.toml) and
+[kyubi-light.toml](design/themes/kyubi-light.toml).
 gpui-component's own theme is set from the same tokens, so its inputs
-and tooltips match. The high-contrast themes are not built.
+and tooltips match. The high-contrast themes are specified in
+[design/themes/](design/themes/) and not yet built in `theme.rs`.
 
 Text is Source Sans 3 at 13.5; code, times, key caps and counts of votes
-are JetBrains Mono. Both are in the binary
-([dependencies.md](dependencies.md#bundled-fonts)), so kyubi looks the
-same on every system. Panels are square with 1 px dividers; controls
-have a radius of 5, accounts' avatars 7, overlays 8.
+are Source Code Pro ([D97](architecture.md#decision-records)). Both are
+in the binary ([dependencies.md](dependencies.md#bundled-fonts)), so
+kyubi looks the same on every system. Panels are square with 1 px
+dividers; controls have a radius of 5, accounts' avatars 7, overlays 8.
 
 ### Window
 
-- The **window bar** holds the mark and the name, a field that opens the
-  command palette and names its key, the buttons of the docks that hold
-  panels, and the window's own buttons.
+- The **window bar** holds the monochrome nine-tails mark
+  ([design/brand/kyubi-icon-mono.svg](design/brand/kyubi-icon-mono.svg))
+  and sentence-cased **Kyubi**, a field that opens the command palette
+  and names its key, the buttons of the docks that hold panels, and the
+  window's own buttons.
 - A **tab bar** is drawn only over a group with more than one panel, so
   a single room, or two side by side, has no bar to read past. The
   active tab of the focused group carries the accent along its top.
@@ -73,9 +82,11 @@ have a radius of 5, accounts' avatars 7, overlays 8.
   panel open, filled while one is on screen; a count at the upper right
   says how many mentions wait.
 - **Spaces** are a column down the left, each its avatar, under a house
-  for the rooms outside every space. The browsed one has a bar at its
-  left edge. A dot says a room in it is unread, in the accent where one
-  mentions the account.
+  for the rooms outside every space, followed immediately by a `+`
+  button for creating or joining a space or room
+  ([design/README.md](design/README.md#navigator-left-dock-d94)). The
+  browsed one has a bar at its left edge. A dot says a room in it is
+  unread, in the accent where one mentions the account.
 - **The tree** beside them has plain rooms first and then subspaces,
   each with its rooms under a guide line. Each has its avatar, and a
   direct room without one its other person's. An open padlock marks a
@@ -116,14 +127,16 @@ have a radius of 5, accounts' avatars 7, overlays 8.
 - The **members** stand at the panel's right, under their roles, each
   with their name and under it their user ID.
 
-### What the proposal shows and the app does not
+### What the spec shows and the app does not
 
 Several accounts or spaces browsed at once, dragging panels between
-zones, named window layouts, threads in the tree, the rail's buttons for
-direct messages, threads and invites and its wide form, the italic title
-of a preview's tab, verification shields in the member list, the
-high-contrast themes, and the screens for the plans in
-[docs/plans/](plans/README.md). [TODO.md](../TODO.md) has them under
+zones, named window layouts, threads in the tree, the space rail's `+`
+create/join button and popover, the rail's buttons for direct messages,
+threads and invites and its wide form, the updated nine-tails monochrome
+mark and sentence-cased `Kyubi` titlebar label in `crates/kyubi-ui`, the
+italic title of a preview's tab, verification shields in the member
+list, the high-contrast themes, and the screens for the plans in
+[docs/plans/](plans/README.md). [TODO.md](../TODO.md) tracks them under
 "Design language".
 
 ## The proposals
@@ -235,6 +248,11 @@ carries the REUSE header, or relies on `REUSE.toml`.
 The owner chose Suzuri on 2026-12-16
 ([Q117](open-questions.md#for-the-user),
 [D91](architecture.md#decision-records)), and its typefaces with it
-([Q116](open-questions.md#for-the-user)). The marks are still to be
-prepared for shipping ([TODO.md](../TODO.md)). The proposals not chosen
-stay in the repository as the record of what was considered.
+([Q116](open-questions.md#for-the-user)). On 2026-12-17, the living
+specification — Suzuri's UI updated with space and room avatars, the
+space-rail `+` create/join button, sentence-cased `Kyubi` in the window
+titlebar, brand marks based on Kitsune & Iron's `kyubi-icon.png`, and a
+nine-tails monochrome SVG mark — moved into [design/](design/README.md)
+to be edited in place unless doing a major redesign. The four historical
+proposals stay frozen under [design/proposals/](design/proposals/) as
+the record of what was considered.

@@ -1,0 +1,94 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Canonical values for Kyubi's high-contrast dark theme ("Suzuri" — AAA, D91).
+# Account slot order matches docs/accounts-and-crypto.md#account-markers and
+# crates/kyubi-ui/src/theme.rs (blue, orange, teal, magenta, green, purple, gold, slate).
+# Checked against WCAG 2.2 AAA (>= 7.0:1 text, >= 4.5:1 UI).
+
+schema_version = 1
+name = "kyubi-high-contrast-dark"
+display_name = "Kyubi High Contrast Dark (Suzuri)"
+mode = "dark"
+
+[surfaces]
+background = "#07090A"
+surface = "#0D1011"
+surface_raised = "#151A1C"
+overlay = "#1A2023"
+border = "#9CAAB0"          # >= 6.90:1 on overlay
+divider = "#364045"
+bevel_light = "#5A6970"
+bevel_dark = "#000000"
+
+[text]
+text = "#FFFFFF"            # >= 13.34:1 across all surfaces
+text_muted = "#C9D6DB"      # >= 8.97:1
+text_disabled = "#89989F"
+link = "#7CE8E6"            # >= 9.24:1
+code_background = "#0A0D0E"
+
+[state]
+accent = "#FF934A"          # >= 7.47:1 on overlay
+on_accent = "#07090A"       # 9.05:1 on accent
+focus_ring = "#FFB378"      # >= 9.39:1 on overlay
+selection = "#123438"
+hover = "#1A2225"
+danger = "#FFA5AB"          # >= 7.13:1
+warning = "#FFD56B"         # >= 9.52:1
+success = "#7CE8AE"         # >= 8.90:1
+
+[matrix]
+mention_highlight = "#361D0B"
+unread_badge = "#222C30"
+highlight_badge = "#FF934A"
+own_message = "#121719"
+spoiler = "#2B363B"
+shield_warning = "#FFD56B"
+shield_error = "#FFA5AB"
+
+[accounts]
+account_1 = "#9AD0FF"       # blue (>= 10.07:1)
+account_2 = "#FF9D85"       # orange (>= 8.17:1)
+account_3 = "#7CE8E6"       # teal (>= 11.41:1)
+account_4 = "#FFA8C8"       # magenta (>= 9.17:1)
+account_5 = "#86E89F"       # green (>= 11.03:1)
+account_6 = "#D9B5FF"       # purple (>= 9.42:1)
+account_7 = "#FFD56B"       # gold (>= 11.75:1)
+account_8 = "#B9C0FF"       # slate (>= 9.45:1)
+
+[users]
+# 24 evenly-spaced hues (15° HSV steps, OKLCH-balanced) for MXID-hashed sender
+# display names and fallback avatars (docs/ui-and-keyboard.md#user-colours).
+# Every swatch meets >= 10.31:1 on `background`/`surface` and >= 7.20:1 (AAA)
+# across all reading surfaces, enabling coloured sender names in high contrast.
+user_colors = [
+  "#FFB2B2", #   0° carmine rose
+  "#FFB69E", #  15° vermilion coral
+  "#FFBA75", #  30° terracotta
+  "#E6C86E", #  45° amber ochre
+  "#D1D175", #  60° citrine gold
+  "#C0D67C", #  75° olive chartreuse
+  "#B2DB88", #  90° moss meadow
+  "#A5DE92", # 105° leaf green
+  "#9BDE9B", # 120° fern green
+  "#90E0A4", # 135° emerald pine
+  "#7FE3B1", # 150° jade sage
+  "#6DE3C5", # 165° mint viridian
+  "#5FE3E3", # 180° seafoam teal
+  "#6BDAFF", # 195° glacier cyan
+  "#9ECFFF", # 210° cerulean sky
+  "#B8C9FF", # 225° azure cobalt
+  "#B8B8FF", # 240° periwinkle
+  "#C9B8FF", # 255° iris indigo
+  "#DBB8FF", # 270° amethyst violet
+  "#E8B4FA", # 285° wisteria purple
+  "#F2AEF2", # 300° orchid plum
+  "#FCACE8", # 315° magenta berry
+  "#FFADD6", # 330° camellia pink
+  "#FFB2C6", # 345° crimson blush
+]
+
+[hints]
+hint_label_background = "#FFE8B8"
+hint_label_text = "#07090A"       # 16.61:1

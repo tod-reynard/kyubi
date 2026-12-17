@@ -378,7 +378,8 @@ as a `cargo-deny` skip with its reason.
 ### Bundled fonts
 
 Unmodified static fonts in `crates/kyubi-ui/assets/fonts/`, added
-2026-12-16 ([D91](architecture.md#decision-records)), compiled into the
+2026-12-16 ([D91](architecture.md#decision-records)) and updated
+2026-12-17 ([D97](architecture.md#decision-records)), compiled into the
 binary and given to GPUI's text system at startup
 (`kyubi_ui::assets::add_fonts`). Their licence is
 [OFL-1.1](../LICENSES/OFL-1.1.txt), and `REUSE.toml` names their
@@ -388,7 +389,7 @@ licence as long as it is not sold by itself.
 | Face | Files | Holder |
 |---|---|---|
 | Source Sans 3 | regular, italic, semibold, semibold italic, bold | Adobe, with the Reserved Font Name "Source" |
-| JetBrains Mono | regular, semibold | The JetBrains Mono Project Authors |
+| Source Code Pro | regular, semibold (release `2.042R-u/1.062R-i/1.026R-vf`) | Adobe, with the Reserved Font Name "Source" |
 
 ### gpui\_tokio (vendored)
 

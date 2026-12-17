@@ -383,7 +383,9 @@ document in brackets at the end of an entry is the one that raised it.
 
   *Answered with Q117, 2026-12-16:* Suzuri's faces, Source Sans 3 and
   JetBrains Mono, both OFL-1.1, bundled in the binary
-  ([D91](architecture.md#decision-records)).
+  ([D91](architecture.md#decision-records)). *Amended 2026-12-17:*
+  Source Code Pro replaces JetBrains Mono
+  ([D97](architecture.md#decision-records)).
 
 - **Q117. The design language.** Which proposal in
   [design-language.md](design-language.md), or which mix of their parts:

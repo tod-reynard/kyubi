@@ -2644,6 +2644,7 @@ features in the first pass. What is built is
   proposal's values, with its two extra tokens `on_accent` and
   `user_colors`. Source Sans 3 and JetBrains Mono ship inside the binary
   (OFL-1.1), which answers [Q116](open-questions.md#for-the-user).
+  (Monospace face amended to Source Code Pro by D97.)
 - **The navigator**, refining D38, whose rules on accounts and contexts
   stand: the account rail is a row along the top, each account its
   avatar; the space tabs are a column down the left, each space its
@@ -2819,3 +2820,20 @@ the user ID would not reach the registry unless the user typed it. The
 registry is sealed in any case (D32), the rename that would have made
 the label useful was never built, and a number says nothing about which
 account it is.
+
+### D97. Source Code Pro replaces JetBrains Mono (accepted)
+
+The owner chose it on 2026-12-17, amending D91's monospace typeface
+([Q116](open-questions.md#for-the-user)). Kyubi bundles Adobe's
+**Source Code Pro** (`Regular` and `Semibold`, release
+`2.042R-u/1.062R-i/1.026R-vf`, OFL-1.1 with Reserved Font Name "Source")
+beside **Source Sans 3** in `crates/kyubi-ui/assets/fonts/`, replacing
+JetBrains Mono.
+
+Reason: Source Code Pro was designed as Source Sans's monospaced
+companion and matches its vertical proportions exactly (`x-height`
+`0.486`, `cap-height` `0.660`, measured from both bundled TTFs), whereas
+JetBrains Mono (`0.550` / `0.730`) reads optically oversized when Matrix
+IDs, room addresses and inline code sit inside Source Sans 3 prose. Its
+upright cuts cover Latin Extended, Greek and Cyrillic, and both faces
+share one OFL-1.1 holder and Reserved Font Name.
