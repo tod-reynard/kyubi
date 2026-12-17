@@ -6,6 +6,7 @@
                   [--paths FILE] [--print-paths]
     quick-plan.py --fmt-check [--islands "<files>"] [--all] [--paths FILE]
                   [--dry-run]
+    quick-plan.py --docs-only [--paths FILE]
 
 `just quick` runs `just fast` (Markdown, the skill mirror, REUSE, the Rust
 format check and the Verus API scan, none of which builds) and then the
@@ -65,6 +66,14 @@ when a formatter setting or pin, the toolchain or a workspace manifest
 changed (rule 1, rustfmt.toml, Cargo.toml, tor/Cargo.toml), a changed
 .rs file under crates/ or tor/ is in no package, there is no merge base,
 or with `--all`.
+
+`--docs-only` prints `true` when every changed path is documentation that
+no Rust source includes, and `false` otherwise, with nothing changed or
+without a merge base too. ci.yml's `plan` job asks it whether the jobs that
+compile are needed (D93). Documentation is docs/, the skills and agent
+briefs, the licence texts and the Markdown at the root. A test that reads a
+document when it runs is not seen here: kyubi-e2e's inventory test is the
+one there is, and ci.yml's `fmt` job runs it for such a change.
 
 Standard library only; run as
 `uv run --no-project python scripts/quick-plan.py`.
@@ -132,6 +141,11 @@ NO_CARGO_FILES = {
     ".gitignore",
     ".gitattributes",
 }
+
+# --docs-only: what no compiler, test or workflow reads, but for the
+# inventory test (see the docstring).
+DOC_DIRS = ("docs/", ".agents/", ".claude/", "LICENSES/")
+DOC_FILES = {"AGENTS.md", "CLAUDE.md", "README.md", "TODO.md", "LICENSE", "REUSE.toml", ".rumdl.toml"}
 
 # The workspaces, by the directory of their manifest, and where their
 # packages live.
@@ -335,6 +349,14 @@ def plan(paths: list[str], verified: list[str], erased: list[str]) -> list[Stage
     return stages
 
 
+def docs_only(paths: list[str]) -> bool:
+    """Whether the paths are documentation alone, and at least one."""
+    included = included_files()
+    return bool(paths) and all(
+        (p in DOC_FILES or p.startswith(DOC_DIRS)) and p not in included for p in paths
+    )
+
+
 def fmt_plan(paths: list[str], islands: list[str]) -> list[list[str]] | str:
     """The commands of the format check over the changed paths, or why the
     whole `just fmt-check` runs instead. They are what `cargo verus fmt
@@ -417,6 +439,8 @@ def main() -> int:
     ap.add_argument("--print-paths", action="store_true", help="print the changed paths and stop")
     ap.add_argument("--fmt-check", action="store_true",
                     help="run the format check of `just fast` instead; exit 3 asks for the whole `just fmt-check`")
+    ap.add_argument("--docs-only", action="store_true",
+                    help="print whether the changes are documentation alone, and stop")
     ap.add_argument("--islands", default="", help="with --fmt-check: the justfile's `islands`, space-separated")
     ap.add_argument("--dry-run", action="store_true", help="with --fmt-check: print the commands, run none")
     args = ap.parse_args()
@@ -440,6 +464,9 @@ def main() -> int:
         for p in paths:
             print(p)
         return 0 if forced is None else 1
+    if args.docs_only:
+        print("true" if forced is None and docs_only(paths) else "false")
+        return 0
     if args.fmt_check:
         if args.all:
             print("fmt: every file: `just quick-all`", file=sys.stderr)

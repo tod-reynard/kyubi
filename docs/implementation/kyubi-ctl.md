@@ -40,17 +40,22 @@ just automation-build            # kyubi --features automation, and kyubi-ctl
 target/debug/kyubi-ctl --instance <yours> launch --fixture default
 ```
 
-- Run the binary at `target/debug/kyubi-ctl` (`.exe` on Windows), never
-  through `cargo run` or `just`. When it is missing, run
-  `just automation-build`. `just ctl <args>` runs the same binary for
-  people, and `just dev-run [scenario]` builds, seeds the harness if no
-  fixture file names the scenario, launches the instance `dev` and logs
-  every `kyubi-*` user in.
-- Without a local build, on Windows: `just ctl-fetch [<commit>]`
-  installs the automation build CI made for a pushed commit in
+- Agents build nothing here
+  ([D93](../architecture.md#decision-records)): they take the binary
+  from `just ctl-fetch` (next item), or script the session on CI
+  ([Anything else on CI](../testing-and-automation.md#anything-else-on-ci)).
+  With a local build, run the binary at `target/debug/kyubi-ctl` (`.exe`
+  on Windows), never through `cargo run` or `just`. When it is missing,
+  run `just automation-build`. `just ctl <args>` runs the same binary
+  for people, and `just dev-run [scenario]` builds, seeds the harness if
+  no fixture file names the scenario, launches the instance `dev` and
+  logs every `kyubi-*` user in.
+- Without a local build, on Windows or Linux: start `on-ci.yml` with
+  `setup=automation` on the pushed branch, then
+  `just ctl-fetch [<commit>]` installs that build in
   `target/kyubi-ctl/bin/dev/` (the app, its build-ID sidecar,
-  `kyubi-ctl.exe` and the seeder), `just e2e-up --fetched` seeds the
-  harness with that seeder, and the fetched binary runs as
+  `kyubi-ctl` and the seeder), `just e2e-up --fetched` seeds the harness
+  with that seeder, and the fetched binary runs as
   `target/kyubi-ctl/bin/dev/kyubi-ctl.exe`
   ([testing-and-automation.md, CI-built binaries for live sessions](../testing-and-automation.md#ci-built-binaries-for-live-sessions)).
   A fetched binary finds the worktree it sits in at run time, and since
@@ -125,6 +130,6 @@ pinned-events list), `panel:<view>#<id>`.
 - Never point `--data-root` at a real profile: the endpoint refuses to
   start there, and `fixture reset` refuses `--data-root` altogether.
 - A change visible in the UI is checked once in a live session before it
-  reaches master, from CI's build of its `ci/<task>` push or a local
-  one, and the commit message or the report names the subcommands driven
-  and the scenario ([AGENTS.md](../../AGENTS.md#committing)).
+  reaches master, scripted on CI or here from CI's build, and the commit
+  message or the report names the subcommands driven and the scenario
+  ([AGENTS.md](../../AGENTS.md#committing)).

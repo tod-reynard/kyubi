@@ -300,8 +300,17 @@ for a token, so a shell integration test checks each effect path
 
 ## Commands
 
-Planned and not yet run on a kyubi crate. Cargo options go before `--`,
-Verus options after.
+Cargo options go before `--`, Verus options after.
+
+**On CI.** Agents run none of these on the developer's machine unless
+its user asks ([D93](../architecture.md#decision-records)). Push the
+branch, then start the command with `on-ci.yml` and `-f setup=verus`
+([Anything else on CI](../testing-and-automation.md#anything-else-on-ci)).
+Several commands in one run, or several runs at once on branches with
+different attempts, save waiting: each run first spends about a minute
+on its setup. A push of a working branch runs the gate below on the
+crates changed, and the notes further down on local runs hold for a
+person who builds locally.
 
 **Iterate** on one function, without `--no-cheating` (the skill's gotcha
 5):

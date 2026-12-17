@@ -6,8 +6,9 @@
 # GitHub's macOS arm64 runners turned every per-push macOS job away for
 # capacity on 2026-12-02 ("not acquired by Runner of type hosted"), which
 # left every push red for a reason outside the code. A failure of the nightly
-# run opens an issue labelled ci-macos, or comments on the open one; a run
-# cancelled for want of a runner does not. Actions are pinned by commit SHA.
+# run opens an issue labelled ci-macos, or comments on the open one, and the
+# next nightly run that passes closes it; a run cancelled for want of a runner
+# does neither. To check a fix, start this workflow on the fix's branch. Actions are pinned by commit SHA.
 name: ci-macos
 
 on:
@@ -19,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-macos
+  group: ci-macos-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -73,25 +74,35 @@ jobs:
           cargo nextest run --workspace --locked --run-ignored only --no-tests=fail
           -E 'test(/^secret_clipboard::readback_tests::/)'
 
-  # Runs only when lint or test failed (not when either was cancelled), and
-  # only for the nightly run: a run started by hand is watched by whoever
+  # Only for the nightly run: a run started by hand is watched by whoever
   # started it.
   report:
     needs: [lint, test]
-    if: failure() && github.event_name == 'schedule'
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
     runs-on: ubuntu-26.04
     permissions:
       issues: write
     steps:
-      - name: Open or update the ci-macos issue
+      - name: Open, update or close the ci-macos issue
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SHA: ${{ github.sha }}
+          RESULTS: ${{ needs.lint.result }} ${{ needs.test.result }}
         run: |
-          gh label create ci-macos --color D93F0B --description "The nightly macOS CI failed" --force
           number=$(gh issue list --label ci-macos --state open --limit 1 --json number --jq '.[0].number // empty')
+          case " $RESULTS " in
+            *" failure "*) ;;
+            " success success ")
+              if [ -n "$number" ]; then
+                gh issue close "$number" --comment "The nightly macOS run passed on $SHA: $RUN_URL"
+              fi
+              exit 0
+              ;;
+            *) exit 0 ;; # No runner came: no verdict.
+          esac
+          gh label create ci-macos --color D93F0B --description "The nightly macOS CI failed" --force
           body="The nightly macOS run failed on $SHA: $RUN_URL"
           if [ -n "$number" ]; then
             gh issue comment "$number" --body "$body"

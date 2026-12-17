@@ -19,6 +19,10 @@
 //! network ([`config`]).
 
 #![warn(dead_code_pub_in_binary)]
+// A release build is a windowed program: started from the Start menu it opens
+// no console. Development builds stay console programs, whose output
+// `kyubi-ctl` and a terminal read (docs/implementation/rust.md, Windows).
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod config;
 mod features;
@@ -464,9 +468,27 @@ fn resolved_keymap_preset(settings: &Settings) -> KeymapPreset {
     }
 }
 
-/// Reports a startup refusal on stderr, which `kyubi-ctl launch` reads, and
-/// exits with failure.
+/// Whether nobody can read stderr: a release build on Windows, a windowed
+/// program, started from the Start menu and not from a terminal.
+static UNSEEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Connects a windowed release build to the terminal it was started from, so
+/// that `kyubi logs`, `kyubi config` and a refusal print there.
+/// Every other build has its console already.
+fn connect_console() {
+    if cfg!(all(windows, not(debug_assertions))) {
+        let seen = kyubi_platform::attach_parent_console();
+        UNSEEN.store(!seen, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Reports a startup refusal on stderr, which `kyubi-ctl launch` reads, or in
+/// a dialog where nobody reads stderr, and exits with failure.
 fn refuse(reason: &str) -> ExitCode {
+    if UNSEEN.load(std::sync::atomic::Ordering::Relaxed) {
+        kyubi_platform::error_dialog("Kyubi did not start", reason);
+        return ExitCode::from(2);
+    }
     #[expect(
         clippy::print_stderr,
         reason = "startup refusals go to stderr before any logging exists; kyubi-ctl launch reports them"
@@ -619,6 +641,7 @@ fn print_outline(file: &Path, show: &[String]) -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    connect_console();
     let args = match parse_args(std::env::args_os().skip(1)) {
         Ok(Run::App(args)) => args,
         Ok(Run::Logs { file, show }) => return print_outline(&file, &show),

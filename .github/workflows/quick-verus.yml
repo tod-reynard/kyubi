@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# quick.yml's other half (D93): on a push to a working branch, Verus on
+# the verified crates its changes reach, on Linux. It gates nothing. One
+# module alone is faster through on-ci.yml
+# (docs/implementation/verus.md, On CI).
+# Actions are pinned by commit SHA; each comment names the tag the SHA was
+# read from.
+name: quick-verus
+
+on:
+  push:
+    # Every branch but the ones ci.yml checks whole.
+    branches-ignore: [main, master, "ci/**"]
+    paths-ignore: ["docs/**", "*.md", ".agents/**", ".claude/**"]
+
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the run still going for an older one.
+concurrency:
+  group: quick-verus-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_BUILD_WARNINGS: deny
+  CARGO_TERM_COLOR: always
+  VERUS_VERSION: 0.2026.11.22.1ce6a59
+
+jobs:
+  # Verus and the erasure build on each verified crate the changes reach.
+  verus:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0
+      - name: Which verified crates changed?
+        id: plan
+        run: echo "stages=$(just quick-stages verus erasure)" >> "$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.stages != ''
+        run: .github/scripts/install-verus.sh x86-linux c955d5958877f4f907cce80aa996d4239a481984829d82e325938c7bf242b0db
+      # Every stage runs, so one failing proof does not hide another.
+      - if: steps.plan.outputs.stages != ''
+        env:
+          STAGES: ${{ steps.plan.outputs.stages }}
+        run: |
+          failed=
+          for stage in $STAGES; do just stage "$stage" || failed="$failed $stage"; done
+          [ -z "$failed" ] || { echo "failed:$failed" >&2; exit 1; }
