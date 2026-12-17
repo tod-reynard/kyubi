@@ -5,7 +5,7 @@
 //! icons. Nothing is read from disk or fetched
 //! ([design-language.md](../../docs/design-language.md)).
 //!
-//! The typefaces are Source Sans 3 and `JetBrains` Mono, unmodified from
+//! The typefaces are Source Sans 3 and Source Code Pro, unmodified from
 //! their upstream releases (OFL-1.1; docs/dependencies.md, Bundled fonts).
 //! The icons are the Suzuri proposal's, drawn as masks in the colour the
 //! view gives them.
@@ -18,7 +18,7 @@ use kyubi_matrix::log_events;
 /// The family name of the bundled sans-serif face.
 pub const SANS: &str = "Source Sans 3";
 /// The family name of the bundled monospace face.
-pub const MONO: &str = "JetBrains Mono";
+pub const MONO: &str = "Source Code Pro";
 
 /// The bundled faces.
 const FONTS: [&[u8]; 7] = [
@@ -27,8 +27,8 @@ const FONTS: [&[u8]; 7] = [
     include_bytes!("../assets/fonts/SourceSans3-Semibold.ttf"),
     include_bytes!("../assets/fonts/SourceSans3-SemiboldIt.ttf"),
     include_bytes!("../assets/fonts/SourceSans3-Bold.ttf"),
-    include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
-    include_bytes!("../assets/fonts/JetBrainsMono-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/SourceCodePro-Regular.ttf"),
+    include_bytes!("../assets/fonts/SourceCodePro-Semibold.ttf"),
 ];
 
 /// Declares the icons: a variant, and the file it is drawn from.
