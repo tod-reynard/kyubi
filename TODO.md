@@ -4311,7 +4311,10 @@ What M6 built is under Done. What is left of the rules in
       stop's steps by name), fixed or worked around, and reported
       upstream with the first race if it is the SDK's. Done when a
       stress run of the restore tests passes with no stop over the step
-      limit.
+      limit. Seen again at the same step on 2026-12-17, in
+      `a_restored_account_builds_its_client_with_its_own_threading`
+      (CI's Linux `test` job on `ci/landing`, job 154164429361, commit
+      83b400ef), under a change to CI workflows alone.
 
 - [ ] The poll-in-a-thread end-to-end test timed out once (2026-12-13).
       CI's `e2e` job on `ci/t6c` (run 49086069072, tip 7b9ed28e) failed
@@ -4332,14 +4335,25 @@ What M6 built is under Done. What is left of the rules in
       A third time at the same step (real.rs:311, after 30 s) on
       2026-12-14: CI's `e2e` job on `ci/t19a-s1` (run 49365760708
       attempt 1, job 151924862831, tip 9f973651, a `kyubi-core`-only
-      change); the rerun of the failed job passed. The run's `e2e-logs`
-      artifact holds nextest's output and tuwunel's start lines only, no
-      outline of the actor's log. Read in the test (M6 task 20C): it
-      waits for the thread's root in the main timeline, not for the poll
-      start, before it resolves and opens the thread, so the poll can
-      reach the account's sync before or after the thread timeline takes
-      its first items from the event cache. Which order the failing runs
-      had is not known.
+      change); the rerun of the failed job passed. A fourth time on
+      2026-12-17 (run 49971158396 attempt 1; its rerun passed). The
+      run's `e2e-logs` artifact holds nextest's output and tuwunel's
+      start lines only, no outline of the actor's log. Read in the test
+      (M6 task 20C): it waits for the thread's root in the main
+      timeline, not for the poll start, before it resolves and opens the
+      thread, so the poll can reach the account's sync before or after
+      the thread timeline takes its first items from the event cache.
+      Which order the failing runs had is not known.
+
+- [ ] The two-user verification test timed out once (2026-12-17). CI's
+      `e2e` job on `ci/landing` (job 154174021608, commit f5dbd972)
+      failed
+      `kyubi-e2e::it e2ee::sas_verification_between_two_users_verifies_both_identities`
+      at "waiting for the request to be ready" after 60 s, under a
+      change to CI workflows alone; every other run of that day passed
+      it. Intended outcome: the cause found under a stress run of the
+      test against the harness homeserver, and fixed. Done when a stress
+      run passes with no step over its limit.
 
 - [ ] `just fmt` formats every file
       ([D83](docs/architecture.md#decision-records), 2026-12-12). The

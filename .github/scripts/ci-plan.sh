@@ -21,7 +21,7 @@ set -euo pipefail
 # The keys rust-cache gives the caches of ci.yml's jobs, without their hashes.
 caches=(
   lint-Linux lint-Windows_NT test-Linux test-Windows_NT
-  e2e-Linux gui-linux-Linux gui-windows-Windows_NT
+  e2e-Linux gui-linux-Linux
 )
 
 answer() {
