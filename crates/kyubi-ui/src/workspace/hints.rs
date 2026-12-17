@@ -46,7 +46,8 @@ pub mod actions {
         [
             /// Label every visible target; typing a label runs its action.
             Start,
-            /// As `hint::Start`, running a target's "open in a split"
+            /// Show hints that open their target in a split: as
+            /// `hint::Start`, but running a target's "open in a split"
             /// variant where it has one.
             StartSplit,
         ]
@@ -393,9 +394,13 @@ impl Workspace {
                         .absolute()
                         .left(bounds.origin.x)
                         .top(bounds.origin.y)
-                        .px_1()
-                        .bg(t.accent)
-                        .text_color(t.bg)
+                        .px(gpui::px(4.))
+                        .rounded(gpui::px(3.))
+                        .bg(t.hint_label_background)
+                        .text_color(t.hint_label_text)
+                        .font_family(crate::assets::MONO)
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_size(crate::theme::scaled(11.))
                         .child(rest)
                         .into_any_element(),
                 )

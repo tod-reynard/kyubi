@@ -371,6 +371,18 @@ fn accessibility_contract(ctl: &Ctl, what: &str) {
             problems.push(format!("no sync Status for {account}"));
         }
     }
+    // The composers draw the user ID and the room's address, and the
+    // accounts' tooltips the user ID; the tree has neither (D92).
+    for node in nodes.values() {
+        let named = a11y::element_name(node).unwrap_or_default();
+        let ours = a11y::role(node) == "MultilineTextInput"
+            || ["composer-", "rail-", "entry-"]
+                .iter()
+                .any(|prefix| named.starts_with(prefix));
+        if ours && node.to_string().contains(":hs.test") {
+            problems.push(format!("{named} says a Matrix identifier"));
+        }
+    }
     // The rail markers are bound to `1` to `9` (`navigator::BrowseAccount`)
     // and carry that binding.
     let navigator = model_panel(&ctl.snapshot(), "navigator").expect("the navigator panel");

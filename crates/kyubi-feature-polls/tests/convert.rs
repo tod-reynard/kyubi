@@ -13,7 +13,7 @@ use kyubi_core::poll::PollKind;
 use kyubi_feature_polls::convert::{
     PollView, Start, UNKNOWN_ANSWER, answer_key, core_inputs, parse_start,
 };
-use kyubi_feature_polls::render::{answer_line, status_line};
+use kyubi_feature_polls::render::{answer_line, share, status_line};
 use kyubi_matrix::account::polls::{EndFacts, PollRelations, ResponseFacts};
 use kyubi_matrix::account::rows::{RowContent, RowKey, SendState, TimelineRow, UserKey};
 use serde_json::json;
@@ -320,6 +320,11 @@ fn row(poll: Option<PollRelations>) -> TimelineRow {
         poll: poll.map(Arc::new),
         thread: None,
         pinned: false,
+        face: kyubi_matrix::account::avatars::Face::default(),
+        mention: false,
+        edited: false,
+        reply: None,
+        reactions: Vec::new(),
     }
 }
 
@@ -342,4 +347,17 @@ fn a_row_converts_with_and_without_relations() {
     assert_eq!(full.label(), "poll, open: Lunch?, 1 voted, you voted");
     assert_eq!(answer_line("Salad", Some(1), true), "Salad · 1 · your vote");
     assert!(PollView::of_row(&row(None), "{}").is_none());
+}
+
+/// An answer's bar is its whole percent of the voters, never more than the
+/// whole, and there is none while votes are hidden or nobody voted.
+#[test]
+fn an_answers_share_of_the_voters() {
+    assert_eq!(share(Some(1), Some(3)), Some(33));
+    assert_eq!(share(Some(3), Some(3)), Some(100));
+    assert_eq!(share(Some(0), Some(3)), Some(0));
+    assert_eq!(share(Some(4), Some(3)), Some(100));
+    assert_eq!(share(Some(0), Some(0)), None);
+    assert_eq!(share(None, Some(3)), None);
+    assert_eq!(share(Some(1), None), None);
 }

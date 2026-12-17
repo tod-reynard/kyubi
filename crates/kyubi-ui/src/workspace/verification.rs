@@ -765,7 +765,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let panel = self.layout.focused_panel();
-        let PanelKind::Members(account, _) = self.panel_kind(panel) else {
+        let Some((account, _)) = self.members_of(panel) else {
             self.status = Some("Refused: ask a member to verify from a members view".into());
             cx.notify();
             return;
@@ -1131,7 +1131,7 @@ impl Workspace {
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(t.muted)
+                                .text_color(t.text_muted)
                                 .child(e.description.clone()),
                         )
                 });
@@ -1151,7 +1151,7 @@ impl Workspace {
                     .gap_1()
                     .px_1()
                     .rounded_sm()
-                    .when(is_selected, |d| d.bg(t.accent_bg).text_color(t.fg))
+                    .when(is_selected, |d| d.bg(t.selection).text_color(t.text))
                     .child(row.describe())
                     .when(!row.emoji().is_empty(), |d| {
                         d.child(
@@ -1170,7 +1170,7 @@ impl Workspace {
                         d.child(
                             div()
                                 .text_xs()
-                                .text_color(t.muted)
+                                .text_color(t.text_muted)
                                 .child(format!("Actions: {actions}")),
                         )
                     })
@@ -1189,7 +1189,7 @@ impl Workspace {
                     .aria_label(status.clone())
                     .accessibility_id(id("state"))
                     .text_sm()
-                    .text_color(t.muted)
+                    .text_color(t.text_muted)
                     .child(status),
             )
             .child(
@@ -1201,7 +1201,7 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .when(empty, |d| d.child(div().text_color(t.muted).child("No verifications")))
+                    .when(empty, |d| d.child(div().text_color(t.text_muted).child("No verifications")))
                     .children(rows),
             )
             .when_some(state.and_then(|s| s.key.as_ref()), |d, key| {
@@ -1219,7 +1219,7 @@ impl Workspace {
                         .p_2()
                         .border_1()
                         .rounded_sm()
-                        .border_color(t.border)
+                        .border_color(t.divider)
                         .child("Your recovery key, shown once. Write it down or copy it; kyubi keeps no copy.")
                         .child(div().font_family("monospace").child(key.expose().to_owned())),
                 )

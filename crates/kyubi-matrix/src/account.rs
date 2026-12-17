@@ -17,6 +17,7 @@
 
 pub mod actor;
 pub mod attachments;
+pub mod avatars;
 pub mod crypto;
 pub mod device;
 pub mod facts;
@@ -43,6 +44,7 @@ pub mod threads;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use kyubi_core::egress::{Destination, EgressPermit, EgressSettings, OsFetch, Stage, Transport};
 use kyubi_core::network::{Environment, PolicyRefusals, UrlParts};
@@ -53,6 +55,7 @@ use matrix_sdk::sliding_sync::VersionBuilder;
 use matrix_sdk::{AuthSession, Client, ClientBuildError, SqliteStoreConfig, ThreadingSupport};
 use matrix_sdk_base::crypto::{CollectStrategy, DecryptionSettings, TrustRequirement};
 
+use self::avatars::AuthenticatedMedia;
 use crate::storage::{AcctId, NetworkPolicy, StoreKey, StoredSession};
 
 /// `network.default_policy`, at its default `direct` until the settings system
@@ -548,6 +551,7 @@ async fn build_client_telling(
     let client = builder
         .respect_login_well_known(false)
         .http_client(http.into_reqwest())
+        .media_fetcher(Arc::new(AuthenticatedMedia::default()))
         .sqlite_store_with_config_and_cache_path(store, Some(&spec.dirs.cache))
         .sliding_sync_version_builder(version_builder)
         .handle_refresh_tokens()

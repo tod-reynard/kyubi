@@ -232,9 +232,10 @@ add or remove entries.
 **Built (2026-12-03):** renderers draw with plain `gpui` elements plus a
 small widget kit that `kyubi-feature-api` defines as a trait and
 `kyubi-ui` implements (message bubble, sender line, reaction row, media
-thumbnail, button). Module crates do not import `gpui-component`. That
-keeps D2's facade intact and keeps a module's look consistent with the
-core timeline.
+thumbnail, button, and since 2026-12-16 a choice with its share of the
+votes, which the polls module draws its answers with). Module crates do
+not import `gpui-component`. That keeps D2's facade intact and keeps a
+module's look consistent with the core timeline.
 
 ## Registries
 

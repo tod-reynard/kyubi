@@ -147,7 +147,7 @@ fn event_model(
 /// without height, and the snapshot leaves out.
 fn divider(key: u64) -> TimelineRow {
     let mut row = message_row(key, false);
-    row.content = RowContent::Virtual;
+    row.content = RowContent::Virtual(kyubi_matrix::account::rows::Divider::ReadMarker);
     row
 }
 

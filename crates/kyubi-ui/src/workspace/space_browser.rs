@@ -2039,13 +2039,13 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .gap_2()
-                    .when(selected, |d| d.bg(t.accent_bg))
-                    .child(div().text_color(t.muted).child(twisty))
-                    .child(div().text_color(t.muted).child(kind))
+                    .when(selected, |d| d.bg(t.selection))
+                    .child(div().text_color(t.text_muted).child(twisty))
+                    .child(div().text_color(t.text_muted).child(kind))
                     .child(c.name.clone())
                     .child(
                         div()
-                            .text_color(t.muted)
+                            .text_color(t.text_muted)
                             .child(format!("{} members, {state}{joined_text}", c.members)),
                     )
                     .into_any_element()
@@ -2093,11 +2093,16 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .border_t_1()
-                .border_color(t.border)
+                .border_color(t.divider)
                 .child(title)
-                .child(div().text_color(t.muted).child(text))
+                .child(div().text_color(t.text_muted).child(text))
                 .children(s.topic.clone())
-                .child(div().text_color(t.muted).text_sm().child("escape  close"))
+                .child(
+                    div()
+                        .text_color(t.text_muted)
+                        .text_sm()
+                        .child("escape  close"),
+                )
         });
         let leaving = leave.map(|(loading, rooms, chosen, cursor)| {
             let size = rooms.len();
@@ -2136,7 +2141,7 @@ impl Workspace {
                             ),
                         )
                         .px_1()
-                        .when(selected, |d| d.bg(t.accent_bg))
+                        .when(selected, |d| d.bg(t.selection))
                         .child(format!("{mark} {}{note}", r.name))
                         .into_any_element()
                 })
@@ -2154,7 +2159,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .border_t_1()
-                .border_color(t.border)
+                .border_color(t.divider)
                 .child(
                     div()
                         .flex()
@@ -2182,7 +2187,7 @@ impl Workspace {
                     .aria_label(prompt.clone())
                     .accessibility_id(format!("kyubi.panel.space_browser.{p}.edit"))
                     .border_t_1()
-                    .border_color(t.border)
+                    .border_color(t.divider)
                     .child(prompt)
             });
         let footer = match paging {
@@ -2208,7 +2213,7 @@ impl Workspace {
                     .flex_row()
                     .gap_2()
                     .border_b_1()
-                    .border_color(t.border)
+                    .border_color(t.divider)
                     .child(self.marker(&marker, &short, true))
                     .child(space_name.clone()),
             )
@@ -2231,7 +2236,7 @@ impl Workspace {
                     .role(Role::Status)
                     .aria_label(paging)
                     .accessibility_id(format!("kyubi.panel.space_browser.{p}.paging"))
-                    .text_color(t.muted)
+                    .text_color(t.text_muted)
                     .text_sm()
                     .child(footer),
             )

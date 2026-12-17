@@ -115,10 +115,12 @@ impl ViewKind {
         match self {
             ViewKind::Start => &[
                 "No room open",
-                ":  command palette",
-                "space o r  navigator      space o a  accounts",
-                "ctrl-w v / s  split       ctrl-w h j k l  move focus",
-                "space m h  move to the left dock      ctrl-w m  merge tabs",
+                ":  run a command",
+                "space o r  go to the rooms",
+                "space o a  open the accounts",
+                "ctrl-w v  split to the right",
+                "ctrl-w h j k l  move between panels",
+                "f  point at anything with a key",
             ],
             ViewKind::Navigator | ViewKind::AccountManager | ViewKind::Features => {
                 &["No accounts", "space o a  add an account"]

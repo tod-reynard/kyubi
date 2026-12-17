@@ -328,6 +328,11 @@ fn the_next_unread_move_is_carried_out_when_the_list_arrives(cx: &mut TestAppCon
                 name: "random".to_owned(),
                 direct: false,
                 highlights: 0,
+                space: false,
+                encrypted: true,
+                topic: None,
+                face: kyubi_matrix::account::avatars::Face::default(),
+                address: "#room:example.org".to_owned(),
             });
         }
     });

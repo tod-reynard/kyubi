@@ -66,6 +66,11 @@ fn html_row(key: u64, body: &str, html: &str) -> TimelineRow {
         poll: None,
         thread: None,
         pinned: false,
+        face: kyubi_matrix::account::avatars::Face::default(),
+        mention: false,
+        edited: false,
+        reply: None,
+        reactions: Vec::new(),
     }
 }
 
@@ -92,7 +97,9 @@ fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<S
 }
 
 /// Room 1 open in a timeline panel with a message holding a spoiler (row
-/// 5) and one longer than the sanitizer keeps (row 6), row 5 selected.
+/// 5) under one longer than the sanitizer keeps (row 6), row 5 selected.
+/// The long one is many windows high, so anything above it is not drawn,
+/// and a row that is not drawn has no body read.
 /// The rows are handed over without running the executors, so a body the
 /// frame asks for is not parsed yet on return.
 fn shown(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext, u64) {
@@ -110,12 +117,12 @@ fn shown(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext,
     let long = "a".repeat(70_000);
     let diffs = vec![VectorDiff::Reset {
         values: [
+            html_row(6, &long, &format!("<p>{long}</p>")),
             html_row(
                 5,
                 "the end: secret",
                 "<p>the end: <span data-mx-spoiler=\"\">secret</span></p>",
             ),
-            html_row(6, &long, &format!("<p>{long}</p>")),
         ]
         .into_iter()
         .collect(),

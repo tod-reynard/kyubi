@@ -437,7 +437,7 @@ impl Workspace {
                 .accessibility_id(format!("kyubi.panel.{}.{p}.report", dialog.view))
                 .key_context("ReportDialog")
                 .border_1()
-                .border_color(t.border)
+                .border_color(t.divider)
                 .p_1()
                 .flex()
                 .flex_col()
@@ -449,7 +449,7 @@ impl Workspace {
                         .flex()
                         .flex_row()
                         .gap_2()
-                        .text_color(t.muted)
+                        .text_color(t.text_muted)
                         .child("enter: send")
                         .child("escape: cancel"),
                 )

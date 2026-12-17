@@ -27,6 +27,8 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+# Channels alone: what a frame draws asks for its avatars through one.
+tokio = { workspace = true, features = ["sync"] }
 tracing.workspace = true
 
 # SetWindowDisplayAffinity on the window kyubi-ui holds (D35, D42).

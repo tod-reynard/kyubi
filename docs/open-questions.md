@@ -381,11 +381,19 @@ document in brackets at the end of an entry is the one that raised it.
   2026-11-30. Bundling makes kyubi look the same everywhere and adds a
   font dependency. Part of Q117. [design-language.md]
 
+  *Answered with Q117, 2026-12-16:* Suzuri's faces, Source Sans 3 and
+  JetBrains Mono, both OFL-1.1, bundled in the binary
+  ([D91](architecture.md#decision-records)).
+
 - **Q117. The design language.** Which proposal in
   [design-language.md](design-language.md), or which mix of their parts:
   Foxfire, Kitsune & Iron, or another yet to be written? The answer
   fixes the mascot, the marks, the values of the four built-in themes
   and any tokens they add, and becomes a D-record. [design-language.md]
+
+  *Answered by the user, 2026-12-16:* Suzuri, for its looks and its
+  navigation first ([D91](architecture.md#decision-records)). Its marks
+  are the ones it reuses from Foxfire and Kitsune & Iron.
 
 - **Q118. YAML after Q8.** YAML is read-only in the UI (Q8, 2026-12-01),
   so two choices follow. Does `yaml-edit` leave the manifest, the crate
@@ -1133,6 +1141,13 @@ document in brackets at the end of an entry is the one that raised it.
   the verus-specifier ([D78](architecture.md#decision-records)). Still
   open: whether an item of no room (an avatar outside any room, the
   account's own avatar) waits for a click under `joined`.
+
+  *What the shell does since 2026-12-16, until the owner answers:* the
+  account's own avatar, which the navigator shows, is passed to
+  `media_loads` as an item of a joined private room, so it loads under
+  `joined` and `private` and is held back under `never`. No other avatar
+  of no room is drawn. Nothing tells a held avatar apart from a missing
+  one, and none has a click to load it.
 
 - **Q161. Are the attachment action's three readings right?**
   [privacy-and-security.md](privacy-and-security.md#core-and-shell)
@@ -2738,11 +2753,15 @@ document in brackets at the end of an entry is the one that raised it.
 
 - **Q341. Shared subspaces and "show this room" in the navigator.** In
   one tab a room shows under every unfolded space that holds it, as D38
-  says. Three readings are left (2026-12-16):
+  says. Four readings are left (2026-12-16), which the navigator follows
+  until they are answered:
   - (a) Should a **subspace** held by two spaces also show under both?
     As specified it has one place, the first, since repeating it with
     its contents can grow exponentially on a hostile space graph.
-    Showing it under both would need a limit on the rows.
+    Showing it under both would need a limit on the rows. Which place
+    that is follows the spaces' children lists, which each space's own
+    moderators write: a space the account has joined can list another's
+    subspace, and take its place where it is drawn first.
   - (b) When a room is in several tabs and the browsed one does not hold
     it, which tab shows it: the first in the strip, as specified, or the
     space whose settings the room inherits, as the navigator's plan
@@ -2750,9 +2769,22 @@ document in brackets at the end of an entry is the one that raised it.
   - (c) Showing a room unfolds every space that holds it, even when the
     room is already visible. Is that right, or should folds change only
     when the room has no row?
+  - (d) When the room then has several rows, showing it selects the
+    first of them. Is that the one, or the one nearest the row selected
+    before?
 
   [verification.md, component 41; D38; plans/navigator-and-splits.md;
   TODO.md, The navigator's room tree]
+
+- **Q342. Limits on an inviter's bundle of room keys.** On joining, the
+  SDK downloads the bundle the inviter shared (MSC4268) from whichever
+  media server it names. Kyubi gives up after 60 s (2026-12-17), since
+  the account takes no other command meanwhile. Should it also refuse a
+  bundle over some size, which is otherwise held in memory twice, and
+  should `privacy.media.autoload_other_servers = false` hold back one on
+  another server? Refusing costs the room's history before the join.
+  Until answered, neither is done. [privacy-and-security.md, row 36;
+  accounts-and-crypto.md, Route 1]
 
 ## Settled by a test or prototype
 
@@ -3546,8 +3578,17 @@ document in brackets at the end of an entry is the one that raised it.
   built so it can never fall back to unauthenticated media endpoints,
   and how are its caches keyed per account? [matrix-sdk skill,
   privacy-and-security.md] *Not settled by M2 (2026-11-30):* M2 shows no
-  media, and `build_client` keeps the SDK's `DefaultMediaFetcher`. The
-  fetcher waits for the media work.
+  media, and `build_client` kept the SDK's `DefaultMediaFetcher`. The
+  fetcher waited for the media work. *Settled for avatars, 2026-12-16:*
+  `kyubi_matrix::account::avatars::AuthenticatedMedia` is a
+  `MediaFetcher` that sends only the two authenticated requests and
+  fails where the server does not know them. Each account's goes through
+  its own client and keeps what it fetched in that account's media
+  cache, and the interface holds images by account, so none is shared.
+  `build_client` gives it to every client in place of the SDK's
+  `DefaultMediaFetcher`. It decrypts an encrypted file as that one does:
+  the SDK fetches the room keys of shared history (MSC4268) through it.
+  Unlike that one it gives up on such a file after 60 s.
 
 - **Q74. Loopback homeservers in tests.** The accepted homeserver URLs
   allow `http://` only for `.onion` hosts, but matrix-sdk's

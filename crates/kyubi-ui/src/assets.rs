@@ -1,0 +1,213 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The files built into the program: the interface typefaces and the
+//! icons. Nothing is read from disk or fetched
+//! ([design-language.md](../../docs/design-language.md)).
+//!
+//! The typefaces are Source Sans 3 and `JetBrains` Mono, unmodified from
+//! their upstream releases (OFL-1.1; docs/dependencies.md, Bundled fonts).
+//! The icons are the Suzuri proposal's, drawn as masks in the colour the
+//! view gives them.
+
+use std::borrow::Cow;
+
+use gpui::{App, AssetSource, SharedString, Styled, Svg, rems, svg};
+use kyubi_matrix::log_events;
+
+/// The family name of the bundled sans-serif face.
+pub const SANS: &str = "Source Sans 3";
+/// The family name of the bundled monospace face.
+pub const MONO: &str = "JetBrains Mono";
+
+/// The bundled faces.
+const FONTS: [&[u8]; 7] = [
+    include_bytes!("../assets/fonts/SourceSans3-Regular.ttf"),
+    include_bytes!("../assets/fonts/SourceSans3-It.ttf"),
+    include_bytes!("../assets/fonts/SourceSans3-Semibold.ttf"),
+    include_bytes!("../assets/fonts/SourceSans3-SemiboldIt.ttf"),
+    include_bytes!("../assets/fonts/SourceSans3-Bold.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-SemiBold.ttf"),
+];
+
+/// Declares the icons: a variant, and the file it is drawn from.
+macro_rules! icons {
+    ($($(#[$doc:meta])* $name:ident => $file:literal,)*) => {
+        /// An icon kyubi draws.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Icon {
+            $($(#[$doc])* $name,)*
+        }
+
+        impl Icon {
+            /// Every icon, for the test that each loads.
+            #[cfg(test)]
+            const ALL: &'static [Self] = &[$(Self::$name,)*];
+
+            /// The asset path GPUI asks [`Assets`] for.
+            pub const fn path(self) -> &'static str {
+                match self {
+                    $(Self::$name => concat!("kyubi/", $file, ".svg"),)*
+                }
+            }
+        }
+
+        /// The icon files, by asset path.
+        const ICONS: &[(&str, &[u8])] = &[
+            $((
+                concat!("kyubi/", $file, ".svg"),
+                include_bytes!(concat!("../assets/icons/", $file, ".svg")),
+            ),)*
+        ];
+    };
+}
+
+icons! {
+    /// The kamon mark.
+    Kamon => "kamon",
+    /// A magnifier.
+    Search => "search",
+    /// A closed padlock: encrypted.
+    Lock => "lock",
+    /// An open padlock: not encrypted.
+    Unlock => "unlock",
+    /// A plain shield.
+    Shield => "shield",
+    /// A shield with a check mark.
+    ShieldCheck => "shield-check",
+    /// A shield with an exclamation mark.
+    ShieldWarning => "shield-warning",
+    /// Two people: the member sidebar.
+    Members => "members",
+    /// A frame divided left and right.
+    SplitRight => "split-right",
+    /// A frame divided top and bottom.
+    SplitDown => "split-down",
+    /// The left dock.
+    Sidebar => "sidebar",
+    /// The bottom dock.
+    BottomPanel => "bottom-panel",
+    /// A speech bubble with a line: a thread.
+    Thread => "thread",
+    /// An arrow back to the left: reply.
+    Reply => "reply",
+    /// A smiling face: react.
+    React => "react",
+    /// Two angle brackets: the source.
+    Source => "source",
+    /// A pin.
+    Pin => "pin",
+    /// A crosshair: reveal the focused room.
+    Crosshair => "crosshair",
+    /// A plus sign.
+    Plus => "plus",
+    /// Unfolded.
+    ChevronDown => "chevron-down",
+    /// Folded.
+    ChevronRight => "chevron-right",
+    /// A paper clip.
+    Attach => "attach",
+    /// An arrow up: send.
+    Send => "send",
+    /// A house: the rooms outside any space.
+    Home => "home",
+    /// A speech bubble: a direct chat.
+    Chat => "chat",
+    /// An arrow out of a rail: show names.
+    Expand => "expand",
+    /// An arrow into a rail: show icons only.
+    Collapse => "collapse",
+    /// A globe: a room that is not encrypted.
+    Globe => "globe",
+    /// A warning triangle.
+    Warning => "warning",
+    /// A cross.
+    Close => "close",
+    /// Minimize the window.
+    Minimize => "minimize",
+    /// Maximize the window.
+    Maximize => "maximize",
+    /// Restore the window's size.
+    Restore => "restore",
+}
+
+/// The icons gpui-component's title bar asks for by its own paths
+/// (gpui-component 0.11.0, `title_bar.rs`), answered with kyubi's.
+const COMPONENT_ICONS: [(&str, Icon); 4] = [
+    ("icons/window-minimize.svg", Icon::Minimize),
+    ("icons/window-maximize.svg", Icon::Maximize),
+    ("icons/window-restore.svg", Icon::Restore),
+    ("icons/window-close.svg", Icon::Close),
+];
+
+/// `icon`, `size` pixels wide and high at the default text size, in the
+/// text colour given to it with `text_color`.
+pub fn icon(icon: Icon, size: f32) -> Svg {
+    svg()
+        .path(icon.path())
+        .size(rems(size / 16.))
+        .flex_shrink_0()
+}
+
+/// The bundled icons, as GPUI loads them. An unknown path has no asset.
+#[derive(Clone, Copy, Debug)]
+pub struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
+        let path = COMPONENT_ICONS
+            .iter()
+            .find(|(theirs, _)| *theirs == path)
+            .map_or(path, |(_, ours)| ours.path());
+        Ok(ICONS
+            .iter()
+            .find(|(name, _)| *name == path)
+            .map(|(_, bytes)| Cow::Borrowed(*bytes)))
+    }
+
+    fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
+        Ok(ICONS
+            .iter()
+            .filter(|(name, _)| name.starts_with(path))
+            .map(|(name, _)| SharedString::from(*name))
+            .collect())
+    }
+}
+
+/// Registers the bundled typefaces. Without them the platform's default
+/// faces are drawn, so a failure is reported and is not fatal.
+pub(crate) fn add_fonts(cx: &App) {
+    let fonts = FONTS.iter().map(|bytes| Cow::Borrowed(*bytes)).collect();
+    if cx.text_system().add_fonts(fonts).is_err() {
+        tracing::warn!(
+            name: log_events::UI_FONTS_NOT_LOADED,
+            count = FONTS.len()
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Assets, COMPONENT_ICONS, Icon};
+    use gpui::AssetSource as _;
+
+    /// Every icon, and every path gpui-component's title bar asks for, is
+    /// built in; any other path has no asset and no error.
+    #[test]
+    fn the_icons_load() {
+        let load = |path: &str| Assets.load(path).expect("no error");
+        for icon in Icon::ALL {
+            let bytes = load(icon.path()).expect("a built-in icon");
+            assert!(bytes.windows(4).any(|w| w == b"<svg"), "{icon:?}");
+        }
+        for (theirs, ours) in COMPONENT_ICONS {
+            assert_eq!(load(theirs), load(ours.path()), "{theirs}");
+        }
+        assert!(load("icons/none.svg").is_none());
+        assert_eq!(
+            Assets.list("kyubi/").expect("a list").len(),
+            Icon::ALL.len()
+        );
+    }
+}

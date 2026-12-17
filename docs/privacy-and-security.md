@@ -1485,13 +1485,18 @@ endpoint for URLs posted in encrypted rooms".
   ([EG-24](verification.md#previews-and-media), specified 2026-12-07).
   It also reads the homeserver's `m.media_preview_config`, so that an
   invite's avatar is held back under `all` when that says so, and a
-  click always loads the item. Nothing calls it yet. In joined rooms,
-  loading on render tells the server that hosts a remote item roughly
-  when it was first read (see [Adversaries](#adversaries)). Whether
-  media from servers other than the account's own should load only on
-  click, at least for Tor accounts, is
-  [Q160](open-questions.md#for-the-user); until then the default stays
-  `joined`.
+  click always loads the item. Every avatar asks it since 2026-12-16
+  ([Avatars](ui-and-keyboard.md#avatars)). In joined rooms, loading on
+  render tells the server that hosts a remote item roughly when it was
+  first read (see [Adversaries](#adversaries)).
+  `privacy.media.autoload_other_servers` (room scope, default `true`)
+  turned off holds back what other servers than the account's own host
+  until it is clicked ([D78](architecture.md#decision-records)).
+- When a room's timeline is first opened, kyubi asks the homeserver once
+  for the room's members (`/members`, the SDK's `fetch_members`, since
+  2026-12-16), so that a sender shows under their name and not their
+  Matrix ID. The homeserver already knows who they are, and that this
+  account reads the room.
 
 **Read receipts.** Private receipts (`m.read.private`, spec v1.4:
 servers "MUST NOT send" them to others) are the default.
@@ -1809,7 +1814,7 @@ is open.
 | 33 | Route 1, step 6: key query for the invitee's devices (`/keys/query`) | the inviting account's homeserver, which queries the invitee's homeserver over federation when that is another server (inferred) | TCP | To both homeservers: that A wants the invitee's device keys at the moment of the invite. When the invitee is another local account and the invite request then fails, rows 33 to 35 are the only link, and only the two homeservers see it | account slot | account slot | proxy | direct | as row 32 | D12 (proposed) |
 | 34 | Route 1, step 6: one-time-key claim for the invitee's devices (`/keys/claim`) | as row 33 (federation inferred) | TCP | To both homeservers: that A opens Olm sessions with the invitee's devices | account slot | account slot | proxy | direct | as row 32 | D12 (proposed) |
 | 35 | Route 1, step 6: the Olm-encrypted to-device message carrying the bundle's file pointer to the invitee's devices (`/sendToDevice`), sent before the invite request | the inviting account's homeserver, which delivers it to the invitee's homeserver over federation (inferred) | TCP | To both homeservers: a to-device message from A to the invitee's devices, its size and time. The content is encrypted | account slot | account slot | proxy | direct | as row 32 | D12 (proposed) |
-| 36 | Route 1, accepting side: after joining, the invitee queries the inviter's keys (`/keys/query`) and downloads the bundle through authenticated media (`maybe_accept_key_bundle`) | the invitee's homeserver, which reaches the inviter's homeserver over federation for the query and the media fetch (inferred) | TCP | To B's homeserver, and through federation to A's: that B accepted a bundle from A, and which upload B fetched | the invitee's account slot | the invitee's account slot | proxy | direct | on, when a bundle from the inviter arrived and the acceptance conditions in [accounts-and-crypto.md](accounts-and-crypto.md#route-1-msc4268-history-sharing-on-invite) hold | D12 (proposed) |
+| 36 | Route 1, accepting side: after joining, the invitee queries the inviter's keys (`/keys/query`) and downloads the bundle through authenticated media (`maybe_accept_key_bundle`) | the invitee's homeserver, which over federation reaches the inviter's homeserver for the query, and for the media fetch whichever media server the bundle's `mxc://` names, which the inviter chose (inferred) | TCP | To B's homeserver, and through federation to A's: that B accepted a bundle from A, and which upload B fetched. A fetch that fails, or is given up on after 60 s, is made again when a later bundle comes and at each start within a day of the join, so the server of the bundle can learn roughly when B's client starts (inferred). The media settings do not govern it, and its size has no bound of kyubi's ([Q342](open-questions.md#for-the-user)) | the invitee's account slot | the invitee's account slot | proxy | direct | on, when a bundle from the inviter arrived and the acceptance conditions in [accounts-and-crypto.md](accounts-and-crypto.md#route-1-msc4268-history-sharing-on-invite) hold | D12 (proposed) |
 | 37 | Cross-verification of two local accounts: key query for the other account (`request_user_identity`, `/keys/query`), once in each direction ([accounts-and-crypto.md](accounts-and-crypto.md#cross-verifying-own-accounts-optional-off)) | the verifying account's homeserver, which queries the other account's homeserver over federation when they differ (inferred) | TCP | To the verifying account's homeserver: that it wants the other account's identity now. The second direction tells the other homeserver the same about the first | account slot | account slot | proxy | direct | off: `accounts.cross_verify` is empty by default, a pair with a Tor account needs a second confirmation, and the second direction runs after an independent random delay (D11) | P |
 | 38 | Cross-verification: upload of the user-signing signature over the other account's master key (`UserIdentity::verify`, `/keys/signatures/upload`), once in each direction | the verifying account's homeserver | TCP | To that homeserver, which stores it: a lasting record that one account vouches for the other. Other users cannot see user-signing signatures ([spec v1.19, cross-signing](https://spec.matrix.org/v1.19/client-server-api/#cross-signing)) | account slot | account slot | proxy | direct | off, as row 37 | P |
 | 39 | *Withdrawn (2026-12-02).* It was the server-side backup upload of sessions D12's key share copied into another account. D46 replaced the copy with the local key pool, which writes no key into another account's store, so nothing pooled reaches a backup. Sessions an MSC4268 bundle delivers are the invitee's own keys and are backed up as row 1 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | D46 |
@@ -3579,6 +3584,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `privacy.url_previews.render_bundled` | `true`; images follow `privacy.media.autoload` | room | replace | P |
 | Fixed: media route | Authenticated media through the account's client, bytes to GPUI. Any other route breaks the proxy guarantee | n/a | n/a | D6 |
 | `privacy.media.autoload` | `joined` | room | replace\* | P |
+| `privacy.media.autoload_other_servers` | `true` | room | replace\* | D78 |
 | `privacy.receipts.public` | `false` (private receipts) | room | replace\* | P |
 | `privacy.typing.send` | `false` | room | replace\* | P |
 | `privacy.presence.publish` | `false` (offline before first sync) | account | replace\* | P |

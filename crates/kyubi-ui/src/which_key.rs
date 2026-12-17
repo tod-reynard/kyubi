@@ -217,7 +217,7 @@ impl Render for WhichKey {
             .aria_label("Pending keys")
             .accessibility_id("kyubi.which_key")
             .absolute()
-            .bottom(px(28.))
+            .bottom(px(33.))
             .left(px(12.))
             .right(px(12.))
             .max_h(relative(0.6))
@@ -231,8 +231,8 @@ impl Render for WhichKey {
             .bg(t.overlay)
             .border_1()
             .border_color(t.border)
-            .rounded_md()
-            .shadow_md()
+            .rounded(crate::theme::RADIUS_OVERLAY)
+            .shadow_lg()
             .children(rows.iter().enumerate().map(|(i, r)| {
                 div()
                     .id(SharedString::from(format!("which-key-{i}")))
@@ -241,8 +241,14 @@ impl Render for WhichKey {
                     .flex()
                     .flex_row()
                     .gap_3()
-                    .child(div().w(px(90.)).text_color(t.accent).child(r.key.clone()))
-                    .child(div().text_color(t.fg).child(r.label.clone()))
+                    .child(
+                        div()
+                            .w(px(70.))
+                            .font_family(crate::assets::MONO)
+                            .text_color(t.accent)
+                            .child(r.key.clone()),
+                    )
+                    .child(div().text_color(t.text).child(r.label.clone()))
             }))
             .into_any_element()
     }

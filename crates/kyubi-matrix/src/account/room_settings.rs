@@ -37,8 +37,9 @@ use tokio::sync::{mpsc, oneshot};
 pub struct RoomLookup {
     /// The account's `acct-id`, as the settings store names accounts.
     pub account: String,
-    /// The room.
-    pub room_id: OwnedRoomId,
+    /// The room; `None` asks for the account's values outside any room,
+    /// and the facts and the graph then say nothing.
+    pub room_id: Option<OwnedRoomId>,
     /// Its condition facts.
     pub facts: Facts,
     /// The account's space facts; the store pins and the core selects the
@@ -80,13 +81,46 @@ impl RoomSettingsLookups {
         inputs: &RoomInputs,
         keys: &[String],
     ) -> Option<Vec<Option<Value>>> {
+        let room = Some(inputs.room_id.clone());
+        self.send(account, room, inputs.facts, inputs.graph(), keys)
+            .await
+    }
+
+    /// Asks for `keys` as they stand for `account` outside any room.
+    /// `None` when nothing serves the lookups any more.
+    pub(crate) async fn ask_account(
+        &self,
+        account: &str,
+        keys: &[String],
+    ) -> Option<Vec<Option<Value>>> {
+        let facts = Facts {
+            direct: false,
+            encrypted: false,
+            join_rule: JoinRule::Other,
+            membership: Membership::Other,
+            low_priority: false,
+            favourite: false,
+            thread: false,
+        };
+        let graph = SpaceGraph { rooms: Vec::new() };
+        self.send(account, None, facts, graph, keys).await
+    }
+
+    async fn send(
+        &self,
+        account: &str,
+        room_id: Option<OwnedRoomId>,
+        facts: Facts,
+        graph: SpaceGraph,
+        keys: &[String],
+    ) -> Option<Vec<Option<Value>>> {
         let (reply, answer) = oneshot::channel();
         self.0
             .send(RoomLookup {
                 account: account.to_owned(),
-                room_id: inputs.room_id.clone(),
-                facts: inputs.facts,
-                graph: inputs.graph(),
+                room_id,
+                facts,
+                graph,
                 keys: keys.to_vec(),
                 reply,
             })
@@ -203,7 +237,7 @@ pub(crate) async fn read_inputs(client: &Client, room: &Room) -> RoomInputs {
     }
 }
 
-fn join_rule(rule: Option<&SdkJoinRule>) -> JoinRule {
+pub(super) fn join_rule(rule: Option<&SdkJoinRule>) -> JoinRule {
     match rule {
         Some(SdkJoinRule::Public) => JoinRule::Public,
         Some(SdkJoinRule::Invite) => JoinRule::Invite,

@@ -6,8 +6,8 @@
 //!
 //! The UI sends [`MembersCommand`]s inside `Command::Members` and drains
 //! [`MembersEvent`]s from `AccountEvent::Members`. It names a member by an
-//! interned [`UserKey`], never by a user ID: the user IDs stay in the
-//! actor's interner, and a report of a member (`reporting::Subject::Member`)
+//! interned [`UserKey`], never by a user ID, which a [`Member`] holds only
+//! as text to draw (D92): a report of a member (`reporting::Subject::Member`)
 //! and a member's direct room ([`MembersCommand::OpenChat`],
 //! [`MembersCommand::StartChat`]) are resolved here.
 //!
@@ -44,6 +44,7 @@ use tokio::task::JoinHandle;
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy, BusyGuard};
+use super::avatars::Face;
 use super::links;
 use super::rows::{Keys, RoomKey, UserKey};
 use crate::log_events;
@@ -116,14 +117,15 @@ impl Role {
 }
 
 /// One member of a room.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Member {
     /// The member, as the actor interns users.
     pub user: UserKey,
-    /// The member's display name in the room, when they set one. A member
-    /// without one is shown without a name: the user ID never leaves the
-    /// actor.
+    /// The member's display name in the room, when they set one.
     pub display_name: Option<String>,
+    /// The member's user ID, as text to draw only (D92): it is in no
+    /// snapshot, label, accessibility ID or log.
+    pub user_id: String,
     /// Whether the member is this account.
     pub own: bool,
     /// The member's membership.
@@ -132,6 +134,20 @@ pub struct Member {
     pub power: Power,
     /// The member's role.
     pub role: Role,
+    /// The member's avatar and colour seed.
+    pub face: Face,
+}
+
+impl std::fmt::Debug for Member {
+    /// Without the name and the user ID.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Member")
+            .field("user", &self.user)
+            .field("membership", &self.membership)
+            .field("power", &self.power)
+            .field("role", &self.role)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Why the member list could not be read. The messages name no identifier.
@@ -513,10 +529,12 @@ async fn read_members(
             Some(Member {
                 user: keys.user(m.user_id()),
                 display_name: m.display_name().map(ToOwned::to_owned),
+                user_id: m.user_id().to_string(),
                 own: own.as_deref() == Some(m.user_id()),
                 membership: membership(m.membership())?,
                 power: power(m),
                 role: role(&m.suggested_role_for_power_level()),
+                face: keys.user_face(m.user_id(), m.avatar_url()),
             })
         })
         .collect())

@@ -96,7 +96,7 @@ fn shape(content: &RowContent) -> Option<(RowShape, &str, &str, &str)> {
         RowContent::Message { .. }
         | RowContent::Undecryptable
         | RowContent::Other
-        | RowContent::Virtual => return None,
+        | RowContent::Virtual(_) => return None,
     })
 }
 

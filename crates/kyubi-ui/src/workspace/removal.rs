@@ -64,9 +64,10 @@ pub mod removal_actions {
             /// Go on although encrypted history becomes unreadable
             /// everywhere: the answer to the key-loss warning.
             ConfirmKeyLoss,
-            /// The other answer to the key-loss warning: close the dialog
-            /// and set up the account's recovery first, in the account's
-            /// verification panel, which opens and starts the setup.
+            /// Set up recovery before removing the account: the other
+            /// answer to the key-loss warning, which closes the dialog,
+            /// opens the account's verification panel and starts the
+            /// setup there.
             SetUpRecoveryFirst,
             /// Keep the account's settings, or delete them again (the
             /// default).
@@ -510,10 +511,13 @@ impl Workspace {
         model.strip.clear();
         model.tab_rooms.clear();
         model.tab_rooms_for = None;
+        model.space_children.clear();
+        model.own_profile = None;
         let acct = model.acct;
         self.recoveries.remove(&index);
         self.forget_verification_account(index);
         self.forget_manager_account(index);
+        self.avatars.forget_account(index);
         self.source.forget_account(index);
         if self.nav.account == index
             && let Some(&next) = self.live_accounts().first()
@@ -583,7 +587,7 @@ impl Workspace {
                 .accessibility_id(base.clone())
                 .key_context("AccountRemoval")
                 .border_1()
-                .border_color(t.border)
+                .border_color(t.divider)
                 .p_1()
                 .flex()
                 .flex_col()
@@ -618,7 +622,7 @@ impl Workspace {
                         .accessibility_id(format!("{base}.progress"))
                         .child(text)
                 }))
-                .child(div().text_color(t.muted).child(keys))
+                .child(div().text_color(t.text_muted).child(keys))
                 .into_any_element(),
         )
     }

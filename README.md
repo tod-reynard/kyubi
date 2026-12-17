@@ -13,16 +13,15 @@ It is also an open experiment in how far AI-written Verus proofs reach
 in a practical desktop application, with every attempt and an
 independent audit recorded in the repository.
 
-![Two live Matrix accounts tiled side by side in Kyubi, with the navigator in the left dock, a pinned message, an inline MSC3381 poll, and per-panel account markers](docs/screenshots/workspace.png)
+![Kyubi in its dark theme: accounts along the top of the navigator, spaces down its left side, a tree of rooms and subspaces, and a room's timeline with its members in a sidebar](docs/screenshots/workspace.png)
 
-*Multi-account tiled workspace captured from a live development build
-against a local throwaway homeserver (2026-12-08). The colours are
-provisional pending a design-language choice
-([docs/design-language.md](docs/design-language.md)).*
+*A development build against a local throwaway homeserver (2026-12-17),
+in the dark theme of [Suzuri](docs/design-language.md), Kyubi's design
+language. The accounts, rooms and messages are made up.*
 
 ## Current state
 
-As of 2026-12-08, Kyubi is under active development in milestone
+As of 2026-12-16, Kyubi is under active development in milestone
 **M6 (first usable release)**
 ([docs/milestones.md](docs/milestones.md)). Milestones M0 through M5 are
 complete: the workspace, GPUI shell, verified layout tree, multi-account
@@ -30,13 +29,21 @@ Matrix actors, scoped settings, Tor helper, network-leak harness, and
 end-to-end encryption stack are all built and tested in CI on Linux and
 Windows.
 
-Kyubi is not packaged for daily end-user release yet. The visual theme
-is still provisional (two competing proposals, *Foxfire* and
-*Kitsune & Iron*, live in
-[docs/design-language.md](docs/design-language.md)), and several M6
+Kyubi is not packaged for daily end-user release yet, and several M6
 items remain open in [TODO.md](TODO.md).
 
 ## Screenshots
+
+### Several accounts side by side
+
+Every panel belongs to one account, whose colour runs down its edge and
+whose user ID its composer sends as.
+
+![Two rooms open side by side through two different accounts, each composer naming the user it sends as and the room it sends to](docs/screenshots/two-accounts.png)
+
+### Light theme
+
+![The same workspace in the light theme](docs/screenshots/workspace-light.png)
 
 ### Keyboard-driven command palette
 
@@ -44,7 +51,7 @@ Every action in Kyubi is a named GPUI action reachable from the keymap,
 the fuzzy-ranked command palette (`:`), the `which-key` pending-key
 overlay, hint mode (`f`), and `kyubi-ctl do`.
 
-![Command palette open over the multi-account workspace, filtering split actions](docs/screenshots/command-palette.png)
+![Command palette open over the workspace, filtering split actions and showing their key bindings](docs/screenshots/command-palette.png)
 
 ### Scoped settings editor
 
@@ -67,8 +74,9 @@ change.
 - **Keyboard-first control.** Modal `vim-like` default keymap plus a
   chord-only `standard` preset, fuzzy-ranked command palette (`:`),
   `which-key` overlay for pending key sequences, and hint mode (`f`).
-- **Themes.** Built-in light and dark colour sets that follow the
-  operating system's appearance.
+- **Themes.** Built-in light and dark themes that follow the operating
+  system's appearance or the `appearance.mode` setting, with their own
+  bundled typefaces and contrast checked by the verified core.
 - **Accessibility.** AccessKit roles, labels, `accessibility_id`s, and a
   live-region announcer for screen readers, checked out of process in CI
   against AT-SPI and tested on Windows with UIA and NVDA.
@@ -79,11 +87,12 @@ change.
   actor on `matrix-sdk` 0.20 with simplified sliding sync (MSC4186),
   restored at startup on a jittered schedule so accounts do not connect
   in lockstep.
-- **Navigator and per-panel context.** A single navigator holds an
-  account rail, space tabs, and room tree; every timeline, thread, and
-  settings panel is bound to its own account context with colour and
-  label markers, and sending-account checks ensure messages, receipts,
-  and typing notices leave only from the focused panel's account.
+- **Navigator and per-panel context.** A single navigator holds the
+  accounts, the browsed account's spaces, and a folding tree of rooms
+  and subspaces with a filter; every timeline, thread, and settings
+  panel is bound to its own account context with colour and label
+  markers, and sending-account checks ensure messages, receipts, and
+  typing notices leave only from the focused panel's account.
 - **End-to-end encryption.** Encrypted SQLite state and crypto stores
   sealed with keys in the OS keyring (`keyring-core`), cross-signing,
   interactive SAS emoji verification panel, key backup and recovery-key
@@ -143,9 +152,10 @@ fallback renderer and source viewer for unclaimed events:
 | `kyubi-feature-reporting` | Reporting rooms, users, and events (MSC4151, MSC4260, MSC4277) | Built and tested |
 
 Core timeline support also includes replies, edits, reactions, rich text
-with `matrix:` and `matrix.to` links, a filterable room members view
-with Room v12 creator ordering (MSC4289), desktop notifications with
-do-not-disturb, and composer slash commands.
+with `matrix:` and `matrix.to` links, avatars, a filterable member list
+in a sidebar or a panel of its own with Room v12 creator ordering
+(MSC4289), desktop notifications with do-not-disturb, and composer slash
+commands.
 
 ### Formal verification
 
@@ -190,9 +200,8 @@ which depend on `vstd` alone and do no I/O:
 Work remaining for M6 and beyond is tracked in [TODO.md](TODO.md) and
 [docs/open-questions.md](docs/open-questions.md). Notable gaps today:
 
-- Choosing a design language, replacing the provisional colour palette,
-  shipping platform icons and mascot art, and wiring live
-  `appearance.mode` overrides.
+- Platform icons and mascot art, high-contrast themes, theme files, and
+  showing images in the timeline.
 - User keymap file loading, named/saved layouts, and palette entries for
   actions that take arguments.
 - Remaining accessibility click handlers, splitters, masked password

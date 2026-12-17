@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 23,
+  "protocol_version": 24,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -761,8 +761,16 @@ expression: schema
                   "$ref": "#/$defs/TabSnapshot"
                 }
               },
+              "filter": {
+                "description": "The text in the filter field, or a length marker; none while it\nis empty (protocol 24).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "default": null
+              },
               "entries": {
-                "description": "The chosen tab's rooms, in display order, each seen through the\nbrowsed account.",
+                "description": "The rows shown, each seen through the browsed account: the\nchosen tab's rooms and subspaces as a tree, or what the filter\nlists.",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/EntrySnapshot"
@@ -940,6 +948,18 @@ expression: schema
                 "items": {
                   "$ref": "#/$defs/FailedInviteSnapshot"
                 }
+              },
+              "members": {
+                "description": "The member sidebar, while it is shown: a `Members` model of the\npanel's room, whose report dialog is the panel's `report`\n(protocol 24).",
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PanelModel"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               }
             },
             "required": [
@@ -1758,6 +1778,23 @@ expression: schema
           "name": {
             "description": "The room's name, or a length marker.",
             "type": "string"
+          },
+          "depth": {
+            "description": "How many subspaces it stands under (protocol 24).",
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0,
+            "default": 0
+          },
+          "space": {
+            "description": "Whether it is a space (protocol 24).",
+            "type": "boolean",
+            "default": false
+          },
+          "open": {
+            "description": "Whether it is an unfolded space (protocol 24).",
+            "type": "boolean",
+            "default": false
           },
           "selected": {
             "description": "Whether it is selected.",

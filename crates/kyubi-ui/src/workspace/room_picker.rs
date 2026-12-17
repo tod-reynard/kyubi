@@ -189,9 +189,9 @@ impl Render for RoomPicker {
                         .flex_row()
                         .gap_2()
                         .px_2()
-                        .when(selected, |d| d.bg(t.accent_bg))
-                        .child(div().text_color(t.muted).child(kind))
-                        .child(div().text_color(t.fg).child(name)),
+                        .when(selected, |d| d.bg(t.selection))
+                        .child(div().text_color(t.text_muted).child(kind))
+                        .child(div().text_color(t.text).child(name)),
                 )
             })
             .collect();
@@ -211,7 +211,7 @@ impl Render for RoomPicker {
             .p_2()
             .bg(t.overlay)
             .border_1()
-            .border_color(t.accent)
+            .border_color(t.border)
             .rounded_md()
             .shadow_lg()
             .on_action(

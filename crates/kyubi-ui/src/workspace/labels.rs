@@ -8,8 +8,8 @@
 //! unread count.
 //!
 //! The time is the event's `origin_server_ts`, shown in this machine's
-//! zone as one fixed `YYYY-MM-DD HH:MM`. [`row_head`] is the display
-//! formatter `clippy.toml` sanctions to read the OS time zone: nothing it
+//! zone as one fixed `YYYY-MM-DD HH:MM`. `system_zone` is the display
+//! formatter's read, which `clippy.toml` sanctions, of the OS time zone: nothing it
 //! reads leaves the machine, and the profile's `m.tz` is still never
 //! filled from it (privacy-and-security.md, Timezone).
 //! The sender's server sets the time, so a value outside what a calendar
@@ -20,11 +20,13 @@
 //! in the first release (the owner's decision of 2026-12-06,
 //! features-and-mscs.md, Threads).
 
+use jiff::civil::Weekday;
 use jiff::{Timestamp, tz::TimeZone};
 use kyubi_core::thread_rules::{RoomBadge, UnreadCounts, room_badge};
-use kyubi_matrix::account::rows::RoomEntry;
+use kyubi_matrix::account::rows::{RoomEntry, RoomKey};
 
 use super::Workspace;
+use super::navigator::NavRow;
 use crate::snapshot::EntrySnap;
 
 /// The time a row's label reads: its minute in `zone`, or none when
@@ -51,15 +53,50 @@ pub(super) fn row_head_in(sender: &str, time: Option<u64>, text: &str, zone: &Ti
     }
 }
 
-/// [`row_head_in`] in this machine's zone. The one place kyubi reads the
-/// OS time zone (rust.md, Sanctioned sites): the label is drawn on this
-/// machine and never sent.
+/// This machine's zone. The one place kyubi reads the OS time zone (rust.md,
+/// Sanctioned sites): what it formats is drawn on this machine and never
+/// sent.
 #[expect(
     clippy::disallowed_methods,
     reason = "kyubi-ui's display formatter, the sanctioned reader of the OS time zone"
 )]
+fn system_zone() -> TimeZone {
+    TimeZone::system()
+}
+
+/// [`row_head_in`] in this machine's zone.
 pub(super) fn row_head(sender: &str, time: Option<u64>, text: &str) -> String {
-    row_head_in(sender, time, text, &TimeZone::system())
+    row_head_in(sender, time, text, &system_zone())
+}
+
+/// The minute a row draws beside its sender, `HH:MM` in this machine's
+/// zone: the day is on the rule above it.
+pub(super) fn clock(ms: u64) -> Option<String> {
+    let full = time_text(ms, &system_zone())?;
+    full.split_once(' ').map(|(_, minute)| minute.to_owned())
+}
+
+/// The day a rule between rows names, such as "Wednesday 2026-12-16", in
+/// this machine's zone. It never says "today", which a timeline left open
+/// past midnight would get wrong.
+pub(super) fn day(ms: u64) -> Option<String> {
+    let at = Timestamp::from_millisecond(i64::try_from(ms).ok()?).ok()?;
+    let t = system_zone().to_datetime(at);
+    let weekday = match t.weekday() {
+        Weekday::Monday => "Monday",
+        Weekday::Tuesday => "Tuesday",
+        Weekday::Wednesday => "Wednesday",
+        Weekday::Thursday => "Thursday",
+        Weekday::Friday => "Friday",
+        Weekday::Saturday => "Saturday",
+        Weekday::Sunday => "Sunday",
+    };
+    Some(format!(
+        "{weekday} {:04}-{:02}-{:02}",
+        t.year(),
+        t.month(),
+        t.day()
+    ))
 }
 
 /// A room entry's badge: the core's, over the room list's counts.
@@ -83,18 +120,10 @@ pub(super) fn entry_label(name: &str, badge: RoomBadge, account: &str) -> String
 }
 
 impl Workspace {
-    /// The browsed tab's room entry at `index`, in `nav_rooms`' order.
-    fn nav_entry(&self, index: usize) -> Option<&RoomEntry> {
-        self.accounts
-            .get(self.nav.account)
-            .filter(|m| m.tab_rooms_for == Some(self.nav.tab))
-            .and_then(|m| m.tab_rooms.get(index))
-    }
-
-    /// The badge of the browsed tab's room entry at `index`; nothing
-    /// unread when there is none.
-    fn nav_badge(&self, index: usize) -> RoomBadge {
-        self.nav_entry(index).map_or(
+    /// The badge of a room the navigator lists; nothing unread when the
+    /// browsed account has no entry for it.
+    pub(super) fn nav_badge(&self, room: RoomKey) -> RoomBadge {
+        self.nav_entry(room).map_or(
             RoomBadge {
                 unread: false,
                 count: 0,
@@ -104,18 +133,16 @@ impl Workspace {
         )
     }
 
-    /// The label of the navigator's room entry at `index`.
-    pub(super) fn nav_entry_label(&self, index: usize, name: &str, account: &str) -> String {
-        entry_label(name, self.nav_badge(index), account)
-    }
-
-    /// The snapshot of the navigator's room entry at `index`.
-    pub(super) fn nav_entry_snap(&self, index: usize, room: u64, name: String) -> EntrySnap {
-        let badge = self.nav_badge(index);
+    /// The snapshot of the navigator's row at `index`.
+    pub(super) fn nav_entry_snap(&self, index: usize, row: NavRow) -> EntrySnap {
+        let badge = self.nav_badge(row.room);
         EntrySnap {
             account: self.nav.account + 1,
-            room,
-            name,
+            room: row.room.0,
+            name: row.name,
+            depth: row.depth,
+            space: row.space,
+            open: row.open,
             selected: index == self.nav.selection,
             unread: badge.unread,
             count: badge.count,
@@ -176,6 +203,11 @@ mod tests {
             highlights,
             messages,
             notifications,
+            space: false,
+            encrypted: true,
+            topic: None,
+            face: kyubi_matrix::account::avatars::Face::default(),
+            address: "#room:example.org".to_owned(),
         }
     }
 

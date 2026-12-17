@@ -320,6 +320,48 @@ pub struct Privacy {
     pub device_name: String,
 }
 
+/// When media and avatars load without a click. Variants are listed from the
+/// safest to the least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum MediaAutoload {
+    /// Never load media until you click it.
+    Never,
+    /// Load media in rooms you have joined. Invites, room previews and the
+    /// room directory wait until you join or click.
+    #[default]
+    Joined,
+    /// Load media everywhere, including invites and previews.
+    All,
+}
+
+/// # Media and avatars
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "privacy.media", order = 605)]
+pub struct Media {
+    /// When images, other media and avatars load without a click. They load
+    /// from your homeserver, which then knows that you saw them.
+    #[setting(safe = "variants", sync = "default", tags = ["privacy", "network"], keywords = ["images", "avatars", "pictures"])]
+    pub autoload: MediaAutoload,
+
+    /// Also load media that other servers host without a click. Your
+    /// homeserver fetches it for you, so the other server sees your
+    /// homeserver and never this computer.
+    #[setting(safe = false, sync = "default", tags = ["privacy", "network"], keywords = ["images", "avatars", "remote"])]
+    pub autoload_other_servers: bool,
+}
+
+impl Default for Media {
+    fn default() -> Self {
+        Self {
+            autoload: MediaAutoload::default(),
+            autoload_other_servers: true,
+        }
+    }
+}
+
 /// # Read receipts
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "privacy.receipts", order = 610)]

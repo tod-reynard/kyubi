@@ -141,7 +141,7 @@ pub(super) fn row_kind(row: &TimelineRow, dispatched: Dispatched<'_>) -> RowKind
         RowContent::Message { .. } => RowKind::Message,
         RowContent::Undecryptable => RowKind::Undecryptable,
         RowContent::Other => RowKind::Other,
-        RowContent::Virtual => RowKind::Virtual,
+        RowContent::Virtual(_) => RowKind::Virtual,
         RowContent::Typed { .. }
         | RowContent::OtherMessageLike { .. }
         | RowContent::OtherState { .. }

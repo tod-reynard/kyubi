@@ -589,7 +589,7 @@ impl Workspace {
                 .accessibility_id(base.clone())
                 .key_context("AttachmentReview")
                 .border_1()
-                .border_color(t.border)
+                .border_color(t.divider)
                 .p_1()
                 .flex()
                 .flex_col()
@@ -597,8 +597,8 @@ impl Workspace {
                 .child(text)
                 .children(lines)
                 .child(line("status", status))
-                .child(div().text_color(t.muted).child(quality))
-                .child(div().text_color(t.muted).child(name))
+                .child(div().text_color(t.text_muted).child(quality))
+                .child(div().text_color(t.text_muted).child(name))
                 .child(
                     div()
                         .key_context("AttachmentCaption")
@@ -609,7 +609,7 @@ impl Workspace {
                         .flex()
                         .flex_row()
                         .gap_2()
-                        .text_color(t.muted)
+                        .text_color(t.text_muted)
                         .child("ctrl-enter: send")
                         .child("alt-c: confirm what was found")
                         .child("escape: cancel"),

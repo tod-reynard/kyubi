@@ -24,6 +24,27 @@ pub struct ButtonAction {
     pub args: Option<String>,
 }
 
+/// One of several answers a person can choose, as
+/// [`WidgetKit::choice`] draws it: a row that fills with its share.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    /// Unique within the row: the end of the `accessibility_id`.
+    pub id: &'static str,
+    /// The answer's text.
+    pub text: SharedString,
+    /// What choosing it does, in words, for the accessibility tree; where
+    /// it cannot be chosen, what the row shows.
+    pub label: SharedString,
+    /// What stands at its end, such as a count; none while it is withheld.
+    pub detail: Option<SharedString>,
+    /// Its share of the whole in percent, where that is shown.
+    pub share: Option<u8>,
+    /// Whether it is the account's own choice.
+    pub chosen: bool,
+    /// What a click does, or none where it cannot be chosen.
+    pub action: Option<ButtonAction>,
+}
+
 /// The drawing kit a renderer receives.
 pub trait WidgetKit {
     /// A message bubble around `body`, styled as the core timeline's.
@@ -44,4 +65,7 @@ pub trait WidgetKit {
     /// A button labelled `label` that dispatches `action`. `id` is unique
     /// within the row and becomes the end of its `accessibility_id`.
     fn button(&self, id: &'static str, label: SharedString, action: ButtonAction) -> AnyElement;
+
+    /// One answer of several, which a click chooses.
+    fn choice(&self, choice: Choice) -> AnyElement;
 }

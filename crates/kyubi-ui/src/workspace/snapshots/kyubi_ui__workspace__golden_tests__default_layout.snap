@@ -26,7 +26,7 @@ expression: regions
     RegionSnap {
         region: "left",
         visibility: "shown",
-        size: 12,
+        size: 18,
         tree: Some(
             TabGroup {
                 id: "1.0",
@@ -56,11 +56,15 @@ expression: regions
                                         selected: true,
                                     },
                                 ],
+                                filter: "",
                                 entries: [
                                     EntrySnap {
                                         account: 1,
                                         room: 1,
                                         name: "general",
+                                        depth: 0,
+                                        space: false,
+                                        open: false,
                                         selected: true,
                                         unread: false,
                                         count: 0,
@@ -70,6 +74,9 @@ expression: regions
                                         account: 1,
                                         room: 2,
                                         name: "Bob",
+                                        depth: 0,
+                                        space: false,
+                                        open: false,
                                         selected: false,
                                         unread: true,
                                         count: 1,

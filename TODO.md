@@ -622,29 +622,36 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Design language
 
-- [ ] Choose a design language among the competing proposals in
-      [design-language.md](docs/design-language.md) (Foxfire and Kitsune
-      & Iron, 2026-11-30), or a mix of them:
-      [Q117](docs/open-questions.md#for-the-user), with the typeface
-      [Q116](docs/open-questions.md#for-the-user). Done when Q117 has a
-      recorded answer and a D-record, and any tokens the choice adds are
-      in the token table of
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#theme-files-and-tokens).
+- [ ] The rest of Suzuri's window
+  ([design-language.md](docs/design-language.md#what-the-proposal-shows-and-the-app-does-not),
+  [D91](docs/architecture.md#decision-records)), left out of the pass of
+  2026-12-16, which put looks and navigation first. Each part is done
+  with its action, binding, palette entry and view test:
+  - a timeline's member sidebar gives way, or lies over the messages,
+    when the panel is too narrow for both;
+  - the title of a preview's tab is italic until it is kept;
+  - the space rail's buttons for direct messages, threads and invites,
+    and its wide form with names;
+  - successive messages of one sender under one name;
+  - how the account trusts a member's identity, in the member list's
+    rows;
+  - the navigator's folds, filter and browsed space kept between runs
+    (D32), and the folds of a removed account dropped;
+  - the high-contrast themes, with the sender names' rule for them
+    ([User colours](docs/ui-and-keyboard.md#user-colours));
+  - an account's own avatar and name read again when they change, not
+    only when it starts.
 
-- [ ] Draw the workspace with the chosen theme values.
-      `crates/kyubi-ui/src/theme.rs` still holds M1's placeholder
-      blue-accented colours under its own eleven names. Done when its
-      tokens are the theme token names of
-      [ui-and-keyboard.md](docs/ui-and-keyboard.md#theme-files-and-tokens)
-      with the chosen values; the group splits use `divider` and the
-      focused group's frame uses `accent`; and a test runs the core's
-      contrast check over the built-in themes. Waits on Q117. The check
-      is specified since 2026-12-07 as
-      `kyubi_core::theme::contrast_findings`
-      ([verification.md §37](docs/verification.md#37-theme-contrast)),
-      with its proofs open (Verified core, "Theme contrast"); which
-      pairs it holds to which ratio is
-      [Q177](docs/open-questions.md#for-the-user).
+- [ ] The account's own avatar as an input of the core's `media_loads`.
+      Since 2026-12-16 the shell passes it as an item of a private room
+      the account has joined (`own_rules` in
+      `crates/kyubi-matrix/src/account/avatars.rs`), because the rule
+      has no input for it and the owner asked for the accounts' avatars
+      in the navigator; the review under D90 found that the shell makes
+      up a room's facts there. Waits on the owner's answer to
+      [Q160](docs/open-questions.md#for-the-user). Done when `MediaItem`
+      says that an item is the account's own avatar, its property is
+      specified and proved, and `own_rules` passes no room's facts.
 
 - [ ] Ship the chosen marks with the app: the window and taskbar icon
       (rasterised per platform: `.ico` on Windows, `.icns` on macOS, PNG
@@ -1161,8 +1168,9 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] Smaller findings of the one-time audit
       ([core specs, 2026-12-16](docs/audits/2026-12-16-core-specs.md)):
-  - S-4: `appearance.mode` has no effect. S-8: `pick_profile` cannot be
-    told which window a new one was opened from.
+  - S-4, fixed 2026-12-16: `appearance.mode` had no effect. S-8:
+    `pick_profile` cannot be told which window a new one was opened
+    from.
   - R-4: nothing warns of a non-compliant user ID; `compliant()` has no
     caller (R-9, in Q334, first).
   - C-4: an event panel does not move its selection when the selected
@@ -2546,12 +2554,14 @@ What M6 built is under Done. What is left of the rules in
       `kyubi_core::egress`'s `preview_requested` and `media_loads` are
       verified
       ([verification.md §13](docs/verification.md#isolated-slots), EG-23
-      and EG-24) and nothing calls them: nothing requests a URL preview,
-      and media is fetched without asking. The one call site of
-      `Media::get_media_preview` is to ask `preview_requested` first,
-      and every fetch of a media item or an avatar `media_loads`, with
-      the inputs the Done entry lists. Whether media of other servers,
-      and items of no room, load is
+      and EG-24). Nothing requests a URL preview, and since 2026-12-16
+      every avatar asks `media_loads` before it is fetched
+      (`kyubi_matrix::account::avatars`); no other media is fetched, and
+      an avatar that is held back has no click that loads it yet. The
+      one call site of `Media::get_media_preview` is to ask
+      `preview_requested` first, and every fetch of a media item or an
+      avatar `media_loads`, with the inputs the Done entry lists.
+      Whether media of other servers, and items of no room, load is
       [Q160](docs/open-questions.md#for-the-user). Done when a view test
       shows an invite's avatar and a room preview's media waiting for a
       click under the default, and a T1a test shows no `/preview_url`
@@ -3302,11 +3312,11 @@ What M6 built is under Done. What is left of the rules in
       independent mutation pass runs, not the prover. For the shell: the setting
       `privacy.media.autoload_other_servers` (**`true`**, `false`; room
       scope; `replace`; ordered `false` ⊑ `true`) in `kyubi-settings`
-      and in configuration.md's registry; `kyubi-net`'s `HopRefused`
-      naming the fifth rule, since a hop refused by it alone has no rule
-      in its text today; and the media fetch passing the item's server
-      and the setting, which nothing does yet (`media_loads` has no
-      caller outside tests). Then the tests of the next item, and the
+      and in configuration.md's registry (registered 2026-12-16, and
+      passed with the item's server for every avatar); `kyubi-net`'s
+      `HopRefused` naming the fifth rule, since a hop refused by it alone has no rule
+      in its text today; and the same for a message's media, once it is
+      fetched. Then the tests of the next item, and the
       owner's word on the readings
       ([Q264](docs/open-questions.md#for-the-user)).
 
@@ -7758,37 +7768,22 @@ choices as `D`-records.
       mock-server test of HTTP 429 countdown, pause and cancel on a
       batch job.
 
-- [ ] The navigator's room tree: calls and test
-  ([verification.md, 41](docs/verification.md#41-room-tree),
-  [D38](docs/architecture.md#decision-records),
-  [suzuri/README.md](docs/design/proposals/suzuri/README.md)).
-  *Problem:* nothing calls `kyubi-core::room_tree`, so the navigator
-  does not draw its tree, reveal a panel's room or mark an avatar from
-  it. *Proved* on 2026-12-16: RT-1 to RT-12 of `tree_rows`,
-  `reveal_tab`, `opened_for` and `presence`, on the spec as revised
-  after its first audit and audited again that day (D89). *Left:*
+- [ ] The navigator's room tree: the owner's readings and one decision
+      ([verification.md, 41](docs/verification.md#41-room-tree),
+      [D38](docs/architecture.md#decision-records)). `kyubi-core`'s
+      `room_tree` is proved, and since 2026-12-16 the navigator draws
+      its tree, its reveal and its accounts' marks from it. *Left:*
 
-  - the shell's calls, which are the delegating task's, in `kyubi-ui`
-    and `kyubi-matrix`: direct children only for `SpaceChildren` (the
-    SDK's level-1 `SpaceFilter` names descendants), lists that are whole
-    past 200 entries (RL-1 of the audit of 2026-12-16), and what
-    verification.md lists under "What a caller must give": the strip of
-    RL-20 as `tabs`, no left room in `rooms`, a panel hidden by zoom or
-    with its dock as not on screen, and a row's element named by parent
-    and room. A call makes these readings behaviour
-    ([Q341](docs/open-questions.md#for-the-user)): a subspace has one
-    place in a tab, and may appear under another space when the one it
-    stands in is folded; the first tab that holds a room shows it; and
-    `opened_for` opens every space that holds the room, those of other
-    tabs included. Besides these, a browsed space is kept when it is no
-    tab any more. `presence` rests on no open reading;
-  - a test by neither Verus role (D77), with its row in
-    verification.md's *Property tests in the shell*: random space graphs
-    with loops against rules written apart.
+      - [Q341](docs/open-questions.md#for-the-user): four readings the
+        navigator now follows, for the owner to confirm;
+      - which of several rows of one room a reveal selects. The shell
+        takes the first (`settle_reveal` in
+        `crates/kyubi-ui/src/workspace/navigator.rs`); it is a decision
+        over plain data and belongs in the core (D15), once the owner
+        has said which.
 
-  *Done when:* Verus accepts the module, the navigator draws its tree
-  from it, the test passes, and Q341 is answered or its reading
-  confirmed.
+      *Done when:* Q341 is answered or its readings confirmed, and the
+      core names the row a reveal selects.
 
 - [ ] Reconcile the multi-account navigator with free split panels
       ([plan](docs/plans/navigator-and-splits.md),
@@ -7841,6 +7836,14 @@ choices as `D`-records.
       `kyubi-core::layout` adds and verifies the new targeting,
       empty-split, preview, reveal and presence helpers, and the updated
       navigator passes view tests and live `kyubi-ctl` split workflows.
+      *Built (2026-12-16,
+      [D91](docs/architecture.md#decision-records)):* the account strip
+      over the space rail and the tree, the presence dots, "On screen",
+      previews on a single click, no tab bar for a single panel, the
+      member sidebar and `navigator::RevealFocused` (`space n r`), with
+      the reveal and presence rules in `kyubi_core::room_tree`. Left:
+      the rest of the above, from several accounts or spaces browsed at
+      once to the split targeting and layout perspectives.
 
 - [ ] Discord-grade threads: independent notifications, sidebar listing
       and cross-room inbox ([plan](docs/plans/discord-grade-threads.md),
@@ -8035,38 +8038,6 @@ choices as `D`-records.
       manual pool import work in tests, and Mullvad/IVPN refresh
       adapters pass D16 review and mock-fixture tests.
 
-- [ ] Deterministic hashed user colours from theme palette
-      ([ui-and-keyboard.md](docs/ui-and-keyboard.md#user-colours),
-      [runtime-theming.md](docs/plans/runtime-theming.md),
-      [D15, D25](docs/architecture.md#decision-records)). *Problem:*
-      timeline display names, member list names and fallback avatars do
-      not yet colour senders consistently from the active theme.
-      *Intended outcome:* hash each sender's MXID inside the account
-      actor (using deterministic `blake3`, never exposing the MXID to
-      `kyubi-ui`, `kyubi-core`, a11y IDs or snapshots) to an opaque
-      target seed, and map it in `kyubi-core::theme` to the
-      **nearest colour** in the active theme's `user_colors` list using
-      integer hue/colour distance (so adding a swatch or switching
-      themes keeps most senders on the same or an adjacent hue; optional
-      `modulo` mode if preferred). Validate every `user_colors` entry
-      for 4.5:1 text contrast (`BC-1`..`BC-5`), pick highest-contrast
-      foreground text for fallback avatar initials, and apply
-      consistently in both the timeline and member list. *Done when:*
-      `user_colors` is added to theme tokens and `kyubi-core::theme`
-      contrast + nearest-colour proofs pass, `TimelineRow` and `Member`
-      carry opaque colour seeds without MXIDs, and timeline/member view
-      tests check display names and fallback avatars.
-
-      Since 2026-12-16 the nearest-colour choice is verified:
-      `kyubi-core::theme::user_colour`
-      ([UC-1 to UC-6](docs/verification.md#42-user-colours)). Left of
-      it: the call, the actor's seed, a whole degree below 360, and a
-      test by neither Verus role (D77). A call makes these
-      readings behaviour: hue alone decides, a grey counts as red, and
-      the first of two equally near colours wins; that an empty list
-      gives no colour rests on none. The contrast check of `user_colors`
-      is not part of it and stays open above.
-
 - [ ] Performance at scale, DWIM input composition and CI benchmarks
       ([plan](docs/plans/performance-and-responsiveness.md),
       [D13, D15, D18](docs/architecture.md#decision-records)).
@@ -8223,6 +8194,30 @@ choices as `D`-records.
       lock teardown, and opaque SQLite files on disk.
 
 ## Done
+
+- [x] The Suzuri design language
+      ([D91](docs/architecture.md#decision-records),
+      [design-language.md](docs/design-language.md#the-language-kyubi-uses)).
+      Chosen by the owner on 2026-12-16, which answers Q117 and Q116,
+      and built the same day for its looks and its navigation: the two
+      themes' values under the design record's token names, with
+      `on_accent` and `user_colors` added; bundled typefaces and icons;
+      the window bar, tabs and status line; the navigator with accounts
+      along the top, spaces down the left and a folding tree with a
+      filter; the timeline's rows, header and composer; a member sidebar
+      in each timeline panel; avatars of accounts, spaces, senders and
+      members through the account's own client, after the core's
+      `media_loads`; and `appearance.mode`, which nothing read. Which
+      rows the tree has, what a reveal shows and which colour a sender
+      gets are the core's (`kyubi_core::room_tree`,
+      `kyubi_core::theme::user_colour`), each tested by neither Verus
+      role (`tests/core/room_tree.rs`, `tests/core/user_colours.rs` of
+      `kyubi-ui`). Checked by the core's contrast validator over both
+      themes (`kyubi-ui`'s `theme::tests`), view tests of the tree,
+      filter, reveal, avatars, sidebar and theme setting
+      (`workspace/view_tests/navigator.rs`), and a live fixture session
+      in both themes, whose screenshots are the README's. What the
+      proposal has and this does not is open under "Design language".
 
 - [x] A burst of session changes ended the task that saves refreshed
       tokens. matrix-sdk's session channel holds one change; when a

@@ -476,7 +476,7 @@ impl Workspace {
                 .accessibility_id(format!("kyubi.panel.timeline.{p}.invite"))
                 .key_context("InviteDialog")
                 .border_1()
-                .border_color(t.border)
+                .border_color(t.divider)
                 .p_1()
                 .flex()
                 .flex_col()
@@ -488,7 +488,7 @@ impl Workspace {
                         .flex()
                         .flex_row()
                         .gap_2()
-                        .text_color(t.muted)
+                        .text_color(t.text_muted)
                         .child(if dialog.sending {
                             "sending…"
                         } else {
@@ -522,20 +522,20 @@ impl Workspace {
                     ))
                     .accessibility_id(format!("kyubi.panel.timeline.{p}.invite_failed.{k}"))
                     .border_1()
-                    .border_color(t.border)
+                    .border_color(t.divider)
                     .p_1()
                     .flex()
                     .flex_col()
                     .gap_1()
                     .child(FAILED)
-                    .child(div().text_color(t.muted).child(if f.sending {
+                    .child(div().text_color(t.text_muted).child(if f.sending {
                         "sending…".to_owned()
                     } else {
                         "space i r: retry, sharing the room's history".to_owned()
                     }))
                     .child(
                         div()
-                            .text_color(t.muted)
+                            .text_color(t.text_muted)
                             .child(format!("space i w: {WITHOUT_HISTORY}")),
                     )
                     .into_any_element()

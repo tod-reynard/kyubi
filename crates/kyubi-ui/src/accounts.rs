@@ -22,8 +22,10 @@ use std::sync::Arc;
 
 use eyeball_im::{Vector, VectorDiff};
 use gpui::{Action, actions};
+use kyubi_core::room_tree::SpaceChildren;
 use kyubi_core::timeline_list::{ListCall, ListDiff, list_call};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState, Tab, diff_kind};
+use kyubi_matrix::account::avatars::Profile;
 use kyubi_matrix::account::manager::Manager;
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey, RowKey, SpaceTab, TimelineRow};
 use kyubi_matrix::storage::AcctId;
@@ -183,16 +185,16 @@ pub mod composer {
     gpui::actions!(
         composer,
         [
-            /// `escape` in the composer: the core answers the one step a
-            /// press does (`kyubi_core::composer::escape_step`, SL-10), which
+            /// Clear the reply, or leave the composer: what `escape` does
+            /// there. The core answers the one step a press does (`kyubi_core::composer::escape_step`, SL-10), which
             /// today is to clear the reply target, or else to leave the
             /// composer and focus the timeline.
             Leave,
         ]
     );
 
-    /// `enter` in the composer, or `secondary-enter` with `secondary`: the
-    /// core answers whether the press sends the draft through the panel's
+    /// Send the draft: what `enter` does in the composer, or
+    /// `secondary-enter` with `secondary`. The core answers whether the press sends the draft through the panel's
     /// account or accepts a completion (`kyubi_core::composer::enter_step`,
     /// SL-12 and SL-13). With no arguments it is `enter`.
     #[derive(Clone, PartialEq, Debug, Default, Deserialize, JsonSchema, Action)]
@@ -245,6 +247,27 @@ pub mod navigator {
             OpenRight,
             /// Open the selected room in a new group below the target.
             OpenBelow,
+            /// Open the selected room as a preview, which the next one
+            /// replaces, or only bring it forward if it is open. Focus stays
+            /// on the navigator.
+            Preview,
+            /// Unfold the selected space, or open the selected room.
+            Expand,
+            /// Fold the selected space, or select the space the selected
+            /// entry is under.
+            Collapse,
+            /// Fold or unfold the selected space.
+            ToggleFold,
+            /// Show the focused panel's room in the navigator: browse its
+            /// account and a tab that holds it, unfold the spaces above it
+            /// and select it.
+            RevealFocused,
+            /// Put focus in the navigator's filter field.
+            FocusFilter,
+            /// Clear the filter and go back to the room tree.
+            ClearFilter,
+            /// Keep the filter and go back to the room tree.
+            LeaveFilter,
         ]
     );
 
@@ -273,6 +296,10 @@ pub mod navigator {
     pub struct Select {
         /// The entry's interned (account, room) key.
         pub entry: u64,
+        /// The key of the subspace the entry stands under, where a room is
+        /// listed under several; its first entry when absent.
+        #[serde(default)]
+        pub under: Option<u64>,
     }
 }
 
@@ -322,9 +349,24 @@ pub struct AccountModel {
     pub tab_rooms: Vector<RoomEntry>,
     /// Which tab [`Self::tab_rooms`] belongs to; none before the first.
     pub tab_rooms_for: Option<Tab>,
+    /// The direct children of each joined space, which the room tree nests
+    /// by.
+    pub space_children: Vec<SpaceChildren>,
+    /// The account's own Matrix profile, once read: its display name, its
+    /// user ID and its avatar.
+    pub own_profile: Option<Profile>,
 }
 
 impl AccountModel {
+    /// What the account is called where its avatar stands beside it: its
+    /// own display name once it is known, else its label.
+    pub fn shown_name(&self) -> &str {
+        self.own_profile
+            .as_ref()
+            .and_then(|p| p.display_name.as_deref())
+            .unwrap_or(&self.label)
+    }
+
     /// Applies one event from the actor.
     pub fn apply(&mut self, event: AccountEvent) {
         match event {
@@ -347,6 +389,16 @@ impl AccountModel {
                     kyubi_core::room_list::StripStep::Hold => {}
                 }
             }
+            AccountEvent::SpaceChildren(children) => {
+                self.space_children = children
+                    .into_iter()
+                    .map(|(space, children)| SpaceChildren {
+                        space: space.0,
+                        children: children.into_iter().map(|room| room.0).collect(),
+                    })
+                    .collect();
+            }
+            AccountEvent::Profile(profile) => self.own_profile = Some(profile),
             AccountEvent::TabRooms { tab, diffs } => {
                 // Every batch applies, so the mirror stays in step with the
                 // actor's list; which tab it belongs to is noted beside it.
@@ -389,6 +441,8 @@ impl AccountModel {
             // And an event-focused timeline to its event panel.
             | AccountEvent::Focused(_)
 
+            // And an avatar to the window's images (`workspace/avatars.rs`).
+            | AccountEvent::Avatar { .. }
             // And why an account was not started to the status line.
             | AccountEvent::TorRequired
             // And a notification's facts to the window's notifier.

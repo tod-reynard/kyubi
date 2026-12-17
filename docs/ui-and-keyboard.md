@@ -1588,9 +1588,8 @@ the window's profile, in the order the accounts were added, which is
 registry order. The space tabs are a pinned tab, "Rooms", for the
 browsed account's rooms that are not spaces and that no space's list
 holds, then one tab per top-level space it has joined, in the SDK's
-order. The room tree is flat for now: a space tab lists the space's
-direct children. Which tabs there are, which rooms a tab lists and which
-tab stays when the account's spaces change are `kyubi-core` decisions
+order. Which tabs there are, which rooms a tab lists and which tab stays
+when the account's spaces change are `kyubi-core` decisions
 (`kyubi_core::room_list`, RL-10 to RL-14, RL-16 and RL-17 in
 [verification.md §14](verification.md#14-room-list)), which the actor
 and the navigator call since 2026-12-05 (TODO.md, "The navigator's lists
@@ -1624,23 +1623,58 @@ navigator keeps its tab while the list is briefly empty. The GUI tier's
 step `space_left_elsewhere` checks a space left from another device
 (built 2026-12-13, not yet run by CI; TODO.md, Spaces).
 
+*Built (2026-12-16), in the look of
+[Suzuri](design-language.md#navigator)
+([D91](architecture.md#decision-records)):* the accounts are a row of
+avatars along the top, the space tabs a column of avatars down the left,
+and beside them the chosen tab's rooms are a tree.
+
+- **The tree** has the tab's plain rooms first, then its subspaces, each
+  with its own rooms under it. A room stands under every unfolded
+  subspace that holds it (D38), and a subspace in one place, so spaces
+  that hold each other end. The rows are the core's
+  `kyubi_core::room_tree::tree_rows`, over the account's rooms and the
+  direct children of its spaces, which the actor sends from the store
+  (`AccountEvent::SpaceChildren`): nothing is asked of the server.
+- **Folds** are the user's, per account, and last until kyubi quits.
+- **The filter** field above the tree lists the tab's matching rooms
+  flat, each once and from folded subspaces too, in the palette's order
+  (KT-9 to KT-11).
+- **Reveal** (`navigator::RevealFocused`) shows the room in view: the
+  focused panel's, or from the navigator the one last looked at. It
+  browses that account, keeps the browsed space if the room is in it and
+  takes the first that holds it otherwise, unfolds what is above it and
+  selects it. Focus does not move.
+- **On screen** lists the open panels below the tree, by tab group, once
+  there are two.
+- A click previews a room and a double click opens it; a click on a
+  subspace folds or unfolds it.
+
 | Keys | Action | Not in text |
 |---|---|---|
 | `j` / `down`, `k` / `up` | next / previous room of the tree (`navigator::SelectNext`, `SelectPrev`) | yes |
 | `a` / `shift-a` | browse the next / previous account on the rail (`navigator::NextAccount`, `PrevAccount`) | yes |
 | `1` … `9` | browse that account of the rail (`navigator::BrowseAccount {account}`) | yes |
 | `]` / `[` | the next / previous space tab (`navigator::NextTab`, `PrevTab`) | yes |
-| `enter`, `o`, `l` | open the selected room through the browsed account (`navigator::Open`) | yes |
+| `enter`, `o` | open the selected room through the browsed account, or fold or unfold the selected space (`navigator::Open`) | yes |
+| `p` | open it as a preview, which the next preview replaces; focus stays (`navigator::Preview`) | yes |
+| `l` / `right` | unfold the selected space, or open the selected room (`navigator::Expand`) | yes |
+| `h` / `left` | fold the selected space, or go up to the space the entry is under (`navigator::Collapse`) | yes |
+| `z` | fold or unfold the selected space (`navigator::ToggleFold`) | yes |
+| `/` | put focus in the filter (`navigator::FocusFilter`); there `down` and `up` move the selection, `enter` opens and `escape` clears the filter and goes back to the tree | yes |
 | `v` / `s` | open it in a new group right of / below the target (`navigator::OpenRight`, `OpenBelow`) | yes |
 | `space r r` | report the selected room to the browsed account's homeserver, through the report dialog (`reporting::ReportRoom`; reporting module, 2026-12-06) | yes |
 
-`space o r` opens or focuses the navigator (`workspace::OpenNavigator`).
-Every selection move, on the rail, the space tabs and the room tree, is
-the core's `kyubi_core::navigator::move_selection` (NV-1 to NV-5,
-2026-12-01): it stops at the ends without wrapping. The rail's markers
-and each entry's marker show the account's colour and its tag, or its
-label where no tag is set
-([Account identity markers](#account-identity-markers)).
+`space o r` opens or focuses the navigator (`workspace::OpenNavigator`),
+and `space n r` reveals the room in view in it, from any panel
+(`navigator::RevealFocused`). `navigator::Select {entry, under}` selects
+a row by its room's key, and by the subspace it stands under where it
+has several rows. Every selection move, on the rail, the space tabs and
+the room tree, is the core's `kyubi_core::navigator::move_selection`
+(NV-1 to NV-5, 2026-12-01): it stops at the ends without wrapping. The
+rail shows each account's avatar, with its ring in the marker's colour
+([Account identity markers](#account-identity-markers)); the tree's
+heading names the browsed account, so its entries carry no marker.
 
 #### SpaceBrowser
 
@@ -2105,6 +2139,19 @@ off) a `Link` with the same ID, labelled "in thread", runs
 which selects the thread's root when it is loaded. The row's label ends
 with the same text.
 
+*Built (2026-12-16):* the member sidebar. `timeline::ToggleMembers` (`m`
+in `Timeline && !Input`, and a button in the timeline's header) shows
+the room's members at the right of that timeline's messages and hides
+them again. Each timeline panel has its own. `shift-m`
+(`timeline::FocusMembers`) sends the keys there, showing it first: the
+context `Members` then holds, so the members view's keys work, and
+`escape` (`members::LeaveSidebar`) sends them back to the messages. The
+panel stays the timeline, so its account, its receipts and what an open
+is placed beside do not change. The sidebar is the members view's list
+under its role headings, with the same order, filter and actions, and
+its accessibility IDs are `kyubi.panel.timeline.<p>.members…`. It does
+not give way in a narrow panel yet ([TODO.md](../TODO.md)).
+
 *Built (2026-12-07):* the members view. `timeline::OpenMembers`
 (`space o m` in `Timeline && !Input`) opens the focused room's members
 from its timeline, through the timeline's account, where the layout
@@ -2112,11 +2159,13 @@ core's open rules place it. The actor follows the room's members until
 no members view shows the room: it sends the joined, invited, left and
 banned members when read and again whenever a member or power-levels
 event arrives for the room, read from the store then. Each member is
-named by the actor's interned key and shown by its display name, or as
-"A member without a display name", with its role and power level as the
+named by the actor's interned key and shown by its display name and,
+since 2026-12-17 ([D92](architecture.md#decision-records)), its user ID
+under it, or by the user ID alone, with its role and power level as the
 actor read them from the room's power levels (a creator of a version 12
-room shows as "creator", with no number): no user ID reaches the view,
-its accessibility IDs or its snapshot
+room shows as "creator", with no number). The user ID is drawn and is in
+no label, accessibility ID or snapshot: a member without a name is
+labelled "A member without a display name"
 ([Q207](open-questions.md#for-the-user)). The view shows one membership
 at a time, joined first; `]`/`[` (`members::NextMembership`,
 `PrevMembership`) show the next or previous of joined, invited, left and
@@ -2384,23 +2433,26 @@ binding.
   ranks rooms with the same function.
 
 **Preset entries, built 2026-12-12** (`kyubi-ui`'s `palette.rs`): the
-palette lists every action that builds without arguments by its name,
-and each preset entry of an action that takes arguments, by its title
-with the action's name beside it; an action that has preset entries is
-listed by them alone, so `OpenLayout` without a name, which only opens
-the palette, is not: "Toggle the left dock" and the other docks
-(`workspace::ToggleDock`), "Toggle auto-hide of the left dock"
-(`ToggleDockAutoHide`), "Move the panel to the left dock" and "Move the
-group to the left dock", for each dock and the centre (`MoveToRegion`,
-`MoveGroupToRegion`), "Open the classic layout" for each layout preset
-(`OpenLayout`), and "Browse account 1" for each account on the
-navigator's rail (`navigator::BrowseAccount`, by position, never by
-label or ID). The query matches the title and the name together. A
-preset entry's accessibility ID is the action's with `.<j>` appended,
-`j` counted from 0 in the order above. So in the `standard` preset every
-action of the vim-like preset is reached by a chord or from the palette.
-Titles, groups, the run history and greyed unavailable actions are not
-built.
+palette lists every action that builds without arguments, and each
+preset entry of an action that takes arguments. Every entry reads the
+same way: what it does, then the action's name, then its key. What it
+does is the first clause of the action's documentation, a module's
+palette title, or the preset entry's title (one order for all since
+2026-12-17; before it, only preset entries began with words). An action
+that has preset entries is listed by them alone, so `OpenLayout` without
+a name, which only opens the palette, is not: "Toggle the left dock" and
+the other docks (`workspace::ToggleDock`), "Toggle auto-hide of the left
+dock" (`ToggleDockAutoHide`), "Move the panel to the left dock" and
+"Move the group to the left dock", for each dock and the centre
+(`MoveToRegion`, `MoveGroupToRegion`), "Open the classic layout" for
+each layout preset (`OpenLayout`), and "Browse account 1" for each
+account on the navigator's rail (`navigator::BrowseAccount`, by
+position, never by label or ID). The query matches the name and the
+title together. A preset entry's accessibility ID is the action's with
+`.<j>` appended, `j` counted from 0 in the order above. So in the
+`standard` preset every action of the vim-like preset is reached by a
+chord or from the palette. Groups, the run history and greyed
+unavailable actions are not built.
 
 ### Quick switcher
 
@@ -2487,7 +2539,9 @@ below lists the ones that most often lack one.
 | Click a panel to focus it | `ctrl-w h/j/k/l`, `ctrl-w w`, `ctrl-w d`, `space d h/l/j`, `secondary-1..9`, hint mode |
 | Click a link chip and pick a group | `space l t`, `space l f`, `space l c` |
 | Click a collapsed group | focus it (`ctrl-w h/j/k/l`, hint mode) to see it in full, or `ctrl-w shift-c` on it to expand it for good |
-| Single-click a room (opens a preview) | `p` in the room list |
+| Single-click a room (opens a preview) | `p` in the navigator |
+| Click a subspace (folds or unfolds it) | `z`, or `h` and `l`, in the navigator |
+| Click a timeline's members button | `m` |
 | Scroll the timeline | `j`/`k`, `ctrl-d`/`ctrl-u`, `pageup`/`pagedown`, `g g`, `shift-g` |
 | Select part of a message's text | `shift-v` opens the text read-only; select with `shift`+arrows and copy |
 | Right-click context menu | `.`, `shift-f10` or the `menu` key on the selected item |
@@ -2495,7 +2549,7 @@ below lists the ones that most often lack one.
 | Click a link, mention or avatar | `o` on the event, hint mode, `u` for the sender |
 | Click a reaction | `1` … `9` on the selected event, `+` for the picker |
 | Drop a file on the composer | `secondary-u`, or paste an image from the clipboard |
-| Double-click a room in the list | `enter`, `o` or `l`, the quick switcher |
+| Double-click a room in the list | `enter`, `o` or `l` in the navigator, the quick switcher |
 
 ## Focus rules
 
@@ -3185,7 +3239,9 @@ R3: light and dark themes, following the system by default.
 
 ### Appearance setting
 
-**Proposed** (the setting's definition belongs to
+`mode` is read since 2026-12-16, when a window opens and after every
+settings write; `light_theme` and `dark_theme` are **proposed** with the
+theme files (the settings' definitions belong to
 [configuration.md](configuration.md)):
 
 ```toml
@@ -3276,28 +3332,31 @@ kyubi's themes follow R7's three formats.
 |---|---|
 | Surfaces | `background`, `surface`, `surface_raised`, `overlay`, `border`, `divider` |
 | Text | `text`, `text_muted`, `text_disabled`, `link`, `code_background` |
-| State | `accent`, `focus_ring`, `selection`, `hover`, `danger`, `warning`, `success` |
+| State | `accent`, `on_accent` (text on `accent` and `highlight_badge`; D91), `focus_ring`, `selection`, `hover`, `danger`, `warning`, `success` |
 | Matrix | `mention_highlight`, `unread_badge`, `highlight_badge`, `own_message`, `spoiler`, `shield_warning`, `shield_error` |
 | Accounts | `account_1` … `account_8`: accent colours for identity markers |
-| Users (proposed) | `user_colors`: ordered list of sender accent colours for display names and fallback avatars ([User colours](#user-colours)) |
+| Users | `user_colors`: ordered list of sender accent colours for display names and fallback avatars ([User colours](#user-colours)) |
 | Hints | `hint_label_background`, `hint_label_text` |
 
 Built-in themes: `kyubi-light`, `kyubi-dark`,
-`kyubi-high-contrast-light` and `kyubi-high-contrast-dark`. Their values
-are open: competing proposals for them, each with its own mascot, marks
-and mockups, are compared in [design-language.md](design-language.md),
-and choosing is [Q117](open-questions.md#for-the-user). A proposal may
-add tokens to this table; one is added only when that proposal is
-chosen. A theme validator, run on load and in CI for the built-ins,
-checks text tokens against their surfaces for 4.5:1 contrast and
-`focus_ring`, `border`, `accent` and the account colours for 3:1 (WCAG
-2.2 SC 1.4.3 and 1.4.11). Failures are diagnostics; the theme still
-loads. The contrast check is a `kyubi-core` function over 8-bit colour
-channels (D15). It uses an integer table for sRGB linearization, so it
-needs no floating point. It is specified since 2026-12-07 as component
-37 of [verification.md](verification.md#37-theme-contrast); which pairs
-of tokens it holds to which ratio, where the sentence above leaves that
-open, is [Q177](open-questions.md#for-the-user).
+`kyubi-high-contrast-light` and `kyubi-high-contrast-dark`. The first
+two are built (2026-12-16), in `crates/kyubi-ui/src/theme.rs`, with the
+values of [Suzuri](design-language.md#colour-and-type) (D91); the
+high-contrast two and theme files are not. A theme validator, run on
+load and in CI for the built-ins, checks text tokens against their
+surfaces for 4.5:1 contrast and `focus_ring`, `border`, `accent` and the
+account colours for 3:1 (WCAG 2.2 SC 1.4.3 and 1.4.11). Failures are
+diagnostics; the theme still loads. The contrast check is a `kyubi-core`
+function over 8-bit colour channels (D15). It uses an integer table for
+sRGB linearization, so it needs no floating point. It is specified since
+2026-12-07 as component 37 of
+[verification.md](verification.md#37-theme-contrast), and a test runs it
+over the two built-in themes since 2026-12-16: the only pairs it finds
+are those of `text_disabled`, which WCAG asks nothing of and the design
+keeps faint. The same test file holds every `user_colors` entry to 4.5:1
+on each background a message can have. Which pairs of tokens it holds to
+which ratio, where the sentence above leaves that open, is
+[Q177](open-questions.md#for-the-user).
 
 ### High contrast
 
@@ -3354,10 +3413,8 @@ the account's registry `order` (MK-1), since 2026-12-07 from
 name pins its position. A marker is a swatch of the theme's `account_1`
 … `account_8` token at that position beside its text: the tag or the
 label on the rail and on entries, the label in timeline and composer
-headers. The built-in themes' eight values are provisional until a
-design language is chosen ([Q117](open-questions.md#for-the-user)). The
-avatar waits on Q73. The semantic snapshot's rail carries each account's
-`colour` and `tag`.
+headers. The semantic snapshot's rail carries each account's `colour`
+and `tag`.
 
 *Built (2026-12-13):* the marker's encryption states. On the rail, in a
 timeline's header and in its composer's header the marker is followed by
@@ -3369,13 +3426,61 @@ same words. The snapshot's account carries them as `marks`
 (`unverified_device`, `recovery_not_set_up`, `recovery_incomplete`;
 automation protocol 20).
 
+*Built (2026-12-16, D91):* the avatar. On the rail an account is its own
+avatar, or its tag or initials on its marker's colour where there is no
+image, with the colour as the ring of the browsed one; its label is in
+the tooltip and the accessible name. Since 2026-12-17
+([D92](architecture.md#decision-records)) a timeline's header shows the
+room's avatar, and the account as its colour down the edge, with the
+account's user ID in the tooltip and its label in the accessible name;
+its composer shows the account's avatar and its user ID.
+
+### Avatars
+
+*Built (2026-12-16).* Accounts, spaces, senders and members are drawn
+with their avatars. People are round, rooms and spaces rounded squares,
+and accounts squares rounded a little more. Where there is no image the
+name's initials stand in its place, a person's on their
+[user colour](#user-colours).
+
+- **Where it comes from.** The view knows an avatar by an interned key.
+  Drawing one that is not here asks the actor of the account that shows
+  it, once; the actor asks the core's `media_loads` whether it may load
+  ([privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)),
+  fetches a thumbnail through the account's own client from the
+  authenticated endpoints alone, a few at a time, and answers with a PNG
+  that `kyubi-media` decoded, scaled down and wrote itself. No bytes
+  from the server reach GPUI.
+- **Between accounts** nothing is shared: images are kept by the account
+  that fetched them, and dropped with it. One the account has in its
+  media cache comes at once. A request first waits for up to a second, a
+  time drawn for each, so two accounts that show one room do not ask for
+  its avatars together or in one order
+  ([D11](architecture.md#decision-records), proposed).
+- **Just before a request goes out** the core is asked again: a setting
+  or the membership may have changed while it waited. Requests that wait
+  or run end when the account stops, before its data is deleted.
+- **What did not come** is asked for again when a setting changes or the
+  account itself syncs again, and not before. An image that came stays
+  for the run, also when a setting would hold it back by then.
+- **Limits.** A thumbnail over 8 MiB is neither kept nor decoded, and
+  decoding stops at 4096 pixels a side and 64 MiB. The SDK reads an
+  answer's whole body into memory before kyubi can measure it, for media
+  as for everything else a homeserver answers.
+- **Nothing is said of it** in a snapshot or an accessible label. The
+  log has `account.avatar` with the outcome alone.
+
 ### User colours
 
-**Proposed (2026-12-09).** Each Matrix sender gets a deterministic
-colour chosen from the active theme's `user_colors` list and used for
-both their display name and their fallback avatar (initials when no
-avatar is set or `privacy.media.autoload` holds it back) in the timeline
-and member list.
+*Built (2026-12-16)* as below: the seed is a whole degree from a
+`blake3` digest of the Matrix ID (`kyubi_matrix::account::avatars`), and
+the core's `kyubi_core::theme::user_colour` picks the palette entry
+whose hue is nearest. Not built: the rule for high-contrast themes,
+which do not exist yet. Each Matrix sender gets a deterministic colour
+chosen from the active theme's `user_colors` list and used for both
+their display name and their fallback avatar (initials when no avatar is
+set or `privacy.media.autoload` holds it back) in the timeline and
+member list.
 
 - **Stable input without leaking MXIDs to views.** Hash the sender's
   MXID (`@localpart:server`), not their mutable display name, so a
@@ -3384,8 +3489,9 @@ and member list.
   `blake3`, already locked at `1.8.7`, never random-seeded
   `DefaultHasher`) and attaches an opaque target seed (`UserColorSeed`,
   for example an integer hue angle or target RGB triple) to
-  `TimelineRow` and `Member`, so no MXID ever crosses into `kyubi-ui`,
-  `kyubi-core`, `accessibility_id`s or snapshots.
+  `TimelineRow` and `Member`, so no MXID is needed in `kyubi-ui` for it,
+  and none is in `kyubi-core`, `accessibility_id`s or snapshots. (Since
+  D92 `Member` also holds the user ID, as text to draw.)
 - **Mapping to the nearest colour in the theme's list.** Convert the
   hash deterministically to a target point on the colour wheel (a hue
   angle in `[0, 360)` or target RGB/chroma point) and pick the
@@ -3400,10 +3506,9 @@ and member list.
   `modulo` mode can be offered if uniform bucket counts are preferred
   over cross-theme stability.
 - **Contrast and accessibility.** Every colour in `user_colors` is
-  checked by `kyubi-core::theme` (`BC-1` to `BC-5`) for 4.5:1 text
-  contrast against `background` and `surface` (WCAG 2.2 SC 1.4.3).
-  Fallback avatar initials pick whichever of `background` or `text`
-  yields higher contrast (at least 4.5:1) over that swatch. Under
+  checked by a test, with the core's `meets` (BC-1), for 4.5:1 text
+  contrast against each background a message can have (WCAG 2.2 SC
+  1.4.3). Fallback avatar initials are drawn in `background`. Under
   high-contrast themes, sender names fall back to `text` unless every
   entry meets 7:1. Keep `user_colors` distinct from `account_1` …
   `account_8` where possible so own-account markers remain obvious;
@@ -3528,12 +3633,22 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   a split is `kyubi.split.<i>.<g>.divider.<c>`, with `<i>` and `<g>` the
   split's `NodeId` index and generation, as the snapshot names the
   split. The start panel's accounts button is
-  `kyubi.panel.start.<p>.accounts` (2026-12-07). The composer's and the
-  settings value field's IDs sit on the input itself, not on a group
-  around it, so `SetValue` reaches the control that holds them. The
-  value leaves the process, so no Matrix identifier, `acct-id` or
-  message text ever appears in it. A change to the scheme is a change to
-  the tests that select on it.
+  `kyubi.panel.start.<p>.accounts` (2026-12-07). Since 2026-12-16 the
+  window bar has `kyubi.bar.palette` and `kyubi.bar.dock.<region>`, a
+  tab's close button `kyubi.tab.<p>.close`, the navigator's filter
+  `kyubi.panel.navigator.<p>.filter` and buttons `.accounts` and
+  `.reveal`, and a room that stands under a subspace
+  `.entry.<k>.under.<s>`, with `<s>` the subspace's key, since it may
+  have a row elsewhere too. A timeline's header and composer buttons are
+  `.encryption`, `.threads`, `.members`, `.split_right`, `.split_down`,
+  `.attach` and `.send`, the selected row's `.reply`, `.react`,
+  `.open_thread` and `.source` under its `.row.<k>`, a reaction
+  `.row.<k>.reaction.<n>`, and the member sidebar `.members` with the
+  members view's suffixes. The composer's and the settings value field's
+  IDs sit on the input itself, not on a group around it, so `SetValue`
+  reaches the control that holds them. The value leaves the process, so
+  no Matrix identifier, `acct-id` or message text ever appears in it. A
+  change to the scheme is a change to the tests that select on it.
 - **One accessibility action for every user-facing action.** Each
   palette entry and menu item is an option or menu item with a `Click`
   action that dispatches the same GPUI action as its key; each panel has
@@ -3546,8 +3661,9 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   focus is the workspace's focused panel and the element inside it. Hint
   mode, a pending key sequence, sync and send state are `Status` nodes.
   Room-list entries and timeline rows carry their selected state, and
-  collapsible items (subspaces shown in place in a space browser, a
-  collapsed group's `TabList`) their expanded state.
+  collapsible items (subspaces in the navigator's tree and those shown
+  in place in a space browser, a collapsed group's `TabList`) their
+  expanded state.
 - **No cached elements for anything a test must see.** At the pinned
   GPUI commit, a view rendered through `.cached(..)` drops its nodes
   from the tree on frames where it is reused (zed issue #66690), so
@@ -3696,8 +3812,11 @@ account", the core's `room_badge` (TH-6, TH-7) over the room list's own
 counts without threads, as the owner ruled on 2026-12-06. The snapshot
 (protocol 21) gives each row its `time` in milliseconds and each room
 entry `unread`, `count` and `mentions`; `kyubi-ctl view` shows the
-entry's `unread` and `mentions`. The wording is pinned by unit tests and
-the data by view tests; no tier reads the labels from the OS tree yet.
+entry's `unread` and `mentions`. Protocol 24 (2026-12-16) adds each
+entry's `depth`, `space` and `open`, the navigator's `filter`, and a
+timeline's `members`, the model of its member sidebar while it is shown.
+The wording is pinned by unit tests and the data by view tests; no tier
+reads the labels from the OS tree yet.
 
 Not built yet (TODO.md, Accessibility):
 

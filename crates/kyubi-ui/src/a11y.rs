@@ -39,9 +39,24 @@ pub fn shortcut(
     let strokes: Vec<String> = binding
         .keystrokes()
         .iter()
-        .map(|k| k.display(os).to_string())
+        .map(|k| key_text(&k.display(os).to_string()))
         .collect();
     Some(strokes.join(" ").into())
+}
+
+/// A keystroke as the key map and the documentation write it: GPUI shows a
+/// letter as its key cap does (`ctrl-W`), where kyubi writes `ctrl-w`.
+pub fn key_text(shown: &str) -> String {
+    let (held, key) = match shown.rsplit_once('-') {
+        Some((held, key)) if !key.is_empty() => (Some(held), key),
+        _ => (None, shown),
+    };
+    let key = if key.chars().count() == 1 {
+        key.to_lowercase()
+    } else {
+        key.to_owned()
+    };
+    held.map_or_else(|| key.clone(), |held| format!("{held}-{key}"))
 }
 
 /// The accessibility Click handler of an element with a selected state: it
@@ -58,5 +73,40 @@ pub fn select_handler(
             window.dispatch_action(Box::new(ActivatePanel { panel }), cx);
         }
         window.dispatch_action(action.boxed_clone(), cx);
+    }
+}
+
+/// The mouse's counterpart of [`select_handler`]: a click dispatches the
+/// same named actions, in the same order, and decides nothing (D25).
+pub fn click_handler(
+    panel: Option<u64>,
+    action: Box<dyn Action>,
+) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static {
+    move |_, window, cx| {
+        if let Some(panel) = panel {
+            window.dispatch_action(Box::new(ActivatePanel { panel }), cx);
+        }
+        window.dispatch_action(action.boxed_clone(), cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::key_text;
+
+    /// Keys are written as the key map writes them.
+    #[test]
+    fn a_letters_key_is_lower_case() {
+        for (shown, written) in [
+            ("ctrl-W", "ctrl-w"),
+            ("V", "v"),
+            ("shift-S", "shift-s"),
+            ("enter", "enter"),
+            ("ctrl--", "ctrl--"),
+            ("-", "-"),
+            ("]", "]"),
+        ] {
+            assert_eq!(key_text(shown), written);
+        }
     }
 }

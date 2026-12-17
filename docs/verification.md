@@ -8028,13 +8028,14 @@ with a request once it is made. For EG-27: that the shell passes
 the server name of the user ID of the account that shows the item, that
 it puts the answer and no other value in `own_server`, and that
 `other_servers` is what reading `privacy.media.autoload_other_servers`
-gave for the room the item is shown in; none of it is built
-([TODO.md](../TODO.md)). For EG-25 and EG-26: nothing beyond what the
-paragraph says of the redirect policy. For NP-9: that the shell passes
-the resolved `network.tor.detect_environment` of the application scope,
-which `kyubi_matrix::account` does since 2026-12-07 (the binary resolves
-it at startup and the account manager hands it to every client it
-builds; a test in `tests/account.rs` shows a `tor` account on Tails
+gave for the room the item is shown in. Avatars do so since 2026-12-16
+(`kyubi_matrix::account::avatars`), unproved; no other media is fetched
+yet ([TODO.md](../TODO.md)). For EG-25 and EG-26: nothing beyond what
+the paragraph says of the redirect policy. For NP-9: that the shell
+passes the resolved `network.tor.detect_environment` of the application
+scope, which `kyubi_matrix::account` does since 2026-12-07 (the binary
+resolves it at startup and the account manager hands it to every client
+it builds; a test in `tests/account.rs` shows a `tor` account on Tails
 refused with the setting on and admitted with it off); and that
 onboarding asks `env_in_force` before it prefills the endpoint field,
 which it does not yet, since no onboarding form exists
@@ -16865,8 +16866,9 @@ the same day after its audit (ledger entries "Room tree" and "Room tree
 and user colours, revised after the audit"). The revision was audited on
 2026-12-16 (D89, Claude Fable 5.2), with no WRONG. **Verified**: RT-1 to
 RT-12 were proved the same day, on the statements as frozen (ledger
-entry "Room tree and user colours, verified"). Nothing in the shell
-calls the component yet.
+entry "Room tree and user colours, verified"). The navigator calls it
+since the same day (`kyubi-ui`'s `workspace/navigator.rs` and
+`navigator_view.rs`).
 
 Nothing stops a space from containing a space above it, or itself:
 matrix-sdk-ui 0.20.0 looks for such loops and cuts them in the graph it
@@ -17058,8 +17060,8 @@ specified and frozen on 2026-12-16 (ledger entry "User colours"), beside
 [component 37](#37-theme-contrast), which it leaves as it was. The audit
 of 2026-12-16 covered it with component 41 and found no WRONG.
 **Verified**: UC-1 to UC-6 were proved the same day, on the statements
-as frozen (ledger entry "Room tree and user colours, verified"). Nothing
-in the shell calls it yet.
+as frozen (ledger entry "Room tree and user colours, verified"). The
+theme's `Tokens::user` calls it since the same day.
 
 *Sketch (as frozen):*
 
@@ -17288,8 +17290,8 @@ island lands.
 | Member order and filter | `kyubi-ui` | In `member_order_tests`, against a rule written apart with the standard library, a stable sort by a key and a search over the name's windows: every list of up to two members of forty-eight kinds (both creator flags, four power levels, six names, one empty) and a sample of the lists of three, under six filters; that a filter keeps each member it matches once and no other, and that the list without a filter is a permutation; the rule's cases, the smallest and largest power level included; and that the list under a filter is the list without one with the dropped places taken out. For MB-8 (`mb8_`, 2026-12-13, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four keys out of three against no selection, each key and a key never listed, by the standard library's search, and the design's cases with the answer to Q250 |
 | Custom-event edits and reaction rows | `kyubi-feature-api` | In `tests/it/custom_event.rs`, against rules written apart with the standard library (for the edit, a filter and the greatest by a key of arrival, timestamp and ID bytes; for the row, a sort, a map of each user's first reaction under a key, and a grouping): every list of up to two edits of forty-eight kinds (six stamps, valid and with each condition failing alone) and a sample of the lists of three, under six kinds of event and both as its sender and as another user; each condition alone; a clear edit of an encrypted event; the timestamp and then the ID, an ID that another starts with included; a redacted edit giving way; an edit still on its way; every arrangement of a list and the list given twice, for CE-6; every list of up to two reactions of a hundred and twenty kinds and 4,000 longer ones from a fixed generator, under four kinds of event; one count for a user and key; the earliest group first; a later reaction added to every such list, for CE-9; the account's own place; and arrangements, a reversal and a doubling of the lists CE-12 speaks of (2026-12-07; nothing calls the module yet) |
 | Pinned events | `kyubi-matrix` | In `tests/pins.rs`, `pins::a_pin_sends_what_the_rule_and_the_sdk_send` (2026-12-14, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four entries over three events, repeats included, served by `MatrixMockServer`, and a pin of each event through the actor, against a rule written with the standard library and against the body matrix-sdk's own `Room::pin_event` sends for the same list. Not built for an unpin, whose call waits on [Q316](open-questions.md#for-the-user) |
-| Room tree | none yet | Not built: a test by neither Verus role ([D77](architecture.md#decision-records)), an open item of [TODO.md](../TODO.md) ("The navigator's room tree") |
-| User colours | none yet | Not built: a test by neither Verus role ([D77](architecture.md#decision-records)), part of [TODO.md](../TODO.md)'s "Deterministic hashed user colours from theme palette" |
+| Room tree | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/room_tree.rs`: random space graphs, loops and spaces that hold themselves included, drawn by a recursive reference written from ui-and-keyboard.md and D38, row for row; the tab and the folds of a shown room against a closure over pairs, and that the room then has a row; the mark against the most visible panel |
+| User colours | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/user_colours.rs`: every seed of two turns over every list of three colours made from six known hues, the nearest round the wheel and the first of two as near; no colour for an empty list; a grey as red |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

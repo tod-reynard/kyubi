@@ -16,9 +16,10 @@
 
 use std::fmt::Write as _;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use kyubi_core::thread_rules::{ThreadBadge, ThreadMark, thread_badge};
 use kyubi_matrix::account::focused::FocusTarget;
@@ -26,9 +27,13 @@ use kyubi_matrix::account::rows::{RootSummary, RowKey, RowThread, TimelineRow};
 use kyubi_matrix::account::threads::ThreadKey;
 
 use super::threads::{badge_text, mark_name};
+use super::timeline_view::RowButton;
 use super::{PanelKind, Workspace};
-use crate::accounts::SelectThreadRoot;
+use crate::accounts::{SelectRow, SelectThreadRoot};
+use crate::actions::ActivatePanel;
+use crate::assets::{Icon, icon};
 use crate::snapshot::RowThreadSnap;
+use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// The text of an inline reply's link to its root.
 pub(super) const IN_THREAD_TEXT: &str = "in thread";
@@ -38,13 +43,18 @@ fn root_badge(summary: &RootSummary) -> Option<ThreadBadge> {
     summary.info.map(|info| thread_badge(info.facts()))
 }
 
+/// How many replies a thread has, in words.
+fn replies_text(replies: u32) -> String {
+    match replies {
+        1 => "1 reply".to_owned(),
+        n => format!("{n} replies"),
+    }
+}
+
 /// What a root's row says of its thread: its reply count, its latest
 /// reply, and its badge where the facts are read and something is unread.
 pub(super) fn root_text(summary: &RootSummary) -> String {
-    let mut text = match summary.replies {
-        1 => "1 reply".to_owned(),
-        n => format!("{n} replies"),
-    };
+    let mut text = replies_text(summary.replies);
     if let (Some(sender), Some(body)) = (&summary.latest_sender, &summary.latest_body) {
         let _written = write!(text, ", latest {sender}: {body}");
     }
@@ -142,6 +152,7 @@ impl Workspace {
         let id = format!("kyubi.panel.timeline.{p}.row.{}.thread", row.key.0);
         let element = match row.thread.as_ref()? {
             RowThread::Root(summary) => {
+                let key = row.key.0;
                 let text = root_text(summary);
                 let unread = root_badge(summary)
                     .is_some_and(|b| matches!(b.mark, ThreadMark::Unread | ThreadMark::Mention));
@@ -150,13 +161,55 @@ impl Workspace {
                     .role(Role::Status)
                     .aria_label(text.clone())
                     .accessibility_id(id)
-                    .text_sm()
-                    .text_color(if unread { t.accent } else { t.muted })
-                    .child(if unread {
-                        format!("\u{25cf} {text}")
-                    } else {
-                        text
+                    .on_click(move |_, window, cx| {
+                        // The row is selected and its thread opened, as
+                        // `threads::Open` on the selected row does.
+                        cx.stop_propagation();
+                        window.dispatch_action(Box::new(ActivatePanel { panel: p }), cx);
+                        window.dispatch_action(Box::new(SelectRow { row: key }), cx);
+                        if let Some(open) = RowButton::Thread.action(cx) {
+                            window.dispatch_action(open, cx);
+                        }
                     })
+                    .cursor_pointer()
+                    .self_start()
+                    .max_w_full()
+                    .h(px(24.))
+                    .px(px(8.))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(7.))
+                    .rounded(RADIUS_CONTROL)
+                    .border_1()
+                    .border_color(t.divider)
+                    .bg(t.surface_raised)
+                    .hover(|d| d.border_color(t.border))
+                    .text_size(scaled(11.5))
+                    .child(icon(Icon::Thread, 12.).text_color(t.link))
+                    .when(unread, |d| {
+                        d.child(div().flex_none().size(px(6.)).rounded_full().bg(t.link))
+                    })
+                    .child(
+                        div()
+                            .flex_none()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(t.link)
+                            .child(replies_text(summary.replies)),
+                    )
+                    .children(
+                        summary
+                            .latest_sender
+                            .as_ref()
+                            .zip(summary.latest_body.as_ref())
+                            .map(|(sender, body)| {
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_color(t.text_muted)
+                                    .child(format!("{sender}: {body}"))
+                            }),
+                    )
                     .into_any_element()
             }
             RowThread::Reply { .. } => {
@@ -167,9 +220,11 @@ impl Workspace {
                     .aria_label(IN_THREAD_TEXT)
                     .accessibility_id(id)
                     .cursor_pointer()
-                    .text_sm()
-                    .text_color(t.accent)
+                    .self_start()
+                    .text_size(scaled(11.5))
+                    .text_color(t.link)
                     .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
                         window.dispatch_action(Box::new(SelectThreadRoot { row: Some(key) }), cx);
                     })
                     .child(IN_THREAD_TEXT)
@@ -257,6 +312,11 @@ mod tests {
             poll: None,
             thread,
             pinned: false,
+            face: kyubi_matrix::account::avatars::Face::default(),
+            mention: false,
+            edited: false,
+            reply: None,
+            reactions: Vec::new(),
         }
     }
 

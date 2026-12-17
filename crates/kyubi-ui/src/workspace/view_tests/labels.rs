@@ -38,6 +38,11 @@ fn row(key: u64, content: RowContent, time: Option<u64>) -> TimelineRow {
         thread: None,
         pinned: false,
         time,
+        face: kyubi_matrix::account::avatars::Face::default(),
+        mention: false,
+        edited: false,
+        reply: None,
+        reactions: Vec::new(),
     }
 }
 
@@ -59,7 +64,11 @@ fn a_rows_snapshot_carries_its_time(cx: &mut TestAppContext) {
     };
     let diffs = vec![VectorDiff::Reset {
         values: [
-            row(4, RowContent::Virtual, None),
+            row(
+                4,
+                RowContent::Virtual(kyubi_matrix::account::rows::Divider::ReadMarker),
+                None,
+            ),
             row(5, message("Hello"), Some(MS)),
             row(6, message("again"), None),
         ]
@@ -113,6 +122,11 @@ fn a_room_entrys_badge_is_in_its_snapshot_and_label(cx: &mut TestAppContext) {
                     highlights,
                     messages,
                     notifications,
+                    space: false,
+                    encrypted: true,
+                    topic: None,
+                    face: kyubi_matrix::account::avatars::Face::default(),
+                    address: "#room:example.org".to_owned(),
                 });
             }
             model.tab_rooms_for = Some(tab);
@@ -131,8 +145,10 @@ fn a_room_entrys_badge_is_in_its_snapshot_and_label(cx: &mut TestAppContext) {
         };
         let labels = ["general", "random", "quiet"]
             .iter()
-            .enumerate()
-            .map(|(i, name)| ws.nav_entry_label(i, name, "Account 1"))
+            .zip(1..)
+            .map(|(name, key)| {
+                super::super::labels::entry_label(name, ws.nav_badge(RoomKey(key)), "Account 1")
+            })
             .collect::<Vec<_>>();
         (entries, labels)
     });

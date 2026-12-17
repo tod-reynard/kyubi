@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 23;
+pub const PROTOCOL_VERSION: u32 = 24;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -412,8 +412,13 @@ pub enum PanelModel {
         rail: Vec<RailSnapshot>,
         /// The pinned tab, then the browsed account's space tabs.
         tabs: Vec<TabSnapshot>,
-        /// The chosen tab's rooms, in display order, each seen through the
-        /// browsed account.
+        /// The text in the filter field, or a length marker; none while it
+        /// is empty (protocol 24).
+        #[serde(default)]
+        filter: Option<String>,
+        /// The rows shown, each seen through the browsed account: the
+        /// chosen tab's rooms and subspaces as a tree, or what the filter
+        /// lists.
         entries: Vec<EntrySnapshot>,
         /// The report dialog, while it is open (`reporting::ReportRoom`
         /// for the selected room).
@@ -467,6 +472,11 @@ pub enum PanelModel {
         /// wait for the user's choice, oldest first (protocol 20).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         failed_invites: Vec<FailedInviteSnapshot>,
+        /// The member sidebar, while it is shown: a `Members` model of the
+        /// panel's room, whose report dialog is the panel's `report`
+        /// (protocol 24).
+        #[serde(default)]
+        members: Option<Box<PanelModel>>,
     },
     /// A settings editor, for one account or for the window.
     Settings {
@@ -1047,6 +1057,15 @@ pub struct EntrySnapshot {
     pub account: String,
     /// The room's name, or a length marker.
     pub name: String,
+    /// How many subspaces it stands under (protocol 24).
+    #[serde(default)]
+    pub depth: usize,
+    /// Whether it is a space (protocol 24).
+    #[serde(default)]
+    pub space: bool,
+    /// Whether it is an unfolded space (protocol 24).
+    #[serde(default)]
+    pub open: bool,
     /// Whether it is selected.
     pub selected: bool,
     /// Whether the room shows as unread (the core's room badge, TH-7).

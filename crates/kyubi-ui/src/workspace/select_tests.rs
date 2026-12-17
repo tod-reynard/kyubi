@@ -73,6 +73,8 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
             strip: eyeball_im::Vector::new(),
             tab_rooms: eyeball_im::Vector::new(),
             tab_rooms_for: Some(Tab::Outside),
+            space_children: Vec::new(),
+            own_profile: None,
         };
         for (key, name) in [(1, "general"), (2, "random")] {
             let entry = RoomEntry {
@@ -82,6 +84,11 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
                 name: name.to_owned(),
                 direct: false,
                 highlights: 0,
+                space: false,
+                encrypted: true,
+                topic: None,
+                face: kyubi_matrix::account::avatars::Face::default(),
+                address: "#room:example.org".to_owned(),
             };
             model.rooms.push_back(entry.clone());
             model.tab_rooms.push_back(entry);
@@ -109,6 +116,11 @@ fn message(key: u64) -> TimelineRow {
         poll: None,
         thread: None,
         pinned: false,
+        face: kyubi_matrix::account::avatars::Face::default(),
+        mention: false,
+        edited: false,
+        reply: None,
+        reactions: Vec::new(),
     }
 }
 
@@ -163,11 +175,17 @@ fn the_navigator_selects_an_entry_and_a_tab_by_key(cx: &mut TestAppContext) {
         |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).nav.selection);
     assert_eq!(selection(cx), 0);
 
-    cx.dispatch_action(navigator::Select { entry: random });
+    cx.dispatch_action(navigator::Select {
+        entry: random,
+        under: None,
+    });
     cx.run_until_parked();
     assert_eq!(selection(cx), 1, "random, the second entry");
 
-    cx.dispatch_action(navigator::Select { entry: u64::MAX });
+    cx.dispatch_action(navigator::Select {
+        entry: u64::MAX,
+        under: None,
+    });
     cx.run_until_parked();
     assert_eq!(selection(cx), 1, "an unknown entry moves nothing");
 

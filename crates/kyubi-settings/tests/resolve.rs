@@ -6,9 +6,8 @@
 //! converted into layers and resolved by `kyubi-core`
 //! ([configuration.md, The resolution fold](../../../docs/configuration.md#the-resolution-fold)).
 //!
-//! Three of the examples use settings the first registry does not have yet
-//! (`privacy.url_previews.client_fetch`, `privacy.media.autoload`,
-//! `features.calls`). This binary registers them with the metadata
+//! Two of the examples use settings the registry does not have yet
+//! (`privacy.url_previews.client_fetch`, `features.calls`). This binary registers them with the metadata
 //! configuration.md gives them, so they exist only here. Worked example 6
 //! needs a set with `nonempty_scopes`; its first such key,
 //! `key_share.share_with`, was withdrawn by D46, so the binary registers
@@ -20,13 +19,12 @@ use std::path::{Path, PathBuf};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
 use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
+use kyubi_settings::Setting;
+use kyubi_settings::groups::{Media, MediaAutoload};
 use kyubi_settings::schema::{FileFormat, Refusal};
 use kyubi_settings::store::{
     AccountInfo, Context, FileId, Options, Origin, Place, Role, Settings, SettingsError,
 };
-use kyubi_settings::{SafeOrder, Setting};
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// Link previews (configuration.md's worked example 1).
@@ -36,30 +34,6 @@ pub(crate) struct UrlPreviews {
     /// Let kyubi fetch link previews itself.
     #[setting(max_scope = "account", merge = "tighten-only", safe = false, tags = ["privacy", "network", "third-party"], restricted)]
     pub client_fetch: bool,
-}
-
-/// When media loads without a click, safest first.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
-)]
-#[serde(rename_all = "kebab-case")]
-pub(crate) enum MediaAutoload {
-    /// Never.
-    Never,
-    /// In joined rooms.
-    #[default]
-    Joined,
-    /// Everywhere.
-    All,
-}
-
-/// Media (worked example 3).
-#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
-#[setting(group = "privacy.media", order = 2)]
-pub(crate) struct Media {
-    /// When media loads without a click.
-    #[setting(safe = "variants", tags = ["privacy"])]
-    pub autoload: MediaAutoload,
 }
 
 /// A set of `acct-id`s that counts only in a space's or a room's own table

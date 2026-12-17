@@ -458,8 +458,12 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .gap_2()
-                    .when(selected, |d| d.bg(t.accent_bg))
-                    .child(div().text_color(t.accent).child(r.sender_name.clone()))
+                    .when(selected, |d| d.bg(t.selection))
+                    .child(
+                        div()
+                            .text_color(t.user(r.face.seed))
+                            .child(r.sender_name.clone()),
+                    )
                     .child(text)
                     .into_any_element()
             })
@@ -472,11 +476,12 @@ impl Workspace {
                 .aria_label(label.clone())
                 .accessibility_id(format!("kyubi.panel.timeline.{p}.pinned"))
                 .border_b_1()
-                .border_color(t.border)
-                .pb_1()
+                .border_color(t.divider)
+                .px(gpui::px(14.))
+                .py(gpui::px(7.))
                 .flex()
                 .flex_col()
-                .child(div().text_color(t.muted).child(if count == 0 {
+                .child(div().text_color(t.text_muted).child(if count == 0 {
                     "No pinned events".to_owned()
                 } else {
                     format!("Pinned ({count}) · ] / [: select · g p: go to · space p u: unpin")

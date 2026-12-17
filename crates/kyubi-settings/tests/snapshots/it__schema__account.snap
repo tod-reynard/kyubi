@@ -440,7 +440,7 @@ expression: s
       ]
     },
     "privacy.media.autoload": {
-      "description": "When media loads without a click.",
+      "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
       "type": "string",
       "enum": [
         "never",
@@ -448,23 +448,24 @@ expression: s
         "all"
       ],
       "enumDescriptions": [
-        "Never.",
-        "In joined rooms.",
-        "Everywhere."
+        "Never load media until you click it.",
+        "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+        "Load media everywhere, including invites and previews."
       ],
       "markdownEnumDescriptions": [
-        "Never.",
-        "In joined rooms.",
-        "Everywhere."
+        "Never load media until you click it.",
+        "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+        "Load media everywhere, including invites and previews."
       ],
       "title": "Autoload",
-      "markdownDescription": "When media loads without a click.",
+      "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
       "default": "joined",
       "x-kyubi-max-scope": "room",
       "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never",
+      "x-kyubi-sync": "default",
       "x-kyubi-tags": [
-        "privacy"
+        "privacy",
+        "network"
       ],
       "x-kyubi-safe-order": {
         "safest-first": [
@@ -472,6 +473,23 @@ expression: s
           "joined",
           "all"
         ]
+      }
+    },
+    "privacy.media.autoload_other_servers": {
+      "type": "boolean",
+      "title": "Autoload other servers",
+      "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+      "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+      "default": true,
+      "x-kyubi-max-scope": "room",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "default",
+      "x-kyubi-tags": [
+        "privacy",
+        "network"
+      ],
+      "x-kyubi-safe-order": {
+        "safe": false
       }
     },
     "privacy.receipts.public": {
@@ -1107,7 +1125,7 @@ expression: s
           ]
         },
         "media.autoload": {
-          "description": "When media loads without a click.",
+          "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "type": "string",
           "enum": [
             "never",
@@ -1115,23 +1133,24 @@ expression: s
             "all"
           ],
           "enumDescriptions": [
-            "Never.",
-            "In joined rooms.",
-            "Everywhere."
+            "Never load media until you click it.",
+            "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+            "Load media everywhere, including invites and previews."
           ],
           "markdownEnumDescriptions": [
-            "Never.",
-            "In joined rooms.",
-            "Everywhere."
+            "Never load media until you click it.",
+            "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+            "Load media everywhere, including invites and previews."
           ],
           "title": "Autoload",
-          "markdownDescription": "When media loads without a click.",
+          "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "default": "joined",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never",
+          "x-kyubi-sync": "default",
           "x-kyubi-tags": [
-            "privacy"
+            "privacy",
+            "network"
           ],
           "x-kyubi-safe-order": {
             "safest-first": [
@@ -1139,6 +1158,23 @@ expression: s
               "joined",
               "all"
             ]
+          }
+        },
+        "media.autoload_other_servers": {
+          "type": "boolean",
+          "title": "Autoload other servers",
+          "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+          "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
           }
         },
         "receipts.public": {
@@ -1303,7 +1339,7 @@ expression: s
           "type": "object",
           "properties": {
             "autoload": {
-              "description": "When media loads without a click.",
+              "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "type": "string",
               "enum": [
                 "never",
@@ -1311,23 +1347,24 @@ expression: s
                 "all"
               ],
               "enumDescriptions": [
-                "Never.",
-                "In joined rooms.",
-                "Everywhere."
+                "Never load media until you click it.",
+                "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                "Load media everywhere, including invites and previews."
               ],
               "markdownEnumDescriptions": [
-                "Never.",
-                "In joined rooms.",
-                "Everywhere."
+                "Never load media until you click it.",
+                "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                "Load media everywhere, including invites and previews."
               ],
               "title": "Autoload",
-              "markdownDescription": "When media loads without a click.",
+              "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "default": "joined",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
+              "x-kyubi-sync": "default",
               "x-kyubi-tags": [
-                "privacy"
+                "privacy",
+                "network"
               ],
               "x-kyubi-safe-order": {
                 "safest-first": [
@@ -1335,6 +1372,23 @@ expression: s
                   "joined",
                   "all"
                 ]
+              }
+            },
+            "autoload_other_servers": {
+              "type": "boolean",
+              "title": "Autoload other servers",
+              "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+              "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
               }
             }
           },
@@ -1790,7 +1844,7 @@ expression: s
           }
         },
         "privacy.media.autoload": {
-          "description": "When media loads without a click.",
+          "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "type": "string",
           "enum": [
             "never",
@@ -1798,23 +1852,24 @@ expression: s
             "all"
           ],
           "enumDescriptions": [
-            "Never.",
-            "In joined rooms.",
-            "Everywhere."
+            "Never load media until you click it.",
+            "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+            "Load media everywhere, including invites and previews."
           ],
           "markdownEnumDescriptions": [
-            "Never.",
-            "In joined rooms.",
-            "Everywhere."
+            "Never load media until you click it.",
+            "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+            "Load media everywhere, including invites and previews."
           ],
           "title": "Autoload",
-          "markdownDescription": "When media loads without a click.",
+          "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "default": "joined",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never",
+          "x-kyubi-sync": "default",
           "x-kyubi-tags": [
-            "privacy"
+            "privacy",
+            "network"
           ],
           "x-kyubi-safe-order": {
             "safest-first": [
@@ -1822,6 +1877,23 @@ expression: s
               "joined",
               "all"
             ]
+          }
+        },
+        "privacy.media.autoload_other_servers": {
+          "type": "boolean",
+          "title": "Autoload other servers",
+          "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+          "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
           }
         },
         "privacy.receipts.public": {
@@ -2273,7 +2345,7 @@ expression: s
               }
             },
             "media.autoload": {
-              "description": "When media loads without a click.",
+              "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "type": "string",
               "enum": [
                 "never",
@@ -2281,23 +2353,24 @@ expression: s
                 "all"
               ],
               "enumDescriptions": [
-                "Never.",
-                "In joined rooms.",
-                "Everywhere."
+                "Never load media until you click it.",
+                "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                "Load media everywhere, including invites and previews."
               ],
               "markdownEnumDescriptions": [
-                "Never.",
-                "In joined rooms.",
-                "Everywhere."
+                "Never load media until you click it.",
+                "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                "Load media everywhere, including invites and previews."
               ],
               "title": "Autoload",
-              "markdownDescription": "When media loads without a click.",
+              "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "default": "joined",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
+              "x-kyubi-sync": "default",
               "x-kyubi-tags": [
-                "privacy"
+                "privacy",
+                "network"
               ],
               "x-kyubi-safe-order": {
                 "safest-first": [
@@ -2305,6 +2378,23 @@ expression: s
                   "joined",
                   "all"
                 ]
+              }
+            },
+            "media.autoload_other_servers": {
+              "type": "boolean",
+              "title": "Autoload other servers",
+              "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+              "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
               }
             },
             "receipts.public": {
@@ -2450,7 +2540,7 @@ expression: s
               "type": "object",
               "properties": {
                 "autoload": {
-                  "description": "When media loads without a click.",
+                  "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                   "type": "string",
                   "enum": [
                     "never",
@@ -2458,23 +2548,24 @@ expression: s
                     "all"
                   ],
                   "enumDescriptions": [
-                    "Never.",
-                    "In joined rooms.",
-                    "Everywhere."
+                    "Never load media until you click it.",
+                    "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                    "Load media everywhere, including invites and previews."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never.",
-                    "In joined rooms.",
-                    "Everywhere."
+                    "Never load media until you click it.",
+                    "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                    "Load media everywhere, including invites and previews."
                   ],
                   "title": "Autoload",
-                  "markdownDescription": "When media loads without a click.",
+                  "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                   "default": "joined",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
-                  "x-kyubi-sync": "never",
+                  "x-kyubi-sync": "default",
                   "x-kyubi-tags": [
-                    "privacy"
+                    "privacy",
+                    "network"
                   ],
                   "x-kyubi-safe-order": {
                     "safest-first": [
@@ -2482,6 +2573,23 @@ expression: s
                       "joined",
                       "all"
                     ]
+                  }
+                },
+                "autoload_other_servers": {
+                  "type": "boolean",
+                  "title": "Autoload other servers",
+                  "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+                  "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "default",
+                  "x-kyubi-tags": [
+                    "privacy",
+                    "network"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
                   }
                 }
               },
@@ -2893,7 +3001,7 @@ expression: s
           }
         },
         "privacy.media.autoload": {
-          "description": "When media loads without a click.",
+          "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "type": "string",
           "enum": [
             "never",
@@ -2901,23 +3009,24 @@ expression: s
             "all"
           ],
           "enumDescriptions": [
-            "Never.",
-            "In joined rooms.",
-            "Everywhere."
+            "Never load media until you click it.",
+            "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+            "Load media everywhere, including invites and previews."
           ],
           "markdownEnumDescriptions": [
-            "Never.",
-            "In joined rooms.",
-            "Everywhere."
+            "Never load media until you click it.",
+            "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+            "Load media everywhere, including invites and previews."
           ],
           "title": "Autoload",
-          "markdownDescription": "When media loads without a click.",
+          "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "default": "joined",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never",
+          "x-kyubi-sync": "default",
           "x-kyubi-tags": [
-            "privacy"
+            "privacy",
+            "network"
           ],
           "x-kyubi-safe-order": {
             "safest-first": [
@@ -2925,6 +3034,23 @@ expression: s
               "joined",
               "all"
             ]
+          }
+        },
+        "privacy.media.autoload_other_servers": {
+          "type": "boolean",
+          "title": "Autoload other servers",
+          "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+          "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
           }
         },
         "privacy.receipts.public": {
@@ -3375,7 +3501,7 @@ expression: s
               }
             },
             "media.autoload": {
-              "description": "When media loads without a click.",
+              "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "type": "string",
               "enum": [
                 "never",
@@ -3383,23 +3509,24 @@ expression: s
                 "all"
               ],
               "enumDescriptions": [
-                "Never.",
-                "In joined rooms.",
-                "Everywhere."
+                "Never load media until you click it.",
+                "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                "Load media everywhere, including invites and previews."
               ],
               "markdownEnumDescriptions": [
-                "Never.",
-                "In joined rooms.",
-                "Everywhere."
+                "Never load media until you click it.",
+                "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                "Load media everywhere, including invites and previews."
               ],
               "title": "Autoload",
-              "markdownDescription": "When media loads without a click.",
+              "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "default": "joined",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
+              "x-kyubi-sync": "default",
               "x-kyubi-tags": [
-                "privacy"
+                "privacy",
+                "network"
               ],
               "x-kyubi-safe-order": {
                 "safest-first": [
@@ -3407,6 +3534,23 @@ expression: s
                   "joined",
                   "all"
                 ]
+              }
+            },
+            "media.autoload_other_servers": {
+              "type": "boolean",
+              "title": "Autoload other servers",
+              "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+              "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
               }
             },
             "receipts.public": {
@@ -3552,7 +3696,7 @@ expression: s
               "type": "object",
               "properties": {
                 "autoload": {
-                  "description": "When media loads without a click.",
+                  "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                   "type": "string",
                   "enum": [
                     "never",
@@ -3560,23 +3704,24 @@ expression: s
                     "all"
                   ],
                   "enumDescriptions": [
-                    "Never.",
-                    "In joined rooms.",
-                    "Everywhere."
+                    "Never load media until you click it.",
+                    "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                    "Load media everywhere, including invites and previews."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never.",
-                    "In joined rooms.",
-                    "Everywhere."
+                    "Never load media until you click it.",
+                    "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                    "Load media everywhere, including invites and previews."
                   ],
                   "title": "Autoload",
-                  "markdownDescription": "When media loads without a click.",
+                  "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                   "default": "joined",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
-                  "x-kyubi-sync": "never",
+                  "x-kyubi-sync": "default",
                   "x-kyubi-tags": [
-                    "privacy"
+                    "privacy",
+                    "network"
                   ],
                   "x-kyubi-safe-order": {
                     "safest-first": [
@@ -3584,6 +3729,23 @@ expression: s
                       "joined",
                       "all"
                     ]
+                  }
+                },
+                "autoload_other_servers": {
+                  "type": "boolean",
+                  "title": "Autoload other servers",
+                  "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+                  "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "default",
+                  "x-kyubi-tags": [
+                    "privacy",
+                    "network"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
                   }
                 }
               },
@@ -3996,7 +4158,7 @@ expression: s
               }
             },
             "privacy.media.autoload": {
-              "description": "When media loads without a click.",
+              "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "type": "string",
               "enum": [
                 "never",
@@ -4004,23 +4166,24 @@ expression: s
                 "all"
               ],
               "enumDescriptions": [
-                "Never.",
-                "In joined rooms.",
-                "Everywhere."
+                "Never load media until you click it.",
+                "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                "Load media everywhere, including invites and previews."
               ],
               "markdownEnumDescriptions": [
-                "Never.",
-                "In joined rooms.",
-                "Everywhere."
+                "Never load media until you click it.",
+                "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                "Load media everywhere, including invites and previews."
               ],
               "title": "Autoload",
-              "markdownDescription": "When media loads without a click.",
+              "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "default": "joined",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
+              "x-kyubi-sync": "default",
               "x-kyubi-tags": [
-                "privacy"
+                "privacy",
+                "network"
               ],
               "x-kyubi-safe-order": {
                 "safest-first": [
@@ -4028,6 +4191,23 @@ expression: s
                   "joined",
                   "all"
                 ]
+              }
+            },
+            "privacy.media.autoload_other_servers": {
+              "type": "boolean",
+              "title": "Autoload other servers",
+              "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+              "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
               }
             },
             "privacy.receipts.public": {
@@ -4478,7 +4658,7 @@ expression: s
                   }
                 },
                 "media.autoload": {
-                  "description": "When media loads without a click.",
+                  "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                   "type": "string",
                   "enum": [
                     "never",
@@ -4486,23 +4666,24 @@ expression: s
                     "all"
                   ],
                   "enumDescriptions": [
-                    "Never.",
-                    "In joined rooms.",
-                    "Everywhere."
+                    "Never load media until you click it.",
+                    "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                    "Load media everywhere, including invites and previews."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never.",
-                    "In joined rooms.",
-                    "Everywhere."
+                    "Never load media until you click it.",
+                    "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                    "Load media everywhere, including invites and previews."
                   ],
                   "title": "Autoload",
-                  "markdownDescription": "When media loads without a click.",
+                  "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                   "default": "joined",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
-                  "x-kyubi-sync": "never",
+                  "x-kyubi-sync": "default",
                   "x-kyubi-tags": [
-                    "privacy"
+                    "privacy",
+                    "network"
                   ],
                   "x-kyubi-safe-order": {
                     "safest-first": [
@@ -4510,6 +4691,23 @@ expression: s
                       "joined",
                       "all"
                     ]
+                  }
+                },
+                "media.autoload_other_servers": {
+                  "type": "boolean",
+                  "title": "Autoload other servers",
+                  "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+                  "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "default",
+                  "x-kyubi-tags": [
+                    "privacy",
+                    "network"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
                   }
                 },
                 "receipts.public": {
@@ -4655,7 +4853,7 @@ expression: s
                   "type": "object",
                   "properties": {
                     "autoload": {
-                      "description": "When media loads without a click.",
+                      "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                       "type": "string",
                       "enum": [
                         "never",
@@ -4663,23 +4861,24 @@ expression: s
                         "all"
                       ],
                       "enumDescriptions": [
-                        "Never.",
-                        "In joined rooms.",
-                        "Everywhere."
+                        "Never load media until you click it.",
+                        "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                        "Load media everywhere, including invites and previews."
                       ],
                       "markdownEnumDescriptions": [
-                        "Never.",
-                        "In joined rooms.",
-                        "Everywhere."
+                        "Never load media until you click it.",
+                        "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                        "Load media everywhere, including invites and previews."
                       ],
                       "title": "Autoload",
-                      "markdownDescription": "When media loads without a click.",
+                      "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                       "default": "joined",
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
-                      "x-kyubi-sync": "never",
+                      "x-kyubi-sync": "default",
                       "x-kyubi-tags": [
-                        "privacy"
+                        "privacy",
+                        "network"
                       ],
                       "x-kyubi-safe-order": {
                         "safest-first": [
@@ -4687,6 +4886,23 @@ expression: s
                           "joined",
                           "all"
                         ]
+                      }
+                    },
+                    "autoload_other_servers": {
+                      "type": "boolean",
+                      "title": "Autoload other servers",
+                      "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+                      "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+                      "default": true,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "default",
+                      "x-kyubi-tags": [
+                        "privacy",
+                        "network"
+                      ],
+                      "x-kyubi-safe-order": {
+                        "safe": false
                       }
                     }
                   },
@@ -5098,7 +5314,7 @@ expression: s
           }
         },
         "privacy.media.autoload": {
-          "description": "When media loads without a click.",
+          "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "type": "string",
           "enum": [
             "never",
@@ -5106,23 +5322,24 @@ expression: s
             "all"
           ],
           "enumDescriptions": [
-            "Never.",
-            "In joined rooms.",
-            "Everywhere."
+            "Never load media until you click it.",
+            "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+            "Load media everywhere, including invites and previews."
           ],
           "markdownEnumDescriptions": [
-            "Never.",
-            "In joined rooms.",
-            "Everywhere."
+            "Never load media until you click it.",
+            "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+            "Load media everywhere, including invites and previews."
           ],
           "title": "Autoload",
-          "markdownDescription": "When media loads without a click.",
+          "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
           "default": "joined",
           "x-kyubi-max-scope": "room",
           "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never",
+          "x-kyubi-sync": "default",
           "x-kyubi-tags": [
-            "privacy"
+            "privacy",
+            "network"
           ],
           "x-kyubi-safe-order": {
             "safest-first": [
@@ -5130,6 +5347,23 @@ expression: s
               "joined",
               "all"
             ]
+          }
+        },
+        "privacy.media.autoload_other_servers": {
+          "type": "boolean",
+          "title": "Autoload other servers",
+          "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+          "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+          "default": true,
+          "x-kyubi-max-scope": "room",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "default",
+          "x-kyubi-tags": [
+            "privacy",
+            "network"
+          ],
+          "x-kyubi-safe-order": {
+            "safe": false
           }
         },
         "privacy.receipts.public": {
@@ -5580,7 +5814,7 @@ expression: s
               }
             },
             "media.autoload": {
-              "description": "When media loads without a click.",
+              "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "type": "string",
               "enum": [
                 "never",
@@ -5588,23 +5822,24 @@ expression: s
                 "all"
               ],
               "enumDescriptions": [
-                "Never.",
-                "In joined rooms.",
-                "Everywhere."
+                "Never load media until you click it.",
+                "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                "Load media everywhere, including invites and previews."
               ],
               "markdownEnumDescriptions": [
-                "Never.",
-                "In joined rooms.",
-                "Everywhere."
+                "Never load media until you click it.",
+                "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                "Load media everywhere, including invites and previews."
               ],
               "title": "Autoload",
-              "markdownDescription": "When media loads without a click.",
+              "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "default": "joined",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
+              "x-kyubi-sync": "default",
               "x-kyubi-tags": [
-                "privacy"
+                "privacy",
+                "network"
               ],
               "x-kyubi-safe-order": {
                 "safest-first": [
@@ -5612,6 +5847,23 @@ expression: s
                   "joined",
                   "all"
                 ]
+              }
+            },
+            "media.autoload_other_servers": {
+              "type": "boolean",
+              "title": "Autoload other servers",
+              "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+              "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
               }
             },
             "receipts.public": {
@@ -5757,7 +6009,7 @@ expression: s
               "type": "object",
               "properties": {
                 "autoload": {
-                  "description": "When media loads without a click.",
+                  "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                   "type": "string",
                   "enum": [
                     "never",
@@ -5765,23 +6017,24 @@ expression: s
                     "all"
                   ],
                   "enumDescriptions": [
-                    "Never.",
-                    "In joined rooms.",
-                    "Everywhere."
+                    "Never load media until you click it.",
+                    "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                    "Load media everywhere, including invites and previews."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never.",
-                    "In joined rooms.",
-                    "Everywhere."
+                    "Never load media until you click it.",
+                    "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                    "Load media everywhere, including invites and previews."
                   ],
                   "title": "Autoload",
-                  "markdownDescription": "When media loads without a click.",
+                  "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                   "default": "joined",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
-                  "x-kyubi-sync": "never",
+                  "x-kyubi-sync": "default",
                   "x-kyubi-tags": [
-                    "privacy"
+                    "privacy",
+                    "network"
                   ],
                   "x-kyubi-safe-order": {
                     "safest-first": [
@@ -5789,6 +6042,23 @@ expression: s
                       "joined",
                       "all"
                     ]
+                  }
+                },
+                "autoload_other_servers": {
+                  "type": "boolean",
+                  "title": "Autoload other servers",
+                  "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+                  "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "default",
+                  "x-kyubi-tags": [
+                    "privacy",
+                    "network"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
                   }
                 }
               },
@@ -6201,7 +6471,7 @@ expression: s
               }
             },
             "privacy.media.autoload": {
-              "description": "When media loads without a click.",
+              "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "type": "string",
               "enum": [
                 "never",
@@ -6209,23 +6479,24 @@ expression: s
                 "all"
               ],
               "enumDescriptions": [
-                "Never.",
-                "In joined rooms.",
-                "Everywhere."
+                "Never load media until you click it.",
+                "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                "Load media everywhere, including invites and previews."
               ],
               "markdownEnumDescriptions": [
-                "Never.",
-                "In joined rooms.",
-                "Everywhere."
+                "Never load media until you click it.",
+                "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                "Load media everywhere, including invites and previews."
               ],
               "title": "Autoload",
-              "markdownDescription": "When media loads without a click.",
+              "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
               "default": "joined",
               "x-kyubi-max-scope": "room",
               "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
+              "x-kyubi-sync": "default",
               "x-kyubi-tags": [
-                "privacy"
+                "privacy",
+                "network"
               ],
               "x-kyubi-safe-order": {
                 "safest-first": [
@@ -6233,6 +6504,23 @@ expression: s
                   "joined",
                   "all"
                 ]
+              }
+            },
+            "privacy.media.autoload_other_servers": {
+              "type": "boolean",
+              "title": "Autoload other servers",
+              "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+              "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+              "default": true,
+              "x-kyubi-max-scope": "room",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "default",
+              "x-kyubi-tags": [
+                "privacy",
+                "network"
+              ],
+              "x-kyubi-safe-order": {
+                "safe": false
               }
             },
             "privacy.receipts.public": {
@@ -6683,7 +6971,7 @@ expression: s
                   }
                 },
                 "media.autoload": {
-                  "description": "When media loads without a click.",
+                  "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                   "type": "string",
                   "enum": [
                     "never",
@@ -6691,23 +6979,24 @@ expression: s
                     "all"
                   ],
                   "enumDescriptions": [
-                    "Never.",
-                    "In joined rooms.",
-                    "Everywhere."
+                    "Never load media until you click it.",
+                    "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                    "Load media everywhere, including invites and previews."
                   ],
                   "markdownEnumDescriptions": [
-                    "Never.",
-                    "In joined rooms.",
-                    "Everywhere."
+                    "Never load media until you click it.",
+                    "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                    "Load media everywhere, including invites and previews."
                   ],
                   "title": "Autoload",
-                  "markdownDescription": "When media loads without a click.",
+                  "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                   "default": "joined",
                   "x-kyubi-max-scope": "room",
                   "x-kyubi-merge": "replace",
-                  "x-kyubi-sync": "never",
+                  "x-kyubi-sync": "default",
                   "x-kyubi-tags": [
-                    "privacy"
+                    "privacy",
+                    "network"
                   ],
                   "x-kyubi-safe-order": {
                     "safest-first": [
@@ -6715,6 +7004,23 @@ expression: s
                       "joined",
                       "all"
                     ]
+                  }
+                },
+                "media.autoload_other_servers": {
+                  "type": "boolean",
+                  "title": "Autoload other servers",
+                  "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+                  "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+                  "default": true,
+                  "x-kyubi-max-scope": "room",
+                  "x-kyubi-merge": "replace",
+                  "x-kyubi-sync": "default",
+                  "x-kyubi-tags": [
+                    "privacy",
+                    "network"
+                  ],
+                  "x-kyubi-safe-order": {
+                    "safe": false
                   }
                 },
                 "receipts.public": {
@@ -6860,7 +7166,7 @@ expression: s
                   "type": "object",
                   "properties": {
                     "autoload": {
-                      "description": "When media loads without a click.",
+                      "description": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                       "type": "string",
                       "enum": [
                         "never",
@@ -6868,23 +7174,24 @@ expression: s
                         "all"
                       ],
                       "enumDescriptions": [
-                        "Never.",
-                        "In joined rooms.",
-                        "Everywhere."
+                        "Never load media until you click it.",
+                        "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                        "Load media everywhere, including invites and previews."
                       ],
                       "markdownEnumDescriptions": [
-                        "Never.",
-                        "In joined rooms.",
-                        "Everywhere."
+                        "Never load media until you click it.",
+                        "Load media in rooms you have joined. Invites, room previews and the\nroom directory wait until you join or click.",
+                        "Load media everywhere, including invites and previews."
                       ],
                       "title": "Autoload",
-                      "markdownDescription": "When media loads without a click.",
+                      "markdownDescription": "When images, other media and avatars load without a click. They load\nfrom your homeserver, which then knows that you saw them.",
                       "default": "joined",
                       "x-kyubi-max-scope": "room",
                       "x-kyubi-merge": "replace",
-                      "x-kyubi-sync": "never",
+                      "x-kyubi-sync": "default",
                       "x-kyubi-tags": [
-                        "privacy"
+                        "privacy",
+                        "network"
                       ],
                       "x-kyubi-safe-order": {
                         "safest-first": [
@@ -6892,6 +7199,23 @@ expression: s
                           "joined",
                           "all"
                         ]
+                      }
+                    },
+                    "autoload_other_servers": {
+                      "type": "boolean",
+                      "title": "Autoload other servers",
+                      "description": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+                      "markdownDescription": "Also load media that other servers host without a click. Your\nhomeserver fetches it for you, so the other server sees your\nhomeserver and never this computer.",
+                      "default": true,
+                      "x-kyubi-max-scope": "room",
+                      "x-kyubi-merge": "replace",
+                      "x-kyubi-sync": "default",
+                      "x-kyubi-tags": [
+                        "privacy",
+                        "network"
+                      ],
+                      "x-kyubi-safe-order": {
+                        "safe": false
                       }
                     }
                   },

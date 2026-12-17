@@ -260,6 +260,9 @@ impl Account {
             | AccountEvent::Notification(_)
             | AccountEvent::RoomSettings { .. }
             | AccountEvent::Hierarchy { .. }
+            | AccountEvent::SpaceChildren(_)
+            | AccountEvent::Profile(_)
+            | AccountEvent::Avatar { .. }
             | AccountEvent::Threads(_)
             | AccountEvent::Pins(_)
             | AccountEvent::Focused(_)

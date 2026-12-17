@@ -9,10 +9,13 @@
 //! toggles that answer, and `polls::End` with the row. The row's accessible
 //! label is [`label`], the view's own.
 
-use gpui::{App, IntoElement as _, ParentElement as _, SharedString, Styled as _, Window, div};
+use gpui::{
+    App, FontWeight, IntoElement as _, ParentElement as _, SharedString, Styled as _, Window, div,
+    px,
+};
 use kyubi_feature_api::dispatch::PARSE_NOTE;
 use kyubi_feature_api::render::{RenderCx, Rendered};
-use kyubi_feature_api::widgets::{ButtonAction, WidgetKit};
+use kyubi_feature_api::widgets::{ButtonAction, Choice, WidgetKit};
 use kyubi_matrix::account::rows::{RowContent, TimelineRow};
 
 use crate::convert::PollView;
@@ -76,33 +79,62 @@ pub fn vote_label(text: &str, mine: bool) -> String {
     }
 }
 
+/// An answer's share of the voters in whole percent, where both are shown
+/// and anyone voted. With several choices a voter the shares add up to more
+/// than the whole.
+pub fn share(votes: Option<usize>, voters: Option<usize>) -> Option<u8> {
+    let (votes, voters) = (votes?, voters?);
+    let percent = votes.checked_mul(100)?.checked_div(voters)?;
+    Some(u8::try_from(percent).unwrap_or(100).min(100))
+}
+
 /// Draws a view.
 pub fn draw(row: &TimelineRow, view: &PollView, kit: &dyn WidgetKit) -> gpui::AnyElement {
     let answers = view.answers.iter().zip(VOTE_IDS).map(|(answer, id)| {
-        let line = div().child(answer_line(&answer.text, answer.votes, answer.mine));
-        let mut item = div().flex().flex_row().gap_2().child(line);
-        if !view.closed {
-            item = item.child(kit.button(
-                id,
-                SharedString::from(vote_label(&answer.text, answer.mine)),
-                ButtonAction {
-                    action: "polls::Vote",
-                    args: Some(vote_args(row, &answer.id)),
-                },
-            ));
-        }
-        item
+        let share = share(answer.votes, view.voters);
+        let line = answer_line(&answer.text, answer.votes, answer.mine);
+        kit.choice(Choice {
+            id,
+            text: SharedString::from(answer.text.clone()),
+            label: SharedString::from(if view.closed {
+                line
+            } else {
+                format!("{line}. {}", vote_label(&answer.text, answer.mine))
+            }),
+            detail: answer.votes.map(|votes| {
+                SharedString::from(match share {
+                    Some(share) => format!("{share}% ({votes})"),
+                    None => votes.to_string(),
+                })
+            }),
+            share,
+            chosen: answer.mine,
+            action: (!view.closed).then(|| ButtonAction {
+                action: "polls::Vote",
+                args: Some(vote_args(row, &answer.id)),
+            }),
+        })
     });
     let mut body = div()
         .flex()
         .flex_col()
-        .gap_1()
+        .gap(px(7.))
         .child(kit.sender_line(SharedString::from(row.sender_name.clone())))
-        .child(div().child(view.question.clone()))
-        .children(answers)
-        .child(div().text_sm().child(status_line(view)));
+        .child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(view.question.clone()),
+        )
+        .children(answers);
+    let mut foot = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(8.))
+        .child(div().text_sm().opacity(0.75).child(status_line(view)));
     if view.may_end {
-        body = body.child(kit.button(
+        foot = foot.child(kit.button(
             "end",
             SharedString::from("End poll"),
             ButtonAction {
@@ -111,6 +143,7 @@ pub fn draw(row: &TimelineRow, view: &PollView, kit: &dyn WidgetKit) -> gpui::An
             },
         ));
     }
+    body = body.child(foot);
     kit.message_bubble(body.into_any_element())
 }
 

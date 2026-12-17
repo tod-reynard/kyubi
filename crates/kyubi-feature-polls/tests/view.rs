@@ -18,7 +18,7 @@ use kyubi_core::gate::Resolution;
 use kyubi_feature_api::dispatch::PARSE_NOTE;
 use kyubi_feature_api::registry::{ModuleEntry, Modules};
 use kyubi_feature_api::render::{RenderCx, Rendered};
-use kyubi_feature_api::widgets::{ButtonAction, WidgetKit};
+use kyubi_feature_api::widgets::{ButtonAction, Choice, WidgetKit};
 use kyubi_feature_polls::Polls;
 use kyubi_feature_polls::render::{label, render, vote_label};
 use kyubi_matrix::account::facts::ServerFactsData;
@@ -57,6 +57,13 @@ impl WidgetKit for Kit {
 
     fn button(&self, id: &'static str, _label: SharedString, action: ButtonAction) -> AnyElement {
         self.buttons.borrow_mut().push((id, action));
+        div().into_any_element()
+    }
+
+    fn choice(&self, choice: Choice) -> AnyElement {
+        if let Some(action) = choice.action {
+            self.buttons.borrow_mut().push((choice.id, action));
+        }
         div().into_any_element()
     }
 }
@@ -115,6 +122,11 @@ fn row(content: RowContent, json: Option<&str>, poll: Option<PollRelations>) -> 
         poll: poll.map(Arc::new),
         thread: None,
         pinned: false,
+        face: kyubi_matrix::account::avatars::Face::default(),
+        mention: false,
+        edited: false,
+        reply: None,
+        reactions: Vec::new(),
     }
 }
 

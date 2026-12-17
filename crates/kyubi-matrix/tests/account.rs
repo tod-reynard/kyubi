@@ -108,9 +108,12 @@ async fn server() -> MatrixMockServer {
 async fn build_client_admits_a_harness_homeserver() {
     let server = server().await;
     let account = Account::new("admit", &server.uri(), &[&server.uri()]);
-    build_client(&account.spec())
+    let client = build_client(&account.spec())
         .await
         .expect("a listed harness homeserver is admitted");
+    // Media comes from the authenticated endpoints alone (Q73).
+    let fetcher = client.get_media_fetcher().await;
+    assert!(format!("{fetcher:?}").starts_with("AuthenticatedMedia"));
 }
 
 /// `encryption.receive_from` (accounts-and-crypto.md, MSC4153): the value a

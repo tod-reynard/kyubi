@@ -22,9 +22,10 @@ use gpui::{App, Context, SharedString, Window};
 use kyubi_core::layout::NodeView;
 use kyubi_matrix::account::actor::Tab;
 
+use super::timeline_view::RowButton;
 use super::{PanelKind, Workspace};
 use crate::a11y::shortcut;
-use crate::accounts::{self, navigator};
+use crate::accounts::{self, navigator as nav_actions};
 use crate::views::ViewKind;
 
 /// The shortcuts of the bound elements a frame draws, read at the start of
@@ -40,6 +41,16 @@ pub(super) struct FrameKeys {
     copy_source: HashMap<u64, SharedString>,
     /// A start panel's accounts button: `workspace::OpenAccountManager`'s.
     start_accounts: HashMap<u64, SharedString>,
+    /// A navigator panel's filter field: `navigator::FocusFilter`'s.
+    nav_filter: HashMap<u64, SharedString>,
+    /// The window bar's palette field: `palette::Open`'s, where the focused
+    /// panel is.
+    palette: Option<SharedString>,
+    /// The buttons of a timeline's selected message, by name: the keys of
+    /// each one's action (`timeline_view::RowButton`).
+    row_buttons: HashMap<(u64, &'static str), SharedString>,
+    /// The keys the status line names, each with what it leads to.
+    hints: Vec<(SharedString, &'static str)>,
 }
 
 impl FrameKeys {
@@ -57,6 +68,27 @@ impl FrameKeys {
     pub(super) fn start_accounts(&self, panel: u64) -> Option<SharedString> {
         self.start_accounts.get(&panel).cloned()
     }
+
+    /// The shortcut of navigator panel `panel`'s filter field.
+    pub(super) fn nav_filter(&self, panel: u64) -> Option<SharedString> {
+        self.nav_filter.get(&panel).cloned()
+    }
+
+    /// The shortcut of button `name` of timeline panel `panel`'s selected
+    /// message.
+    pub(super) fn row_button(&self, panel: u64, name: &'static str) -> Option<SharedString> {
+        self.row_buttons.get(&(panel, name)).cloned()
+    }
+
+    /// The shortcut of the window bar's palette field.
+    pub(super) fn palette(&self) -> Option<SharedString> {
+        self.palette.clone()
+    }
+
+    /// The keys the status line names, each with what it leads to.
+    pub(super) fn hints(&self) -> &[(SharedString, &'static str)] {
+        &self.hints
+    }
 }
 
 impl Workspace {
@@ -72,9 +104,22 @@ impl Workspace {
             match self.panel_kind(panel) {
                 PanelKind::View(ViewKind::Navigator) => {
                     for n in 1..=self.accounts.len() {
-                        let action = navigator::BrowseAccount { account: n };
+                        let action = nav_actions::BrowseAccount { account: n };
                         if let Some(text) = shortcut(&action, handle, window, cx) {
                             keys.rail.insert((p, n), text);
+                        }
+                    }
+                    if let Some(text) = shortcut(&nav_actions::FocusFilter, handle, window, cx) {
+                        keys.nav_filter.insert(p, text);
+                    }
+                }
+                PanelKind::Timeline(..) => {
+                    for (name, button) in RowButton::ALL {
+                        let keys_of = button
+                            .action(cx)
+                            .and_then(|action| shortcut(&*action, handle, window, cx));
+                        if let Some(text) = keys_of {
+                            keys.row_buttons.insert((p, name), text);
                         }
                     }
                 }
@@ -91,6 +136,17 @@ impl Workspace {
                 }
                 _ => {}
             }
+        }
+        if let Some(handle) = self.focus_handles.get(&self.layout.focused_panel().raw()) {
+            keys.palette = shortcut(&crate::actions::palette::Open, handle, window, cx);
+            let leads: [(&dyn gpui::Action, &'static str); 2] = [
+                (&super::hints::actions::Start, "hints"),
+                (&nav_actions::RevealFocused, "show room"),
+            ];
+            keys.hints = leads
+                .into_iter()
+                .filter_map(|(action, what)| Some((shortcut(action, handle, window, cx)?, what)))
+                .collect();
         }
         self.frame_keys = keys;
     }
@@ -147,18 +203,23 @@ impl Workspace {
     }
 
     /// `navigator::Select`: selects the entry whose interned context key is
-    /// `entry`, as `j` and `k` move the selection.
-    pub(super) fn select_entry(&mut self, entry: u64, cx: &mut Context<'_, Self>) {
+    /// `entry`, as `j` and `k` move the selection: the one under the
+    /// subspace `under` names, or the room's first.
+    pub(super) fn select_entry(
+        &mut self,
+        entry: u64,
+        under: Option<u64>,
+        cx: &mut Context<'_, Self>,
+    ) {
         let account = self.nav.account;
-        let at = self
-            .nav_rooms()
-            .iter()
-            .position(|(room, _)| self.interned_context(account, *room) == Some(entry));
+        let key = |room| self.interned_context(account, room);
+        let at = self.nav_rows().iter().position(|row| {
+            key(row.room) == Some(entry) && (under.is_none() || row.parent.and_then(key) == under)
+        });
         match at {
             Some(at) => {
-                self.nav.selection = at;
+                self.select_nav_row(at, cx);
                 self.status = None;
-                self.data_revision += 1;
             }
             None => self.status = Some("Refused: the navigator lists no such entry".into()),
         }
