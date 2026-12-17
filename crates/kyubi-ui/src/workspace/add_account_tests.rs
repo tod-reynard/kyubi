@@ -3,8 +3,9 @@
 
 //! View tests of the form for a new account (`add_account.rs`) in a window
 //! with no account: opening the account manager opens it, its keys move
-//! between its fields and submit it, an empty field sends nothing, the
-//! password leaves its field whatever comes of the login, a failure is told
+//! between its fields and submit it, an empty field or an incomplete
+//! username sends nothing, the field for the server's address comes on
+//! demand and after a try that found no server, the password leaves its field whatever comes of the login, a failure is told
 //! in the form with the rest kept, and nothing typed reaches the snapshot.
 
 use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
@@ -18,8 +19,8 @@ use crate::actions;
 use crate::snapshot::ModelSnap;
 use crate::views::ViewKind;
 
-/// What the tests type: synthetic.
-const TYPED: [&str; 3] = ["hs.invalid", "someone", "not-a-password"];
+/// What the tests type as username and password: synthetic.
+const TYPED: [&str; 2] = ["@someone:hs.invalid", "not-a-password"];
 
 /// A window with no account and the vim-like preset.
 fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext) {
@@ -76,7 +77,7 @@ fn fill(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
 }
 
 /// With no account, `space o a` opens the account manager in the centre
-/// with its form open and the homeserver field focused, and pressing it
+/// with its form open and the username field focused, and pressing it
 /// again goes back to the form rather than only to the panel.
 #[gpui::test]
 fn opening_the_account_manager_with_no_account_opens_the_form(cx: &mut TestAppContext) {
@@ -102,7 +103,7 @@ fn the_forms_keys_move_submit_and_close(cx: &mut TestAppContext) {
     let (workspace, cx) = workspace(cx);
     cx.dispatch_action(add::Add);
     cx.run_until_parked();
-    for (key, at) in [("tab", 1), ("enter", 2), ("shift-tab", 1), ("tab", 2)] {
+    for (key, at) in [("tab", 1), ("shift-tab", 0), ("enter", 1)] {
         cx.simulate_keystrokes(key);
         cx.run_until_parked();
         assert_eq!(field_focused(&workspace, cx), Some(at), "{key}");
@@ -132,8 +133,8 @@ fn a_submitted_password_leaves_the_field(cx: &mut TestAppContext) {
     cx.run_until_parked();
     fill(&workspace, cx);
     let before = form(&workspace, cx).expect("the form is open");
-    assert_eq!(before.homeserver_chars, TYPED[0].len());
-    assert_eq!(before.user_chars, TYPED[1].len());
+    assert_eq!(before.user_chars, TYPED[0].len());
+    assert_eq!(before.homeserver_chars, None, "its field is hidden");
     assert!(before.password);
     let all = cx.update(|_, cx| format!("{:?}", workspace.read(cx).snapshot(cx)));
     for text in TYPED {
@@ -145,7 +146,6 @@ fn a_submitted_password_leaves_the_field(cx: &mut TestAppContext) {
     let after = form(&workspace, cx).expect("the form stays open");
     assert!(!after.password, "the password is gone");
     assert!(!after.sending, "no login runs");
-    assert_eq!(after.homeserver_chars, before.homeserver_chars);
     assert_eq!(after.user_chars, before.user_chars);
 }
 
@@ -169,15 +169,15 @@ fn a_failed_login_is_told_in_the_form(cx: &mut TestAppContext) {
         let snap = form(&workspace, cx).expect("the form stays open");
         assert!(snap.sending && snap.password, "{snap:?}");
     }
-    workspace.update(cx, |ws, cx| {
-        ws.account_not_added(sent, AddFailure::Credentials);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.account_not_added(sent, AddFailure::Credentials, window, cx);
         cx.notify();
     });
     cx.run_until_parked();
     let snap = form(&workspace, cx).expect("the form stays open");
     assert_eq!(snap.problem, Some("credentials"));
     assert!(!snap.sending);
-    assert_eq!(snap.user_chars, TYPED[1].len());
+    assert_eq!(snap.user_chars, TYPED[0].len());
     cx.dispatch_action(add::Cancel);
     cx.run_until_parked();
     assert_eq!(form(&workspace, cx), None);
@@ -202,15 +202,75 @@ fn an_outcome_does_not_reach_a_later_form(cx: &mut TestAppContext) {
     fill(&workspace, cx);
     let later = workspace.update(cx, |ws, _| ws.add_sent(panel).expect("the form is open"));
     assert_ne!(old, later);
-    workspace.update(cx, |ws, _| {
-        ws.account_not_added(old, AddFailure::Credentials);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.account_not_added(old, AddFailure::NoServer, window, cx);
     });
     let snap = form(&workspace, cx).expect("the form is open");
     assert!(snap.sending, "its own login is still out");
-    assert_eq!(snap.problem, None);
+    assert_eq!((snap.problem, snap.homeserver_chars), (None, None));
     workspace.update_in(cx, |ws, window, cx| ws.account_added(old, 0, window, cx));
     let snap = form(&workspace, cx).expect("the later form stays open");
-    assert_eq!(snap.user_chars, TYPED[1].len());
+    assert_eq!(snap.user_chars, TYPED[0].len());
+}
+
+/// A username that is no whole user ID is refused before anything is sent,
+/// and the password stays for another try.
+#[gpui::test]
+fn the_username_must_be_a_whole_user_id(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace(cx);
+    cx.dispatch_action(add::Add);
+    cx.run_until_parked();
+    fill(&workspace, cx);
+    for user in ["someone", "@someone", "someone:hs.invalid", "@some one:"] {
+        workspace.update_in(cx, |ws, window, cx| {
+            let fields = ws
+                .add_fields(ws.layout.focused_panel().raw())
+                .expect("the form is open");
+            let field = fields.first().expect("the username");
+            field.update(cx, |state, cx| state.set_value(user, window, cx));
+        });
+        cx.dispatch_action(add::Submit);
+        cx.run_until_parked();
+        let snap = form(&workspace, cx).expect("the form stays open");
+        assert_eq!(snap.problem, Some("username"), "{user}");
+        assert!(snap.password && !snap.sending, "{user}: {snap:?}");
+    }
+}
+
+/// The field for the server's address is shown by its key, between the
+/// other two and focused, hidden by the same key, and shown without taking
+/// focus when a login found no server.
+#[gpui::test]
+fn the_address_field_comes_on_demand(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace(cx);
+    cx.dispatch_action(add::Add);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("alt-h");
+    cx.run_until_parked();
+    assert_eq!(field_focused(&workspace, cx), Some(1));
+    let snap = form(&workspace, cx).expect("the form is open");
+    assert_eq!(snap.homeserver_chars, Some(0));
+    cx.simulate_keystrokes("tab");
+    cx.run_until_parked();
+    assert_eq!(field_focused(&workspace, cx), Some(2), "the password");
+    cx.simulate_keystrokes("alt-h");
+    cx.run_until_parked();
+    assert_eq!(field_focused(&workspace, cx), Some(0), "the username");
+    let snap = form(&workspace, cx).expect("the form is open");
+    assert_eq!(snap.homeserver_chars, None);
+
+    fill(&workspace, cx);
+    let (panel, _) = focused(&workspace, cx);
+    let sent = workspace.update(cx, |ws, _| ws.add_sent(panel).expect("the form is open"));
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.account_not_added(sent, AddFailure::NoServer, window, cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let snap = form(&workspace, cx).expect("the form stays open");
+    assert_eq!(snap.problem, Some("no_server"));
+    assert_eq!(snap.homeserver_chars, Some(0));
+    assert_eq!(field_focused(&workspace, cx), Some(0), "focus stays");
 }
 
 /// The navigator's sidebar is not split, zoomed, moved or shared, with no

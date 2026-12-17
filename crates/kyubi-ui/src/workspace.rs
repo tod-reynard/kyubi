@@ -37,7 +37,9 @@ use kyubi_matrix::account::rows::{RoomKey, RowContent, RowPool, SendState};
 
 use crate::a11y;
 use crate::accounts::navigator as nav_actions;
-use crate::accounts::{self, AccountModel, AccountsGlobal, Marker, composer, pooled_row};
+use crate::accounts::{
+    self, AccountModel, AccountsGlobal, Marker, Reader, Text, composer, pooled_row,
+};
 use crate::actions::{self, RegionArg};
 use crate::capture::{self, Capture};
 use crate::features::FeatureState;
@@ -633,6 +635,7 @@ impl Workspace {
                         let index = this.account_started(
                             AccountStart {
                                 acct: started.acct,
+                                user_id: started.user_id,
                                 handle: Arc::new(started.handle),
                                 added: started.added,
                                 profile: started.profile,
@@ -650,9 +653,14 @@ impl Workspace {
                     Ok(Err(e)) => {
                         let failure = e.failure();
                         if let Some(form) = form {
-                            this.account_not_added(form, failure);
+                            this.account_not_added(form, failure, window, cx);
                         }
                         this.status = Some(match failure {
+                            AddFailure::OtherUser | AddFailure::OtherUserSignedIn => {
+                                "Login refused: the homeserver logged in another user than the \
+                                 one entered"
+                                    .into()
+                            }
                             AddFailure::SignedIn => {
                                 "The homeserver accepted the login, but the account could not be \
                                  set up here"
@@ -664,7 +672,7 @@ impl Workspace {
                     }
                     Err(_) => {
                         if let Some(form) = form {
-                            this.account_not_added(form, AddFailure::Unclear);
+                            this.account_not_added(form, AddFailure::Unclear, window, cx);
                         }
                         this.status = Some("Login failed: the task ended".into());
                         None
@@ -706,6 +714,7 @@ impl Workspace {
                         let index = this.account_started(
                             AccountStart {
                                 acct: account.acct,
+                                user_id: account.user_id,
                                 handle: Arc::new(account.handle),
                                 added: account.added,
                                 profile: account.profile,
@@ -755,6 +764,7 @@ impl Workspace {
             acct: start.acct,
             handle: start.handle,
             label: start.added.label,
+            user_id: start.user_id,
             order: start.added.order,
             profile: start.profile,
             // `auto` until the store is read just below.
@@ -1167,26 +1177,31 @@ impl Workspace {
         }
     }
 
-    /// The tab title and accessible label of a panel.
+    /// The accessible label of a panel and its tab.
     fn panel_title(&self, panel: PanelId) -> String {
+        self.title_for(Reader::Tree, panel)
+    }
+
+    /// A panel's title, naming its account as `reader` knows it (D96).
+    fn title_for(&self, reader: Reader, panel: PanelId) -> String {
         match self.panel_kind(panel) {
             PanelKind::View(kind) => kind.title().to_owned(),
             // The tab names its account, so two panels of one room through
             // two accounts are told apart (D38).
             PanelKind::Timeline(account, room) => self.accounts.get(account).map_or_else(
                 || "Timeline".to_owned(),
-                |a| format!("{} - {}", a.room_name(room), a.label),
+                |a| format!("{} - {}", a.room_name(room), a.name(reader)),
             ),
-            PanelKind::SpaceBrowser(context) => self.browser_title(context),
-            PanelKind::Thread(account, room, _) => self.thread_title(account, room),
-            PanelKind::ThreadList(account, room) => self.thread_list_title(account, room),
-            PanelKind::Event(account, room, _) => self.focused_title(account, room),
-            PanelKind::Members(account, room) => self.members_title(account, room),
-            PanelKind::Verification(account) => self.verification_title(account),
-            PanelKind::Source(account, room, _) => self.source_title(account, room),
+            PanelKind::SpaceBrowser(context) => self.browser_title(reader, context),
+            PanelKind::Thread(account, room, _) => self.thread_title(reader, account, room),
+            PanelKind::ThreadList(account, room) => self.thread_list_title(reader, account, room),
+            PanelKind::Event(account, room, _) => self.focused_title(reader, account, room),
+            PanelKind::Members(account, room) => self.members_title(reader, account, room),
+            PanelKind::Verification(account) => self.verification_title(reader, account),
+            PanelKind::Source(account, room, _) => self.source_title(reader, account, room),
             // An account's editor names its account (D11).
             PanelKind::Settings(account) => match account.and_then(|a| self.accounts.get(a)) {
-                Some(a) => format!("{} - {}", ViewKind::Settings.title(), a.label),
+                Some(a) => format!("{} - {}", ViewKind::Settings.title(), a.name(reader)),
                 None => ViewKind::Settings.title().to_owned(),
             },
         }
@@ -1617,7 +1632,7 @@ impl Workspace {
     fn pool_snap(&self, pool: RowPool) -> PoolSnap {
         match pool {
             RowPool::Shown { by, .. } => {
-                let (place, label) = self.decrypter(by);
+                let (place, label) = self.decrypter(Reader::Tree, by);
                 PoolSnap {
                     state: "shown",
                     by: place,
@@ -1626,7 +1641,7 @@ impl Workspace {
                 }
             }
             RowPool::Hidden { by } => {
-                let (place, label) = self.decrypter(by);
+                let (place, label) = self.decrypter(Reader::Tree, by);
                 PoolSnap {
                     state: "hidden",
                     by: place,
@@ -1756,7 +1771,7 @@ impl Workspace {
                     pinned: self.pinned_snap(panel.raw()),
                     report: self.report_snap(panel.raw(), cx),
                     confirm: ui.and_then(|u| u.confirm.as_ref()).map(|c| {
-                        let (by, by_label) = self.decrypter(c.by);
+                        let (by, by_label) = self.decrypter(Reader::Tree, c.by);
                         ConfirmSnap {
                             action: c.act.name(),
                             row: c.row.0,
@@ -2238,8 +2253,8 @@ impl Workspace {
     /// An account marker (accounts-and-crypto.md, Account markers): a
     /// swatch of the account's palette colour beside `text`, so the marker
     /// never rests on colour (WCAG 2.2 SC 1.4.1). Tabs, rail markers and
-    /// entries pass the tag where one is set and the label otherwise
-    /// ([`Self::marker_text`]); headers and the composer pass the label.
+    /// entries pass the tag where one is set and the user ID otherwise
+    /// ([`Self::marker_text`]); headers and the composer pass the ID.
     fn marker(&self, marker: &Marker, text: &str, strong: bool) -> gpui::Div {
         let t = &self.tokens;
         let colour = t
@@ -2261,24 +2276,6 @@ impl Workspace {
             .child(text.to_owned())
     }
 
-    /// The encryption states account `account`'s marker shows beside it
-    /// (accounts-and-crypto.md, Cross-signing bootstrap; Recovery and key
-    /// backup): "unverified device", "recovery not set up" or "recovery
-    /// incomplete", each in words; none when no state has a mark. The
-    /// rail, the timeline's header and the composer's draw it.
-    fn crypto_marks(&self, account: usize) -> Option<gpui::Div> {
-        let marks = self.verification.marks(account);
-        (!marks.is_empty()).then(|| {
-            div()
-                .flex()
-                .flex_row()
-                .gap_1()
-                .text_sm()
-                .text_color(self.tokens.text_muted)
-                .children(marks.into_iter().map(|m| format!("({})", m.text())))
-        })
-    }
-
     /// The marks of [`Self::crypto_marks`] for an accessible label: each
     /// after a comma, or nothing.
     fn crypto_marks_label(&self, account: usize) -> String {
@@ -2292,14 +2289,14 @@ impl Workspace {
             })
     }
 
-    /// What a short marker shows: the tag where one is set, the label
-    /// otherwise.
-    fn marker_text(account: &AccountModel) -> String {
+    /// What a short marker says: the tag where one is set, the account's
+    /// name otherwise.
+    fn marker_text(reader: Reader, account: &AccountModel) -> String {
         account
             .marker
             .tag
             .clone()
-            .unwrap_or_else(|| account.label.clone())
+            .unwrap_or_else(|| account.name(reader).to_owned())
     }
 
     /// What a settings editor says about the feature modules: an account's
@@ -2320,9 +2317,11 @@ impl Workspace {
         cx: &gpui::App,
     ) -> AnyElement {
         let t = &self.tokens;
-        let label = account
-            .and_then(|a| self.accounts.get(a))
-            .map_or_else(|| "this window".to_owned(), |a| a.label.clone());
+        let name = Text::new(|reader| {
+            account
+                .and_then(|a| self.accounts.get(a))
+                .map_or_else(|| "this window".to_owned(), |a| a.name(reader).to_owned())
+        });
         let state = self.editors.get(&panel.raw());
         let view = match (
             self.subject(account),
@@ -2340,9 +2339,7 @@ impl Workspace {
             _ => Err("This editor's account has stopped".to_owned()),
         };
         match (view, state) {
-            (Ok(view), Some(state)) => {
-                settings_editor::render(&view, state, panel.raw(), &label, t)
-            }
+            (Ok(view), Some(state)) => settings_editor::render(&view, state, panel.raw(), &name, t),
             (Err(text), _) => div()
                 .text_color(t.text_muted)
                 .child(text)
@@ -2358,9 +2355,11 @@ impl Workspace {
             .live_accounts()
             .into_iter()
             .filter_map(|i| {
+                let model = self.accounts.get(i)?;
                 Some(crate::features::diagnostics::AccountLines {
                     account: i + 1,
-                    label: &self.accounts.get(i)?.label,
+                    label: &model.label,
+                    drawn: model.drawn_name(),
                     lines: self.features.lines(i, cx),
                 })
             })
@@ -2368,7 +2367,7 @@ impl Workspace {
         crate::features::diagnostics::render(&accounts, panel.raw(), &self.tokens)
     }
 
-    /// The account manager: each account with its label and state.
+    /// The account manager: each account with its name and state.
     fn render_account_manager(&self, panel: PanelId) -> AnyElement {
         let t = self.tokens.clone();
         let p = panel.raw();
@@ -2384,11 +2383,12 @@ impl Workspace {
                 let a = self.accounts.get(i)?;
                 let state = accounts::state_name(a.state);
                 let chosen = selected == Some(i);
+                let marks = self.crypto_marks_label(i);
                 Some(
                     div()
                         .id(SharedString::from(format!("account-{p}-{i}")))
                         .role(Role::ListItem)
-                        .aria_label(format!("{}, {state}", a.label))
+                        .aria_label(format!("{}, {state}{marks}", a.label))
                         .aria_selected(chosen)
                         .aria_position_in_set(place + 1)
                         .aria_size_of_set(live.len())
@@ -2421,15 +2421,17 @@ impl Workspace {
                                 .child(
                                     div()
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .child(a.label.clone()),
+                                        .child(a.drawn_name().to_owned()),
                                 )
                                 .child(
                                     div()
                                         .text_size(crate::theme::scaled(11.5))
                                         .text_color(t.text_muted)
-                                        .child(state),
+                                        .child(format!("{state}{marks}")),
                                 ),
-                        ),
+                        )
+                        .child(div().flex_1())
+                        .children(self.render_verify_button(p, i)),
                 )
             }));
         let none = live.is_empty();
@@ -2598,22 +2600,26 @@ impl Render for Workspace {
         let bottom = self.render_dock(Region::Bottom, win, cx);
         let centre_root = self.layout.root(Region::Centre);
         let centre = centre_root.map(|root| self.render_node(root, win, cx));
-        let status: SharedString = self
+        let status = self
             .status
             .as_ref()
             .map(StatusLine::text)
             .or_else(|| self.notice.clone())
-            .unwrap_or_else(|| {
-                let region = self
-                    .layout
-                    .region_of(self.layout.focus())
-                    .map_or("centre", region_name);
-                format!(
-                    "{region}  {}",
-                    self.panel_title(self.layout.focused_panel())
-                )
-                .into()
-            });
+            .map_or_else(
+                || {
+                    let region = self
+                        .layout
+                        .region_of(self.layout.focus())
+                        .map_or("centre", region_name);
+                    Text::new(|reader| {
+                        format!(
+                            "{region}  {}",
+                            self.title_for(reader, self.layout.focused_panel())
+                        )
+                    })
+                },
+                |text| Text::from(text.to_string()),
+            );
         div()
             .id("workspace")
             .role(Role::Application)
@@ -2788,6 +2794,11 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &add_account::actions::PrevField, w, cx| {
                     this.add_step(add_account::AddAct::Prev, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &add_account::actions::ToggleHomeserver, w, cx| {
+                    this.add_step(add_account::AddAct::ToggleHomeserver, w, cx);
                 }),
             )
             .on_action(
@@ -3231,6 +3242,11 @@ impl Render for Workspace {
                 }),
             )
             .on_action(
+                cx.listener(|this, _: &verification::actions::VerifyDevice, _, cx| {
+                    this.verify_device(cx);
+                }),
+            )
+            .on_action(
                 cx.listener(|this, _: &verification::actions::SetUpRecovery, _, cx| {
                     this.set_up_recovery(cx);
                 }),
@@ -3456,6 +3472,7 @@ impl Render for Workspace {
 /// one's.
 struct AccountStart {
     acct: kyubi_matrix::storage::AcctId,
+    user_id: Option<String>,
     handle: Arc<dyn kyubi_matrix::account::actor::AccountHandle>,
     added: kyubi_matrix::storage::Added,
     profile: String,

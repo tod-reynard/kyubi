@@ -2789,6 +2789,7 @@ fn the_form_for_a_new_account_logs_in() {
     const PASSWORD: &str = "synthetic-password";
     let fixture = fixture();
     let localpart = format!("form-{}", fixture.run_id);
+    let user = format!("@{localpart}:hs.test");
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -2814,9 +2815,10 @@ fn the_form_for_a_new_account_logs_in() {
 
     ctl.run(&["keys", "space o a"]);
     ctl.until("the form", Duration::from_secs(10), |s| form(s).map(|_| ()));
+    // The fixture's server name leads nowhere, so its address is typed too.
+    ctl.run(&["type", &user]);
+    ctl.run(&["keys", "alt-h"]);
     ctl.run(&["type", &fixture.homeserver]);
-    ctl.run(&["keys", "enter"]);
-    ctl.run(&["type", &localpart]);
     ctl.run(&["keys", "enter"]);
     ctl.run(&["type", "not-the-password"]);
     ctl.run(&["keys", "enter"]);
@@ -2825,7 +2827,7 @@ fn the_form_for_a_new_account_logs_in() {
     });
     assert_eq!(refused["problem"], "credentials", "{refused}");
     assert_eq!(refused["password"], false, "{refused}");
-    assert_eq!(refused["user_chars"], localpart.len(), "{refused}");
+    assert_eq!(refused["user_chars"], user.len(), "{refused}");
     assert_eq!(
         ctl.snapshot()["accounts"].as_array().map(Vec::len),
         Some(0),
@@ -2843,6 +2845,23 @@ fn the_form_for_a_new_account_logs_in() {
         Some(model(s, "navigator")?["rail"].clone())
     });
     assert_eq!(rail.as_array().map(Vec::len), Some(1), "{rail}");
+
+    // The window draws the user ID, and the accessibility tree never has it
+    // (D92, D96), whatever is open.
+    for action in [
+        "workspace::OpenNavigator",
+        "verification::Open",
+        "workspace::OpenSettings",
+        "workspace::OpenAccountManager",
+        "account_manager::RenameDevice",
+        "device_rename::Cancel",
+        "account_manager::RemoveAccount",
+    ] {
+        ctl.run(&["do", action]);
+        let dump = ctl.run(&["a11y", "dump", "--unredacted"]).to_string();
+        assert!(dump.contains("Account 1"), "{action}: the label names it");
+        assert!(!dump.contains(&user), "{action}: the tree has the user ID");
+    }
 }
 
 /// The account manager in the live window against tuwunel (D23, and

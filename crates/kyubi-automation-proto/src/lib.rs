@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 25;
+pub const PROTOCOL_VERSION: u32 = 26;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -820,18 +820,19 @@ pub struct RemovalSnapshot {
 /// The account manager's form for a new account, without what was typed.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct AddAccountSnapshot {
-    /// How many characters the homeserver field holds.
-    pub homeserver_chars: usize,
-    /// How many characters the user field holds.
+    /// How many characters the username field holds.
     pub user_chars: usize,
+    /// How many characters the field for the homeserver's address holds;
+    /// `null` while the field is hidden.
+    pub homeserver_chars: Option<usize>,
     /// Whether the password field holds anything.
     pub password: bool,
     /// Whether the login is out.
     pub sending: bool,
-    /// Why the last try added no account: `empty`, `address`,
+    /// Why the last try added no account: `empty`, `username`, `address`,
     /// `not_allowed`, `no_server`, `no_sliding_sync`, `tor_required`,
     /// `credentials`, `too_many_tries`, `no_password_login`, `closed`,
-    /// `login`, `unclear`, `signed_in` or `local`.
+    /// `login`, `unclear`, `other_user`, `signed_in` or `local`.
     pub problem: Option<String>,
 }
 

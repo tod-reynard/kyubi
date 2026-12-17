@@ -84,6 +84,7 @@ pub(super) fn workspace_with(
             tab_rooms_for: Some(Tab::Outside),
             space_children: Vec::new(),
             own_profile: None,
+            user_id: None,
         };
         model.rooms.push_back(RoomEntry {
             messages: 0,

@@ -254,6 +254,19 @@ pub enum Command {
         /// Answered with the flow once the request is sent.
         done: oneshot::Sender<FlowOutcome>,
     },
+    /// Ask the account's own other devices to verify this one: fetch the
+    /// account's identity and devices from its homeserver (`/keys/query`),
+    /// then send the request to each device the identity has signed, by
+    /// to-device message (`UserIdentity::request_verification`). With no
+    /// such device the answer is [`CryptoError::NoOtherDevice`], and while
+    /// a verification between the account's devices is going it is
+    /// [`CryptoError::AlreadyVerifying`]; no request is sent then. Once the flow is done the SDK asks the other device
+    /// for the account's secrets, the backup's key among them, and with it
+    /// downloads the backup as after [`Command::Recover`].
+    RequestOwnVerification {
+        /// Answered with the flow once the request is sent.
+        done: oneshot::Sender<FlowOutcome>,
+    },
     /// Whether the account trusts another user's identity, from the
     /// account's own store; nothing is sent.
     IdentityStatus {
@@ -1733,6 +1746,12 @@ async fn serve(mut actor: Actor) {
                 };
                 let _answered = done.send(logged("request_verification", result));
             }
+            Command::RequestOwnVerification { done } => {
+                let _busy = actor.busy.raise();
+                // As for `RequestVerification` above.
+                let result = actor.request_own_verification().await;
+                let _answered = done.send(logged("request_own_verification", result));
+            }
             Command::IdentityStatus { user, done } => {
                 let result = actor.identity_status(&user.0).await;
                 let _answered = done.send(logged("identity_status", result));
@@ -2414,6 +2433,7 @@ impl Actor {
     /// for the user its permit names: a request to another of the profile's
     /// accounts reaches no homeserver.
     async fn request_verification(&mut self, user: &UserId) -> FlowOutcome {
+        self.none_going_with(user)?;
         let own = self.own_users();
         let to = permitted_user(&self.request_permit(user, &own)?)?;
         let identity = self
@@ -2445,6 +2465,46 @@ impl Actor {
         Ok(self.hold(request).await)
     }
 
+    /// Asks the account's own other devices to verify this one. The core's
+    /// `request_permit` is asked as for another user (KV-14): it permits the
+    /// account's own user whatever the profile holds.
+    async fn request_own_verification(&mut self) -> FlowOutcome {
+        let user = self
+            .client
+            .user_id()
+            .ok_or(CryptoError::NoSession)?
+            .to_owned();
+        self.none_going_with(&user)?;
+        let own = self.own_users();
+        let to = permitted_user(&self.request_permit(&user, &own)?)?;
+        let encryption = self.client.encryption();
+        let identity = encryption
+            .request_user_identity(to)
+            .await
+            .map_err(CryptoError::at("identity query"))?
+            .ok_or(CryptoError::NoIdentity)?;
+        let devices = encryption
+            .get_user_devices(to)
+            .await
+            .map_err(CryptoError::at("device lookup"))?;
+        // The devices the SDK sends to (`filter_devices_to_request`,
+        // matrix-sdk-crypto 0.20 `identities/user.rs`). With none it would
+        // make a flow that nobody can answer.
+        let this = self.client.device_id();
+        if !devices
+            .devices()
+            .any(|d| Some(d.device_id()) != this && d.is_cross_signed_by_owner())
+        {
+            return Err(CryptoError::NoOtherDevice);
+        }
+        let request = identity.request_verification().await.map_err(|e| match e {
+            RequestVerificationError::Sdk(e) => CryptoError::at("verification request")(e),
+            // Not reached: the account's own devices are asked directly.
+            RequestVerificationError::RoomCreation(_) => CryptoError::DirectRoom,
+        })?;
+        Ok(self.hold(request).await)
+    }
+
     async fn join(&self, room: RoomKey) -> CryptoOutcome {
         let room_id = self.keys.room_id(room).ok_or(CryptoError::UnknownRoom)?;
         self.client
@@ -2469,6 +2529,23 @@ impl Actor {
             Ok((flow.request.clone(), sas))
         } else {
             Err(CryptoError::NotAllowed)
+        }
+    }
+
+    /// Refuses a new request to `user` while a flow with them is going, one
+    /// the core still lets the user cancel (KV-1): the SDK keeps one
+    /// request a user and cancels both when a second is made
+    /// (matrix-sdk-crypto 0.20 `VerificationMachine::insert_request`), and
+    /// no flow ends without the user's command.
+    fn none_going_with(&self, user: &UserId) -> Result<(), CryptoError> {
+        let going = self.flows.values().any(|flow| {
+            flow.request.other_user_id() == user
+                && key_verification::permits(crypto::flow_step(flow).0, FlowAction::Cancel)
+        });
+        if going {
+            Err(CryptoError::AlreadyVerifying)
+        } else {
+            Ok(())
         }
     }
 

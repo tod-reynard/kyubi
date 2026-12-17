@@ -18,6 +18,7 @@ use kyubi_core::appearance::ThemeMode;
 use kyubi_matrix::account::spaces::JoinedRoom;
 
 use super::Workspace;
+use crate::accounts::Text;
 use crate::actions;
 use crate::palette::fold;
 use crate::theme::Tokens;
@@ -37,31 +38,33 @@ pub(crate) struct RoomPicker {
     /// Indices into `rooms`, in the core's order.
     order: Vec<usize>,
     selected: usize,
-    /// The label of the account the room is added through.
-    label: String,
+    /// The account the room is added through.
+    account: Text,
     tokens: Tokens,
     _subscription: Subscription,
 }
 
+/// The filter field's hint.
+const PLACEHOLDER: &str = "Filter your rooms";
+
 impl RoomPicker {
     /// Opens the picker over `rooms`, for the browser `browser`, adding
-    /// through the account labelled `label`.
+    /// through `account`.
     pub(crate) fn new(
         workspace: WeakEntity<Workspace>,
         browser: u64,
         rooms: Vec<JoinedRoom>,
-        label: &str,
+        account: Text,
         mode: ThemeMode,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let placeholder = format!("Add a room as {label}");
         let input = cx.new(|cx| {
-            let mut state = InputState::new(window, cx).placeholder(placeholder.clone());
+            let mut state = InputState::new(window, cx).placeholder(PLACEHOLDER);
             state.set_accessibility(
                 InputAccessibility::new(Some(Role::TextInput))
                     .with_label(Some("Filter rooms".into()))
-                    .with_placeholder(Some(placeholder.into()))
+                    .with_placeholder(Some(PLACEHOLDER.into()))
                     .with_accessibility_id(Some("kyubi.room_picker.query".into())),
             );
             state
@@ -80,7 +83,7 @@ impl RoomPicker {
             folded,
             order: Vec::new(),
             selected: 0,
-            label: label.to_owned(),
+            account,
             tokens: Tokens::for_mode(mode),
             _subscription: subscription,
         };
@@ -198,7 +201,7 @@ impl Render for RoomPicker {
         div()
             .id("room-picker")
             .role(Role::Dialog)
-            .aria_label(format!("Add a room to the space as {}", self.label))
+            .aria_label(format!("Add a room to the space as {}", self.account.label))
             .accessibility_id("kyubi.room_picker")
             .key_context("Palette mode=rooms")
             .absolute()
@@ -224,6 +227,11 @@ impl Render for RoomPicker {
                 cx.listener(|this, _: &actions::palette::Confirm, w, cx| this.confirm(w, cx)),
             )
             .on_action(cx.listener(|this, _: &actions::palette::Close, w, cx| this.close(w, cx)))
+            .child(
+                div()
+                    .text_color(t.text_muted)
+                    .child(format!("Add a room as {}", self.account.drawn)),
+            )
             .child(div().h(px(32.)).child(Input::new(&self.input)))
             .child(
                 div()

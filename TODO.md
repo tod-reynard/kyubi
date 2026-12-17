@@ -221,16 +221,16 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#adding-an-account),
       [privacy-and-security.md](docs/privacy-and-security.md#network-policies)),
       and for OAuth where the server offers it. Also missing: the
-      warning that the user is already signed in here, and deriving the
-      homeserver from a whole user ID; stopping a login that is out; and
-      signing the new device out when the server accepted the login and
-      the account could not be kept (`AddFailure::SignedIn`: the form
-      only says so, since 2026-12-17). With `network.require_tor` on,
-      the form refuses only once it is submitted. Done when the form
-      offers each policy `policy_check` allows, with its endpoint where
-      it has one, a login can be stopped, a failed add leaves no device
-      behind, a server without password login can be used, and a second
-      login of the same user warns first, each with a view test.
+      warning that the user is already signed in here; stopping a login
+      that is out; and signing the new device out when the server
+      accepted the login and the account could not be kept
+      (`AddFailure::SignedIn`: the form only says so, since 2026-12-17).
+      With `network.require_tor` on, the form refuses only once it is
+      submitted. Done when the form offers each policy `policy_check`
+      allows, with its endpoint where it has one, a login can be
+      stopped, a failed add leaves no device behind, a server without
+      password login can be used, and a second login of the same user
+      warns first, each with a view test.
 
 - [ ] An account still starting at exit.
       `kyubi_matrix::account::actor`'s start spawns the account's tasks
@@ -7234,6 +7234,17 @@ What is left:
       (`kyubi-ui/src/workspace/invite_tests.rs`, compiled by clippy
       here, run by CI).
 
+      Built (2026-12-17): verifying this device from the window. The
+      panel asks the account's other devices
+      (`verification::VerifyDevice`) or takes the recovery key, each of
+      its actions has a button, and a banner in the navigator and a
+      button in the account manager lead to it while the device is
+      unverified. View tests
+      `this_device_asks_the_accounts_others_to_verify_it`,
+      `an_only_device_is_told_to_use_the_recovery_key` and
+      `the_window_leads_to_an_unverified_device`; the T1a test
+      `e2ee::a_second_device_verified_by_the_first_reads_old_messages`.
+
       Left: opening the panel when a request arrives (the item below;
       the view's attention to a new tab out of sight is open in
       [Q251](docs/open-questions.md#for-the-user)); the invite dialog's
@@ -7259,6 +7270,16 @@ What is left:
       in job 151379741140 and its rerun 151385646503). The panel is
       opened by `verification::Open`, never by the arriving request
       (Q251).
+
+- [ ] Whether a verification request may go out while another with the
+      same user is going is decided in the shell (2026-12-17,
+      `none_going_with` in `kyubi_matrix::account::actor`): it refuses
+      one while the core still offers to cancel a flow with that user
+      (KV-1), because matrix-sdk-crypto 0.20 cancels both. It is a
+      decision over plain data and belongs in the core (D15). For the
+      verus-specifier: an answer over the steps of the flows with one
+      user, whose property is that a request is permitted only when
+      every one has ended. Done when it verifies and the actor asks it.
 
 - [ ] An open that leaves focus where it is, for a panel the app opens
       without the user's action

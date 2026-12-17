@@ -238,6 +238,14 @@ pub enum CryptoError {
     /// The other user has no cross-signing identity to verify.
     #[error("the user has no cross-signing identity")]
     NoIdentity,
+    /// The account has no other device that could verify this one: none
+    /// that its identity has signed, which are the ones the SDK asks.
+    #[error("this account has no other verified device to ask; use the recovery key")]
+    NoOtherDevice,
+    /// A verification with the same user is still going. The SDK would
+    /// cancel both at another request; nothing was sent.
+    #[error("another verification is still waiting; finish or cancel it first")]
+    AlreadyVerifying,
     /// The UI named a user by a key the actor did not make.
     #[error("the user is not known to the account")]
     UnknownUser,
