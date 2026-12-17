@@ -130,8 +130,11 @@ jobs:
       - if: inputs.setup != 'verus'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # ci.yml's `gui-windows` cache.
-          shared-key: gui-windows
+          # ci.yml's Windows `test` cache, as its gui-windows job.
+          shared-key: test
+          workspaces: |
+            . -> target
+            tor -> target
           save-if: false
       - if: inputs.setup == 'automation'
         shell: bash
