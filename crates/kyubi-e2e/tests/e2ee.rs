@@ -1274,6 +1274,142 @@ async fn a_second_device_recovers_and_reads_old_messages_from_the_backup() {
         .await;
 }
 
+/// Verifying a new device with one already verified: the new device asks
+/// the account's other devices (`Command::RequestOwnVerification`), both
+/// compare the same emoji and confirm, and the new one is then verified and
+/// has the backup's key from the other, with which it loads the keys of the
+/// messages sent before it existed. An account with no other verified
+/// device has nobody to ask, and is told so.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the T1a homeserver; run it through `just e2e`"]
+async fn a_second_device_verified_by_the_first_reads_old_messages() {
+    let fixture = fixture();
+    let user = new_user(&fixture, "own-verify").await;
+    let mut first = Account::login(
+        &fixture.homeserver,
+        &user,
+        "own-verify-1",
+        BackupDownload::Once,
+    )
+    .await;
+    let bodies = [format!("before the second device {}", fixture.run_id)];
+    let refs: Vec<&str> = bodies.iter().map(String::as_str).collect();
+    let (_creator, _room_id, _room) =
+        room_with_history(&fixture, &mut first, &user, "own-verify-room", &refs).await;
+    let key: Result<RecoveryKey, CryptoError> =
+        first.ask(|done| Command::EnableRecovery { done }).await;
+    key.expect("recovery is set up, every key backed up");
+    first
+        .until("the first device to be cross-signed", |a| {
+            a.device == Some(DeviceStatus::Verified)
+        })
+        .await;
+    let alone: FlowOutcome = first
+        .ask(|done| Command::RequestOwnVerification { done })
+        .await;
+    assert!(
+        matches!(alone, Err(CryptoError::NoOtherDevice)),
+        "an only device has no other to ask"
+    );
+
+    let mut second = Account::login(
+        &fixture.homeserver,
+        &user,
+        "own-verify-2",
+        BackupDownload::Once,
+    )
+    .await;
+    second
+        .until("the second device reported unverified", |a| {
+            a.device == Some(DeviceStatus::Unverified)
+        })
+        .await;
+    let asked: FlowOutcome = second
+        .ask(|done| Command::RequestOwnVerification { done })
+        .await;
+    let at_second = asked.expect("the first device is asked");
+    let again: FlowOutcome = second
+        .ask(|done| Command::RequestOwnVerification { done })
+        .await;
+    assert!(
+        matches!(again, Err(CryptoError::AlreadyVerifying)),
+        "a second request would have the SDK cancel both"
+    );
+    let at_first = first
+        .step_within("the request at the first device", TO_DEVICE_STEP, |s| {
+            matches!(s, VerificationStep::Requested { own_user: true })
+        })
+        .await;
+    first
+        .flow_command(|done| Command::AcceptVerification {
+            flow: at_first,
+            done,
+        })
+        .await;
+    second
+        .step_within("the request to be accepted", TO_DEVICE_STEP, |s| {
+            matches!(s, VerificationStep::Ready)
+        })
+        .await;
+    second
+        .flow_command(|done| Command::StartSas {
+            flow: at_second,
+            done,
+        })
+        .await;
+    first
+        .step_within("the SAS at the first device", TO_DEVICE_STEP, |s| {
+            matches!(s, VerificationStep::SasStarted)
+        })
+        .await;
+    first
+        .flow_command(|done| Command::AcceptSas {
+            flow: at_first,
+            done,
+        })
+        .await;
+    let mut compared = Vec::new();
+    for (account, flow) in [(&mut first, at_first), (&mut second, at_second)] {
+        account
+            .step_within("the emoji", TO_DEVICE_STEP, |s| {
+                matches!(s, VerificationStep::Emoji(_))
+            })
+            .await;
+        let shown: Vec<String> = account
+            .steps
+            .iter()
+            .find_map(|(f, s)| match s {
+                VerificationStep::Emoji(e) if *f == flow => {
+                    Some(e.iter().map(|e| e.symbol.clone()).collect())
+                }
+                _ => None,
+            })
+            .expect("the flow's emoji");
+        compared.push(shown);
+        account
+            .flow_command(|done| Command::ConfirmSas { flow, done })
+            .await;
+    }
+    assert_eq!(compared.first().map(Vec::len), Some(7), "seven emoji");
+    assert_eq!(compared.first(), compared.last(), "the same on both");
+    second
+        .until_within(
+            "the second device to be cross-signed",
+            TO_DEVICE_STEP,
+            |a| a.device == Some(DeviceStatus::Verified),
+        )
+        .await;
+    let room = second.room("own-verify-room").await;
+    second.open(room);
+    second
+        .until_within(
+            "the old messages to decrypt on the second device",
+            TO_DEVICE_STEP,
+            |a| bodies.iter().all(|b| a.shows(b)),
+        )
+        .await;
+}
+
 /// MSC4268: a kyubi account invites another kyubi account into an encrypted
 /// room with history shared on invite; the invitee joins through its own
 /// actor and decrypts the messages sent before it was invited.

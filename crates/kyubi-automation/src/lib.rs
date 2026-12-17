@@ -1556,8 +1556,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 step: r.step.map(str::to_owned),
             }),
             add: manager.add.as_ref().map(|a| AddAccountSnapshot {
-                homeserver_chars: a.homeserver_chars,
                 user_chars: a.user_chars,
+                homeserver_chars: a.homeserver_chars,
                 password: a.password,
                 sending: a.sending,
                 problem: a.problem.map(str::to_owned),

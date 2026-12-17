@@ -444,14 +444,14 @@ docked timeline (LT-16).
   that name its group
   ([Navigation panels and links](#navigation-panels-and-links)). A panel
   whose context has no account (settings, log viewer) carries no marker.
-  A marker is the account's label, colour, optional tag and avatar
+  A marker is the account's name, colour, optional tag and avatar
   ([Account identity markers](#account-identity-markers)), following the
   prior-art lesson that every room-list entry and composer needs an
   account marker so the user never sends from the wrong account
   ([research/prior-art.md](research/prior-art.md), lesson 1). The
   composer header names the sending account in words
   ([architecture.md](architecture.md#data-flow)).
-- **Tab**: short title, the account's colour with its tag (its label
+- **Tab**: short title, the account's colour with its tag (its user ID
   when no tag is set), and an unread or highlight count.
 - **States**: a preview tab is in italics with a "preview" label. A
   collapsed group is drawn as a strip one line (or one em) thick at its
@@ -1239,19 +1239,25 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   account, and `a` in the account manager (`account_manager::Add`) open
   a form (`kyubi.panel.account_manager.<p>.add`), and the panel's
   context then says `adding`. Opening the account manager opens it too
-  while there is no account. It has a field for the homeserver, one for
-  the user and a masked one for the password, says that the account will
-  connect directly, and sends nothing before `add_account::Submit`. The
-  password leaves its field as the login starts. A login that adds no
-  account is told in the form in an `Alert` (`.add.problem`), with the
-  homeserver and the user kept; one that does closes the form, and the
-  navigator browses the account. The form says whether the server had
-  accepted a login that failed, since the server then holds a device and
-  another try adds one more. A login that is out cannot be stopped; when
-  its form or panel is closed it goes on, any open form says that
-  another login is running, and its outcome is told in the status line
-  and never in a later form. No field's value is in the accessibility
-  tree, and the snapshot gives lengths (protocol 25).
+  while there is no account. It has a field for the username, which is
+  the whole user ID (`@name:example.org`), and a masked one for the
+  password, says that the account will connect directly, and sends
+  nothing before `add_account::Submit`. The homeserver is found from the
+  user ID. A field for its address appears on request (`alt-h`,
+  `add_account::ToggleHomeserver`, or its button), and by itself after a
+  login that found no server. The password leaves its field as the login
+  starts. A login that adds no account is told in the form in an `Alert`
+  (`.add.problem`), with the username and the address kept; one that
+  does closes the form, and the navigator browses the account. A server
+  that signs in another user than the one typed adds no account
+  ([D96](architecture.md#decision-records)). The form says whether the
+  server had accepted a login that failed, since the server then holds a
+  device and another try adds one more. A login that is out cannot be
+  stopped; when its form or panel is closed it goes on, any open form
+  says that another login is running, and its outcome is told in the
+  status line and never in a later form. No field's value is in the
+  accessibility tree, and the snapshot gives lengths (protocol 26:
+  `user_chars`, and `homeserver_chars` while the address has a field).
 - **Removing an account** happens in the account manager
   ([accounts-and-crypto.md](accounts-and-crypto.md#removing-an-account)).
   *Built, 2026-12-07 (M6 R6-A):* `shift-d` opens the removal dialog for
@@ -1499,7 +1505,7 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space n d` | turn "do not disturb" on until kyubi exits, or off again (`notifications::DoNotDisturb`, built 2026-12-05: the session toggle of `notifications.enabled`; the timed form `{ "minutes": n }`, through the palette or `kyubi-ctl do`, built 2026-12-07, ends by itself when the core's `dnd_holds` says it no longer holds, and since 2026-12-13 says so in the status line) | yes |
 | `space o n` / `o t` / `o l` | open notifications / Tor status / log viewer | yes |
 | `space o m` / `o i` / `o h` / `o b` / `o /` | open members / room info / thread list / space browser / search for the focused room | yes |
-| `space o v` | `verification::Open`: the verification panel of the focused panel's account (built 2026-12-07; [Verification](#verification-panel)) | yes |
+| `space o v` | `verification::Open`: the verification panel of the focused panel's account, of the one selected in the account manager, or of the only account (built 2026-12-07; [Verification](#verification-panel)) | yes |
 | `space o f` | `features::Open`: the Features view, each account's feature modules and why each is active or not (built 2026-12-13; [Features view](#features-view)); the `standard` preset reaches it through the palette | yes |
 | `space d h` / `d l` / `d j` | `workspace::FocusDock(side)`: focus the left / right / bottom dock, showing it if hidden | yes |
 | `space d shift-h` / `d shift-l` / `d shift-j` | `workspace::ToggleDock(side)`: show or hide that dock | yes |
@@ -1803,6 +1809,7 @@ the list, the rename dialog and the removal dialog; the form,
 | `j` / `down`, `k` / `up` | next / previous account (`account_manager::SelectNext`, `SelectPrev`); `account_manager::Select {account}` selects one by position | yes |
 | `a` | add an account (`account_manager::Add`): opens the form | yes |
 | `tab` / `shift-tab` in the form | next / previous field (`add_account::NextField`, `PrevField`) | |
+| `alt-h` in the form | show or hide the field for the homeserver's address (`add_account::ToggleHomeserver`) | |
 | `enter` / `escape` in the form | go on to the next field, and in the password log in (`add_account::Submit`) / close the form (`add_account::Cancel`) | |
 | `r` | rename the selected account's device (`account_manager::RenameDevice`): the dialog shows the public-name warning first | yes |
 | `enter` / `escape` while `renaming` | go on past the warning to the name field (`device_rename::Continue`) / close the dialog (`device_rename::Cancel`) | yes |
@@ -2268,6 +2275,7 @@ the selected member to verify and opens the panel. In
 
 | Keys | Action |
 |---|---|
+| `v` | `verification::VerifyDevice`: ask the account's other devices to verify this one (built 2026-12-17) |
 | `j` / `k`, `down` / `up` | `verification::SelectNext` / `SelectPrev`: select a verification |
 | `a` | `verification::Accept`: accept the selected request |
 | `s` | `verification::StartSas`: start emoji verification |
@@ -2281,25 +2289,39 @@ While the recovery key is shown the key context adds `key_shown`: `c`
 (`CopyRecoveryKey`) copies it marked and `d` (`DismissRecoveryKey`)
 stops showing it. In the field (`RecoveryEntry > Input`) `enter`
 (`SubmitRecoveryKey`) recovers with it and `escape`
-(`CancelRecoveryKey`) closes it. The panel offers, and draws as the
-selected flow's "Actions", only what the core's `allowed` gives for the
-flow's step, and an action it does not permit sends nothing. In the
-`standard` preset ([D50](architecture.md#decision-records)) `down` /
-`up` select and the field's `enter` and `escape` are the same; every
-other action of the panel, and `shift-v`'s, has no chord yet and is
-reached through the palette. Key context `Verification`; accessibility
-IDs `kyubi.panel.verification.<p>`, its `.state` (a `Status`), `.flows`
-(a `List`), `.flow.<k>` (each a `ListItem`, the selection
-`aria-selected`, with a Click that runs `verification::Select`),
-`.flow.<k>.emoji` and `.flow.<k>.emoji.<i>` (each emoji a `ListItem`
-labelled with the emoji and its name), `.recovery_key` (a `Dialog` whose
-label is fixed: the key is drawn as plain text, which has no node),
-`.recovery_entry_dialog` and `.recovery_entry` (the masked field, which
-publishes no value). Its snapshot model is `verification`: the account,
-`device`, `recovery`, `backup`, the flows (`ref` `flow:<k>`, `step`,
-`outgoing`, `own_user`, the emoji in clear, `actions`), `selected`,
-`recovery_key_shown`, `recovery_entry_open`, `recovery_task` and
-`clipboard`, and never the key or the field's text.
+(`CancelRecoveryKey`) closes it. Since 2026-12-17 the panel says in
+sentences whether the device is verified, what each verification waits
+for and how recovery and the backup stand, and has a button for each
+action: on a verification, exactly those the core's `allowed` gives for
+its step. A key with no verification selected, or with one selected that
+has ended, acts on the only live one. An action the core does not permit
+sends nothing. While the browsed account's device is unverified, a
+banner in the navigator opens the panel, and so does a button on the
+account's row in the account manager. In the `standard` preset
+([D50](architecture.md#decision-records)) `down` / `up` select and the
+field's `enter` and `escape` are the same; every other action of the
+panel, and `shift-v`'s, has no chord yet and is reached through the
+palette. Key context `Verification`; accessibility IDs
+`kyubi.panel.verification.<p>`, its `.state` (a `Status`), `.flows` (a
+`List`, there while there is a verification), `.flow.<k>` (each a
+`ListItem`, the selection `aria-selected`, with a Click that runs
+`verification::Select`), `.flow.<k>.emoji` and `.flow.<k>.emoji.<i>`
+(each emoji a `ListItem` labelled with the emoji and its name),
+`.recovery` (a `Status`), `.trouble` (an `Alert`: why the last command
+did nothing), the buttons `.verify_device`, `.enter_recovery_key`,
+`.submit_recovery_key`, `.cancel_recovery_key`, `.set_up_recovery`,
+`.copy_recovery_key`, `.dismiss_recovery_key` and `.flow.<k>.<action>`,
+`.recovery_key` (a `Dialog` whose label is fixed: the key is drawn as
+plain text, which has no node), `.recovery_entry_dialog` and
+`.recovery_entry` (the masked field, which publishes no value). What
+leads to the panel is `kyubi.panel.navigator.<p>.verify_banner` with its
+button `.verify`, and
+`kyubi.panel.account_manager.<p>.entry.<n>.verify`. Its snapshot model
+is `verification`: the account, `device`, `recovery`, `backup`, the
+flows (`ref` `flow:<k>`, `step`, `outgoing`, `own_user`, the emoji in
+clear, `actions`), `selected`, `recovery_key_shown`,
+`recovery_entry_open`, `recovery_task` and `clipboard`, and never the
+key or the field's text.
 
 *Built (2026-12-07):* the event panel
 ([D68](architecture.md#decision-records)). `timeline::GoToPinned` on a
@@ -3412,14 +3434,17 @@ transitions read that flag too.
 
 ### Account identity markers
 
-**Proposed.** The marker is designed in
+**Proposed**, and the name decided
+([D96](architecture.md#decision-records)). The marker is designed in
 [accounts-and-crypto.md](accounts-and-crypto.md#account-markers); this
 section says how `kyubi-ui` draws it. Each account's marker has four
 parts:
 
-1. **The label**: the account's `label` from the account registry
-   ([architecture.md](architecture.md#on-disk-layout)), shown in words
-   in panel headers, the composer header and the switcher.
+1. **The name**: the account's user ID, drawn in the composer header,
+   the switcher and wherever else the account is named. In accessible
+   labels and the snapshot, and while the user ID is not known, it is
+   the `label` from the account registry, "Account N"
+   ([architecture.md](architecture.md#on-disk-layout)).
 2. **The colour**: the account-scope setting `accounts.marker_color`.
    Its default, `auto`, is resolved by `kyubi-core` from the registry's
    `order` to one of eight palette colours (D15), and each palette
@@ -3427,13 +3452,13 @@ parts:
    adapts to light, dark and high contrast.
 3. **The tag**: the account-scope setting `accounts.marker_tag`, a text
    of up to three characters, empty by default. Tabs, room-list entries
-   and chips show the tag where one is set and the label otherwise.
+   and chips show the tag where one is set and the name otherwise.
 4. **The avatar**, fetched through that account's own HTTP client
    ([Q73](open-questions.md#settled-by-a-test-or-prototype)).
 
 Colour is never the only signal (WCAG 2.2 SC 1.4.1,
 <https://www.w3.org/TR/WCAG22/#use-of-color>): wherever the colour is
-drawn, the tag or the label is drawn beside it as text.
+drawn, the tag or the name is drawn beside it as text.
 
 The markers are local presentation only. They are never sent to a server
 or written into a device name
@@ -3454,8 +3479,10 @@ and `tag`.
 
 *Built (2026-12-13):* the marker's encryption states. On the rail, in a
 timeline's header and in its composer's header the marker is followed by
-"(unverified device)", "(recovery not set up)" or "(recovery
-incomplete)" while the account's own device or recovery is in that state
+a shield (words until 2026-12-17, which left a narrow header no room)
+whose tooltip says "unverified device", "recovery not set up" or
+"recovery incomplete" while the account's own device or recovery is in
+that state
 ([accounts-and-crypto.md](accounts-and-crypto.md#cross-signing-bootstrap)),
 and the rail entry's and the header's accessible labels end with the
 same words. The snapshot's account carries them as `marks`
@@ -3470,6 +3497,10 @@ the tooltip and the accessible name. Since 2026-12-17
 room's avatar, and the account as its colour down the edge, with the
 account's user ID in the tooltip and its label in the accessible name;
 its composer shows the account's avatar and its user ID.
+
+*Built (2026-12-17, [D96](architecture.md#decision-records)):* the
+window draws the user ID where it drew the label until now, and the
+label stays in the accessible names and the snapshot.
 
 ### Avatars
 

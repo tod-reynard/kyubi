@@ -163,6 +163,7 @@ fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel {
         tab_rooms_for: None,
         space_children: Vec::new(),
         own_profile: None,
+        user_id: None,
     };
     model.rooms.push_back(RoomEntry {
         messages: 0,
@@ -1211,7 +1212,7 @@ fn a_timed_do_not_disturb_ends_before_a_lookup_and_says_so(cx: &mut TestAppConte
         },
         own: vec![900],
     };
-    let label = |_: usize| Some("Account 1".to_owned());
+    let label = |_: crate::accounts::Reader, _: usize| Some("Account 1".to_owned());
     let post = |cx: &mut VisualTestContext, event: u64| {
         workspace.update(cx, |ws, cx| {
             ws.notifier.post(1, 0, &facts(event), &label, cx).is_some()
@@ -1318,6 +1319,49 @@ fn the_composers_hint_names_the_user_and_the_room(cx: &mut TestAppContext) {
         let logged = format!("{:?} {:?}", model.rooms, model.own_profile);
         assert!(!logged.contains("example.org"), "{logged}");
     });
+}
+
+/// An account is drawn by its user ID as soon as its session is read, and
+/// by its label while it is not; what the accessibility tree and snapshots
+/// carry names it by its label alone (D96).
+#[gpui::test]
+fn an_account_is_drawn_by_its_user_id_and_labelled_without_it(cx: &mut TestAppContext) {
+    use crate::accounts::{Reader, Text};
+    let (workspace, cx) = workspace(
+        cx,
+        Arc::new(Membered {
+            acct: AcctId::new_random(),
+            seen: Reports::default(),
+        }),
+    );
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let titles = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            let panel = ws.layout.focused_panel();
+            Text::new(|reader| ws.title_for(reader, panel))
+        })
+    };
+    let before = titles(cx);
+    assert_eq!(before.drawn, "general - Account 1");
+    assert_eq!(before.label, before.drawn);
+
+    workspace.update(cx, |ws, cx| {
+        let model = ws.accounts.get_mut(0).expect("the account");
+        model.user_id = Some("@ada:example.org".to_owned());
+        assert_eq!(model.shown_name(), "@ada:example.org");
+        assert_eq!(model.name(Reader::Tree), "Account 1");
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let after = titles(cx);
+    assert_eq!(after.drawn, "general - @ada:example.org");
+    assert_eq!(after.label, before.label);
+    let snapshot = cx.update(|_, cx| format!("{:?}", workspace.read(cx).snapshot(cx)));
+    assert!(!snapshot.contains("@ada"), "{snapshot}");
 }
 
 /// The member list room 1's actor sends: this account and another joined

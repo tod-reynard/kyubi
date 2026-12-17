@@ -8,7 +8,13 @@
 //! `account_manager::Add` (the navigator's `+`, and `a` in the account
 //! manager) opens it in an account manager panel, and so does opening the
 //! account manager while there is no account. It has a field for the
-//! homeserver, one for the user and a masked one for the password. `tab`
+//! username, which is the whole user ID (`@name:example.org`), and a masked
+//! one for the password. The homeserver is the one the username names, and
+//! the login must give that user: the account that is added is the one that
+//! was typed (`LoginError::OtherUser`). A field for the homeserver's address
+//! is shown on demand (`add_account::ToggleHomeserver`, `alt-h`) and after a
+//! try that found no server, for a server whose name does not lead to it.
+//! `tab`
 //! and `shift-tab` move between them (`add_account::NextField`,
 //! `PrevField`), `enter` goes on to the next field and in the last one logs
 //! in (`add_account::Submit`), and `escape` closes the form
@@ -18,9 +24,9 @@
 //! connects directly, and the form says so before it is sent: the manager
 //! can add no other kind yet (TODO.md). The password leaves the field as
 //! the login starts, whatever comes of it. The form logs nothing that was
-//! typed, the accessibility tree reads no value from any field, and the snapshot
-//! says only how much of the first two there is and whether there is a
-//! password. A login goes on when its form or panel is gone; its outcome
+//! typed, the accessibility tree reads no value from any field, and the
+//! snapshot says only how long the username and the address are and whether
+//! there is a password. A login goes on when its form or panel is gone; its outcome
 //! reaches only the form that sent it ([`FormRef`]), never a later one in
 //! the same panel.
 
@@ -33,11 +39,12 @@ use gpui::{
     Styled as _, Window, div, px,
 };
 use gpui_base::input::{Input, InputAccessibility, InputState};
+use kyubi_core::ids::UserId;
 use kyubi_core::navigator::Step;
 use kyubi_matrix::account::manager::AddFailure;
 
+use super::timeline_view::click_all;
 use super::{Workspace, move_in};
-use crate::a11y;
 use crate::accounts::AddPassword;
 use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
@@ -47,8 +54,7 @@ pub mod actions {
     gpui::actions!(
         account_manager,
         [
-            /// Add an account: opens the form for its homeserver, user and
-            /// password.
+            /// Add an account: opens the form for its username and password.
             Add,
         ]
     );
@@ -59,6 +65,9 @@ pub mod actions {
             NextField,
             /// Go to the form's previous field.
             PrevField,
+            /// Show or hide the field for the homeserver's address, for a
+            /// server that is not found by the name in the username.
+            ToggleHomeserver,
             /// Log in with what the form holds, and add the account.
             Submit,
             /// Close the form without adding an account.
@@ -76,6 +85,7 @@ const ROUTE: &str = "This account will connect directly: the servers it contacts
 pub(super) enum AddAct {
     Next,
     Prev,
+    ToggleHomeserver,
     Submit,
     Cancel,
 }
@@ -85,6 +95,8 @@ pub(super) enum AddAct {
 pub(super) enum Problem {
     /// A field is empty; nothing was sent.
     Empty,
+    /// The username is no whole user ID; nothing was sent.
+    Username,
     /// The login did not add an account.
     Failed(AddFailure),
 }
@@ -93,13 +105,15 @@ impl Problem {
     fn name(self) -> &'static str {
         match self {
             Self::Empty => "empty",
+            Self::Username => "username",
             Self::Failed(failure) => failure.name(),
         }
     }
 
     fn text(self) -> &'static str {
         match self {
-            Self::Empty => "Fill in the homeserver, the user and the password.",
+            Self::Empty => "Fill in the username and the password.",
+            Self::Username => "Enter the whole username, such as @name:example.org.",
             Self::Failed(failure) => match failure {
                 AddFailure::Address => {
                     "That is not a homeserver: enter a server name such as example.org, or its \
@@ -109,7 +123,10 @@ impl Problem {
                     "That homeserver cannot be used: it needs an https address, and an onion \
                      service needs Tor."
                 }
-                AddFailure::NoServer => "No Matrix homeserver answered there.",
+                AddFailure::NoServer => {
+                    "No Matrix homeserver was found there. If its address differs from the name \
+                     in the username, enter it as the homeserver address."
+                }
                 AddFailure::NoSlidingSync => {
                     "That homeserver does not support simplified sliding sync, which is needed \
                      to read rooms."
@@ -118,7 +135,7 @@ impl Problem {
                     "The setting network.require_tor is on, and this account would not use Tor. \
                      Nothing was sent."
                 }
-                AddFailure::Credentials => "The homeserver refused the user or the password.",
+                AddFailure::Credentials => "The homeserver refused the username or the password.",
                 AddFailure::TooManyTries => {
                     "The homeserver wants a pause before another try. Wait a few minutes."
                 }
@@ -131,6 +148,15 @@ impl Problem {
                     "No answer to the login came back, and the homeserver may have accepted it. \
                      Before another try, look in another client for a new device of this user \
                      and sign it out."
+                }
+                AddFailure::OtherUser => {
+                    "The homeserver logged in another user than the one entered, so this device \
+                     was signed out again. No account was added."
+                }
+                AddFailure::OtherUserSignedIn => {
+                    "The homeserver logged in another user than the one entered and did not take \
+                     the logout. No account was added here, but the other user's account lists a \
+                     new device: sign it out there."
                 }
                 AddFailure::SignedIn => {
                     "The homeserver accepted the login, but the account could not be set up \
@@ -159,8 +185,9 @@ pub(super) struct FormRef {
 pub(super) struct AddForm {
     /// Which of the window's forms it is.
     id: u64,
-    homeserver: Entity<InputState>,
     user: Entity<InputState>,
+    /// The homeserver's address, while its field is shown.
+    homeserver: Option<Entity<InputState>>,
     password: Entity<InputState>,
     /// Whether its login is out.
     sending: bool,
@@ -169,9 +196,27 @@ pub(super) struct AddForm {
 
 impl AddForm {
     /// The fields, top to bottom.
-    fn fields(&self) -> [&Entity<InputState>; 3] {
-        [&self.homeserver, &self.user, &self.password]
+    fn fields(&self) -> Vec<&Entity<InputState>> {
+        std::iter::once(&self.user)
+            .chain(&self.homeserver)
+            .chain(std::iter::once(&self.password))
+            .collect()
     }
+}
+
+/// The field for the homeserver's address in panel `panel`'s form.
+fn homeserver_field(
+    panel: u64,
+    window: &mut Window,
+    cx: &mut Context<'_, Workspace>,
+) -> Entity<InputState> {
+    field(
+        ("Homeserver address", "https://matrix.example.org"),
+        format!("kyubi.panel.account_manager.{panel}.add.homeserver"),
+        false,
+        window,
+        cx,
+    )
 }
 
 /// The account manager panels' forms.
@@ -193,10 +238,11 @@ impl AddForms {
 /// An open form, without its text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AddSnap {
-    /// How many characters the homeserver field holds.
-    pub homeserver_chars: usize,
-    /// How many characters the user field holds.
+    /// How many characters the username field holds.
     pub user_chars: usize,
+    /// How many characters the field for the homeserver's address holds,
+    /// while it is shown.
+    pub homeserver_chars: Option<usize>,
     /// Whether the password field holds anything.
     pub password: bool,
     /// Whether the login is out.
@@ -206,7 +252,7 @@ pub struct AddSnap {
 }
 
 /// A field of the form, named under the panel's `accessibility_id`. No
-/// field's value is exposed: the first two name a server and a user.
+/// field's value is exposed: the username and the address are identifiers.
 fn field(
     (label, placeholder): (&'static str, &'static str),
     id: String,
@@ -226,6 +272,13 @@ fn field(
         );
         state
     })
+}
+
+/// The server part of a whole user ID, as the core splits it (ID-5), or
+/// nothing when `user` is none.
+fn server_of(user: &str) -> Option<String> {
+    let id = UserId::parse(user).ok()?;
+    id.as_str().get(id.colon() + 1..).map(str::to_owned)
 }
 
 impl Workspace {
@@ -261,14 +314,13 @@ impl Workspace {
         let form = open.entry(panel).or_insert_with(|| {
             *opened += 1;
             let base = format!("kyubi.panel.account_manager.{panel}.add");
-            let homeserver = field(
-                ("Homeserver", "example.org"),
-                format!("{base}.homeserver"),
+            let user = field(
+                ("Username", "@name:example.org"),
+                format!("{base}.user"),
                 false,
                 window,
                 cx,
             );
-            let user = field(("User", "name"), format!("{base}.user"), false, window, cx);
             let password = field(
                 ("Password", ""),
                 format!("{base}.password"),
@@ -278,14 +330,14 @@ impl Workspace {
             );
             AddForm {
                 id: *opened,
-                homeserver,
                 user,
+                homeserver: None,
                 password,
                 sending: false,
                 problem: None,
             }
         });
-        let handle = form.homeserver.read(cx).focus_handle(cx);
+        let handle = form.user.read(cx).focus_handle(cx);
         window.focus(&handle, cx);
         self.data_revision += 1;
         cx.notify();
@@ -327,23 +379,40 @@ impl Workspace {
                 }
                 return;
             }
+            AddAct::ToggleHomeserver => {
+                // Focus follows the field: into it as it appears, and to the
+                // username rather than nowhere as it goes.
+                let field = match form.homeserver.take() {
+                    Some(_hidden) => form.user.clone(),
+                    None => form
+                        .homeserver
+                        .insert(homeserver_field(panel, window, cx))
+                        .clone(),
+                };
+                let handle = field.read(cx).focus_handle(cx);
+                window.focus(&handle, cx);
+            }
             AddAct::Submit => {
                 if form.sending {
                     self.status = Some("Refused: the login is running".into());
                     cx.notify();
                     return;
                 }
-                let homeserver = form.homeserver.read(cx).value().trim().to_owned();
                 let user = form.user.read(cx).value().trim().to_owned();
                 let password = form.password.read(cx).value().to_string();
-                if homeserver.is_empty() || user.is_empty() || password.is_empty() {
+                let address = form
+                    .homeserver
+                    .as_ref()
+                    .map(|field| field.read(cx).value().trim().to_owned())
+                    .filter(|address| !address.is_empty());
+                if user.is_empty() || password.is_empty() {
                     form.problem = Some(Problem::Empty);
-                } else {
+                } else if let Some(server) = server_of(&user) {
                     form.problem = None;
                     let field = form.password.clone();
                     field.update(cx, |state, cx| state.set_value("", window, cx));
                     let login = AddPassword {
-                        homeserver,
+                        homeserver: address.unwrap_or(server),
                         user,
                         password,
                     };
@@ -352,6 +421,8 @@ impl Workspace {
                     if let Some(form) = self.adding.get_mut(asked) {
                         form.sending = sending;
                     }
+                } else {
+                    form.problem = Some(Problem::Username);
                 }
             }
             AddAct::Cancel => {
@@ -371,7 +442,8 @@ impl Workspace {
     }
 
     /// The login of `form` added account `index`. While the form is still
-    /// open, it closes, the navigator browses the account, and focus stays
+    /// open, it closes, its account manager selects the account, the
+    /// navigator browses it, and focus stays
     /// in the panel the form was in; otherwise the user has gone on to
     /// something else, and only the status line tells.
     pub(super) fn account_added(
@@ -386,18 +458,31 @@ impl Workspace {
             return;
         }
         self.adding.open.remove(&form.panel);
+        self.select_in_manager(form.panel, index);
         self.browse_account(index, cx);
         if self.layout.focused_panel().raw() == form.panel {
             self.sync_focus(window, cx);
         }
     }
 
-    /// The login of `form` added no account: the form says why, with the
-    /// homeserver and the user kept, if it is still open.
-    pub(super) fn account_not_added(&mut self, form: FormRef, failure: AddFailure) {
-        if let Some(form) = self.adding.get_mut(form) {
-            form.sending = false;
-            form.problem = Some(Problem::Failed(failure));
+    /// The login of `form` added no account: the form says why, with all
+    /// but the password kept, if it is still open. When no server was found
+    /// it also shows the field for the server's address; focus stays where
+    /// it is.
+    pub(super) fn account_not_added(
+        &mut self,
+        asked: FormRef,
+        failure: AddFailure,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(form) = self.adding.get_mut(asked) else {
+            return;
+        };
+        form.sending = false;
+        form.problem = Some(Problem::Failed(failure));
+        if failure == AddFailure::NoServer && form.homeserver.is_none() {
+            form.homeserver = Some(homeserver_field(asked.panel, window, cx));
         }
     }
 
@@ -407,8 +492,8 @@ impl Workspace {
         self.adding.open.retain(|raw, _| live.contains(raw));
     }
 
-    /// A button with a word on it, in an account manager or the navigator:
-    /// `strong` for the one that carries on.
+    /// A button with a word on it, in an account manager, a verification
+    /// panel or the navigator: `strong` for the one that carries on.
     pub(super) fn text_button(
         &self,
         panel: u64,
@@ -417,13 +502,26 @@ impl Workspace {
         strong: bool,
         action: Box<dyn Action>,
     ) -> AnyElement {
+        self.text_button_for(panel, accessibility_id, label, strong, vec![action])
+    }
+
+    /// [`Self::text_button`] for a button that stands for several actions,
+    /// dispatched in order: one that selects what the next one acts on.
+    pub(super) fn text_button_for(
+        &self,
+        panel: u64,
+        accessibility_id: String,
+        label: &'static str,
+        strong: bool,
+        actions: Vec<Box<dyn Action>>,
+    ) -> AnyElement {
         let t = &self.tokens;
         div()
             .id(SharedString::from(accessibility_id.clone()))
             .role(Role::Button)
             .aria_label(label)
             .accessibility_id(accessibility_id)
-            .on_click(a11y::click_handler(Some(panel), action))
+            .on_click(click_all(panel, actions))
             .cursor_pointer()
             .flex_none()
             .px(px(12.))
@@ -439,8 +537,8 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// One field of the form under its label, in key context `context`.
-    fn add_field(
+    /// One field of a form under its label, in key context `context`.
+    pub(super) fn add_field(
         &self,
         label: &'static str,
         context: &'static str,
@@ -523,8 +621,12 @@ impl Workspace {
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(title),
                 )
-                .child(self.add_field("Homeserver", "AddAccountField", &form.homeserver))
-                .child(self.add_field("User", "AddAccountField", &form.user))
+                .child(self.add_field("Username", "AddAccountField", &form.user))
+                .children(
+                    form.homeserver
+                        .as_ref()
+                        .map(|f| self.add_field("Homeserver address", "AddAccountField", f)),
+                )
                 .child(self.add_field("Password", "AddAccountPassword", &form.password))
                 .child(
                     div()
@@ -563,6 +665,17 @@ impl Workspace {
                             false,
                             Box::new(actions::Cancel),
                         ))
+                        .child(self.text_button(
+                            p,
+                            format!("{base}.toggle_homeserver"),
+                            if form.homeserver.is_some() {
+                                "Find the server by name"
+                            } else {
+                                "Enter the server's address"
+                            },
+                            false,
+                            Box::new(actions::ToggleHomeserver),
+                        ))
                     }
                 }))
                 .into_any_element(),
@@ -574,8 +687,8 @@ impl Workspace {
         let form = self.adding.open.get(&p)?;
         let chars = |field: &Entity<InputState>| field.read(cx).value().chars().count();
         Some(AddSnap {
-            homeserver_chars: chars(&form.homeserver),
             user_chars: chars(&form.user),
+            homeserver_chars: form.homeserver.as_ref().map(chars),
             password: chars(&form.password) > 0,
             sending: form.sending,
             problem: form.problem.map(Problem::name),
@@ -584,11 +697,11 @@ impl Workspace {
 
     /// The fields of account manager `panel`'s form, for a view test.
     #[cfg(test)]
-    pub(super) fn add_fields(&self, panel: u64) -> Option<[Entity<InputState>; 3]> {
+    pub(super) fn add_fields(&self, panel: u64) -> Option<Vec<Entity<InputState>>> {
         self.adding
             .open
             .get(&panel)
-            .map(|f| f.fields().map(Clone::clone))
+            .map(|f| f.fields().into_iter().cloned().collect())
     }
 
     /// Account manager `panel`'s form as a login that is out holds it, for

@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 25,
+  "protocol_version": 26,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2922,15 +2922,18 @@ expression: schema
         "description": "The account manager's form for a new account, without what was typed.",
         "type": "object",
         "properties": {
-          "homeserver_chars": {
-            "description": "How many characters the homeserver field holds.",
+          "user_chars": {
+            "description": "How many characters the username field holds.",
             "type": "integer",
             "format": "uint",
             "minimum": 0
           },
-          "user_chars": {
-            "description": "How many characters the user field holds.",
-            "type": "integer",
+          "homeserver_chars": {
+            "description": "How many characters the field for the homeserver's address holds;\n`null` while the field is hidden.",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "uint",
             "minimum": 0
           },
@@ -2943,7 +2946,7 @@ expression: schema
             "type": "boolean"
           },
           "problem": {
-            "description": "Why the last try added no account: `empty`, `address`,\n`not_allowed`, `no_server`, `no_sliding_sync`, `tor_required`,\n`credentials`, `too_many_tries`, `no_password_login`, `closed`,\n`login`, `unclear`, `signed_in` or `local`.",
+            "description": "Why the last try added no account: `empty`, `username`, `address`,\n`not_allowed`, `no_server`, `no_sliding_sync`, `tor_required`,\n`credentials`, `too_many_tries`, `no_password_login`, `closed`,\n`login`, `unclear`, `other_user`, `signed_in` or `local`.",
             "type": [
               "string",
               "null"
@@ -2951,7 +2954,6 @@ expression: schema
           }
         },
         "required": [
-          "homeserver_chars",
           "user_chars",
           "password",
           "sending"

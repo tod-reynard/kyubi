@@ -74,8 +74,10 @@ pub fn reason_text(id: &str, resolution: Option<Resolution>) -> String {
 pub struct AccountLines<'a> {
     /// The account's position, from 1.
     pub account: usize,
-    /// Its label, as its marker shows it.
+    /// Its name for accessible labels.
     pub label: &'a str,
+    /// Its name to draw (D96).
+    pub drawn: &'a str,
     /// Its modules' lines.
     pub lines: Vec<FeatureLine>,
 }
@@ -137,7 +139,7 @@ pub fn render(accounts: &[AccountLines<'_>], panel: u64, t: &Tokens) -> AnyEleme
                     .role(Role::Heading)
                     .aria_label(a.label.to_owned())
                     .text_color(t.text)
-                    .child(a.label.to_owned()),
+                    .child(a.drawn.to_owned()),
             )
             .child(
                 div()

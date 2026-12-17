@@ -16,7 +16,9 @@ use std::sync::{Arc, Mutex};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::layout::OpenKind;
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorGone, Command};
-use kyubi_matrix::account::crypto::{FlowKey, RecoveryKey, SasEmoji, VerificationStep};
+use kyubi_matrix::account::crypto::{
+    CryptoError, DeviceStatus, FlowKey, RecoveryKey, SasEmoji, VerificationStep,
+};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::storage::AcctId;
 
@@ -39,6 +41,8 @@ struct Verifying {
     seen: Seen,
     /// The users `RequestMemberVerification` named, by key.
     asked: Arc<Mutex<Vec<u64>>>,
+    /// Whether the account has no other device to ask.
+    alone: bool,
 }
 
 impl AccountHandle for Verifying {
@@ -60,6 +64,15 @@ impl AccountHandle for Verifying {
                 }
                 let _answered = done.send(Ok(FlowKey(9)));
                 ("request_verification", None)
+            }
+            Command::RequestOwnVerification { done } => {
+                let answer = if self.alone {
+                    Err(CryptoError::NoOtherDevice)
+                } else {
+                    Ok(FlowKey(9))
+                };
+                let _answered = done.send(answer);
+                ("request_own_verification", None)
             }
             Command::EnableRecovery { done } => {
                 let _answered = done.send(Ok(RecoveryKey::from_text(KEY.to_owned())));
@@ -159,6 +172,7 @@ fn a_verification_is_accepted_and_its_emoji_confirmed(cx: &mut TestAppContext) {
         acct: AcctId::new_random(),
         seen: Arc::clone(&sent),
         asked: Arc::default(),
+        alone: false,
     });
     let (workspace, cx) = workspace(cx, handle);
     open(&workspace, cx);
@@ -176,18 +190,13 @@ fn a_verification_is_accepted_and_its_emoji_confirmed(cx: &mut TestAppContext) {
     assert_eq!(snap.flows[0].own_user, Some(true));
     assert_eq!(snap.flows[0].actions, ["accept", "cancel"]);
 
-    // Nothing is selected, so nothing is sent.
-    cx.dispatch_action(verification::Accept);
-    cx.run_until_parked();
-    assert_eq!(seen(&sent), [] as [&str; 0]);
-
-    cx.dispatch_action(verification::SelectNext);
-    cx.run_until_parked();
-    assert_eq!(panel(&workspace, cx).selected, Some(3));
-    // The core refuses a confirmation before emoji are shown (KV-2).
+    // The core refuses a confirmation before emoji are shown (KV-2). With
+    // nothing selected, an action is for the only verification there is.
+    assert_eq!(panel(&workspace, cx).selected, None);
     cx.dispatch_action(verification::Confirm);
     cx.run_until_parked();
     assert_eq!(seen(&sent), [] as [&str; 0]);
+    assert_eq!(panel(&workspace, cx).selected, Some(3));
     cx.dispatch_action(verification::Accept);
     cx.run_until_parked();
     assert_eq!(seen(&sent), ["accept"]);
@@ -277,6 +286,7 @@ fn the_secret_clear_step_reads_its_setting(cx: &mut TestAppContext) {
         acct: AcctId::new_random(),
         seen: Seen::default(),
         asked: Arc::default(),
+        alone: false,
     });
     let (workspace, cx) = workspace(cx, handle);
     let clipboard = Rc::new(FakeClipboard::default());
@@ -320,6 +330,7 @@ fn the_recovery_key_is_shown_once_and_never_snapshotted(cx: &mut TestAppContext)
         acct: AcctId::new_random(),
         seen: Arc::clone(&sent),
         asked: Arc::default(),
+        alone: false,
     });
     let (workspace, cx) = workspace(cx, handle);
     let clipboard = Rc::new(FakeClipboard::default());
@@ -377,6 +388,101 @@ fn the_recovery_key_is_shown_once_and_never_snapshotted(cx: &mut TestAppContext)
     assert_eq!(seen(&sent), ["enable_recovery", "recover"]);
 }
 
+/// `verification::VerifyDevice` asks the account's own other devices, and
+/// the flow the actor answers with is this device's own, waits for them and
+/// is selected, so the next action is on it.
+#[gpui::test]
+fn this_device_asks_the_accounts_others_to_verify_it(cx: &mut TestAppContext) {
+    let sent = Seen::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Verifying {
+        acct: AcctId::new_random(),
+        seen: Arc::clone(&sent),
+        asked: Arc::default(),
+        alone: false,
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    open(&workspace, cx);
+    cx.dispatch_action(verification::VerifyDevice);
+    cx.run_until_parked();
+    let snap = panel(&workspace, cx);
+    assert_eq!(snap.flows.len(), 1);
+    assert_eq!(snap.flows[0].step, "created");
+    assert!(snap.flows[0].outgoing);
+    assert_eq!(snap.flows[0].own_user, Some(true));
+    assert_eq!(snap.selected, Some(9));
+    cx.dispatch_action(verification::Cancel);
+    cx.run_until_parked();
+    assert_eq!(seen(&sent), ["request_own_verification", "cancel"]);
+}
+
+/// With no other device to ask, the status line says to use the recovery
+/// key, and no flow appears.
+#[gpui::test]
+fn an_only_device_is_told_to_use_the_recovery_key(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Verifying {
+        acct: AcctId::new_random(),
+        seen: Seen::default(),
+        asked: Arc::default(),
+        alone: true,
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    open(&workspace, cx);
+    cx.dispatch_action(verification::VerifyDevice);
+    cx.run_until_parked();
+    assert!(panel(&workspace, cx).flows.is_empty());
+    let status = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.status.as_ref().map(super::status::StatusLine::text)
+    });
+    assert!(
+        status.is_some_and(|s| s.contains("use the recovery key")),
+        "the status line says why"
+    );
+}
+
+/// The navigator says when the browsed account's device is not verified or
+/// another device asks to verify, until the account's verification panel is
+/// open; and `verification::Open` in an account manager that has nothing
+/// selected opens the panel of the only account.
+#[gpui::test]
+fn the_window_leads_to_an_unverified_device(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Verifying {
+        acct: AcctId::new_random(),
+        seen: Seen::default(),
+        asked: Arc::default(),
+        alone: false,
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let banner = |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).verify_banner());
+    assert_eq!(banner(cx), None, "nothing is known yet");
+    workspace.update(cx, |ws, cx| {
+        ws.verification_event(0, AccountEvent::Device(DeviceStatus::Unverified), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(banner(cx), Some(("This device is not verified", "Verify")));
+    step(
+        &workspace,
+        cx,
+        VerificationStep::Requested { own_user: true },
+    );
+    assert_eq!(
+        banner(cx),
+        Some(("A verification request is waiting", "Show it"))
+    );
+
+    cx.dispatch_action(crate::actions::OpenAccountManager);
+    cx.run_until_parked();
+    cx.dispatch_action(verification::Open::default());
+    cx.run_until_parked();
+    assert_eq!(panel(&workspace, cx).account, 1);
+    assert_eq!(banner(cx), None, "the panel says it now");
+    workspace.update(cx, |ws, cx| {
+        ws.verification_event(0, AccountEvent::Device(DeviceStatus::Verified), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(panel(&workspace, cx).device, "verified");
+}
+
 /// `members::RequestVerification` asks the selected member to verify,
 /// through the members view's account and by the member's key, and opens
 /// the account's verification panel, where the flow the actor answered
@@ -391,6 +497,7 @@ fn a_member_is_asked_to_verify_from_the_members_view(cx: &mut TestAppContext) {
         acct: AcctId::new_random(),
         seen: Arc::clone(&sent),
         asked: Arc::clone(&asked),
+        alone: false,
     });
     let (workspace, cx) = workspace(cx, handle);
     workspace.update_in(cx, |ws, window, cx| {

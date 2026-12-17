@@ -39,6 +39,7 @@ use kyubi_matrix::account::spaces::{JoinedRoom, SpaceRef, space_reply};
 
 use super::Workspace;
 use super::room_picker::RoomPicker;
+use crate::accounts::Text;
 use crate::snapshot::SpaceEditSnap;
 
 /// What an edit of a space's children does.
@@ -378,7 +379,7 @@ impl Workspace {
         let Some(model) = self.accounts.get(editor) else {
             return Err(HostError::NotHere);
         };
-        let label = model.label.clone();
+        let name = Text::new(|reader| model.name(reader).to_owned());
         let (done, answer) = space_reply::<Vec<JoinedRoom>>();
         if model.handle.command(Command::JoinedRooms { done }).is_err() {
             self.refuse("Refused: the account has stopped", cx);
@@ -399,8 +400,8 @@ impl Workspace {
                 }
                 let workspace = cx.entity().downgrade();
                 let mode = this.mode;
-                let picker = cx
-                    .new(|cx| RoomPicker::new(workspace, context, rooms, &label, mode, window, cx));
+                let picker =
+                    cx.new(|cx| RoomPicker::new(workspace, context, rooms, name, mode, window, cx));
                 picker.update(cx, |p, cx| p.focus(window, cx));
                 this.room_picker = Some(picker);
                 if let Some(edit) = this

@@ -6285,11 +6285,12 @@ shown for the event.
   (owned by
   [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)).
   At `generic`, the default, it carries the fixed text "New message" and
-  the local account label only, with no sender and no body. At `sender`
-  it may add the sender but no body. Only `full` may carry message text,
-  and then only as `content_allowed` permits for an encrypted room. The
-  owning document does not define `content_allowed`; it is specified
-  here as two functions, flagged for the owner
+  the account's name only (its user ID since D96, which the shell puts
+  in), with no sender and no body. At `sender` it may add the sender but
+  no body. Only `full` may carry message text, and then only as
+  `content_allowed` permits for an encrypted room. The owning document
+  does not define `content_allowed`; it is specified here as two
+  functions, flagged for the owner
   ([Q136](open-questions.md#for-the-user)): `spec_shows_sender`, from
   the `sender` level up, and `spec_shows_body`, at `full` and never for
   an encrypted room, which is the literal reading of "no content for

@@ -65,7 +65,8 @@ pub struct PasswordLogin {
     /// The server name or homeserver URL as the user typed it; the login
     /// resolves it (`.well-known` discovery).
     pub homeserver: String,
-    /// The user name or full user ID.
+    /// The user name or full user ID. A login that gives another user than
+    /// a full user ID names adds no account.
     pub user: String,
     /// The password; dropped once the login and the SDK's encryption setup,
     /// which answers the server's challenge with it, are over and the
@@ -86,6 +87,8 @@ impl std::fmt::Debug for PasswordLogin {
 pub struct Started {
     /// The account's `acct-id`.
     pub acct: AcctId,
+    /// Its user ID, for the window to draw and nothing else (D92).
+    pub user_id: Option<String>,
     /// The actor's handle.
     pub handle: ActorHandle,
     /// The actor's events, for the UI to drain.
@@ -161,6 +164,12 @@ pub enum AddFailure {
     /// No answer to the login was read, so the server may have accepted it
     /// and hold a new device of the user's.
     Unclear,
+    /// The server logged in another user than the one typed, and signed the
+    /// new device out again.
+    OtherUser,
+    /// The server logged in another user than the one typed, and did not
+    /// take the logout, so it holds a new device of that other user's.
+    OtherUserSignedIn,
     /// The server accepted the login, so it holds a new device of the
     /// user's, and the account could not be kept here.
     SignedIn,
@@ -184,6 +193,8 @@ impl AddFailure {
             Self::Closed => "closed",
             Self::Login => "login",
             Self::Unclear => "unclear",
+            Self::OtherUser => "other_user",
+            Self::OtherUserSignedIn => "other_user_signed_in",
             Self::SignedIn => "signed_in",
             Self::Local => "local",
         }
@@ -232,6 +243,10 @@ impl AddError {
             }
             // A dropped task may have been past the login or not.
             Self::Dropped => AddFailure::Unclear,
+            Self::Login(LoginError::OtherUser { signed_out: true }) => AddFailure::OtherUser,
+            Self::Login(LoginError::OtherUser { signed_out: false }) => {
+                AddFailure::OtherUserSignedIn
+            }
             Self::Login(
                 LoginError::Accepted(_) | LoginError::NoSession | LoginError::Restore(_),
             )
@@ -248,6 +263,7 @@ impl AddError {
             Self::Key(_) => "key",
             Self::Login(LoginError::Build(_)) => "client",
             Self::Login(LoginError::Rejected(_)) => "login",
+            Self::Login(LoginError::OtherUser { .. }) => "user",
             Self::Login(_) => "account_client",
             Self::TorRequired => "require_tor",
             Self::Session(_) => "session",
@@ -309,6 +325,9 @@ pub struct RestoreInputs {
 pub struct Restored {
     /// The account's `acct-id`.
     pub acct: AcctId,
+    /// Its user ID, for the window to draw and nothing else (D92); `None`
+    /// when its session was not read (a paused or locked account).
+    pub user_id: Option<String>,
     /// Its handle, which works from the start: commands wait until its
     /// actor runs, and are answered as by a gone actor when it never does
     /// in this run (paused, locked, or stopped before it started).
@@ -779,6 +798,9 @@ async fn restore_all(
         let first = state.get();
         listed.push(Restored {
             acct: entry.acct,
+            user_id: keys
+                .as_ref()
+                .map(|(_key, session)| session_user(session).to_string()),
             handle,
             events,
             state: first,
@@ -1084,6 +1106,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         key,
     };
     key_pool.register(acct, &login.profile, added.order);
+    let user_id = client.user_id().map(ToString::to_string);
     if let Some(user) = client.user_id() {
         own_users.record(acct, &login.profile, user);
     }
@@ -1114,6 +1137,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
     };
     Ok(Started {
         acct,
+        user_id,
         handle,
         events,
         homeserver: resolved,

@@ -43,6 +43,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, Shield, TimelineRo
 
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
+use crate::accounts::Reader;
 use crate::clipboard;
 use crate::snapshot::ModelSnap;
 
@@ -348,10 +349,10 @@ impl Workspace {
 
     /// The tab title and accessible label of a source panel of (`account`,
     /// `room`).
-    pub(super) fn source_title(&self, account: usize, room: RoomKey) -> String {
+    pub(super) fn source_title(&self, reader: Reader, account: usize, room: RoomKey) -> String {
         self.accounts.get(account).map_or_else(
             || "Source".to_owned(),
-            |a| format!("Source in {} - {}", a.room_name(room), a.label),
+            |a| format!("Source in {} - {}", a.room_name(room), a.name(reader)),
         )
     }
 

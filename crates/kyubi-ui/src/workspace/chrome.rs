@@ -22,7 +22,7 @@ use kyubi_matrix::account::actor::AccountState;
 use super::navigator_view::tip;
 use super::{PanelKind, Workspace, node_name, region_name};
 use crate::a11y;
-use crate::accounts;
+use crate::accounts::{self, Reader, Text};
 use crate::actions::{self, Side};
 use crate::assets::{Icon, MONO, icon};
 use crate::theme::{RADIUS_CONTROL, scaled};
@@ -279,7 +279,7 @@ impl Workspace {
             PanelKind::View(_)
             | PanelKind::Settings(_)
             | PanelKind::SpaceBrowser(_)
-            | PanelKind::Verification(_) => self.panel_title(panel),
+            | PanelKind::Verification(_) => self.title_for(Reader::Eye, panel),
         }
     }
 
@@ -297,7 +297,7 @@ impl Workspace {
             let tab = div()
                 .id(SharedString::from(format!("tab-{p}")))
                 .role(Role::Tab)
-                .aria_label(title.clone())
+                .aria_label(title)
                 .aria_selected(shown)
                 .aria_position_in_set(i + 1)
                 .aria_size_of_set(count)
@@ -322,7 +322,7 @@ impl Workspace {
                 .filter(|_| self.panel_room(*panel).is_some())
                 .map(|account| self.account_avatar(account, 15.));
             tab.on_mouse_up(MouseButton::Middle, move |_, window, cx| close(window, cx))
-                .tooltip(tip(title))
+                .tooltip(tip(self.title_for(Reader::Eye, *panel)))
                 .cursor_pointer()
                 .relative()
                 .flex_none()
@@ -405,7 +405,7 @@ impl Workspace {
     /// The status line: the focused view, what the last action said or else
     /// what is focused, the keys that lead on from here, and at the right
     /// the accounts with how each reaches its server.
-    pub(super) fn render_status_line(&self, status: &SharedString) -> AnyElement {
+    pub(super) fn render_status_line(&self, status: &Text) -> AnyElement {
         let t = &self.tokens;
         let focused = self.layout.focused_panel();
         let view = self.focused_view_title(focused);
@@ -472,12 +472,12 @@ impl Workspace {
                 div()
                     .id("status-line")
                     .role(Role::Status)
-                    .aria_label(status.clone())
+                    .aria_label(status.label.clone())
                     .accessibility_id("kyubi.status")
                     .min_w_0()
                     .truncate()
                     .text_color(t.text)
-                    .child(status.clone()),
+                    .child(status.drawn.clone()),
             )
             .children(hints)
             .child(self.render_announcer())

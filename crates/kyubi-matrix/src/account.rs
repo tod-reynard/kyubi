@@ -45,23 +45,32 @@ pub mod threads;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use kyubi_core::egress::{Destination, EgressPermit, EgressSettings, OsFetch, Stage, Transport};
 use kyubi_core::network::{Environment, PolicyRefusals, UrlParts};
 use kyubi_net::tor::{TorLease, TorUnavailable};
 use kyubi_net::{ClientInputs, ConnectGate, SocksEndpoint, SocksSlots, TorAccess};
 use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
+use matrix_sdk::ruma::api::client::uiaa::{
+    AuthData, MatrixUserIdentifier, Password, UserIdentifier,
+};
 use matrix_sdk::sliding_sync::VersionBuilder;
 use matrix_sdk::{AuthSession, Client, ClientBuildError, SqliteStoreConfig, ThreadingSupport};
 use matrix_sdk_base::crypto::{CollectStrategy, DecryptionSettings, TrustRequirement};
 
 use self::avatars::AuthenticatedMedia;
+use crate::log_events;
 use crate::storage::{AcctId, NetworkPolicy, StoreKey, StoredSession};
 
 /// `network.default_policy`, at its default `direct` until the settings system
 /// exists (M3; [configuration.md](../../docs/configuration.md)).
 pub const DEFAULT_POLICY_DEFAULT: kyubi_core::egress::NetworkPolicy =
     kyubi_core::egress::NetworkPolicy::Direct;
+
+/// How long a login that gave another user than the one typed waits for
+/// the server to take the new device's logout.
+const SIGN_OUT_LIMIT: Duration = Duration::from_secs(20);
 
 /// An account's directories: the state and crypto stores under
 /// `<data>/accounts/<acct-id>/sdk/`, the event-cache and media stores under
@@ -555,13 +564,15 @@ async fn build_client_telling(
         .sqlite_store_with_config_and_cache_path(store, Some(&spec.dirs.cache))
         .sliding_sync_version_builder(version_builder)
         .handle_refresh_tokens()
-        // Every account gets a cross-signing identity and a key backup at
-        // login, and downloads backed-up keys as `encryption.backup_download`
-        // says (accounts-and-crypto.md, Settings fixed when the Client is
-        // built).
+        // Every account gets a cross-signing identity and a key backup, and
+        // downloads backed-up keys as `encryption.backup_download` says
+        // (accounts-and-crypto.md, Settings fixed when the Client is built).
+        // The onboarding client makes neither by itself: the SDK would start
+        // on them as the login is answered, before `login_password` has seen
+        // whose account it is.
         .with_encryption_settings(EncryptionSettings {
-            auto_enable_cross_signing: true,
-            auto_enable_backups: true,
+            auto_enable_cross_signing: matches!(spec.stage, Stage::Account),
+            auto_enable_backups: matches!(spec.stage, Stage::Account),
             backup_download_strategy: spec.backup_download.strategy(),
         })
         // MSC4153: kyubi's default for `encryption.send_to`, and the
@@ -631,6 +642,13 @@ pub enum LoginError {
     /// server holds the new device.
     #[error("the account could not be set up after the login")]
     Accepted(#[source] Box<LoginError>),
+    /// The server logged in another user than the whole user ID that was
+    /// typed. `signed_out` says whether its new device was signed out again.
+    #[error("the server logged in another user than the one typed")]
+    OtherUser {
+        /// Whether the server took the logout of the new device.
+        signed_out: bool,
+    },
     /// Restoring the session on the account's own client failed.
     #[error("the session could not be restored")]
     Restore(#[source] Box<matrix_sdk::Error>),
@@ -656,9 +674,13 @@ pub fn resolved_homeserver(typed: &str, client: &Client) -> String {
 /// the homeserver it resolved to ([`resolved_homeserver`] on the returned
 /// client gives the URL to record).
 /// The onboarding client logs in, sending no `initial_device_display_name`
-/// (D23), and finishes the SDK's encryption setup; it is then dropped, and
-/// the account's client is built from the same stores on the account stage
-/// and restores the session.
+/// (D23), and gives the account a cross-signing identity if it has none; it
+/// is then dropped, and the account's client is built from the same stores
+/// on the account stage, restores the session and sets up the key backup.
+/// When `user` is a whole user ID, it is also what the login is checked
+/// against: a server that answers with another user's session has the new
+/// device signed out again, and nothing is created on that user's account.
+/// The attempt's store directories stay, as after any failed add.
 /// `tell` hears each host before the first request to it, the server part
 /// of `user` when it is a whole user ID, and the server part of the user ID
 /// the server answered with, each without a port.
@@ -666,15 +688,18 @@ pub fn resolved_homeserver(typed: &str, client: &Client) -> String {
 /// # Errors
 ///
 /// When the onboarding client cannot be built or the server refuses the
-/// login; and [`LoginError::Accepted`] when the server accepted it and the
-/// session is missing, or the account's client cannot be built or restored.
+/// login; [`LoginError::OtherUser`] when it logged in another user than the
+/// one typed; and [`LoginError::Accepted`] when the server accepted it and
+/// the session is missing, or the account's client cannot be built or
+/// restored.
 pub async fn login_password(
     spec: &ClientSpec<'_>,
     user: &str,
     password: &str,
     tell: TellHost<'_>,
 ) -> Result<(Client, StoredSession), LoginError> {
-    if let Ok(typed) = ruma::UserId::parse(user) {
+    let typed = ruma::UserId::parse(user).ok();
+    if let Some(typed) = &typed {
         tell(typed.server_name().host());
     }
     // The onboarding client has no store of its own yet to read versions
@@ -696,17 +721,38 @@ pub async fn login_password(
         return Err(LoginError::Accepted(Box::new(LoginError::NoSession)));
     };
     tell(session.meta.user_id.server_name().host());
-    // The SDK's encryption setup runs in a task it spawned at login: the
-    // cross-signing bootstrap, with the only copy of the password it can
-    // answer the server's challenge with, then the backup and recovery
-    // setup. The task holds its own handle on this client, so it finishes
-    // here, on the onboarding route, before the account's client opens the
-    // same stores; left running, it would write them beside that client's
-    // own machine.
-    client
-        .encryption()
-        .wait_for_e2ee_initialization_tasks()
-        .await;
+    // A name typed in capitals is the same user: server names ignore letter
+    // case, and a localpart made today has no capitals (Matrix appendices,
+    // User identifiers).
+    let given = session.meta.user_id.as_str();
+    if user.starts_with('@') && !user.eq_ignore_ascii_case(given) {
+        // The SDK asks again for as long as the server answers with a
+        // failure of its own, so the wait has an end here.
+        let signed_out = tokio::time::timeout(SIGN_OUT_LIMIT, client.matrix_auth().logout())
+            .await
+            .is_ok_and(|answer| answer.is_ok());
+        return Err(LoginError::OtherUser { signed_out });
+    }
+    // The task the SDK spawned at login reads how the account's encryption
+    // stands. It holds its own handle on this client, so it finishes here,
+    // before the account's client opens the same stores; left running, it
+    // would write them beside that client's own machine.
+    let encryption = client.encryption();
+    encryption.wait_for_e2ee_initialization_tasks().await;
+    // The identity is made here, where the password is at hand to answer
+    // the server's challenge with. Without it the account works, with its
+    // device unverified, so a failure ends nothing.
+    let auth = AuthData::Password(Password::new(
+        UserIdentifier::Matrix(MatrixUserIdentifier::new(given.to_owned())),
+        password.to_owned(),
+    ));
+    if encryption
+        .bootstrap_cross_signing_if_needed(Some(auth))
+        .await
+        .is_err()
+    {
+        tracing::warn!(name: log_events::ACCOUNT_IDENTITY_FAILED, "no identity made");
+    }
     // The homeserver discovery resolved, which the core admitted; the
     // account's client talks to it and the registry records it.
     let homeserver = resolved_homeserver(spec.homeserver, &client);

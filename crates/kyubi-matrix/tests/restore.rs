@@ -636,6 +636,123 @@ fn a_failed_add_says_whether_the_server_accepted_the_login() {
     });
 }
 
+/// A login that gives another user than the whole user ID that was typed
+/// adds no account: the new device is signed out again and the add is told
+/// as such, or as another user still signed in when the server does not
+/// take the logout. Nothing is made on the other user's account, though it
+/// has no cross-signing identity and the server would take one. The same
+/// user in other letter case is the one typed, and gets an identity.
+#[test]
+fn a_login_as_another_user_is_signed_out_again() {
+    use matrix_sdk::test_utils::wiremock::matchers::{method, path};
+    use matrix_sdk::test_utils::wiremock::{Mock, Request, ResponseTemplate};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    run(async {
+        for (typed, logout, wanted, logouts) in [
+            (
+                "@someone.else:example.org",
+                200,
+                Some(AddFailure::OtherUser),
+                1,
+            ),
+            (
+                "@someone.else:example.org",
+                500,
+                Some(AddFailure::OtherUserSignedIn),
+                1,
+            ),
+            ("@Restore:example.org", 200, None, 0),
+        ] {
+            let temp = Temp::new("other-user");
+            let store = Arc::new(MemoryStore::default());
+            let server = MatrixMockServer::new().await;
+            server
+                .mock_versions()
+                .with_simplified_sliding_sync()
+                .ok()
+                .mount()
+                .await;
+            server.mock_who_am_i().ok().mount().await;
+            Mock::given(method("POST"))
+                .and(path("/_matrix/client/v3/login"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "user_id": "@restore:example.org",
+                    "access_token": "synthetic-token",
+                    "device_id": "SYNTHETIC"
+                })))
+                .mount(server.server())
+                .await;
+            let empty = |body| ResponseTemplate::new(200).set_body_json(body);
+            for (keys, body) in [
+                ("query", json!({ "device_keys": {}, "failures": {} })),
+                ("upload", json!({ "one_time_key_counts": {} })),
+                ("signatures/upload", json!({ "failures": {} })),
+            ] {
+                Mock::given(method("POST"))
+                    .and(path(format!("/_matrix/client/v3/keys/{keys}")))
+                    .respond_with(empty(body))
+                    .mount(server.server())
+                    .await;
+            }
+            let identities = Arc::new(AtomicUsize::new(0));
+            let made = Arc::clone(&identities);
+            Mock::given(method("POST"))
+                .and(path("/_matrix/client/v3/keys/device_signing/upload"))
+                .respond_with(move |_: &Request| {
+                    made.fetch_add(1, Ordering::SeqCst);
+                    ResponseTemplate::new(200).set_body_json(json!({}))
+                })
+                .mount(server.server())
+                .await;
+            let asked = Arc::new(AtomicUsize::new(0));
+            let seen = Arc::clone(&asked);
+            Mock::given(method("POST"))
+                .and(path("/_matrix/client/v3/logout"))
+                .respond_with(move |_: &Request| {
+                    seen.fetch_add(1, Ordering::SeqCst);
+                    ResponseTemplate::new(logout).set_body_json(json!({}))
+                })
+                .mount(server.server())
+                .await;
+            let homeserver = server.uri();
+            let added = step(
+                "the add is answered",
+                manager(&temp, &store, std::slice::from_ref(&homeserver)).add_password(
+                    PasswordLogin {
+                        homeserver: homeserver.clone(),
+                        user: typed.to_owned(),
+                        password: "synthetic".to_owned(),
+                        profile: DEFAULT_PROFILE.to_owned(),
+                    },
+                ),
+            )
+            .await
+            .expect("answered");
+            match added {
+                Ok(started) => {
+                    assert_eq!(wanted, None, "{typed} {logout}");
+                    assert_eq!(started.user_id.as_deref(), Some("@restore:example.org"));
+                    stop("the added actor stops", &started.handle).await;
+                }
+                Err(e) => assert_eq!(Some(e.failure()), wanted, "{typed} {logout}"),
+            }
+            let asked = asked.load(Ordering::SeqCst);
+            if logouts == 0 {
+                assert_eq!(asked, 0, "the device is kept");
+                assert_ne!(identities.load(Ordering::SeqCst), 0, "an identity is made");
+            } else {
+                assert_ne!(asked, 0, "the device is signed out");
+                assert_eq!(
+                    identities.load(Ordering::SeqCst),
+                    0,
+                    "nothing is made on the other user's account"
+                );
+            }
+        }
+    });
+}
+
 /// Q71 and the state-at-rest item: an account added through the account
 /// manager restores after a restart, with its stores opened under its own
 /// key, while its server is gone: the client is built from the store's

@@ -576,6 +576,7 @@ fn rows() -> Vec<Row> {
             vim("shift-a", verification::AcceptSas, VERIFY),
             vim("y", verification::Confirm, VERIFY),
             vim("x", verification::Cancel, VERIFY),
+            vim("v", verification::VerifyDevice, VERIFY),
             vim("shift-r", verification::SetUpRecovery, VERIFY),
             vim("e", verification::EnterRecoveryKey, VERIFY),
             vim("c", verification::CopyRecoveryKey, KEY_SHOWN),
@@ -666,6 +667,7 @@ fn rows() -> Vec<Row> {
             [
                 both("tab", add::NextField, field),
                 both("shift-tab", add::PrevField, field),
+                both("alt-h", add::ToggleHomeserver, field),
                 both("escape", add::Cancel, field),
             ]
         }));

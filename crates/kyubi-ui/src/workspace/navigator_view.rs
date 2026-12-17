@@ -101,6 +101,7 @@ impl Workspace {
                             .min_h_0()
                             .bg(t.surface)
                             .child(self.render_tree_head(p))
+                            .children(self.render_verify_banner(p))
                             .children(self.render_nav_filter(p))
                             .child(self.render_tree(p, &label, cx))
                             .children(self.render_on_screen(p))
@@ -180,10 +181,11 @@ impl Workspace {
             a.rooms.iter().map(|r| r.highlights),
             a.muted,
         )]);
-        let said = match &a.own_profile {
-            Some(own) => format!("{label}\n{}", own.user_id),
-            None => label.clone(),
-        };
+        let said = format!(
+            "{}, {}{marks}",
+            a.drawn_name(),
+            accounts::state_name(a.state)
+        );
         let browse = navigator::BrowseAccount { account: i + 1 };
         // A layer of its own: GPUI draws an element's border over its
         // children, and the marks on the corners go over the ring.

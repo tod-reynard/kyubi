@@ -2787,3 +2787,35 @@ table.
 Reason: `quick` and `fast` each named a speed, relative to a recipe that
 was slower at the time, and said nothing about what ran. `just check`
 now means about what `cargo check` leads one to expect.
+
+### D96. An account is called by its user ID (accepted)
+
+The owner asked for it on 2026-12-17: an account has a name already, its
+user ID, and one field takes it at login. It goes further than
+[D92](#decision-records), which drew the user ID only where a name could
+be mistaken.
+
+- **The window draws the user ID** wherever it named an account by the
+  registry's label: the navigator, tabs, headers, dialogs, the status
+  line and the title of a desktop notification. A notification that
+  several accounts share has their labels, so that no record handed to
+  the OS says which user IDs are one person's. Beside the account's own
+  avatar its display name may stand instead, as before. A short tag
+  (`accounts.marker_tag`) still replaces the name where one is set.
+- **"Account N" is what the accessibility tree and the snapshot say**,
+  and what is drawn while the user ID is not known, as for an account
+  that is paused or locked. D92's rule stands: the ID is in no
+  accessible label, snapshot, `Debug` output or log, so something
+  neutral has to name the account there. The registry's `label` holds
+  nothing else, and there is no nickname to set.
+- **The login checks it.** The form for a new account asks for the whole
+  user ID. The homeserver is found from it, and an address is typed only
+  where the server's name does not lead to it. If the server signs in
+  another user than the one typed, kyubi logs that session out again,
+  creates nothing on that user's account and adds none here.
+
+Reason: "Account N" was an early default (2026-12-01), proposed so that
+the user ID would not reach the registry unless the user typed it. The
+registry is sealed in any case (D32), the rename that would have made
+the label useful was never built, and a number says nothing about which
+account it is.

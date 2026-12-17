@@ -29,6 +29,7 @@ use kyubi_matrix::storage::AcctId;
 
 use super::send_as::PendingSend;
 use super::{PanelKind, Workspace};
+use crate::accounts::Reader;
 
 /// A timeline panel's own state beside its composer.
 #[derive(Default)]
@@ -505,9 +506,9 @@ pub(super) fn confirm_text(act: &Act, this: &str, by: &str) -> String {
 }
 
 impl Workspace {
-    /// The place on the rail (from 1) and label of the account `by`, as
-    /// this window shows it.
-    pub(super) fn decrypter(&self, by: AcctId) -> (Option<usize>, String) {
+    /// The place on the rail (from 1) and name of the account `by`, as
+    /// `reader` knows it.
+    pub(super) fn decrypter(&self, reader: Reader, by: AcctId) -> (Option<usize>, String) {
         self.accounts.iter().position(|a| a.acct == by).map_or_else(
             || (None, "another account".to_owned()),
             |i| {
@@ -515,7 +516,7 @@ impl Workspace {
                     Some(i + 1),
                     self.accounts
                         .get(i)
-                        .map_or_else(String::new, |a| a.label.clone()),
+                        .map_or_else(String::new, |a| a.name(reader).to_owned()),
                 )
             },
         )

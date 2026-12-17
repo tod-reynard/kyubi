@@ -58,6 +58,7 @@ use super::send_as::{PendingSend, SEND_WAITS};
 use super::status::StatusLine;
 use super::timeline_view::RowFrame;
 use super::{PanelKind, Workspace, move_in};
+use crate::accounts::Reader;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{ModelSnap, RowSnap, SendAsSnap, ThreadEntrySnap};
 use crate::views::ViewKind;
@@ -1894,11 +1895,15 @@ impl Workspace {
     /// What thread panel `panel` waits to send, as snapshots name it:
     /// `thread_reply`, the module's kind of a send held in it, or
     /// `pooled_thread_reply`; and the text of the dialog it waits behind.
-    fn thread_send_waiting(&self, panel: PanelId) -> Option<(&'static str, String)> {
+    fn thread_send_waiting(
+        &self,
+        reader: Reader,
+        panel: PanelId,
+    ) -> Option<(&'static str, String)> {
         let PanelKind::Thread(account, room, thread) = self.panel_kind(panel) else {
             return None;
         };
-        let label = &self.accounts.get(account)?.label;
+        let label = self.accounts.get(account)?.name(reader);
         match self
             .threads
             .panels
@@ -1915,7 +1920,7 @@ impl Workspace {
                 | PendingSend::Attachment { .. },
             ) => Some(("thread_reply", super::send_as::confirm_text(label))),
             ThreadWaiting::PooledRoot { .. } => {
-                let by = self.root_decrypter(account, room, thread);
+                let by = self.root_decrypter(reader, account, room, thread);
                 Some((
                     POOLED_THREAD_REPLY,
                     super::row_actions::confirm_text(&Act::Reply, label, &by),
@@ -1924,10 +1929,16 @@ impl Workspace {
         }
     }
 
-    /// The label of the account whose keys decrypted the thread's root, as
+    /// The name of the account whose keys decrypted the thread's root, as
     /// the root's row in the room's loaded timeline is marked; "another
     /// account" when the root is not loaded there.
-    fn root_decrypter(&self, account: usize, room: RoomKey, thread: ThreadKey) -> String {
+    fn root_decrypter(
+        &self,
+        reader: Reader,
+        account: usize,
+        room: RoomKey,
+        thread: ThreadKey,
+    ) -> String {
         let by = self
             .accounts
             .get(account)
@@ -1942,7 +1953,10 @@ impl Workspace {
                     _ => None,
                 })
             });
-        by.map_or_else(|| "another account".to_owned(), |by| self.decrypter(by).1)
+        by.map_or_else(
+            || "another account".to_owned(),
+            |by| self.decrypter(reader, by).1,
+        )
     }
 
     /// Keeps a module's send in thread panel `panel` behind the panel's
@@ -2024,18 +2038,23 @@ impl Workspace {
     }
 
     /// A thread panel's title.
-    pub(super) fn thread_title(&self, account: usize, room: RoomKey) -> String {
+    pub(super) fn thread_title(&self, reader: Reader, account: usize, room: RoomKey) -> String {
         self.accounts.get(account).map_or_else(
             || "Thread".to_owned(),
-            |a| format!("Thread in {} - {}", a.room_name(room), a.label),
+            |a| format!("Thread in {} - {}", a.room_name(room), a.name(reader)),
         )
     }
 
     /// A thread list's title.
-    pub(super) fn thread_list_title(&self, account: usize, room: RoomKey) -> String {
+    pub(super) fn thread_list_title(
+        &self,
+        reader: Reader,
+        account: usize,
+        room: RoomKey,
+    ) -> String {
         self.accounts.get(account).map_or_else(
             || "Threads".to_owned(),
-            |a| format!("Threads of {} - {}", a.room_name(room), a.label),
+            |a| format!("Threads of {} - {}", a.room_name(room), a.name(reader)),
         )
     }
 
@@ -2104,29 +2123,35 @@ impl Workspace {
         // The confirmation `composer.confirm_send` asks for, naming the
         // account the reply goes out as, or the one for a reply to a pooled
         // root, which names the account whose keys decrypted it (D46).
-        let send_confirm = self.thread_send_waiting(panel).map(|(_, text)| {
-            div()
-                .id(SharedString::from(format!("thread-send-confirm-{p}")))
-                .role(Role::AlertDialog)
-                .aria_label(text.clone())
-                .accessibility_id(format!("kyubi.panel.{THREAD_VIEW}.{p}.send_confirm"))
-                .border_1()
-                .border_color(t.divider)
-                .p_1()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(text)
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap_2()
-                        .text_color(t.text_muted)
-                        .child(format!("enter: send as {}", model.label))
-                        .child("escape: cancel"),
-                )
-        });
+        let asked = |reader| {
+            self.thread_send_waiting(reader, panel)
+                .map(|(_, text)| text)
+        };
+        let send_confirm = asked(Reader::Eye)
+            .zip(asked(Reader::Tree))
+            .map(|(text, said)| {
+                div()
+                    .id(SharedString::from(format!("thread-send-confirm-{p}")))
+                    .role(Role::AlertDialog)
+                    .aria_label(said)
+                    .accessibility_id(format!("kyubi.panel.{THREAD_VIEW}.{p}.send_confirm"))
+                    .border_1()
+                    .border_color(t.divider)
+                    .p_1()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(text)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_2()
+                            .text_color(t.text_muted)
+                            .child(format!("enter: send as {}", model.drawn_name()))
+                            .child("escape: cancel"),
+                    )
+            });
         let composer = self.threads.composers.get(&p).map(|state| {
             div()
                 .id(SharedString::from(format!("thread-composer-{p}")))
@@ -2146,7 +2171,7 @@ impl Workspace {
                         .gap_2()
                         .text_color(t.text_muted)
                         .child("Replying in thread as")
-                        .child(self.marker(&model.marker, &model.label, true)),
+                        .child(self.marker(&model.marker, model.drawn_name(), true)),
                 )
                 .child(self.hinted_input(model, room, state, cx))
         });
@@ -2163,7 +2188,7 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .gap_2()
-                    .child(self.marker(&model.marker, &model.label, true))
+                    .child(self.marker(&model.marker, model.drawn_name(), true))
                     .child(div().text_color(t.text_muted).child(header_text)),
             )
             .child(
@@ -2279,7 +2304,7 @@ impl Workspace {
         // shared-key badge, as in the room's timeline (D46).
         let badge = match r.pool {
             Some(RowPool::Shown { by, .. }) => {
-                let (_, by_label) = self.decrypter(by);
+                let (_, by_label) = self.decrypter(Reader::Tree, by);
                 Some(super::row_actions::badge_text(&by_label))
             }
             _ => None,
@@ -2417,7 +2442,7 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .gap_2()
-                    .child(self.marker(&model.marker, &model.label, true))
+                    .child(self.marker(&model.marker, model.drawn_name(), true))
                     .child(
                         div()
                             .text_color(t.text_muted)
@@ -2542,7 +2567,7 @@ impl Workspace {
                     count: badge.map_or(0, |b| b.count),
                     mentions: badge.map_or(0, |b| b.mentions),
                     send_as: self
-                        .thread_send_waiting(panel)
+                        .thread_send_waiting(Reader::Tree, panel)
                         .map(|(send, text)| SendAsSnap { send, text }),
                 })
             }
