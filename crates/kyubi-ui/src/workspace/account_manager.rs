@@ -44,6 +44,7 @@ use kyubi_matrix::account::device::{
 use super::add_account::AddSnap;
 use super::removal::RemovalSnap;
 use super::{PanelKind, Workspace, move_in};
+use crate::accounts::Text;
 use crate::views::ViewKind;
 
 /// The account manager's actions.
@@ -259,6 +260,12 @@ impl Workspace {
             .filter(|&i| self.accounts.get(i).is_some_and(|a| !a.removed))
     }
 
+    /// Selects account `index`, just added from account manager `panel`,
+    /// there.
+    pub(super) fn select_in_manager(&mut self, panel: u64, index: usize) {
+        self.manager.selected.insert(panel, index);
+    }
+
     /// Account `index` was removed: no account manager selects it, and its
     /// rename dialogs close.
     pub(super) fn forget_manager_account(&mut self, index: usize) {
@@ -469,11 +476,13 @@ impl Workspace {
     pub(super) fn render_rename_dialog(&self, p: u64) -> Option<AnyElement> {
         let dialog = self.manager.dialogs.get(&p)?;
         let t = &self.tokens;
-        let label = self
-            .accounts
-            .get(dialog.account)
-            .map_or_else(String::new, |a| a.label.clone());
-        let title = format!("Rename this device of {label}");
+        let account = self.accounts.get(dialog.account);
+        let title = Text::new(|reader| {
+            format!(
+                "Rename this device of {}",
+                account.map_or("", |a| a.name(reader))
+            )
+        });
         let base = format!("kyubi.panel.account_manager.{p}.rename");
         let flagged = match &dialog.stage {
             Stage::Flagged(holds, _) => Some(format!(
@@ -495,7 +504,7 @@ impl Workspace {
             div()
                 .id(SharedString::from(format!("rename-dialog-{p}")))
                 .role(Role::Dialog)
-                .aria_label(title.clone())
+                .aria_label(title.label)
                 .accessibility_id(base.clone())
                 .key_context("DeviceRename")
                 .border_1()
@@ -504,7 +513,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(title)
+                .child(title.drawn)
                 .child(
                     div()
                         .id(SharedString::from(format!("rename-warning-{p}")))

@@ -56,6 +56,7 @@ use kyubi_matrix::account::notify::NotifyFacts;
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::Workspace;
+use crate::accounts::Reader;
 use crate::notify;
 use crate::settings::SettingsGlobal;
 
@@ -82,14 +83,16 @@ fn index_of(account: AcctRef) -> Option<usize> {
 impl Notifier {
     /// Asks the core about an event account `account`'s push rules flagged
     /// and posts what it answers, under a tag that names `window` and the
-    /// event's number; `label` gives an account's label by its index.
+    /// event's number; `name` gives an account's name by its index. The
+    /// desktop shows the account as the window draws it, and
+    /// [`Self::latest_text`], which snapshots carry, by its label (D96).
     /// Returns the tag and the number of what it posted.
     pub(super) fn post(
         &mut self,
         window: u64,
         account: usize,
         facts: &NotifyFacts,
-        label: &dyn Fn(usize) -> Option<String>,
+        name: &dyn Fn(Reader, usize) -> Option<String>,
         cx: &mut App,
     ) -> Option<(SharedString, u64)> {
         let raw = u32::try_from(account.checked_add(1)?).ok()?;
@@ -121,16 +124,27 @@ impl Notifier {
             NotifyAnswer::Show(n) | NotifyAnswer::Merge(n) => n,
         };
         let opens = index_of(notification.opens.account)?;
-        // The label the window has for each account named, in order: which
+        // The name the window has for each account named, in order: which
         // of them the title shows, and the title and the body, are the
         // core's (NT-15).
-        let labels: Vec<Option<String>> = notification
-            .accounts
-            .iter()
-            .map(|named| index_of(named.account).and_then(label))
-            .collect();
-        let posted = posted_text(&notification, &labels);
-        self.latest_text = Some((posted.title.clone(), posted.body.clone()));
+        let text = |reader| {
+            let names: Vec<Option<String>> = notification
+                .accounts
+                .iter()
+                .map(|named| index_of(named.account).and_then(|index| name(reader, index)))
+                .collect();
+            posted_text(&notification, &names)
+        };
+        // One record that names several accounts would tell the OS, and what
+        // it forwards notifications to, that their user IDs are one
+        // person's, so it names them by their labels (D96).
+        let posted = text(if notification.accounts.len() > 1 {
+            Reader::Tree
+        } else {
+            Reader::Eye
+        });
+        let noted = text(Reader::Tree);
+        self.latest_text = Some((noted.title, noted.body));
         self.shown.push(notification.record);
         self.opens
             .insert(facts.event, (opens, RoomKey(notification.opens.room)));
@@ -334,10 +348,11 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let accounts = &self.accounts;
-        let label = |index: usize| accounts.get(index).map(|a| a.label.clone());
-        if let Some((tag, id)) =
-            self.notifier
-                .post(self.window.as_u64(), account, facts, &label, cx)
+        let name =
+            |reader: Reader, index: usize| accounts.get(index).map(|a| a.name(reader).to_owned());
+        if let Some((tag, id)) = self
+            .notifier
+            .post(self.window.as_u64(), account, facts, &name, cx)
         {
             notify::route(tag, self.window, id, cx);
         }
@@ -482,6 +497,7 @@ mod tests {
     use kyubi_matrix::account::rows::RoomKey;
 
     use super::{Notifier, account_counts, title};
+    use crate::accounts::Reader;
 
     /// The title shows the core's total over unmuted accounts, and an
     /// account's rooms add up without wrapping (NT-5).
@@ -590,14 +606,41 @@ mod tests {
         }
     }
 
-    /// The labels of two accounts.
-    fn label(index: usize) -> Option<String> {
+    /// The names of two accounts, the same to every reader.
+    fn name(_reader: Reader, index: usize) -> Option<String> {
         (index < 2).then(|| format!("Account {}", index + 1))
+    }
+
+    /// One account's notification is titled with its user ID; one that two
+    /// accounts share names them by their labels, so that no single record
+    /// says both IDs are one person's (D96). What the snapshot gives never
+    /// has an ID.
+    #[gpui::test]
+    fn a_shared_notification_does_not_tie_two_user_ids(cx: &mut TestAppContext) {
+        identity(cx);
+        let mut notifier = Notifier::default();
+        let name = |reader: Reader, index: usize| {
+            Some(match reader {
+                Reader::Eye => format!("@user{index}:hs.invalid"),
+                Reader::Tree => format!("Account {}", index + 1),
+            })
+        };
+        for (account, title) in [(0, "@user0:hs.invalid"), (1, "Account 1, Account 2")] {
+            cx.update(|cx| {
+                let _posted =
+                    notifier.post(1, account, &facts(7, ContentLevel::Generic), &name, cx);
+            });
+            let delivered = cx.delivered_system_notifications();
+            assert_eq!(delivered.len(), 1);
+            assert_eq!(delivered[0].title.as_ref(), title);
+            let (noted, _) = notifier.latest_text().expect("one was posted");
+            assert!(!noted.contains('@'), "{noted}");
+        }
     }
 
     fn post(cx: &mut TestAppContext, notifier: &mut Notifier, account: usize, facts: &NotifyFacts) {
         cx.update(|cx| {
-            let _posted = notifier.post(1, account, facts, &label, cx);
+            let _posted = notifier.post(1, account, facts, &name, cx);
         });
     }
 

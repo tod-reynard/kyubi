@@ -66,7 +66,7 @@ use kyubi_matrix::account::spaces::{
 
 use super::space_edit::EditUi;
 use super::{PanelKind, Workspace, move_in};
-use crate::accounts::Marker;
+use crate::accounts::{Marker, Reader, Text};
 use crate::features::ModulesGlobal;
 use crate::snapshot::{LeaveRoomSnap, ModelSnap, SpaceEntrySnap, SpaceLeaveSnap, SpacePreviewSnap};
 use crate::views::ViewKind;
@@ -1821,14 +1821,14 @@ impl Workspace {
 
     /// The panel's tab title: the space and the account, so two browsers of
     /// one space through two accounts are told apart (D38).
-    pub(super) fn browser_title(&self, context: u64) -> String {
+    pub(super) fn browser_title(&self, reader: Reader, context: u64) -> String {
         let Some(ui) = self.browsers.get(&context) else {
             return "Space".to_owned();
         };
         let label = self
             .accounts
             .get(ui.account)
-            .map_or_else(String::new, |a| a.label.clone());
+            .map_or_else(String::new, |a| a.name(reader).to_owned());
         let name = if ui.name.is_empty() {
             "Space"
         } else {
@@ -1960,9 +1960,23 @@ impl Workspace {
         } else {
             ui.name.clone()
         };
-        let (label, marker, short) = self.accounts.get(account).map_or_else(
-            || (String::new(), Marker::default(), String::new()),
-            |a| (a.label.clone(), a.marker.clone(), Self::marker_text(a)),
+        let (label, drawn, marker, short) = self.accounts.get(account).map_or_else(
+            || {
+                (
+                    String::new(),
+                    String::new(),
+                    Marker::default(),
+                    String::new(),
+                )
+            },
+            |a| {
+                (
+                    a.label.clone(),
+                    a.drawn_name().to_owned(),
+                    a.marker.clone(),
+                    Self::marker_text(Reader::Eye, a),
+                )
+            },
         );
         let count = rows.len();
         let entries: Vec<AnyElement> = rows
@@ -1979,16 +1993,19 @@ impl Workspace {
                 };
                 // The local accounts that have joined it, as the core's
                 // `joined_by` names them (SH-7).
-                let joined: Vec<String> = marks.get(i).map_or_else(Vec::new, |m| {
-                    m.iter()
-                        .filter_map(|a| self.accounts.get(*a).map(Self::marker_text))
-                        .collect()
+                let joined = Text::new(|reader| {
+                    let by: Vec<String> = marks.get(i).map_or_else(Vec::new, |m| {
+                        m.iter()
+                            .filter_map(|a| self.accounts.get(*a))
+                            .map(|a| Self::marker_text(reader, a))
+                            .collect()
+                    });
+                    if by.is_empty() {
+                        String::new()
+                    } else {
+                        format!(", joined by {}", by.join(" "))
+                    }
                 });
-                let joined_text = if joined.is_empty() {
-                    String::new()
-                } else {
-                    format!(", joined by {}", joined.join(" "))
-                };
                 let (depth, open, list) = shown.get(i).copied().unwrap_or((0, None, None));
                 // Drawn indentation stops deepening past 16 levels.
                 let indent = f32::from(u8::try_from(depth.min(16)).unwrap_or(16));
@@ -2009,8 +2026,8 @@ impl Workspace {
                     }))
                     .role(Role::ListBoxOption)
                     .aria_label(format!(
-                        "{}, {kind}, {} members, {state}{joined_text}{open_text}, as {label}",
-                        c.name, c.members
+                        "{}, {kind}, {} members, {state}{}{open_text}, as {label}",
+                        c.name, c.members, joined.label
                     ))
                     .aria_selected(selected)
                     .aria_level(depth + 1)
@@ -2046,7 +2063,7 @@ impl Workspace {
                     .child(
                         div()
                             .text_color(t.text_muted)
-                            .child(format!("{} members, {state}{joined_text}", c.members)),
+                            .child(format!("{} members, {state}{}", c.members, joined.drawn)),
                     )
                     .into_any_element()
             })
@@ -2063,7 +2080,7 @@ impl Workspace {
                     .gap_2()
                     .child(self.marker(&marker, &short, true))
                     .child(format!(
-                        "Join {} as {label}?  y join  escape cancel",
+                        "Join {} as {drawn}?  y join  escape cancel",
                         c.name
                     ))
             })
@@ -2147,9 +2164,9 @@ impl Workspace {
                 })
                 .collect();
             let prompt = if loading {
-                format!("Leave {space_name} as {label}? Listing its rooms")
+                format!("Leave {space_name} as {drawn}? Listing its rooms")
             } else {
-                format!("Leave {space_name} as {label}?  x choose  y leave  escape cancel")
+                format!("Leave {space_name} as {drawn}?  x choose  y leave  escape cancel")
             };
             div()
                 .id(SharedString::from(format!("sbleave-{p}")))
@@ -2175,20 +2192,17 @@ impl Workspace {
             .get(&context)
             .and_then(|ui| ui.edit.as_ref())
             .map(|e| {
-                let label = e
-                    .snap()
-                    .account
-                    .and_then(|n| self.accounts.get(n - 1))
-                    .map(|a| a.label.clone());
-                let prompt = e.prompt(&space_name, label.as_deref());
+                let editor = e.snap().account.and_then(|n| self.accounts.get(n - 1));
+                let prompt =
+                    Text::new(|reader| e.prompt(&space_name, editor.map(|a| a.name(reader))));
                 div()
                     .id(SharedString::from(format!("sbedit-{p}")))
                     .role(Role::AlertDialog)
-                    .aria_label(prompt.clone())
+                    .aria_label(prompt.label)
                     .accessibility_id(format!("kyubi.panel.space_browser.{p}.edit"))
                     .border_t_1()
                     .border_color(t.divider)
-                    .child(prompt)
+                    .child(prompt.drawn)
             });
         let footer = match paging {
             "more" => "m  load more",

@@ -97,6 +97,7 @@ use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
 use super::navigator_view::tip;
 use super::{PanelKind, Workspace, move_in};
+use crate::accounts::Reader;
 use crate::assets::{Icon, MONO};
 use crate::palette::fold;
 use crate::snapshot::{ChatAskSnap, MemberSnap, ModelSnap};
@@ -1207,10 +1208,10 @@ impl Workspace {
     }
 
     /// A members view's tab title.
-    pub(super) fn members_title(&self, account: usize, room: RoomKey) -> String {
+    pub(super) fn members_title(&self, reader: Reader, account: usize, room: RoomKey) -> String {
         self.accounts.get(account).map_or_else(
             || "Members".to_owned(),
-            |a| format!("Members of {} - {}", a.room_name(room), a.label),
+            |a| format!("Members of {} - {}", a.room_name(room), a.name(reader)),
         )
     }
 

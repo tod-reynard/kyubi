@@ -646,8 +646,11 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 None => panel,
                 Some(add) => panel.child(
                     Node::new("dialog", "add an account")
-                        .attr("homeserver", format!("{} chars", add.homeserver_chars))
                         .attr("user", format!("{} chars", add.user_chars))
+                        .attr_opt(
+                            "homeserver",
+                            add.homeserver_chars.map(|n| format!("{n} chars")),
+                        )
                         .flag("password", add.password)
                         .flag("sending", add.sending)
                         .attr_opt("problem", add.problem.clone()),

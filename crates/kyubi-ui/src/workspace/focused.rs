@@ -71,6 +71,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendStat
 
 use super::timeline_view::RowFrame;
 use super::{PanelKind, Workspace, row_actions};
+use crate::accounts::Reader;
 use crate::snapshot::{ModelSnap, RowSnap};
 
 /// The view name of the event panel, for its accessibility IDs and key
@@ -337,11 +338,11 @@ impl FocusedUi {
 
 /// What a row says in the event panel, with the key pool's notice for a
 /// row it hides (D46).
-fn row_text(ws: &Workspace, row: &TimelineRow) -> Option<String> {
+fn row_text(ws: &Workspace, reader: Reader, row: &TimelineRow) -> Option<String> {
     match (&row.content, row.pool) {
         (RowContent::Message { body }, _) => Some(super::rich_rows::plain_body(row, body)),
         (RowContent::Undecryptable, Some(RowPool::Hidden { by })) => {
-            Some(row_actions::hidden_text(&ws.decrypter(by).1))
+            Some(row_actions::hidden_text(&ws.decrypter(reader, by).1))
         }
         (RowContent::Undecryptable, _) => Some(row_actions::UNDECRYPTABLE_TEXT.to_owned()),
         (RowContent::Virtual(_), _) => None,
@@ -562,10 +563,10 @@ impl Workspace {
     }
 
     /// An event panel's tab title.
-    pub(super) fn focused_title(&self, account: usize, room: RoomKey) -> String {
+    pub(super) fn focused_title(&self, reader: Reader, account: usize, room: RoomKey) -> String {
         self.accounts.get(account).map_or_else(
             || "Event".to_owned(),
-            |a| format!("Event in {} - {}", a.room_name(room), a.label),
+            |a| format!("Event in {} - {}", a.room_name(room), a.name(reader)),
         )
     }
 
@@ -639,16 +640,21 @@ impl Workspace {
         let Some(row) = focused.rows.get(ix) else {
             return div().into_any_element();
         };
-        let Some(text) = row_text(self, row) else {
+        let (Some(text), Some(said)) = (
+            row_text(self, Reader::Eye, row),
+            row_text(self, Reader::Tree, row),
+        ) else {
             return div().into_any_element();
         };
         let key = row.key.0;
         let selected = focused.chosen() == Some(row.key);
         let badge = match row.pool {
-            Some(RowPool::Shown { by, .. }) => Some(row_actions::badge_text(&self.decrypter(by).1)),
+            Some(RowPool::Shown { by, .. }) => {
+                Some(row_actions::badge_text(&self.decrypter(Reader::Tree, by).1))
+            }
             _ => None,
         };
-        let mut label = format!("{}: {text}", row.sender_name);
+        let mut label = format!("{}: {said}", row.sender_name);
         if let Some(b) = &badge {
             label.push_str(", ");
             label.push_str(b);

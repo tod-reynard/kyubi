@@ -75,6 +75,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
             tab_rooms_for: Some(Tab::Outside),
             space_children: Vec::new(),
             own_profile: None,
+            user_id: None,
         };
         for (key, name) in [(1, "general"), (2, "random")] {
             let entry = RoomEntry {

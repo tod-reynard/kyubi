@@ -842,9 +842,7 @@ fn every_view_meets_the_accessibility_contract() {
 /// secret-field rule). The text is a placeholder and is never submitted.
 fn the_password_field_is_masked(ctl: &Ctl) -> Vec<String> {
     ctl.act("account_manager::Add");
-    for _ in 0..2 {
-        ctl.act("add_account::NextField");
-    }
+    ctl.act("add_account::NextField");
     ctl.run(&["type", "not a password"]);
     let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
     let mut problems = contract(&dump);

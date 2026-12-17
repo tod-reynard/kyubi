@@ -116,7 +116,7 @@ user typed lives on the homeserver and is read from it.
 
 | Field | Meaning | Status |
 |---|---|---|
-| `label` | Display label shown in every account marker. It defaults to a neutral "Account N", with N the next free number, so the user ID never reaches the registry unless the user types it, though the registry is sealed (D32) in any case. The marker shows the user ID from the session beside the label where the account must be identified, as in the composer header ([privacy-and-security.md](privacy-and-security.md#at-rest), [Q22](open-questions.md#for-the-user)). | decided (spine); the default is proposed |
+| `label` | The account's neutral name, "Account N" with N the next free number. Accessible labels and the snapshot call the account by it, and the window does while the session's user ID is not known; otherwise the window draws the user ID ([D96](architecture.md#decision-records)). The user cannot set it ([privacy-and-security.md](privacy-and-security.md#at-rest), [Q22](open-questions.md#for-the-user)). | decided (spine, D96) |
 | `homeserver` | The homeserver URL resolved at login. It names the server, so the registry is sealed at rest ([D32](architecture.md#decision-records)). | decided (spine) |
 | `network.*` | The account's network policy (`network.policy`: `tor`, `tor-external`, `proxy` or `direct`, [D6][dr]) and its fields `network.tor.external_socks` (for `tor-external`) and `network.proxy.url` (for `proxy`). A `proxy` account always uses the URL the user entered. kyubi never takes a proxy from the OS or the environment ([D20][dr]): there is no field or setting for a system proxy, and `kyubi-net` gives every client either one explicit `Proxy::all` or `no_proxy()` ([privacy-and-security.md](privacy-and-security.md#network-policies)). These are registry fields, not settings. | decided (spine, [D6][dr], [D20][dr]); the field names are provisional |
 | `order` | Position in account lists and filters. | proposed; in the spine's layout |
@@ -338,9 +338,16 @@ unsupported server ends `Stopped`
 *Built, 2026-12-17:* the account manager's form
 ([ui-and-keyboard.md](ui-and-keyboard.md#views)) adds an account by
 password, over the `direct` policy alone, and says so before anything is
-sent. The choice of a policy, OAuth, QR login and the warning about a
-user who is already signed in are not built (TODO.md, "The form for a
-new account").
+sent. It asks for the whole user ID, `@name:example.org`, and the SDK
+discovers the homeserver from the server name; an address is typed only
+for a server that its name does not lead to. After the login the
+session's user ID is compared with the one typed, without regard to
+ASCII case. If they differ, kyubi logs the new session out and adds no
+account (`AddFailure::OtherUser`, or `OtherUserSignedIn` when the server
+did not take the logout within 20 seconds,
+[D96](architecture.md#decision-records)). The choice of a policy, OAuth,
+QR login and the warning about a user who is already signed in are not
+built (TODO.md, "The form for a new account").
 
 **Status: proposed**, constrained by [D6][dr], [D13][dr], [D16][dr] and
 [D23][dr]. The device-name and client-metadata rules below are decided
@@ -441,11 +448,11 @@ before the account exists are the egress decision's onboarding stage
      the spec's warning ([D23][dr]).
 4. **Persist.** The serialized session goes to the keyring (or to
    `session.enc`), then the registry entry is written, with the next
-   free "Account N" as its label unless the user typed one. If the
-   process dies in between, the next start finds an orphan store
-   directory with no registry entry and deletes it. *Not built:* the
-   orphan check; and an add that failed leaves its store key and store
-   directories (TODO.md, "Removing an account").
+   free "Account N" as its label. If the process dies in between, the
+   next start finds an orphan store directory with no registry entry and
+   deletes it. *Not built:* the orphan check; and an add that failed
+   leaves its store key and store directories (TODO.md, "Removing an
+   account").
 5. **Rebuild on the account's own route.** kyubi drops the onboarding
    `Client` and builds the account's `Client` from the same store
    directories, with the `kyubi-net` client for the account stage: under
@@ -684,18 +691,22 @@ those views follow.
 
 ### Account markers
 
-**Status: proposed.** Each account has a marker made of its `label`
-(from the registry), its colour, an optional short tag and its avatar.
-The colour is the account-scope setting `accounts.marker_color`
-([configuration.md](configuration.md#account)). The tag is a 1–3
-character text, the account-scope setting `accounts.marker_tag`. Neither
-is stored in `accounts.enc`. The avatar is fetched through that
-account's own client ([Avatars](ui-and-keyboard.md#avatars)). Colour is
-never the only signal: wherever a marker appears, its avatar, tag or
-label is there too, so the marker works in high-contrast themes and for
-colour-blind users. Where an account sends, in a composer, its user ID
-is written out beside the avatar (D92); a timeline's header has the
-account's colour, and its label in the accessible name.
+**Status: proposed**, and the name decided
+([D96](architecture.md#decision-records)). Each account has a marker
+made of its name, its colour, an optional short tag and its avatar. The
+name is drawn as the user ID. The registry's `label`, "Account N",
+stands in for it in accessible labels and the snapshot, and wherever the
+user ID is not known. The colour is the account-scope setting
+`accounts.marker_color` ([configuration.md](configuration.md#account)).
+The tag is a 1–3 character text, the account-scope setting
+`accounts.marker_tag`. Neither is stored in `accounts.enc`. The avatar
+is fetched through that account's own client
+([Avatars](ui-and-keyboard.md#avatars)). Colour is never the only
+signal: wherever a marker appears, its avatar, tag or name is there too,
+so the marker works in high-contrast themes and for colour-blind users.
+Where an account sends, in a composer, its user ID is written out beside
+the avatar (D92); a timeline's header has the account's colour, and its
+label in the accessible name.
 
 **Default colours (proposed).** The palette is fixed and has eight
 colours. Each name maps to one of the theme's accent tokens, so every
@@ -728,7 +739,7 @@ account manager or the account's settings file, by setting a palette
 name. That value replaces `auto` and pins the colour. An `auto` colour
 follows the order, so it changes when the user reorders accounts or
 removes one earlier in the order. From a ninth `auto` account on,
-colours repeat, and the tag and label keep the markers apart.
+colours repeat, and the tag and name keep the markers apart.
 
 Once an account can be removed, the registry's `order` values have gaps
 and are positions no longer. Two readings are open
@@ -850,9 +861,9 @@ dispatched from a panel carries the context explicitly, as the
 
 **Status: proposed.** In a room joined by several local accounts, the
 composer header shows "Sending as" with the full marker: the tag where
-one is set, the label and the user ID. The `composer::SwitchAccount`
-action cycles through the local accounts joined to that room. Switching
-does not relabel the composer. It
+one is set, and the user ID. The `composer::SwitchAccount` action cycles
+through the local accounts joined to that room. Switching does not
+relabel the composer. It
 **re-opens the panel in the other account's context**: that account's
 timeline, its draft and its read state. What the user sees is then
 exactly what the sending account sees: what it decrypts itself, and,
@@ -917,9 +928,11 @@ core returns.
 - **Totals.** The window title and taskbar badge show the sum of
   highlight counts over accounts that are not muted. Hovering the badge,
   or opening the account manager, breaks the total down by account.
-- **OS notifications** show the account label by default
-  (`notifications.show_account`). The body follows the privacy defaults:
-  no content for encrypted rooms
+- **OS notifications** show the account's user ID by default
+  (`notifications.show_account`; one that several accounts share names
+  them by their labels, so that no single record ties their user IDs,
+  [D96](architecture.md#decision-records)). The body follows the privacy
+  defaults: no content for encrypted rooms
   ([privacy-and-security.md](privacy-and-security.md)). Activating a
   notification opens the panel in the notifying account's context.
 - **Deduplication.** When two local accounts receive the same event
@@ -1076,14 +1089,21 @@ private keys of, whether or not that session logged out: the T1a test
 `e2ee::a_second_device_that_is_not_verified_says_why_its_send_fails`
 reproduces it.
 
-*Built, 2026-12-02 (M5), for password logins.* The SDK bootstraps
-cross-signing and creates the first key backup in a task it starts at
-login, holding the login's password for the server's challenge.
-`login_password` waits for that task
-(`wait_for_e2ee_initialization_tasks`) before it drops the onboarding
-client. Otherwise the task would keep writing the stores that the
-account's client then opens, and that client has no password to answer
-the challenge with. This setup therefore travels the onboarding route
+*Built, 2026-12-02 (M5), for password logins; changed 2026-12-17.* The
+onboarding client is built with `auto_enable_cross_signing` and
+`auto_enable_backups` off. With them the SDK starts on both as the login
+is answered, in a task nothing can stop, so a login that gave another
+user than the one typed could leave that user's account with a
+cross-signing identity whose private keys nobody has. `login_password`
+compares the users first. It then waits for the task the SDK starts in
+any case (`wait_for_e2ee_initialization_tasks`), which only reads, and
+calls `bootstrap_cross_signing_if_needed` with the login's password for
+the server's challenge, before it drops the onboarding client: the
+account's client has no password. If that fails, the account is kept
+with its device unverified (`account.identity_failed` in the log). The
+account's client, built with both settings on, creates the first key
+backup as it restores the session. The identity therefore travels the
+onboarding route
 ([privacy-and-security.md](privacy-and-security.md#egress-inventory),
 row 2), on the throwaway slot for a Tor account. Against tuwunel v2.1.0
 the device ends cross-signed, which the actor reports as
@@ -1093,16 +1113,16 @@ show it. The identity-reset dialog is not built.
 
 *Built (2026-12-13, M6): the marker's states.* Where the rail, a
 timeline's header and its composer's header draw an account's marker,
-they add "(unverified device)" while the actor's `DeviceStatus` is
-`Unverified`, and "(recovery not set up)" or "(recovery incomplete)"
-while its `RecoveryStatus` is `Disabled` or `Incomplete`, in words
-beside the marker and at the end of the rail entry's and the header's
-accessible labels. Each is the name of one value of one status, read one
-to one (`kyubi_ui::workspace`'s `verification::CryptoMark`): no state is
-weighed against another, both show when both hold, and a status not yet
-reported shows nothing. The snapshot gives them as the account's `marks`
-(automation protocol 20). The space browser's and thread panels' markers
-do not draw them yet.
+they add "unverified device" while the actor's `DeviceStatus` is
+`Unverified`, and "recovery not set up" or "recovery incomplete" while
+its `RecoveryStatus` is `Disabled` or `Incomplete`: since 2026-12-17 as
+one shield with the words in its tooltip, and at the end of the rail
+entry's and the header's accessible labels. Each is the name of one
+value of one status, read one to one (`kyubi_ui::workspace`'s
+`verification::CryptoMark`): no state is weighed against another, both
+show when both hold, and a status not yet reported shows nothing. The
+snapshot gives them as the account's `marks` (automation protocol 20).
+The space browser's and thread panels' markers do not draw them yet.
 
 Element X Android 26.10.1 fixed "duplicate key backup and lost
 cross-signing keys after adding an account"
@@ -1238,6 +1258,32 @@ in the window since 2026-12-14 (M6 14C and 17A): two gui tests have
 view, one accepting the peer's request in the panel
 ([testing-and-automation.md](testing-and-automation.md), E2EE
 scenarios).
+
+*Built, 2026-12-17: verifying this device from the window.* A login on
+an account that already has a cross-signing identity leaves the new
+device unverified, and it reads no older encrypted message until the key
+backup is open to it. Two ways lead on, and after either the SDK
+receives the secrets and reads the backup:
+
+- **Another device.** `verification::VerifyDevice` (`v` in the
+  verification panel) sends `RequestOwnVerification`. The actor asks the
+  account's other devices through its own identity
+  (`UserIdentity::request_verification`, by to-device message), and the
+  flow runs as any other. While a verification between the account's
+  devices is going, whoever asked for it, another request is refused
+  (`CryptoError::AlreadyVerifying`), because the SDK would cancel both;
+  the same holds for two requests to one other user. An account with no
+  other device is answered with `CryptoError::NoOtherDevice`, and the
+  panel points to the recovery key.
+- **The recovery key.** `verification::EnterRecoveryKey`, as above.
+
+While the browsed account's device is unverified, the navigator shows a
+banner whose button opens the panel, and the account's row in the
+account manager has the same button. Each action the panel offers also
+has a button there. The flows still advance on the user's command alone.
+The T1a test `a_second_device_verified_by_the_first_reads_old_messages`
+verifies a second device by SAS and reads a message sent before it
+existed.
 
 *Built, 2026-12-02 (M5): verifying another user.* `RequestVerification`
 fetches the user's identity from the account's homeserver
@@ -2162,7 +2208,7 @@ in
 | Setting | Max scope | Merge kind | Default |
 |---|---|---|---|
 | `accounts.marker_color` | account | replace | `auto`: the palette colour at the account's position in the registry order, mod 8; or a palette name, which pins it ([Account markers](#account-markers)) |
-| `accounts.marker_tag` | account | replace | empty: the marker shows the label |
+| `accounts.marker_tag` | account | replace | empty: the marker shows the user ID |
 | `accounts.store_profile` | application | replace | `low-memory` |
 | `accounts.cross_verify` | application | replace | `[]` |
 | `composer.confirm_send` | room | replace | `never` |

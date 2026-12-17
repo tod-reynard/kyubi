@@ -303,6 +303,46 @@ pub mod navigator {
     }
 }
 
+/// Who reads a text that names an account: it decides which of the
+/// account's two names the text takes (D96).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reader {
+    /// Someone looking at the window, who reads the account's user ID.
+    Eye,
+    /// The accessibility tree or a snapshot, which carries no Matrix
+    /// identifier (D25, D92) and reads the account's label.
+    Tree,
+}
+
+/// One text in both the forms [`Reader`] tells apart.
+#[derive(Clone)]
+pub struct Text {
+    /// The text to draw.
+    pub drawn: String,
+    /// The text of the element's accessible label.
+    pub label: String,
+}
+
+impl Text {
+    /// The text `write` gives each reader.
+    pub fn new(write: impl Fn(Reader) -> String) -> Self {
+        Self {
+            drawn: write(Reader::Eye),
+            label: write(Reader::Tree),
+        }
+    }
+}
+
+impl From<String> for Text {
+    /// A text that names no account.
+    fn from(text: String) -> Self {
+        Self {
+            drawn: text.clone(),
+            label: text,
+        }
+    }
+}
+
 /// One account as the UI mirrors it.
 pub struct AccountModel {
     /// Whether the account was removed in this session. Its slot stays,
@@ -316,8 +356,15 @@ pub struct AccountModel {
     pub policy: kyubi_core::egress::NetworkPolicy,
     /// The route to the actor.
     pub handle: Arc<dyn AccountHandle>,
-    /// The label the registry gave it ("Account N"), shown in its marker.
+    /// The neutral name the registry gave it ("Account N"): what accessible
+    /// labels and snapshots call it, where no Matrix identifier may stand
+    /// (D92, D96). Text to draw takes [`Self::drawn_name`].
     pub label: String,
+    /// Its user ID, from its stored session: what the window draws as its
+    /// name (D96). Unknown while the session cannot be read: an account
+    /// that is paused or locked. Never in an accessible label, a snapshot
+    /// or a log line.
+    pub user_id: Option<String>,
     /// Its registry `order`: its `auto` marker colour is decided from its
     /// position among the registry's orders (MK-2, MK-3).
     pub order: u32,
@@ -358,13 +405,31 @@ pub struct AccountModel {
 }
 
 impl AccountModel {
+    /// The account's name where the window draws it (D96): its user ID,
+    /// which no other account shares as it may a display name, or its label
+    /// while the ID is not known. Text to draw only (D92).
+    pub fn drawn_name(&self) -> &str {
+        self.user_id
+            .as_deref()
+            .or_else(|| self.own_profile.as_ref().map(|p| p.user_id.as_str()))
+            .unwrap_or(&self.label)
+    }
+
+    /// The account's name for `reader`.
+    pub fn name(&self, reader: Reader) -> &str {
+        match reader {
+            Reader::Eye => self.drawn_name(),
+            Reader::Tree => &self.label,
+        }
+    }
+
     /// What the account is called where its avatar stands beside it: its
-    /// own display name once it is known, else its label.
+    /// own display name once it is known, else its drawn name.
     pub fn shown_name(&self) -> &str {
         self.own_profile
             .as_ref()
             .and_then(|p| p.display_name.as_deref())
-            .unwrap_or(&self.label)
+            .unwrap_or_else(|| self.drawn_name())
     }
 
     /// Applies one event from the actor.

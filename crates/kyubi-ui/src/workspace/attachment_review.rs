@@ -57,6 +57,7 @@ use kyubi_matrix::account::attachments::{Attachment, Done, PrepareError, Review}
 
 use super::send_as::PendingSend;
 use super::{PanelKind, Workspace};
+use crate::accounts::{AccountModel, Text};
 
 /// The dialog's actions, bound in its caption field.
 pub mod actions {
@@ -517,39 +518,48 @@ impl Workspace {
     }
 
     /// The panel's review dialog, while it is open.
-    pub(super) fn render_review(&self, p: u64, label: &str, cx: &gpui::App) -> Option<AnyElement> {
+    pub(super) fn render_review(
+        &self,
+        p: u64,
+        model: &AccountModel,
+        cx: &gpui::App,
+    ) -> Option<AnyElement> {
         let draft = self.review_dialogs.dialogs.get(&p)?;
         let t = &self.tokens;
         let base = format!("kyubi.panel.timeline.{p}.attachment");
-        let line = |id: &str, text: String| {
+        let line = |id: &str, text: Text| {
             div()
                 .id(SharedString::from(format!("attachment-{p}-{id}")))
                 .role(Role::Paragraph)
-                .aria_label(SharedString::from(text.clone()))
+                .aria_label(text.label)
                 .accessibility_id(format!("{base}.{id}"))
-                .child(text)
+                .child(text.drawn)
         };
         let mut lines: Vec<AnyElement> = Vec::new();
-        lines.push(line("account", format!("Sent as {label}")).into_any_element());
+        let sent_as = Text::new(|reader| format!("Sent as {}", model.name(reader)));
+        lines.push(line("account", sent_as).into_any_element());
         let status = match &draft.stage {
             Stage::Preparing => "Processing the file…".to_owned(),
             Stage::Failed(e) => format!("Nothing can be sent: {e}"),
             Stage::Ready(review) => {
                 let (name, body, filename) = Self::review_names(draft, review, cx);
-                lines.push(line("name", format!("Sent as the file {name}")).into_any_element());
-                lines.push(line("body", format!("body: {body}")).into_any_element());
+                lines.push(
+                    line("name", format!("Sent as the file {name}").into()).into_any_element(),
+                );
+                lines.push(line("body", format!("body: {body}").into()).into_any_element());
                 lines.push(
                     line(
                         "filename",
                         filename
-                            .map_or_else(|| "No filename".to_owned(), |f| format!("filename: {f}")),
+                            .map_or_else(|| "No filename".to_owned(), |f| format!("filename: {f}"))
+                            .into(),
                     )
                     .into_any_element(),
                 );
                 lines.push(
                     line(
                         "type",
-                        format!("{}, {} bytes", review.mime_type, review.len),
+                        format!("{}, {} bytes", review.mime_type, review.len).into(),
                     )
                     .into_any_element(),
                 );
@@ -596,7 +606,7 @@ impl Workspace {
                 .gap_1()
                 .child(text)
                 .children(lines)
-                .child(line("status", status))
+                .child(line("status", status.into()))
                 .child(div().text_color(t.text_muted).child(quality))
                 .child(div().text_color(t.text_muted).child(name))
                 .child(

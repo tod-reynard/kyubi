@@ -11,7 +11,10 @@
 //! `verification::Open` (`space o v`) from any panel bound to the account,
 //! and by `members::RequestVerification` in a members view, which asks the
 //! selected member to verify through the panel's account
-//! (`Command::RequestMemberVerification`). Every move of a flow is one of
+//! (`Command::RequestMemberVerification`). `verification::VerifyDevice`
+//! asks the account's own other devices to verify this one
+//! (`Command::RequestOwnVerification`); once they have, the SDK asks them
+//! for the account's keys and loads the key backup. Every move of a flow is one of
 //! five named actions on the selected flow: `Accept`, `StartSas`,
 //! `AcceptSas`, `Confirm`, `Cancel`. Which of them a flow offers is the
 //! core's answer (`kyubi_core::key_verification::allowed`, KV-1 to KV-5),
@@ -24,9 +27,11 @@
 //! compares, and say nothing once the flow has ended.
 //!
 //! An incoming request for an account whose panel is not open leaves a
-//! notice naming the account; the panel is not opened for the user, because
-//! focus moves only on the user's action and the layout core has no open
-//! that leaves focus where it is (TODO.md, Encryption in the UI).
+//! notice, and the navigator shows a banner for the browsed account; the
+//! panel is not opened for the user, because focus moves only on the user's
+//! action and the layout core has no open that leaves focus where it is
+//! (TODO.md, Encryption in the UI). What the panel draws is in
+//! `verification/view.rs`.
 //!
 //! The recovery key: `verification::SetUpRecovery` has the actor set up
 //! recovery (`Command::EnableRecovery`) and shows the key it answers with
@@ -45,13 +50,8 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use gpui::prelude::FluentBuilder as _;
-use gpui::{
-    AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div,
-};
-use gpui_base::input::{Input, InputAccessibility, InputState};
+use gpui::{AppContext as _, Context, Entity, Focusable as _, Role, Window};
+use gpui_base::input::{InputAccessibility, InputState};
 use kyubi_core::key_verification::{self, FlowAction, FlowStep};
 use kyubi_core::layout::{
     AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelId, PanelRole,
@@ -66,7 +66,10 @@ use kyubi_matrix::account::rows::UserKey;
 
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, move_in};
+use crate::accounts::Reader;
 use crate::secret_clipboard::{self, ClipboardError};
+
+mod view;
 
 /// The view name in accessibility IDs and snapshots.
 pub(super) const VERIFICATION_VIEW: &str = "verification";
@@ -141,6 +144,8 @@ pub mod actions {
             /// Cancel the selected verification, for example because the
             /// emoji differ.
             Cancel,
+            /// Ask the account's other devices to verify this one.
+            VerifyDevice,
             /// Set up recovery for the panel's account, and show its
             /// recovery key once.
             SetUpRecovery,
@@ -224,38 +229,6 @@ impl FlowRow {
             .map(|(_, name)| *name)
             .collect()
     }
-
-    /// What the flow says to the user.
-    fn describe(&self) -> String {
-        let who = match (self.outgoing, self.own_user) {
-            (_, Some(true)) => "another device of this account",
-            (true, _) => "the member asked",
-            (false, _) => "another user",
-        };
-        let what = match &self.step {
-            None => "asked; waiting for an answer".to_owned(),
-            Some(VerificationStep::Requested { .. }) => "asks to verify".to_owned(),
-            Some(VerificationStep::Ready) => "accepted; start emoji verification".to_owned(),
-            Some(VerificationStep::SasCreated) => "emoji verification started; waiting".to_owned(),
-            Some(VerificationStep::SasStarted) => "started emoji verification".to_owned(),
-            Some(VerificationStep::SasAccepted) => "exchanging keys".to_owned(),
-            Some(VerificationStep::Emoji(emoji)) if emoji.is_empty() => {
-                "no emoji to compare; cancel".to_owned()
-            }
-            Some(VerificationStep::Emoji(_)) => {
-                "compare these emoji with the other device".to_owned()
-            }
-            Some(VerificationStep::Confirmed) => "confirmed; waiting for the other side".to_owned(),
-            Some(VerificationStep::SasDone {
-                other_device_verified: true,
-            }) => "verified".to_owned(),
-            Some(VerificationStep::SasDone { .. }) => "finished, not verified".to_owned(),
-            Some(VerificationStep::Done) => "finished".to_owned(),
-            Some(VerificationStep::Cancelled { by_us: true }) => "cancelled here".to_owned(),
-            Some(VerificationStep::Cancelled { .. }) => "cancelled by the other side".to_owned(),
-        };
-        format!("Verification with {who}: {what}")
-    }
 }
 
 /// The panel's flow actions, in the order the snapshot lists them, with
@@ -282,9 +255,37 @@ struct AccountCrypto {
     /// The latest recovery command's state: `setting_up`, `set_up`,
     /// `setup_failed`, `recovering`, `recovered` or `recovery_failed`.
     task: Option<&'static str>,
+    /// Why the latest command the panel sent failed, in words without
+    /// identifiers; none once another is sent.
+    trouble: Option<String>,
     /// The latest copy of the key: `copied`, `refused`, `failed` or
     /// `cleared`.
     clipboard: Option<&'static str>,
+    /// Whether a request to the account's other devices is on its way: the
+    /// actor has not answered with its flow yet.
+    asking: bool,
+}
+
+impl AccountCrypto {
+    /// The flow an action without one of its own acts on: the selected
+    /// flow, or the only live flow when the selected one has ended or none
+    /// is selected. It becomes the selected flow.
+    fn acted_on(&mut self) -> Option<&FlowRow> {
+        let selected = self.flows.iter().position(|r| Some(r.key) == self.selected);
+        let mut live =
+            (0..self.flows.len()).filter(|&i| self.flows.get(i).is_some_and(FlowRow::live));
+        let only = match (live.next(), live.next()) {
+            (Some(only), None) => Some(only),
+            _ => None,
+        };
+        let at = match selected {
+            Some(i) if self.flows.get(i).is_some_and(FlowRow::live) => i,
+            other => only.or(other)?,
+        };
+        let row = self.flows.get(at)?;
+        self.selected = Some(row.key);
+        Some(row)
+    }
 }
 
 impl Default for AccountCrypto {
@@ -298,7 +299,9 @@ impl Default for AccountCrypto {
             key: None,
             entry: None,
             task: None,
+            trouble: None,
             clipboard: None,
+            asking: false,
         }
     }
 }
@@ -381,19 +384,31 @@ impl VerificationUi {
     }
 
     /// Records a flow this side asked for, once the actor answered with
-    /// it. An event for the flow may have come first; it is kept.
-    fn requested(&mut self, account: usize, flow: FlowKey) {
+    /// it, and selects it: `own` when the account's own devices were asked.
+    /// An event for the flow may have come first; it is kept.
+    fn requested(&mut self, account: usize, flow: FlowKey, own: bool) {
         let state = self.accounts.entry(account).or_default();
+        state.selected = Some(flow);
         if let Some(row) = state.flows.iter_mut().find(|r| r.key == flow) {
             row.outgoing = true;
+            row.own_user = Some(own);
         } else {
             state.flows.push(FlowRow {
                 key: flow,
                 step: None,
                 outgoing: true,
-                own_user: Some(false),
+                own_user: Some(own),
             });
         }
+    }
+
+    /// Starts the wait for a command of account `account`'s panel, which
+    /// takes the last one's failure away.
+    fn sent(&mut self, account: usize) -> &mut AccountCrypto {
+        self.pending += 1;
+        let state = self.accounts.entry(account).or_default();
+        state.trouble = None;
+        state
     }
 }
 
@@ -567,8 +582,9 @@ impl Workspace {
     }
 
     /// `verification::Open`: opens the verification panel of the account
-    /// named, or else of the focused panel's account, where the layout
-    /// core's open rules place it.
+    /// named, or else of the focused panel's account (in the account
+    /// manager, the selected one), or else of the only account there is,
+    /// where the layout core's open rules place it.
     pub(super) fn open_verification(
         &mut self,
         open: &actions::Open,
@@ -578,10 +594,16 @@ impl Workspace {
         let from = self.layout.focused_panel();
         let account = match open.account {
             Some(n) => n.checked_sub(1).filter(|i| *i < self.accounts.len()),
-            None => self.panel_account(from),
+            None => self
+                .panel_account(from)
+                .or_else(|| self.manager_selection(from.raw()))
+                .or_else(|| match self.live_accounts().as_slice() {
+                    [only] => Some(*only),
+                    _ => None,
+                }),
         };
         let Some(account) = account else {
-            self.status = Some("Refused: open verification from a panel of an account".into());
+            self.status = Some("Refused: select an account first, or open a panel of one".into());
             cx.notify();
             return;
         };
@@ -640,13 +662,14 @@ impl Workspace {
             self.verification_moved(account, cx);
         }
         if arrived && !self.verification_shown(account) {
-            let label = self
-                .accounts
-                .get(account)
-                .map_or_else(String::new, |m| m.label.clone());
+            // The notice is in the accessibility tree too, so it says the
+            // account's place and not its user ID (D96).
             self.notice = Some(
-                format!("{label}: a verification request is waiting; verification::Open shows it")
-                    .into(),
+                format!(
+                    "A verification request is waiting for account {} on the rail",
+                    account + 1
+                )
+                .into(),
             );
         }
         self.data_revision += 1;
@@ -701,17 +724,20 @@ impl Workspace {
         cx.notify();
     }
 
-    /// One of the five flow actions on the focused panel's selected flow:
+    /// One of the five flow actions on the focused panel's selected flow,
+    /// or on its only live one while the selection is on none that is live:
     /// asked of the core at the flow's step (KV-6) before the command goes
-    /// to the panel's account's actor, and no other (D11).
+    /// to the panel's account's actor, and no other (D11). The flow it acts
+    /// on is then the selected one.
     pub(super) fn flow_action(&mut self, action: FlowAction, cx: &mut Context<'_, Self>) {
         let Some(account) = self.focused_verification() else {
             return;
         };
-        let row = self.verification.accounts.get(&account).and_then(|s| {
-            let key = s.selected?;
-            s.flows.iter().find(|r| r.key == key)
-        });
+        let row = self
+            .verification
+            .accounts
+            .get_mut(&account)
+            .and_then(AccountCrypto::acted_on);
         let Some(row) = row else {
             self.status = Some("Refused: select a verification first".into());
             cx.notify();
@@ -739,14 +765,14 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.verification.pending += 1;
+        self.verification.sent(account);
         cx.spawn(async move |this, cx| {
             let outcome: Result<CryptoOutcome, _> = answer.await;
             let _updated = this.update(cx, |this, cx| {
                 this.verification.pending = this.verification.pending.saturating_sub(1);
                 match outcome {
                     Ok(Ok(())) => {}
-                    Ok(Err(e)) => this.status = Some(format!("Refused: {e}").into()),
+                    Ok(Err(e)) => this.command_failed(account, &format!("Refused: {e}")),
                     Err(_) => this.status = Some("Refused: the account has stopped".into()),
                 }
                 this.data_revision += 1;
@@ -794,18 +820,70 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.verification.pending += 1;
         self.open_verification_of(account, window, cx);
+        self.await_flow(account, false, answer, cx);
+    }
+
+    /// `verification::VerifyDevice`: asks the focused panel's account's own
+    /// other devices to verify this one. The flow appears in the panel.
+    pub(super) fn verify_device(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(account) = self.focused_verification() else {
+            self.status = Some("Refused: verify this device from the verification panel".into());
+            cx.notify();
+            return;
+        };
+        let Some(model) = self.accounts.get(account) else {
+            return;
+        };
+        if self
+            .verification
+            .accounts
+            .get(&account)
+            .is_some_and(|s| s.asking)
+        {
+            self.status = Some("Refused: the request is on its way".into());
+            cx.notify();
+            return;
+        }
+        let (done, answer) = flow_reply();
+        if model
+            .handle
+            .command(Command::RequestOwnVerification { done })
+            .is_err()
+        {
+            self.status = Some("Refused: the account has stopped".into());
+            cx.notify();
+            return;
+        }
+        self.await_flow(account, true, answer, cx);
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Waits for the flow account `account`'s actor answers a request with,
+    /// and records it: `own` when the account's own devices were asked.
+    fn await_flow<E: 'static>(
+        &mut self,
+        account: usize,
+        own: bool,
+        answer: impl Future<Output = Result<FlowOutcome, E>> + 'static,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let state = self.verification.sent(account);
+        state.asking |= own;
         cx.spawn(async move |this, cx| {
-            let outcome: Result<FlowOutcome, _> = answer.await;
+            let outcome = answer.await;
             let _updated = this.update(cx, |this, cx| {
                 this.verification.pending = this.verification.pending.saturating_sub(1);
+                if own && let Some(state) = this.verification.accounts.get_mut(&account) {
+                    state.asking = false;
+                }
                 match outcome {
                     Ok(Ok(flow)) => {
-                        this.verification.requested(account, flow);
+                        this.verification.requested(account, flow, own);
                         this.notice = Some("Verification requested".into());
                     }
-                    Ok(Err(e)) => this.status = Some(format!("Request failed: {e}").into()),
+                    Ok(Err(e)) => this.command_failed(account, &format!("Request failed: {e}")),
                     Err(_) => this.status = Some("Refused: the account has stopped".into()),
                 }
                 this.data_revision += 1;
@@ -813,6 +891,17 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// Says why a command account `account`'s panel sent failed: in the
+    /// status line, and in the panel until it sends another.
+    fn command_failed(&mut self, account: usize, why: &str) {
+        self.verification
+            .accounts
+            .entry(account)
+            .or_default()
+            .trouble = Some(why.to_owned());
+        self.status = Some(why.to_owned().into());
     }
 
     /// `verification::SetUpRecovery`: has the focused panel's account set
@@ -834,9 +923,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let state = self.verification.accounts.entry(account).or_default();
-        state.task = Some("setting_up");
-        self.verification.pending += 1;
+        self.verification.sent(account).task = Some("setting_up");
         self.data_revision += 1;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -852,7 +939,7 @@ impl Workspace {
                     }
                     Ok(Err(e)) => {
                         state.task = Some("setup_failed");
-                        this.status = Some(format!("Recovery setup failed: {e}").into());
+                        this.command_failed(account, &format!("Recovery setup failed: {e}"));
                     }
                     Err(_) => {
                         state.task = Some("setup_failed");
@@ -1017,8 +1104,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.verification.accounts.entry(account).or_default().task = Some("recovering");
-        self.verification.pending += 1;
+        self.verification.sent(account).task = Some("recovering");
         self.data_revision += 1;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -1035,7 +1121,7 @@ impl Workspace {
                         Ok(Err(e)) => e.to_string(),
                         _ => "the account has stopped".to_owned(),
                     };
-                    this.status = Some(format!("Recovery failed: {why}").into());
+                    this.command_failed(account, &format!("Recovery failed: {why}"));
                 }
                 this.data_revision += 1;
                 cx.notify();
@@ -1072,10 +1158,10 @@ impl Workspace {
     }
 
     /// A verification panel's tab title.
-    pub(super) fn verification_title(&self, account: usize) -> String {
+    pub(super) fn verification_title(&self, reader: Reader, account: usize) -> String {
         self.accounts.get(account).map_or_else(
             || "Verification".to_owned(),
-            |a| format!("Verification - {}", a.label),
+            |a| format!("Verification - {}", a.name(reader)),
         )
     }
 
@@ -1085,161 +1171,6 @@ impl Workspace {
             Some(s) if s.key.is_some() => "Verification key_shown",
             _ => "Verification",
         }
-    }
-
-    /// Draws a verification panel: the account's device, recovery and
-    /// backup states, its verifications with the selection and the emoji,
-    /// the recovery key while it is shown, and the recovery-key field while
-    /// it is open.
-    pub(super) fn render_verification(&self, panel: PanelId, account: usize) -> AnyElement {
-        let t = &self.tokens;
-        let p = panel.raw();
-        let id = |part: &str| format!("kyubi.panel.{VERIFICATION_VIEW}.{p}.{part}");
-        let state = self.verification.accounts.get(&account);
-        let status = state.map_or_else(
-            || "This device: unknown. Recovery: unknown. Key backup: unknown.".to_owned(),
-            |s| {
-                format!(
-                    "This device: {}. Recovery: {}. Key backup: {}.",
-                    device_name(s.device),
-                    recovery_name(s.recovery),
-                    backup_name(s.backup)
-                )
-            },
-        );
-        let selected = state.and_then(|s| s.selected);
-        let rows = state
-            .map_or(&[][..], |s| s.flows.as_slice())
-            .iter()
-            .map(|row| {
-                let k = row.key.0;
-                let is_selected = selected == Some(row.key);
-                let emoji = row.emoji().iter().enumerate().map(|(i, e)| {
-                    let label = format!("{} {}", e.symbol, e.description);
-                    div()
-                        .id(SharedString::from(format!(
-                            "verification-{p}-{k}-emoji-{i}"
-                        )))
-                        .role(Role::ListItem)
-                        .aria_label(label.clone())
-                        .accessibility_id(id(&format!("flow.{k}.emoji.{i}")))
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .px_1()
-                        .child(e.symbol.clone())
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(t.text_muted)
-                                .child(e.description.clone()),
-                        )
-                });
-                let actions = row.actions().join(", ");
-                div()
-                    .id(SharedString::from(format!("verification-{p}-{k}")))
-                    .role(Role::ListItem)
-                    .aria_label(row.describe())
-                    .aria_selected(is_selected)
-                    .accessibility_id(id(&format!("flow.{k}")))
-                    .on_a11y_action(
-                        gpui::AccessibleAction::Click,
-                        crate::a11y::select_handler(Some(p), Box::new(actions::Select { flow: k })),
-                    )
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .px_1()
-                    .rounded_sm()
-                    .when(is_selected, |d| d.bg(t.selection).text_color(t.text))
-                    .child(row.describe())
-                    .when(!row.emoji().is_empty(), |d| {
-                        d.child(
-                            div()
-                                .id(SharedString::from(format!("verification-{p}-{k}-emoji")))
-                                .role(Role::List)
-                                .aria_label("Emoji to compare")
-                                .accessibility_id(id(&format!("flow.{k}.emoji")))
-                                .flex()
-                                .flex_row()
-                                .gap_2()
-                                .children(emoji),
-                        )
-                    })
-                    .when(!actions.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .text_xs()
-                                .text_color(t.text_muted)
-                                .child(format!("Actions: {actions}")),
-                        )
-                    })
-            });
-        let empty = state.is_none_or(|s| s.flows.is_empty());
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .flex_grow(1.)
-            .min_h_0()
-            .child(
-                div()
-                    .id(SharedString::from(format!("verification-{p}-state")))
-                    .role(Role::Status)
-                    .aria_label(status.clone())
-                    .accessibility_id(id("state"))
-                    .text_sm()
-                    .text_color(t.text_muted)
-                    .child(status),
-            )
-            .child(
-                div()
-                    .id(SharedString::from(format!("verification-{p}-flows")))
-                    .role(Role::List)
-                    .aria_label("Verifications")
-                    .accessibility_id(id("flows"))
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .when(empty, |d| d.child(div().text_color(t.text_muted).child("No verifications")))
-                    .children(rows),
-            )
-            .when_some(state.and_then(|s| s.key.as_ref()), |d, key| {
-                // The key is plain text, which has no accessibility node:
-                // the dialog's label is fixed and says nothing of it.
-                d.child(
-                    div()
-                        .id(SharedString::from(format!("verification-{p}-key")))
-                        .role(Role::Dialog)
-                        .aria_label("Your recovery key, shown once")
-                        .accessibility_id(id("recovery_key"))
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .p_2()
-                        .border_1()
-                        .rounded_sm()
-                        .border_color(t.divider)
-                        .child("Your recovery key, shown once. Write it down or copy it; kyubi keeps no copy.")
-                        .child(div().font_family("monospace").child(key.expose().to_owned())),
-                )
-            })
-            .when_some(state.and_then(|s| s.entry.as_ref()), |d, input| {
-                d.child(
-                    div()
-                        .id(SharedString::from(format!("verification-{p}-entry")))
-                        .role(Role::Dialog)
-                        .aria_label("Enter the recovery key")
-                        .accessibility_id(id("recovery_entry_dialog"))
-                        .key_context("RecoveryEntry")
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child("Enter the recovery key to verify this device.")
-                        .child(Input::new(input)),
-                )
-            })
-            .into_any_element()
     }
 
     /// A verification panel's view model.

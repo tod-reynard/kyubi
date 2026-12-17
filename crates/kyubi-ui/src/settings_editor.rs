@@ -46,6 +46,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::accounts::Text;
 use crate::features::ModulesGlobal;
 use crate::settings::SettingsGlobal;
 use crate::theme::Tokens;
@@ -550,7 +551,7 @@ pub fn render(
     view: &EditorView,
     state: &EditorState,
     panel: u64,
-    label: &str,
+    name: &Text,
     t: &Tokens,
 ) -> AnyElement {
     let p = panel;
@@ -725,8 +726,8 @@ pub fn render(
             div()
                 .id(SharedString::from(format!("settings-heading-{p}")))
                 .role(Role::Heading)
-                .aria_label(format!("Settings for {label}"))
-                .child(format!("Settings for {label}")),
+                .aria_label(format!("Settings for {}", name.label))
+                .child(format!("Settings for {}", name.drawn)),
         )
         .child(
             div()

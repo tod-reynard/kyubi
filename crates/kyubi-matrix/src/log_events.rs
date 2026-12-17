@@ -76,6 +76,9 @@ pub const ACCOUNT_START_FAILED: &str = "account.start_failed";
 /// `client`, `require_tor`, `login`, `account_client`, `session`,
 /// `registry`, `actor` or `task`) and `failure` what the form says of it.
 pub const ACCOUNT_ADD_FAILED: &str = "account.add_failed";
+/// A password login was kept, and the cross-signing identity its account
+/// may have needed was not made.
+pub const ACCOUNT_IDENTITY_FAILED: &str = "account.identity_failed";
 /// The registry's accounts were listed at application start; `accounts`
 /// counts them and `starting` those the start schedule holds.
 pub const ACCOUNT_RESTORE_LISTED: &str = "account.restore_listed";
@@ -340,6 +343,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_ADD_FAILED,
         level: "warn",
         fields: &[("step", "string"), ("failure", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_IDENTITY_FAILED,
+        level: "warn",
+        fields: &[],
     },
     EventDecl {
         name: ACCOUNT_RESTORE_LISTED,

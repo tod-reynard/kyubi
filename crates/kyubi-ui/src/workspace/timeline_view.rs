@@ -33,7 +33,7 @@ use kyubi_matrix::account::rows::{
 use super::navigator_view::tip;
 use super::{DrawnRows, Workspace, hints, labels, row_actions, send_as, send_status, thread_rows};
 use crate::a11y;
-use crate::accounts::{self, AccountModel, composer};
+use crate::accounts::{self, AccountModel, Reader, Text, composer};
 use crate::actions;
 use crate::assets::{Icon, MONO, icon};
 use crate::module_rows;
@@ -79,7 +79,7 @@ pub(super) struct RowFrame<'a> {
 }
 
 /// Dispatches actions in order, as [`a11y::click_handler`] does one.
-fn click_all(
+pub(super) fn click_all(
     panel: u64,
     all: Vec<Box<dyn Action>>,
 ) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static {
@@ -190,7 +190,7 @@ impl Workspace {
                                     .children(self.render_report(p, &room_name))
                                     .children(self.render_invite(p, &room_name))
                                     .children(self.render_poll_dialog(p))
-                                    .children(self.render_review(p, &model.label, cx)),
+                                    .children(self.render_review(p, model, cx)),
                             )
                             .children(
                                 self.composers
@@ -235,9 +235,9 @@ impl Workspace {
             Some(entry) => format!(
                 "{room_name} \u{b7} {} \u{b7} as {}",
                 entry.address,
-                Self::sends_as(model)
+                model.drawn_name()
             ),
-            None => format!("{room_name} \u{b7} as {}", Self::sends_as(model)),
+            None => format!("{room_name} \u{b7} as {}", model.drawn_name()),
         };
         let state = accounts::state_name(model.state);
         let syncing = model.state == AccountState::Syncing;
@@ -290,7 +290,7 @@ impl Workspace {
                             .text_size(scaled(14.))
                             .child(room_name.to_owned()),
                     )
-                    .children(self.crypto_marks(account)),
+                    .children(self.crypto_marks(account, format!("timeline-header-{p}-crypto"))),
             )
             .child(
                 // One line high: a topic with no room for a few words wraps
@@ -390,22 +390,12 @@ impl Workspace {
         })
     }
 
-    /// The account as the one sending: its user ID, which no other account
-    /// shares as it may a display name, or its label until its profile is
-    /// read. Text to draw only (D92).
-    fn sends_as(model: &AccountModel) -> &str {
-        model
-            .own_profile
-            .as_ref()
-            .map_or(&model.label, |profile| &profile.user_id)
-    }
-
     /// What an empty composer says: whether the message will be encrypted,
     /// as which user it goes out, and to which room, by its main alias or
     /// else its room ID. Display names may be shared, and these are not.
     /// Text to draw only (D92): the input's label names both without it.
     pub(super) fn composer_hint(model: &AccountModel, room: RoomKey) -> String {
-        let user = Self::sends_as(model);
+        let user = model.drawn_name();
         match Self::timeline_entry(model, room) {
             Some(entry) => {
                 let how = if entry.encrypted {
@@ -497,14 +487,17 @@ impl Workspace {
         };
         let mut asked = Vec::new();
         if let Some(pending) = &ui.confirm {
-            let (_, by) = self.decrypter(pending.by);
-            let text = row_actions::confirm_text(&pending.act, &model.label, &by);
+            let text = Text::new(|reader| {
+                let (_, by) = self.decrypter(reader, pending.by);
+                row_actions::confirm_text(&pending.act, model.name(reader), &by)
+            });
+            let (_, by) = self.decrypter(Reader::Eye, pending.by);
             asked.push(self.dialog(
                 format!("confirm-{p}"),
                 format!("kyubi.panel.timeline.{p}.confirm"),
                 text,
                 vec![
-                    format!("enter: continue as {}", model.label),
+                    format!("enter: continue as {}", model.drawn_name()),
                     format!("o: open as {by}"),
                     "escape: cancel".to_owned(),
                 ],
@@ -515,9 +508,9 @@ impl Workspace {
             asked.push(self.dialog(
                 format!("send-confirm-{p}"),
                 format!("kyubi.panel.timeline.{p}.send_confirm"),
-                send_as::confirm_text(&model.label),
+                Text::new(|reader| send_as::confirm_text(model.name(reader))),
                 vec![
-                    format!("enter: send as {}", model.label),
+                    format!("enter: send as {}", model.drawn_name()),
                     "escape: cancel".to_owned(),
                 ],
             ));
@@ -531,14 +524,15 @@ impl Workspace {
         &self,
         id: String,
         accessibility_id: String,
-        text: String,
+        text: impl Into<Text>,
         answers: Vec<String>,
     ) -> AnyElement {
         let t = &self.tokens;
+        let text = text.into();
         div()
             .id(SharedString::from(id))
             .role(Role::AlertDialog)
-            .aria_label(text.clone())
+            .aria_label(text.label)
             .accessibility_id(accessibility_id)
             .my(px(5.))
             .px(px(11.))
@@ -550,7 +544,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap(px(5.))
-            .child(text)
+            .child(text.drawn)
             .child(
                 div()
                     .flex()
@@ -671,10 +665,10 @@ impl Workspace {
                                         .font_family(MONO)
                                         .text_size(scaled(10.5))
                                         .text_color(t.text_muted)
-                                        .child(Self::sends_as(model).to_owned()),
+                                        .child(model.drawn_name().to_owned()),
                                 )
                             })
-                            .children(self.crypto_marks(account))
+                            .children(self.crypto_marks(account, format!("composer-{p}-crypto")))
                             .child(
                                 self.hinted_input(model, room, state, cx)
                                     .flex_1()
@@ -786,25 +780,28 @@ impl Workspace {
             // notice the key pool adds (D46).
             let (text, muted) = match (&r.content, r.pool) {
                 // A spoiler's text stays out until the panel reveals it.
-                (RowContent::Message { body }, _) => (self.shown_body(p, r, body), false),
-                (RowContent::Undecryptable, Some(RowPool::Hidden { by })) => {
-                    (row_actions::hidden_text(&self.decrypter(by).1), true)
+                (RowContent::Message { body }, _) => {
+                    (Text::from(self.shown_body(p, r, body)), false)
                 }
+                (RowContent::Undecryptable, Some(RowPool::Hidden { by })) => (
+                    Text::new(|reader| row_actions::hidden_text(&self.decrypter(reader, by).1)),
+                    true,
+                ),
                 (RowContent::Undecryptable, _) => {
-                    (row_actions::UNDECRYPTABLE_TEXT.to_owned(), true)
+                    (Text::from(row_actions::UNDECRYPTABLE_TEXT.to_owned()), true)
                 }
                 _ => return empty(),
             };
             let muted = muted || matches!(r.send_state, SendState::Sending | SendState::Failed(_));
             // "sender, time, text", then the badge and the send state.
-            let mut label = labels::row_head(&r.sender_name, r.time, &text);
-            if let Some(badge) = self.pool_badge(r) {
+            let mut label = labels::row_head(&r.sender_name, r.time, &text.label);
+            if let Some(badge) = self.pool_badge(Reader::Tree, r) {
                 label.push_str(", ");
                 label.push_str(&badge);
             }
             let body = div()
                 .when(muted, |d| d.text_color(self.tokens.text_muted))
-                .child(self.render_body(p, (account, room), r, text, cx))
+                .child(self.render_body(p, (account, room), r, text.drawn, cx))
                 .into_any_element();
             (label, body)
         };
@@ -849,9 +846,11 @@ impl Workspace {
 
     /// The shared-key badge of a row shown from another account's keys
     /// (D46).
-    fn pool_badge(&self, r: &TimelineRow) -> Option<String> {
+    fn pool_badge(&self, reader: Reader, r: &TimelineRow) -> Option<String> {
         match r.pool {
-            Some(RowPool::Shown { by, .. }) => Some(row_actions::badge_text(&self.decrypter(by).1)),
+            Some(RowPool::Shown { by, .. }) => {
+                Some(row_actions::badge_text(&self.decrypter(reader, by).1))
+            }
             _ => None,
         }
     }
@@ -912,11 +911,11 @@ impl Workspace {
                         .child(icon(Icon::Pin, 10.).text_color(t.text_muted)),
                 )
             })
-            .children(self.pool_badge(r).map(|badge| {
-                small(badge.clone())
+            .children(self.pool_badge(Reader::Eye, r).map(|badge| {
+                small(badge)
                     .id(SharedString::from(format!("badge-{p}-{key}")))
                     .role(Role::Status)
-                    .aria_label(badge)
+                    .aria_label(self.pool_badge(Reader::Tree, r).unwrap_or_default())
                     .accessibility_id(format!("kyubi.panel.{view}.{p}.row.{key}.badge"))
             }))
             .children(send_status(view, p, r, t));

@@ -50,7 +50,7 @@ use kyubi_matrix::account::removal::{self, KeyLossFacts, step_name, ticket_acct}
 
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
-use crate::accounts::AccountsGlobal;
+use crate::accounts::{AccountsGlobal, Text};
 use crate::settings::SettingsGlobal;
 
 /// The dialog's actions.
@@ -513,6 +513,7 @@ impl Workspace {
         model.tab_rooms_for = None;
         model.space_children.clear();
         model.own_profile = None;
+        model.user_id = None;
         let acct = model.acct;
         self.recoveries.remove(&index);
         self.forget_verification_account(index);
@@ -544,17 +545,17 @@ impl Workspace {
     pub(super) fn render_removal_dialog(&self, p: u64) -> Option<AnyElement> {
         let dialog = self.removal.dialogs.get(&p)?;
         let t = &self.tokens;
-        let label = self
-            .accounts
-            .get(dialog.account)
-            .map_or_else(String::new, |a| a.label.clone());
-        let title = match dialog.kind {
-            RemovalKind::Remove => format!("Remove {label}: sign this device out and delete it"),
-            RemovalKind::ForgetLocally => format!(
-                "Forget {label} locally: delete it here; the device stays on the server until \
-                 another client removes it"
-            ),
-        };
+        let account = self.accounts.get(dialog.account);
+        let title = Text::new(|reader| {
+            let name = account.map_or("", |a| a.name(reader));
+            match dialog.kind {
+                RemovalKind::Remove => format!("Remove {name}: sign this device out and delete it"),
+                RemovalKind::ForgetLocally => format!(
+                    "Forget {name} locally: delete it here; the device stays on the server until \
+                     another client removes it"
+                ),
+            }
+        });
         let base = format!("kyubi.panel.account_manager.{p}.removal");
         let settings = if dialog.keep_settings {
             "The account's settings are kept (alt-k deletes them)"
@@ -583,7 +584,7 @@ impl Workspace {
             div()
                 .id(SharedString::from(format!("removal-dialog-{p}")))
                 .role(Role::Dialog)
-                .aria_label(title.clone())
+                .aria_label(title.label)
                 .accessibility_id(base.clone())
                 .key_context("AccountRemoval")
                 .border_1()
@@ -592,7 +593,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(title)
+                .child(title.drawn)
                 .child(
                     div()
                         .id(SharedString::from(format!("removal-settings-{p}")))
