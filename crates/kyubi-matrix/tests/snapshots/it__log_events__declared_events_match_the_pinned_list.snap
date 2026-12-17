@@ -21,6 +21,7 @@ account.signed_out info ok:boolean
 account.removal_began info kind:string,keep_settings:boolean
 account.removal_step info step:string,ok:boolean,next:string
 account.start_failed warn entry_removed:boolean
+account.add_failed warn step:string,failure:string
 account.restore_listed info accounts:number,starting:number
 account.restore_failed warn step:string
 account.invite_sent info history:boolean,ok:boolean

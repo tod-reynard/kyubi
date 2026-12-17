@@ -114,8 +114,8 @@ fn presets(accounts: &[usize]) -> Vec<(Box<dyn Action>, String)> {
             format!("Toggle auto-hide of the {word} dock"),
         ));
     }
+    // Nothing moves to the left dock, which is the navigator's (D94).
     let regions = [
-        (RegionArg::Left, "the left dock"),
         (RegionArg::Right, "the right dock"),
         (RegionArg::Bottom, "the bottom dock"),
         (RegionArg::Centre, "the centre"),

@@ -639,8 +639,20 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             selected,
             rename,
             removal,
+            add,
         } => {
             let panel = panel.attr_opt("selected", selected.clone());
+            let panel = match add {
+                None => panel,
+                Some(add) => panel.child(
+                    Node::new("dialog", "add an account")
+                        .attr("homeserver", format!("{} chars", add.homeserver_chars))
+                        .attr("user", format!("{} chars", add.user_chars))
+                        .flag("password", add.password)
+                        .flag("sending", add.sending)
+                        .attr_opt("problem", add.problem.clone()),
+                ),
+            };
             let panel = match rename {
                 None => panel,
                 Some(rename) => panel.child(

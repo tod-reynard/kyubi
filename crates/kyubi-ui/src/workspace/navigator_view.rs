@@ -21,10 +21,11 @@ use kyubi_core::room_tree::{self, Presence};
 use kyubi_matrix::account::actor::{AccountState, Tab};
 use kyubi_matrix::account::rows::RoomKey;
 
+use super::add_account::actions as add_account;
 use super::navigator::NavRow;
 use super::{PanelKind, Workspace, labels, notifier};
 use crate::a11y;
-use crate::accounts::{self, navigator};
+use crate::accounts::{self, AccountModel, navigator};
 use crate::actions;
 use crate::assets::{Icon, MONO, icon};
 use crate::theme::{RADIUS_ACCOUNT, RADIUS_CONTROL, scaled};
@@ -34,6 +35,8 @@ use crate::views::ViewKind;
 const ROW: f32 = 27.;
 /// How far a subspace's children stand in from it.
 const INDENT: f32 = 14.;
+/// What stands for an account's label while there is no account.
+const NO_ACCOUNT: &str = "no account";
 /// The width of the space rail.
 const RAIL: f32 = 48.;
 
@@ -55,7 +58,14 @@ fn count_text(count: u64) -> String {
 }
 
 impl Workspace {
-    /// Draws the navigator.
+    /// The account the navigator browses: none while there is none to
+    /// browse.
+    fn browsed(&self) -> Option<&AccountModel> {
+        self.accounts.get(self.nav.account).filter(|a| !a.removed)
+    }
+
+    /// Draws the navigator, which keeps its parts while there is no
+    /// account: an empty strip with its `+`, the rail and the filter.
     pub(super) fn render_navigator(
         &self,
         panel: PanelId,
@@ -64,9 +74,8 @@ impl Workspace {
         let t = &self.tokens;
         let p = panel.raw();
         let label = self
-            .accounts
-            .get(self.nav.account)
-            .map_or_else(String::new, |a| a.label.clone());
+            .browsed()
+            .map_or_else(|| NO_ACCOUNT.to_owned(), |a| a.label.clone());
         div()
             .id(SharedString::from(format!("navigator-{p}")))
             .role(Role::Navigation)
@@ -137,12 +146,12 @@ impl Workspace {
                     .children(chips),
             )
             .child(self.icon_button(
-                format!("kyubi.panel.navigator.{p}.accounts"),
+                format!("kyubi.panel.navigator.{p}.add_account"),
                 Icon::Plus,
-                "Accounts",
+                "Add an account",
                 false,
                 None,
-                Box::new(actions::OpenAccountManager),
+                Box::new(add_account::Add),
             ))
             .child(div().flex_1())
             .child(self.icon_button(
@@ -466,24 +475,32 @@ impl Workspace {
     /// through, or what the account does instead of syncing.
     fn render_tree_head(&self, p: u64) -> AnyElement {
         let t = &self.tokens;
-        let Some(model) = self.accounts.get(self.nav.account) else {
-            return div().into_any_element();
-        };
+        let model = self.browsed();
         let space = match self.nav.tab {
             Tab::Outside => "Rooms".to_owned(),
             Tab::Space(k) => model
-                .strip
-                .iter()
-                .find(|s| s.space == k)
+                .and_then(|m| m.strip.iter().find(|s| s.space == k))
                 .map_or_else(String::new, |s| s.name.clone()),
         };
-        let state = accounts::state_name(model.state);
-        let syncing = model.state == AccountState::Syncing;
-        let aside = if syncing {
-            model.shown_name().to_owned()
-        } else {
-            state.to_owned()
-        };
+        let aside = model.map(|model| {
+            let state = accounts::state_name(model.state);
+            let syncing = model.state == AccountState::Syncing;
+            let text = if syncing {
+                model.shown_name().to_owned()
+            } else {
+                state.to_owned()
+            };
+            div()
+                .id(SharedString::from(format!("nav-sync-{p}")))
+                .role(Role::Status)
+                .aria_label(format!("{}: {state}", model.label))
+                .accessibility_id(format!("kyubi.panel.navigator.{p}.sync"))
+                .max_w(px(110.))
+                .truncate()
+                .text_size(scaled(11.5))
+                .text_color(if syncing { t.text_muted } else { t.warning })
+                .child(text)
+        });
         div()
             .flex_none()
             .h(px(34.))
@@ -503,18 +520,7 @@ impl Workspace {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(space),
             )
-            .child(
-                div()
-                    .id(SharedString::from(format!("nav-sync-{p}")))
-                    .role(Role::Status)
-                    .aria_label(format!("{}: {state}", model.label))
-                    .accessibility_id(format!("kyubi.panel.navigator.{p}.sync"))
-                    .max_w(px(110.))
-                    .truncate()
-                    .text_size(scaled(11.5))
-                    .text_color(if syncing { t.text_muted } else { t.warning })
-                    .child(aside),
-            )
+            .children(aside)
             .into_any_element()
     }
 
@@ -576,15 +582,33 @@ impl Workspace {
         .track_scroll(&self.navigator.scroll)
         .flex_grow(1.)
         .min_h(px(0.));
+        // Nothing is said of accounts while the registry's are being read
+        // or a login runs: there may be one in a moment.
+        let none = self.live_accounts().is_empty();
+        let said = match (none, filtered) {
+            (true, _) if self.pending_logins > 0 => "",
+            (true, _) => "No accounts yet",
+            (false, true) => "No room here has that name",
+            (false, false) => "No rooms here",
+        };
         let empty = div()
             .px(px(12.))
             .py(px(10.))
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(px(10.))
             .text_size(scaled(12.))
             .text_color(self.tokens.text_muted)
-            .child(if filtered {
-                "No room here has that name"
-            } else {
-                "No rooms here"
+            .child(said)
+            .when(none && self.pending_logins == 0, |d| {
+                d.child(self.text_button(
+                    p,
+                    format!("kyubi.panel.navigator.{p}.first_account"),
+                    "Add an account",
+                    true,
+                    Box::new(add_account::Add),
+                ))
             });
         div()
             .id(SharedString::from(format!("tree-{p}")))
