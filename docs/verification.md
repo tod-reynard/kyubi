@@ -145,8 +145,8 @@ attempt, successful or not, is recorded in
 | 38 | Member order and filter | `kyubi-core::members` | MB-1 to MB-8 | The members view lists exactly the members its filter matches, each once; creators first, then by power level and by name, members the rule does not tell apart in the order given; the rule orders every two members, the list is the only one it allows, and a filter never reorders; the selection stays on its member when the list changes, and is dropped when the member is no longer listed (MB-8, specified and proved on 2026-12-12; the view does not ask it yet) ([ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289) |
 | 39 | Custom-event edits and reaction rows | `kyubi-core::custom_event` | CE-1 to CE-13 | Only a valid edit of a custom event applies (one of the event's room, sender and type, no state event, with an `m.new_content`, not redacted, and encrypted where the event is), and of the valid ones the most recent, by timestamp and then by the larger event ID, in whatever order they arrived; a reaction row counts each user once for a key, leaves out redacted reactions and those of ignored users, and stands in the order of its earliest reactions, so a later reaction moves no group ([features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19) |
 | 40 | Pinned events | `kyubi-core::pins` | PN-1 to PN-4 | A pin or an unpin sends the room's whole list of pinned events with one entry more or one fewer and every other entry where it was, and sends nothing when the list already says what was asked ([features-and-mscs.md](features-and-mscs.md#pinned-events)); specified and proved 2026-12-14; `kyubi-matrix` asks it for a pin since 2026-12-14, and an unpin keeps the shell's own rule until [Q316](open-questions.md#for-the-user) is answered |
-| 41 | Room tree | `kyubi-core::room_tree` | RT-1 to RT-12 | Under the browsed tab a room has a row under each open space that holds it, and a subspace one place, the first; folding a subspace takes away the rows under it and changes no other, and only its subspaces may appear elsewhere; a space graph with loops ends, with no more rows than the tab's entries and the open spaces' children; the tab and the folds that show a room give it a row; an avatar's mark says exactly whether a panel of the account is open and on screen ([D38](architecture.md#decision-records), [Q341](open-questions.md#for-the-user)); specified 2026-12-16, not yet proved |
-| 42 | User colours | `kyubi-core::theme` | UC-1 to UC-6 | A sender's seed gets the theme colour whose hue is nearest to the one it asks for, the first of several as near, and a colour added to a theme moves senders only to itself ([ui-and-keyboard.md](ui-and-keyboard.md#user-colours)); specified 2026-12-16, not yet proved |
+| 41 | Room tree | `kyubi-core::room_tree` | RT-1 to RT-12 | Under the browsed tab a room has a row under each open space that holds it, and a subspace one place, the first; folding a subspace takes away the rows under it and changes no other, and only its subspaces may appear elsewhere; a space graph with loops ends, with no more rows than the tab's entries and the open spaces' children; the tab and the folds that show a room give it a row; an avatar's mark says exactly whether a panel of the account is open and on screen ([D38](architecture.md#decision-records), [Q341](open-questions.md#for-the-user)); verified 2026-12-16 |
+| 42 | User colours | `kyubi-core::theme` | UC-1 to UC-6 | A sender's seed gets the theme colour whose hue is nearest to the one it asks for, the first of several as near, and a colour added to a theme moves senders only to itself ([ui-and-keyboard.md](ui-and-keyboard.md#user-colours)); verified 2026-12-16 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -16862,9 +16862,11 @@ an account's avatar that says whether one of its panels is on screen.
 All of it is a decision over plain data, so it is `kyubi-core`'s (D15):
 `kyubi-core::room_tree`, specified and frozen on 2026-12-16 and revised
 the same day after its audit (ledger entries "Room tree" and "Room tree
-and user colours, revised after the audit").
-**Specified, not yet proved**: the bodies are stubs, and no shell code
-may rest on an answer before the proof.
+and user colours, revised after the audit"). The revision was audited on
+2026-12-16 (D89, Claude Fable 5.2), with no WRONG. **Verified**: RT-1 to
+RT-12 were proved the same day, on the statements as frozen (ledger
+entry "Room tree and user colours, verified"). Nothing in the shell
+calls the component yet.
 
 Nothing stops a space from containing a space above it, or itself:
 matrix-sdk-ui 0.20.0 looks for such loops and cuts them in the graph it
@@ -16987,9 +16989,7 @@ beside its function too:
   no more rows than `top` has entries and the children lists of the open
   spaces have together. Second statements: the literal clause, with the
   sum in values in `lemma_rt_cases_shared_subspace`, whose second tree
-  reaches the bound. The walk's measure is proved
-  (`lemma_rt12_the_walk_ends`), since the specification is not well
-  formed without it.
+  reaches the bound. That the walk ends is `lemma_rt12_the_walk_ends`.
 
 **Readings chosen**, where the request is silent:
 
@@ -17055,8 +17055,11 @@ hue when a user switches themes or adds one swatch"
 [Suzuri proposal](design/proposals/suzuri/README.md) gives each theme 24
 colours for it. The choice is `kyubi-core::theme::user_colour`,
 specified and frozen on 2026-12-16 (ledger entry "User colours"), beside
-[component 37](#37-theme-contrast), which it leaves as it was.
-**Specified, not yet proved.**
+[component 37](#37-theme-contrast), which it leaves as it was. The audit
+of 2026-12-16 covered it with component 41 and found no WRONG.
+**Verified**: UC-1 to UC-6 were proved the same day, on the statements
+as frozen (ledger entry "Room tree and user colours, verified"). Nothing
+in the shell calls it yet.
 
 *Sketch (as frozen):*
 
