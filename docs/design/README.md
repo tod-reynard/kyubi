@@ -27,9 +27,12 @@ compares those proposals.
 ## Architecture of the visual system
 
 Kyubi's UI builds on the **Suzuri** design language chosen in
-[D91](../architecture.md#decision-records) and the identifier-placement
-rules in [D92](../architecture.md#decision-records), paired with brand
-marks rooted in the coiled nine-tails emblem from
+[D91](../architecture.md#decision-records), the identifier-placement
+rules in [D92](../architecture.md#decision-records), the bundled Source
+Code Pro pairing in [D97](../architecture.md#decision-records), and the
+living spec and nine-tails brand decisions in
+[D98](../architecture.md#decision-records), rooted in the coiled
+nine-tails emblem from
 [proposals/kitsune-iron/brand/kyubi-icon.png](proposals/kitsune-iron/brand/kyubi-icon.png):
 
 - **Two semantic accents never swap roles.** Warm **amber-copper**

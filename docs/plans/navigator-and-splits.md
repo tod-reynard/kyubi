@@ -416,8 +416,11 @@ saved layouts, `space w o` / `space w s`, `TODO.md` line 269):
    — testing both narrow icon/monogram mode (`44–48 px`) and expanded
    icon+label mode (`~168 px`), plus `2`, `4` and `9` accounts — at
    `1440 × 900` and `1024 × 720`, with 1, 2 and 3 cross-account splits,
-   the `On screen` section and the live target beacon. Confirm alongside
-   [Q117](../open-questions.md#for-the-user).
+   the `On screen` section and the live target beacon. Single-select G2
+   navigator, auto-hidden single-panel tab bars, and inline member
+   sidebars are confirmed by D91, D94 and D98 (living spec in
+   [docs/design/README.md](../design/README.md)); multi-select and
+   drag-and-drop split targeting remain proposed.
 2. **Phase 2 — Core layout edits & presence model.** Add
    `open_in_group`, `open_empty_split`, `reveal_space`, `rail_presence`
    and pinned-tab protection in `kyubi-core` with Verus proofs.

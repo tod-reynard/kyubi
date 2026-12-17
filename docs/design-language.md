@@ -248,11 +248,13 @@ carries the REUSE header, or relies on `REUSE.toml`.
 The owner chose Suzuri on 2026-12-16
 ([Q117](open-questions.md#for-the-user),
 [D91](architecture.md#decision-records)), and its typefaces with it
-([Q116](open-questions.md#for-the-user)). On 2026-12-17, the living
-specification — Suzuri's UI updated with space and room avatars, the
-space-rail `+` create/join button, sentence-cased `Kyubi` in the window
-titlebar, brand marks based on Kitsune & Iron's `kyubi-icon.png`, and a
-nine-tails monochrome SVG mark — moved into [design/](design/README.md)
-to be edited in place unless doing a major redesign. The four historical
+([Q116](open-questions.md#for-the-user); monospace amended to Source
+Code Pro in [D97](architecture.md#decision-records)). On 2026-12-17, the
+living specification — Suzuri's UI updated with space and room avatars,
+the space-rail `+` create/join button, sentence-cased `Kyubi` in the
+window titlebar, brand marks based on Kitsune & Iron's `kyubi-icon.png`,
+and a nine-tails monochrome SVG mark — moved into
+[design/](design/README.md) ([D98](architecture.md#decision-records)) to
+be edited in place unless doing a major redesign. The four historical
 proposals stay frozen under [design/proposals/](design/proposals/) as
 the record of what was considered.

@@ -4399,7 +4399,7 @@ function renderLeftDock() {
       ${chipsHtml}
       <button class="icon-btn" style="width:26px;height:26px;" title="Add account">${IC.plus}</button>
       <div class="acct-strip-right">
-        <button class="icon-btn ${isOutOfSync ? 'sync-lit' : ''}" style="height:26px;min-width:26px;" data-act="reveal-focused" title="Locate focused room in navigator (space n s)">${IC.crosshair}</button>
+        <button class="icon-btn ${isOutOfSync ? 'sync-lit' : ''}" style="height:26px;min-width:26px;" data-act="reveal-focused" title="Locate focused room in navigator (space n r)">${IC.crosshair}</button>
       </div>
     </div>
     <div class="g5-bar">
@@ -6098,7 +6098,7 @@ function renderOverlays() {
             <span class="cj-name">Create a room</span>
             <span class="cj-desc">Encrypted room in ${esc(activeSp ? activeSp.name : 'Unspaced')}</span>
           </span>
-          <span class="kbd">space n r</span>
+          <span class="kbd">space c r</span>
         </button>
         <button class="cj-item" data-act="cj-new-space">
           <span class="cj-ico">${IC.spaceAdd}</span>
@@ -6106,7 +6106,7 @@ function renderOverlays() {
             <span class="cj-name">Create a space</span>
             <span class="cj-desc">Group rooms and subspaces in the rail</span>
           </span>
-          <span class="kbd">space n S</span>
+          <span class="kbd">space c s</span>
         </button>
         <button class="cj-item" data-act="cj-new-dm">
           <span class="cj-ico">${IC.dm}</span>
@@ -6114,7 +6114,7 @@ function renderOverlays() {
             <span class="cj-name">Start a direct message</span>
             <span class="cj-desc">1:1 encrypted chat by Matrix user ID</span>
           </span>
-          <span class="kbd">space n d</span>
+          <span class="kbd">space c d</span>
         </button>
         <button class="cj-item" data-act="cj-directory">
           <span class="cj-ico">${IC.compass}</span>
@@ -6141,7 +6141,7 @@ function renderOverlays() {
       ['Open privacy dashboard', 'privacy::OpenDashboard', 'space p d', 'privacy'],
       ['Open background tasks', 'tasks::Open', 'space o t', 'tasks'],
       ['Open cross-room thread inbox', 'threads::OpenInbox', 'space o h', 'threads'],
-      ['Reveal focused room in navigator', 'navigator::RevealFocused', 'space n s', null],
+      ['Reveal focused room in navigator', 'navigator::RevealFocused', 'space n r', null],
       ['Edit attachment redactions', 'attachment_review::EditRedactions', 'e', 'redact'],
       ['Re-roll VPN proxy pool exit', 'network::RerollProxyExit', '—', 'vpn'],
       ['Select runtime declarative theme', 'appearance::SelectTheme', '—', 'theming'],
@@ -6208,7 +6208,7 @@ function renderOverlays() {
       ['w x', 'Flip split axis'],
       ['w =', 'Equalize splits'],
       ['d h', 'Toggle left dock'],
-      ['n s', 'Reveal focused room'],
+      ['n r', 'Reveal focused room'],
       ['n c', 'Create or join space / room'],
       ['n m', 'Toggle multi-select'],
       ['o h', 'Open thread inbox'],

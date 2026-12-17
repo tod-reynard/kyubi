@@ -1662,9 +1662,12 @@ step `space_left_elsewhere` checks a space left from another device
 
 *Built (2026-12-16), in the look of
 [Suzuri](design-language.md#navigator)
-([D91](architecture.md#decision-records)):* the accounts are a row of
-avatars along the top, the space tabs a column of avatars down the left,
-and beside them the chosen tab's rooms are a tree.
+([D91, D98](architecture.md#decision-records), living spec in
+[design/README.md](design/README.md#navigator-left-dock-d94)):* the
+accounts are a row of avatars along the top, the space tabs a column of
+avatars down the left (followed in D98 by a `+` button for creating or
+joining spaces and rooms, not yet built), and beside them the chosen
+tab's rooms are a tree.
 
 - **The tree** has the tab's plain rooms first, then its subspaces, each
   with its own rooms under it. A room stands under every unfolded
@@ -3397,9 +3400,10 @@ kyubi's themes follow R7's three formats.
 | Hints | `hint_label_background`, `hint_label_text` |
 
 Built-in themes: `kyubi-light`, `kyubi-dark`,
-`kyubi-high-contrast-light` and `kyubi-high-contrast-dark`. The first
-two are built (2026-12-16), in `crates/kyubi-ui/src/theme.rs`, with the
-values of [Suzuri](design-language.md#colour-and-type) (D91); the
+`kyubi-high-contrast-light` and `kyubi-high-contrast-dark` (canonical
+TOMLs in [design/themes/](design/themes/)). The first two are built
+(2026-12-16), in `crates/kyubi-ui/src/theme.rs`, with the values of
+[Suzuri](design-language.md#colour-and-type) (D91, D98); the
 high-contrast two and theme files are not. A theme validator, run on
 load and in CI for the built-ins, checks text tokens against their
 surfaces for 4.5:1 contrast and `focus_ring`, `border`, `accent` and the
