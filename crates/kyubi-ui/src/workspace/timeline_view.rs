@@ -56,7 +56,7 @@ const OPEN_THREADS: &str = "threads::OpenList";
 /// module's.
 const OPEN_THREAD: &str = "threads::Open";
 /// The threads module's ID.
-const THREADS: &str = "threads";
+pub(super) const THREADS: &str = "threads";
 
 /// One row as its panel draws it: what [`Workspace::row_frame`] needs
 /// beside the row itself.

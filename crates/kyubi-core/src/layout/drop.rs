@@ -9,19 +9,27 @@
 use super::focus::*;
 #[cfg(verus_only)]
 use super::model::*;
+use super::moves::is_start;
 #[cfg(verus_only)]
 use super::moves::*;
 #[cfg(verus_only)]
 use super::open::found;
 #[cfg(verus_only)]
 use super::ops::last_centre_panel;
+use super::relocate::dir_axis_exec;
 #[cfg(verus_only)]
 use super::relocate::*;
 #[cfg(verus_only)]
 use super::sidebar::*;
+use super::util::{get, index_of_panel};
 #[cfg(verus_only)]
 use super::*;
 use super::{Axis, ContextKey, Dest, Direction, Layout, NodeId, PanelId, Side};
+#[cfg(verus_only)]
+use vstd::arithmetic::mul::{
+    lemma_mul_inequality, lemma_mul_is_commutative, lemma_mul_is_distributive_add_other_way,
+    lemma_mul_strict_inequality, lemma_mul_strictly_positive,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -149,11 +157,118 @@ pub fn drop_zone(x: u32, y: u32, w: u32, h: u32) -> (r: DropZone)
         r == DropZone::Edge(Direction::Left) ==> within_edge(x as int, w as int),
         r == DropZone::Edge(Direction::Right) ==> within_edge(w - x, w as int),
 {
-    // A stub (D71): the verus-prover writes the body. It sees no edge,
-    // which the contract refuses near one. It reads its arguments so that
-    // the build without Verus has none unused.
-    let _ = (x, y, w, h);
-    DropZone::Centre
+    if w == 0 || h == 0 {
+        return DropZone::Centre;
+    }
+    let px = if x <= w {
+        x
+    } else {
+        w
+    };
+    let py = if y <= h {
+        y
+    } else {
+        h
+    };
+    proof {
+        lemma_zone_in_pixels(x as nat, y as nat, w as nat, h as nat);
+        lemma_product_fits(py, w);
+        lemma_product_fits((h - py) as u32, w);
+        lemma_product_fits(px, h);
+        lemma_product_fits((w - px) as u32, h);
+        lemma_product_fits(w, h);
+    }
+    let top = u64::from(py) * u64::from(w);
+    let bottom = u64::from(h - py) * u64::from(w);
+    let left = u64::from(px) * u64::from(h);
+    let right = u64::from(w - px) * u64::from(h);
+    let size = u64::from(w) * u64::from(h);
+    let least = least_of(least_of(top, bottom), least_of(left, right));
+    // A hundred times the largest body does not fit a `u64`.
+    if 100 * u128::from(least) >= 26 * u128::from(size) {
+        DropZone::Centre
+    } else if top == least {
+        DropZone::Edge(Direction::Up)
+    } else if bottom == least {
+        DropZone::Edge(Direction::Down)
+    } else if left == least {
+        DropZone::Edge(Direction::Left)
+    } else {
+        DropZone::Edge(Direction::Right)
+    }
+}
+
+/// The lesser of two numbers.
+fn least_of(a: u64, b: u64) -> (r: u64)
+    ensures
+        r as int == lesser(a as int, b as int),
+{
+    if a <= b {
+        a
+    } else {
+        b
+    }
+}
+
+/// The product of two `u32` fits a `u64`.
+proof fn lemma_product_fits(a: u32, b: u32)
+    ensures
+        0 <= a * b <= u64::MAX,
+{
+    assert(0 <= a * b <= u64::MAX) by (nonlinear_arith)
+        requires
+            0 <= a <= u32::MAX,
+            0 <= b <= u32::MAX,
+    ;
+}
+
+/// A distance is less than 26 % of a size exactly when both, taken `other`
+/// times, are.
+proof fn lemma_share(near: int, size: int, other: int)
+    requires
+        other > 0,
+    ensures
+        100 * (near * other) < 26 * (size * other) <==> within_edge(near, size),
+{
+    assert(100 * (near * other) == (100 * near) * other) by (nonlinear_arith);
+    assert(26 * (size * other) == (26 * size) * other) by (nonlinear_arith);
+    if within_edge(near, size) {
+        lemma_mul_strict_inequality(100 * near, 26 * size, other);
+    } else {
+        lemma_mul_inequality(26 * size, 100 * near, other);
+    }
+}
+
+/// DP-1, edge by edge in pixels: what the contract of [`drop_zone`] says
+/// beside its specification.
+proof fn lemma_zone_in_pixels(x: nat, y: nat, w: nat, h: nat)
+    requires
+        w > 0,
+        h > 0,
+    ensures
+        ({
+            let r = spec_drop_zone(x, y, w, h);
+            let px = lesser(x as int, w as int);
+            let py = lesser(y as int, h as int);
+            &&& r is Centre <==> {
+                &&& !within_edge(px, w as int)
+                &&& !within_edge(w - px, w as int)
+                &&& !within_edge(py, h as int)
+                &&& !within_edge(h - py, h as int)
+            }
+            &&& r == DropZone::Edge(Direction::Up) ==> within_edge(y as int, h as int)
+            &&& r == DropZone::Edge(Direction::Down) ==> within_edge(h - y, h as int)
+            &&& r == DropZone::Edge(Direction::Left) ==> within_edge(x as int, w as int)
+            &&& r == DropZone::Edge(Direction::Right) ==> within_edge(w - x, w as int)
+        }),
+{
+    let px = lesser(x as int, w as int);
+    let py = lesser(y as int, h as int);
+    lemma_share(py, h as int, w as int);
+    lemma_share(h - py, h as int, w as int);
+    lemma_share(px, w as int, h as int);
+    lemma_share(w - px, w as int, h as int);
+    lemma_mul_is_commutative(w as int, h as int);
 }
 
 /// The tab group a drop names.
@@ -374,11 +489,160 @@ impl Layout {
             self@.now.is_group(drop_group(at)) && replaces_start(self@.now, drop_group(at)) ==> !(
             r is Split) && !(r matches DropPlan::Move(_, Dest::Beside(_, _))),
     {
-        // A stub (D71): the verus-prover writes the body. It refuses every
-        // drop, which the contract refuses. It reads its arguments so that
-        // the build without Verus has none unused.
-        let _ = (self, navigator, dragged, at);
-        DropPlan::Refused
+        proof {
+            use_type_invariant(self);
+            lemma_sidebar_by_region(self@.now, navigator);
+        }
+        let g = match at {
+            DropAt::Body(g, _) | DropAt::Tab(g, _) => g,
+        };
+        let sidebar = self.sidebar(navigator);
+        if !self.arena.is_group(g) || is_node(sidebar, g) {
+            return DropPlan::Refused;
+        }
+        let moved = match dragged {
+            Dragged::Panel(p) => Some(p),
+            Dragged::Context(key) => self.find(key),
+        };
+        let Some(p) = moved else {
+            return self.drop_new(g, at);
+        };
+        if !self.arena.has_panel(p) || is_start(self.arena.panel_facts(p).role) || is_node(
+            sidebar,
+            self.arena.panel_group(p),
+        ) {
+            return DropPlan::Refused;
+        }
+        proof {
+            lemma_home(self@.now, p);
+            self@.now.lemma_node(g);
+            if self@.now.info[p].group == g && self@.now.tabs(g).len() == 1 {
+                assert(self@.now.tabs(g) =~= seq![p]);
+            }
+        }
+        if self.arena.panel_group(p).same(g) {
+            self.drop_home(p, at)
+        } else {
+            self.drop_away(p, g, at)
+        }
+    }
+
+    /// DP-4: what dropping panel `p` on its own group does.
+    fn drop_home(&self, p: PanelId, at: DropAt) -> (r: DropPlan)
+        requires
+            self@.now.info.contains_key(p),
+        ensures
+            r == spec_drop_home(self@.now, p, at),
+    {
+        proof {
+            use_type_invariant(self);
+            lemma_home(self@.now, p);
+        }
+        let g = self.arena.panel_group(p);
+        let tabs = self.arena.tabs(g);
+        match at {
+            DropAt::Body(_, DropZone::Centre) => DropPlan::Keep(p),
+            DropAt::Body(_, DropZone::Edge(dir)) => if tabs.len() == 1 {
+                DropPlan::Nothing
+            } else {
+                DropPlan::Move(p, Dest::Beside(g, dir))
+            },
+            DropAt::Tab(_, index) => {
+                let place = if let Some(i) = index_of_panel(&tabs, p) {
+                    i
+                } else {
+                    proof {
+                        assert(false);
+                    }
+                    0
+                };
+                let before = if index <= tabs.len() {
+                    index
+                } else {
+                    tabs.len()
+                };
+                // The panel leaves its place first, which moves every later
+                // tab down by one.
+                let to = if before > place {
+                    before - 1
+                } else {
+                    before
+                };
+                if to == place {
+                    DropPlan::Keep(p)
+                } else {
+                    DropPlan::Move(p, Dest::Into(g, to))
+                }
+            },
+        }
+    }
+
+    /// DP-5: what dropping panel `p` on group `g`, which does not hold it,
+    /// does.
+    fn drop_away(&self, p: PanelId, g: NodeId, at: DropAt) -> (r: DropPlan)
+        requires
+            self@.now.is_group(g),
+        ensures
+            r == spec_drop_away(self@.now, p, g, at),
+    {
+        match at {
+            DropAt::Body(_, DropZone::Edge(dir)) if !self.shows_start(g) => DropPlan::Move(
+                p,
+                Dest::Beside(g, dir),
+            ),
+            _ => DropPlan::Move(p, Dest::Into(g, self.drop_index(g, at))),
+        }
+    }
+
+    /// DP-6: what dropping a room that no panel shows on group `g` does.
+    fn drop_new(&self, g: NodeId, at: DropAt) -> (r: DropPlan)
+        requires
+            self@.now.is_group(g),
+        ensures
+            r == spec_drop_new(self@.now, g, at),
+    {
+        match at {
+            DropAt::Body(_, DropZone::Edge(dir)) if !self.shows_start(g) => {
+                let (axis, side) = dir_axis_exec(dir);
+                DropPlan::Split(g, axis, side)
+            },
+            _ => DropPlan::Insert(g, self.drop_index(g, at)),
+        }
+    }
+
+    /// The tab index at which a panel from elsewhere joins group `g`: before
+    /// the tab a drop on the bar names, and else after the last.
+    fn drop_index(&self, g: NodeId, at: DropAt) -> (r: usize)
+        requires
+            self@.now.is_group(g),
+        ensures
+            r as int == match at {
+                DropAt::Tab(_, index) if !replaces_start(self@.now, g) => lesser(
+                    index as int,
+                    self@.now.tabs(g).len() as int,
+                ),
+                _ => self@.now.tabs(g).len() as int,
+            },
+    {
+        let last = self.arena.tab_count(g);
+        match at {
+            DropAt::Tab(_, index) if index < last && !self.shows_start(g) => index,
+            _ => last,
+        }
+    }
+
+    /// Whether group `g` shows a start panel.
+    fn shows_start(&self, g: NodeId) -> (r: bool)
+        requires
+            self@.now.is_group(g),
+        ensures
+            r == replaces_start(self@.now, g),
+    {
+        proof {
+            use_type_invariant(self);
+            self@.now.lemma_node(g);
+        }
+        is_start(self.arena.panel_facts(get(&self.arena.tabs(g), 0)).role)
     }
 
     /// What `tab_group::MovePanel` does with the focused panel, for the
@@ -425,11 +689,82 @@ impl Layout {
                 _ => false,
             },
     {
-        // A stub (D71): the verus-prover writes the body. It moves nothing,
-        // which the contract refuses. It reads its arguments so that the
-        // build without Verus has none unused.
-        let _ = (self, navigator, dir);
-        DropPlan::Refused
+        proof {
+            use_type_invariant(self);
+        }
+        let focus = self.arena.focus();
+        let next = self.arena.neighbour(dir, false);
+        let at = match next {
+            Some(g) => DropAt::Body(g, DropZone::Centre),
+            None => DropAt::Body(focus, DropZone::Edge(dir)),
+        };
+        let p = self.focused_panel();
+        proof {
+            let m = self@.now;
+            m.lemma_node(m.focus);
+        }
+        let _count = match next {
+            Some(g) => self.arena.tab_count(g),
+            None => 0,
+        };
+        self.drop_plan(navigator, Dragged::Panel(p), at)
+    }
+}
+
+/// Whether `slot` holds node `n`.
+fn is_node(slot: Option<NodeId>, n: NodeId) -> (r: bool)
+    ensures
+        r == (slot == Some(n)),
+{
+    match slot {
+        Some(s) => s.same(n),
+        None => false,
+    }
+}
+
+/// A panel stands in its group once, at [`tab_place`], and a panel that is
+/// no start panel shares its group with none (WF-10).
+proof fn lemma_home(m: LayoutModel, p: PanelId)
+    requires
+        m.wf(),
+        m.info.contains_key(p),
+    ensures
+        m.is_group(m.info[p].group),
+        0 <= tab_place(m, p) < m.tabs(m.info[p].group).len(),
+        m.tabs(m.info[p].group)[tab_place(m, p)] == p,
+        forall|i: int|
+            0 <= i < m.tabs(m.info[p].group).len() && #[trigger] m.tabs(m.info[p].group)[i] == p
+                ==> i == tab_place(m, p),
+        m.info[p].facts.role !is Start ==> !replaces_start(m, m.info[p].group),
+{
+    let g = m.info[p].group;
+    m.lemma_panel(p);
+    m.lemma_tab(g, 0);
+    let tabs = m.tabs(g);
+    let x = choose|x: int| 0 <= x < tabs.len() && tabs[x] == p;
+    assert(tabs.index_of(p) == x);
+}
+
+/// While the sidebar stands, its group is the left dock's only group and
+/// holds the dock's only panel.
+proof fn lemma_sidebar_by_region(m: LayoutModel, navigator: ContextKey)
+    requires
+        m.wf(),
+    ensures
+        spec_sidebar(m, navigator) matches Some(s) ==> {
+            &&& m.is_group(s)
+            &&& forall|n: NodeId| #[trigger] left_group(m, n) <==> n == s
+            &&& forall|p: PanelId| #[trigger]
+                left_panel(m, p) <==> m.info.contains_key(p) && m.info[p].group == s
+        },
+{
+    lemma_sb1_the_left_docks_only_panel(m, navigator);
+    if let Some(s) = spec_sidebar(m, navigator) {
+        m.lemma_tab(s, 0);
+        assert forall|n: NodeId| #[trigger] left_group(m, n) implies n == s by {
+            m.lemma_node(n);
+            assert(left_panel(m, m.tabs(n)[0]));
+        }
     }
 }
 
@@ -488,6 +823,12 @@ pub proof fn lemma_dp1_opposite_edges_are_alike(x: nat, y: nat, w: nat, h: nat)
             z => z,
         }),
 {
+    let (x, y, w, h) = (x as int, y as int, w as int, h as int);
+    if w > 0 && h > 0 {
+        lemma_mul_is_distributive_add_other_way(h, x, w - x);
+        lemma_mul_is_distributive_add_other_way(w, y, h - y);
+        lemma_mul_is_commutative(w, h);
+    }
 }
 
 /// DP-2. Dragging a room that is open is dragging the panel that shows it,
@@ -555,6 +896,22 @@ pub proof fn lemma_dp7_a_tab_lands_before_the_one_it_was_dropped_on(
             }
         }),
 {
+    lemma_home(m, p);
+    let old = m.tabs(g);
+    let new = m2.tabs(g);
+    let place = tab_place(m, p);
+    let others = if m.info[p].group == g {
+        old.remove(place)
+    } else {
+        old
+    };
+    let to = dest->Into_1 as int;
+    assert forall|i: int| 0 <= i < others.len() implies others[i] != p by {
+        if m.info[p].group != g {
+            m.lemma_tab(g, i);
+        }
+    }
+    assert(new[to] == p);
 }
 
 /// DP-7, for a new panel: [`Layout::insert`] at the index a drop on a tab
@@ -650,6 +1007,12 @@ pub proof fn lemma_dp8_a_plan_leaves_the_sidebar_alone(
             ) is Run,
         },
 {
+    lemma_sidebar_by_region(m, navigator);
+    lemma_runs_by_region(m, navigator);
+    let g = drop_group(at);
+    if let Some(s) = spec_sidebar(m, navigator) {
+        assert(left_group(m, g) <==> g == s);
+    }
 }
 
 /// DP-9. A plan names live things, so the edit it names is refused only for
@@ -695,6 +1058,11 @@ pub proof fn lemma_dp9_the_edit_is_refused_only_for_want_of_room(
                 || e is TooSmall || e is DepthLimit || e is Full,
         },
 {
+    if let Some(p) = dragged_panel(m, dragged) {
+        if m.info.contains_key(p) {
+            lemma_home(m, p);
+        }
+    }
 }
 
 /// DP-10. Moving the focused panel by key is a drop: with a neighbour `g`

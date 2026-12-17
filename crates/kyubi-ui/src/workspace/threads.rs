@@ -1850,7 +1850,7 @@ impl Workspace {
                 }
                 // The dialog takes the keys: focus leaves the composer for
                 // the panel.
-                self.sync_focus(window, cx);
+                self.sync_focus_from(panel.raw(), window, cx);
             }
             // A thread panel opened other than from its root's row (the
             // thread list, a move to the next unread thread) carries no
@@ -1873,7 +1873,7 @@ impl Workspace {
                 if hold_thread(slot, arriving).is_some() {
                     self.status = Some(SEND_WAITS.into());
                 }
-                self.sync_focus(window, cx);
+                self.sync_focus_from(panel.raw(), window, cx);
             }
             Err(e) => {
                 self.status = Some(StatusLine::failed(format!("Send failed: {e}")));

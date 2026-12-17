@@ -203,6 +203,11 @@ impl Arena {
         }
         let mut np = next_panel;
         let mut k: usize = 0;
+        proof {
+            assert(marks_stay(m, self@)) by {
+                reveal(LayoutModel::marks_wf);
+            }
+        }
         while k < victims.len()
             invariant
                 self.aged(*old(self)),
@@ -227,6 +232,7 @@ impl Arena {
                     self@.info.contains_key(q) && !m.info.contains_key(q) ==> next_panel
                         <= q.spec_raw() < np && self@.info[q].facts == start_facts(start_key),
                 survivors_stay(m, self@),
+                marks_stay(m, self@),
                 self@.dock_size == m.dock_size,
             decreases victims@.len() - k,
         {
@@ -267,6 +273,7 @@ impl Arena {
                         assert(c.is_group(gq));
                     }
                 }
+                lemma_marks_stay_trans(m, c, c2);
             }
             if out.start.is_some() {
                 np += 1;
@@ -483,7 +490,7 @@ impl Arena {
             return Err(EditError::StartPanel);
         }
         if let Some(q) = self.find_op(facts.context) {
-            self.open_existing(q, false);
+            self.jump_existing(q);
             return Ok(OpenOut { panel: q, created: false, entry: None });
         }
         if next_panel == u64::MAX {
@@ -662,6 +669,11 @@ impl Arena {
         self.finish(old_focus, None, None, false);
         proof {
             let m3 = self@;
+            assert forall|x: PanelId| #[trigger]
+                m2.info.contains_key(x) && m2.mark_ok(x) implies m3.info[x].opened_by
+                == m2.info[x].opened_by by {
+                reveal(marks_finished);
+            }
             assert forall|x: PanelId| #[trigger] m3.info.contains_key(x) implies (
             x.spec_raw() as nat) < next_panel as nat + 1 by {
                 assert(m2.info.dom().contains(x));

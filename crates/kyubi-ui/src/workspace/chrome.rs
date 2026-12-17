@@ -98,17 +98,16 @@ impl Workspace {
             .child(keys.to_owned())
     }
 
-    /// What the start panel shows: the mark, that no room is open, and the
-    /// keys that lead on, each line of `lines` after the first holding keys
-    /// and what they do, two spaces apart.
+    /// What the start panel shows: the mark, that no room is open, which is
+    /// the one line of `lines`, and the keys that lead on.
     pub(super) fn render_start(&self, p: u64, lines: &[&'static str]) -> AnyElement {
         let t = &self.tokens;
-        let keys = lines.iter().skip(1).enumerate().map(|(i, line)| {
-            let (keys, what) = line.split_once("  ").unwrap_or(("", line));
+        let leads = self.frame_keys.start_leads(p).iter().enumerate();
+        let keys = leads.map(|(i, (keys, what))| {
             div()
                 .id(SharedString::from(format!("empty-{p}-{}", i + 1)))
                 .role(Role::Paragraph)
-                .aria_label(*line)
+                .aria_label(format!("{keys}  {what}"))
                 .flex()
                 .flex_row()
                 .items_center()
@@ -121,7 +120,7 @@ impl Workspace {
                         .justify_end()
                         .child(self.key_cap(keys)),
                 )
-                .child(div().w(scaled(180.)).text_color(t.text_muted).child(what))
+                .child(div().w(scaled(180.)).text_color(t.text_muted).child(*what))
         });
         div()
             .size_full()

@@ -6,12 +6,13 @@
 //! `space` binding and has D50's chords, and each preset's rows are free
 //! of duplicates in the startup check.
 
-use gpui::TestAppContext;
+use gpui::{Action as _, TestAppContext};
 use kyubi_feature_api::FeatureModule;
 use kyubi_feature_api::registry::Modules;
 use kyubi_settings::groups::KeymapPreset;
 
 use super::{DefaultFailures, bind_preset, defaults, texts};
+use crate::accounts;
 
 const PRESETS: [KeymapPreset; 3] = [
     KeymapPreset::Kyubi,
@@ -140,6 +141,51 @@ fn the_kyubi_preset_has_the_chords_of_d101() {
         .map(|d| d.context)
         .collect();
     assert!(close.iter().any(|c| c.contains("> Input")), "{close:?}");
+}
+
+/// The keys that act on the selected message at once are bound in the
+/// timeline, and not where text is typed, in the member list beside it, nor
+/// while a question or a dialog waits.
+#[test]
+fn the_message_keys_rest_while_something_waits() {
+    let rows: Vec<_> = defaults(KeymapPreset::Kyubi)
+        .into_iter()
+        .filter(|d| {
+            let name = d.action.name();
+            name == accounts::React::name_for_type()
+                || name == accounts::ToggleNthReaction::name_for_type()
+                || name == accounts::PickReaction::name_for_type()
+                || (name == accounts::Reply::name_for_type() && d.keystrokes == "enter")
+        })
+        .collect();
+    assert_eq!(rows.len(), 3 + 9 + 2 + 1);
+    let bound = |context: &str, panel: &[&str]| {
+        let stack: Vec<_> = panel
+            .iter()
+            .map(|c| gpui::KeyContext::parse(c).expect("a context"))
+            .collect();
+        gpui::KeyBindingContextPredicate::parse(context)
+            .expect("a predicate")
+            .eval(&stack)
+    };
+    for row in rows {
+        assert!(
+            bound(row.context, &["Workspace", "Timeline"]),
+            "{}",
+            row.keystrokes
+        );
+        for panel in [
+            &["Workspace", "Timeline", "Composer", "Input"][..],
+            &["Workspace", "Timeline", "MembersSidebar"],
+            &["Workspace", "Timeline confirming"],
+            &["Workspace", "Timeline send_confirming"],
+            &["Workspace", "Timeline link_asking"],
+            &["Workspace", "Timeline dialog_open"],
+            &["Workspace", "ThreadPanel"],
+        ] {
+            assert!(!bound(row.context, panel), "{}: {panel:?}", row.keystrokes);
+        }
+    }
 }
 
 /// Each preset's rows, with the composer's own slash commands, pass the

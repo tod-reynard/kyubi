@@ -114,15 +114,9 @@ impl ViewKind {
     /// else to draw.
     pub fn empty_state(self) -> &'static [&'static str] {
         match self {
-            ViewKind::Start => &[
-                "No room open",
-                ":  run a command",
-                "space o r  go to the rooms",
-                "space o a  open the accounts",
-                "ctrl-w v  split to the right",
-                "ctrl-w h j k l  move between panels",
-                "f  point at anything with a key",
-            ],
+            // It draws the keys that lead on under this, from the keymap in
+            // force (`Workspace::render_start`).
+            ViewKind::Start => &["No room open"],
             // Both draw themselves with no account too, each with its way
             // to add one.
             ViewKind::Navigator | ViewKind::AccountManager => &[],

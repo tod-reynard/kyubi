@@ -475,6 +475,28 @@ impl Arena {
         Some(q)
     }
 
+    /// The tab group `focus_move` would focus in direction `dir` (LT-8).
+    /// `tab_group::MovePanel` asks for it too (DP-10).
+    pub(crate) fn neighbour(&self, dir: Direction, enters_docks: bool) -> (r: Option<NodeId>)
+        requires
+            self.repr_ok(),
+            self@.wf(),
+        ensures
+            focus_move_answer(self@, dir, enters_docks, r),
+    {
+        let f = self.focus();
+        let fr = self.rect(f);
+        let inside = self.pick_cand(f, fr, dir, false);
+        match inside {
+            Some(q) => Some(q),
+            None => if enters_docks {
+                self.pick_cand(f, fr, dir, true)
+            } else {
+                None
+            },
+        }
+    }
+
     /// `focus_move`: the tab group focus moves to in direction `dir`, and
     /// the move (LT-8). It answers `None` and changes nothing when no
     /// group qualifies.
@@ -495,27 +517,11 @@ impl Arena {
             },
     {
         let ghost m = self@;
-        let f = self.focus();
-        let fr = self.rect(f);
-        let inside = self.pick_cand(f, fr, dir, false);
-        let q = match inside {
-            Some(q) => Some(q),
-            None => if enters_docks {
-                self.pick_cand(f, fr, dir, true)
-            } else {
-                None
-            },
-        };
-        match q {
+        match self.neighbour(dir, enters_docks) {
             Some(q) => {
-                proof {
-                    if q == f {
-                        assert(!cand_pred(m, f, dir, false)(q));
-                        m.lemma_node(f);
-                    }
-                }
                 self.finish(q, None, None, false);
                 proof {
+                    lemma_marks_kept(m, self@);
                     lemma_links_kept(m, self@, false);
                 }
                 Some(q)

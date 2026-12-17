@@ -150,7 +150,7 @@ attempt, successful or not, is recorded in
 | 41 | Room tree | `kyubi-core::room_tree` | RT-1 to RT-12 | Under the browsed tab a room has a row under each open space that holds it, and a subspace one place, the first; folding a subspace takes away the rows under it and changes no other, and only its subspaces may appear elsewhere; a space graph with loops ends, with no more rows than the tab's entries and the open spaces' children; the tab and the folds that show a room give it a row; an avatar's mark says exactly whether a panel of the account is open and on screen ([D38](architecture.md#decision-records), [Q341](open-questions.md#for-the-user)); verified 2026-12-16 |
 | 42 | User colours | `kyubi-core::theme` | UC-1 to UC-6 | A sender's seed gets the theme colour whose hue is nearest to the one it asks for, the first of several as near, and a colour added to a theme moves senders only to itself ([ui-and-keyboard.md](ui-and-keyboard.md#user-colours)); verified 2026-12-16 |
 | 43 | The navigator's sidebar | `kyubi-core::layout` | SB-1 to SB-7 | While the left dock holds the navigator alone, it is the sidebar: splitting, splitting out, zooming, collapsing or moving it, moving anything else into the left dock and linking a target to it are refused, closing it hides the dock instead, and every other edit runs; an edit that runs, the two moves apart, leaves the sidebar standing ([D94](architecture.md#decision-records)); verified 2026-12-17 |
-| 44 | Drops | `kyubi-core::layout` | DP-1 to DP-11 | The zone of a panel under the pointer is the nearest edge within 26 %, else the centre; a drop moves the panel that was dragged, or that shows the room dragged, and only a room no panel shows gets a new one; it lands before the tab it was dropped on, last, or in a new group on the edge named; the navigator's sidebar is neither dragged nor dropped on; the edit a plan names is refused only for want of room; moving the focused panel by key is the same decision ([D100](architecture.md#decision-records)); specified and frozen 2026-12-17, not proved |
+| 44 | Drops | `kyubi-core::layout` | DP-1 to DP-11 | The zone of a panel under the pointer is the nearest edge within 26 %, else the centre; a drop moves the panel that was dragged, or that shows the room dragged, and only a room no panel shows gets a new one; it lands before the tab it was dropped on, last, or in a new group on the edge named; the navigator's sidebar is neither dragged nor dropped on; the edit a plan names is refused only for want of room; moving the focused panel by key is the same decision ([D100](architecture.md#decision-records)); verified 2026-12-17 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -1751,7 +1751,7 @@ The properties:
   LT-29 covers a `Preview` open of a context that is already open.
   `is_preview(p)` says whether `p` is live and carries a `Preview` mark.
   **Amended 2026-12-17 for D99**, and frozen again the same day after
-  its audit; the changed contracts are not proved again yet. Until that
+  its audit; the changed contracts were proved the same day. Until that
   day every `open` but a thread's replaced the preview, so `v` beside
   one did not split, and "`focus` entering `p`" ended the preview, in
   every edit that sets focus, and a preview that landed in the focused
@@ -17346,8 +17346,9 @@ cannot differ (D25). It is `kyubi-core::layout`'s `drop` module. It
 changes nothing itself: the shell runs the edit it names.
 
 **Status**: DP-1 to DP-11 were specified and frozen on 2026-12-17, and
-frozen again the same day after their audit (D89), which changed DP-9;
-none is proved. The bodies are stubs until the proof.
+frozen again the same day after their audit (D89), which changed DP-9.
+Verified on 2026-12-17. The specification has no second check yet
+([Property tests in the shell](#property-tests-in-the-shell)).
 
 *Sketch (as frozen):*
 

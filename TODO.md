@@ -999,6 +999,23 @@ What M6 built is under Done. What is left of the rules in
   it may refuse (L1-2), and the edits changed that day fix the other
   panels' marks (part of L1-10).
 
+- [ ] The rule for held keys, in the core. Which repeats run and which
+      are dropped ([Held keys](docs/ui-and-keyboard.md#held-keys)) is
+      decided in `kyubi-ui`'s `workspace/held_keys.rs` since 2026-12-17,
+      over a key and the name of its action. D15 puts a decision over
+      plain data in `kyubi-core`. Done when a verified step there takes
+      the presses and releases and answers, and the shell only maps
+      keystrokes and action names to its input.
+
+- [ ] The specification of drops and of previews since D99, checked once
+      more. It was proved on 2026-12-17 (DP-1 to DP-11, LT-20). Its
+      first freeze was audited; the freeze that followed the audit,
+      which is the one proved, was not
+      ([D89](docs/architecture.md#decision-records)). Done when the
+      `verus-auditor` has read it, and the independent mutation pass
+      (D84) has run the mutants the specifier lists in the
+      [ledger](docs/verification-ledger.md).
+
 - [ ] Property tests for drops and for previews since D99, in
       `kyubi-ui`, written by neither Verus role (D77), as
       [verification.md](docs/verification.md#property-tests-in-the-shell)

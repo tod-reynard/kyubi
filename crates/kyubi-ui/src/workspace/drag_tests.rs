@@ -20,7 +20,7 @@ use crate::accounts::navigator;
 use crate::actions::panel::{Drop, KeepOpen, Place, What};
 use crate::actions::{self, Towards};
 
-fn entry(key: u64, space: bool) -> RoomEntry {
+pub(super) fn entry(key: u64, space: bool) -> RoomEntry {
     RoomEntry {
         messages: 0,
         notifications: 0,
@@ -53,18 +53,18 @@ fn rooms(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext)
     (workspace, cx)
 }
 
-fn run(cx: &mut VisualTestContext, action: impl gpui::Action) {
+pub(super) fn run(cx: &mut VisualTestContext, action: impl gpui::Action) {
     cx.dispatch_action(action);
     cx.run_until_parked();
 }
 
-fn press(cx: &mut VisualTestContext, keys: &str) {
+pub(super) fn press(cx: &mut VisualTestContext, keys: &str) {
     cx.simulate_keystrokes(keys);
     cx.run_until_parked();
 }
 
 /// The open rooms in reading order, each with whether it is a preview.
-fn open(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<(u64, bool)> {
+pub(super) fn open(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<(u64, bool)> {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         ws.layout
@@ -79,7 +79,7 @@ fn open(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<(u64, 
 }
 
 /// The room of the focused panel.
-fn reading(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<u64> {
+pub(super) fn reading(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<u64> {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         match ws.panel_kind(ws.layout.focused_panel()) {
@@ -90,7 +90,11 @@ fn reading(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<
 }
 
 /// The panel that shows `room`.
-fn panel_of(workspace: &Entity<Workspace>, room: u64, cx: &mut VisualTestContext) -> PanelId {
+pub(super) fn panel_of(
+    workspace: &Entity<Workspace>,
+    room: u64,
+    cx: &mut VisualTestContext,
+) -> PanelId {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         ws.layout
@@ -102,7 +106,7 @@ fn panel_of(workspace: &Entity<Workspace>, room: u64, cx: &mut VisualTestContext
 }
 
 /// The centre's groups in reading order, each with the rooms of its tabs.
-fn groups(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<Vec<u64>> {
+pub(super) fn groups(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<Vec<u64>> {
     cx.update(|_, cx| {
         let ws = workspace.read(cx);
         ws.layout
@@ -125,7 +129,7 @@ fn groups(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<Vec<
 }
 
 /// The status line's text.
-fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<String> {
+pub(super) fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<String> {
     cx.update(|_, cx| workspace.read(cx).status.as_ref().map(ToString::to_string))
 }
 
@@ -151,6 +155,16 @@ fn a_preview_is_replaced_until_it_is_kept(cx: &mut TestAppContext) {
     run(cx, actions::OpenNavigator);
     press(cx, "k p");
     assert_eq!(open(&workspace, cx), [(3, false), (2, true)]);
+}
+
+/// Opening a room to stay leaves the preview of another room where it is:
+/// `v` makes a group beside it.
+#[gpui::test]
+fn a_kept_room_leaves_the_preview(cx: &mut TestAppContext) {
+    let (workspace, cx) = rooms(cx);
+    press(cx, "p j v");
+    assert_eq!(open(&workspace, cx), [(1, true), (2, false)]);
+    assert_eq!(groups(&workspace, cx), [vec![1], vec![2]]);
 }
 
 /// `shift-p` keeps the focused preview, and the navigator's from the

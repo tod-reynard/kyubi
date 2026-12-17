@@ -16,8 +16,8 @@ use super::util::*;
 #[cfg(verus_only)]
 use super::*;
 use super::{
-    CENTRE_MIN_EM, CENTRE_MIN_LINES, Drawn, Layout, Link, NodeId, NodeView, PanelFacts, PanelId,
-    Region, Visibility,
+    CENTRE_MIN_EM, CENTRE_MIN_LINES, Drawn, Layout, Link, NodeId, NodeView, OpenedAs, PanelFacts,
+    PanelId, Region, Visibility,
 };
 use vstd::prelude::*;
 
@@ -216,11 +216,19 @@ impl Layout {
             r == (self@.now.info.contains_key(p) && is_preview_mark(self@.now.info[p].opened_by)),
             r <==> exists|by: PanelId| #[trigger] is_marked(self@.now, p, by, OpenedAs::Preview),
     {
-        // A stub (D71): the verus-prover writes the body. It knows no
-        // preview, which the contract refuses where there is one. It reads
-        // its arguments so that the build without Verus has none unused.
-        let _ = (self, p);
-        false
+        proof {
+            use_type_invariant(self);
+            if self@.now.info.contains_key(p) {
+                if let Some((by, OpenedAs::Preview)) = self@.now.info[p].opened_by {
+                    assert(is_marked(self@.now, p, by, OpenedAs::Preview));
+                }
+            }
+        }
+        self.arena.has_panel(p)
+            && matches!(
+            self.arena.panel_mark(p),
+            Some((_, OpenedAs::Preview))
+        )
     }
 
     /// The tab group that holds panel `p` (LT-13).

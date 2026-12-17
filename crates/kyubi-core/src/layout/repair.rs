@@ -171,6 +171,90 @@ pub open spec fn marks_stay(m: LayoutModel, m2: LayoutModel) -> bool {
         )
 }
 
+/// What `finish` leaves of the marks of an arrangement `m` that an edit
+/// made into `m1`: a panel whose mark the edit left alone keeps it while its
+/// opener is there, and a panel without a mark gets none.
+pub(crate) proof fn lemma_marks_left(m: LayoutModel, m1: LayoutModel, m2: LayoutModel)
+    requires
+        m.marks_wf(),
+        marks_finished(m1, m2),
+        m2.info.dom() == m1.info.dom(),
+        forall|o: PanelId| #[trigger]
+            m1.info.contains_key(o) && m.info.contains_key(o) ==> m1.info[o].facts
+                == m.info[o].facts,
+    ensures
+        forall|q: PanelId|
+            m.info.contains_key(q) && m2.info.contains_key(q) && m1.info[q].opened_by
+                == m.info[q].opened_by ==> (#[trigger] m2.info[q]).opened_by == mark_left(
+                m.info[q].opened_by,
+                m2,
+            ),
+        forall|q: PanelId|
+            m2.info.contains_key(q) && m1.info[q].opened_by is None ==> (
+            #[trigger] m2.info[q]).opened_by is None,
+{
+    reveal(marks_finished);
+    reveal(LayoutModel::marks_wf);
+}
+
+/// After an edit that closed at most a start panel, `finish` clears no mark
+/// the edit left alone: a start panel opens nothing.
+pub(crate) proof fn lemma_marks_held(m: LayoutModel, m1: LayoutModel, m2: LayoutModel)
+    requires
+        m.marks_wf(),
+        marks_finished(m1, m2),
+        m2.info.dom() == m1.info.dom(),
+        forall|o: PanelId| #[trigger]
+            m.info.contains_key(o) ==> (m1.info.contains_key(o) && m1.info[o].facts
+                == m.info[o].facts) || (!m1.info.contains_key(o) && m.info[o].facts.role is Start),
+    ensures
+        forall|q: PanelId|
+            m.info.contains_key(q) && m2.info.contains_key(q) && m1.info[q].opened_by
+                == m.info[q].opened_by ==> (#[trigger] m2.info[q]).opened_by == m.info[q].opened_by,
+        forall|q: PanelId|
+            m2.info.contains_key(q) && m1.info[q].opened_by is None ==> (
+            #[trigger] m2.info[q]).opened_by is None,
+{
+    lemma_marks_left(m, m1, m2);
+    assert forall|q: PanelId|
+        m.info.contains_key(q) && m2.info.contains_key(q) && m1.info[q].opened_by
+            == m.info[q].opened_by implies (#[trigger] m2.info[q]).opened_by
+        == m.info[q].opened_by by {
+        assert(m.mark_ok(q)) by {
+            reveal(LayoutModel::marks_wf);
+        }
+    }
+}
+
+/// `finish` changes no panel's record in an arrangement whose marks are
+/// sound (LT-20, D99).
+pub(crate) proof fn lemma_marks_kept(m: LayoutModel, m2: LayoutModel)
+    requires
+        m.marks_wf(),
+        marks_finished(m, m2),
+        m2.info.dom() == m.info.dom(),
+    ensures
+        m2.info == m.info,
+{
+    reveal(marks_finished);
+    reveal(LayoutModel::marks_wf);
+}
+
+/// [`marks_stay`] holds over two edits in a row, when the second brings no
+/// panel back that the first closed.
+pub(crate) proof fn lemma_marks_stay_trans(m: LayoutModel, c: LayoutModel, c2: LayoutModel)
+    requires
+        m.marks_wf(),
+        marks_stay(m, c),
+        marks_stay(c, c2),
+        forall|x: PanelId| #[trigger]
+            m.info.contains_key(x) && c2.info.contains_key(x) ==> c.info.contains_key(x),
+    ensures
+        marks_stay(m, c2),
+{
+    reveal(LayoutModel::marks_wf);
+}
+
 /// Why node `g` is not a live tab group: `Stale` when it is not a live node
 /// (LT-10), `NotTabGroup` when it is a split.
 pub open spec fn group_err(m: LayoutModel, g: NodeId, e: EditError) -> bool {
@@ -223,8 +307,13 @@ impl Arena {
             final(self)@ == (LayoutModel { info: final(self)@.info, ..old(self)@ }),
             info_kept(old(self)@, final(self)@),
             forall|p: PanelId| #[trigger]
-                old(self)@.info.contains_key(p) && old(self)@.mark_ok(p) ==> final(self)@.info[p]
-                    == old(self)@.info[p],
+                old(self)@.info.contains_key(p) ==> final(self)@.info[p] == (if old(self)@.mark_ok(
+                    p,
+                ) {
+                    old(self)@.info[p]
+                } else {
+                    PanelInfoModel { opened_by: None, ..old(self)@.info[p] }
+                }),
     {
         let ghost m = self@;
         let ids = self.panel_ids();

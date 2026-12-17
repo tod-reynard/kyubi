@@ -229,8 +229,11 @@ impl Workspace {
     /// activation, so a change runs [`Self::update_receipts`] again.
     fn watch_composers(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.receipts.activation.is_none() {
-            self.receipts.activation =
-                Some(cx.observe_window_activation(window, |_, _, cx| cx.notify()));
+            self.receipts.activation = Some(cx.observe_window_activation(window, |this, _, cx| {
+                // A key let go in another window is not heard here.
+                this.held_keys.borrow_mut().forget();
+                cx.notify();
+            }));
         }
         let live: Vec<u64> = self
             .layout

@@ -432,7 +432,7 @@ impl Workspace {
         match outcome {
             Ok(()) => {
                 if self.manager.dialogs.remove(&panel).is_some() {
-                    self.sync_focus(window, cx);
+                    self.sync_focus_from(panel, window, cx);
                 }
                 self.notice = Some("Device renamed".into());
             }
