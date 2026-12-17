@@ -321,7 +321,9 @@ CSS:
 ## Phased implementation plan
 
 1. **Phase 1 — Colour theme loader + verified contrast (existing M6
-   path).** Finish Q117 + `kyubi_core::theme::contrast_findings`
+   path).** Built-in theme values are now settled by D91 and D98
+   ([docs/design/themes/](../design/themes/)); finish
+   `kyubi_core::theme::contrast_findings` integration and Q177
    (`BC-1..BC-5`, including `user_colors` 4.5:1 checks and deterministic
    nearest-swatch sender-colour selection); implement
    `<config>/themes/*.{toml|yaml|jsonc}` loading, `inherits` resolution,

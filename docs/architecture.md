@@ -2652,7 +2652,8 @@ features in the first pass. What is built is
   it. An account is told apart by its avatar and its marker colour
   together there, and its name is in the tree's heading, in every
   tooltip and accessible label, and in every timeline's header and
-  composer.
+  composer. (Marks, titlebar casing, the space rail's `+` button and the
+  living spec location are updated by D98.)
 - **A room's members** open in a sidebar of its own timeline panel. The
   members view stays for a list in a panel of its own.
 - **A tab bar is drawn only for a group of more than one panel.**
@@ -2837,3 +2838,39 @@ JetBrains Mono (`0.550` / `0.730`) reads optically oversized when Matrix
 IDs, room addresses and inline code sit inside Source Sans 3 prose. Its
 upright cuts cover Latin Extended, Greek and Cyrillic, and both faces
 share one OFL-1.1 holder and Reserved Font Name.
+
+### D98. Living design specification and nine-tails brand marks (accepted)
+
+The owner chose it on 2026-12-17, completing
+[Q117](open-questions.md#for-the-user) and updating D91's marks and
+window chrome:
+
+- **Living specification in `docs/design/`.** Brand assets (`brand/`),
+  canonical theme TOMLs (`themes/`), the token showcase (`index.html`),
+  and offline interactive mockups (`mockups/`) live directly under
+  [docs/design/](design/README.md) and are edited in place as the UI
+  evolves, rather than opening new proposal directories unless doing a
+  major redesign. The four earlier folders under
+  [docs/design/proposals/](design/proposals/) remain frozen as history.
+- **Brand marks.** The application icon (`kyubi-icon.png`), circular
+  crest (`kyubi-crest.png`), logotypes (`kyubi-logotype-*.png`) and
+  woodblock mascots (`kyubi-mascot-*.png`) derive from Kitsune & Iron's
+  coiled nine-tails icon
+  ([proposals/kitsune-iron/brand/kyubi-icon.png](design/proposals/kitsune-iron/brand/kyubi-icon.png)).
+  A new single-colour nine-tails vector
+  ([docs/design/brand/kyubi-icon-mono.svg](design/brand/kyubi-icon-mono.svg))
+  replaces Foxfire's icon and Kitsune & Iron's earlier three-tail
+  monochrome mark. All marks remain strictly local (D23).
+- **Window titlebar.** Sets sentence-cased **Kyubi** beside the 18 px
+  monochrome nine-tails mark (replacing lowercase `kyubi`).
+- **Navigator and panel chrome.** The vertical space rail displays each
+  space's avatar followed directly by a `+` button for creating or
+  joining spaces and rooms (`navigator::OpenCreateJoin`, proposed
+  binding `space n c`). Both the room list and the room panel header
+  display each room's avatar (rounded squares for rooms and subspaces,
+  circles for 1:1 direct messages; confirming D91 and D92).
+
+Reason: settles the remaining brand and chrome choices out of proposal
+status into one editable source of truth, replaces a monochrome mark
+that read as three tails rather than nine, and gives space and room
+creation a clear affordance right beside the spaces.
