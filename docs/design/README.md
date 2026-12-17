@@ -1,0 +1,296 @@
+# Kyubi design specification
+
+This directory holds Kyubi's **living design specification**: brand
+assets, canonical theme files, chrome and avatar rules, a token showcase
+([index.html](index.html)), and an interactive offline workspace mockup
+([mockups/workspace.html](mockups/workspace.html)).
+
+**Status: living specification, edited in place.** It is neither frozen
+nor complete. From 2026-12-17 onward, visual and interaction changes
+update these files directly rather than creating new folders under
+[proposals/](proposals/), unless a change is a full redesign. The four
+earlier proposals remain frozen under [proposals/](proposals/) as the
+historical record; [../design-language.md](../design-language.md)
+summarises how `crates/kyubi-ui` implements the current design and
+compares those proposals.
+
+## Contents
+
+- [Architecture of the visual system](#architecture-of-the-visual-system)
+- [Brand marks and local-only identity](#brand-marks-and-local-only-identity)
+- [Colour tokens and built-in themes](#colour-tokens-and-built-in-themes)
+- [Typography and geometry](#typography-and-geometry)
+- [Workspace chrome and avatar hierarchy](#workspace-chrome-and-avatar-hierarchy)
+- [Mockups and rendered scenes](#mockups-and-rendered-scenes)
+- [Provenance and licences](#provenance-and-licences)
+
+## Architecture of the visual system
+
+Kyubi's UI builds on the **Suzuri** design language chosen in
+[D91](../architecture.md#decision-records) and the identifier-placement
+rules in [D92](../architecture.md#decision-records), paired with brand
+marks rooted in the coiled nine-tails emblem from
+[proposals/kitsune-iron/brand/kyubi-icon.png](proposals/kitsune-iron/brand/kyubi-icon.png):
+
+- **Two semantic accents never swap roles.** Warm **amber-copper**
+  (`accent`) marks keyboard focus and attention (focused tab-group
+  frame, active tab top rule, mentions, unread divider, window mark).
+  Cool **kingfisher teal** (`link`, `selection`) marks selection and
+  navigation (selected message, active room bar, links). Everything else
+  sits on four mineral-slate neutral tiers from `background` to
+  `overlay`.
+- **Every entity kind has its own avatar shape.** Accounts, spaces, and
+  rooms use rounded squares sized to their slot; people and 1:1 direct
+  messages use circles. Colour reinforces identity but is never the sole
+  carrier
+  ([ui-and-keyboard.md](../ui-and-keyboard.md#account-identity-markers)).
+- **Glossary fidelity.** Regions, docks, the navigator, tab groups,
+  panels, and scopes follow
+  [architecture.md](../architecture.md#glossary).
+
+## Brand marks and local-only identity
+
+All marks live in [brand/](brand/) and are **strictly local**
+([D23](../architecture.md#decision-records)): Kyubi never sends a brand
+name, icon URL, device display name, or custom User-Agent over the wire.
+
+| File | Format / size | Purpose |
+|---|---|---|
+| [brand/kyubi-icon.png](brand/kyubi-icon.png) | PNG RGBA, 1024 × 1024 | Desktop application icon: bronze-rimmed dark squircle containing nine clockwise coiled orange-cream tails around a 3/4 kitsune head (adapted from [proposals/kitsune-iron/brand/kyubi-icon.png](proposals/kitsune-iron/brand/kyubi-icon.png) with transparent exterior) |
+| [brand/kyubi-crest.png](brand/kyubi-crest.png) | PNG RGBA, 1024 × 1024 | Circular nine-tails medallion extracted from `kyubi-icon.png` for lockups, start panels, and about views |
+| [brand/kyubi-icon-mono.svg](brand/kyubi-icon-mono.svg) | SVG, `viewBox="0 0 64 64"` | Single-colour vector mark using `fill="currentColor"`: nine clockwise coiled tails around the 3/4 kitsune head, with open channels tuned down to 16 px. Replaces the earlier three-tail monochrome SVG from Kitsune & Iron |
+| [brand/kyubi-logotype-dark.png](brand/kyubi-logotype-dark.png) | PNG RGBA, 1280 × 360 | Transparent horizontal lockup for dark grounds: circular crest beside sentence-case **Kyubi** in Source Sans 3 Bold (`#EDF1F1`) |
+| [brand/kyubi-logotype-light.png](brand/kyubi-logotype-light.png) | PNG RGBA, 1280 × 360 | Transparent horizontal lockup for light grounds: circular crest beside sentence-case **Kyubi** in Source Sans 3 Bold (`#151A1C`) |
+| [brand/kyubi-mascot-dark.png](brand/kyubi-mascot-dark.png) | PNG RGBA, 1024 × 1024 | Transparent woodblock nine-tails fox illustration for dark empty states and local docs (adapted from Kitsune & Iron) |
+| [brand/kyubi-mascot-light.png](brand/kyubi-mascot-light.png) | PNG RGBA, 1024 × 1024 | Transparent woodblock nine-tails fox illustration for light empty states and local docs (adapted from Kitsune & Iron) |
+
+### Mark usage rules
+
+- **Window titlebar:** Render `brand/kyubi-icon-mono.svg` at 18 px in
+  `accent` beside sentence-cased **Kyubi** (12.5 px, weight 650) and the
+  active profile badge (`daily`).
+- **Minimum sizes:** `kyubi-icon-mono.svg` down to 16 px (tray icons,
+  titlebar, small badges); `kyubi-icon.png` at 32 px and above for OS
+  docks, taskbars, and launchers.
+- **Clearspace:** Maintain at least 25% of the mark's width around
+  standalone icons and lockups; never distort the aspect ratio or add
+  drop shadows behind `kyubi-icon-mono.svg`.
+
+## Colour tokens and built-in themes
+
+Canonical theme definitions live in [themes/](themes/):
+
+| File | Role | Contrast target |
+|---|---|---|
+| [themes/kyubi-dark.toml](themes/kyubi-dark.toml) | Built-in dark mode (default, D91) | WCAG 2.2 AA (`>= 4.5:1` text, `>= 3.0:1` UI) |
+| [themes/kyubi-light.toml](themes/kyubi-light.toml) | Built-in light mode (D91) | WCAG 2.2 AA (`>= 4.5:1` text, `>= 3.0:1` UI) |
+| [themes/kyubi-high-contrast-dark.toml](themes/kyubi-high-contrast-dark.toml) | Built-in high-contrast dark mode | WCAG 2.2 AAA (`>= 7.0:1` text, `>= 4.5:1` UI) |
+| [themes/kyubi-high-contrast-light.toml](themes/kyubi-high-contrast-light.toml) | Built-in high-contrast light mode | WCAG 2.2 AAA (`>= 7.0:1` text, `>= 4.5:1` UI) |
+| [themes/suzuri-floating-cards.toml](themes/suzuri-floating-cards.toml) | Illustrative runtime-theming child (cards & bubbles) | Inherits `kyubi-dark` |
+| [themes/iron-98.toml](themes/iron-98.toml) | Illustrative runtime-theming child (inset bevels & gradient warning demo) | Inherits `kyubi-light` |
+
+### Account marker slots
+
+All four built-in themes order `[accounts]` identically to
+[accounts-and-crypto.md](../accounts-and-crypto.md#account-markers) and
+`crates/kyubi-ui/src/theme.rs`:
+
+| Slot | Hue | `kyubi-dark` | `kyubi-light` | `kyubi-high-contrast-dark` | `kyubi-high-contrast-light` |
+|---|---|---|---|---|---|
+| `account_1` | Blue | `#6EB4F5` | `#195D9E` | `#9AD0FF` | `#0A3F73` |
+| `account_2` | Orange | `#EB7B62` | `#A93B1F` | `#FF9D85` | `#7B210B` |
+| `account_3` | Teal | `#5BC7C5` | `#0D6A6D` | `#7CE8E6` | `#05474A` |
+| `account_4` | Magenta | `#F280A8` | `#B22B64` | `#FFA8C8` | `#821244` |
+| `account_5` | Green | `#69C982` | `#176C40` | `#86E89F` | `#094A29` |
+| `account_6` | Purple | `#BA92F5` | `#7439AE` | `#D9B5FF` | `#521A87` |
+| `account_7` | Gold | `#E6B543` | `#805500` | `#FFD56B` | `#573700` |
+| `account_8` | Slate | `#9FA6FF` | `#404DC2` | `#B9C0FF` | `#243096` |
+
+### Computed WCAG 2.2 contrast ratios
+
+Checked on 2026-12-17 directly from the four built-in TOML files in
+[themes/](themes/) (every figure is a worst-case minimum across the
+applicable surfaces):
+
+| Check | `kyubi-dark` | `kyubi-light` | `hc-dark` | `hc-light` |
+|---|---|---|---|---|
+| `text` across all 4 surfaces | `12.61:1` | `14.72:1` | `16.47:1` | `17.16:1` |
+| `text_muted` across all 4 surfaces | `6.01:1` | `6.16:1` | `11.08:1` | `10.03:1` |
+| `link` across all 4 surfaces | `7.12:1` | `5.34:1` | `11.41:1` | `9.10:1` |
+| `border` on `overlay` / `background` | `3.43:1` | `3.61:1` | `6.90:1` | `6.38:1` |
+| `accent` on `overlay` / `background` | `4.81:1` | `4.46:1` | `7.47:1` | `7.09:1` |
+| `on_accent` on `accent` | `6.44:1` | `5.32:1` | `9.05:1` | `8.15:1` |
+| `focus_ring` across all 4 surfaces | `6.61:1` | `4.46:1` | `9.39:1` | `7.09:1` |
+| `danger` / `warning` / `success` min | `5.86:1` | `5.41:1` | `8.80:1` | `8.73:1` |
+| `account_1..8` on `surface` | `6.23:1` | `5.81:1` | `9.47:1` | `9.91:1` |
+| `user_colors` (24 hues) on `bg` / `surface` | `7.08:1` | `5.15:1` | `10.31:1` | `8.15:1` |
+| `user_colors` across all reading washes | `5.45:1` | `4.98:1` | `7.20:1` | `7.58:1` |
+| `hint_label_text` on `hint_label_background` | `15.09:1` | `15.02:1` | `16.61:1` | `17.50:1` |
+
+`[users].user_colors` defines 24 evenly spaced hues (15° HSV steps,
+OKLCH-balanced) hashed deterministically from Matrix IDs
+([ui-and-keyboard.md](../ui-and-keyboard.md#user-colours)). Fallback
+avatars pick whichever of `background` or `text` gives higher contrast
+over the swatch.
+
+## Typography and geometry
+
+- **Interface and timeline copy:** **Source Sans 3** (SIL OFL-1.1,
+  bundled in `crates/kyubi-ui/assets/fonts/` per D91). Default body size
+  is 13.5 px (`line-height: 1.44`, reading column capped at 760 px).
+- **Addresses, code, timestamps, shortcuts, counters:**
+  **Source Code Pro** (SIL OFL-1.1, bundled per D97) with
+  `tabular-nums`, matching Source Sans 3's vertical proportions
+  (`x-height` `0.486`, `cap-height` `0.660`).
+- **Default geometry:** Flush square panels (`0 px` radius, `0 px`
+  `panel_gap`, `1 px` `divider` seams), `5 px` controls, `6 px` inputs,
+  `8 px` overlays. All geometry tokens remain overridable by declarative
+  child themes
+  ([plans/runtime-theming.md](../plans/runtime-theming.md)).
+
+## Workspace chrome and avatar hierarchy
+
+### Window titlebar
+
+- Height 36 px on `background` with a 1 px bottom `divider`.
+- Left: 18 px `brand/kyubi-icon-mono.svg` in `accent`, sentence-cased
+  **Kyubi**, and the active profile pill (`daily`, D37).
+- Centre: quick-switcher / command-palette trigger showing the active
+  binding (`ctrl-k`).
+- Right: dock and feature toggles plus window controls.
+
+### Navigator (left dock, D94)
+
+The navigator occupies the dedicated left dock with three layers:
+
+1. **Top account strip:** Horizontal row of 24 px rounded-square account
+   avatars (radius 7 px on the 32 px chip). The browsed account carries
+   a border and bottom underline in its marker colour; paused offline
+   accounts carry a dashed frame. Top-left dot indicates a live panel
+   (filled on screen, hollow in a background tab); top-right pill shows
+   unread or mention counts.
+2. **Vertical space rail:** 48 px narrow default (collapsible to wide
+   170 px named rows or G5 switcher popover).
+   - Fixed top utilities: All accounts, Direct messages, Thread inbox,
+     Unspaced.
+   - **Space avatars:** Each space displays its own pictorial avatar as
+     a rounded square (28 px narrow / 22 px wide, radius 7 px / 5 px),
+     or deterministic hue-hashed initials when a space has no avatar.
+     Active spaces carry a 3 px left edge bar and ring in the owning
+     account's colour, a bottom-left live pip when open on screen, and a
+     top-right unread/mention badge.
+   - **Create or join (`+`):** Placed directly after the last space in
+     the space rail (and at the bottom of the G5 space switcher popover)
+     in a subtle dashed tile that illuminates on hover or open. Clicking
+     `+` (or invoking the proposed `navigator::OpenCreateJoin` action,
+     `space n c`) opens a popover scoped to the active account with
+     **Create a room**, **Create a space**, **Start a direct message**,
+     **Explore public directory**, and an inline
+     **Join by address or Matrix link** input.
+3. **Room tree:** Shows the selected space's avatar and name in the
+   header, filter input (`/`), optional `On screen` section once two or
+   more panels are open, plain rooms, and collapsible subspaces.
+   - **Room avatars in the room list:** Every room row leads with a 20
+     px avatar — rounded square (radius 5 px) for rooms, circular
+     (radius 999 px) for 1:1 direct messages, with deterministic
+     hue-hashed fallback initials when no avatar is set. Subspaces show
+     a 16 px rounded-square avatar beside their fold chevron.
+   - **Encryption exception:** Encrypted rooms stay visually quiet in
+     the list; unencrypted rooms carry a muted open-padlock icon.
+   - **Multi-account disambiguation:** When browsing more than one
+     account at once, sections stay grouped per `(account, space)` and
+     room rows carry a 15 px owning-account avatar.
+
+### Room panel header ("titlebar") and composer (D92)
+
+- **Tab bar:** Hidden when a tab group holds a single panel; drawn only
+  for groups with two or more tabs. Tabs lead with 16 px room avatars
+  and carry the owning account's colour along their top edge (plus a 13
+  px account avatar when tabs mix accounts).
+- **Room panel header:** Height 41 px with a 3 px left edge bar in the
+  owning account's colour, a **24 px room avatar** (rounded square for
+  rooms, circular person avatar for DMs), space breadcrumb in split
+  layouts, room name, room topic (when unsplit), encryption status
+  badge, and per-panel controls (threads, inline member sidebar toggle,
+  split right, split below). Hover tooltip names both the owning account
+  and canonical room address.
+- **Inline member sidebar:** Opens inside the individual panel (never as
+  a global focus-following right dock), using 22 px circular person
+  avatars and per-user colours.
+- **Composer:** Single-line 40 px bar with a 3.5 px left border in the
+  account's colour, the sending account's
+  **20 px rounded-square avatar**, lock/unlock status icon, explicit
+  placeholder `Send [un]encrypted as @user:server to #room:server`, and
+  an inline sender MXID chip that appears once a draft is typed.
+
+### Avatar summary
+
+| Entity | Shape | Sizes | Where shown |
+|---|---|---|---|
+| Account | Rounded square | 24 px strip, 20 px composer, 13–15 px disambiguator | Top account strip, composer bar, multi-account tabs and rows |
+| Space | Rounded square | 28 px narrow rail, 22 px wide rail / G5, 18 px tree header | Vertical space rail, G5 switcher, room-tree header |
+| Room / subspace | Rounded square | 24 px panel header, 20 px room list, 16 px tabs / subspaces | Room list, room panel header, tabs, `On screen`, thread header |
+| Person / DM | Circle (`999 px`) | 28 px timeline, 24 px DM header, 22 px members, 20 px DM row | Timeline rows, inline member sidebar, 1:1 DM rows and headers |
+
+## Mockups and rendered scenes
+
+Open [index.html](index.html) for the brand, token, and live WCAG
+contrast showcase, or [mockups/workspace.html](mockups/workspace.html)
+for the full offline interactive desktop workspace. Both run directly
+from disk with zero network requests and synthetic `.example` fixture
+data.
+
+Key query parameters on `mockups/workspace.html`:
+
+- `?frameless=1` hides the top mockup control bar for clean captures.
+- `?theme=dark|light|hc-dark|hc-light` selects a built-in colour mode.
+- `?style=flush|cards|iron98|irc` applies a declarative style recipe.
+- `?menu=create-join` opens the space-rail `+` Create / Join popover.
+- `?scene=single|split|threads|redact|tasks|privacy|vpn|theming|i18n|plugins`
+  selects a scene (`&layout=nested`, `&rail=wide&multi=1`, `&locale=pl`
+  for variants).
+
+### Rendered frameless PNGs (`1440 × 900`)
+
+| Scene | File | Covers |
+|---|---|---|
+| Single room — Dark | [mockups/workspace-dark.png](mockups/workspace-dark.png) | Default Suzuri dark, space avatars, rail `+`, room avatars in list & header, D92 composer, inline members |
+| Single room — Light | [mockups/workspace-light.png](mockups/workspace-light.png) | Suzuri light mode |
+| High contrast — Dark | [mockups/workspace-hc-dark.png](mockups/workspace-hc-dark.png) | WCAG AAA dark theme including AAA `user_colors` |
+| High contrast — Light | [mockups/workspace-hc-light.png](mockups/workspace-hc-light.png) | WCAG AAA light theme including AAA `user_colors` |
+| Space rail `+` menu | [mockups/workspace-create-join.png](mockups/workspace-create-join.png) | Create / Join popover anchored to the `+` button after the spaces |
+| Multi-account split | [mockups/workspace-split-dark.png](mockups/workspace-split-dark.png) | Side-by-side splits across accounts with room avatars and D92 composers |
+| Nested 3-panel split | [mockups/workspace-split-nested.png](mockups/workspace-split-nested.png) | Nested vertical + horizontal splits with `On screen` list |
+| Wide rail & multi-select | [mockups/workspace-split-multi.png](mockups/workspace-split-multi.png) | Wide named space rail, `+ Create or join` row, multi-account room tree |
+| Thread inbox | [mockups/workspace-threads-dark.png](mockups/workspace-threads-dark.png) | Cross-account inbox, per-thread policies, standalone thread panel |
+| Attachment redaction | [mockups/workspace-redact-dark.png](mockups/workspace-redact-dark.png) | Pre-send redaction editor and hashed filename controls |
+| Background tasks | [mockups/workspace-tasks-dark.png](mockups/workspace-tasks-dark.png) | Bottom dock tasks view with rate-limit backoff |
+| Privacy dashboard | [mockups/workspace-privacy-dark.png](mockups/workspace-privacy-dark.png) | Privacy findings, exclusive groups, account startup modes |
+| VPN proxy pools | [mockups/workspace-vpn-dark.png](mockups/workspace-vpn-dark.png) | Per-account SOCKS5 relay assignments and reroll |
+| Runtime theming — Cards | [mockups/workspace-theming-cards.png](mockups/workspace-theming-cards.png) | `suzuri-floating-cards.toml` live recipe |
+| Runtime theming — Iron 98 | [mockups/workspace-theming-iron98.png](mockups/workspace-theming-iron98.png) | `iron-98.toml` inset bevels and gradient contrast warning |
+| Localisation (Polski) | [mockups/workspace-i18n-pl.png](mockups/workspace-i18n-pl.png) | Fluent plural forms, bidi isolation, and wire barrier |
+| Plugins (exploratory) | [mockups/workspace-plugins-dark.png](mockups/workspace-plugins-dark.png) | Capability-scoped WASM plugin permissions |
+
+Note that several scenes above illustrate post-M6 designs recorded under
+[../plans/](../plans/README.md) rather than behaviour already shipped in
+`crates/kyubi-ui`;
+[../design-language.md](../design-language.md#what-the-spec-shows-and-the-app-does-not)
+tracks that boundary.
+
+## Provenance and licences
+
+Every file in `docs/design/` is licensed `GPL-3.0-or-later`
+([D21](../architecture.md#decision-records)). Bundled typefaces (Source
+Sans 3 and Source Code Pro) are licensed `OFL-1.1`
+([../dependencies.md](../dependencies.md#bundled-fonts)).
+
+- UI structure, theme palette, and workspace mockup evolved from
+  [proposals/suzuri/](proposals/suzuri/README.md).
+- Application icon (`kyubi-icon.png`), circular crest
+  (`kyubi-crest.png`), and woodblock mascots (`kyubi-mascot-*.png`)
+  adapted from
+  [proposals/kitsune-iron/brand/](proposals/kitsune-iron/README.md).
+- Monochrome nine-tails vector mark (`kyubi-icon-mono.svg`) and
+  transparent Source Sans 3 logotypes (`kyubi-logotype-*.png`) authored
+  fresh for this specification on 2026-12-17.

@@ -643,10 +643,16 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 ## Design language
 
 - [ ] The rest of Suzuri's window
-  ([design-language.md](docs/design-language.md#what-the-proposal-shows-and-the-app-does-not),
+  ([design-language.md](docs/design-language.md#what-the-spec-shows-and-the-app-does-not),
+  [design/README.md](docs/design/README.md),
   [D91](docs/architecture.md#decision-records)), left out of the pass of
   2026-12-16, which put looks and navigation first. Each part is done
   with its action, binding, palette entry and view test:
+  - the space rail's `+` button directly after the spaces and its Create
+    / Join popover (`navigator::OpenCreateJoin`, `space n c`), plus
+    sentence-cased `Kyubi` and the nine-tails monochrome mark
+    ([design/brand/kyubi-icon-mono.svg](docs/design/brand/kyubi-icon-mono.svg))
+    in the window titlebar;
   - a timeline's member sidebar gives way, or lies over the messages,
     when the panel is too narrow for both;
   - the title of a preview's tab is italic until it is kept;
@@ -674,17 +680,15 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       specified and proved, and `own_rules` passes no room's facts.
 
 - [ ] Ship the chosen marks with the app: the window and taskbar icon
+      from
+      [docs/design/brand/kyubi-icon.png](docs/design/brand/kyubi-icon.png)
       (rasterised per platform: `.ico` on Windows, `.icns` on macOS, PNG
-      sizes for Linux desktop files), and the mascot on the start panel.
-      Waits on Q117. What each proposal needs first: Foxfire's mascot
-      has about 10,800 paths and Gaussian-blur filters, and resvg
-      (through resvg-py 0.5.0) draws it correctly but takes about 9 s at
-      800 px, so rasterise it once per size and scale and keep the
-      bitmap, or ship a pre-rendered PNG; Kitsune & Iron's icon, mascots
-      and logotypes are raster images with no vector source, so they
-      need redrawing as vectors for the larger icon sizes and for
-      editing. Done when a release build shows the icon in the title bar
-      and taskbar on Windows and the start panel draws the mascot as a
+      sizes for Linux desktop files), the nine-tails monochrome vector
+      [docs/design/brand/kyubi-icon-mono.svg](docs/design/brand/kyubi-icon-mono.svg)
+      in `crates/kyubi-ui/assets/icons/kamon.svg`, and the mascots
+      ([docs/design/brand/](docs/design/brand/)) on the start panel.
+      Done when a release build shows the icon in the title bar and
+      taskbar on Windows and the start panel draws the mascot as a
       bundled resource, never fetched
       ([D23](docs/architecture.md#decision-records)).
 

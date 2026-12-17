@@ -1,0 +1,96 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Canonical values for Kyubi's built-in dark theme ("Suzuri" — dark mode, D91).
+# Tokens follow docs/ui-and-keyboard.md#theme-files-and-tokens, plus `on_accent`
+# and optional `bevel_light` / `bevel_dark` from docs/plans/runtime-theming.md.
+# Account slot order matches docs/accounts-and-crypto.md#account-markers and
+# crates/kyubi-ui/src/theme.rs (blue, orange, teal, magenta, green, purple, gold, slate).
+# Checked against WCAG 2.2 SC 1.4.3 (>= 4.5:1 text) and SC 1.4.11 (>= 3.0:1 UI).
+
+schema_version = 1
+name = "kyubi-dark"
+display_name = "Kyubi Dark (Suzuri)"
+mode = "dark"
+
+[surfaces]
+background = "#111415"      # Wet basalt inkstone: space rail, top bar, recessed dock chrome
+surface = "#171B1D"         # Honed slate bed: timeline reading canvas and room tree
+surface_raised = "#1F2427"  # Lifted stone tile: composer bar, active tabs, cards, tables
+overlay = "#252B2E"         # Floating lacquer sheet: palette, which-key, popovers, dialogs
+border = "#717E84"          # Control outlines (>= 3.43:1 on overlay)
+divider = "#293034"         # Carved 1 px structural seams between regions and groups
+bevel_light = "#394348"     # Optional top-left inset bevel highlight (runtime-theming.md)
+bevel_dark = "#0A0C0D"      # Optional bottom-right inset bevel shadow (runtime-theming.md)
+
+[text]
+text = "#EDF1F1"            # Mineral frost: primary reading ink (>= 10.85:1 across all surfaces)
+text_muted = "#9CAAB0"      # Weathered ash: metadata, timestamps, placeholders (>= 5.17:1)
+text_disabled = "#5F6C72"   # Unavailable actions and disabled labels
+link = "#5BC7C5"            # Kingfisher teal: links, references, active highlights (>= 6.13:1)
+code_background = "#131719" # Recessed inkwell for inline code and fenced blocks
+
+[state]
+accent = "#EA742E"          # Seal amber-copper: focused group frame, active tab rule (>= 4.81:1)
+on_accent = "#1A0B03"       # Deep sumi ink on accent and highlight badges (6.44:1)
+focus_ring = "#FF9552"      # Bright copper: 2 px keyboard focus ring and target beacon (>= 6.61:1)
+selection = "#1B3336"       # Cool kingfisher wash: selected list or timeline row
+hover = "#21272B"           # Quiet slate lift on pointer hover
+danger = "#FF7E85"          # Cinnabar rose: errors, toxic-taint warnings, high findings (>= 5.04:1)
+warning = "#E8B944"         # Ochre gold: unverified shields, rate-limit backoff, key-pool (>= 6.74:1)
+success = "#53CA8A"         # Pine jade: verified E2EE shields, Tor ready, clean re-parse (>= 5.99:1)
+
+[matrix]
+mention_highlight = "#362216" # Warm copper wash for @mentions (distinct from cool selection)
+unread_badge = "#2D363A"      # Quiet slate counter pill (10.85:1 with `text`)
+highlight_badge = "#EA742E"   # Mention counter pill (6.44:1 with `on_accent`)
+own_message = "#1B2023"       # Subtle lift for own timeline rows
+spoiler = "#313B40"           # Masked spoiler block fill
+shield_warning = "#E8B944"    # Unverified device or pooled-key notice
+shield_error = "#FF7E85"      # Decryption failure or identity mismatch
+
+[accounts]
+account_1 = "#6EB4F5"       # Indigo sky / blue (>= 6.50:1)
+account_2 = "#EB7B62"       # Kiln coral / orange (>= 5.15:1)
+account_3 = "#5BC7C5"       # Kingfisher teal (>= 7.12:1)
+account_4 = "#F280A8"       # Camellia pink / magenta (>= 5.76:1)
+account_5 = "#69C982"       # Moss jade / green (>= 7.02:1)
+account_6 = "#BA92F5"       # Wisteria iris / purple (>= 5.82:1)
+account_7 = "#E6B543"       # Ochre gold (>= 7.55:1)
+account_8 = "#9FA6FF"       # Periwinkle / slate (>= 6.40:1)
+
+[users]
+# 24 evenly-spaced hues (15° HSV steps, OKLCH-balanced) for MXID-hashed sender
+# display names and fallback avatars (docs/ui-and-keyboard.md#user-colours).
+# Every swatch meets >= 7.08:1 on `background`/`surface` and >= 5.45:1 across
+# all reading surfaces (`own_message`, `hover`, `selection`, `mention_highlight`).
+user_colors = [
+  "#ED8A8A", #   0° carmine rose
+  "#ED8D6D", #  15° vermilion coral
+  "#E3984D", #  30° terracotta
+  "#C9A740", #  45° amber ochre
+  "#B2B24B", #  60° citrine gold
+  "#A0B858", #  75° olive chartreuse
+  "#8FBA65", #  90° moss meadow
+  "#81BD6D", # 105° leaf green
+  "#77BF77", # 120° fern green
+  "#6DC282", # 135° emerald pine
+  "#59C28D", # 150° jade sage
+  "#3FC4A3", # 165° mint viridian
+  "#08C2C2", # 180° seafoam teal
+  "#37BAE6", # 195° glacier cyan
+  "#68B0F7", # 210° cerulean sky
+  "#8CA7FA", # 225° azure cobalt
+  "#A0A0FA", # 240° periwinkle
+  "#B19BF2", # 255° iris indigo
+  "#BE95E8", # 270° amethyst violet
+  "#CC90E0", # 285° wisteria purple
+  "#D68DD6", # 300° orchid plum
+  "#DB8CC8", # 315° magenta berry
+  "#E68AB8", # 330° camellia pink
+  "#EB88A1", # 345° crimson blush
+]
+
+[hints]
+hint_label_background = "#FDE6C4" # Warm mulberry cream hint tag
+hint_label_text = "#1E120A"       # Deep sumi ink (15.09:1)
