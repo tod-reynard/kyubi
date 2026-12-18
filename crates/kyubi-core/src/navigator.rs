@@ -9,6 +9,13 @@
 //! length and a [`Step`], calls [`move_selection`] and stores the answer. The
 //! answer is always an item of the list, so a selection the list has outgrown
 //! comes back in range.
+//!
+//! Properties NV-6 and NV-7 (specified 2026-12-18): which row of the room tree
+//! is the n-th room, for the `kyubi` preset's `alt-1` to `alt-9` (D104, D105).
+//! The shell passes, for each row the navigator draws from the top, whether it
+//! is a space, calls [`nth_room`] and opens the row it answers as the
+//! navigator's preview (D99). Space rows are not counted
+//! ([Q344](../../../docs/open-questions.md#for-the-user)'s interim reading).
 use vstd::prelude::*;
 
 verus! {
@@ -271,6 +278,123 @@ pub proof fn lemma_nv5_from_no_selection_next_and_prev_enter_at_the_ends(len: u3
     ensures
         spec_move_selection(None, len, Step::Next) == Some(0u32),
         spec_move_selection(None, len, Step::Prev) == Some((len - 1) as u32),
+{
+}
+
+/// NV-6, NV-7. How many of `spaces` are rooms: the rows that are not a
+/// space, counted from the last row up.
+pub closed spec fn spec_room_rows(spaces: Seq<bool>) -> nat
+    decreases spaces.len(),
+{
+    if spaces.len() == 0 {
+        0
+    } else {
+        spec_room_rows(spaces.drop_last()) + if spaces.last() {
+            0nat
+        } else {
+            1nat
+        }
+    }
+}
+
+/// NV-6, NV-7. The row of the `nth` room among drawn rows, read from the top:
+/// `spaces[i]` says whether row `i` is a space. Rooms count from 1 and rows
+/// from 0, and a space row is passed over without being counted. There is no
+/// such row when `nth` is 0 or when the rows run out first.
+pub closed spec fn spec_nth_room(spaces: Seq<bool>, nth: nat) -> Option<int>
+    decreases spaces.len(),
+{
+    if nth == 0 || spaces.len() == 0 {
+        None
+    } else if !spaces[0] && nth == 1 {
+        Some(0)
+    } else {
+        match spec_nth_room(
+            spaces.drop_first(),
+            if spaces[0] {
+                nth
+            } else {
+                (nth - 1) as nat
+            },
+        ) {
+            Some(i) => Some(i + 1),
+            None => None,
+        }
+    }
+}
+
+/// Decides which drawn row of the room tree is the `nth` room, for the
+/// `kyubi` preset's `alt-1` to `alt-9` (D104). `spaces` holds, for each row
+/// the navigator draws, from the top, whether it is a space (a subspace's
+/// row); `nth` counts rooms from 1. The answer is the index of that row,
+/// counting from 0, or `None`.
+///
+/// NV-6: an answer is a row of the list, a room's row, with exactly
+/// `nth - 1` room rows above it; space rows are not counted, and a room drawn
+/// under two subspaces counts once for each of its rows. NV-7: there is no
+/// answer exactly when `nth` is 0 or fewer than `nth` rows are rooms. The
+/// function has no precondition and never panics.
+pub fn nth_room(spaces: &[bool], nth: usize) -> (r: Option<usize>)
+    ensures
+        match r {
+            Some(i) => spec_nth_room(spaces@, nth as nat) == Some(i as int),
+            None => spec_nth_room(spaces@, nth as nat) is None,
+        },
+        // NV-6, counted the other way: the answer is a room row of the list,
+        // and exactly `nth - 1` of the rows above it are rooms.
+        r matches Some(i) ==> {
+            &&& i < spaces@.len()
+            &&& !spaces@[i as int]
+            &&& spec_room_rows(spaces@.subrange(0, i as int)) + 1 == nth
+        },
+        // NV-7. No answer exactly when no room is asked for, or the list has
+        // fewer room rows than the one asked for.
+        r is None <==> (nth == 0 || spec_room_rows(spaces@) < nth),
+        // NV-6 in literal terms. The first room is the first row that is not
+        // a space.
+        nth == 1 ==> (r matches Some(i) ==> forall|j: int| 0 <= j < i ==> spaces@[j]),
+        // Rows that are all rooms: the `nth` room is row `nth - 1`.
+        (forall|j: int| 0 <= j < spaces@.len() ==> !spaces@[j]) && 1 <= nth <= spaces@.len() ==> r
+            == Some((nth - 1) as usize),
+        // NV-7 in literal terms. Rows that are all spaces hold no room.
+        (forall|j: int| 0 <= j < spaces@.len() ==> spaces@[j]) ==> r is None,
+{
+    // A stub (D71): the verus-prover writes the body. It answers no row,
+    // which the contract refuses whenever the list holds the room asked for.
+    // It reads its arguments so that the build without Verus has none unused.
+    let _ = (spaces, nth);
+    None
+}
+
+/// NV-6, NV-7. The walk from the top and the count from the bottom agree: the
+/// walk answers a room row with `nth - 1` room rows above it, and answers
+/// none exactly when `nth` is 0 or the rows hold fewer than `nth` rooms.
+pub proof fn lemma_nv6_nv7_the_walk_counts_room_rows(spaces: Seq<bool>, nth: nat)
+    ensures
+        spec_nth_room(spaces, nth) matches Some(i) ==> {
+            &&& 0 <= i < spaces.len()
+            &&& !spaces[i]
+            &&& spec_room_rows(spaces.subrange(0, i)) + 1 == nth
+        },
+        spec_nth_room(spaces, nth) is None <==> (nth == 0 || spec_room_rows(spaces) < nth),
+{
+}
+
+/// NV-6, NV-7 in values. The rows: a space, a room, a space, a room, a room
+/// (a room in two open subspaces is drawn this way, once under each). The
+/// first room is row 1, the second row 3 and the third row 4; there is no
+/// fourth, and no room 0. A list with no rows, and a list of spaces alone,
+/// hold no first room.
+pub proof fn lemma_nv6_nv7_worked_examples()
+    ensures
+        spec_nth_room(seq![true, false, true, false, false], 0) is None,
+        spec_nth_room(seq![true, false, true, false, false], 1) == Some(1int),
+        spec_nth_room(seq![true, false, true, false, false], 2) == Some(3int),
+        spec_nth_room(seq![true, false, true, false, false], 3) == Some(4int),
+        spec_nth_room(seq![true, false, true, false, false], 4) is None,
+        spec_nth_room(Seq::<bool>::empty(), 1) is None,
+        spec_nth_room(seq![true, true], 1) is None,
+        spec_nth_room(seq![false, false], 2) == Some(1int),
 {
 }
 
