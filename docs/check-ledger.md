@@ -189,3 +189,44 @@ this ledger existed.
 - **Bug**: none.
 - **Follow-up**: the next commit on that branch.
 - **Model**: Claude Opus 5.5, in Claude Code.
+
+### 2026-12-18, the digit chords' view test, wrong check
+
+- **Check**: the view test
+  `the_digit_chords_choose_a_space_a_room_a_tab_and_a_group`
+  (`kyubi-ui`, `workspace/view_tests/navigator.rs`), in an on-demand run
+  on the branch of the `kyubi` preset's digit chords (D104); run
+  50401815185, at 71f863df1.
+- **Change under test**: the digit chords and `secondary-p`, with the
+  frozen spec of `kyubi_core::navigator::nth_room` (NV-6, NV-7) whose
+  body is still the stub that answers `None`.
+- **What failed**: after `alt-2` the navigator kept focus where the room
+  "reviews" was to open. The 19 other tests of the run passed, the
+  keymap, drift and no-navigator tests among them.
+- **Cause**: the run, not the test, was wrong: it asked for an open the
+  stub cannot give, before the verus-prover had written `nth_room`'s
+  body. The test is right as written.
+- **Bug**: none.
+- **Follow-up**: run again once the proof is on the branch.
+- **Model**: Claude Opus 5.5 in Claude Code started the run.
+
+### 2026-12-18, `drag_tests::a_panel_moves_by_key`, wrong check
+
+- **Check**: the test `workspace::drag_tests::a_panel_moves_by_key`
+  (`kyubi-ui`), in `test (ubuntu-26.04)` of `ci.yml` on the landing
+  commit `ci/landing`; run 50409645953, job 155536318911.
+- **Change under test**: the `kyubi` preset's digit chords (D104, D105),
+  which moved "focus group n" from `secondary-1..9` to
+  `secondary-shift-1..9` in that preset.
+- **What failed**: after `secondary-1` the focused group was still the
+  second one: the test runs the `kyubi` preset and pressed the old
+  chord, which now shows a space tab.
+- **Cause**: the test was older than the decision and named the old
+  chord. The change's own runs had filtered the tests to the keymap, the
+  navigator and the drift test, so the whole `kyubi-ui` suite first ran
+  at landing.
+- **Bug**: none.
+- **Follow-up**: the test presses `secondary-shift-1` and
+  `secondary-shift-2`; the whole `kyubi-ui` suite ran before landing
+  again.
+- **Model**: Claude Opus 5.5 in Claude Code.

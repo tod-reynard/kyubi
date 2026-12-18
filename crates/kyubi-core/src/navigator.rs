@@ -359,11 +359,79 @@ pub fn nth_room(spaces: &[bool], nth: usize) -> (r: Option<usize>)
         // NV-7 in literal terms. Rows that are all spaces hold no room.
         (forall|j: int| 0 <= j < spaces@.len() ==> spaces@[j]) ==> r is None,
 {
-    // A stub (D71): the verus-prover writes the body. It answers no row,
-    // which the contract refuses whenever the list holds the room asked for.
-    // It reads its arguments so that the build without Verus has none unused.
-    let _ = (spaces, nth);
+    if nth == 0 {
+        return None;
+    }
+    let mut i: usize = 0;
+    // The room rows above row `i`.
+    let mut seen: usize = 0;
+    proof {
+        assert(spaces@.subrange(0, spaces@.len() as int) =~= spaces@);
+    }
+    while i < spaces.len()
+        invariant
+            0 <= i <= spaces@.len(),
+            0 <= seen < nth,
+            // The walk from the top over the rows left gives the answer,
+            // moved down by the rows passed.
+            match spec_nth_room(
+                spaces@.subrange(i as int, spaces@.len() as int),
+                (nth - seen) as nat,
+            ) {
+                Some(k) => spec_nth_room(spaces@, nth as nat) == Some(k + i),
+                None => spec_nth_room(spaces@, nth as nat) is None,
+            },
+            seen == 0 ==> forall|j: int| 0 <= j < i ==> spaces@[j],
+            (forall|j: int| 0 <= j < spaces@.len() ==> !spaces@[j]) ==> seen == i,
+        decreases spaces.len() - i,
+    {
+        let ghost rest = spaces@.subrange(i as int, spaces@.len() as int);
+        proof {
+            assert(rest[0] == spaces@[i as int]);
+            assert(rest.drop_first() =~= spaces@.subrange(i + 1, spaces@.len() as int));
+        }
+        if !spaces[i] {
+            if seen + 1 == nth {
+                proof {
+                    lemma_nv6_nv7_the_walk_counts_room_rows(spaces@, nth as nat);
+                }
+                return Some(i);
+            }
+            seen += 1;
+        }
+        i += 1;
+    }
+    proof {
+        assert(spaces@.subrange(i as int, spaces@.len() as int).len() == 0);
+        lemma_nv6_nv7_the_walk_counts_room_rows(spaces@, nth as nat);
+    }
     None
+}
+
+/// The count of room rows, read from the first row down: the first row is a
+/// room or not, and the rows below it are counted the same way.
+proof fn lemma_room_rows_front(spaces: Seq<bool>)
+    requires
+        spaces.len() > 0,
+    ensures
+        spec_room_rows(spaces) == (if spaces[0] {
+            0nat
+        } else {
+            1nat
+        }) + spec_room_rows(spaces.drop_first()),
+    decreases spaces.len(),
+{
+    if spaces.len() > 1 {
+        let front = spaces.drop_last();
+        lemma_room_rows_front(front);
+        assert(front.drop_first() =~= spaces.drop_first().drop_last());
+        assert(spaces.drop_first().last() == spaces.last());
+    } else {
+        assert(spaces.drop_last().len() == 0);
+        assert(spec_room_rows(spaces.drop_last()) == 0);
+        assert(spaces.drop_first().len() == 0);
+        assert(spec_room_rows(spaces.drop_first()) == 0);
+    }
 }
 
 /// NV-6, NV-7. The walk from the top and the count from the bottom agree: the
@@ -377,7 +445,34 @@ pub proof fn lemma_nv6_nv7_the_walk_counts_room_rows(spaces: Seq<bool>, nth: nat
             &&& spec_room_rows(spaces.subrange(0, i)) + 1 == nth
         },
         spec_nth_room(spaces, nth) is None <==> (nth == 0 || spec_room_rows(spaces) < nth),
+    decreases spaces.len(),
 {
+    if nth == 0 {
+    } else if spaces.len() == 0 {
+    } else {
+        lemma_room_rows_front(spaces);
+        if !spaces[0] && nth == 1 {
+            assert(spaces.subrange(0, 0).len() == 0);
+            assert(spec_room_rows(spaces.subrange(0, 0)) == 0);
+        } else {
+            let rest = spaces.drop_first();
+            let n = if spaces[0] {
+                nth
+            } else {
+                (nth - 1) as nat
+            };
+            lemma_nv6_nv7_the_walk_counts_room_rows(rest, n);
+            match spec_nth_room(rest, n) {
+                Some(k) => {
+                    let above = spaces.subrange(0, k + 1);
+                    lemma_room_rows_front(above);
+                    assert(above.drop_first() =~= rest.subrange(0, k));
+                    assert(rest[k] == spaces[k + 1]);
+                },
+                None => {},
+            }
+        }
+    }
 }
 
 /// NV-6, NV-7 in values. The rows: a space, a room, a space, a room, a room
@@ -396,6 +491,7 @@ pub proof fn lemma_nv6_nv7_worked_examples()
         spec_nth_room(seq![true, true], 1) is None,
         spec_nth_room(seq![false, false], 2) == Some(1int),
 {
+    reveal_with_fuel(spec_nth_room, 6);
 }
 
 } // verus!

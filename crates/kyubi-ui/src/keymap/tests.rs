@@ -6,7 +6,7 @@
 //! `space` binding and has D50's chords, and each preset's rows are free
 //! of duplicates in the startup check.
 
-use gpui::{Action as _, TestAppContext};
+use gpui::{Action as _, App, TestAppContext};
 use kyubi_feature_api::FeatureModule;
 use kyubi_feature_api::registry::Modules;
 use kyubi_settings::groups::KeymapPreset;
@@ -115,7 +115,9 @@ fn the_kyubi_preset_has_the_chords_of_d101() {
         ("secondary-shift-t", "workspace::ReopenClosed"),
         ("secondary-\\", "tab_group::SplitRight"),
         ("secondary-|", "tab_group::SplitDown"),
-        ("secondary-1", "workspace::FocusGroup"),
+        ("secondary-1", "navigator::ShowNthTab"),
+        ("secondary-shift-1", "workspace::FocusGroup"),
+        ("secondary-p", "palette::Open"),
         ("ctrl-tab", "tab_group::NextTab"),
         ("ctrl-h", "tab_group::FocusLeft"),
         ("ctrl-shift-l", "tab_group::MovePanel"),
@@ -142,6 +144,116 @@ fn the_kyubi_preset_has_the_chords_of_d101() {
         .map(|d| d.context)
         .collect();
     assert!(close.iter().any(|c| c.contains("> Input")), "{close:?}");
+}
+
+/// The `kyubi` preset's digit chords (D104, D105), each with its argument:
+/// `secondary` and a digit for a space tab, `alt` for a room, `alt-shift`
+/// for a tab of the focused group and `secondary-shift` for a group of the
+/// centre, the shifted ones also as a US layout types them. Each holds in
+/// text too (Q344). The vim-like and `standard` presets keep `secondary`
+/// and a digit for the groups and have none of the others.
+#[test]
+fn the_kyubi_preset_has_the_digit_chords_of_d104() {
+    use crate::accounts::navigator;
+    use crate::actions;
+    let typed = ["!", "@", "#", "$", "%", "^", "&", "*", "("];
+    let bound = |preset: KeymapPreset, keys: &str, action: &dyn gpui::Action| {
+        defaults(preset).iter().any(|d| {
+            d.keystrokes == keys && d.context == "Workspace" && d.action.partial_eq(action)
+        })
+    };
+    for (n, typed) in (1..=9).zip(typed) {
+        let tab = navigator::ShowNthTab { tab: n };
+        let room = navigator::OpenNthRoom { room: n };
+        let group_tab = actions::ActivateTab { tab: n };
+        let group = actions::FocusGroup { group: n };
+        let kyubi: [(String, &dyn gpui::Action); 6] = [
+            (format!("secondary-{n}"), &tab),
+            (format!("alt-{n}"), &room),
+            (format!("alt-shift-{n}"), &group_tab),
+            (format!("alt-{typed}"), &group_tab),
+            (format!("secondary-shift-{n}"), &group),
+            (format!("secondary-{typed}"), &group),
+        ];
+        for (keys, action) in &kyubi {
+            assert!(bound(KeymapPreset::Kyubi, keys, *action), "{keys}");
+            for preset in [KeymapPreset::VimLike, KeymapPreset::Standard] {
+                let classic = keys == &format!("secondary-{n}");
+                assert!(!bound(preset, keys, *action), "{preset:?}: {keys}");
+                assert_eq!(bound(preset, keys, &group), classic, "{preset:?}: {keys}");
+            }
+        }
+    }
+    for preset in PRESETS {
+        let palette = bound(preset, "secondary-p", &actions::palette::Open);
+        assert_eq!(palette, preset == KeymapPreset::Kyubi, "{preset:?}");
+    }
+}
+
+/// The action of the binding GPUI picks for `keys`, `secondary-` as the
+/// platform reads it, in the key-context stack `stack`, by its precedence.
+fn winner(cx: &App, stack: &[&str], keys: &str) -> Option<Box<dyn gpui::Action>> {
+    let stack: Vec<_> = stack
+        .iter()
+        .map(|c| gpui::KeyContext::parse(c).expect("a context"))
+        .collect();
+    let keystroke =
+        gpui::Keystroke::parse_with_os(keys, cx.platform_info().os).expect("a keystroke");
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    let (bindings, _) = keymap.bindings_for_input(&[keystroke], &stack);
+    bindings.first().map(|b| b.action().boxed_clone())
+}
+
+/// Whether `keys` in `stack` runs `action`.
+fn runs(cx: &App, stack: &[&str], keys: &str, action: &dyn gpui::Action) -> bool {
+    winner(cx, stack, keys).is_some_and(|a| a.partial_eq(action))
+}
+
+/// In the `kyubi` preset `secondary-p` opens the palette, also in text,
+/// and inside the palette's input `ctrl-p` is still the previous entry: the
+/// deeper binding wins.
+#[gpui::test]
+fn ctrl_p_in_the_palettes_input_is_the_previous_entry(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.clear_key_bindings();
+        bind_preset(cx, KeymapPreset::Kyubi);
+        for stack in [
+            &["Workspace"][..],
+            &["Workspace", "TabGroup", "Timeline"],
+            &["Workspace", "TabGroup", "Timeline", "Composer", "Input"],
+        ] {
+            let open = crate::actions::palette::Open;
+            assert!(runs(cx, stack, "secondary-p", &open), "{stack:?}");
+        }
+        let previous = crate::actions::palette::SelectPrev;
+        let stack = ["Workspace", "Palette", "Input"];
+        assert!(runs(cx, &stack, "ctrl-p", &previous));
+    });
+}
+
+/// GPUI's test platform reads a binding's `shift` and digit as written,
+/// which is how Windows' layout mapping makes them match, while Linux and
+/// macOS report the shifted character in their place: the `kyubi` preset
+/// matches both, for a tab of the focused group and for a group of the
+/// centre, in text too.
+#[gpui::test]
+fn a_shifted_digit_chord_matches_as_written_and_as_typed(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.clear_key_bindings();
+        bind_preset(cx, KeymapPreset::Kyubi);
+        let tab = crate::actions::ActivateTab { tab: 1 };
+        let group = crate::actions::FocusGroup { group: 1 };
+        for stack in [
+            &["Workspace"][..],
+            &["Workspace", "TabGroup", "Timeline", "Composer", "Input"],
+        ] {
+            assert!(runs(cx, stack, "alt-shift-1", &tab), "{stack:?}");
+            assert!(runs(cx, stack, "alt-!", &tab), "{stack:?}");
+            assert!(runs(cx, stack, "secondary-shift-1", &group), "{stack:?}");
+            assert!(runs(cx, stack, "secondary-!", &group), "{stack:?}");
+        }
+    });
 }
 
 /// The keys that act on the selected message at once are bound in the

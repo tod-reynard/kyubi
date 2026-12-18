@@ -788,12 +788,14 @@ fn rows() -> Vec<Row> {
         ),
     ]);
     rows.extend(kyubi_rows());
-    // `secondary-1` to `secondary-9` focus that tab group of the centre.
+    // `secondary-1` to `secondary-9` focus that tab group of the centre. The
+    // `kyubi` preset gives them to the space tabs and the groups
+    // `secondary-shift-1` to `secondary-shift-9` (D104).
     rows.extend(
-        GROUP_KEYS
+        SECONDARY_DIGITS
             .into_iter()
             .zip(1..)
-            .map(|(keys, group)| all(keys, actions::FocusGroup { group }, "Workspace")),
+            .map(|(keys, group)| classic(keys, actions::FocusGroup { group }, "Workspace")),
     );
     // The space browser's bindings are the spaces module's
     // (`kyubi-feature-spaces`), loaded after these.
@@ -864,14 +866,64 @@ fn kyubi_rows() -> Vec<Row> {
         };
         rows.push(kyubi(keys, action, ROW));
     }
+    // The palette, beside `secondary-shift-p` and `f1` (D104). Inside the
+    // palette's input `ctrl-p` is still the previous entry: that binding is
+    // deeper.
+    rows.push(kyubi("secondary-p", actions::palette::Open, "Workspace"));
+    rows.extend(digit_rows());
+    rows
+}
+
+/// D104's digit chords (with D105's `alt-shift` for tabs), each the first to
+/// the ninth: a space tab, a room of the shown space, a tab of the focused
+/// group and a group of the centre. They hold in text too, as Q344's reading
+/// has it until it is answered.
+///
+/// A chord with `shift` and a digit is bound twice: as written, and with
+/// the character a US layout types for the shifted digit. On Windows GPUI
+/// maps a binding's key through the keyboard layout when it loads it, so
+/// `secondary-shift-1` matches whatever the layout's shifted `1` is; on
+/// Linux and macOS it does not, and reports the shifted character in place
+/// of `shift` and the digit, which the second form matches on a US layout
+/// ([gpui.md, Shifted digits](../../docs/implementation/gpui.md#shifted-digits)).
+fn digit_rows() -> Vec<Row> {
+    const WS: &str = "Workspace";
+    let mut rows = Vec::new();
+    rows.extend(
+        SECONDARY_DIGITS
+            .into_iter()
+            .zip(1..)
+            .map(|(keys, tab)| kyubi(keys, navigator::ShowNthTab { tab }, WS)),
+    );
+    rows.extend(
+        ALT_DIGITS
+            .into_iter()
+            .zip(1..)
+            .map(|(keys, room)| kyubi(keys, navigator::OpenNthRoom { room }, WS)),
+    );
+    for keys in [ALT_SHIFT_DIGITS, ALT_TYPED] {
+        rows.extend(
+            keys.into_iter()
+                .zip(1..)
+                .map(|(keys, tab)| kyubi(keys, actions::ActivateTab { tab }, WS)),
+        );
+    }
+    for keys in [SECONDARY_SHIFT_DIGITS, SECONDARY_TYPED] {
+        rows.extend(
+            keys.into_iter()
+                .zip(1..)
+                .map(|(keys, group)| kyubi(keys, actions::FocusGroup { group }, WS)),
+        );
+    }
     rows
 }
 
 /// The digit keys `1` to `9`, as the table writes them.
 const DIGITS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
-/// The chords of the centre's tab groups, the first to the ninth.
-const GROUP_KEYS: [&str; 9] = [
+/// `secondary` with each digit: the centre's groups in the vim-like and
+/// `standard` presets, the space tabs in `kyubi`.
+const SECONDARY_DIGITS: [&str; 9] = [
     "secondary-1",
     "secondary-2",
     "secondary-3",
@@ -881,6 +933,57 @@ const GROUP_KEYS: [&str; 9] = [
     "secondary-7",
     "secondary-8",
     "secondary-9",
+];
+
+/// `secondary-shift` with each digit, as written: the centre's groups in
+/// `kyubi`.
+const SECONDARY_SHIFT_DIGITS: [&str; 9] = [
+    "secondary-shift-1",
+    "secondary-shift-2",
+    "secondary-shift-3",
+    "secondary-shift-4",
+    "secondary-shift-5",
+    "secondary-shift-6",
+    "secondary-shift-7",
+    "secondary-shift-8",
+    "secondary-shift-9",
+];
+
+/// `secondary` with what a US layout types for each shifted digit.
+const SECONDARY_TYPED: [&str; 9] = [
+    "secondary-!",
+    "secondary-@",
+    "secondary-#",
+    "secondary-$",
+    "secondary-%",
+    "secondary-^",
+    "secondary-&",
+    "secondary-*",
+    "secondary-(",
+];
+
+/// `alt` with each digit: the rooms of the shown space in `kyubi`.
+const ALT_DIGITS: [&str; 9] = [
+    "alt-1", "alt-2", "alt-3", "alt-4", "alt-5", "alt-6", "alt-7", "alt-8", "alt-9",
+];
+
+/// `alt-shift` with each digit, as written: the focused group's tabs in
+/// `kyubi`.
+const ALT_SHIFT_DIGITS: [&str; 9] = [
+    "alt-shift-1",
+    "alt-shift-2",
+    "alt-shift-3",
+    "alt-shift-4",
+    "alt-shift-5",
+    "alt-shift-6",
+    "alt-shift-7",
+    "alt-shift-8",
+    "alt-shift-9",
+];
+
+/// `alt` with what a US layout types for each shifted digit.
+const ALT_TYPED: [&str; 9] = [
+    "alt-!", "alt-@", "alt-#", "alt-$", "alt-%", "alt-^", "alt-&", "alt-*", "alt-(",
 ];
 
 #[cfg(test)]
