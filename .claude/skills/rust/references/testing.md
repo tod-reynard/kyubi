@@ -138,14 +138,21 @@ proptest! {
 }
 ```
 
-- Assert properties: `parse(format(x)) == x`, "the set is conserved",
-  "no input panics".
+- Assert properties without mirroring the implementation:
+  `parse(format(x)) == x`, "the set is conserved", "no input panics".
+  For parsers and encoders, generate structured expected values and
+  format them rather than generating raw strings and reimplementing the
+  parser in the test.
 - A property test of a verified function checks the *spec*: write the
   reference model from the design's prose, not from the Verus spec, and
-  name the property it exercises.
-- Commit the `proptest-regressions/` files, and add each found case as a
-  fixed `#[test]` as well, because a seed file depends on the strategy
-  staying the same.
+  name the property it exercises. Avoid reference models that merely
+  restate a flat predicate line for line; prefer a simpler independent
+  formulation or behavioural invariants.
+- Add every counterexample a property test finds as a fixed `#[test]`
+  regression case: `proptest-regressions/` files store RNG seeds that
+  silently stop reproducing the original bug once the strategy changes.
+  Commit `proptest-regressions/` only if the project uses seed
+  persistence; otherwise gitignore them.
 - `quickcheck` 1.1.0 and `bolero` 0.13.7 exist; bolero only if fuzz and
   property targets should share one harness.
 

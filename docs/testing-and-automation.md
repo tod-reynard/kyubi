@@ -470,7 +470,10 @@ in-process contract layer;
 
 **Proposed.** proptest 1.12.0 and proptest-state-machine 0.9.0 (both
 2026-10-10, MIT OR Apache-2.0, MSRV 1.88; checked on crates.io
-2026-11-28). Regression files (`proptest-regressions/`) are committed.
+2026-11-28). Every counterexample a property test finds is added as a
+fixed `#[test]` regression case; `proptest-regressions/` seed files are
+gitignored and not committed, because RNG seeds silently stop testing
+the original bug when a strategy changes and tests run on CI.
 
 Two different kinds of property test exist, and they must not be
 confused:

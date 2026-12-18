@@ -21,3 +21,6 @@
 
 # Markdown lint cache.
 .rumdl_cache/
+
+# Local proptest seed files; counterexamples are added as fixed #[test] cases.
+proptest-regressions/
