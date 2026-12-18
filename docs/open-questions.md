@@ -2812,6 +2812,86 @@ document in brackets at the end of an entry is the one that raised it.
   preview shows keeps it. Until answered, no preview is saved.
   [ui-and-keyboard.md, Preview panels; verification.md, LT-20, LT-53]
 
+- **Q344. What the digit chords of D104 count, and where they hold.**
+  D104 (2026-12-18) gives the `kyubi` preset `secondary-1..9` for space
+  tabs, `alt-1..9` for rooms, `secondary-alt-1..9` for tabs and
+  `secondary-shift-1..9` for tab groups. To settle before they are
+  bound:
+  - *Which list is counted.* Does the n-th space count the navigator's
+    own tabs (home, direct messages) or joined spaces only? Is the n-th
+    room the n-th row of the room tree as drawn (folded subspaces
+    skipped, subspaces themselves counted or not), or the n-th room of
+    the space's own children? Which navigator is meant when the focused
+    panel is not one: the sidebar, browsing the focused panel's account?
+  - *Does a room chord open or select?* Opening it as the navigator's
+    preview (D99) would match a click.
+  - *Text.* On Windows `ctrl-alt` is AltGr, which on many non-US layouts
+    types `@`, `{`, `[`, `]`, `}`, `$` or `€` with a digit. Bound in the
+    composer, `secondary-alt-1..9` would stop those characters being
+    typed. Bound only outside text, it does not work while writing,
+    where `secondary-w` does (D101). On macOS Option with a digit types
+    a character too (Q45), which touches `alt-1..9`. GPUI may also
+    report `secondary-shift-1` as the shifted character (`!` on a US
+    layout, something else on others), as it does for
+    `secondary-shift-\`. Until answered, none of the four is bound.
+    [architecture.md, D104; ui-and-keyboard.md, The kyubi preset]
+
+- **Q345. A subspace's chevron in the room tree.** The chevron (12 px
+  and a 7 px gap) stands before a subspace's avatar, while each level of
+  depth indents by 14 px, so a subspace's avatar sits 19 px right of a
+  room's at the same depth and its children's avatars 5 px left of its
+  own (`crates/kyubi-ui/src/workspace/navigator_view.rs`, read
+  2026-12-18). The owner named two fixes on 2026-12-18: indent by more,
+  or drop the chevron. A third is the usual tree: a chevron column on
+  every row, empty for rooms, so every avatar of one depth lines up and
+  each level indents by one step. Which one? Dropping the chevron leaves
+  the fold shown only by `h`/`l` and the children's presence.
+  [design/README.md, Room avatars in the room list]
+
+- **Q346. What the window calls a tab group, a panel and a view.** The
+  glossary has *panel*, *tab group*, *view* and *region*; the owner says
+  *tab*, *pane* and *view*, and asked on 2026-12-18 whether Vim's
+  *buffer* fits a room shown in several places. What kyubi does
+  (2026-12-18, read in the source): an account actor keeps one
+  matrix-sdk-ui `Timeline` per room, however many panels show it; the
+  window keeps one copy of its rows per (account, room); each panel has
+  its own scroll position, selection, reply target and shown spoilers;
+  one draft is shared per context (Q108); and when no panel claims the
+  room the actor closes the timeline (`Command::CloseTimeline`), so
+  nothing stays open that no panel shows. That is a buffer in Vim's
+  sense without hidden buffers. Should the user-visible words (labels,
+  palette entries, action names, documentation) say *pane* for a tab
+  group, and should *buffer* name the shared state per (account, room)?
+  The glossary would change first (AGENTS.md). [architecture.md,
+  Glossary]
+
+- **Q347. A profile switcher in the window.** The owner asked on
+  2026-12-18 for a switcher in the title bar, between the app's name and
+  the palette, showing the window's profile on a background colour drawn
+  from its name (the way sender names get theirs), with unique profile
+  names, and each profile's layout saved (perhaps with a switch to turn
+  that off). Under D37 and D79 a window belongs to one profile and its
+  workspace holds it. To settle:
+  - Does switching replace the window's workspace with the other
+    profile's saved layout, or open the other profile's window?
+  - Does a profile that no window shows keep its accounts running
+    (syncing, notifying), stop them, or follow a per-profile setting?
+    Running ones keep D11's timing concerns; stopped ones miss
+    notifications.
+  - Is the colour a background on the switcher only, or also on the
+    window's edge, so that two windows of two profiles are told apart?
+  [architecture.md, D37 and D79; configuration.md, profiles]
+
+- **Q348. What a split opens.** A split today puts a second view of the
+  focused panel's room in the new group
+  (`kyubi_core::layout::edit::split`), and a start panel cannot be
+  split. The owner wrote on 2026-12-18 that a split should "probably"
+  open the new-tab panel of D104 instead, as
+  [plans/navigator-and-splits.md](plans/navigator-and-splits.md)'s
+  `workspace::NewSplitRight` proposes. Should both keys open the new-tab
+  panel, should one key do each, or should a split keep copying the
+  room? [architecture.md, D104]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
