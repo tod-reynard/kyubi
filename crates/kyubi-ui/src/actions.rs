@@ -286,6 +286,16 @@ pub struct ActivatePanel {
     pub panel: u64,
 }
 
+/// Bring forward the focused group's tab at place `tab`, from 1, by the
+/// core's `activate`, which refuses a place the group does not have (D104,
+/// D105).
+#[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = tab_group)]
+pub struct ActivateTab {
+    /// The tab's place in the group, from 1.
+    pub tab: usize,
+}
+
 /// Move one divider of a split: `delta` weight from the child after it to
 /// child `child` (a negative `delta` moves it the other way), by the core's
 /// `resize`, which keeps both children at the minimum weight. What a

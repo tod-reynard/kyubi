@@ -11556,7 +11556,7 @@ answers:
   room once would be another rule, and would need the rows' rooms as
   input.
 - Space rows are not counted, open or folded, at any depth, and the
-  space a tab browses has no row of its own (RT-1).
+  space a tab browses has no row of its own (RT-4).
 - `nth` 0 answers `None`, as does any `nth` past the last room: the
   chord does nothing rather than open the nearest room. `nth` is not
   bounded by 9: `kyubi-ctl do` may ask for any place.
@@ -11592,10 +11592,11 @@ read); and that removal leaves the other entries' `order` as it was
 the rows it draws, in the order it draws them, with each row's space
 flag as `tree_rows` gave it (`NavRow::space`), and opens the row
 answered, through the browsed account, as the navigator's preview (D99);
-which navigator and which account the chord reaches; that it waits for
-the browsed tab's rooms before counting; and the readings above, which
-rest on Q344. Not specified here, because each is an existing decision
-of the core used as it stands: the n-th space tab (`secondary-1` …
+which navigator and which account the chord reaches; that it counts only
+once the browsed tab's rooms are here, and refuses the chord until then
+or when no navigator is open; and the readings above, which rest on
+Q344. Not specified here, because each is an existing decision of the
+core used as it stands: the n-th space tab (`secondary-1` …
 `secondary-9`) is place `n - 1` of the tabs `room_list::nav_tabs` lists
 (RL-10), the n-th tab of the focused group (`alt-shift-1` …
 `alt-shift-9`) is `Layout::activate(group, n - 1)`, which refuses with

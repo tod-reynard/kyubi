@@ -2848,6 +2848,31 @@ document in brackets at the end of an entry is the one that raised it.
   in text too. [architecture.md, D104; ui-and-keyboard.md, The kyubi
   preset]
 
+  *Read in the pinned GPUI source (`gpui-pre` 0.3.14), 2026-12-18, not
+  tried on a keyboard:* on Linux and macOS a chord of `shift` and a
+  digit reaches GPUI as the character the layout types for the shifted
+  digit, with `shift` dropped (`ctrl-!` for `ctrl-shift-1` on a US
+  layout), and a binding is matched as written, so `secondary-shift-1`
+  never matches there. On Windows GPUI maps each binding's key through
+  the keyboard layout when it loads, so a binding written
+  `secondary-shift-1` matches whatever the layout's shifted `1` is; on a
+  layout whose unshifted digit row types other characters (French
+  AZERTY; inferred from the Windows calls GPUI makes, not read in
+  Windows' documentation) `secondary-1` and `secondary-shift-1` then
+  both need `shift` and name one keystroke. The build binds each shifted
+  chord twice, as written and with the US layout's shifted character,
+  which covers Windows on any layout and Linux and macOS on a US layout.
+  Still open: Linux and macOS on other layouts, and AZERTY on Windows
+  (gpui.md, Shifted digits). The room chord, from a panel of an account
+  the navigator does not browse, browses that account's tab of rooms
+  outside any space first, which is one more reading: D104's sentence
+  read alone ("the n-th room of the space the navigator shows") would
+  count the shown space instead. While the browsed tab's rooms are not
+  here, as just after such a switch or a space chord, the room chord is
+  refused and does not wait for them, so that nothing opens or takes
+  focus after the user has moved on (the audit of NV-6 and NV-7,
+  2026-12-18); with no navigator open it is refused too.
+
 - **Q345. A subspace's chevron in the room tree.** The chevron (12 px
   and a 7 px gap) stands before a subspace's avatar, while each level of
   depth indents by 14 px, so a subspace's avatar sits 19 px right of a

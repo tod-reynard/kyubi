@@ -339,9 +339,9 @@ fn a_panel_moves_by_key(cx: &mut TestAppContext) {
         },
     );
     assert_eq!(groups(&workspace, cx), [vec![1], vec![2]]);
-    press(cx, "secondary-1");
+    press(cx, "secondary-shift-1");
     assert_eq!(reading(&workspace, cx), Some(1));
-    press(cx, "secondary-2");
+    press(cx, "secondary-shift-2");
     assert_eq!(reading(&workspace, cx), Some(2));
 }
 

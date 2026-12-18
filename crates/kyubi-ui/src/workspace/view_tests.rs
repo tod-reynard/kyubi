@@ -197,9 +197,19 @@ pub(super) fn workspace_of(
     cx: &mut TestAppContext,
     handles: Vec<Arc<dyn AccountHandle>>,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
+    workspace_in(cx, handles, kyubi_settings::groups::KeymapPreset::VimLike)
+}
+
+/// A workspace in a test window, with keymap preset `preset` bound and an
+/// account of each handle, in order.
+pub(super) fn workspace_in(
+    cx: &mut TestAppContext,
+    handles: Vec<Arc<dyn AccountHandle>>,
+    preset: kyubi_settings::groups::KeymapPreset,
+) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
-        crate::keymap::bind_preset(cx, kyubi_settings::groups::KeymapPreset::VimLike);
+        crate::keymap::bind_preset(cx, preset);
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
     workspace.update(cx, |ws, _| {

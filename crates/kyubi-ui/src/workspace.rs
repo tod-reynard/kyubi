@@ -2844,6 +2844,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, a: &actions::FocusGroup, w, cx| {
                 this.focus_nth_group(a.group, w, cx);
             }))
+            .on_action(cx.listener(|this, a: &actions::ActivateTab, w, cx| {
+                this.activate_nth_tab(a.tab, w, cx);
+            }))
             .on_action(cx.listener(|this, _: &actions::SwapNext, w, cx| {
                 let g = this.layout.focus();
                 this.edit(w, cx, |l| l.swap_next(g));
@@ -3101,6 +3104,12 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, a: &nav_actions::ShowTab, _, cx| {
                 this.show_tab(&a.tab, cx);
+            }))
+            .on_action(cx.listener(|this, a: &nav_actions::ShowNthTab, _, cx| {
+                this.show_nth_tab(a.tab, cx);
+            }))
+            .on_action(cx.listener(|this, a: &nav_actions::OpenNthRoom, w, cx| {
+                this.open_nth_room(a.room, w, cx);
             }))
             .on_action(cx.listener(|this, a: &nav_actions::Select, _, cx| {
                 this.select_entry(a.entry, a.under, cx);

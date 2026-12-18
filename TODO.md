@@ -657,21 +657,19 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       ([plans/performance-and-responsiveness.md](docs/plans/performance-and-responsiveness.md)).
       Done when both are recorded here.
 
-- [ ] The digit chords and `secondary-p` of D104
-      ([D104](docs/architecture.md#decision-records),
-      [Q344](docs/open-questions.md#for-the-user)). `secondary-1..9`
-      choose a space tab, `alt-1..9` a room of the shown space,
-      `alt-shift-1..9` a tab of the focused group (D105), and
-      `secondary-shift-1..9` a centre group (moved from
-      `secondary-1..9`, `GROUP_KEYS` in
-      `crates/kyubi-ui/src/keymap.rs`), in the `kyubi` preset only;
-      `secondary-p` opens the palette. Each needs its action (with
-      arguments for `kyubi-ctl do`), its palette entry and its row in
-      [The kyubi preset](docs/ui-and-keyboard.md#the-kyubi-preset). What
-      is counted follows Q344's interim reading until it is answered in
-      full. Done when the keymap tests pin each chord in the `kyubi`
-      preset, the other presets keep `secondary-1..9` for groups, and a
-      view test switches space, room, tab and group by digit.
+- [ ] The n-th room's test (NV-6, NV-7,
+      [verification.md, 22](docs/verification.md#22-account-markers-and-selection-moves),
+      [D77](docs/architecture.md#decision-records)). The independent
+      check of `kyubi_core::navigator::nth_room`, for neither Verus
+      role: every list of up to eight rows, each a space or a room,
+      under every `nth` from 0 to 10, against the rule written apart
+      with the standard library (the `nth - 1`-th of the indices whose
+      row is a room); and, through `nav_rows`, a tree with folded and
+      open subspaces and a room under two of them, and the filter's
+      matches, where `alt-n` previews the room the user counts. Done
+      when the test is in `kyubi-ui` and passes on CI, and the row "The
+      n-th room" of verification.md's *Property tests in the shell*
+      names it.
 
 - [ ] The new-tab panel (`secondary-t`,
       [D104](docs/architecture.md#decision-records)). A preview panel in
@@ -8775,6 +8773,37 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       scrolls a room back, splits it, sends the reset and finds the
       first list at the same row and offset (`on-ci.yml` run
       50395031791). Not looked at in the live app.
+
+- [x] The digit chords and `secondary-p` of D104 (2026-12-18,
+      [D104, D105](docs/architecture.md#decision-records),
+      [Q344](docs/open-questions.md#for-the-user)). In the `kyubi`
+      preset only (`crates/kyubi-ui/src/keymap.rs`): `secondary-1..9`
+      show that space tab (`navigator::ShowNthTab`), `alt-1..9` open
+      that room of the shown space as the navigator's preview
+      (`navigator::OpenNthRoom`), `alt-shift-1..9` bring that tab of the
+      focused group forward (`tab_group::ActivateTab`), and
+      `secondary-shift-1..9` focus that centre group
+      (`workspace::FocusGroup`, which the vim-like and standard presets
+      keep on `secondary-1..9`); `secondary-p` opens the palette, and
+      `ctrl-p` in its input stays the previous entry. Each action takes
+      its place as an argument for `kyubi-ctl do` and has palette
+      entries for 1 to 9. A shifted chord is bound twice, as written and
+      as a US layout types it (`alt-!`), as read in the pinned GPUI
+      source
+      ([gpui.md, Shifted digits](docs/implementation/gpui.md#shifted-digits),
+      Q344). Which room row is the n-th is the core's `nth_room` (NV-6,
+      NV-7), specified, audited (no wrong or weak finding; the shell's
+      wait for rooms was replaced by a refusal) and proved: 4454
+      verified, 0 errors, `check-verus` run 50405249765. Tests: the
+      keymap tests `the_kyubi_preset_has_the_digit_chords_of_d104`,
+      `a_shifted_digit_chord_matches_as_written_and_as_typed` and
+      `ctrl_p_in_the_palettes_input_is_the_previous_entry`, and the view
+      tests `the_digit_chords_choose_a_space_a_room_a_tab_and_a_group`
+      and `a_room_chord_without_a_navigator_is_refused`, with the drift
+      test, passed on CI, run 50406912307 (20 of 20). Open: what the
+      chords count stays Q344's interim reading; other layouts on Linux
+      and macOS, and AZERTY on Windows, stay open there; the n-th room's
+      independent test is its own item.
 
 - [x] Bring the documents up to date with the repository (the owner,
       2026-12-18; done 2026-12-18). [docs/milestones.md](docs/milestones.md)

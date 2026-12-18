@@ -345,6 +345,41 @@ itself
 gate evaluation is a core decision,
 [glossary](../architecture.md#glossary)).
 
+### Shifted digits
+
+How a chord of `shift` and a digit reaches the keymap, read in the
+pinned `gpui-pre` 0.3.14 sources on 2026-12-18 and not tried on a
+keyboard ([Q344](../open-questions.md#for-the-user)):
+
+- **Linux** (`gpui-pre-linux`, `linux/platform.rs`,
+  `keystroke_from_xkb`): the key is the keysym's character, `!` for
+  `shift-1` on a US layout, and `shift` is dropped for a one-character
+  key with no case. The keyboard mapper is `DummyKeyboardMapper`, so a
+  binding is matched as written: `ctrl-shift-1` never matches, `ctrl-!`
+  does.
+- **macOS** (`gpui-pre-macos`, `events.rs`, `parse_keystroke`): with
+  `shift` and a key that is not a lowercase letter, the key is the
+  shifted character and `shift` is dropped, so `cmd-shift-1` arrives as
+  `cmd-!`. Its mapper changes a binding only for key equivalents, which
+  kyubi does not ask for (`KeyBinding::load(.., false, ..)`). macOS
+  keeps `cmd-shift-3` to `-5` for screenshots by default.
+- **Windows** (`gpui-pre-windows`, `keyboard.rs`, `get_keystroke_key`
+  and `WindowsKeyboardMapper::map_key_equivalent`): an event of `shift`
+  and a digit (or an OEM key) arrives as the layout's shifted character
+  with `shift` dropped, and `KeyBinding::load` maps a binding's key
+  through the layout the same way, so `ctrl-shift-1` and `ctrl-!` both
+  load as `ctrl-!` on a US layout and as the layout's own shifted `1`
+  elsewhere. GPUI notes that `ctrl-shift-0` cannot be triggered on
+  Windows.
+- **Tests** run on GPUI's test platform with `DummyKeyboardMapper` and
+  `simulate_keystrokes` parses what it is given, so a test proves that a
+  binding is there for both forms, not what a platform reports.
+
+So `kyubi`'s shifted digit chords are bound twice, as written and with
+the US layout's shifted character (`keymap.rs`, `digit_rows`), as
+`secondary-|` already stands for `secondary-shift-\`. Linux and macOS on
+other layouts report other characters, which neither form matches.
+
 ### Which-key
 
 The overlay design is in

@@ -252,6 +252,24 @@ fn presets(accounts: &[usize]) -> Vec<(Box<dyn Action>, String)> {
             format!("Focus group {group}"),
         ));
     }
+    for tab in 1..=9 {
+        out.push((
+            Box::new(actions::ActivateTab { tab }),
+            format!("Show tab {tab} of the group"),
+        ));
+    }
+    for tab in 1..=9 {
+        out.push((
+            Box::new(navigator::ShowNthTab { tab }),
+            format!("Show space tab {tab}"),
+        ));
+    }
+    for room in 1..=9 {
+        out.push((
+            Box::new(navigator::OpenNthRoom { room }),
+            format!("Open room {room} of the shown space"),
+        ));
+    }
     for nth in 1..=9 {
         out.push((
             Box::new(accounts::ToggleNthReaction { nth }),

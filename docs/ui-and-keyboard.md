@@ -2432,7 +2432,11 @@ and beside the rest:
 |---|---|---|
 | `secondary-w` | everywhere, text too | close the panel (`tab_group::Close`) |
 | `secondary-\` / `secondary-shift-\` | everywhere, text too | split right / down |
-| `secondary-1` … `secondary-9` | everywhere, text too; every preset | focus that tab group of the centre, in reading order (`workspace::FocusGroup {group}`) |
+| `secondary-p` | everywhere, text too; inside the palette's input `ctrl-p` stays the previous entry | open the palette (`palette::Open`), beside `secondary-shift-p` and `f1` |
+| `secondary-1` … `secondary-9` | everywhere, text too | show that space tab of the navigator, as the strip draws them (`navigator::ShowNthTab {tab}`) |
+| `alt-1` … `alt-9` | everywhere, text too | open that room of the shown space as the navigator's preview and focus it, counting the room rows the tree draws and not the subspace rows (`navigator::OpenNthRoom {room}`) |
+| `alt-shift-1` … `alt-shift-9` | everywhere, text too | bring that tab of the focused group forward (`tab_group::ActivateTab {tab}`) |
+| `secondary-shift-1` … `secondary-shift-9` | everywhere, text too | focus that tab group of the centre, in reading order (`workspace::FocusGroup {group}`); the other presets keep `secondary-1` … `secondary-9` for it |
 | `f4`; `ctrl-b` | everywhere; `ctrl-b` not in the composer | show or hide the navigator |
 | `secondary-,` | everywhere, text too | open settings |
 | `ctrl-h` / `-j` / `-k` / `-l` | outside text | focus the group to the left / below / above / to the right |
@@ -2443,15 +2447,25 @@ and beside the rest:
 | `r`, `+` | a selected message | pick a reaction (`timeline::PickReaction`) |
 | `l`, `h`, `d` | a selected message | react with 👍, ❤️, 👎 at once; a pooled message asks first (D46, D80) |
 
-*Decided, not yet bound ([D104](architecture.md#decision-records),
-2026-12-18):* in this preset `secondary-1` … `secondary-9` choose the
-n-th space tab, `alt-1` … `alt-9` the n-th room of the shown space,
-`alt-shift-1` … `alt-shift-9` the n-th tab of the focused group (D105),
-and `secondary-shift-1` … `secondary-shift-9` take over
-`workspace::FocusGroup`. `secondary-p` opens the palette and
-`secondary-t` a new-tab panel. What the digits count and where they hold
-in text is [Q344](open-questions.md#for-the-user). Both split keys open
-the new-tab panel (D105).
+*The digit chords and `secondary-p`, built 2026-12-18*
+([D104, D105](architecture.md#decision-records)). What the digits count
+and where they hold follow Q344's reading until it is answered in full
+([Q344](open-questions.md#for-the-user)): the space tabs and the room
+rows as drawn, in the navigator browsing the focused panel's account
+(from a panel of another account it browses that one first), and every
+chord in text too. A room chord is refused while the browsed tab's rooms
+are not here, as just after a switch of account or space, and when no
+navigator is open; it does not wait for them. A shifted digit chord is
+bound twice, as written and with the character a US layout types for the
+shifted digit (`alt-!` for `alt-shift-1`), because GPUI reports the
+shifted character in place of `shift` and the digit on Linux and macOS
+([gpui.md, Shifted digits](implementation/gpui.md#shifted-digits)). On
+another layout there, only Windows matches the written form. macOS keeps
+`cmd-shift-3` to `-5` for screenshots, so the third to fifth group have
+no chord there but the palette's.
+
+*Decided, not yet bound:* `secondary-t` opens a new-tab panel, and both
+split keys open it (D104, D105).
 
 Bound with it in the other presets too, where their keys are free:
 `secondary-shift-t` (reopen the panel closed last,

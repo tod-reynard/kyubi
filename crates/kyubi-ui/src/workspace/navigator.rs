@@ -465,6 +465,79 @@ impl Workspace {
         }
     }
 
+    /// Whether the rooms of the browsed tab are here: until they are,
+    /// [`Self::nav_rows`] has none.
+    fn nav_rows_here(&self) -> bool {
+        self.accounts
+            .get(self.nav.account)
+            .is_some_and(|m| m.tab_rooms_for == Some(self.nav.tab))
+    }
+
+    /// The digit chords act in the navigator browsing the focused panel's
+    /// account (Q344's reading until it is answered): from a panel of
+    /// another account, the navigator browses that one first.
+    fn follow_focused_account(&mut self, cx: &mut Context<'_, Self>) {
+        let focused = self.layout.focused_panel();
+        if let Some(account) = self.panel_account(focused)
+            && account != self.nav.account
+        {
+            self.browse_account(account, cx);
+        }
+    }
+
+    /// `navigator::ShowNthTab`: shows the space tab at place `nth`, from 1,
+    /// of the strip the core's `nav_tabs` lists (RL-10).
+    pub(super) fn show_nth_tab(&mut self, nth: usize, cx: &mut Context<'_, Self>) {
+        self.follow_focused_account(cx);
+        let tab = nth
+            .checked_sub(1)
+            .and_then(|at| self.nav_tabs().get(at).copied());
+        let Some(tab) = tab else {
+            self.status = Some("Refused: the navigator has no space tab at that place".into());
+            cx.notify();
+            return;
+        };
+        self.status = None;
+        if tab != self.nav.tab {
+            self.browse_tab(tab, cx);
+        }
+        cx.notify();
+    }
+
+    /// `navigator::OpenNthRoom`: opens the room at place `nth`, from 1, of
+    /// the rooms the navigator draws, as its preview, and focuses it (D99),
+    /// as `navigator::Open` opens the selected one. Which row that is,
+    /// subspace rows not counted, is the core's `nth_room`. It is refused
+    /// with no navigator open, and while the browsed tab's rooms are not
+    /// here yet: it does not wait for them, so that nothing opens or takes
+    /// focus after the user has moved on (Q344).
+    pub(super) fn open_nth_room(
+        &mut self,
+        nth: usize,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.layout.find(ViewKind::Navigator.key()).is_none() {
+            self.status = Some("Refused: no navigator is open".into());
+            cx.notify();
+            return;
+        }
+        self.follow_focused_account(cx);
+        if !self.nav_rows_here() {
+            self.status = Some("Refused: the navigator's rooms are not here yet".into());
+            cx.notify();
+            return;
+        }
+        let spaces: Vec<bool> = self.nav_rows().iter().map(|row| row.space).collect();
+        let Some(at) = kyubi_core::navigator::nth_room(&spaces, nth) else {
+            self.status = Some("Refused: the navigator shows no room at that place".into());
+            cx.notify();
+            return;
+        };
+        self.select_nav_row(at, cx);
+        self.open_selected_room(OpenRoom::Read, window, cx);
+    }
+
     /// The room of the focused panel, or, when that shows none, of the
     /// group its opens land in (D17): from the navigator, the room last
     /// looked at.
