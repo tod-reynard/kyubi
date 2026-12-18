@@ -8669,20 +8669,22 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       ([verification.md, 45](docs/verification.md#45-the-log-viewers-query),
       [D77](docs/architecture.md#decision-records),
       [Q363](docs/open-questions.md#for-the-user)). *Problem:* LV-1 to
-      LV-16 were frozen on 2026-12-18 and are checked only by the agent
-      that wrote them; a proof shows the code meets them, not that they
-      say what the plan means. *Intended outcome:* the kyubi-ui log view
-      filter tests the implementer of the view plans, by neither Verus
-      role, written from plans/log-viewer.md and D106 without reading
-      the specification functions: the plan's example query and each
-      key's cases against records of chosen shapes, negated and
-      malformed terms, case variants, and random queries against a
-      matcher written apart with the standard library; `with_level` and
-      `with_account` against a rewriting of the text written apart. The
-      shell's call builds in Q363's readings (a) to (f); nothing else
-      rests on an unconfirmed reading. *Done when:* the tests exist in
-      `kyubi-ui`, name the LV IDs they exercise, and verification.md's
-      row "The log viewer's query" says so.
+      LV-16 were frozen on 2026-12-18, then audited and amended the same
+      day (bare words joined by and, the `acct:` tag rule), and are
+      checked only by the agent that wrote them; a proof shows the code
+      meets them, not that they say what the plan means.
+      *Intended outcome:* the kyubi-ui log view filter tests the
+      implementer of the view plans, by neither Verus role, written from
+      plans/log-viewer.md and D106 without reading the specification
+      functions: the plan's example query and each key's cases against
+      records of chosen shapes, negated and malformed terms, case
+      variants, and random queries against a matcher written apart with
+      the standard library; `with_level` and `with_account` against a
+      rewriting of the text written apart. The shell's call builds in
+      Q363's readings (a) to (h); nothing else rests on an unconfirmed
+      reading. *Done when:* the tests exist in `kyubi-ui`, name the LV
+      IDs they exercise, and verification.md's row "The log viewer's
+      query" says so.
 
 - [ ] User-visible words for the window's parts
       ([plan](docs/plans/terminology.md),

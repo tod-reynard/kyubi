@@ -400,23 +400,48 @@ pub closed spec fn spec_named(names: Seq<Vec<u8>>, f: Seq<u8>) -> bool {
     exists|i: int| 0 <= i < names.len() && (#[trigger] names[i])@ == f
 }
 
+/// LV-7. The record's `acct-id`: its account when that starts with `acct-`,
+/// letters of either case. A value that is no `acct-id` counts as no
+/// account, so no tag can probe it.
+pub closed spec fn spec_acct_id(s: Shape) -> Option<Seq<u8>> {
+    match s.account {
+        Some(a) => if spec_starts_folded(a@, spec_acct_dash()) {
+            Some(a@)
+        } else {
+            None
+        },
+        None => None,
+    }
+}
+
+/// LV-7. Whether an `acct-id` has the tag `t`: a tag that starts with
+/// `acct-` is a prefix of the whole `acct-id`, any other tag a prefix of
+/// what follows its `acct-`; letters of either case.
+pub closed spec fn spec_has_tag(a: Seq<u8>, t: Seq<u8>) -> bool {
+    if spec_starts_folded(t, spec_acct_dash()) {
+        spec_starts_folded(a, t)
+    } else {
+        spec_starts_folded(a, spec_acct_dash() + t)
+    }
+}
+
 /// LV-5 to LV-10. Whether one test holds for a record of shape `s` at the
 /// time `now` (Unix milliseconds): `level:` at that level or more severe;
-/// `name:` and `target:` as a prefix; `acct:` a prefix of the record's
-/// account, with or without its `acct-`, and no record outside an account
-/// for any tag; `acct:none` no account; `age:` no older than the age;
-/// `since:` a later sequence number; `has:` a span field or field of exactly
-/// that name; a bare word somewhere in the event name or the target.
+/// `name:` and `target:` as a prefix; `acct:` the record's `acct-id` has the
+/// tag, and no record outside an account matches any tag; `acct:none` no
+/// account; `age:` no older than the age; `since:` a later sequence number;
+/// `has:` a span field or field of exactly that name; a bare word somewhere
+/// in the event name or the target.
 pub closed spec fn spec_test(test: TestModel, s: Shape, now: u64) -> bool {
     match test {
         TestModel::Level(level) => spec_severity(s.level) <= spec_severity(level),
         TestModel::Name(p) => spec_starts_folded(s.name@, p),
         TestModel::Target(p) => spec_starts_folded(s.target@, p),
-        TestModel::Account(t) => match s.account {
-            Some(a) => spec_starts_folded(a@, t) || spec_starts_folded(a@, spec_acct_dash() + t),
+        TestModel::Account(t) => match spec_acct_id(s) {
+            Some(a) => spec_has_tag(a, t),
             None => false,
         },
-        TestModel::NoAccount => s.account is None,
+        TestModel::NoAccount => spec_acct_id(s) is None,
         TestModel::Age(ms) => s.time_ms as int + ms as int >= now as int,
         TestModel::Since(n) => s.seq > n,
         TestModel::Has(f) => spec_named(s.span_fields@, f) || spec_named(s.fields@, f),
@@ -427,8 +452,8 @@ pub closed spec fn spec_test(test: TestModel, s: Shape, now: u64) -> bool {
     }
 }
 
-/// LV-11. The group a test belongs to: its key, with `acct:none` among the
-/// `acct:` terms, and `None` for the bare words, which form one group.
+/// LV-11. The group a keyed test belongs to: its key, with `acct:none` among
+/// the `acct:` terms. `None` for a bare word, which belongs to no group.
 pub closed spec fn spec_group(test: TestModel) -> Option<Key> {
     match test {
         TestModel::Level(_) => Some(Key::Level),
@@ -443,29 +468,25 @@ pub closed spec fn spec_group(test: TestModel) -> Option<Key> {
     }
 }
 
-/// LV-11. Whether some term of `q` that is not negated is of group `g` and
-/// holds for the record.
-pub closed spec fn spec_group_holds(q: Seq<TermModel>, g: Option<Key>, s: Shape, now: u64) -> bool {
+/// LV-11. Whether some term of `q` that is not negated is of the group of
+/// key `g` and holds for the record.
+pub closed spec fn spec_group_holds(q: Seq<TermModel>, g: Key, s: Shape, now: u64) -> bool {
     exists|j: int|
-        0 <= j < q.len() && !(#[trigger] q[j]).negated && spec_group(q[j].test) == g && spec_test(
-            q[j].test,
-            s,
-            now,
-        )
+        0 <= j < q.len() && !(#[trigger] q[j]).negated && spec_group(q[j].test) == Some(g)
+            && spec_test(q[j].test, s, now)
 }
 
-/// LV-4, LV-11 and LV-12. Whether a query keeps a record: for every group
-/// that has a term that is not negated, one such term of the group holds;
-/// and no negated term holds. So the terms of one group are joined by or,
-/// groups by and, and an empty query keeps every record.
+/// LV-4, LV-11 and LV-12. Whether a query keeps a record: every bare word
+/// that is not negated holds; for every key that has a term that is not
+/// negated, one such term of the key holds; and no negated term holds. So
+/// the keyed terms of one key are joined by or, and everything else by and;
+/// an empty query keeps every record.
 pub closed spec fn spec_keeps(q: Seq<TermModel>, s: Shape, now: u64) -> bool {
     &&& forall|i: int|
-        0 <= i < q.len() && !(#[trigger] q[i]).negated ==> spec_group_holds(
-            q,
-            spec_group(q[i].test),
-            s,
-            now,
-        )
+        0 <= i < q.len() && !(#[trigger] q[i]).negated ==> match spec_group(q[i].test) {
+            Some(g) => spec_group_holds(q, g, s, now),
+            None => spec_test(q[i].test, s, now),
+        }
     &&& forall|i: int|
         0 <= i < q.len() && (#[trigger] q[i]).negated ==> !spec_test(q[i].test, s, now)
 }
@@ -554,6 +575,21 @@ pub closed spec fn spec_same_letter(a: u8, b: u8) -> bool {
 pub closed spec fn spec_starts_letters(s: Seq<u8>, p: Seq<u8>) -> bool {
     p.len() <= s.len() && forall|k: int|
         0 <= k < p.len() ==> spec_same_letter(s[k], #[trigger] p[k])
+}
+
+/// The second statement of LV-10: whether `w` stands at some place of `s`,
+/// byte by byte, letters of either case.
+pub closed spec fn spec_occurs_letters(s: Seq<u8>, w: Seq<u8>) -> bool {
+    exists|at: int|
+        0 <= at && at + w.len() <= s.len() && spec_starts_letters(
+            #[trigger] s.subrange(at, at + w.len()),
+            w,
+        )
+}
+
+/// Second statements of LV-11: a query of two terms that are not negated.
+pub closed spec fn spec_both(a: TestModel, b: TestModel) -> Seq<TermModel> {
+    seq![TermModel { negated: false, test: a }, TermModel { negated: false, test: b }]
 }
 
 /// The second statement of LV-1: the bytes of a text that are not
@@ -702,7 +738,8 @@ pub struct Shape {
     /// The names of its own fields.
     pub fields: Vec<Vec<u8>>,
     /// The value of the account span's `acct` field, an `acct-id`; `None`
-    /// outside an account span.
+    /// outside an account span. A value that does not start with `acct-`
+    /// is read as no account (LV-7).
     pub account: Option<Vec<u8>>,
 }
 
@@ -824,9 +861,9 @@ pub fn parse(text: &[u8]) -> (parsed: Parsed)
 /// Whether a query keeps a record of shape `shape`, at the time `now_ms`
 /// (Unix milliseconds, the shell's clock, read once per pass). LV-4: an
 /// empty query keeps every record. LV-5 to LV-10: each term's test. LV-11:
-/// terms of one key are joined by or, the bare words counting as one key,
-/// and keys by and. LV-12: a record that a negated term holds for is never
-/// kept. LV-13: it reads the shape and the time, nothing else.
+/// keyed terms of one key are joined by or, and the keys and the bare words
+/// by and. LV-12: a record that a negated term holds for is never kept.
+/// LV-13: it reads the shape and the time, nothing else.
 pub fn keeps(query: &Query, shape: &Shape, now_ms: u64) -> (kept: bool)
     ensures
         kept == spec_keeps(query@, *shape, now_ms),
@@ -930,11 +967,12 @@ pub proof fn lemma_lv1_join_splits_back(words: Seq<Seq<u8>>)
 }
 
 /// LV-1, worked examples: whitespace alone has no term; runs of whitespace
-/// of any kind, at the ends too, separate terms; a vertical tab is not
-/// whitespace.
+/// of any kind, at the ends too, separate terms, the form feed among them;
+/// a vertical tab is not whitespace.
 pub proof fn lemma_lv1_examples()
     ensures
         spec_words(seq![0x20u8, 0x09u8]) == Seq::<Seq<u8>>::empty(),
+        spec_words(seq![b'a', 0x0cu8, b'b']) == seq![seq![b'a'], seq![b'b']],
         spec_words(seq![0x20u8, b'a', 0x09u8, 0x0du8, b'b', b'c', 0x0au8]) == seq![
             seq![b'a'],
             seq![b'b', b'c'],
@@ -943,12 +981,42 @@ pub proof fn lemma_lv1_examples()
 {
 }
 
-/// LV-2, worked examples of terms that are not numbers.
+/// LV-2, worked examples of terms that are not numbers: a `-` alone, the
+/// five level names, and the rest.
 pub proof fn lemma_lv2_terms_in_values()
     ensures
-// A `-` alone.
-
         spec_term(seq![b'-']) == Err::<TermModel, Problem>(Problem::LoneMinus),
+        // The five level names, each its level.
+        spec_term(seq![b'l', b'e', b'v', b'e', b'l', b':', b'e', b'r', b'r', b'o', b'r']) == Ok::<
+            TermModel,
+            Problem,
+        >(TermModel { negated: false, test: TestModel::Level(Level::Error) }),
+        spec_term(seq![b'l', b'e', b'v', b'e', b'l', b':', b'w', b'a', b'r', b'n']) == Ok::<
+            TermModel,
+            Problem,
+        >(TermModel { negated: false, test: TestModel::Level(Level::Warn) }),
+        spec_term(seq![b'l', b'e', b'v', b'e', b'l', b':', b'i', b'n', b'f', b'o']) == Ok::<
+            TermModel,
+            Problem,
+        >(TermModel { negated: false, test: TestModel::Level(Level::Info) }),
+        spec_term(seq![b'l', b'e', b'v', b'e', b'l', b':', b'd', b'e', b'b', b'u', b'g']) == Ok::<
+            TermModel,
+            Problem,
+        >(TermModel { negated: false, test: TestModel::Level(Level::Debug) }),
+        spec_term(seq![b'l', b'e', b'v', b'e', b'l', b':', b't', b'r', b'a', b'c', b'e']) == Ok::<
+            TermModel,
+            Problem,
+        >(TermModel { negated: false, test: TestModel::Level(Level::Trace) }),
+        // An unknown key makes a bare word, not a report.
+        spec_term(seq![b'n', b'm', b'a', b'e', b':', b'n', b'e', b't', b'.']) == Ok::<
+            TermModel,
+            Problem,
+        >(
+            TermModel {
+                negated: false,
+                test: TestModel::Word(seq![b'n', b'm', b'a', b'e', b':', b'n', b'e', b't', b'.']),
+            },
+        ),
         // Keys and level names in either case.
         spec_term(seq![b'L', b'E', b'V', b'E', b'L', b':', b'W', b'a', b'r', b'n']) == Ok::<
             TermModel,
@@ -1169,8 +1237,9 @@ pub proof fn lemma_lv3_each_term_kept_or_reported(text: Seq<u8>)
 {
 }
 
-/// LV-3, worked example: `level:x y -` keeps the bare word `y` and reports
-/// `level:x` and `-`.
+/// LV-3, worked examples: `level:x y -` keeps the bare word `y` and
+/// reports `level:x` and `-`; `x level:y z` keeps `x` and `z` and reports
+/// `level:y` as term 1.
 pub proof fn lemma_lv3_example()
     ensures
         spec_query(seq![b'l', b'e', b'v', b'e', b'l', b':', b'x', 0x20u8, b'y', 0x20u8, b'-'])
@@ -1183,6 +1252,20 @@ pub proof fn lemma_lv3_example()
                 problem: Problem::UnknownLevel,
             },
             MalformedModel { term: 2, text: seq![b'-'], problem: Problem::LoneMinus },
+        ],
+        // `x level:y z` keeps both bare words around the malformed term.
+        spec_query(seq![b'x', 0x20u8, b'l', b'e', b'v', b'e', b'l', b':', b'y', 0x20u8, b'z'])
+            == seq![
+            TermModel { negated: false, test: TestModel::Word(seq![b'x']) },
+            TermModel { negated: false, test: TestModel::Word(seq![b'z']) },
+        ],
+        spec_malformed(seq![b'x', 0x20u8, b'l', b'e', b'v', b'e', b'l', b':', b'y', 0x20u8, b'z'])
+            == seq![
+            MalformedModel {
+                term: 1,
+                text: seq![b'l', b'e', b'v', b'e', b'l', b':', b'y'],
+                problem: Problem::UnknownLevel,
+            },
         ],
 {
 }
@@ -1238,26 +1321,33 @@ pub proof fn lemma_lv6_lv10_examples(s: Shape, now: u64)
         spec_keeps(spec_only(TestModel::Word(seq![b':', b'y'])), s, now),
         !spec_keeps(spec_only(TestModel::Word(seq![b'a', b'x'])), s, now),
         !spec_keeps(spec_only(TestModel::Word(seq![b'd', b'x'])), s, now),
+        !spec_keeps(spec_only(TestModel::Word(seq![b'a', b'd'])), s, now),
 {
 }
 
 /// LV-7, second statement: `acct:<t>` keeps exactly the records in an
-/// account whose `acct-id` starts with `t`, or with `acct-` and `t`, letters
-/// of either case, and `acct:none` exactly those in no account.
+/// account whose `acct-id` (an account that starts with `acct-`) starts
+/// with `t` when `t` starts with `acct-`, and with `acct-` and `t`
+/// otherwise, letters of either case; `acct:none` keeps exactly the
+/// records with no `acct-id`.
 pub proof fn lemma_lv7_accounts(s: Shape, now: u64, t: Seq<u8>)
     ensures
-        spec_keeps(spec_only(TestModel::Account(t)), s, now) <==> (s.account matches Some(a) && (
-        spec_starts_letters(a@, t) || spec_starts_letters(
-            a@,
-            seq![b'a', b'c', b'c', b't', b'-'] + t,
-        ))),
-        spec_keeps(spec_only(TestModel::NoAccount), s, now) <==> s.account is None,
+        spec_keeps(spec_only(TestModel::Account(t)), s, now) <==> (s.account matches Some(a)
+            && spec_starts_letters(a@, seq![b'a', b'c', b'c', b't', b'-'])
+            && if spec_starts_letters(t, seq![b'a', b'c', b'c', b't', b'-']) {
+            spec_starts_letters(a@, t)
+        } else {
+            spec_starts_letters(a@, seq![b'a', b'c', b'c', b't', b'-'] + t)
+        }),
+        spec_keeps(spec_only(TestModel::NoAccount), s, now) <==> !(s.account matches Some(a)
+            && spec_starts_letters(a@, seq![b'a', b'c', b'c', b't', b'-'])),
 {
 }
 
-/// LV-7, worked examples: a record in the account `acct-3F2a` and one in no
-/// account.
-pub proof fn lemma_lv7_examples(inside: Shape, outside: Shape, now: u64)
+/// LV-7, worked examples: a record in the account `acct-3F2a`, one in no
+/// account, and one whose `acct` value is no `acct-id`. A tag that every
+/// `acct-id` starts with matches none of them.
+pub proof fn lemma_lv7_examples(inside: Shape, outside: Shape, stranger: Shape, now: u64)
     requires
         inside.account matches Some(a) && a@ == seq![
             b'a',
@@ -1271,6 +1361,7 @@ pub proof fn lemma_lv7_examples(inside: Shape, outside: Shape, now: u64)
             b'a',
         ],
         outside.account is None,
+        stranger.account matches Some(a) && a@ == seq![b'x', b'y', b'-', b'3', b'f'],
     ensures
         spec_keeps(spec_only(TestModel::Account(seq![b'3', b'f', b'2', b'a'])), inside, now),
         spec_keeps(
@@ -1278,6 +1369,9 @@ pub proof fn lemma_lv7_examples(inside: Shape, outside: Shape, now: u64)
             inside,
             now,
         ),
+        spec_keeps(spec_only(TestModel::Account(seq![b'a', b'c', b'c', b't', b'-'])), inside, now),
+        !spec_keeps(spec_only(TestModel::Account(seq![b'a'])), inside, now),
+        !spec_keeps(spec_only(TestModel::Account(seq![b'a', b'c', b'c'])), inside, now),
         !spec_keeps(spec_only(TestModel::Account(seq![b'2', b'a'])), inside, now),
         !spec_keeps(spec_only(TestModel::NoAccount), inside, now),
         !spec_keeps(spec_only(TestModel::Account(seq![b'3', b'f'])), outside, now),
@@ -1287,6 +1381,9 @@ pub proof fn lemma_lv7_examples(inside: Shape, outside: Shape, now: u64)
             outside,
             now,
         ),
+        !spec_keeps(spec_only(TestModel::Account(seq![b'x'])), stranger, now),
+        !spec_keeps(spec_only(TestModel::Account(seq![b'3', b'f'])), stranger, now),
+        spec_keeps(spec_only(TestModel::NoAccount), stranger, now),
 {
 }
 
@@ -1334,38 +1431,260 @@ pub proof fn lemma_lv9_examples(s: Shape, now: u64)
 {
 }
 
-/// LV-10, second statement: a bare word keeps a record where it occurs in
-/// the event name or the target, letters of either case, at any place.
-pub proof fn lemma_lv10_a_word_anywhere(s: Shape, now: u64, w: Seq<u8>, at: int)
-    requires
-        0 <= at,
-        at + w.len() <= s.name@.len(),
-        forall|k: int| 0 <= k < w.len() ==> spec_same_letter(s.name@[at + k], #[trigger] w[k]),
+/// LV-10, second statement: a bare word keeps exactly the records where it
+/// stands, byte by byte and letters of either case, at some place of the
+/// event name or of the target.
+pub proof fn lemma_lv10_a_word_by_bytes(s: Shape, now: u64, w: Seq<u8>)
     ensures
-        spec_keeps(spec_only(TestModel::Word(w)), s, now),
+        spec_keeps(spec_only(TestModel::Word(w)), s, now) <==> (spec_occurs_letters(s.name@, w)
+            || spec_occurs_letters(s.target@, w)),
 {
 }
 
 /// LV-11, second statement in literal cases: the empty query keeps every
 /// record; one term keeps by its test, or by its test's failing when
-/// negated; two terms of one group keep when either holds; two of different
-/// groups when both hold.
+/// negated; two keyed terms of one key keep when either holds; two terms of
+/// different keys, or two bare words, or a key and a bare word, when both
+/// hold.
 pub proof fn lemma_lv11_combinations(a: TermModel, b: TermModel, s: Shape, now: u64)
     ensures
         spec_keeps(Seq::empty(), s, now),
         spec_keeps(seq![a], s, now) <==> (spec_test(a.test, s, now) != a.negated),
-        !a.negated && !b.negated && spec_group(a.test) == spec_group(b.test) ==> (spec_keeps(
-            seq![a, b],
+        !a.negated && !b.negated && spec_group(a.test) is Some && spec_group(a.test) == spec_group(
+            b.test,
+        ) ==> (spec_keeps(seq![a, b], s, now) <==> (spec_test(a.test, s, now) || spec_test(
+            b.test,
             s,
             now,
-        ) <==> (spec_test(a.test, s, now) || spec_test(b.test, s, now))),
-        !a.negated && !b.negated && spec_group(a.test) != spec_group(b.test) ==> (spec_keeps(
-            seq![a, b],
+        ))),
+        !a.negated && !b.negated && (spec_group(a.test) is None || spec_group(a.test) != spec_group(
+            b.test,
+        )) ==> (spec_keeps(seq![a, b], s, now) <==> (spec_test(a.test, s, now) && spec_test(
+            b.test,
             s,
             now,
-        ) <==> (spec_test(a.test, s, now) && spec_test(b.test, s, now))),
+        ))),
         !a.negated && b.negated ==> (spec_keeps(seq![a, b], s, now) <==> (spec_test(a.test, s, now)
             && !spec_test(b.test, s, now))),
+{
+}
+
+/// LV-11, second statement written out by key, apart from `spec_group`: two
+/// terms of one key keep when either holds, `acct:none` with a tag
+/// included; two bare words, and two terms of different keys or a key and a
+/// bare word, when both hold.
+pub proof fn lemma_lv11_groups_written_out(
+    s: Shape,
+    now: u64,
+    l: Level,
+    m: Level,
+    p: Seq<u8>,
+    p2: Seq<u8>,
+    r: Seq<u8>,
+    r2: Seq<u8>,
+    t: Seq<u8>,
+    t2: Seq<u8>,
+    ms: u64,
+    ms2: u64,
+    n: u64,
+    n2: u64,
+    f: Seq<u8>,
+    f2: Seq<u8>,
+    w: Seq<u8>,
+    w2: Seq<u8>,
+)
+    ensures
+// Two terms of one key: either.
+
+        spec_keeps(spec_both(TestModel::Level(l), TestModel::Level(m)), s, now) <==> (spec_test(
+            TestModel::Level(l),
+            s,
+            now,
+        ) || spec_test(TestModel::Level(m), s, now)),
+        spec_keeps(spec_both(TestModel::Name(p), TestModel::Name(p2)), s, now) <==> (spec_test(
+            TestModel::Name(p),
+            s,
+            now,
+        ) || spec_test(TestModel::Name(p2), s, now)),
+        spec_keeps(spec_both(TestModel::Target(r), TestModel::Target(r2)), s, now) <==> (spec_test(
+            TestModel::Target(r),
+            s,
+            now,
+        ) || spec_test(TestModel::Target(r2), s, now)),
+        spec_keeps(spec_both(TestModel::Account(t), TestModel::Account(t2)), s, now) <==> (
+        spec_test(TestModel::Account(t), s, now) || spec_test(TestModel::Account(t2), s, now)),
+        spec_keeps(spec_both(TestModel::Age(ms), TestModel::Age(ms2)), s, now) <==> (spec_test(
+            TestModel::Age(ms),
+            s,
+            now,
+        ) || spec_test(TestModel::Age(ms2), s, now)),
+        spec_keeps(spec_both(TestModel::Since(n), TestModel::Since(n2)), s, now) <==> (spec_test(
+            TestModel::Since(n),
+            s,
+            now,
+        ) || spec_test(TestModel::Since(n2), s, now)),
+        spec_keeps(spec_both(TestModel::Has(f), TestModel::Has(f2)), s, now) <==> (spec_test(
+            TestModel::Has(f),
+            s,
+            now,
+        ) || spec_test(TestModel::Has(f2), s, now)),
+        spec_keeps(spec_both(TestModel::Account(t), TestModel::NoAccount), s, now) <==> (spec_test(
+            TestModel::Account(t),
+            s,
+            now,
+        ) || spec_test(TestModel::NoAccount, s, now)),
+        // Two bare words: both.
+        spec_keeps(spec_both(TestModel::Word(w), TestModel::Word(w2)), s, now) <==> (spec_test(
+            TestModel::Word(w),
+            s,
+            now,
+        ) && spec_test(TestModel::Word(w2), s, now)),
+        // Two terms of different keys, or a key and a bare word: both.
+        spec_keeps(spec_both(TestModel::Level(l), TestModel::Name(p)), s, now) <==> (spec_test(
+            TestModel::Level(l),
+            s,
+            now,
+        ) && spec_test(TestModel::Name(p), s, now)),
+        spec_keeps(spec_both(TestModel::Level(l), TestModel::Target(r)), s, now) <==> (spec_test(
+            TestModel::Level(l),
+            s,
+            now,
+        ) && spec_test(TestModel::Target(r), s, now)),
+        spec_keeps(spec_both(TestModel::Level(l), TestModel::Account(t)), s, now) <==> (spec_test(
+            TestModel::Level(l),
+            s,
+            now,
+        ) && spec_test(TestModel::Account(t), s, now)),
+        spec_keeps(spec_both(TestModel::Level(l), TestModel::Age(ms)), s, now) <==> (spec_test(
+            TestModel::Level(l),
+            s,
+            now,
+        ) && spec_test(TestModel::Age(ms), s, now)),
+        spec_keeps(spec_both(TestModel::Level(l), TestModel::Since(n)), s, now) <==> (spec_test(
+            TestModel::Level(l),
+            s,
+            now,
+        ) && spec_test(TestModel::Since(n), s, now)),
+        spec_keeps(spec_both(TestModel::Level(l), TestModel::Has(f)), s, now) <==> (spec_test(
+            TestModel::Level(l),
+            s,
+            now,
+        ) && spec_test(TestModel::Has(f), s, now)),
+        spec_keeps(spec_both(TestModel::Level(l), TestModel::Word(w)), s, now) <==> (spec_test(
+            TestModel::Level(l),
+            s,
+            now,
+        ) && spec_test(TestModel::Word(w), s, now)),
+        spec_keeps(spec_both(TestModel::Name(p), TestModel::Target(r)), s, now) <==> (spec_test(
+            TestModel::Name(p),
+            s,
+            now,
+        ) && spec_test(TestModel::Target(r), s, now)),
+        spec_keeps(spec_both(TestModel::Name(p), TestModel::Account(t)), s, now) <==> (spec_test(
+            TestModel::Name(p),
+            s,
+            now,
+        ) && spec_test(TestModel::Account(t), s, now)),
+        spec_keeps(spec_both(TestModel::Name(p), TestModel::Age(ms)), s, now) <==> (spec_test(
+            TestModel::Name(p),
+            s,
+            now,
+        ) && spec_test(TestModel::Age(ms), s, now)),
+        spec_keeps(spec_both(TestModel::Name(p), TestModel::Since(n)), s, now) <==> (spec_test(
+            TestModel::Name(p),
+            s,
+            now,
+        ) && spec_test(TestModel::Since(n), s, now)),
+        spec_keeps(spec_both(TestModel::Name(p), TestModel::Has(f)), s, now) <==> (spec_test(
+            TestModel::Name(p),
+            s,
+            now,
+        ) && spec_test(TestModel::Has(f), s, now)),
+        spec_keeps(spec_both(TestModel::Name(p), TestModel::Word(w)), s, now) <==> (spec_test(
+            TestModel::Name(p),
+            s,
+            now,
+        ) && spec_test(TestModel::Word(w), s, now)),
+        spec_keeps(spec_both(TestModel::Target(r), TestModel::Account(t)), s, now) <==> (spec_test(
+            TestModel::Target(r),
+            s,
+            now,
+        ) && spec_test(TestModel::Account(t), s, now)),
+        spec_keeps(spec_both(TestModel::Target(r), TestModel::Age(ms)), s, now) <==> (spec_test(
+            TestModel::Target(r),
+            s,
+            now,
+        ) && spec_test(TestModel::Age(ms), s, now)),
+        spec_keeps(spec_both(TestModel::Target(r), TestModel::Since(n)), s, now) <==> (spec_test(
+            TestModel::Target(r),
+            s,
+            now,
+        ) && spec_test(TestModel::Since(n), s, now)),
+        spec_keeps(spec_both(TestModel::Target(r), TestModel::Has(f)), s, now) <==> (spec_test(
+            TestModel::Target(r),
+            s,
+            now,
+        ) && spec_test(TestModel::Has(f), s, now)),
+        spec_keeps(spec_both(TestModel::Target(r), TestModel::Word(w)), s, now) <==> (spec_test(
+            TestModel::Target(r),
+            s,
+            now,
+        ) && spec_test(TestModel::Word(w), s, now)),
+        spec_keeps(spec_both(TestModel::Account(t), TestModel::Age(ms)), s, now) <==> (spec_test(
+            TestModel::Account(t),
+            s,
+            now,
+        ) && spec_test(TestModel::Age(ms), s, now)),
+        spec_keeps(spec_both(TestModel::Account(t), TestModel::Since(n)), s, now) <==> (spec_test(
+            TestModel::Account(t),
+            s,
+            now,
+        ) && spec_test(TestModel::Since(n), s, now)),
+        spec_keeps(spec_both(TestModel::Account(t), TestModel::Has(f)), s, now) <==> (spec_test(
+            TestModel::Account(t),
+            s,
+            now,
+        ) && spec_test(TestModel::Has(f), s, now)),
+        spec_keeps(spec_both(TestModel::Account(t), TestModel::Word(w)), s, now) <==> (spec_test(
+            TestModel::Account(t),
+            s,
+            now,
+        ) && spec_test(TestModel::Word(w), s, now)),
+        spec_keeps(spec_both(TestModel::Age(ms), TestModel::Since(n)), s, now) <==> (spec_test(
+            TestModel::Age(ms),
+            s,
+            now,
+        ) && spec_test(TestModel::Since(n), s, now)),
+        spec_keeps(spec_both(TestModel::Age(ms), TestModel::Has(f)), s, now) <==> (spec_test(
+            TestModel::Age(ms),
+            s,
+            now,
+        ) && spec_test(TestModel::Has(f), s, now)),
+        spec_keeps(spec_both(TestModel::Age(ms), TestModel::Word(w)), s, now) <==> (spec_test(
+            TestModel::Age(ms),
+            s,
+            now,
+        ) && spec_test(TestModel::Word(w), s, now)),
+        spec_keeps(spec_both(TestModel::Since(n), TestModel::Has(f)), s, now) <==> (spec_test(
+            TestModel::Since(n),
+            s,
+            now,
+        ) && spec_test(TestModel::Has(f), s, now)),
+        spec_keeps(spec_both(TestModel::Since(n), TestModel::Word(w)), s, now) <==> (spec_test(
+            TestModel::Since(n),
+            s,
+            now,
+        ) && spec_test(TestModel::Word(w), s, now)),
+        spec_keeps(spec_both(TestModel::Has(f), TestModel::Word(w)), s, now) <==> (spec_test(
+            TestModel::Has(f),
+            s,
+            now,
+        ) && spec_test(TestModel::Word(w), s, now)),
+        spec_keeps(spec_both(TestModel::NoAccount, TestModel::Has(f)), s, now) <==> (spec_test(
+            TestModel::NoAccount,
+            s,
+            now,
+        ) && spec_test(TestModel::Has(f), s, now)),
 {
 }
 
@@ -1385,14 +1704,15 @@ pub proof fn lemma_lv11_order_does_not_matter(
 }
 
 /// LV-11, second statement as a relation: a term that is not negated, put
-/// anywhere in a query, narrows it by its test when its group is new to the
-/// query, and never narrows it when the group is there already.
+/// anywhere in a query, narrows it by its test when it is a bare word or its
+/// key is new to the query, and never narrows it when it is a keyed term
+/// whose key is there already.
 pub proof fn lemma_lv11_a_positive_term(q: Seq<TermModel>, t: TermModel, i: int, s: Shape, now: u64)
     requires
         !t.negated,
         0 <= i <= q.len(),
     ensures
-        (forall|j: int|
+        (spec_group(t.test) is None || forall|j: int|
             0 <= j < q.len() && !(#[trigger] q[j]).negated ==> spec_group(q[j].test) != spec_group(
                 t.test,
             )) ==> (spec_keeps(q.insert(i, t), s, now) <==> (spec_keeps(q, s, now) && spec_test(
@@ -1400,7 +1720,7 @@ pub proof fn lemma_lv11_a_positive_term(q: Seq<TermModel>, t: TermModel, i: int,
             s,
             now,
         ))),
-        (exists|j: int|
+        (spec_group(t.test) is Some && exists|j: int|
             0 <= j < q.len() && !(#[trigger] q[j]).negated && spec_group(q[j].test) == spec_group(
                 t.test,
             )) ==> (spec_keeps(q, s, now) ==> spec_keeps(q.insert(i, t), s, now)),
@@ -1487,11 +1807,75 @@ pub proof fn lemma_lv14_the_second_level_replaces_the_first(
 {
 }
 
-/// LV-14, worked example: `level:x a` set to `error` is `a level:error`.
+/// LV-14, worked examples: `level:x a` set to `error` is `a level:error`,
+/// and the empty text set to each level is that level's one term.
 pub proof fn lemma_lv14_example()
     ensures
         spec_with_level(seq![b'l', b'e', b'v', b'e', b'l', b':', b'x', 0x20u8, b'a'], Level::Error)
             == seq![b'a', 0x20u8, b'l', b'e', b'v', b'e', b'l', b':', b'e', b'r', b'r', b'o', b'r'],
+        spec_with_level(Seq::empty(), Level::Error) == seq![
+            b'l',
+            b'e',
+            b'v',
+            b'e',
+            b'l',
+            b':',
+            b'e',
+            b'r',
+            b'r',
+            b'o',
+            b'r',
+        ],
+        spec_with_level(Seq::empty(), Level::Warn) == seq![
+            b'l',
+            b'e',
+            b'v',
+            b'e',
+            b'l',
+            b':',
+            b'w',
+            b'a',
+            b'r',
+            b'n',
+        ],
+        spec_with_level(Seq::empty(), Level::Info) == seq![
+            b'l',
+            b'e',
+            b'v',
+            b'e',
+            b'l',
+            b':',
+            b'i',
+            b'n',
+            b'f',
+            b'o',
+        ],
+        spec_with_level(Seq::empty(), Level::Debug) == seq![
+            b'l',
+            b'e',
+            b'v',
+            b'e',
+            b'l',
+            b':',
+            b'd',
+            b'e',
+            b'b',
+            b'u',
+            b'g',
+        ],
+        spec_with_level(Seq::empty(), Level::Trace) == seq![
+            b'l',
+            b'e',
+            b'v',
+            b'e',
+            b'l',
+            b':',
+            b't',
+            b'r',
+            b'a',
+            b'c',
+            b'e',
+        ],
 {
 }
 

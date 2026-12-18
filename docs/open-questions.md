@@ -3027,20 +3027,33 @@ document in brackets at the end of an entry is the one that raised it.
 
 - **Q363. Readings of the log viewer's query.** The frozen spec of
   `kyubi-core::log_filter` (component 45, LV-1 to LV-16) reads the
-  plan's query as follows where the plan and D106 are silent. Should any
-  read otherwise? (a) Terms of one key are ORed, the bare words counting
-  as one key, and keys are ANDed, as in Logcat; (b) keys, level names,
-  names, targets, account tags and bare words are compared without ASCII
-  case, `has:` exactly, and `age:`'s units are small letters only; (c)
-  `acct:<tag>` matches the `acct-id` as a prefix, with or without its
-  `acct-`, and a record in no account matches no tag; (d) `age:5m` keeps
-  a record exactly five minutes old, and one dated after the clock; (e)
-  a malformed term is ignored and the rest of the query applies, rather
-  than the whole query being refused; (f) the quick keys rewrite the
-  text with one space between terms, keeping negated `-level:` and
-  `-acct:` terms. The spec reads each as written here; a different
-  answer changes LV-2, LV-7, LV-8, LV-11 or LV-14. [verification.md, 45;
-  plans/log-viewer.md]
+  plan's query as follows where the plan and D106 are silent, as amended
+  after its audit on 2026-12-18. Should any read otherwise? (a) Bare
+  words are joined by and, each its own term, so `sync failed` keeps the
+  records holding both (the first freeze joined them by or; the
+  implementer's recommendation was taken). Keyed terms of one key are
+  joined by or and keys by and, as in Logcat, so the loosest term of a
+  key wins: `level:error level:debug` keeps what `level:debug` keeps,
+  `age:5m age:1h` what `age:1h` keeps, `since:5 since:100` what
+  `since:5` keeps, and `has:a has:b` the records with either field; (b)
+  keys, level names, names, targets, account tags and bare words are
+  compared without ASCII case, `has:` exactly, and `age:`'s units are
+  small letters only; (c) a tag that starts with `acct-` matches the
+  `acct-id` as a prefix, and any other tag matches what follows the
+  `acct-`, so `acct:a` does not match every account; an account value
+  that is not an `acct-id` counts as no account, and a record in no
+  account matches no tag; (d) `age:5m` keeps a record exactly five
+  minutes old, and one dated after the clock; (e) a malformed term is
+  ignored and the rest of the query applies, rather than the whole query
+  being refused; (f) the quick keys rewrite the text with one space
+  between terms, keeping negated `-level:` and `-acct:` terms; (g)
+  `since:<n>` keeps the records after `n`, not `n` itself; (h) a term
+  whose text before its `:` names no key, such as the misspelt
+  `nmae:net.`, is a bare word and not reported; the quick keys set the
+  level or account and never toggle it off; and a kept `-acct:3f` beside
+  the `acct:3f` the `a` key adds gives a query that keeps nothing. The
+  spec reads each as written here; a different answer changes LV-2,
+  LV-7, LV-8, LV-11 or LV-14. [verification.md, 45; plans/log-viewer.md]
 
 ## Settled by a test or prototype
 

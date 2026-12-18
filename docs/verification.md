@@ -151,7 +151,7 @@ attempt, successful or not, is recorded in
 | 42 | User colours | `kyubi-core::theme` | UC-1 to UC-6 | A sender's seed gets the theme colour whose hue is nearest to the one it asks for, the first of several as near, and a colour added to a theme moves senders only to itself ([ui-and-keyboard.md](ui-and-keyboard.md#user-colours)); verified 2026-12-16 |
 | 43 | The navigator's sidebar | `kyubi-core::layout` | SB-1 to SB-7 | While the left dock holds the navigator alone, it is the sidebar: splitting, splitting out, zooming, collapsing or moving it, moving anything else into the left dock and linking a target to it are refused, closing it hides the dock instead, and every other edit runs; an edit that runs, the two moves apart, leaves the sidebar standing ([D94](architecture.md#decision-records)); verified 2026-12-17 |
 | 44 | Drops | `kyubi-core::layout` | DP-1 to DP-11 | The zone of a panel under the pointer is the nearest edge within 26 %, else the centre; a drop moves the panel that was dragged, or that shows the room dragged, and only a room no panel shows gets a new one; it lands before the tab it was dropped on, last, or in a new group on the edge named; the navigator's sidebar is neither dragged nor dropped on; the edit a plan names is refused only for want of room; moving the focused panel by key is the same decision ([D100](architecture.md#decision-records)); verified 2026-12-17. A whole tab group is dragged by the same rules, beside another group or into it with its tabs in order ([D102](architecture.md#decision-records)); specified and verified on 2026-12-17 |
-| 45 | The log viewer's query | `kyubi-core::log_filter` | LV-1 to LV-16 | The log viewer's query parses from any text, each malformed term reported with its place and ignored; a record is kept when every key the query names has a term that holds and no negated term holds, so an empty query keeps every record, `level:` keeps exactly the records at that level or above and a negated term never widens the result; the matcher reads only the record's shape, in which the `acct-id` is the one value; the quick keys' edits replace the query's `level:` or `acct:` terms and keep the rest in order ([D106](architecture.md#decision-records)); specified 2026-12-18, not proved yet |
+| 45 | The log viewer's query | `kyubi-core::log_filter` | LV-1 to LV-16 | The log viewer's query parses from any text, each malformed term reported with its place and ignored; a record is kept when every key the query names has a term that holds, every bare word holds and no negated term holds, so an empty query keeps every record, `level:` keeps exactly the records at that level or above and a negated term never widens the result; the matcher reads only the record's shape, in which the `acct-id` is the one value; the quick keys' edits replace the query's `level:` or `acct:` terms and keep the rest in order ([D106](architecture.md#decision-records)); specified 2026-12-18, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -17658,11 +17658,12 @@ decide over plain data, so they are a core decision under
 The matcher reads a record's shape and nothing else of it, so a query
 cannot test a value the viewer hides.
 
-**Specified** on 2026-12-18 and frozen; not proved yet (ledger entry
-"The log viewer's query, not verified"). The audit of
-[D89](architecture.md#decision-records) is due before the proof. The
-readings below that the owner may want to decide are
-[Q363](open-questions.md#for-the-user).
+**Specified** on 2026-12-18 and frozen; audited the same day under
+[D89](architecture.md#decision-records) and amended for its findings (an
+`acct:` tag that every `acct-id` starts with, and bare words now joined
+by and), then frozen again; not proved yet (ledger entry "The log
+viewer's query, not verified"). The readings below that the owner may
+want to decide are [Q363](open-questions.md#for-the-user).
 
 *Sketch (as frozen):*
 
@@ -17703,9 +17704,10 @@ the pass. It builds each record's `Shape` from the ring's `Record`:
 - `account` the value of the span field named `acct` when it is a string
   (the account span `kyubi-matrix`'s actor opens with `acct = %acct`,
   read in `crates/kyubi-matrix/src/account/actor.rs` on 2026-12-18), and
-  `None` otherwise. That value is an `acct-id`, kyubi's local name for
-  an account (`acct-` and a UUID), which the redactor passes unchanged;
-  it is no Matrix identifier (D106).
+  `None` otherwise. The matcher reads a value that does not start with
+  `acct-` as no account (LV-7). That value is an `acct-id`, kyubi's
+  local name for an account (`acct-` and a UUID), which the redactor
+  passes unchanged; it is no Matrix identifier (D106).
 
 The quick keys `1` to `5` replace the text with `with_level`, and `a`
 with `with_account` and the focused account's short tag (the first hex
@@ -17741,7 +17743,8 @@ line shows each `Malformed` term's text and problem.
   among the terms (from 0), its text and its problem, and takes no other
   part. Second statements: `lemma_lv3_each_term_kept_or_reported` (every
   term is kept or reported, never both, and each report names its term)
-  and `lemma_lv3_example`.
+  and `lemma_lv3_example` (`level:x y -`, and `x level:y z`, whose two
+  bare words stand around the malformed term).
 - LV-4. An empty query keeps every record, and so does a text whose
   terms are all malformed. Second statements: `keeps`'s literal clause,
   `lemma_lv4_no_term_keeps_everything` and `parse`'s whitespace clause.
@@ -17752,11 +17755,19 @@ line shows each `Malformed` term's text and problem.
   or target, starts with `p`, ASCII letters of either case. Second
   statements: `lemma_lv6_prefixes`, written byte by byte, and
   `lemma_lv6_lv10_examples`.
-- LV-7. `acct:<t>` keeps the records in an account whose `acct-id`
-  starts with `t`, or with `acct-` and `t`, ASCII letters of either
-  case; a record in no account never matches it. `acct:none` keeps
-  exactly the records in no account. Second statements:
-  `lemma_lv7_accounts` and `lemma_lv7_examples`.
+- LV-7. A record's `acct-id` is its account value when that starts with
+  `acct-`, ASCII letters of either case; any other value counts as no
+  account. `acct:<t>` keeps the records with an `acct-id` that starts
+  with `t` when `t` itself starts with `acct-`, and that starts with
+  `acct-` and `t` otherwise, ASCII letters of either case; so `acct:a`,
+  `acct:ac` and `acct:acc` match no `acct-id` by its `acct-`, and
+  `acct:acct-` matches every one. A record with no `acct-id` never
+  matches a tag. `acct:none` keeps exactly the records with no
+  `acct-id`. Second statements: `lemma_lv7_accounts`, written byte by
+  byte with the two cases of the tag spelt out, and `lemma_lv7_examples`
+  (`3f2a`, `ACCT-3f` and `acct-` keep a record of `acct-3F2a`; `a`,
+  `acc` and `2a` do not; a value `xy-3f` matches no tag and `acct:none`
+  keeps it).
 - LV-8. `age:<n><unit>` keeps the records no older than the age at the
   time the shell passes: `time_ms + age >= now`, in whole numbers, so no
   sum overflows. `since:<n>` keeps the records whose sequence number is
@@ -17764,19 +17775,25 @@ line shows each `Malformed` term's text and problem.
   `now - time_ms <= age`, and `lemma_lv8_examples`.
 - LV-9. `has:<f>` keeps the records with a span field or a field named
   exactly `f`, case included. Second statement: `lemma_lv9_examples`.
-- LV-10. A bare word keeps the records whose event name or target holds
-  it at any place, ASCII letters of either case. Second statements:
-  `lemma_lv10_a_word_anywhere`, `lemma_lv6_lv10_examples` and
-  `lemma_lv13_a_word_reads_name_and_target`.
-- LV-11. Combination. Terms that are not negated are grouped by key, the
-  bare words forming one group and `acct:none` going with `acct:`; a
-  record is kept when, in every group the query has, one of its terms
-  holds, and no negated term holds. The order of the terms and repeated
-  terms do not matter. Second statements: `lemma_lv11_combinations`
-  (literal cases of one and two terms),
+- LV-10. A bare word keeps exactly the records whose event name or
+  target holds it at some place, ASCII letters of either case. Second
+  statements: `lemma_lv10_a_word_by_bytes` (both directions, byte by
+  byte, for the name and the target) and `lemma_lv6_lv10_examples` (`ad`
+  is not kept for the name `ab.cd`: its letters are there, not
+  together).
+- LV-11. Combination. Keyed terms that are not negated are grouped by
+  key, `acct:none` going with `acct:`; a record is kept when, in every
+  group the query has, one of its terms holds, when every bare word that
+  is not negated holds, and when no negated term holds. So the terms of
+  one key are joined by or, and the keys and the bare words by and. The
+  order of the terms and repeated terms do not matter. Second
+  statements: `lemma_lv11_combinations` (literal cases of one and two
+  terms), `lemma_lv11_groups_written_out` (two terms of every pair of
+  kinds, key by key, written without `spec_group`: or for one key, and
+  for two keys, two bare words, or a key and a bare word),
   `lemma_lv11_order_does_not_matter` and `lemma_lv11_a_positive_term` (a
-  term of a new group narrows by its test, one of a group already there
-  never narrows).
+  bare word, or a keyed term of a new key, narrows by its test; a keyed
+  term of a key already there never narrows).
 - LV-12. A negated term never widens a query: put anywhere in any query,
   it keeps exactly the records the query kept for which its test fails.
   Statement: `lemma_lv12_a_negated_term_never_widens`. The property is a
@@ -17787,8 +17804,10 @@ line shows each `Malformed` term's text and problem.
   `acct-id`; and the account is read only by `acct:` terms. Second
   statements: the signatures and `Shape`'s fields, and
   `lemma_lv13_the_account_only_through_acct` (two records alike but
-  their accounts are kept alike by a query without `acct:`) and
-  `lemma_lv13_a_word_reads_name_and_target`.
+  their accounts are kept alike by a query without `acct:`).
+  `lemma_lv13_a_word_reads_name_and_target` follows from `spec_test`'s
+  definition alone, so it is no second statement; it stays as a check of
+  the definition.
 - LV-14. Setting the level. `with_level(text, l)` takes out every term
   that is not negated and has the key `level`, well formed or not, keeps
   the others in order, and adds `level:<l>` at the end, the level's name
@@ -17796,7 +17815,7 @@ line shows each `Malformed` term's text and problem.
   is the text's without its `level:` terms that are not negated, then
   `level:<l>`. Second statements: `with_level`'s clause in parsed terms,
   `lemma_lv14_the_second_level_replaces_the_first` and
-  `lemma_lv14_example`.
+  `lemma_lv14_example` (each of the five levels written out in bytes).
 - LV-15. Setting the account. `with_account(text, t)` does the same for
   `acct:` and adds `acct:<t>`. It answers `None`, and no text, exactly
   when `t` is empty or holds ASCII whitespace, which would not make one
@@ -17816,7 +17835,8 @@ line shows each `Malformed` term's text and problem.
 2. A `-` alone is malformed, and `--x` is the negated bare word `-x`.
 3. Only the text before a term's first `:` can name a key. A term whose
    text before it names no key is a bare word, so `matrix_sdk::http`,
-   `x:y` and `:y` are bare words, and a `target:` value may hold `::`.
+   `x:y`, `:y` and a misspelt key such as `nmae:net.` are bare words,
+   not reported as malformed, and a `target:` value may hold `::`.
 4. An empty value is malformed, before the value is read for its key.
 5. Keys, level names and `none` are read without ASCII case; names,
    targets, account tags and bare words are compared without it; other
@@ -17824,27 +17844,42 @@ line shows each `Malformed` term's text and problem.
    field names are code identifiers. `age:`'s units are small letters
    only, so `5M` is `BadUnit`, neither minutes nor months.
 6. `level:` takes the five names only, not `warning`, `err` or a number.
-7. An `acct:` tag matches as a prefix of the `acct-id`, with or without
-   its `acct-`, so the short tag the viewer shows can be typed. A record
-   in no account matches no tag, so `-acct:<t>` keeps it. `acct:none` is
-   of the `acct:` group, so `acct:none acct:3f` keeps both.
+7. An `acct:` tag that starts with `acct-` matches as a prefix of the
+   whole `acct-id`; any other tag as a prefix of what follows its
+   `acct-`, so the short tag the viewer shows can be typed and `acct:a`
+   does not match every account through its `acct-` (changed after the
+   audit). An account value that is not an `acct-id` counts as no
+   account. A record in no account matches no tag, so `-acct:<t>` keeps
+   it. `acct:none` is of the `acct:` group, so `acct:none acct:3f` keeps
+   both.
 8. `age:` keeps a record exactly as old as the age, and a record whose
    time is after the clock's (a clock set back). Leading zeros are
    allowed. The problems are tried in the order `NotANumber`, `BadUnit`,
    `TooLarge`.
 9. `since:<n>` keeps sequence numbers above `n`, not `n` itself, so a
-   copied line's number shows what came after it.
+   copied line's number shows what came after it (kept after the audit,
+   put to the owner as Q363 (g)).
 10. `has:` names a whole field name, of a span field or of the event's
     own fields.
 11. A bare word matches the event name or the target, never a field
     name, the account or a value.
-12. Combination, after Logcat: terms of one key are ORed, the bare words
-    counting as one key; keys are ANDed; a negated term excludes.
+12. Combination, after Logcat: terms of one key are joined by or; keys
+    are joined by and; each bare word is its own term joined by and, so
+    `sync failed` keeps the records that hold both words; a negated term
+    excludes. The frozen spec of 1fc622c44 joined the bare words by or,
+    as one key; the audit found the plan silent on it and asked for a
+    choice, and the implementer's recommendation, and, was taken, as a
+    search box reads several words (Q363 (a)). Or within a key makes the
+    loosest term win: `level:error level:debug` keeps what `level:debug`
+    keeps, `age:5m age:1h` what `age:1h` keeps, `since:5 since:100` what
+    `since:5` keeps, and `has:a has:b` the records with either field.
 13. A malformed term is ignored entirely, negated or not, and the rest
     of the query applies; a query of malformed terms only keeps every
     record.
 14. The edits do not keep the user's spacing: the result's terms are
-    joined by one space. A negated `-level:` or `-acct:` term stays.
+    joined by one space. They set, never toggle: a second press of the
+    same key gives the same text. A negated `-level:` or `-acct:` term
+    stays, so `-acct:3f` set to `3f` gives a query that keeps nothing.
 15. `with_account` with the tag `none` writes `acct:none`, which means
     "no account"; the viewer's tags are hex and never `none`.
 16. A malformed term's report carries its text, so the shell shows it
