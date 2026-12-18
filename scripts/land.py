@@ -1,15 +1,20 @@
 # SPDX-FileCopyrightText: 2026 The Kyubi contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check a finished feature on CI and land it on origin/master (D93; `just land`).
+"""Check a finished feature on CI, update local master, then push it (D93, D103; `just land`).
 
     just land -F <message file>
     just land --first <rev> <message file> -F <message file>
 
 HEAD's commits become one commit on the latest origin/master, merged with
 whatever landed since the branch began. That commit is pushed to the branch
-`ci/landing`, CI checks it, and the same commit becomes origin/master, so
-every commit on master passed as it is. Nothing in the worktree, its branch
-or its history changes.
+`ci/landing`, CI checks it, and once it passes local `master` is updated to
+that commit first and then pushed to `origin/master`, so every commit on
+master passed as it is and local `master` never trails `origin/master`.
+When landing from another branch, local `master` must be an ancestor of
+`origin/master` and its checked-out worktree (if any) must have no
+uncommitted changes to tracked files; otherwise the landing stops without
+pushing. The landing worktree and its branch stay as they are unless HEAD
+itself is `master`.
 
 One thread lands at a time. `ci/landing` is the lock: it is created only
 where it does not exist, which the server decides, and deleted at the end,
@@ -154,12 +159,117 @@ def stale(env: dict[str, str], holder: str) -> bool:
     )
 
 
-def acquire(args: argparse.Namespace, env: dict[str, str], head: str) -> tuple[str, str]:
+def current_branch() -> str:
+    """The short branch name of HEAD, or '' when detached."""
+    return git("symbolic-ref", "--quiet", "--short", "HEAD", check=False).stdout.strip()
+
+
+def local_master_sha() -> str | None:
+    """The commit local `master` is at, or None where no local `master` exists."""
+    done = git("rev-parse", "--verify", "--quiet", "refs/heads/master", check=False)
+    return done.stdout.strip() or None if done.returncode == 0 else None
+
+
+def master_worktree() -> Path | None:
+    """The non-prunable worktree where local `master` is checked out, if any."""
+    raw = git("worktree", "list", "--porcelain", "-z").stdout
+    for block in raw.split("\0\0"):
+        if not block:
+            continue
+        path: str | None = None
+        is_master = False
+        prunable = False
+        for line in block.split("\0"):
+            if line.startswith("worktree "):
+                path = line[len("worktree "):]
+            elif line == "branch refs/heads/master":
+                is_master = True
+            elif line == "prunable" or line.startswith("prunable "):
+                prunable = True
+        if is_master and not prunable and path is not None:
+            return Path(path)
+    return None
+
+
+def check_local_master(base: str, head: str, branch: str, status_code: int) -> tuple[str | None, Path | None]:
+    """Verify local `master` can be updated cleanly before pushing.
+    Returns `(old_master_sha, master_worktree_path)`."""
+    old_master = local_master_sha()
+    wt = master_worktree()
+    if branch == "master":
+        if old_master != head:
+            raise Stop(status_code, "local master moved while landing; land again")
+        if wt is not None and git("-C", str(wt), "status", "--porcelain", "--untracked-files=no").stdout.strip():
+            raise Stop(status_code, f"local master at {wt} has uncommitted changes; commit or clean them first")
+        return old_master, wt
+    if old_master is not None:
+        if git("merge-base", "--is-ancestor", old_master, base, check=False).returncode != 0:
+            raise Stop(
+                status_code,
+                "local master has commits not on origin/master; push, land or reconcile them first",
+            )
+    if wt is not None and git("-C", str(wt), "status", "--porcelain", "--untracked-files=no").stdout.strip():
+        raise Stop(
+            status_code,
+            f"local master at {wt} has uncommitted changes; commit or clean them before landing",
+        )
+    return old_master, wt
+
+
+def update_local_master(sha: str, base: str, head: str, branch: str) -> tuple[str | None, Path | None]:
+    """Update local `master` to `sha` before pushing it to `origin/master`."""
+    old_master, wt = check_local_master(base, head, branch, status_code=1)
+    if old_master == sha:
+        return old_master, wt
+    if wt is not None:
+        if branch == "master":
+            done = git("-C", str(wt), "reset", "--keep", sha, check=False)
+        else:
+            done = git("-C", str(wt), "merge", "--ff-only", sha, check=False)
+        if done.returncode != 0:
+            raise Stop(
+                1,
+                f"could not update local master at {wt}; nothing was pushed to origin/master:\n"
+                f"{done.stderr.strip()}",
+            )
+    elif old_master is not None:
+        done = git("update-ref", "refs/heads/master", sha, old_master, check=False)
+        if done.returncode != 0:
+            raise Stop(
+                1,
+                f"could not fast-forward local master; nothing was pushed to origin/master:\n"
+                f"{done.stderr.strip()}",
+            )
+    else:
+        done = git("update-ref", "refs/heads/master", sha, "", check=False)
+        if done.returncode != 0:
+            raise Stop(
+                1,
+                f"could not create local master; nothing was pushed to origin/master:\n"
+                f"{done.stderr.strip()}",
+            )
+    return old_master, wt
+
+
+def rollback_local_master(sha: str, old_master: str | None, wt: Path | None) -> None:
+    """Restore local `master` if pushing it to `origin/master` failed."""
+    if old_master == sha:
+        return
+    if wt is not None and old_master is not None:
+        git("-C", str(wt), "reset", "--keep", old_master, check=False)
+    elif old_master is not None:
+        git("update-ref", "refs/heads/master", old_master, sha, check=False)
+    else:
+        git("update-ref", "-d", "refs/heads/master", sha, check=False)
+
+
+def acquire(args: argparse.Namespace, env: dict[str, str], head: str, branch: str) -> tuple[str, str]:
     """Take the lock with the commit to land: that commit and its base."""
     waiting_for = None
     while True:
         git("fetch", "--quiet", "origin", "+refs/heads/master:refs/remotes/origin/master")
         base = out("rev-parse", "refs/remotes/origin/master")
+        check_local_master(base, head, branch, status_code=2)
         sha = build(args, head, base)
         # `--force-with-lease=<ref>:` (an empty expected value) lets the push
         # through only if the branch does not exist.
@@ -232,27 +342,30 @@ def land(args: argparse.Namespace) -> int:
     if out("status", "--porcelain", "--untracked-files=no"):
         raise Stop(2, "the worktree has uncommitted changes, which would not land; commit them first")
     env = origin_repo.environment()
+    branch = current_branch()
     head = out("rev-parse", "HEAD")
-    sha, base = acquire(args, env, head)
+    sha, base = acquire(args, env, head, branch)
     try:
         say(f"CI checks {sha[:9]} on master {base[:9]} in {env['GH_REPO']}")
         watch(env, sha)
         if remote(LOCK) != sha:
             raise Stop(1, "ci/landing changed hands while CI ran; land again")
-        done = git("push", "origin", f"{sha}:refs/heads/master", check=False)
+        old_master, wt = update_local_master(sha, base, head, branch)
+        done = git("push", "origin", "refs/heads/master:refs/heads/master", check=False)
         if done.returncode != 0:
+            rollback_local_master(sha, old_master, wt)
             raise Stop(1, f"master moved without this lock, or refused the push; land again:\n{done.stderr.strip()}")
         git("fetch", "--quiet", "origin", "+refs/heads/master:refs/remotes/origin/master", check=False)
     finally:
         release(sha)
-    branch = git("symbolic-ref", "--quiet", "--short", "HEAD", check=False).stdout.strip()
     copy = remote(f"refs/heads/{branch}") if branch not in ("", "master", "main") else None
     # Origin's copy of the branch goes, if all it holds has landed.
     if copy is not None and git("merge-base", "--is-ancestor", copy, head, check=False).returncode == 0:
         git("push", f"--force-with-lease=refs/heads/{branch}:{copy}", "origin", f":refs/heads/{branch}", check=False)
-    say(f"landed {sha} on master")
+    say(f"landed {sha} on local master and origin/master")
     say("to install it: just app-install --wait")
-    say("to go on in this worktree: git reset --keep origin/master")
+    if branch != "master":
+        say("to go on in this worktree: git reset --keep origin/master")
     attention.show(env)
     return 0
 

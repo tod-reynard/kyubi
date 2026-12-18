@@ -2688,7 +2688,7 @@ identifier itself.
 Reason: the owner's choice. One language lets the placeholder colours go
 and the views be drawn once.
 
-### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted)
+### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18)
 
 The owner chose it on 2026-12-17. It supersedes D76, and D83 where that
 said when and where the stages of `just quick` run; D83's choice of
@@ -2985,3 +2985,35 @@ they follow D100's.
 Reason: the owner's request. A group's tabs belong together as often as
 not, and moving them one at a time loses their order and takes as many
 undos.
+
+### D103. `just land` updates local `master` before pushing to `origin/master` (accepted)
+
+The owner asked on 2026-12-18 that local `master` be updated first and
+then pushed, instead of features landing on `origin/master` ahead of the
+local `master` checkout. This amends D93's final step in
+`scripts/land.py` without changing CI gating on `ci/landing`.
+
+- **Pre-check before CI.** Before taking the `ci/landing` lock,
+  `just land` checks local `master`. When landing from another branch,
+  local `master` must be an ancestor of `origin/master` and any
+  non-prunable worktree with `master` checked out must have no
+  uncommitted changes to tracked files. Otherwise the landing stops with
+  exit status 2 before pushing anything.
+- **Local `master` first, then `origin/master`.** Once CI passes on
+  `ci/landing`, `just land` re-checks local `master`, updates it to the
+  checked commit (`git merge --ff-only` in its checked-out worktree,
+  `git reset --keep` when landing directly from `master`, or
+  `git update-ref` when `master` is not checked out), and only then
+  pushes `refs/heads/master:refs/heads/master` to `origin`.
+- **Fail closed and roll back.** If local `master` became dirty or
+  diverged while CI ran, or cannot be updated cleanly, `just land` stops
+  without pushing to `origin/master` and frees `ci/landing`. If the push
+  to `origin/master` fails after local `master` moved, local `master` is
+  rolled back to its prior commit.
+
+Reason: the owner's request. Worktree-based threads previously moved
+`origin/master` while leaving the main checkout's `master` behind,
+causing stale checkouts and surprise pulls. Updating local `master`
+before pushing keeps the main checkout in step with `origin/master`
+while preserving D93's rule that every commit on `master` passed CI as
+it is.
