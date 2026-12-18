@@ -2441,12 +2441,12 @@ and beside the rest:
 *Decided, not yet bound ([D104](architecture.md#decision-records),
 2026-12-18):* in this preset `secondary-1` … `secondary-9` choose the
 n-th space tab, `alt-1` … `alt-9` the n-th room of the shown space,
-`secondary-alt-1` … `secondary-alt-9` the n-th tab of the focused group,
+`alt-shift-1` … `alt-shift-9` the n-th tab of the focused group (D105),
 and `secondary-shift-1` … `secondary-shift-9` take over
 `workspace::FocusGroup`. `secondary-p` opens the palette and
 `secondary-t` a new-tab panel. What the digits count and where they hold
-in text is [Q344](open-questions.md#for-the-user); what a split opens is
-[Q348](open-questions.md#for-the-user).
+in text is [Q344](open-questions.md#for-the-user). Both split keys open
+the new-tab panel (D105).
 
 Bound with it in the other presets too, where their keys are free:
 `secondary-shift-t` (reopen the panel closed last,

@@ -1,0 +1,83 @@
+# Bug ledger
+
+The record of every defect found in kyubi, however it was found, and of
+the check that would have found it first (D105 in
+[architecture.md](architecture.md#decision-records)). Read with
+[check-ledger.md](check-ledger.md), which records the checks that
+failed, and [verification-ledger.md](verification-ledger.md), which
+records the exec bugs a failed proof exposed. Over time it says which
+kinds of check pay for themselves.
+
+Add the entry in the commit that fixes the bug, or in the commit that
+records it as a `TODO.md` item. Entries are never deleted; a bug found
+again after a fix is a new entry that links the earlier one.
+
+## How to write an entry
+
+Add a `###` section under *Entries*, newest last, titled
+`B<n>. YYYY-MM-DD, <what goes wrong>`, numbering on from the last entry.
+Then these fields, writing "none" rather than leaving one out:
+
+- **Found by**: a check (link its check-ledger entry), a failed proof
+  (its verification-ledger entry), an audit, the `shell-reviewer`, the
+  owner using the app, an agent reading code, or upstream.
+- **Where**: the crate and module, and whether the code is verified
+  (`kyubi-core` or an island), unverified shell, or a dependency.
+- **What goes wrong**: the behaviour and what triggers it, with no
+  identifier from a real account.
+- **Since**: the commit that brought it in, if known.
+- **Would have caught it first**: the check that would have found it
+  before anyone else, existing or not: a property or proof (which), a
+  property test, a view or end-to-end test, a fuzzer, a lint or type.
+  Say whether that check exists now. This is the field the ledger is
+  for.
+- **Fixed by**: the commit, or the open `TODO.md` item.
+
+## Entries
+
+### B1. 2026-12-12, an in-room verification request is never shown
+
+- **Found by**: a flaky end-to-end test (check ledger, 2026-12-12,
+  `a_peer_user_asks_kyubi_to_verify_in_the_room_they_share`) and the
+  SDK's source.
+- **Where**: matrix-sdk (upstream), as kyubi uses it.
+- **What goes wrong**: a request that arrives with a new room key, or
+  from a device new to kyubi, never reaches the verification machine,
+  and kyubi gives no sign of it (Q247; matrix-org/matrix-rust-sdk#7490).
+- **Since**: upstream behaviour.
+- **Would have caught it first**: an end-to-end test that sends the
+  request as the first event after a key rotation. It does not exist;
+  the flaky test found it by chance.
+- **Fixed by**: open; the `TODO.md` item "A verification request kyubi
+  cannot decrypt when its sync brings ...".
+
+### B2. 2026-12-18, an account never syncs again after a lost network or a sleep
+
+- **Found by**: the owner using the app; cause read in the source on
+  2026-12-18.
+- **Where**: `kyubi-matrix::account::actor`, unverified shell.
+- **What goes wrong**: any sync error, such as a dropped connection,
+  ends matrix-sdk-ui's `SyncService` loop, which the caller must start
+  again; kyubi starts it once, so the account stays in `Error` until
+  kyubi restarts.
+- **Since**: the first sync service (M2).
+- **Would have caught it first**: an end-to-end test that drops an
+  account's network and restores it. It does not exist; the outage item
+  in `TODO.md` asks for it.
+- **Fixed by**: open; the `TODO.md` item "Accounts come back after a
+  lost network or a sleep".
+
+### B3. 2026-12-18, a timeline row's hover background lags
+
+- **Found by**: the owner using the app; cause read in the source on
+  2026-12-18, not yet confirmed by a test.
+- **Where**: `kyubi-ui::workspace::timeline_view`, unverified shell.
+- **What goes wrong**: the hover style sits on an element without an id,
+  so GPUI keeps no hover state for it and does not repaint on a mouse
+  move; the background changes only at the next repaint something else
+  causes.
+- **Since**: not traced.
+- **Would have caught it first**: a view test that moves the pointer
+  onto a row and checks the paint, or a source check that every element
+  with a hover style has an id. Neither exists.
+- **Fixed by**: open; the `TODO.md` item on the timeline's hover lag.

@@ -205,6 +205,14 @@ weekly, arti monthly). Treat recall as stale:
   adds an entry to
   [docs/verification-ledger.md](docs/verification-ledger.md) in the same
   commit.
+- **Failed checks and found bugs are recorded**
+  ([D105](docs/architecture.md#decision-records)). A check that fails
+  when you expected it to pass (test, property test, fuzzer, type check,
+  clippy, lint, CI job) adds an entry to
+  [docs/check-ledger.md](docs/check-ledger.md), and every bug found, by
+  any means, one to [docs/bug-ledger.md](docs/bug-ledger.md) naming the
+  check that would have found it first, in the commit that deals with
+  it.
 - **The verified core stays pure and properly verified.** `kyubi-core`
   has no I/O, no async and only `vstd` as a dependency. `assume`,
   `admit`, `external_body` and `assume_specification` live only in its
