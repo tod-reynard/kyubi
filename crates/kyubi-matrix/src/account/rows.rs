@@ -88,6 +88,10 @@ pub struct RoomEntry {
     /// where it has none. Text to draw only (D92): it is in no snapshot,
     /// label, accessibility ID or log.
     pub address: String,
+    /// The user IDs of the people the account has a direct room with here,
+    /// sorted, from its `m.direct` account data; empty for any other room.
+    /// Text to draw only, as `address` is (D92, D104).
+    pub direct_with: Vec<String>,
 }
 
 /// One space tab of the navigator: a top-level joined space.
@@ -839,7 +843,22 @@ pub fn entry(keys: &Keys, item: &RoomListItem) -> RoomEntry {
         address: item
             .canonical_alias()
             .map_or_else(|| item.room_id().to_string(), |alias| alias.to_string()),
+        direct_with: direct_with(item),
     }
+}
+
+/// The user IDs a direct room is with, sorted. A third-party identifier
+/// (an invited email address) in the account data is no user ID, and is
+/// left out.
+fn direct_with(item: &RoomListItem) -> Vec<String> {
+    let mut ids: Vec<String> = item
+        .direct_targets()
+        .iter()
+        .filter_map(|target| target.as_user_id())
+        .map(ToString::to_string)
+        .collect();
+    ids.sort();
+    ids
 }
 
 /// What the account's own client shows of an event: its content, as the

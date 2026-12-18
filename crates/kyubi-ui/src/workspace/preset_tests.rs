@@ -98,6 +98,7 @@ pub(super) fn workspace_with(
             topic: None,
             face: kyubi_matrix::account::avatars::Face::default(),
             address: "#room:example.org".to_owned(),
+            direct_with: Vec::new(),
         });
         ws.accounts.push(model);
     });

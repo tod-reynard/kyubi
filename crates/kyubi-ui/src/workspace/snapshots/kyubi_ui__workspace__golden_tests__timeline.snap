@@ -59,6 +59,7 @@ PanelSnap {
             ],
             draft_chars: 0,
             selected: None,
+            selection_shown: true,
             reply_to: None,
             pinned: None,
             report: None,

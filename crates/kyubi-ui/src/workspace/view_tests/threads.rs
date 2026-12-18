@@ -333,6 +333,7 @@ fn the_next_unread_move_is_carried_out_when_the_list_arrives(cx: &mut TestAppCon
                 topic: None,
                 face: kyubi_matrix::account::avatars::Face::default(),
                 address: "#room:example.org".to_owned(),
+                direct_with: Vec::new(),
             });
         }
     });

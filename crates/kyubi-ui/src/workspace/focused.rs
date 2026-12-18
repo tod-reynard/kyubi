@@ -722,6 +722,7 @@ impl Workspace {
             row,
             at: None,
             selected,
+            shown: self.selection_shown(p),
             label,
             select: Box::new(actions::SelectRow { row: key }),
         };

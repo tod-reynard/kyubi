@@ -111,6 +111,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
                 topic: None,
                 face: kyubi_matrix::account::avatars::Face::default(),
                 address: "#room:example.org".to_owned(),
+                direct_with: Vec::new(),
             },
             RoomEntry {
                 messages: 0,
@@ -124,6 +125,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
                 topic: None,
                 face: kyubi_matrix::account::avatars::Face::default(),
                 address: "#room:example.org".to_owned(),
+                direct_with: Vec::new(),
             },
         ];
         // The pinned tab, rooms outside spaces, holds both.

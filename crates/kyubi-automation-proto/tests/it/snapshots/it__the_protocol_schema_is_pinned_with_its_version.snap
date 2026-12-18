@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 27,
+  "protocol_version": 28,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -844,6 +844,11 @@ expression: schema
                   "string",
                   "null"
                 ]
+              },
+              "selection_shown": {
+                "description": "Whether the selected row is drawn as selected: only while the\npanel's list holds the keys, as of the last frame.",
+                "type": "boolean",
+                "default": false
               },
               "reply_to": {
                 "description": "`msg:<k>`: the row the next message replies to.",

@@ -152,6 +152,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             ],
             draft_chars: 0,
             selected: None,
+            selection_shown: false,
             reply_to: None,
             confirm: None,
             send_as: dialog.then(|| SendAsSnapshot {

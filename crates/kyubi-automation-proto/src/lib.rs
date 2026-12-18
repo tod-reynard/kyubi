@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 27;
+pub const PROTOCOL_VERSION: u32 = 28;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -441,6 +441,10 @@ pub enum PanelModel {
         draft_chars: usize,
         /// `msg:<k>`: the selected row.
         selected: Option<String>,
+        /// Whether the selected row is drawn as selected: only while the
+        /// panel's list holds the keys, as of the last frame.
+        #[serde(default)]
+        selection_shown: bool,
         /// `msg:<k>`: the row the next message replies to.
         reply_to: Option<String>,
         /// The pinned-events list above the rows, while it is shown.

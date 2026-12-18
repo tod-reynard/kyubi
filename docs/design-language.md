@@ -109,7 +109,10 @@ dividers; controls have a radius of 5, accounts' avatars 7, overlays 8.
 - **One edge at most.** A selected message has the selection's
   background and a teal edge; a mention has an amber one; the account's
   own messages a faint surface. The selection wins, since it says where
-  the keys act.
+  the keys act, and shows only while the panel's list has them: with the
+  keys in the composer or another panel the row is drawn as any other,
+  and `j` and `k` take it up again where it was. Any other row, an own
+  or a mention row too, takes the hover colour under the pointer.
 - A **mention** is a pill that reads `@Display Name`, in the accent on a
   wash of it, whatever the sender's client left out; a link to a room is
   a pill too. Its tooltip says whom it names.

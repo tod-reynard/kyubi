@@ -230,6 +230,11 @@ pub struct Workspace {
     /// A focus handle per live panel, keyed by `PanelId`, so GPUI focus can
     /// follow the core's focus.
     focus_handles: HashMap<u64, FocusHandle>,
+    /// The focused panel, as of the last frame, where GPUI's focus is on the
+    /// panel itself and not on something drawn in it (its composer, a
+    /// dialog's input): the panel whose list holds the keys, which alone
+    /// draws its selection.
+    list_keys: Option<u64>,
     /// How many frames `render` has drawn (`frames`).
     frames: u64,
     /// The resolved theme mode (AP-1).
@@ -383,6 +388,7 @@ impl Workspace {
         let mut this = Self {
             layout,
             focus_handles: HashMap::new(),
+            list_keys: None,
             frames: 0,
             mode: ThemeMode::Light,
             tokens: Tokens::for_mode(ThemeMode::Light),
@@ -1501,6 +1507,23 @@ impl Workspace {
             .is_some_and(|handle| handle.contains_focused(window, cx))
     }
 
+    /// The focused panel, where GPUI's focus is on its own handle
+    /// ([`Self::list_keys`]).
+    fn read_list_keys(&self, window: &Window) -> Option<u64> {
+        let panel = self.layout.focused_panel().raw();
+        self.focus_handles
+            .get(&panel)
+            .is_some_and(|handle| handle.is_focused(window))
+            .then_some(panel)
+    }
+
+    /// Whether `panel` draws its selected row as selected: only while its
+    /// list holds the keys. The selection itself is kept, so `j` and `k`
+    /// go on from it and a reply still names its row.
+    pub(crate) fn selection_shown(&self, panel: u64) -> bool {
+        self.list_keys == Some(panel)
+    }
+
     /// Whether timeline panel `panel` draws a dialog over its messages.
     fn dialog_open(&self, panel: u64) -> bool {
         self.review_dialogs.dialogs.contains_key(&panel)
@@ -1888,6 +1911,7 @@ impl Workspace {
                     rows,
                     draft_chars: draft,
                     selected: ui.and_then(|u| u.selected).map(|k| k.0),
+                    selection_shown: self.selection_shown(panel.raw()),
                     reply_to: ui.and_then(|u| u.reply_to).map(|(k, _, _)| k.0),
                     pinned: self.pinned_snap(panel.raw()),
                     report: self.report_snap(panel.raw(), cx),
@@ -2724,6 +2748,7 @@ impl Render for Workspace {
         self.hints.begin_frame();
         self.update_announcer(cx);
         self.read_frame_keys(window, cx);
+        self.list_keys = self.read_list_keys(window);
         let win = self.window_units;
         let t = self.tokens.clone();
         let left = self.render_dock(Region::Left, win, cx);

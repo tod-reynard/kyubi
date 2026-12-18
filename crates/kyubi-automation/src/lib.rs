@@ -1114,6 +1114,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             rows,
             draft_chars,
             selected,
+            selection_shown,
             pinned,
             report,
             reply_to,
@@ -1163,6 +1164,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .collect(),
             draft_chars: *draft_chars,
             selected: selected.map(|k| format!("msg:{k}")),
+            selection_shown: *selection_shown,
             reply_to: reply_to.map(|k| format!("msg:{k}")),
             confirm: confirm.as_ref().map(|c| ConfirmSnapshot {
                 action: c.action.to_owned(),

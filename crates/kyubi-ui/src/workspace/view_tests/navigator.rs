@@ -97,6 +97,7 @@ fn entry(key: u64, name: &str, space: bool) -> RoomEntry {
         topic: None,
         face: Face::default(),
         address: "#room:example.org".to_owned(),
+        direct_with: Vec::new(),
     }
 }
 

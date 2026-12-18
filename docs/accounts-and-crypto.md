@@ -913,8 +913,9 @@ sends from the wrong account.
 5. **Visual difference.** The composer's border uses the account's
    resolved marker colour (`accounts.marker_color`, with `auto` resolved
    as in [Account markers](#account-markers)), and its placeholder text
-   names the account's user ID and the room's address (D92). Once there
-   is a draft, the user ID stands before it.
+   names the account's user ID and the room's address, or in a direct
+   room the other people's user IDs (D92, D104). A draft stands alone:
+   the avatar and the colour still name the account.
 
 ### Notifications and unread counts
 
