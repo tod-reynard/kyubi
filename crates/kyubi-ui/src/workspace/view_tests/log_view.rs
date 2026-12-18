@@ -35,7 +35,7 @@ use super::workspace;
 use crate::actions::OpenLog;
 use crate::clipboard::{Clipboard, ClipboardError, ClipboardGlobal, Copied};
 use crate::logs::{FieldValue, FilterReload, FilterReloadGlobal, LogRing, LogRingGlobal, Record};
-use crate::secret_clipboard::{self, SecretClipboard, SecretClipboardGlobal, SecretCopy};
+use crate::secret_clipboard::{SecretClipboard, SecretClipboardGlobal, SecretCopy};
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{LogRowSnap, ModelSnap};
 use crate::views::ViewKind;
@@ -219,18 +219,15 @@ struct Marking {
 }
 
 impl SecretClipboard for Marking {
-    fn copy(&self, text: &str) -> Result<SecretCopy, secret_clipboard::ClipboardError> {
+    fn copy(&self, text: &str) -> Result<SecretCopy, ClipboardError> {
         if self.refuse {
-            return Err(secret_clipboard::ClipboardError::Unsupported);
+            return Err(ClipboardError::Unsupported);
         }
         self.given.borrow_mut().push(text.to_owned());
         Ok(SecretCopy::new(1))
     }
 
-    fn clear_if_current(
-        &self,
-        _copy: SecretCopy,
-    ) -> Result<bool, secret_clipboard::ClipboardError> {
+    fn clear_if_current(&self, _copy: SecretCopy) -> Result<bool, ClipboardError> {
         Ok(true)
     }
 }

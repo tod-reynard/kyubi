@@ -113,3 +113,22 @@ this ledger existed.
 - **Follow-up**: the next commit on the branch rewords the comments and
   makes the stub keep every record.
 - **Model**: `claude-opus-5-5`, as the verus-specifier, Claude Code.
+
+### 2026-12-18, type check and clippy on `kyubi-ui`, slip
+
+- **Check**: type check and clippy with warnings denied, the `clippy`
+  job of `check.yml`, run 50400471831, the first run to reach `kyubi-ui`
+  on the branch.
+- **Change under test**: `1794794f4` on `t3/log-viewer-panel`, the log
+  viewer's panel (D106).
+- **What failed**: E0599, `focus_handle` not found on `InputBaseState`
+  and `new` not found on `&mut Context<Workspace>` in `log_view.rs`;
+  `unused_qualifications` on `secret_clipboard::ClipboardError` in the
+  view test, which `crate::clipboard` re-exports.
+- **Cause**: the traits `gpui::Focusable` and `gpui::AppContext` were
+  not imported, and the test named a type by a path it already had in
+  scope.
+- **Bug**: none.
+- **Follow-up**: the next commit on the branch imports both traits and
+  drops the qualification.
+- **Model**: `claude-opus-5-5`, Claude Code.
