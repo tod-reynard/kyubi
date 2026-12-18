@@ -69,6 +69,8 @@ open to revision before code depends on it) or **open**.
 - [Rejected crates](#rejected-crates)
 - [Two workspaces and the libsqlite3-sys conflict](#two-workspaces-and-the-libsqlite3-sys-conflict)
 - [Supply-chain policy](#supply-chain-policy)
+  - [Acceptance rule](#acceptance-rule)
+  - [The audit of 2026-12-18](#the-audit-of-2026-12-18)
   - [Lockfiles and pins](#lockfiles-and-pins)
   - [cargo-deny](#cargo-deny)
   - [The first lockfiles](#the-first-lockfiles)
@@ -1090,6 +1092,118 @@ Compromise of kyubi's build or dependencies is out of scope for the
 threat model ([privacy-and-security.md](privacy-and-security.md)). This
 section reduces the chance of it. Everything here is **proposed** unless
 marked.
+
+### Acceptance rule
+
+**Proposed** (2026-12-18), from the owner's leaning of the same day;
+[Q363](open-questions.md#for-the-user) asks the owner to accept or
+adjust it. A crate with unsafe or C code beneath it is accepted when it
+is large, actively maintained and itself audited: matrix-rust-sdk is the
+case, and replacing it for purity would be worse. A small or
+unmaintained crate is replaced with kyubi's own verified, pure-Rust code
+where what kyubi uses of it could be written over plain data
+([D15](architecture.md#decision-records)). The rule applies to every
+locked crate of both workspaces, at each dependency change and at the
+monthly `cargo update` ([Bump cadence](#bump-cadence)).
+
+Each crate is measured on these signals, each from a named source:
+
+| Signal | Threshold | Source |
+|---|---|---|
+| Maintenance | *active*: the newest non-yanked release is at most 12 months old; *quiet*: 12 to 24 months; *stale*: older than 24 months. A RustSec `unmaintained` advisory makes a crate stale whatever its dates | `pubtime` in the crates.io sparse index; RustSec |
+| Size | *large*: at least 1,000,000 downloads in crates.io's last 90 days, at least 200 reverse dependencies, or a project run by an organisation (a team owner or at least three human owners) whose locked crates from the same repository hold at least 20,000 lines of Rust; *small*: none of these, under 100,000 downloads in 90 days and under 50 reverse dependencies; *medium* between. The project path is what makes matrix-sdk and arti large: their crates are downloaded less than general-purpose ones | crates.io API `recent_downloads`, `/reverse_dependencies`, `/owners`; non-blank lines of `.rs` files outside `tests/`, `benches/` and `examples/` in the locked source |
+| Maintainers | at least two human owners on crates.io, or a GitHub team owner | crates.io API `/owners` |
+| Audit | the locked version passes `cargo vet` at `safe-to-deploy` from the published audit sets in cargo-vet's registry (Bytecode Alliance, Embark, Google, ISRG, Mozilla, Zcash, Fermyon, Actix, Ariel OS), or a published third-party security audit of the crate is at most five years old | cargo-vet 0.10.3; the audit report |
+| Unsafe and FFI | unsafe sites (`unsafe` blocks, functions, impls and traits) in the crate's own source; FFI is a `links` key, an `extern "C"` or `extern "system"` block, or C, C++ or assembly files in the package | the locked source in the cargo registry |
+| Advisories | a RustSec vulnerability, `unsound` or `unmaintained` advisory on the locked version, or a yanked locked version | `cargo deny check advisories` against a fresh advisory database |
+
+The class is the first that matches:
+
+1. **Act.** The locked version is yanked or has an advisory. Update it,
+   or ignore the advisory in `deny.toml` with a reason and an expiry
+   ([cargo-deny](#cargo-deny)).
+2. **Accept.** Large, active and audited. Unsafe code and C beneath it
+   are accepted: the crate's own audit and its users carry that risk
+   better than a rewrite would.
+3. **Accept, audit pending.** Large, active, at least two maintainers,
+   not audited. Accepted. Before a public release, such a crate on a
+   sensitive path (network, TLS, cryptography, keys, or parsing input
+   another party wrote) gets kyubi's own `cargo vet certify` or an
+   imported audit that covers it.
+4. **Watch.** Medium or large and active or quiet, or audited and not
+   stale. Accepted and recorded; read again at each bump, and a
+   single-owner crate on a sensitive path gets kyubi's own audit before
+   a public release, as `gpui-pre` does
+   ([gpui-pre snapshots](#gpui-pre-snapshots-commit-checks)).
+5. **Review.** Everything else: a stale crate, or a small one that is
+   not audited. A *direct* dependency here is a candidate for
+   replacement by kyubi's own verified code when what kyubi uses of it
+   passes D15's placement test and is small enough to verify (a guide,
+   not a limit: under about 2,000 lines of the crate's code reach
+   kyubi's calls). Otherwise it is kept, with kyubi's own
+   `cargo vet certify` before a public release. A *transitive* crate
+   here is dealt with through its parent: a feature that drops it,
+   another parent, or a report upstream.
+
+Three refinements:
+
+- **Unsafe and FFI raise priority, they do not decide.** In Watch and
+  Review they move a crate up the replacement list; in Accept they are
+  what the audit already covers.
+- **Platform bindings** (`windows`, `libc`, `objc2-*`, `wayland-*`,
+  `x11rb` and the like) exist to make FFI calls, so no pure-Rust
+  replacement exists. They are judged on maintenance and maintainers
+  alone.
+- **A replacement never lowers the bar.** It is code in `kyubi-core` (or
+  a verified island, D15 and [verification.md](verification.md)), or a
+  crate that itself reaches Accept. A formally verified crate from
+  elsewhere still has to meet the rule
+  ([research/2026-12-18-verified-rust-crates.md](research/2026-12-18-verified-rust-crates.md)).
+
+### The audit of 2026-12-18
+
+Every locked crate of both workspaces was sorted by the rule on
+2026-12-18, at `origin/master` `5f6740972`. The full tables, the method
+and the sources are in
+[research/2026-12-18-dependency-audit.md](research/2026-12-18-dependency-audit.md);
+the verified crates that might replace a dependency are surveyed in
+[research/2026-12-18-verified-rust-crates.md](research/2026-12-18-verified-rust-crates.md).
+
+| Workspace | Locked | Built | Act | Accept | Accept, audit pending | Watch | Review |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| root | 1,191 | 1,066 | 13 | 79 | 363 | 465 | 146 |
+| `tor/` | 528 | 478 | 8 | 42 | 195 | 173 | 60 |
+
+What it found:
+
+- **Act.** `serde`, `serde_core` and `serde_derive` 1.0.229 and
+  `pin-project-lite` 0.2.18 are yanked in both lockfiles. Ten transitive
+  crates carry RustSec `unmaintained` advisories that `just deny` does
+  not report, because cargo-deny fails on unmaintained and unsound
+  advisories only for direct dependencies unless `unmaintained` and
+  `unsound` are set to `"all"`: `chrono`, `instant`, `paste`,
+  `rustls-pemfile`, `rustybuzz`, `ttf-parser`, `zbus_names`, `zvariant`,
+  `zvariant_derive` in the root graph, `paste` and `humantime` in
+  `tor/`. The two ignored vulnerabilities in `tor/` are unchanged.
+- **The large ecosystems are accepted, most with audits pending.**
+  matrix-sdk, ruma, arti, tokio, hyper, rustls, aws-lc-rs and the
+  RustCrypto and dalek crates are "accept, audit pending": large,
+  active, run by several maintainers, but no imported cargo-vet audit
+  covers the locked versions, and their third-party audits are older
+  than five years (rustls 2020, RustCrypto AEADs 2020, dalek 2019) or
+  were not found (matrix-sdk and matrix-sdk-crypto). vodozemac is
+  "accept" through Least Authority's 2022 audit.
+- **cargo-vet's published audit sets cover 169 root and 94 `tor/`
+  packages.** The rest would need kyubi's own audits or exemptions.
+- **Seven direct dependencies are in Review**: `blurhash`, `eyeball`,
+  `secrecy`, `tower-layer`, `tower-service`, `raw-window-handle` (stale)
+  and `xa11y` (small, dev-only). **Watch** holds the single-owner crates
+  on sensitive paths: the media parsers (`img-parts`, `kamadak-exif`,
+  `nom-exif`, `lofty`, `lopdf`, `moxcms`), the keyring crates, the
+  settings parsers, and `widestring`.
+
+The replacement candidates and the audits this calls for are TODO items
+([TODO.md](../TODO.md#testing-and-automation), after the Kani item).
 
 ### Lockfiles and pins
 
