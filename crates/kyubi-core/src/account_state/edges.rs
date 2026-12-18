@@ -7,9 +7,10 @@
 //!
 //! Properties AS-9 to AS-15 of component 18 of
 //! [verification.md](../../../../docs/verification.md). The states and the
-//! three steps the SDK drives (a sync report, a rejected token, a stop) are
-//! the parent module's, and nothing here changes them: [`EdgeModel`] is a
-//! second, wider machine that holds those three steps as one of its edges.
+//! four steps the SDK drives (a sync report, a sync response, a rejected
+//! token, a stop; the response since 2026-12-18, AS-16) are the parent
+//! module's, and nothing here changes them: [`EdgeModel`] is a second, wider
+//! machine that holds those four steps as one of its edges.
 //!
 //! When the actor steps. Each function is asked once for each event, under
 //! the lock of the one cell that holds the state, in the order the actor
@@ -214,7 +215,7 @@ pub enum SignInAgain {
 
 /// One event of the wider machine, as the specification reads it.
 pub ghost enum EdgeModel {
-    /// One of the three steps the SDK drives (the parent module's).
+    /// One of the four steps the SDK drives (the parent module's).
     Step(StepModel),
     /// The user unlocked the account's keys ([`after_unlock`]).
     Unlocked,
@@ -602,8 +603,8 @@ pub proof fn lemma_as14_the_store_is_kept_only_after_a_soft_sign_out(
 /// AS-15. Only the user starts an account: an edge that leads from a state
 /// that does not sync or send to one that does is an unlock of a locked
 /// account, a resume of a paused one whose keys were read, or a login of an
-/// account that was signed out or locked. No sync report, rejected token,
-/// stop, bridge report, pause or server check starts one.
+/// account that was signed out or locked. No sync report, sync response,
+/// rejected token, stop, bridge report, pause or server check starts one.
 pub proof fn lemma_as15_only_the_user_starts_an_account(state: AccountState, edge: EdgeModel)
     requires
         !spec_syncs_or_sends(state),
@@ -686,11 +687,53 @@ pub proof fn lemma_as15_only_a_tor_account_waits_for_tor(start: AccountState, ed
     }
 }
 
-/// AS-15. The three steps the SDK drives are edges of the wider machine,
-/// unchanged: AS-1 to AS-8 hold of them as before.
+/// AS-15. The steps the SDK drives, four since 2026-12-18 (AS-16), are
+/// edges of the wider machine, unchanged: AS-1 to AS-8 and AS-16 hold of
+/// them as before.
 pub proof fn lemma_as15_the_three_steps_are_as_they_were(state: AccountState, step: StepModel)
     ensures
         spec_edge(state, EdgeModel::Step(step)) == spec_step(state, step),
+{
+}
+
+/// AS-16 in the wider machine. From `Offline` or `Error` only a sync
+/// response leads to `Syncing`: no sync report, rejected token, stop,
+/// unlock, bridge report, pause, resume, server check or login does. So the
+/// facts refresh of GT-13 follows a response alone.
+pub proof fn lemma_as16_only_a_response_brings_sync_back_among_all_edges(
+    state: AccountState,
+    edge: EdgeModel,
+)
+    requires
+        state is Offline || state is Error,
+        spec_edge(state, edge) is Syncing,
+    ensures
+        edge == EdgeModel::Step(StepModel::Response),
+{
+}
+
+/// AS-5 and AS-11 (changed 2026-12-18 after the audit). A Tor account
+/// waiting for its bridge reaches none of `Syncing`, `Offline` and `Error`
+/// by any edge: no sync report or response moves it, and the one edge that
+/// leaves it for a state that syncs or sends is its bridge's `Ready` under
+/// the `tor` policy, which leads to `Starting`. So a restart of its sync
+/// (`sync_restart::restart_due`, SY-5) is never due while it waits.
+pub proof fn lemma_as5_a_waiting_account_reaches_the_network_only_through_its_bridge(
+    edge: EdgeModel,
+)
+    ensures
+        !(spec_edge(AccountState::WaitingForTor, edge) is Syncing),
+        !(spec_edge(AccountState::WaitingForTor, edge) is Offline),
+        !(spec_edge(AccountState::WaitingForTor, edge) is Error),
+        edge is Step ==> spec_edge(AccountState::WaitingForTor, edge) is WaitingForTor
+            || !spec_syncs_or_sends(spec_edge(AccountState::WaitingForTor, edge)),
+        spec_syncs_or_sends(spec_edge(AccountState::WaitingForTor, edge)) && !(spec_edge(
+            AccountState::WaitingForTor,
+            edge,
+        ) is WaitingForTor) ==> edge == (EdgeModel::Bridge {
+            policy: NetworkPolicy::Tor,
+            report: BridgeReport::Ready,
+        }) && spec_edge(AccountState::WaitingForTor, edge) is Starting,
 {
 }
 

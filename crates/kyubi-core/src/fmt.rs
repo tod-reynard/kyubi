@@ -3248,6 +3248,34 @@ debug_variants!(crate::account_state::SyncReport {
     Error,
     Terminated,
 });
+// Sync restarts (SY-1 to SY-10): delays and a count, which name nothing.
+impl fmt::Debug for crate::sync_restart::RestartBounds {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RestartBounds")
+            .field("first_ms", &self.first_ms)
+            .field("cap_ms", &self.cap_ms)
+            .field("wake_ms", &self.wake_ms)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::sync_restart::Restarts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Restarts")
+            .field("failures", &self.failures())
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::sync_restart::RestartPlan {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Keep => f.write_str("Keep"),
+            Self::After { ms } => f.debug_struct("After").field("ms", ms).finish(),
+        }
+    }
+}
+
 // The wider machine's inputs and answers (AS-9 to AS-15).
 debug_variants!(crate::account_state::BridgeReport { Down, Ready });
 debug_variants!(crate::account_state::SignInAgain {

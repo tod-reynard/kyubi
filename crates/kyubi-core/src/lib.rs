@@ -138,6 +138,8 @@ pub mod space;
 
 pub mod storage;
 
+pub mod sync_restart;
+
 pub mod theme;
 
 pub mod thread_rules;

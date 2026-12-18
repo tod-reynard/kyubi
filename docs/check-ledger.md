@@ -252,3 +252,20 @@ this ledger existed.
   strip (`navigator-{p}-space-{at}`); the test takes the two keys before
   it reads the tokens.
 - **Model**: Claude Opus 5.5 in Claude Code.
+
+### 2026-12-18, clippy on `kyubi-core`, slip
+
+- **Check**: `cargo clippy --workspace --all-targets` with warnings
+  denied, clippy; CI run 50395897111, job `clippy-root`, on the push of
+  the frozen spec of sync restarts.
+- **Change under test**: commit 507ae431a on
+  `t3/fix-sync-restart-after-error`, the frozen spec of
+  `kyubi-core::sync_restart` (component 45) and AS-5 and AS-16.
+- **What failed**: `trivially_copy_pass_by_ref` on
+  `Restarts::failures(&self)`: a 4-byte `Copy` type passed by reference.
+- **Cause**: the brief's signature took `&self`, and the specifier kept
+  it; the pedantic lint fires on a public method too.
+- **Bug**: none.
+- **Follow-up**: the same frozen spec, amended before its audit:
+  `failures` takes `self`.
+- **Model**: `claude-opus-5-5`, as the verus-specifier, in Claude Code.

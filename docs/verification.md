@@ -90,6 +90,7 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [42. User colours](#42-user-colours)
   - [43. The navigator's sidebar](#43-the-navigators-sidebar)
   - [44. Drops](#44-drops)
+  - [45. Sync restarts](#45-sync-restarts)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -130,7 +131,7 @@ attempt, successful or not, is recorded in
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-22 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order; the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table; a keystroke is reported as reserved by the operating system exactly when a table of each system's chords holds it (KT-20 to KT-22, a proposed table, specified and proved 2026-12-12) |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-8 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded |
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-29 and AT-32 (AT-22 superseded by AT-32) | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets; a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` does not ask them yet; a JPEG's JFIF header without a thumbnail is the one benign part, and the findings among an image's parts are those a strip leaves out but for the first benign one (AT-24 and AT-25, specified on 2026-12-12 for [D80](architecture.md#decision-records) and proved on 2026-12-13, not yet asked by `kyubi-media`); the saved name also holds no separator, colon, control character or bidirectional control, is no reserved device name and has at most 255 bytes (AT-26 to AT-29, specified on 2026-12-13 for D80 and proved the same day; nothing calls `saved_name` yet) |
-| 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-15 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send; only the user's unlock, resume or login starts an account that does not sync or send; a `tor` account whose bridge is down is in no state that reaches the network, and no other account waits for Tor; a paused account sends nothing; an account keeps its store through a login only after a soft sign-out answered with the same device |
+| 18 | Account state | `kyubi-core::account_state` | AS-1 to AS-16 | An `UnknownToken` error always ends in a state that neither syncs nor sends, soft only when the server said so; a signed-out account stays signed out, and no sync report starts an account that does not sync or send; only a sync response, never the service's `Running`, brings an account back from `Offline` or `Error` (AS-16, [D107](architecture.md#decision-records), specified 2026-12-18), and no sync report moves a `tor` account waiting for its bridge; only the user's unlock, resume or login starts an account that does not sync or send; a `tor` account whose bridge is down is in no state that reaches the network, and no other account waits for Tor; a paused account sends nothing; an account keeps its store through a login only after a soft sign-out answered with the same device |
 | 19 | Data root and automation gate | `kyubi-core::dirs`, `kyubi-core::action_answer` | DR-1 to DR-4, AG-1 to AG-12 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels or the OS accessibility tree in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist. Specified and proved 2026-12-15 (AG-9 to AG-12): a `do` answers `Refused` or `Failed` only for a text put in the status line since its action was dispatched, by that text's kind, and never for an earlier action's text or one that reports a success |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-17 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry; one removal runs at a time, for one account, in a fixed order with the secrets first among the deletions and the registry entry last, a failed step ends it, and "Remove account" does not begin with the keys at stake unless the user confirmed ([D11](architecture.md#decision-records)) |
 | 21 | Log filter source | `kyubi-core::logs` | LF-1 to LF-4 | The launch flag wins in every build; `RUST_LOG` counts only in a development build; otherwise the setting |
@@ -157,6 +158,7 @@ attempt, successful or not, is recorded in
 | 42 | User colours | `kyubi-core::theme` | UC-1 to UC-6 | A sender's seed gets the theme colour whose hue is nearest to the one it asks for, the first of several as near, and a colour added to a theme moves senders only to itself ([ui-and-keyboard.md](ui-and-keyboard.md#user-colours)); verified 2026-12-16 |
 | 43 | The navigator's sidebar | `kyubi-core::layout` | SB-1 to SB-7 | While the left dock holds the navigator alone, it is the sidebar: splitting, splitting out, zooming, collapsing or moving it, moving anything else into the left dock and linking a target to it are refused, closing it hides the dock instead, and every other edit runs; an edit that runs, the two moves apart, leaves the sidebar standing ([D94](architecture.md#decision-records)); verified 2026-12-17 |
 | 44 | Drops | `kyubi-core::layout` | DP-1 to DP-11 | The zone of a panel under the pointer is the nearest edge within 26 %, else the centre; a drop moves the panel that was dragged, or that shows the room dragged, and only a room no panel shows gets a new one; it lands before the tab it was dropped on, last, or in a new group on the edge named; the navigator's sidebar is neither dragged nor dropped on; the edit a plan names is refused only for want of room; moving the focused panel by key is the same decision ([D100](architecture.md#decision-records)); verified 2026-12-17. A whole tab group is dragged by the same rules, beside another group or into it with its tabs in order ([D102](architecture.md#decision-records)); specified and verified on 2026-12-17 |
+| 45 | Sync restarts | `kyubi-core::sync_restart` | SY-1 to SY-10 | An account whose sync stopped on an error or a lost network starts it again after a delay drawn from its own seed in a window that doubles with each failure since its room list last reported `Running`, from 1–2 s to 30–60 s, never at once for any bounds, and never stops trying; a wake restarts it within 0–5 s; a restart is due only for an account that is syncing, offline or stopped on an error, never one signed out, paused, locked, stopped, unsupported or waiting for its Tor bridge ([D107](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-18, amended after its audit the same day |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -10412,9 +10414,12 @@ weeks.
 event is a `kyubi-core` decision (D15). The actor's part is a sans-IO
 step ([Sans-IO shells](#sans-io-shells)): it converts what the SDK hands
 it into plain data, asks the core with its current state, and publishes
-the answer. Three events move the state today:
+the answer. Four events move the state today:
 
 - the sync service reports its state (`after_sync`);
+- a sync response arrives, which the account's room list shows
+  (`after_sync_response`, AS-16, since 2026-12-18 for
+  [D107](architecture.md#decision-records));
 - the homeserver stops accepting the access token, which matrix-sdk
   reports as `SessionChange::UnknownToken` with a `soft_logout` flag,
   and the account moves to `SoftLoggedOut` or `SignedOut`
@@ -10436,6 +10441,20 @@ account actor calls all of it since 2026-12-05. Its state is the core's
 session task and the shutdown step through the core's functions, each
 step under one lock. The state the automation protocol named
 `token_rejected` is `soft_logged_out` or `signed_out` now.
+
+**A sync response (amended 2026-12-18).** For bug B2 and
+[D107](architecture.md#decision-records), AS-5 changed and AS-16 was
+added, specified by the verus-specifier and frozen (ledger entry
+"Account state (a sync response, D107), not verified"): the service's
+`Running`, which `SyncService::start` sets before any request, no longer
+moves `Offline` or `Error` to `Syncing`; a sync response does. So
+`Syncing` after a failure, the facts refresh of GT-13 and a poll's
+return (`sync_returned`, PL-26) follow a sync that works, not a restart
+attempt of [component 45](#45-sync-restarts). After the spec's audit the
+same day, AS-5 was changed once more and frozen again: no sync report
+moves `WaitingForTor`, which only its bridge's `Ready` leaves. Not
+proved: `after_sync`'s body still gives `Syncing` there and moves
+`WaitingForTor`, and `after_sync_response` is a stub.
 
 **The other edges (specified 2026-12-07).** The States diagram's edges
 that no actor takes yet are the submodule `account_state::edges`, AS-9
@@ -10462,6 +10481,8 @@ pub fn at_start() -> (state: AccountState)
     ensures state == AccountState::Starting;
 pub fn after_sync(current: AccountState, report: SyncReport) -> (next: AccountState)
     ensures next == spec_after_sync(current, report);
+pub fn after_sync_response(current: AccountState) -> (next: AccountState)  // AS-16, 2026-12-18
+    ensures next == spec_after_sync_response(current);
 pub fn after_unknown_token(current: AccountState, soft_logout: bool) -> (r: AccountState)
     ensures r == (if soft_logout && current != AccountState::SignedOut { AccountState::SoftLoggedOut }
                   else { AccountState::SignedOut }),
@@ -10491,7 +10512,15 @@ its variants (0.20.0, `sync_service.rs`, read 2026-12-05): `Idle` before
 the service starts and after its `stop()`, `Running`, `Offline` in the
 service's offline mode, `Error` when one of its syncs ended on an error,
 an unknown token included, and `Terminated` when its syncs ended by
-themselves without one.
+themselves without one. Since 2026-12-18 (D107) the offline mode stays
+unused (D73), and the shell reports as `Offline` an `Error` whose cause
+is a failed transport, one with no HTTP response (matrix-sdk's
+`HttpError::Reqwest`, which its retry logic calls
+`RetryKind::NetworkFailure`). `Running` is set by `start()` before any
+request (`SyncServiceInner::start`, read 2026-12-18), so it shows that
+the service was started, not that a sync worked. A sync response is the
+room list's state leaving `Init`, `Error` and `Terminated`
+(`sync_restart::responded`, SY-6).
 
 **Properties to prove** (proposed).
 
@@ -10519,11 +10548,18 @@ themselves without one.
   three steps were then all there was. A login is the one edge that
   leaves these states, AS-14 and AS-15.)
 - AS-5. Sync reports. A report moves only an account that syncs or sends
-  (the states of AS-2): `Running` to `Syncing`, `Offline` to `Offline`,
-  `Error` to `Error` and `Terminated` to `Stopped`, and `Idle` changes
-  nothing. An account that is locked, paused, unsupported, signed out or
-  stopped stays as it is under every report, so a report never starts an
-  account again.
+  (the states of AS-2) and does not wait for its Tor bridge: `Running`
+  to `Syncing`, except that it leaves `Offline` and `Error` as they are
+  (changed 2026-12-18, D107: until then `Running` moved them to
+  `Syncing` too), `Offline` to `Offline`, `Error` to `Error` and
+  `Terminated` to `Stopped`, and `Idle` changes nothing. So no report
+  brings sync back from `Offline` or `Error`. An account that is locked,
+  paused, unsupported, signed out or stopped stays as it is under every
+  report, so a report never starts an account again. A `tor` account
+  waiting for its bridge (`WaitingForTor`) stays as it is under every
+  report too (changed 2026-12-18 after the spec's audit, D6: until then
+  a report moved it as it moves `Starting`): its connect gate is closed,
+  and only its bridge's `Ready` moves it, to `Starting` (AS-11).
 - AS-6. Stop. After the actor's shutdown the state is `Stopped`, except
   that a signed-out account stays signed out. None of the three steps
   leaves `Stopped` but a rejected token, which signs the account out.
@@ -10532,7 +10568,8 @@ themselves without one.
   `gate::refresh_due` takes (GT-13): `Syncing`, `Offline` and `Error`
   are the phases of the same name, and no other state is one of the
   three. So the server facts are read again exactly when a step leads to
-  `Syncing` from `Offline` or `Error`.
+  `Syncing` from `Offline` or `Error`, which since 2026-12-18 only a
+  sync response does (AS-16).
 - AS-8. The machine. The actor starts in `Starting` (`at_start`). Over
   every run of the three steps, an account that does not sync or send
   never does again, and a signed-out account stays signed out. The
@@ -10540,9 +10577,11 @@ themselves without one.
   `Error`, `SoftLoggedOut`, `SignedOut` and `Stopped`, and never
   `Locked`, `WaitingForTor`, `Paused` or `Unsupported`, whose edges are
   not built. "The three steps" are a sync report, a rejected token and a
-  stop: what the SDK and the actor's shutdown drive. AS-9 to AS-15 add
-  the edges the user and the actor's own events take, as a second, wider
-  machine that holds the three steps unchanged.
+  stop: what the SDK and the actor's shutdown drive; since 2026-12-18 a
+  sync response is a fourth (AS-16), and every statement of AS-4, AS-6
+  and AS-8 holds over runs with it. AS-9 to AS-15 add the edges the user
+  and the actor's own events take, as a second, wider machine that holds
+  the steps unchanged.
 - AS-9. Where an account starts (added 2026-12-07, as are AS-10 to
   AS-15). `at_restore` takes the registry entry's `enabled` field and
   whether the account's store key and session were read (false when
@@ -10562,7 +10601,12 @@ themselves without one.
   and so is none of `Starting`, `Syncing`, `Offline` and `Error`; on
   `Ready` an account that waited is `Starting`. No report makes an
   account sync or send that did not, or the reverse. An account comes to
-  wait for Tor only under `tor`, on `Down`.
+  wait for Tor only under `tor`, on `Down`. Since 2026-12-18 (AS-5) no
+  sync report or response moves a waiting account, so of all the edges
+  only `Ready` under `tor` takes it to a state that reaches the network,
+  and that state is `Starting`: it is never `Syncing`, `Offline` or
+  `Error` while it waits, and a restart of its sync is never due then
+  (SY-5).
 - AS-12. Pause and resume. `after_pause` gives `Paused`, except that a
   signed-out account stays signed out, and never a state that syncs or
   sends: a paused account sends nothing at all. `after_resume` moves a
@@ -10595,6 +10639,13 @@ themselves without one.
   a rejected token and a stop lead elsewhere. Over a run whose bridge
   reports all name a policy other than `tor`, an account that did not
   wait for Tor never does. Every function is total (AS-3).
+- AS-16. A response shows that sync works (added 2026-12-18, D107).
+  `after_sync_response` makes `Starting`, `Syncing`, `Offline` and
+  `Error` `Syncing`, and leaves every other state as it was,
+  `WaitingForTor` included. So it starts no account that does not sync
+  or send, and ends no sign-out. Of all the steps and edges, from
+  `Offline` or `Error` only a response leads to `Syncing`, so the facts
+  refresh of GT-13 and a poll's return (PL-26) follow a response alone.
 
 **When the actor steps** (AS-9 to AS-15; the module's documentation says
 the same). Each function is asked once for each event, under the lock of
@@ -10612,10 +10663,12 @@ on its old port leaves a running service silent. Walked by hand, and in
 because the gate closed again gives `Starting`, and the question that
 follows gives `WaitingForTor` again; an unlock, a resume, a bridge
 report and a server's answer that arrive after a sign-out or a stop
-change nothing. One run is not closed by the rule: a `Running` report
-the actor read before the gate closed and steps after it gives `Syncing`
-(AS-5) until the service's next report. The connect gate and the route
-(EG-1) stop the traffic, not this state.
+change nothing. Until 2026-12-18 one run was not closed by the rule: a
+`Running` report the actor read before the gate closed and stepped after
+it gave `Syncing` (AS-5) until the service's next report. Since AS-5 was
+changed after the audit, a report leaves `WaitingForTor` as it is, so
+that run stays waiting. The connect gate and the route (EG-1) stop the
+traffic, not this state.
 
 Where the design did not speak, these readings were made on 2026-12-07
 for AS-9 to AS-15, for the owner to confirm
@@ -10634,7 +10687,9 @@ for AS-9 to AS-15, for the owner to confirm
   that endpoint is down its sync reports `Offline`.
 - A sync report still moves an account that waits for Tor (AS-5 is
   unchanged), so `WaitingForTor` says that the bridge went down and the
-  service has reported nothing since.
+  service has reported nothing since. Superseded on 2026-12-18 after the
+  spec's audit: no report moves `WaitingForTor` (AS-5), so it says that
+  the bridge went down and has not been reported `Ready` since.
 - A pause takes every state but the signed-out two, `Locked`,
   `Unsupported` and `Stopped` included, and a resume is then the one way
   back from `Stopped` and `Unsupported` within a run. The diagram draws
@@ -10671,18 +10726,65 @@ actor's steps)"), each for the owner to confirm:
 - A rejected token signs out an account in any state, `Stopped`
   included, as AS-1 already said of every state.
 
+Second statements of AS-5 as changed and of AS-16 (2026-12-18, D77):
+AS-5 the clauses of `after_sync` that no report leads to `Syncing` from
+`Offline` or `Error`, that a report leads to `Syncing` only from
+`Syncing`, or on `Running` from `Starting`, and that `WaitingForTor`
+stays under every report; `lemma_as5_sync_reports`, restated; and, in
+`edges`,
+`lemma_as5_a_waiting_account_reaches_the_network_only_through_its_bridge`
+(over every edge of the wider machine: from `WaitingForTor` none leads
+to `Syncing`, `Offline` or `Error`, and the one that leads to a state
+that syncs or sends is `Ready` under `tor`, to `Starting`). AS-16 the
+two clauses of `after_sync_response` that list the states in literal
+terms, `lemma_as16_a_response_shows_sync_works`, and the two relational
+lemmas `lemma_as16_only_a_response_brings_sync_back` (over the four
+steps) and, in `edges`,
+`lemma_as16_only_a_response_brings_sync_back_among_all_edges` (over
+every edge of the wider machine).
+
+Readings made on 2026-12-18 for AS-5 and AS-16, where D107 is silent,
+for the owner to confirm:
+
+- `Running` still moves `Starting` to `Syncing`, as D107 asks ("a start
+  from `Starting` still shows `Syncing` at once"). It moved
+  `WaitingForTor` too in the spec frozen first; the audit found that a
+  report then took a waiting account to `Syncing`, `Offline` or `Error`
+  with its gate closed, where a restart would be due (SY-5), against D6.
+  Since the second freeze no report moves `WaitingForTor`; the actor's
+  own start after `Ready` (`Starting`, then `after_sync` with the
+  service's state, by the stepping rule) brings the account to where its
+  service stands.
+- A response leaves `WaitingForTor` as it is: the bridge went down after
+  the request was sent, the connect gate is closed, and the account
+  starts again through its bridge (AS-11). A response from `Starting`
+  gives `Syncing`, as `Running` does.
+- A response, like a report, never moves a state that does not sync or
+  send, so a response that was in flight when the account was paused,
+  stopped or signed out changes nothing.
+- The service's `Running` after a restart while the network is still
+  down leaves the account `Offline`; it shows `Syncing` only once a
+  response arrives. A stale response handled after the `Error` it came
+  before shows `Syncing` while the service is stopped, until the restart
+  the `Error` armed (component 45, stale input (b)).
+
 **Not proved.** That the actor steps its state for every report, every
 `UnknownToken` and its shutdown, through the one cell and under its
 lock; that it stops its sync and send paths when the answer is a
 signed-out state, which it does not do yet: the SDK's requests fail on
 the rejected token, and no send is refused by the state
 ([TODO.md](../TODO.md)); that the SDK reports the flag the server sent,
-and the sync service's state as it is. For AS-9 to AS-15: that any actor
-takes these edges, of which the restore at application start takes
-`at_restore`, `after_bridge` (with `Down`, as no account holds a lease)
-and `after_server_check` since 2026-12-07, and none takes the others
-yet, and then that it asks in the order and at the moments the stepping
-rule gives; that `enabled` is the registry's and `keys` says truthfully
+and the sync service's state as it is. For AS-5 as changed and AS-16:
+that the actor steps `after_sync_response` for each state of the room
+list that `sync_restart::responded` accepts and for no other, that an
+`Error` it reports as `Offline` had a failed transport as its cause, and
+that after a `Ready` it starts the service of an account whose sync
+stopped while it waited. For AS-9 to AS-15: that any actor takes these
+edges, of which the restore at application start takes `at_restore`,
+`after_bridge` (with `Down`, as no account holds a lease) and
+`after_server_check` since 2026-12-07, and none takes the others yet,
+and then that it asks in the order and at the moments the stepping rule
+gives; that `enabled` is the registry's and `keys` says truthfully
 whether both the store key and the session were read; that the policy
 passed is the account's own for the whole run (a changed policy rebuilds
 the client and its actor); that `same_device` compares the device the
@@ -17731,6 +17833,300 @@ For a whole group, where D102 is silent:
 facts of sequences with one element moved. The ledger entry gives what
 was measured.
 
+### 45. Sync restarts
+
+**Purpose.** matrix-sdk-ui 0.20.0's `SyncService` ends its loop on any
+error, sets `State::Error`, and must be started again by its caller
+(`sync_service.rs`, its module docs and `spawn_supervisor_task`, read
+2026-12-18 in the locked registry source). Kyubi started it once, so an
+account never synced again after a lost network or a sleep (bug B2,
+[bug-ledger.md](bug-ledger.md)).
+[D107](architecture.md#decision-records) has the account's actor start
+the same service again after a delay of its own, which doubles with each
+failure since the sync last ran and never stops. When to do so is a
+decision over plain data (D15): `kyubi-core::sync_restart`. The actor
+keeps one `Restarts` and one pending timer, and only waits, starts and
+converts (D18).
+
+**Status.** Specified and frozen on 2026-12-18 (ledger entry "Sync
+restarts, not verified"), with the change to
+[component 18](#18-account-state) that it needs (AS-5, AS-16). Audited
+the same day by the verus-auditor
+([D89](architecture.md#decision-records)), amended and frozen again:
+only the room list's `Running` resets the count (SY-3), every failure's
+delay is at least 1 ms for any bounds (SY-10), and no sync report moves
+`WaitingForTor` (AS-5). Not proved. The account actor is being changed
+to call it in the same branch.
+
+*Sketch, as specified:*
+
+```rust
+pub struct RestartBounds { pub first_ms: u32, pub cap_ms: u32, pub wake_ms: u32 }
+pub const RESTART_BOUNDS: RestartBounds =
+    RestartBounds { first_ms: 2_000, cap_ms: 60_000, wake_ms: 5_000 };
+pub const RESTART_TOP_FLOOR_MS: u32 = 2;         // SY-10
+pub struct Restarts { failures: u32 }            // private: failures since the list's `Running`
+pub enum RestartPlan { Keep, After { ms: u32 } }
+
+impl Restarts {
+    pub fn new() -> Restarts;                     // no failure counted
+    pub fn failures(self) -> u32;
+}
+pub fn after_report(restarts: Restarts, report: SyncReport, seed: Option<u64>,
+                    bounds: RestartBounds) -> (Restarts, RestartPlan);
+pub fn after_response(restarts: Restarts, list: ListState) -> Restarts;
+pub fn after_wake(restarts: Restarts, seed: Option<u64>, bounds: RestartBounds)
+    -> (Restarts, RestartPlan);
+pub fn restart_due(state: AccountState) -> bool;
+pub fn responded(list: ListState) -> bool;      // notify::ListState
+```
+
+**When the actor asks** (D107; the module's documentation says the
+same):
+
+1. At its start: `Restarts::new()`, no timer pending.
+2. The sync-state task converts each state of the `SyncService` to a
+   `SyncReport`, an `Error` whose cause is a failed transport to
+   `Offline` (AS-5's conversion), steps the account's state cell with
+   `after_sync`, and forwards the report to the command loop.
+3. A list-state task converts each state of the `RoomListService` to a
+   `ListState`; when `responded` says so it steps the cell with
+   `after_sync_response` (AS-16). It forwards every state to the command
+   loop. The two streams are not ordered with each other.
+4. On a forwarded report the command loop asks `after_report` with a
+   seed it draws then; `After` replaces the one pending timer, `Keep`
+   leaves it.
+5. On each forwarded list state it asks `after_response` with it; the
+   count is reset only by `Running`, and the timer is left.
+6. On a wake (a resume from sleep or a network change, which platform
+   hooks are to report, a `TODO.md` item) it asks `after_wake`; `After`
+   replaces the timer.
+7. When the timer ends it is cleared, and if `restart_due` of the state
+   in the cell at that moment says so, the actor calls
+   `SyncService::start()` on the account's own service, which does
+   nothing while the service runs. No client is built and no route
+   changes (D6).
+8. At shutdown the loop ends and drops the timer before the service is
+   stopped, so no restart follows a stop.
+
+Traced through the rule, three stale inputs: (a) an `Error`, then a
+rejected token before the timer ends: the state is `SignedOut` when it
+ends, `restart_due` is false, and nothing starts; (b) an `Error` report
+and a stale response handled in the wrong order: the state shows
+`Syncing` while the service is stopped, the timer the `Error` armed
+still ends, `restart_due(Syncing)` is true, and the service starts
+again; (c) the service's `Running` after a restart while the network is
+still down: `after_sync` leaves `Offline` as it is (AS-5), and the next
+failure arms the next, longer delay. A fourth, found by the audit: (d) a
+`tor` account whose bridge goes down while its service fails: the state
+is `WaitingForTor`, which no report moves (AS-5), so when the timer ends
+`restart_due` is false and nothing starts; after `Ready` the account is
+`Starting`, and the actor's own start, not a restart, starts the
+service.
+
+**Properties to prove** (proposed, D107).
+
+- SY-1. A failure arms a restart. `after_report` answers `After` exactly
+  when the report is `Error` or `Offline`. `Idle`, `Running` and
+  `Terminated` answer `Keep` and leave the count as it was.
+- SY-2. The window. The delay of a failure that follows `n` counted
+  failures lies in a window whose top is
+  `hi(n) = max(min(first_ms · 2^n, cap_ms), 2)` and whose bottom is
+  `hi(n) / 2`, rounded down (the floor of 2 is SY-10's). With a seed it
+  is `delay_in(seed, hi(n) / 2, hi(n))`, the bottom plus the seed modulo
+  the window's width (TM-9's rule); with none it is `hi(n)`, never
+  sooner. Each top is twice the one before or `cap_ms`, whichever is
+  less, before the floor, so the tops never fall, and from the 32nd
+  counted failure on the top is `cap_ms` (2 for a cap below 2) for any
+  `first_ms` above none. Every delay of a window is some seed's. No
+  count makes a failure answer `Keep`: an account never stops trying
+  ([Q364](open-questions.md#for-the-user)).
+- SY-3. The count. A failure raises it by one, and it stays at
+  `u32::MAX` once there. The room list's `Running` sets it to 0, and
+  every other list state leaves it: `SettingUp` and `Recovering`, the
+  first response after a start, do not reset it (changed 2026-12-18
+  after the audit: until then every state `responded` accepts did). A
+  wake and every other report leave it. `Restarts::new()` has none.
+- SY-4. A wake. `after_wake` always answers `After`, with
+  `delay_in(seed, 0, wake_ms)` or, without a seed, `wake_ms`, and leaves
+  the count. Every delay from none to `wake_ms` is some seed's.
+- SY-5. When a restart is due. `restart_due` is true exactly for
+  `Syncing`, `Offline` and `Error`, the three states whose gate phase is
+  of that name (AS-7), and never for `Starting`, `WaitingForTor`,
+  `Locked`, `Paused`, `Unsupported`, `SoftLoggedOut`, `SignedOut` or
+  `Stopped`. So a restart never starts an account that does not sync or
+  send (AS-2), nor a Tor account waiting for its bridge (D6).
+- SY-6. A response. `responded` is true exactly for the room list's
+  `SettingUp`, `Recovering` and `Running`, which matrix-sdk-ui stores
+  only after a successful response, and false for `Init`, `Error` and
+  `Terminated`. They are the three states NT-10 counts as following a
+  completed sync.
+- SY-7. D107's bounds. With `RESTART_BOUNDS` the windows are 1–2 s, 2–4,
+  4–8, 8–16, 16–32 and, from the sixth failure on, 30–60 s; a failure's
+  restart comes after 1 to 60 s, never at once, and a wake's after none
+  to 5 s.
+- SY-8. Accounts apart (D11). Each answer is a function of the account's
+  own `Restarts`, a seed drawn for that delay and the bounds, and of
+  nothing another account holds. Of two accounts with the same count,
+  seeds fewer than the window's width apart give different delays.
+- SY-9. Totality. No function has a precondition, panics or overflows,
+  for any count, `u32::MAX` included, and any bounds.
+- SY-10. Never at once (added 2026-12-18 after the audit). For any
+  bounds, `first_ms` or `cap_ms` of none included, a failure's delay is
+  at least 1 ms and at most `cap_ms` or 2, whichever is more: every
+  window's top is at least 2 (`RESTART_TOP_FLOOR_MS`), so its bottom is
+  at least 1. Bounds of none give the window 1–2 ms. The bounds stay a
+  parameter; D107's are unchanged by the floor (SY-7).
+
+Second statements (D77), each written apart from the spec function its
+contract names:
+
+- SY-1: the clause of `after_report` that names the failing reports as
+  `Error` and `Offline` in literal terms, and the clause that every
+  other report returns the `Restarts` it was given with `Keep`.
+- SY-2: the clauses of `after_report` that place the delay in its window
+  and give the seed's place in it by TM-9's formula, and the top without
+  a seed; `lemma_sy2_the_window_doubles_up_to_the_cap` (the window by
+  recurrence before the floor, and the floor as a maximum, where
+  `spec_doubled` and `spec_top` have them in closed form),
+  `lemma_sy2_the_window_never_shrinks`,
+  `lemma_sy2_the_window_reaches_the_cap`,
+  `lemma_sy2_every_delay_of_the_window_is_some_seeds` and
+  `lemma_sy2_without_a_seed_never_sooner`.
+- SY-3: the clauses of `after_report` that give the count as one more
+  below `u32::MAX` and `u32::MAX` at it; `after_response`'s two clauses
+  told by `ListState::Running` in literal terms (where its first clause
+  names `spec_resets`); `lemma_sy3_only_running_resets_the_count`, which
+  sets `SettingUp` and `Recovering` apart from `Running`.
+- SY-4: the clauses of `after_wake` that state the delay by TM-9's
+  formula and `wake_ms` without a seed;
+  `lemma_sy4_every_wake_delay_is_some_seeds`.
+- SY-5: the clause of `restart_due` listing the three states, the clause
+  told by the gate's phases, and the clause that a due state syncs or
+  sends.
+- SY-6: the two clauses of `responded` listing the states it accepts and
+  refuses.
+- SY-7: `lemma_sy7_the_windows_of_d106` (D107's windows in values) and
+  `lemma_sy7_a_restart_of_d106_is_never_at_once`.
+- SY-8: `lemma_sy8_near_seeds_come_back_apart`, and the signatures,
+  which take one account's state and one seed.
+- SY-9: the signatures, which have no `requires`.
+- SY-10: the clause of `after_report` that a failure's delay is at least
+  1 in literal terms; `lemma_sy10_a_failure_never_restarts_at_once`,
+  with the bounds of none in values.
+
+What the library delivers, as read in matrix-sdk-ui 0.20.0 on
+2026-12-18:
+
+- `SyncService::start` sets `Running` in `SyncServiceInner::start` after
+  it spawns the supervisor task and before any request; from `Error`,
+  `Terminated` or `Idle` it starts again, from `Offline` it restarts,
+  and on `Running` it does nothing. The supervisor sets `Error` when
+  either sync ends on an error and then leaves its loop. So `Running`
+  says that a start happened, not that sync works (AS-5). The source
+  leaves one order open: the spawned supervisor could set `Error` before
+  `start` sets `Running`, which would leave the service showing
+  `Running` with no loop. Nothing here can see that; it is the shell's
+  to handle if it is ever met (Not proved).
+- `RoomListService::sync` stores the next state only after a successful
+  response, and `Error { from }` on an error or `Terminated { from }`
+  when stopped (`room_list_service/mod.rs`, `state.rs`). Its states
+  arrive through an `eyeball` subscriber, which may skip a value that a
+  newer one replaced; the first state after an `Error` that a response
+  stores is `SettingUp` or `Recovering` (the state the `Error` came
+  from, or `Recovering` for one from `Running`), a change, so a response
+  after a failure is always heard. (Until the second freeze this read
+  "`Recovering` or `Running`", which the source does not say.) `Running`
+  is stored only from `SettingUp`, `Recovering` or `Running`, after a
+  further response (`StateMachine::next`, `state.rs`), so it is at least
+  the second response since a start, and a sync that answers once and
+  then fails never reaches it. A `Running` that an `Error` replaced
+  before the subscriber read it is not heard, and the count is then
+  reset only at the next `Running`: the next windows are longer than
+  D107 asks, never shorter.
+- The service's state and the room list's state are two observables with
+  no order between them, hence the stale inputs above.
+
+Readings made where D107 is silent (2026-12-18), for the owner to
+confirm under Q364:
+
+- `n` is the count before the failure, so the first failure since the
+  list's `Running` has the window 1–2 s.
+- The bottom is half the top rounded down; with D107's bounds every top
+  is even.
+- Without a seed the delay is the window's top: never sooner than with
+  one. It is a fixed value that every account without a seed shares, so
+  accounts that lost one network together and all lack a seed restart at
+  the same instant. The audit raised this (D11); it is accepted, as for
+  the avatars' delays without a seed: the operating system's random
+  source failing is rare, and a spread would need a value of the
+  account's own, which the core is not given. The shell draws a fresh
+  seed for each delay, as TM-9 asks.
+- The count stops at `u32::MAX`. With any `first_ms` above none the
+  window is at its cap long before, so nothing changes there.
+- Bounds whose `first_ms` is above `cap_ms` give the cap from the first
+  failure. Bounds that would give a top below 2 ms are raised to 2, so a
+  `first_ms` or `cap_ms` of none still gives 1–2 ms, never none (SY-10;
+  until the audit a `first_ms` of none gave delays of none). The shell
+  passes `RESTART_BOUNDS` only.
+- `Offline` counts as a failure like `Error`. The service's offline mode
+  is unused (D73), and the shell reports a transport `Error` as
+  `Offline`.
+- The service's `Running` does not reset the count, since it shows a
+  start, not a sync that works (AS-5). The room list's `Running` does;
+  its `SettingUp` and `Recovering`, which show one response, do not
+  (SY-3), though they step the account's state to `Syncing` (AS-16). So
+  the state can show `Syncing` with failures still counted.
+- `after_report` does not look at the account's state. The state is read
+  when the timer ends (`restart_due`), the moment a start would happen,
+  so a sign-out, a pause or a stop in between holds.
+- A wake leaves the count and arms a restart also when nothing failed;
+  the restart then does nothing to a running service. Its delay replaces
+  a pending one even when that one would have ended sooner, by at most
+  `wake_ms`.
+- `restart_due` includes `Syncing` for stale input (b), and leaves out
+  `Starting`, which the actor's own start covers, and `WaitingForTor`,
+  whose account starts again through its bridge (AS-11).
+- The list's `Running` resets the count from any value. A server that
+  answers the first sync after each start and fails the next keeps the
+  list at `SettingUp` or `Recovering`, so the count grows and the
+  restarts slow to 30–60 s. Each cycle still steps the state from
+  `Error` to `Syncing` (AS-16) and so reads the server facts again
+  (GT-13), once a cycle, at the growing intervals; added to Q364 after
+  the audit.
+- An unasked `Terminated` (the service ended its syncs by itself, with
+  no error) is not a failure: it answers `Keep`, the state is `Stopped`
+  (AS-5), and no restart is ever due, so that account stays stopped
+  until the user acts. The audit raised it; accepted as the design's
+  reading of `Terminated`, and put to the owner under Q364.
+- `Recovering` counts as a response for the state, though it follows an
+  error: it is stored only after a response arrived (SY-6). It does not
+  reset the count (SY-3).
+- A wake starts only a service that stopped. A service that still shows
+  `Running` on a long poll that died with the network gets nothing from
+  the wake: `SyncService::start` does nothing on `Running`, and the
+  restart waits for the poll's own error. The audit raised it; accepted
+  for D107, and left to the platform hooks' `TODO.md` item, with D11's
+  timing for a wake shared by every account.
+
+**Not proved.** That the shell converts every state of both services and
+asks in the order and at the moments above; that an `Error` it reports
+as `Offline` had a transport cause; that it draws a fresh seed from the
+operating system for each delay; that it keeps one timer per account,
+replaces it on `After` and leaves it on `Keep`; that it reads the state
+from the cell when the timer ends; that a restart starts the account's
+own `SyncService` and builds no client and no route (D6); that the timer
+is dropped before the service is stopped at shutdown; that the
+supervisor never overwrites its `Error` with the `Running` of the start
+that spawned it (above), which the audit raised and which stays here,
+since the shell calls `start()` only from the actor's command-loop task
+and nothing in the core sees the race; that the platform hooks report
+every wake; that after a `Ready` the actor starts the service of an
+account whose sync stopped while it waited (stale input (d)).
+
+**Effort.** Small: five decisions over a few enums and one count; SY-2
+needs facts of `pow2`. The ledger entry gives what was measured.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -17876,7 +18272,7 @@ island lands.
 | The marker position (MK-2, MK-3) | `kyubi-ui` | Every registry of accounts with orders below 12 (4,096 of them, each list out of order): the position against the rank in a sorted copy, the same for the list reversed, colours of accounts fewer than eight positions apart differing; registries without a gap up to 40 accounts against `marker_colour`; every removal from every registry of orders below 10; the orders 0 and 8 as neighbours (`tests/core/markers.rs`, 2026-12-07; awaiting Q191); `Marker::new` giving the orders 0 and 8 two colours (`kyubi-ui`'s `accounts.rs`, 2026-12-07) |
 | The n-th room (NV-6, NV-7) | `kyubi-ui` | Not built (2026-12-18, [TODO.md](../TODO.md), "The n-th room's test"), for neither Verus role ([D77](architecture.md#decision-records)), from D104 and Q344's interim reading: every list of up to eight rows, each a space or a room, under every `nth` from 0 to 10, against the rule written apart with the standard library (the `nth - 1`-th of the indices whose row is a room); and through `nav_rows`, a tree with folded and open subspaces and a room under two of them, and the filter's matches, where `alt-n` previews the room the user counts |
 | Account removal (ST-13 to ST-17) | `kyubi-matrix` | Each of the four removals run to its end against the order of the design's numbered list; a second removal refused while one runs; a ticket of another run, account or step changing nothing; a failure at every step of every plan ending the run there; every combination of the key-loss facts (`tests/removal.rs`, 2026-12-07). Each effect path taking its ticket and refusing another step's or another account's handle; a removal deleting the account's secrets, directories, settings and entry and nothing of another account, whose `order` stays; a removal run again over what is gone; a built client's directories deleted once it is dropped (`tests/removal_effects.rs`, 2026-12-07, M6 R6-A) |
-| Account state | `kyubi-matrix` | Every state under every step against tables written from the prose; every run of four events from every state for AS-4 and AS-8; the states entered from `Starting`; the actor's `StateCell` driven through soft and hard rejections from every state the actor enters, publishing the core's answer each time (`tests/account_state.rs`, 2026-12-05); for AS-9 to AS-15, every state under every edge against tables written from the States diagram, and every run of four edges from every state: only an unlock, a resume or a login starts an account, a signed-out account leaves by a login alone, a paused one by a resume, a rejected token or a stop, and no account under another policy than `tor` waits for Tor (`tests/account_edges.rs`, 2026-12-07); the restore at application start takes `at_restore`, `after_bridge` and `after_server_check`, with every entry listed in the state `at_restore` gives it, a paused entry's keys unread, and a `tor` account that holds no lease waiting for Tor once its delay passed (`tests/restore.rs`, 2026-12-07); no actor takes the other edges yet. Open: a running actor against a mock server whose `UnknownToken`, soft and hard, stops sync and sending |
+| Account state | `kyubi-matrix` | Every state under every step against tables written from the prose; every run of four events from every state for AS-4 and AS-8; the states entered from `Starting`; the actor's `StateCell` driven through soft and hard rejections from every state the actor enters, publishing the core's answer each time (`tests/account_state.rs`, 2026-12-05); for AS-9 to AS-15, every state under every edge against tables written from the States diagram, and every run of four edges from every state: only an unlock, a resume or a login starts an account, a signed-out account leaves by a login alone, a paused one by a resume, a rejected token or a stop, and no account under another policy than `tor` waits for Tor (`tests/account_edges.rs`, 2026-12-07); the restore at application start takes `at_restore`, `after_bridge` and `after_server_check`, with every entry listed in the state `at_restore` gives it, a paused entry's keys unread, and a `tor` account that holds no lease waiting for Tor once its delay passed (`tests/restore.rs`, 2026-12-07); no actor takes the other edges yet. For AS-5 as changed and AS-16 (D107, 2026-12-18): `Running` leaves `Offline` and `Error`, no report moves `WaitingForTor`, and a response makes `Starting`, `Syncing`, `Offline` and `Error` `Syncing`, against tables written from D107, and every run of four events with the response among them for AS-4 and AS-8, in `tests/account_state.rs`, amended by the shell's author in the same branch. Open: a running actor against a mock server whose `UnknownToken`, soft and hard, stops sync and sending |
 | Pending invites | `kyubi-matrix` | Random runs of the four inputs against a naive model written from accounts-and-crypto.md's prose: no send without a user input, without history only after a reported failure, no key for two invites; an actor test with a share made to fail that nothing is sent until a choice, that each choice sends once, and that an unknown key and a second outcome do nothing |
 | Verification actions | `kyubi-matrix`, `kyubi-ui` (the panel) | Every pair of a request state and a SAS state against the table; an actor test that a command its step does not take reaches no SDK call, `Cancel` after a finished SAS included; the SDK's own flow driven to each state, checking that every action the table allows there is one the SDK call acts on. For KV-13 to KV-16, written by neither Verus role ([D77](architecture.md#decision-records)): `kyubi-matrix`'s `own_accounts::` tests, every account and other user of four IDs against every list of up to three and a list not read, and every step, action and party against the table, with an actor test that a request to another account of the profile is refused with no key query sent. `verify_direct_room::` (2026-12-13): a request to a user who shares no direct room makes no room and sends nothing, and one with a direct room is sent into it. Open: an actor test that a flow with such an account takes `Cancel` alone, and the wait of D47 once the core decides it ([TODO.md](../TODO.md)) |
 | Poll tally | `kyubi-feature-polls` | Random end events and responses against ruma's `compile_poll_results`, the function matrix-sdk tallies unstable polls with, leaving out timestamps of 0; the cases MSC3381 names: a changed vote, a vote withdrawn with an empty selection, a spoiled vote, a vote after the end, an end by a user who may not end the poll, a second end; for the ballot a toggle sends, random polls, counted selections and answers against a model written with sets, and against the core's own tally: every answer of the ballot, and no other, counts the voter; toggling twice gives the ballot back; the draft check on each of its bounds, and in `kyubi-matrix` an actor test that a draft the core refuses is not sent; for a vote (2026-12-06), random polls, ends, responses, queued responses and back-fill states against a model of the tally's count for one user written apart, a second toggle before the echo that keeps the first answer, and in `kyubi-matrix` actor tests that a vote after a failed back-fill sends nothing, that a second toggle starts from the response still on its way, and that it starts from the tally again once the echo is held; for the back-fill watch (2026-12-07, in `kyubi-matrix`'s `tests/poll_backfill.rs`), every run of up to six steps from ten (ends under the running number, the one before and the one after, waits for the failure count and its neighbours, a vote) and 4,000 runs of sixty steps from a fixed generator, each step against a record of the run kept apart and against PL-20, PL-21 and PL-24; five retries and then only a vote; every second of the first wait's bounds; and the runs the stepping rule was walked through; in the actor (2026-12-07, `kyubi-matrix`'s `tests/polls.rs`), a failed back-fill asked again only after the core's wait (30 to 60 seconds after the first failure, released by the test) and a vote that then goes through, a vote on a failed poll that asks again at once and the next vote that goes through, a wait of a dropped watch that asks nothing of the next watch of the same poll, and a response the room's send queue held before the actor watched it that the next vote starts from; and in `polls.rs`'s unit tests the store's notes, reports and watches in the orders the tasks can bring them: a report before its note, a cancellation before its note, an echo matched by its transaction alone, an echo before the note, the queue's held responses before later notes, the bound on reports no note matched, and a dropped watch's end, wait and events reaching nothing; for a back-fill on the return of sync (2026-12-13, `kyubi-matrix`'s `tests/poll_return.rs`, by neither Verus role, D77), `sync_returned` over every pair of sync states, the list built through a `match` with no wildcard, a failed poll asked for again once after a return, also with its five retries spent, and 4,000 runs of sixty steps of ends, failure waits, votes, returns and return waits from a fixed generator, counting the back-fills each kind asked for against the answer to Q179 written as code, failing on the frozen spec's stubs and passing on the proved bodies; the cases that rest on a reading of [Q286](open-questions.md#for-the-user) are left out, and the actor test with a mock server waits until the actor steps the watch on a return ([TODO.md](../TODO.md)) |
@@ -17908,6 +18304,7 @@ island lands.
 | User colours | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/user_colours.rs`: every seed of two turns over every list of three colours made from six known hues, the nearest round the wheel and the first of two as near; no colour for an empty list; a grey as red |
 | The navigator's sidebar | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `workspace/sidebar_tests.rs`: from each built-in layout, random runs of the shell's layout edits, each `SidebarEdit` asked about and carried out as answered, after each of which the left dock holds the one navigator alone; the two moves, opens, threads, target links, undo, redo, reopening, jumps and a removed account among them. And every answer against a table written from D94, for a left dock that is the sidebar (shown, hidden, zoomed), empty, a split, of two tabs or of another view, with stale IDs |
 | Drops, and previews since D99 (LT-20) | `kyubi-ui` | Not built for either, as open items of [TODO.md](../TODO.md), for neither Verus role ([D77](architecture.md#decision-records)). Drops: `drop_zone` over every point of small panels against a comparison in fractions written from D100; a table of plans for hand-drawn workspaces, with whole groups dragged among them (D102), each carried out by the shell's own steps and compared with the tabs drawn by hand; and random drops, after which the panel set has grown by one only for a room no panel showed, and a dragged group's tabs stand together in their order. Previews: random runs of edits, with the test's own record of which panel is a preview and what ends it by D99 |
+| Sync restarts | `kyubi-matrix` | Written by the shell's author from D107, not from the spec functions, for neither Verus role ([D77](architecture.md#decision-records)), in `tests/sync_restart.rs` in the same branch: every report against a table of D107 (a failure exactly for `Error` and `Offline`), the windows of D107 for counts 0 to 40 and `u32::MAX` over many seeds, every delay within its window and a seed's place in it, the top without a seed, a delay of at least 1 ms for bounds of none, the count raised, held, reset by the list's `Running` and kept by `SettingUp` and `Recovering`, a wake's delay within 0–5 s, `restart_due` and `responded` over every state through a `match` with no wildcard; and the actor's restart against the harness's mock homeserver, an account's network dropped and restored, which syncs again (the `TODO.md` item's done condition) |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
