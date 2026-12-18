@@ -641,71 +641,21 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       and a live session, with what a platform IME does on a focus move
       checked by hand or recorded as untested.
 
-- [ ] The composer as D104 has it
-      ([D92, D104](docs/architecture.md#decision-records)). Today the
-      composer draws the account's user ID as a bordered chip while a
-      draft is typed (`composer`'s row in
-      `crates/kyubi-ui/src/workspace/timeline_view.rs`), which reads as
-      a mention pill, and a direct message's placeholder names the
-      room's alias or room ID (`composer_hint`, from
-      `RoomEntry::address`). Intended outcome: no chip; in a room
-      `RoomEntry::direct` marks, the placeholder names the other
-      members' user IDs, handed to the window as text like `address`
-      (D92: drawn, never in a label, snapshot or log). How many it names
-      before it shortens to "and N more" is chosen when built. Done when
-      a view test shows a draft with no chip and a direct room's
-      placeholder with its member's user ID and no room ID.
-
-- [ ] Timelines use their panel's whole width
-      ([D104](docs/architecture.md#decision-records)). Rows are capped
-      at `MEASURE` (760 px) in `row_frame` and the row buttons
-      (`crates/kyubi-ui/src/workspace/timeline_view.rs`), which leaves a
-      wide panel's right side empty. Intended outcome: the cap goes, the
-      row buttons stay at the row's right edge, and the Suzuri mockups
-      ([docs/design/](docs/design/README.md)) drop the 760 px column.
-      Done when a view test of a wide panel finds a long message
-      wrapping at the panel's width.
-
-- [ ] The timeline's hover background lags (the owner, 2026-12-18),
-      where the room tree's is at once. Cause, read in the source on
-      2026-12-18 and not yet confirmed by a test: the hover style is on
-      the row's inner frame (`row_frame` in
-      `crates/kyubi-ui/src/workspace/timeline_view.rs`), which has no
-      `.id()`. In gpui-pre 0.3.14 a div keeps hover state, and notifies
-      its view on a mouse move, only when it has an id
-      (`src/elements/div.rs`, the `MouseMoveEvent` listener and
-      `hover_state`); without one the hover is only re-evaluated when
-      something else repaints the window. The room tree's rows have the
-      id and the hover on one element. Intended outcome: the hovered
-      element has an id (or the style moves to the outer row, which has
-      one), and own and mention rows, which get no hover today, get one.
-      Every notify re-renders the whole `Workspace` entity, so measure a
-      hover in a long timeline beside a second panel after the fix
+- [ ] The timeline's hover background lags: the live check and a measure
+      (the owner, 2026-12-18). Fixed and tested on 2026-12-18 (bug B3 in
+      [bug-ledger.md](docs/bug-ledger.md)): the row's inner frame in
+      `row_frame` (`crates/kyubi-ui/src/workspace/timeline_view.rs`),
+      which carries the hover style, has an ID, so gpui-pre 0.3.14 keeps
+      its hover state and notifies the view as the pointer reaches it;
+      own and mention rows have a hover too. View test
+      `timeline_look::a_row_s_hover_is_drawn_as_the_pointer_reaches_it`
+      passes (`on-ci.yml` run 50395031791) and fails without the ID (run
+      50395134439, a probe branch since deleted), which confirms the
+      cause. What remains: seeing it at once in the live app, and, since
+      every notify re-renders the whole `Workspace` entity, measuring a
+      hover in a long timeline beside a second panel
       ([plans/performance-and-responsiveness.md](docs/plans/performance-and-responsiveness.md)).
-      Done when a view test that moves the pointer onto a row finds its
-      hover background drawn without any other notify, and the live app
-      shows it at once.
-
-- [ ] A timeline's selection shows only while the timeline has focus
-      (the owner, 2026-12-18). The selected message keeps its
-      background, teal edge and buttons when focus moves to the composer
-      or another panel (`TimelineUi.selected`, drawn regardless of focus
-      in `crates/kyubi-ui/src/workspace/timeline_view.rs`), while the
-      navigator draws its selection only when focused. Proposed outcome:
-      the selection is kept, so `j`/`k` resume from it and a reply still
-      names its message, but drawn only while the timeline panel has
-      focus, with the snapshot saying so. Done when a view test moves
-      focus to the composer and to another panel and finds no selection
-      drawn, and back again finds it where it was.
-
-- [ ] Tabs lead with the room's avatar
-      ([docs/design/README.md](docs/design/README.md), the D92 section:
-      "Tabs lead with 16 px room avatars ... plus a 13 px account avatar
-      when tabs mix accounts"). The tab bar draws the account's avatar
-      for a room's panel (`crates/kyubi-ui/src/workspace/chrome.rs`).
-      Done when a view test of a group with two rooms of one account
-      finds each tab's room avatar (its fallback when it has none), and
-      one with two accounts finds the account avatar too.
+      Done when both are recorded here.
 
 - [ ] The digit chords and `secondary-p` of D104
       ([D104](docs/architecture.md#decision-records),
@@ -739,16 +689,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       palette entry open it, a view test opens a room and the settings
       from it, and its snapshot lists what it offers without Matrix
       identifiers (D25).
-
-- [ ] A second panel on a room resets the first one's list. Read in the
-      source on 2026-12-18, not yet seen in the app: opening a room that
-      another panel shows makes the actor resend its rows as a `Reset`
-      (`resend` in `crates/kyubi-matrix/src/account/actor.rs`), and the
-      window applies the batch to every panel's `ListState` of that room
-      (`crates/kyubi-ui/src/workspace/timeline_list.rs`), so the panel
-      already open may lose its scroll position. Done when a view test
-      opens a room scrolled back in one panel, opens it in a second, and
-      finds the first still where it was.
 
 - [ ] A profile switcher in the title bar
       ([Q347](docs/open-questions.md#for-the-user),
@@ -8656,6 +8596,63 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       retired.
 
 ## Done
+
+- [x] The composer as D104 has it (2026-12-18,
+      [D92, D104](docs/architecture.md#decision-records)). The user-ID
+      chip is gone from `render_composer`
+      (`crates/kyubi-ui/src/workspace/timeline_view.rs`). The actor
+      hands a direct room's other user IDs to the window as text to draw
+      only (`RoomEntry::direct_with`, from the room's direct targets,
+      sorted, an email left out), and `composer_hint` names up to three,
+      then "and N more", in place of the room's address; a direct room
+      whose people are not known keeps its address. View tests
+      `timeline_look::a_direct_room_s_hint_names_its_people` and
+      `timeline_look::a_draft_has_no_user_id_before_it` pass
+      (`on-ci.yml` run 50395031791).
+
+- [x] Timelines use their panel's whole width (2026-12-18,
+      [D104](docs/architecture.md#decision-records)). `MEASURE` is gone
+      from `row_frame` and the row buttons, and the 760 px cap from the
+      adopted mockup (`docs/design/mockups/workspace.html`); the Suzuri
+      proposal's own mockup under `docs/design/proposals/` stays as the
+      proposal's record. View test
+      `timeline_look::a_long_message_wraps_at_its_panel_s_width` finds a
+      row ending at the panel's edge at 1600 and 1000 px and the
+      narrower panel wrapping into more lines (`on-ci.yml` run
+      50395031791).
+
+- [x] A timeline's selection shows only while the timeline has focus
+      (the owner, 2026-12-18). The workspace reads at each frame whether
+      the focused panel's own handle holds GPUI's focus
+      (`Workspace::selection_shown`); the rows of timeline, thread and
+      event panels draw their selected row (background, edge, buttons)
+      only then, keep the selection otherwise, and keep `aria-selected`
+      and the active descendant. The snapshot says so
+      (`selection_shown`; automation protocol 28; `selection-shown` in
+      `kyubi-ctl view`). View test
+      `timeline_look::the_selection_shows_only_while_the_list_has_the_keys`
+      moves the keys to the composer, back with `escape`, to the
+      navigator and back (`on-ci.yml` run 50395031791).
+
+- [x] Tabs lead with the room's avatar (2026-12-18,
+      [docs/design/README.md](docs/design/README.md), the D92 section).
+      A room's tab draws the room's 16 px avatar, or its initials, and
+      the account's 13 px avatar after it only where the group's tabs
+      are of more than one account (`Workspace::tab_avatars` in
+      `crates/kyubi-ui/src/workspace/chrome.rs`). View test
+      `timeline_look::tabs_lead_with_their_room_s_avatar` (`on-ci.yml`
+      run 50395031791).
+
+- [x] A second panel on a room resets the first one's list: not a bug
+      (2026-12-18). The actor's resend is a reset, a batch that replaces
+      the list, and `timeline_batch` already reads each list's place
+      before such a batch and puts it back after
+      (`TimelineLists::anchor` and `restore`, built for rebuilt
+      timelines); the resent rows keep their keys. View test
+      `timeline_look::a_second_panel_on_a_room_keeps_the_first_one_s_place`
+      scrolls a room back, splits it, sends the reset and finds the
+      first list at the same row and offset (`on-ci.yml` run
+      50395031791). Not looked at in the live app.
 
 - [x] Bring the documents up to date with the repository (the owner,
       2026-12-18; done 2026-12-18). [docs/milestones.md](docs/milestones.md)

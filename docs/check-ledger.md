@@ -131,3 +131,61 @@ this ledger existed.
   failure the change cannot reach.
 - **Model**: Claude Opus 5.5 in Claude Code (the change); the failure is
   not in code.
+
+### 2026-12-18, `check.yml` clippy stage and an `on-ci.yml` test run, slip
+
+- **Check**: type check under clippy, `check.yml` run 50390437342, and
+  the build of `on-ci.yml` run 50390462566 (nextest over `kyubi-ui`,
+  `kyubi-automation`, `kyubi-automation-proto`, `kyubi-ctl` and
+  `kyubi-matrix`), both on Linux.
+- **Change under test**: branch `t3/timeline-hover-composer-tabs-polish`
+  at 96b2923c9: a timeline's `selection_shown` in its snapshot, carried
+  into `kyubi-ctl view`.
+- **What failed**: E0425, "cannot find value `selection_shown` in this
+  scope", three times in `crates/kyubi-ctl/src/view.rs`.
+- **Cause**: a `sed` meant for the timeline's arm matched the same
+  `.attr_opt("selected", …)` line in three other panels' arms.
+- **Bug**: none.
+- **Follow-up**: the commit after 96b2923c9 on that branch.
+- **Model**: Claude Opus 5.5, in Claude Code.
+
+### 2026-12-18, clippy `map_unwrap_or` in `chrome.rs`, slip
+
+- **Check**: clippy (pedantic), `check.yml` run 50392306136, Linux.
+- **Change under test**: branch `t3/timeline-hover-composer-tabs-polish`
+  at its fix of `kyubi-ctl view`: the room avatars on tabs.
+- **What failed**: "called `map(_).unwrap_or_default()` on an `Option`
+  value" in `Workspace::tab_avatars`.
+- **Cause**: written as `map` then `unwrap_or_default` where the crate
+  writes `map_or_default`.
+- **Bug**: none.
+- **Follow-up**: the next commit on that branch.
+- **Model**: Claude Opus 5.5, in Claude Code.
+
+### 2026-12-18, `golden_tests::a_timeline_panel_is_pinned`, wrong check
+
+- **Check**: insta snapshot test, `on-ci.yml` run 50392314769, Linux.
+- **Change under test**: the same branch: `selection_shown` added to a
+  timeline's snapshot, its pinned value written by hand, since nothing
+  compiles on the development machine (D93).
+- **What failed**: the snapshot held `selection_shown: false`; the test
+  drew `true`.
+- **Cause**: the hand-written value guessed that the test window had not
+  drawn since the room opened; it had, with the keys on the timeline's
+  own handle.
+- **Bug**: none.
+- **Follow-up**: the next commit on that branch pins `true`.
+- **Model**: Claude Opus 5.5, in Claude Code.
+
+### 2026-12-18, `timeline_look::tabs_lead_with_their_room_s_avatar`, wrong check
+
+- **Check**: view test, `on-ci.yml` run 50392314769, Linux.
+- **Change under test**: the same branch: the room avatars on tabs.
+- **What failed**: "panel 2's tab has its room's avatar".
+- **Cause**: the test opened both rooms from the first timeline, whose
+  opens land in a new group beside it, so each room stood alone in its
+  group and no tab bar was drawn. It now opens them from the navigator
+  and checks they share a group.
+- **Bug**: none.
+- **Follow-up**: the next commit on that branch.
+- **Model**: Claude Opus 5.5, in Claude Code.

@@ -90,6 +90,7 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
                 topic: None,
                 face: kyubi_matrix::account::avatars::Face::default(),
                 address: "#room:example.org".to_owned(),
+                direct_with: Vec::new(),
             };
             model.rooms.push_back(entry.clone());
             model.tab_rooms.push_back(entry);

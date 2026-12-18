@@ -2292,6 +2292,7 @@ impl Workspace {
                 row: r,
                 at: Some((at, loaded)),
                 selected: is_selected,
+                shown: self.selection_shown(p),
                 label: drawn.label,
                 select: Box::new(actions::SelectRow { row: r.key.0 }),
             };
@@ -2331,6 +2332,7 @@ impl Workspace {
             row: r,
             at: Some((at, loaded)),
             selected: is_selected,
+            shown: self.selection_shown(p),
             label,
             select: Box::new(actions::SelectRow { row: r.key.0 }),
         };
