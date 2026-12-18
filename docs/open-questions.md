@@ -3062,6 +3062,35 @@ document in brackets at the end of an entry is the one that raised it.
   [research/2026-12-18-dependency-audit.md](research/2026-12-18-dependency-audit.md).
   Code depends on none of it yet; an answer becomes a D-record.
 
+- **Q364. How soon does an account start its sync again after an error,
+  and does it ever stop trying?** Since D107 an account whose sync
+  stopped on an error starts it again after a delay drawn from a window
+  that doubles with each failure since its last sync response, from 1–2
+  s up to 30–60 s, and keeps trying at 30–60 s for as long as the server
+  accepts its token; a wake from sleep or a network change starts it
+  within 0–5 s. The numbers are suggested. Should the bounds differ (a
+  longer cap sends fewer requests over Tor while a network is down, a
+  shorter one recovers sooner where no platform hook reports the network
+  coming back)? Should an account whose sync keeps failing on something
+  other than the network (a server error, a store error) stop after some
+  attempts and ask the user, so that a dead account is told apart from a
+  slow one? The reversible choice taken: never stop, since a limit can
+  be added later and a stopped account is bug B2 again for a long
+  outage. Added by the specifier of verification.md §45, 2026-12-18,
+  after the spec's audit: only the room list's `Running`, its second
+  response since a start, resets the count, so a server that answers the
+  first sync after each start and fails the next sees the account's
+  restarts slow to 30–60 s. Each such cycle still moves the account from
+  `Error` to `Syncing` (AS-16) and so reads the server facts again
+  (GT-13), once a cycle, now at the growing intervals. Is the reset at
+  the second response right, and is a facts refresh once a cycle right
+  there? Also: an unasked `Terminated` (the service ended its syncs by
+  itself, with no error) is not counted as a failure, so the account is
+  `Stopped` and never restarted until the user acts. Should a
+  `Terminated` that no stop of the actor's asked for count as a failure
+  and arm a restart? [architecture.md, D107; accounts-and-crypto.md,
+  States; verification.md §45]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

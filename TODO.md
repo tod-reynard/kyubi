@@ -1271,7 +1271,13 @@ What M6 built is under Done. What is left of the rules in
       outage item above (offline mode or telling a network failure
       apart, D73). Done when the harness drops an account's network and
       restores it and the account syncs again without a restart of
-      kyubi.
+      kyubi. For the platform hooks (the audit of verification.md §45,
+      2026-12-18): a wake restarts only a service that stopped, so a
+      service still showing `Running` on a long poll that died with the
+      network waits for that poll's own error; a hook that reports a
+      wake may also need to end such a poll, and a wake reaches every
+      account at once, so each account's restart takes its own delay
+      (D11, SY-4).
 
 - [ ] The layout in the shell, what the audit found (audit batches
       [L1](docs/audits/2026-12-16-core-specs/L1.md) and
