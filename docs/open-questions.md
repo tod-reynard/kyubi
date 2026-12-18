@@ -2876,7 +2876,9 @@ document in brackets at the end of an entry is the one that raised it.
   palette entries, action names, documentation) say *pane* for a tab
   group, and should *buffer* name the shared state per (account, room)?
   The glossary would change first (AGENTS.md). [architecture.md,
-  Glossary]
+  Glossary] *Researched 2026-12-18:* the survey of editors and tiling
+  tools and a recommendation are in
+  [plans/terminology.md](plans/terminology.md).
 
 - **Q347. A profile switcher in the window.** The owner asked on
   2026-12-18 for a switcher in the title bar, between the app's name and
@@ -2894,6 +2896,8 @@ document in brackets at the end of an entry is the one that raised it.
   - Is the colour a background on the switcher only, or also on the
     window's edge, so that two windows of two profiles are told apart?
   [architecture.md, D37 and D79; configuration.md, profiles]
+  *Researched 2026-12-18:* prior art, options and a recommendation are
+  in [plans/profile-switcher.md](plans/profile-switcher.md).
 
 - **Q348. What a split opens.** A split today puts a second view of the
   focused panel's room in the new group
@@ -2905,6 +2909,113 @@ document in brackets at the end of an entry is the one that raised it.
   panel, should one key do each, or should a split keep copying the
   room? [architecture.md, D104] *Answered by the user, 2026-12-18:* both
   split keys open the new-tab panel (D105).
+
+- **Q349. Blurring and spoilers on media.** The media plan proposes a
+  room-scope setting `media.spoilers`, ordered `blur` ⊑ `sender` ⊑
+  `show`: `blur` blurs unmarked media and hides marked media until
+  revealed; `sender` (proposed default) hides only what the sender
+  marked; `show` shows everything, with the sender's reason as a
+  caption. An untrusted layer may only move it toward `blur`. To settle:
+  the values and the default; whether `blur` fetches the preview and
+  blurs it locally (the plan's proposal) or fetches nothing until
+  revealed; and whether a reveal is remembered across restarts (MSC4278,
+  released in v1.20, says clients MUST remember a per-item choice,
+  without saying for how long). [plans/media.md, Blur and spoilers]
+
+- **Q350. Which spoiler marks kyubi reads and sends.** No media-spoiler
+  field is in a released spec (2026-12-18). MSC4193 is open with no FCP;
+  Cinny sends and honours its flat unstable keys
+  `page.codeberg.everypizza.msc4193.spoiler` and `….spoiler.reason`,
+  while its proposed stable form is an `m.spoiler` object. MSC3725
+  (content warnings, `town.robin.msc3725.content_warning`, types
+  spoiler, nsfw, graphic, medical) is open and rests on extensible
+  events. Which marks hide media in kyubi? And does kyubi offer "Mark as
+  spoiler" when sending, which puts an unstable identifier on the wire
+  (D23 keeps those off by default; here the user asks per message), and
+  with which key? [plans/media.md, Blur and spoilers]
+
+- **Q351. Which uploads form one gallery.** The plan lays out runs of
+  consecutive uploads as one gallery with a verified layout that uses
+  the panel's width and height. Which runs group: one sender, no other
+  row between, each within how long of the one before, and does a
+  caption end a run? Should kyubi also render MSC4274 galleries now
+  (open MSC; ruma's `unstable-msc4274`, a dependency feature change),
+  and send them later? [plans/media.md, Galleries and runs]
+
+- **Q352. Where a room's media is browsed.** As its own view
+  (`MediaBrowser`, placeable anywhere), in the timeline's sidebar in
+  place of the member list, or both (the plan's proposal: one view the
+  sidebar can hold, on a new key such as `g m`)? And in an encrypted
+  room, where only a client-side filtered timeline finds media, how far
+  back does the browser page by itself before it waits for the user?
+  [plans/media.md, A per-room media browser]
+
+- **Q353. Saving media.** A save dialog every time, or a default folder
+  (a setting)? Should saved files carry the operating system's "from the
+  internet" mark (Windows' `Zone.Identifier`, macOS' quarantine
+  attribute)? How much of the sender's file name is kept, after the core
+  removes path separators, control and bidirectional characters and
+  device names? [plans/media.md, Downloads]
+
+- **Q354. Playing video.** Servers do not make posters of encrypted
+  videos, and Synapse thumbnails no video at all (search snippet), so a
+  poster is the sender's thumbnail or nothing. Should kyubi show the
+  poster and open the video in an external player after a confirmation
+  (the plan's first step), play it in-app through the user's own ffmpeg
+  as D51 and D52 do for HEIC and AVIF, or play it through a media
+  library such as GStreamer or libmpv? [plans/media.md, Video previews]
+
+- **Q355. Preview limits.** The largest encrypted file kyubi downloads
+  whole to make a preview without a click (when the sender gave no
+  thumbnail); the decode limits (`image::Limits`); the per-window budget
+  for decoded images; and whether animated images play on hover or
+  selection only, or always. [plans/media.md, Image previews; Memory and
+  threads]
+
+- **Q356. Profile names and labels.** A profile's name is its file name
+  under `<config>/profiles/` (`^[a-z0-9][a-z0-9_-]{0,31}$`), so names
+  are unique and lower case. Should the switcher show that name only, or
+  a free display label (`profile.label`) beside it? And do creating,
+  renaming and deleting profiles belong in the switcher, with deletion
+  refused while accounts belong to the profile?
+  [plans/profile-switcher.md]
+
+- **Q357. A hidden profile's notifications.** When no window shows a
+  profile and its accounts keep running, are their notifications posted
+  as today, narrowed by a per-profile setting (`profile.when_hidden`:
+  `run`, `quiet`, `stop`, as the plan proposes), and does a click on one
+  switch the current window to that profile or open the profile's own
+  window? Does the switcher show the hidden profiles' unread counts?
+  [plans/profile-switcher.md; Q347]
+
+- **Q358. Values in the log viewer.** Should the log viewer show only
+  D22's outline (event names, field names and types), or let the user
+  reveal the redacted values of named fields for the panel, as
+  `kyubi logs --show` does (the plan's proposal)? A log on screen shows
+  in screenshots and shared screens. [plans/log-viewer.md]
+
+- **Q359. Where the log viewer opens.** In the bottom dock by default
+  (the plan's proposal, beside the work it explains), or in the centre?
+  Either can be moved afterwards (D17). [plans/log-viewer.md]
+
+- **Q360. What "copy as JSONL" copies.** The plan proposes the outline
+  lines `kyubi logs` prints, with values only of the revealed fields,
+  and a clipboard marked like a secret (kept out of clipboard history
+  and cloud sync) whenever a value goes with them. Or should a copy
+  always be the full redacted records? [plans/log-viewer.md]
+
+- **Q361. Changing the log level from the viewer.** Should the viewer
+  set `log.filter` for the running session (a session-scope write and a
+  reloaded `tracing` filter), so `debug` records can be caught without a
+  restart, or stay a reader of what the filter already keeps?
+  [plans/log-viewer.md; D34]
+
+- **Q362. What the docks are called.** Where the user reads them, are
+  the docks the "left dock", "right dock" and "bottom dock" (the
+  terminology plan's proposal, Zed's word), "sidebars" and "the bottom
+  panel" (VS Code's words, which collide with kyubi's *panel*), or
+  something else? The navigator's sidebar (D94) and the timeline's
+  member sidebar keep "sidebar" either way. [plans/terminology.md; Q346]
 
 ## Settled by a test or prototype
 
