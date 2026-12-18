@@ -4914,19 +4914,116 @@ What M6 built is under Done. What is left of the rules in
       job runs on CI with at least one harness per chosen crate and its
       findings are recorded.
 
-- [ ] Audit the dependencies against a written acceptance rule (the
-      owner, 2026-12-18). The owner's leaning: accept a dependency with
-      unsafe or C code beneath it when it is large, actively maintained
-      and itself audited (matrix-rust-sdk is the case: replacing it for
-      purity would be worse), and replace a small or unmaintained crate
-      with kyubi's own verified, pure-Rust code. Intended outcome: the
-      rule written into [dependencies.md](docs/dependencies.md)'s
-      supply-chain policy as proposed, each locked crate of both
-      workspaces sorted by it (with cargo-deny and cargo-vet's data),
-      the crates to replace listed here, and a dated research note in
-      `docs/research/` on which crates are formally verified and whether
-      any fits kyubi. Done when the rule, the sorted list and the note
-      exist.
+Dependency work from the audit of 2026-12-18
+([dependencies.md](docs/dependencies.md#the-audit-of-2026-12-18),
+[research](docs/research/2026-12-18-dependency-audit.md)), under the
+acceptance rule that [Q363](docs/open-questions.md#for-the-user) asks
+the owner to accept. Smallest and riskiest first; nothing here is
+started.
+
+- [ ] Move both lockfiles off yanked versions. `serde`, `serde_core`
+      and `serde_derive` 1.0.229 and `pin-project-lite` 0.2.18 are
+      yanked in `Cargo.lock` and `tor/Cargo.lock` (2026-12-18);
+      cargo-deny only warns. *Intended outcome:* `cargo update -p` to
+      the next non-yanked release of each (serde 1.0.230, published
+      2026-12-08), past the publish-age cooldown. *Done when* `cargo
+      deny check advisories` reports no yanked crate in either
+      workspace.
+
+- [ ] Replace `widestring` with the standard library in
+      `kyubi-automation`. Kyubi makes one call to it
+      (`U16CString::from_str` for an SDDL string,
+      `crates/kyubi-automation/src/lib.rs`), which brings a crate of
+      13,843 lines with 205 unsafe sites and one owner (Watch, last
+      release 2025-10-09). *Intended outcome:* the NUL-terminated UTF-16
+      buffer built with `str::encode_utf16` and a pushed `0`, and the
+      dependency dropped. *Done when* no kyubi manifest declares
+      `widestring` and `kyubi-automation`'s tests pass on Windows CI.
+
+- [ ] Compute blurhashes with kyubi's own code before `blurhash` is ever
+      called. `blurhash` 0.2.3 is declared in `kyubi-media` but not yet
+      used (`use blurhash as _;`), and has had no release since
+      2024-07-23 (Review: stale). *Intended outcome:* the encoding split
+      by D15: the component counts, the quantisation of the DC and AC
+      values to integers and the base83 text in `kyubi-core`, verified
+      over integers; the floating-point DCT over the processed pixels in
+      `kyubi-media` under EX-1, with property tests against the
+      reference algorithm. *Done when* the core function is verified
+      with an `ensures` that the output has the length and alphabet its
+      component counts fix and decodes back to the quantised values, the
+      shell matches the reference on a test corpus, and `blurhash` is no
+      longer declared.
+
+- [ ] Replace `img-parts` with kyubi's own PNG and WebP chunk walks, as
+      a verified island
+      ([verification.md](docs/verification.md#verified-islands)).
+      `img-parts` 0.4.2 (one owner, 2,815 lines, Watch) lists the chunks
+      of every PNG and WebP image kyubi strips before sending, beside
+      kyubi's own JPEG and GIF walks; a chunk it misreads is metadata
+      that leaves the machine. *Intended outcome:* PNG and RIFF/WebP
+      walks (with the chunks inside `ANMF` frames) over bytes inside
+      `kyubi-media`'s island, using Vest's combinators as a technique
+      source or as a dependency if a D-record allows it
+      ([research](docs/research/2026-12-18-verified-rust-crates.md));
+      kyubi's JPEG and GIF walks may move into the same island.
+      *Done when* the walks are verified with `ensures` that the listed
+      parts cover the input exactly once in order or the walk refuses,
+      the pipeline tests pass, and no manifest declares `img-parts`.
+
+- [ ] Decide whether kyubi's own EXIF and video-metadata reading
+      replaces `kamadak-exif` and `nom-exif`. Both have one owner and
+      read every file kyubi strips (Watch: `kamadak-exif` 6,112 lines;
+      `nom-exif` 15,519 lines, medium, and it brings the unmaintained
+      `chrono`). `kamadak-exif` is the re-parser D51 and D52 chose, so
+      replacing it needs a superseding D-record. *Intended outcome:* a
+      measured answer: which tags and boxes kyubi reads from each, and
+      whether a verified TIFF/IFD walk and an ISO-BMFF box walk in the
+      island of the item above cover them. *Done when* the answer is
+      recorded with a D-record, and either the walks replace the crates
+      or each crate has kyubi's own `cargo vet certify`.
+
+- [ ] Audit the keyring crates before a public release. `keyring-core`
+      and its three store crates (`apple-native-keyring-store`,
+      `windows-native-keyring-store`,
+      `zbus-secret-service-keyring-store`) each have one owner and hold
+      the store keys ([D14](docs/architecture.md#decision-records));
+      together they are about 6,600 lines with 21 unsafe sites (Watch).
+      They are thin OS bindings, so the rule keeps them rather than
+      replacing them. *Intended outcome:* kyubi's own review of each
+      locked version, recorded with `cargo vet certify`. *Done when* the
+      four are certified in a committed cargo-vet store (the last item
+      below) and each bump re-certifies by `cargo vet diff`.
+
+- [ ] Certify the stale interface crates kyubi keeps. `secrecy` (286
+      lines), `tower-layer` (596), `tower-service` (377), `eyeball`
+      (1,464) and `raw-window-handle` (1,848, already covered by an
+      import) are in Review for age alone; each is a type or trait that
+      reqwest, matrix-sdk or GPUI requires or a tiny wrapper, so the
+      rule keeps them. *Intended outcome:* each read and certified.
+      *Done when* each locked version passes `cargo vet` from kyubi's
+      store or an import.
+
+- [ ] Deal with the unmaintained transitive crates. Ten carry RustSec
+      `unmaintained` advisories that `just deny` does not report
+      (cargo-deny's default `unmaintained = "workspace"`): `rustybuzz`
+      and `ttf-parser` (GPUI's text stack), `instant` and
+      `rustls-pemfile` (gpui-component), `zvariant`, `zvariant_derive`
+      and `zbus_names` (zbus 5), `chrono` (GPUI, matrix-sdk,
+      `nom-exif`), `paste` (GPUI, `image`, `lofty`, arti) and
+      `humantime` (arti). *Intended outcome:* each tracked through its
+      parent (an upstream issue, or a parent bump that drops it), and
+      `deny.toml` set to `unmaintained = "all"` with a dated `ignore`
+      entry per advisory if Q363 says so. *Done when* each has a
+      recorded route out and the setting is decided.
+
+- [ ] Commit a cargo-vet store for both workspaces. Neither has a
+      `supply-chain/` directory; the audit ran cargo-vet 0.10.3 in a
+      scratch copy with the nine audit sets of its registry, which cover
+      169 root and 94 `tor/` packages fully. *Intended outcome:*
+      `supply-chain/` (root) and `tor/supply-chain/` with those imports,
+      exemptions for the rest, and a CI step running `cargo vet
+      --locked`. *Done when* the step passes on CI and the items above
+      record their certifications there.
 
 ## Feature modules
 
@@ -8596,6 +8693,31 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       retired.
 
 ## Done
+
+- [x] Audit the dependencies against a written acceptance rule (the
+      owner, 2026-12-18; done 2026-12-18). The owner's leaning: accept a
+      dependency with unsafe or C code beneath it when it is large,
+      actively maintained and itself audited (matrix-rust-sdk is the
+      case), and replace a small or unmaintained crate with kyubi's own
+      verified, pure-Rust code. Done: the rule is in
+      [dependencies.md](docs/dependencies.md#acceptance-rule) as
+      proposed, with thresholds for maintenance, size, maintainers,
+      audits, unsafe and FFI, and advisories, and
+      [Q363](docs/open-questions.md#for-the-user) asks the owner to
+      accept or adjust it. Every locked crate of both workspaces (1,191
+      root, 528 `tor/`) is sorted by it in
+      [research/2026-12-18-dependency-audit.md](docs/research/2026-12-18-dependency-audit.md),
+      direct dependencies in full and transitive ones by parent, from
+      the crates.io API and index, the locked source, cargo-deny 0.22.2
+      against a fresh RustSec database (also with `unmaintained` and
+      `unsound` at `"all"`) and cargo-vet 0.10.3 with the nine audit
+      sets of its registry, run in a scratch copy. The summary is in
+      [dependencies.md](docs/dependencies.md#the-audit-of-2026-12-18),
+      the candidates are the items after the Kani item in
+      [Testing and automation](#testing-and-automation), and the
+      verified-crate survey is
+      [research/2026-12-18-verified-rust-crates.md](docs/research/2026-12-18-verified-rust-crates.md).
+      Nothing compiled; no dependency changed.
 
 - [x] The composer as D104 has it (2026-12-18,
       [D92, D104](docs/architecture.md#decision-records)). The user-ID
