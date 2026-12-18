@@ -6,8 +6,14 @@ keys. It covers the account model and lifecycle, how several accounts
 appear in one window, end-to-end encryption for each account, and the
 sharing of room keys between the user's own accounts.
 
-Status: **design only**. Every crate, type, setting and file named here
-is planned. Status labels on each part mean:
+Status: **built in part**, checked 2026-12-18. Several accounts run live
+in one window since milestone M3 (2026-12-01), and cross-signing,
+verification, key backup, MSC4268 invites and the local key pool since
+M5 (2026-12-02 and 2026-12-03);
+[milestones.md](milestones.md#m5-encryption-complete) gives the
+evidence. A crate, type, setting or file named here is not by that alone
+built: what is left is in [TODO.md](../TODO.md). Status labels on each
+part mean:
 
 - **decided**: backed by an accepted decision record in
   [architecture.md](architecture.md#decision-records);

@@ -31,19 +31,19 @@ This file restates neither at length. Verus-specific conventions (pins,
 Status: the workspace exists since milestone M0 (2026-11-29): both
 `Cargo.toml` trees, the lockfiles, `rust-toolchain.toml`,
 `rustfmt.toml`, both `clippy.toml` files, `deny.toml` and the `just`
-recipes, with every crate an empty library. Those files win over this
-file; where they disagree, fix whichever is wrong in the same commit
-([AGENTS.md, Skills](../../AGENTS.md#skills)). What has no code yet
-(actors, the network constructor, logging, tests) is still planned and
-**proposed**. Status words follow
-[AGENTS.md](../../AGENTS.md#changing-the-design): **decided** is backed
-by an accepted D-record, **proposed** is a recommendation, **open** has
-a Q-number, and *verified* means proved by Verus and nothing else. Of
-the records this file cites, D2, D11, D12, D13 and D22 are still
-proposed; D3, D7 and D19 are superseded by D21, D23 and D25, and D12's
-local copy by D46. Versions were checked on 2026-11-28 unless a date
-says otherwise, and [dependencies.md](../dependencies.md) wins on any
-version.
+recipes. Since M1 and M2 (2026-11-30) the crates hold code: the actors,
+the network constructor, logging and the tests
+([milestones.md](../milestones.md), checked 2026-12-18). Those files and
+the code win over this file; where they disagree, fix whichever is wrong
+in the same commit ([AGENTS.md, Skills](../../AGENTS.md#skills)). Status
+words follow [AGENTS.md](../../AGENTS.md#changing-the-design):
+**decided** is backed by an accepted D-record, **proposed** is a
+recommendation, **open** has a Q-number, and *verified* means proved by
+Verus and nothing else. Of the records this file cites, D2, D11, D12,
+D13 and D22 are still proposed; D3, D7 and D19 are superseded by D21,
+D23 and D25, and D12's local copy by D46. Versions were checked on
+2026-11-28 unless a date says otherwise, and
+[dependencies.md](../dependencies.md) wins on any version.
 
 ## Contents
 

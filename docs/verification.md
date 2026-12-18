@@ -10,13 +10,19 @@ verified, against which properties, with which pinned tools, how CI
 enforces it, in what order the proofs get written, and how the limits of
 verification are recorded.
 
-Status: the two verified crates exist, empty, since milestone M0
-(2026-11-29), and `just verify` runs the gate on both. No proof of a
-component exists yet. "Verified" has the glossary meaning from
-[architecture.md](architecture.md#glossary): proved by Verus against a
-written specification. Each design element is marked **decided** (backed
-by a decision record), **proposed** (the recommendation, open to
-revision before code depends on it) or **open** (a question in
+Status (checked 2026-12-18): the two verified crates exist since
+milestone M0 (2026-11-29), and the [summary](#summary) lists the 44
+components proved in them since 2026-11-29, each with its entries in
+[verification-ledger.md](verification-ledger.md); both trusted modules
+are empty. CI runs `just verify` before any commit lands on `master`
+([D93](architecture.md#decision-records)). What is not yet proved, and
+the one-time audit's findings of 2026-12-16, are open items in
+[TODO.md](../TODO.md), under *Verified core*. "Verified" has the
+glossary meaning from [architecture.md](architecture.md#glossary):
+proved by Verus against a written specification. Each design element is
+marked **decided** (backed by a decision record), **proposed** (the
+recommendation, open to revision before code depends on it) or **open**
+(a question in
 [open-questions.md](open-questions.md)).
 
 Every Verus code block in this document is either quoted from the

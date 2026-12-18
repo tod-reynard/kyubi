@@ -8,17 +8,22 @@ guarantees are proved by measurement, and how an agent drives the
 running application the way browser tools let an agent drive a web page,
 without screenshot-and-click computer use.
 
-Status: **design only**. No code, crate, recipe or CI job named here
-exists yet. Each design element is marked **decided** (backed by a
-decision record in [architecture.md](architecture.md#decision-records)),
-**proposed** (the recommendation, open to revision before code depends
-on it) or **open** (a question with a Q-number in
-[open-questions.md](open-questions.md)). The questions this document
-raises are numbered in open-questions.md and listed under
-[Open items](#open-items). An element that depends on one is marked
-"proposed, pending" with its Q-number. "Tested" never means "verified":
-verified means proved by Verus ([glossary](architecture.md#glossary)).
-The Verus side, what is proved and how proofs are kept healthy, is in
+Status: **built in part**, checked 2026-12-18. The end-to-end harness,
+`kyubi-ctl`, the leak harness, the test layers' recipes, CI and
+`just land` exist ([milestones.md](milestones.md) gives when, with
+evidence); [Planned just recipes](#planned-just-recipes) says which
+recipes exist and since when, and what is left is in
+[TODO.md](../TODO.md). Each design element is marked **decided** (backed
+by a decision record in
+[architecture.md](architecture.md#decision-records)), **proposed** (the
+recommendation, open to revision before code depends on it) or **open**
+(a question with a Q-number in [open-questions.md](open-questions.md)).
+The questions this document raises are numbered in open-questions.md and
+listed under [Open items](#open-items). An element that depends on one
+is marked "proposed, pending" with its Q-number. "Tested" never means
+"verified": verified means proved by Verus
+([glossary](architecture.md#glossary)). The Verus side, what is proved
+and how proofs are kept healthy, is in
 [verification.md](verification.md) and is not repeated here.
 
 Under [D18](architecture.md#decision-records) verification reaches as
@@ -133,10 +138,11 @@ inference or a search snippet say so.
 ## Assurance layers for the shell
 
 The layers run from cheapest to most expensive. Each one says what it
-catches, which crates use it, and the one command that runs it. All
-recipes are planned ([Planned just recipes](#planned-just-recipes)).
+catches, which crates use it, and the one command that runs it. Every
+command below exists on 2026-12-18 except `just kani`, a candidate
+([Planned just recipes](#planned-just-recipes)).
 
-| # | Layer | Catches | Crates | Command (planned) |
+| # | Layer | Catches | Crates | Command |
 |---|---|---|---|---|
 | 1 | Types | Wrong account, skipped permission check, mixed-up IDs, ignored results | all shell crates | `just ci` (it compiles) |
 | 2 | Lints | Forbidden constructors and calls, panics on input, unsafe | all | `just clippy` |
@@ -3415,7 +3421,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 
 | Recipe | Runs | Needs |
 |---|---|---|
-| `just fmt` | rumdl, `cargo fmt` on both workspaces, verusfmt, skill mirror | exists today for Markdown; the rest is planned |
+| `just fmt` | rumdl, `cargo verus fmt` on both workspaces, `cargo fmt` on the lint canary and the fuzz crate, verusfmt on the island crates, skill mirror | exists; checked against the justfile on 2026-12-18 |
 | `just clippy` | clippy on both workspaces with warnings denied, lint canaries, `cargo deny check` | toolchain |
 | `just test` | `cargo nextest run --workspace --locked` on both workspaces, snapshot tests through `cargo insta test --check --unreferenced=reject`, then `cargo test --doc` | toolchain, nextest, cargo-insta |
 | `just test-ui` | the GPUI view tests alone, passing `SEED` and `ITERATIONS` through | toolchain |

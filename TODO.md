@@ -8568,15 +8568,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       key (D25). Done when a view test opens each by key and by click
       and runs an action from it.
 
-- [ ] Bring the documents up to date with the repository (the owner,
-      2026-12-18). [docs/milestones.md](docs/milestones.md) still says
-      "M1 is next" while M6 is under way, and other status lines may be
-      as old. Intended outcome: each document's status lines and "built"
-      notes checked against the code and the Done list, and corrected.
-      Done when milestones.md gives each milestone's state with its
-      date, and the other documents' status lines have been read against
-      the code.
-
 - [ ] Spoilers and blur on media ([plan](docs/plans/media.md),
       [Q349, Q350](docs/open-questions.md#for-the-user)). *Problem:* a
       sender can mark media as a spoiler (MSC4193's unstable keys, as
@@ -8674,6 +8665,32 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       retired.
 
 ## Done
+
+- [x] Bring the documents up to date with the repository (the owner,
+      2026-12-18; done 2026-12-18). [docs/milestones.md](docs/milestones.md)
+      said "M1 is next" while M6 was under way. It now gives each
+      milestone's state with its dates and evidence, checked against the
+      code, this Done list, the verification ledger and `git log`: M0
+      done 2026-11-29, M1 and M2 2026-11-30, M3 2026-12-01, M4 2026-12-02
+      and M5 2026-12-03, each with its commits, Done items and what it
+      left as open items; M6 under way since 2026-12-03, each deliverable
+      with its state and the open items that remain, and its exit
+      condition not met. The goals of M0 to M5 are left to the file's
+      history. The document-level status lines of architecture.md,
+      accounts-and-crypto.md, configuration.md, dependencies.md,
+      privacy-and-security.md, testing-and-automation.md,
+      ui-and-keyboard.md, verification.md and the gpui, matrix-sdk and
+      rust companions still said "design only", "no code exists" or
+      "empty library"; each now says what is built, dated 2026-12-18.
+      Also corrected: testing-and-automation.md's layer table and `just
+      fmt` row (every command exists but `just kani`), kyubi-ctl.md's
+      list of what is left (the ref parse and the local release check
+      are done), docs/README.md's line for milestones.md, and a dated
+      note on Q50 that release builds have run since 2026-12-03 with
+      plain `cargo build --release`. Not changed: the in-body "not
+      built" notes, which are dated and specific; the research records;
+      and accepted D-records (D34's "`--set` is planned" stays as
+      written; the flag is built, TODO.md Done).
 
 - [x] The navigator's sidebar (2026-12-17,
       [D94](docs/architecture.md#decision-records),

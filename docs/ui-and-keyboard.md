@@ -6,7 +6,12 @@ composer, themes, and accessibility. It covers requirements R2 and R3
 from
 [architecture.md](architecture.md#requirements).
 
-Status: **design only**. Every element below is marked as one of:
+Status: **built in part**, checked 2026-12-18. The workspace's regions,
+docks, splits, tab groups, previews and drops, the navigator, the
+command palette, which-key, the default keymap, themes and the
+accessibility pass exist ([milestones.md](milestones.md) gives when,
+with evidence), and what is left is in [TODO.md](../TODO.md). Every
+element below is marked as one of:
 
 - **Decided (Dn)**: backed by a decision record in
   [architecture.md](architecture.md#decision-records).

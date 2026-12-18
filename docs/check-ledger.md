@@ -96,3 +96,19 @@ this ledger existed.
 - **Bug**: none known.
 - **Follow-up**: the `TODO.md` item on this test.
 - **Model**: not recorded.
+
+### 2026-12-18, CI's `plan` job on a landing, environment
+
+- **Check**: CI job `plan` of `ci.yml`; run 50389731304, job
+  155464154096, on `ci/landing`.
+- **Change under test**: 167e2ecd4, documentation only (milestones.md
+  and the documents' status lines).
+- **What failed**: the checkout step: "unable to access ... Connection
+  timed out after 300043 milliseconds", then "could not fetch ... from
+  promisor remote". No kyubi code ran.
+- **Cause**: the runner could not reach GitHub during the checkout.
+- **Bug**: none.
+- **Follow-up**: landed again once, unchanged but for this entry
+  (AGENTS.md, Committing).
+- **Model**: Claude Opus 5.5 in Claude Code wrote the change; the
+  failure is not in it.
