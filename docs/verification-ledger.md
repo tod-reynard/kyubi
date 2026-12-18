@@ -32833,3 +32833,327 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: the worked examples needed only
   `reveal_with_fuel(spec_nth_room, 6)`, one more than the longest list.
+
+### 2026-12-18, Sync restarts, not verified
+
+- **Component and properties**:
+  [45. Sync restarts](verification.md#45-sync-restarts), the new module
+  `kyubi-core::sync_restart`, a new component for
+  [D107](architecture.md#decision-records) and bug B2
+  ([bug-ledger.md](bug-ledger.md)). Attempted: SY-1 to SY-10 (a failure
+  arms a restart, the window, the count, a wake, when a restart is due,
+  a response, D107's bounds, accounts apart, totality, and, added after
+  the audit, never at once). Specified and frozen, audited, amended and
+  frozen again; none is proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-5`, as the verus-specifier (D71),
+  in a Claude Code subagent of the T3 Code thread that writes the
+  shell's side, in that thread's worktree and branch. The definition
+  asks for effort high; the harness ran the session with a
+  reasoning-effort setting of 15. No switch of model, and the advisor
+  tool was not called.
+
+- **Size**: one file, `sync_restart.rs`: two constants (`RESTART_BOUNDS`
+  and, since the second freeze, `RESTART_TOP_FLOOR_MS`), two structs and
+  an enum, seven public functions with stub bodies (`Restarts::new`,
+  `Restarts::failures`, `after_report`, `after_response`, `after_wake`,
+  `restart_due`, `responded`; `new` returns no failure, which is its
+  whole answer), eleven specification functions and eleven lemmas with
+  empty bodies (nine of each at the first freeze; the second added
+  `spec_doubled`, `spec_resets`,
+  `lemma_sy10_a_failure_never_restarts_at_once` and
+  `lemma_sy3_only_running_resets_the_count`); three `Debug` impls in
+  `fmt.rs`. Lines are for the prover's entry to count.
+
+- **Effort**: one session from 21:20 UTC; the commit's time is its end.
+  Nothing compiled on the machine (D93). CI's run of the first commit of
+  the frozen spec (run 50395897132, `kyubi-core` with `--no-cheating`):
+  it type-checked and passed the well-formedness checks, and gave 4454
+  verified and 17 errors, all expected: the six stubs of this module
+  that their contracts refuse (`failures`, `after_report`,
+  `after_response`, `after_wake`, `restart_due`, `responded`), its nine
+  lemmas with empty bodies, and component 18's `after_sync` and
+  `after_sync_response` (the next entry). `Restarts::new` verified. The
+  clippy job of the same push (run 50395897111) failed on
+  `failures(&self)` (check ledger, 2026-12-18), so the commit was
+  amended before its audit to take `self`; the amended commit,
+  cf5156d64, is the first frozen spec (CI run 50398061042: 4454
+  verified, the same 17 expected errors; check run 50398061275 passed).
+  After the audit the same session amended the spec in a second
+  frozen-spec commit on top of it (subject "Amend the frozen spec of
+  sync restarts and account state after its audit"); CI's results for it
+  are under *Notes*.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: as verification.md §45 lists them. SY-1 the
+  literal clause naming `Error` and `Offline`, and the clause that every
+  other report returns its `Restarts` with `Keep`; SY-2 the window
+  clauses of `after_report` by TM-9's formula,
+  `lemma_sy2_the_window_doubles_up_to_the_cap` (the recurrence, where
+  `spec_top` is closed-form), `lemma_sy2_the_window_never_shrinks`,
+  `lemma_sy2_the_window_reaches_the_cap`,
+  `lemma_sy2_every_delay_of_the_window_is_some_seeds` and
+  `lemma_sy2_without_a_seed_never_sooner`; SY-3 the count's literal
+  clauses, `after_response`'s two clauses told by `ListState::Running`
+  and `lemma_sy3_only_running_resets_the_count`; SY-4 `after_wake`'s
+  literal clauses and `lemma_sy4_every_wake_delay_is_some_seeds`; SY-5
+  `restart_due`'s list of states, its clause by the gate's phases and
+  its clause that a due state syncs or sends; SY-6 `responded`'s two
+  lists; SY-7 `lemma_sy7_the_windows_of_d106` and
+  `lemma_sy7_a_restart_of_d106_is_never_at_once`, in values; SY-8
+  `lemma_sy8_near_seeds_come_back_apart`; SY-9 the signatures; SY-10 the
+  literal clause of `after_report` that a failure's delay is at least 1
+  and `lemma_sy10_a_failure_never_restarts_at_once`, with the bounds of
+  none in values.
+
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Slips, each a change to a body once it is written. Of
+  `after_report`: (1) `Offline` answers `Keep`; (2) the window of
+  `n + 1` is used; (3) the bottom is none; (4) `first_ms << n` in `u32`,
+  which overflows or panics from `n = 32`; (5) the count wraps at
+  `u32::MAX`; (6) the count is not raised; (7) without a seed the bottom
+  is answered; (8) `Running` resets the count; (9) the seed is taken
+  modulo the top, not the width. Of `after_response`: (10) the count is
+  left on `Running`. Of `after_wake`: (11) it answers `Keep` when
+  nothing failed; (12) it resets the count; (13) its delay is drawn from
+  the failure window. Of `restart_due`: (14) `Syncing` is left out; (15)
+  `Starting` is put in. Of `responded`: (16) `Recovering` is left out;
+  (17) `Init` is put in. Misreadings, each applied to the specification
+  functions and the body together: (18) SY-1, `Terminated` is a failure:
+  the literal clause naming `Error` and `Offline`; (19) SY-2, `n` counts
+  the failure itself: the window clauses, which name `spec_top` of the
+  count before; (20) SY-2, the window's bottom is none:
+  `lemma_sy7_the_windows_of_d106`,
+  `lemma_sy7_a_restart_of_d106_is_never_at_once` and the recurrence
+  lemma's bottom; (21) SY-2, the cap bounds the bottom, so the top
+  reaches twice the cap: the recurrence lemma and the values; (22) SY-2,
+  an account gives up after ten failures (`Keep`): the first clause,
+  which holds for every count; (23) SY-2, without a seed the bottom: the
+  window clause for `None` and `lemma_sy2_without_a_seed_never_sooner`;
+  (24) SY-3, `Running` is a response: the clause that every other report
+  returns its `Restarts`; (25) SY-4, a wake resets the count:
+  `r.0 == restarts`; (26) SY-4, the wake window starts at half of
+  `wake_ms`: the literal clause and
+  `lemma_sy4_every_wake_delay_is_some_seeds`; (27) SY-5, `WaitingForTor`
+  is due: the literal list (the clause that a due state syncs or sends
+  does not tell it); (28) SY-6, `Init` is a response: the literal lists;
+  (29) SY-8, the seed is mixed with the count: the window clause by
+  TM-9's formula. Added with the second freeze, slips: (30) of
+  `after_response`, every state `responded` accepts resets the count;
+  (31) of `after_report`, the top is not floored, so bounds of none give
+  a delay of none. Misreadings: (32) SY-3, every response resets the
+  count (`spec_resets` read as `spec_responded`): the clause
+  `list != ListState::Running ==> r == restarts` and
+  `lemma_sy3_only_running_resets_the_count`; (33) SY-10, the floor is 1
+  on the top, so the bottom can be none: the literal clause that the
+  delay is at least 1 and the values of
+  `lemma_sy10_a_failure_never_restarts_at_once`; (34) SY-10, the floor
+  is put on `first_ms` before the cap, so a cap of none gives a top of
+  none: the same lemma's values for bounds of none.
+
+- **Second check**: the row "Sync restarts" of verification.md's
+  *Property tests in the shell*: `kyubi-matrix`'s
+  `tests/sync_restart.rs`, written by the shell's author from D107, not
+  from the spec functions (D77), in the same branch. It does not exist
+  at this commit. No `TODO.md` item was opened for it, at the thread's
+  word.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. Verus takes the `const` of a
+  struct type (`RESTART_BOUNDS`) and names its fields in lemmas.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the specifier checked it against D107, D11, D6, D73,
+  Q364 and B2; against TM-9's `delay_in`, GT-13's `refresh_due`, NT-10's
+  three list states and PL-26's `sync_returned`; against matrix-sdk-ui
+  0.20.0's `sync_service.rs` (`spawn_supervisor_task`,
+  `SyncServiceInner::start`, `SyncService::start`) and
+  `room_list_service/mod.rs` and `state.rs`, read in the locked registry
+  source; and against the shell's calling rule the thread gave and the
+  actor's `StateCell` as it stands. The component is not on the
+  high-stakes list: it decides when an account's own sync is started
+  again on its own client and route, not what leaves the machine, what
+  is shown or what is kept secret.
+
+  Audited on 2026-12-18 by the `verus-auditor` (D89), Fable 5.2 at
+  effort high, on the first frozen spec, cf5156d64, for this component
+  and the next entry's together. Its findings and the answers, the
+  changes frozen again in the second frozen-spec commit:
+
+  - A1 (wrong, medium): a sync report moved `WaitingForTor` as it moves
+    `Starting`, so a Tor account whose bridge was down could reach
+    `Syncing`, `Offline` or `Error` on a report with its gate closed,
+    where a restart is due (SY-5), against D6; only
+    `after_bridge(.., Ready)` should leave it, to `Starting`. Changed:
+    AS-5 (the next entry).
+  - A2 (doubt, medium): a sync response reset the count, so a server
+    that answers the first sync after each start and fails the next kept
+    the account restarting every 1–2 s. Changed:
+    `after_response(restarts, list: ListState)`, which the shell asks
+    for every list state, resets the count exactly on the list's
+    `Running` (its second response since a start) and leaves it
+    otherwise (SY-3, `spec_resets`); `responded` still says when the
+    state is stepped with `after_sync_response`. Q364 now asks whether
+    the reset at the second response is right, and notes that the facts
+    refresh of GT-13 still comes once a cycle, at the growing intervals.
+  - A3: an unasked `Terminated` leaves the account `Stopped` for good.
+    Accepted as the design's reading of `Terminated`; Q364 asks the
+    owner whether a `Terminated` outside a stop should count as a
+    failure.
+  - A4: a wake does nothing for a service that still shows `Running` on
+    a long poll that died with the network. Accepted for D107; recorded
+    in §45's readings and in the `TODO.md` item on lost networks and
+    sleep, for the platform hooks, with D11.
+  - A5 (weak, low): bounds with a `first_ms` of none gave delays of
+    none. Changed: every window's top is floored at 2 ms
+    (`RESTART_TOP_FLOOR_MS`), so every failure's delay is at least 1 ms
+    for any bounds; the bounds stay a parameter, D107's windows are
+    unchanged, and the floor is a property of its own, SY-10.
+  - A6: without a seed every account restarts at the same instant.
+    Accepted, as for the avatars' delays without a seed; §45's reading
+    said "not a fixed spread shared by every account", which was wrong,
+    and now says that it is one.
+  - A7: the SDK's order in which the supervisor sets `Error` before
+    `start` sets `Running` stays under *Not proved*; the shell calls
+    `start()` only from the actor's command-loop task.
+
+  The auditor's notes on the shell are the thread's. While amending, the
+  specifier also corrected §45's note on the room list: after an error
+  the first response stores `SettingUp` or `Recovering`, not
+  `Recovering` or `Running` as the first freeze said
+  (`StateMachine::next`, read again in the locked source).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the seven bodies and the nine lemmas, the
+  verus-prover's; and what section 45 lists under "Not proved".
+
+- **Notes**: the property prefix is `SY-`, not `SR-` as the brief had
+  it: `SR-` is the settings resolver's (component 2). The source leaves
+  an order open that the shell may meet: the supervisor task that
+  `SyncService::start` spawns could set `Error` before `start` sets
+  `Running`, leaving a service that shows `Running` with no loop, on
+  which a later `start()` does nothing. CI on the second frozen spec:
+  not yet run at that commit; the commit after it records them.
+
+### 2026-12-18, Account state (a sync response, D107), not verified
+
+- **Component and properties**:
+  [18. Account state](verification.md#18-account-state), amended for
+  [D107](architecture.md#decision-records): AS-5 changed (the service's
+  `Running` leaves `Offline` and `Error` as they are) and AS-16 added
+  (`after_sync_response`); `StepModel` gains `Response`, and the
+  statements of AS-4, AS-6, AS-8 and AS-15 hold over runs with it
+  unchanged. A lemma of AS-16 over the wider machine is in `edges`.
+  Specified and frozen; after the audit AS-5 was changed again (no sync
+  report moves `WaitingForTor`) and frozen again, with a lemma of it
+  over the wider machine in `edges`. Not proved: `after_sync`'s body
+  still moves `Offline` and `Error` to `Syncing` on `Running`, and moves
+  `WaitingForTor`, which its contract now refuses, and
+  `after_sync_response` is a stub. The three new lemmas and
+  `lemma_as5_sync_reports` as restated verified with empty bodies in
+  CI's run of the frozen spec (run 50395897132), and every proof of AS-1
+  to AS-15 still verified with the new `StepModel` variant: the run's
+  only errors in this component were the two bodies.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as the entry before this one.
+
+- **Model and effort**: as the entry before this one: the same session.
+
+- **Size**: `account_state.rs`: one specification function, one public
+  function with a stub body, two lemmas, a variant of `StepModel`, and
+  AS-5's statements changed in `spec_after_sync`, `after_sync` and
+  `lemma_as5_sync_reports` (twice: for D107, and after the audit for
+  `WaitingForTor`); `edges.rs`: two lemmas
+  (`lemma_as16_only_a_response_brings_sync_back_among_all_edges` and,
+  after the audit,
+  `lemma_as5_a_waiting_account_reaches_the_network_only_through_its_bridge`)
+  and documentation.
+
+- **Effort**: the entry before this one gives the session.
+
+- **Exec bugs a failed proof exposed**: none yet. `after_sync`'s body is
+  the old rule, which the changed contract is expected to refuse for
+  `Running` from `Offline` and `Error`: that failure is the change
+  showing, not a bug.
+
+- **Second statements**: AS-5 the clauses of `after_sync` that no report
+  leads to `Syncing` from `Offline` or `Error`, that a report leads to
+  `Syncing` only from `Syncing`, or on `Running` from `Starting`, and
+  that `WaitingForTor` stays under every report;
+  `lemma_as5_sync_reports` restated; and
+  `lemma_as5_a_waiting_account_reaches_the_network_only_through_its_bridge`
+  (over every edge); AS-16 the two literal clauses of
+  `after_sync_response`, `lemma_as16_a_response_shows_sync_works`,
+  `lemma_as16_only_a_response_brings_sync_back` (over the four steps)
+  and `lemma_as16_only_a_response_brings_sync_back_among_all_edges`
+  (over every edge).
+
+- **Mutants**: planned for the independent mutation pass (D84). Slips:
+  (1) the body as it stands, `Running` moving `Offline` to `Syncing`;
+  (2) a response moves `WaitingForTor` to `Syncing`; (3) a response
+  leaves `Starting`; (4) a response moves `Stopped` to `Syncing`.
+  Misreadings, each applied to the specification function and the body
+  together: (5) AS-5, `Running` leaves `Starting` as it is too: the
+  literal `match` clause of `after_sync`; (6) AS-5, `Running` still
+  moves `Error` (only `Offline` kept): the clause that no report leads
+  to `Syncing` from `Offline` or `Error`, and
+  `lemma_as16_only_a_response_brings_sync_back`; (7) AS-16, a response
+  restarts a stopped account: the literal list and the clause that a
+  response never starts an account; (8) AS-16, a response from
+  `WaitingForTor` syncs: the literal list. Added with the second freeze:
+  slip (9), the body as it stands, `Running` moving `WaitingForTor` to
+  `Syncing`; misreading (10), AS-5, a report moves `WaitingForTor` as it
+  moves `Starting`: the literal clause
+  `current == AccountState::WaitingForTor ==> next == current` and the
+  lemma over every edge.
+
+- **Second check**: the row "Account state" of verification.md's
+  *Property tests in the shell*: `kyubi-matrix`'s
+  `tests/account_state.rs`, to be amended for AS-5 and AS-16 by the
+  shell's author from D107 in the same branch; `tests/account_edges.rs`
+  encodes `Running` moving `Offline` and `Error` to `Syncing` in its
+  tables too and needs the same change. Since the second freeze both
+  also encode a report moving `WaitingForTor`
+  (`a_sync_report_moves_only_a_live_account` counts it as live) and need
+  that changed too. Neither is amended at the specifier's commits.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as the entry before this one; audited with it (D89),
+  by the `verus-auditor`, Fable 5.2 at effort high. Its finding A1
+  (wrong, medium) is this component's: a sync report moved
+  `WaitingForTor`, so a Tor account waiting for its bridge could reach
+  `Syncing`, `Offline` or `Error` with its gate closed, and a restart
+  could be due (SY-5), against D6. Answered by changing AS-5: no report
+  moves `WaitingForTor` (`spec_after_sync`, `after_sync`'s contract and
+  `lemma_as5_sync_reports`), and the new lemma in `edges` states that
+  from `WaitingForTor` no edge leads to `Syncing`, `Offline` or `Error`,
+  and the one that leads to a state that syncs or sends is `Ready` under
+  `tor`, to `Starting`. AS-8's statements were checked and hold
+  unchanged (the actor's steps never entered `WaitingForTor`), as do
+  AS-11's and the run lemmas of AS-15. The other findings, A2 to A7, are
+  the entry before's. Not on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: `after_sync`'s and `after_sync_response`'s
+  bodies, the verus-prover's.
+
+- **Notes**: no lemma statement of AS-1 to AS-15 had to change for the
+  new step; their docs now say "four steps" where they said three, and
+  `lemma_as15_the_three_steps_are_as_they_were` keeps its name.

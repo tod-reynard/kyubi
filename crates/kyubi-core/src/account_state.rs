@@ -4,11 +4,13 @@
 //! the actor takes from one state to the next.
 //!
 //! Component 18 of [verification.md](../../../docs/verification.md),
-//! properties AS-1 to AS-8. The actor holds one [`AccountState`], which
-//! starts as [`at_start`] says, and changes it only by asking one of three
-//! functions here (D15, D18):
+//! properties AS-1 to AS-8 and AS-16. The actor holds one [`AccountState`],
+//! which starts as [`at_start`] says, and changes it only by asking one of
+//! four functions here (D15, D18):
 //!
 //! - [`after_sync`], when matrix-sdk-ui's sync service reports its state;
+//! - [`after_sync_response`], when the account's room list shows that a sync
+//!   response arrived (D107, added 2026-12-18);
 //! - [`after_unknown_token`], when matrix-sdk reports
 //!   `SessionChange::UnknownToken` with the server's `soft_logout` flag
 //!   ([accounts-and-crypto.md](../../../docs/accounts-and-crypto.md#token-refresh-and-server-side-sign-out));
@@ -20,7 +22,7 @@
 //!
 //! [`AccountState`] is the plain enum of that document's States diagram,
 //! with the two states the actor had of its own, `Error` and `Stopped`.
-//! `lemma_as8_the_states_the_actor_enters` says which states the three
+//! `lemma_as8_the_states_the_actor_enters` says which states the four
 //! steps reach.
 //!
 //! The diagram's other edges are the submodule `edges` (AS-9 to AS-15,
@@ -30,7 +32,7 @@
 //! support ([`after_server_check`]) and signing in again
 //! ([`sign_in_again`], [`after_sign_in`]). They are the user's and the
 //! actor's own events, and no actor takes them yet. What AS-4, AS-6 and AS-8
-//! say of "every step" is said of the three steps above.
+//! say of "every step" is said of the four steps above.
 use crate::gate::SyncPhase;
 use vstd::prelude::*;
 
@@ -72,20 +74,42 @@ pub closed spec fn spec_signed_out(state: AccountState) -> bool {
 
 /// AS-5. The state after the sync service reported its state. A report
 /// moves only an account that syncs or sends: to `Syncing` when sync runs,
-/// to `Offline` or `Error` when it stopped on a network error or on another
-/// one, and to `Stopped` when it ended by itself. An idle service has not
-/// started, or the actor stopped it, and that changes nothing.
+/// unless it is `Offline` or `Error`, to `Offline` or `Error` when it
+/// stopped on a network error or on another one, and to `Stopped` when it
+/// ended by itself. An idle service has not started, or the actor stopped
+/// it, and that changes nothing. The service reports `Running` when it is
+/// started, before any request, so `Running` does not show that sync works
+/// again after it stopped: a response does (AS-16, D107). A Tor account
+/// waiting for its bridge is not moved by a report either (changed
+/// 2026-12-18 after the audit): only its bridge's `Ready` moves it, to
+/// `Starting`, where the actor's own start runs (AS-11).
 pub closed spec fn spec_after_sync(current: AccountState, report: SyncReport) -> AccountState {
-    if !spec_syncs_or_sends(current) {
+    if !spec_syncs_or_sends(current) || current is WaitingForTor {
         current
     } else {
         match report {
             SyncReport::Idle => current,
-            SyncReport::Running => AccountState::Syncing,
+            SyncReport::Running => if current is Offline || current is Error {
+                current
+            } else {
+                AccountState::Syncing
+            },
             SyncReport::Offline => AccountState::Offline,
             SyncReport::Error => AccountState::Error,
             SyncReport::Terminated => AccountState::Stopped,
         }
+    }
+}
+
+/// AS-16. The state after a sync response arrived: an account that is
+/// starting, syncing, offline or stopped on an error syncs, and every other
+/// state is as it was. A Tor account waiting for its bridge keeps waiting:
+/// its connect gate is closed, and the response was in flight before.
+pub closed spec fn spec_after_sync_response(current: AccountState) -> AccountState {
+    if current is Starting || current is Syncing || current is Offline || current is Error {
+        AccountState::Syncing
+    } else {
+        current
     }
 }
 
@@ -120,6 +144,7 @@ pub closed spec fn spec_sync_phase(state: AccountState) -> SyncPhase {
 pub open spec fn spec_step(state: AccountState, event: StepModel) -> AccountState {
     match event {
         StepModel::Sync(report) => spec_after_sync(state, report),
+        StepModel::Response => spec_after_sync_response(state),
         StepModel::UnknownToken { soft_logout } => spec_after_unknown_token(state, soft_logout),
         StepModel::Stop => spec_after_stop(state),
     }
@@ -137,7 +162,7 @@ pub open spec fn spec_run(start: AccountState, events: Seq<StepModel>) -> Accoun
 }
 
 /// AS-8. The states the actor enters today: the state it starts in and
-/// those the three steps lead to.
+/// those the four steps lead to.
 pub closed spec fn spec_entered(state: AccountState) -> bool {
     state is Starting || state is Syncing || state is Offline || state is Error
         || state is SoftLoggedOut || state is SignedOut || state is Stopped
@@ -182,8 +207,11 @@ pub enum SyncReport {
     Idle,
     /// `Running`: sync runs.
     Running,
-    /// `Offline`: sync stopped on a network error and the service waits for
-    /// the server to answer again.
+    /// `Offline`: sync stopped on a network error. The service's offline
+    /// mode, which reports it, is unused (D73); the shell reports as `Offline`
+    /// an `Error` whose cause is a failed transport, one with no HTTP
+    /// response (matrix-sdk's `HttpError::Reqwest`, which its retry logic
+    /// calls `RetryKind::NetworkFailure`, D107).
     Offline,
     /// `Error`: one of the service's syncs ended on an error.
     Error,
@@ -196,6 +224,8 @@ pub enum SyncReport {
 pub ghost enum StepModel {
     /// The sync service reported its state ([`after_sync`]).
     Sync(SyncReport),
+    /// A sync response arrived ([`after_sync_response`]).
+    Response,
     /// The homeserver rejected the access token ([`after_unknown_token`]).
     UnknownToken {
         /// The server's `soft_logout` flag.
@@ -268,27 +298,45 @@ pub fn after_unknown_token(current: AccountState, soft_logout: bool) -> (next: A
 /// Decides the state of an account after its sync service reported its
 /// state, from the account's state when the report arrived.
 ///
-/// - AS-5: a report moves only an account that syncs or sends (AS-2). Such
-///   an account is `Syncing` after `Running`, `Offline` after `Offline`,
+/// - AS-5: a report moves only an account that syncs or sends (AS-2) and is
+///   not waiting for its Tor bridge. Such an account is `Syncing` after
+///   `Running`, unless it is `Offline` or `Error`, which `Running` leaves as
+///   they are: the service reports `Running` when it is started, before any
+///   request (D107, changed 2026-12-18). It is `Offline` after `Offline`,
 ///   `Error` after `Error` and `Stopped` after `Terminated`, and `Idle`
 ///   leaves it where it was. An account that is locked, paused,
 ///   unsupported, signed out or stopped stays as it is under every report:
-///   a report never starts an account again.
+///   a report never starts an account again. A Tor account waiting for its
+///   bridge stays waiting under every report (changed 2026-12-18 after the
+///   audit, D6): its connect gate is closed, and only the bridge's `Ready`
+///   moves it.
 /// - AS-4: so a signed-out account stays signed out, whatever the sync
 ///   service reports after the token was rejected.
 /// - AS-3: the function has no precondition and never panics.
 pub fn after_sync(current: AccountState, report: SyncReport) -> (next: AccountState)
     ensures
         next == spec_after_sync(current, report),
-        // AS-5. Only an account that syncs or sends is moved.
+        // AS-5. Only an account that syncs or sends, and does not wait for
+        // its Tor bridge, is moved.
         !spec_syncs_or_sends(current) ==> next == current,
-        spec_syncs_or_sends(current) ==> match report {
+        current == AccountState::WaitingForTor ==> next == current,
+        spec_syncs_or_sends(current) && current != AccountState::WaitingForTor ==> match report {
             SyncReport::Idle => next == current,
-            SyncReport::Running => next == AccountState::Syncing,
+            SyncReport::Running => next == (if current is Offline || current is Error {
+                current
+            } else {
+                AccountState::Syncing
+            }),
             SyncReport::Offline => next == AccountState::Offline,
             SyncReport::Error => next == AccountState::Error,
             SyncReport::Terminated => next == AccountState::Stopped,
         },
+        // AS-5. No report brings sync back from `Offline` or `Error`: only a
+        // response does (AS-16).
+        current == AccountState::Offline || current == AccountState::Error ==> next
+            != AccountState::Syncing,
+        next == AccountState::Syncing ==> current == AccountState::Syncing || (report
+            == SyncReport::Running && current == AccountState::Starting),
         // AS-5. A report never starts an account again.
         spec_syncs_or_sends(next) ==> spec_syncs_or_sends(current),
         // AS-4. Signed out stays.
@@ -314,6 +362,39 @@ pub fn after_sync(current: AccountState, report: SyncReport) -> (next: AccountSt
         | AccountState::SignedOut
         | AccountState::Stopped => current,
     }
+}
+
+/// Decides the state of an account after a sync response arrived: the
+/// account's room list stored a state that only a successful response
+/// leads to (`sync_restart::responded`).
+///
+/// - AS-16: `Starting`, `Syncing`, `Offline` and `Error` become `Syncing`,
+///   and every other state is as it was, `WaitingForTor` included. So
+///   `Syncing` after `Offline` or `Error`, the facts refresh of GT-13 and a
+///   poll's return (`sync_returned`, PL-26) follow a sync that works, not a
+///   restart attempt (D107).
+/// - AS-4: a signed-out account stays signed out. AS-8: a response never
+///   starts an account that does not sync or send, nor stops one that does.
+/// - AS-3: the function has no precondition and never panics.
+pub fn after_sync_response(current: AccountState) -> (next: AccountState)
+    ensures
+        next == spec_after_sync_response(current),
+        // AS-16, told by states.
+        current == AccountState::Starting || current == AccountState::Syncing || current
+            == AccountState::Offline || current == AccountState::Error ==> next
+            == AccountState::Syncing,
+        current == AccountState::Locked || current == AccountState::WaitingForTor || current
+            == AccountState::Paused || current == AccountState::Unsupported || current
+            == AccountState::SoftLoggedOut || current == AccountState::SignedOut || current
+            == AccountState::Stopped ==> next == current,
+        // AS-8. A response never starts an account again.
+        spec_syncs_or_sends(next) <==> spec_syncs_or_sends(current),
+        // AS-4. Signed out stays.
+        spec_signed_out(current) ==> next == current,
+{
+    // A stub (D71): the verus-prover writes the body. It changes nothing,
+    // which the contract refuses for `Starting`, `Offline` and `Error`.
+    current
 }
 
 /// Decides the state of an account whose actor was shut down.
@@ -351,8 +432,9 @@ pub fn after_stop(current: AccountState) -> (next: AccountState)
 ///
 /// AS-7: `Syncing`, `Offline` and `Error` are the phases of the same name,
 /// and no other state is one of the three. So the facts are read again
-/// exactly when a step leads to `Syncing` from `Offline` or `Error`. AS-3:
-/// the function has no precondition and never panics.
+/// exactly when a step leads to `Syncing` from `Offline` or `Error`, which
+/// since 2026-12-18 only a sync response does (AS-5, AS-16). AS-3: the
+/// function has no precondition and never panics.
 pub fn sync_phase(state: AccountState) -> (phase: SyncPhase)
     ensures
         phase == spec_sync_phase(state),
@@ -426,20 +508,57 @@ pub proof fn lemma_as4_signed_out_stays(state: AccountState, event: StepModel)
 {
 }
 
-/// AS-5. Sync reports: a report moves only a state that syncs or sends, and
-/// there it says where sync stands. No report leads to a state that syncs
-/// or sends from one that does not.
+/// AS-5. Sync reports: a report moves only a state that syncs or sends and
+/// does not wait for its Tor bridge, and there it says where sync stands. No
+/// report leads to a state that syncs or sends from one that does not.
 pub proof fn lemma_as5_sync_reports(current: AccountState, report: SyncReport)
     ensures
         !spec_syncs_or_sends(current) ==> spec_after_sync(current, report) == current,
-        spec_syncs_or_sends(current) ==> spec_after_sync(current, report) == (match report {
+        current is WaitingForTor ==> spec_after_sync(current, report) == current,
+        spec_syncs_or_sends(current) && !(current is WaitingForTor) ==> spec_after_sync(
+            current,
+            report,
+        ) == (match report {
             SyncReport::Idle => current,
-            SyncReport::Running => AccountState::Syncing,
+            SyncReport::Running => if current is Offline || current is Error {
+                current
+            } else {
+                AccountState::Syncing
+            },
             SyncReport::Offline => AccountState::Offline,
             SyncReport::Error => AccountState::Error,
             SyncReport::Terminated => AccountState::Stopped,
         }),
         spec_syncs_or_sends(spec_after_sync(current, report)) ==> spec_syncs_or_sends(current),
+{
+}
+
+/// AS-16. A response shows that sync works: it makes `Starting`, `Syncing`,
+/// `Offline` and `Error` `Syncing`, and leaves every other state as it was,
+/// so it starts no account and ends no sign-out. From `Offline` and `Error`
+/// it gives the gate's phase `Syncing` (GT-13).
+pub proof fn lemma_as16_a_response_shows_sync_works(current: AccountState)
+    ensures
+        current is Starting || current is Syncing || current is Offline || current is Error
+            ==> spec_after_sync_response(current) is Syncing,
+        !(current is Starting || current is Syncing || current is Offline || current is Error)
+            ==> spec_after_sync_response(current) == current,
+        spec_syncs_or_sends(spec_after_sync_response(current)) <==> spec_syncs_or_sends(current),
+        current is Offline || current is Error ==> spec_sync_phase(
+            spec_after_sync_response(current),
+        ) is Syncing,
+{
+}
+
+/// AS-16. Only a response brings sync back: of the four steps, from
+/// `Offline` or `Error` only a sync response leads to `Syncing`. A sync
+/// report, `Running` included, a rejected token and a stop do not.
+pub proof fn lemma_as16_only_a_response_brings_sync_back(state: AccountState, event: StepModel)
+    requires
+        state is Offline || state is Error,
+        spec_step(state, event) is Syncing,
+    ensures
+        event is Response,
 {
 }
 

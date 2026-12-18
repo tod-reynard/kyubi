@@ -3124,3 +3124,56 @@ take their colours from one hashed palette.
 Reason: the owner's choice; the design specification already asked for
 hue-hashed initials for rooms and spaces
 ([design/README.md](design/README.md#workspace-chrome-and-avatar-hierarchy)).
+
+### D107. An account whose sync stopped on an error starts it again after its own growing delay, and a lost network shows as `Offline` (proposed)
+
+Chosen on 2026-12-18 for bug B2 ([bug-ledger.md](bug-ledger.md)), where
+an account never synced again after a lost network or a sleep.
+matrix-sdk-ui 0.20.0's `SyncService` ends its loop on any error, sets
+`State::Error`, and must be started again by its caller
+(`sync_service.rs`, its module docs and the supervisor task's loop, read
+2026-12-18 in the locked registry source); kyubi started it once. The
+account's actor now starts the same `SyncService` again, at times
+`kyubi-core` decides (verification.md §45,
+[Verified components](verification.md#verified-components)):
+
+- Each report of `Error` (or of the unused `Offline`) arms one restart
+  after a delay drawn from a window that doubles with each failure since
+  the account's last sync response, from 1–2 s up to 30–60 s, and stays
+  there. An account never stops trying while its server accepts its
+  token ([Q364](open-questions.md#for-the-user)).
+- The delay comes from a seed drawn from the operating system for that
+  account and that delay alone, so accounts that lose one network
+  together come back at independent times (D11, as TM-9 does for the
+  startup delay).
+- When the delay ends, the sync is started again only if the account is
+  `Syncing`, `Offline` or `Error`. A signed-out, paused, locked, stopped
+  or unsupported account, and a Tor account waiting for its bridge, is
+  never started by it. A restart starts the account's own `SyncService`
+  on its own `Client`: it builds no client and changes no route (D6).
+- A sync response resets the count. A wake (resume from sleep, a network
+  change) arms a restart within 0–5 s; the platform hooks that would
+  report one are a `TODO.md` item.
+- The service's `Running`, which `start()` sets before any request is
+  sent, no longer moves an account from `Offline` or `Error` to
+  `Syncing`: a sync response does (the room list leaving `Init`, `Error`
+  and `Terminated`). So `Syncing`, the facts refresh of GT-13 and a
+  poll's return (`sync_returned`) follow a sync that works, not each
+  attempt. A start from `Starting` still shows `Syncing` at once.
+- The shell reports an `Error` whose cause is a failed transport (no
+  HTTP response: matrix-sdk's `HttpError::Reqwest`, which its own retry
+  logic calls `RetryKind::NetworkFailure`) as `Offline`. That is the
+  conversion of an SDK value; which state follows stays the core's
+  (AS-5).
+
+`SyncService`'s offline mode stays unused (D73, Q72): it asks every
+account's server for `/versions` every second and brings every account
+back within about a second, which links them (D11). D73 stands; this
+record settles what it left open for an account whose sync stopped. A
+restore that fails before its actor runs stays as
+[Q227](open-questions.md#for-the-user) says.
+
+Reason: restarting is what the SDK asks of its caller, and the delays
+keep D11. Never giving up is the reversible choice: a limit can be added
+later, while a limit now would bring B2 back for any outage longer than
+it.
