@@ -18,6 +18,8 @@ questions are numbered Q1, Q2, ... in
 | [features-and-mscs.md](features-and-mscs.md) | R6: the feature-module system, gates, threads, spaces, the MSC roadmap |
 | [verification.md](verification.md) | R1, R8: what Verus proves about which components, verified islands, sans-IO shells, the map of where verification stops, and how proofs are kept healthy |
 | [verification-ledger.md](verification-ledger.md) | R8: the record of every verification attempt, its cost and where it stopped |
+| [check-ledger.md](check-ledger.md) | Every check (test, property test, fuzzer, type check, lint, CI job) that failed when expected to pass, and what it caught (D105) |
+| [bug-ledger.md](bug-ledger.md) | Every bug found, how, and the check that would have found it first (D105) |
 | [testing-and-automation.md](testing-and-automation.md) | How agents test and drive kyubi: assurance layers for the unverified shell, end-to-end Matrix tests against a throwaway homeserver, the leak harness, and live automation of the running app from the shell with `kyubi-ctl` (D25, D26) |
 | [development.md](development.md) | Operational reference moved out of [AGENTS.md](../AGENTS.md) to keep it within its byte cap: repository map, `just` recipe catalogue, local-only checks, skill-companion table and installed toolchain inventory |
 | [implementation/rust.md](implementation/rust.md) | Kyubi's conventions on top of the `rust` skill: pinned stack, crate placement, lint and `clippy.toml` entries and sanctioned sites, the two workspaces, commands |

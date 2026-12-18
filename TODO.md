@@ -11,16 +11,16 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] Answer the user-owned questions still open in
       [open-questions.md](docs/open-questions.md#for-the-user). Those
       listed on 2026-12-03, after Q19, Q20, Q68, Q102, Q106 and Q112
-      were answered for M6, and still open: Q84 (Kani on Linux), Q85
-      (live keystroke sessions in a separate Windows session) and Q120
-      (Tor gate delays). Q114, Q115 and Q119 were answered on 2026-12-12
-      (D78), Q138 on 2026-12-12 (D80), and Q116 and Q117 (typeface and
-      design language/marks) on 2026-12-16 (D91) and 2026-12-17 (D97,
-      D98). Q121 (the key request a pooled decryption can still queue),
-      listed here then, had been answered on 2026-12-02 (corrected
-      2026-12-12). Later questions are listed in the file alone. Done
-      when each has a recorded answer and the documents that link to it
-      are updated.
+      were answered for M6, and still open: Q85 (live keystroke sessions
+      in a separate Windows session) and Q120 (Tor gate delays). Q84
+      (Kani on Linux) was answered on 2026-12-18 (D105). Q114, Q115 and
+      Q119 were answered on 2026-12-12 (D78), Q138 on 2026-12-12 (D80),
+      and Q116 and Q117 (typeface and design language/marks) on
+      2026-12-16 (D91) and 2026-12-17 (D97, D98). Q121 (the key request
+      a pooled decryption can still queue), listed here then, had been
+      answered on 2026-12-02 (corrected 2026-12-12). Later questions are
+      listed in the file alone. Done when each has a recorded answer and
+      the documents that link to it are updated.
 
 - [ ] Review what the M6 F4c run wrote where the design was silent
       (2026-12-04). Each is in the code and proposed in its document:
@@ -711,26 +711,26 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       ([Q345](docs/open-questions.md#for-the-user)). The chevron and its
       gap push a subspace's avatar 19 px right of a room's at the same
       depth, while depth indents by 14 px
-      (`crates/kyubi-ui/src/workspace/navigator_view.rs`). Waits on
-      Q345's choice of fix. Done when a view test finds every avatar of
-      one depth at one x, and a child's one step right of its
-      subspace's.
+      (`crates/kyubi-ui/src/workspace/navigator_view.rs`). Q345 is
+      answered (D105): a chevron column on every row, empty for rooms.
+      Done when a view test finds every avatar of one depth at one x,
+      and a child's one step right of its subspace's.
 
 - [ ] The digit chords and `secondary-p` of D104
       ([D104](docs/architecture.md#decision-records),
       [Q344](docs/open-questions.md#for-the-user)). `secondary-1..9`
       choose a space tab, `alt-1..9` a room of the shown space,
-      `secondary-alt-1..9` a tab of the focused group, and
+      `alt-shift-1..9` a tab of the focused group (D105), and
       `secondary-shift-1..9` a centre group (moved from
       `secondary-1..9`, `GROUP_KEYS` in
       `crates/kyubi-ui/src/keymap.rs`), in the `kyubi` preset only;
       `secondary-p` opens the palette. Each needs its action (with
       arguments for `kyubi-ctl do`), its palette entry and its row in
-      [The kyubi preset](docs/ui-and-keyboard.md#the-kyubi-preset).
-      Waits on Q344 for what is counted and whether they hold in text.
-      Done when the keymap tests pin each chord in the `kyubi` preset,
-      the other presets keep `secondary-1..9` for groups, and a view
-      test switches space, room, tab and group by digit.
+      [The kyubi preset](docs/ui-and-keyboard.md#the-kyubi-preset). What
+      is counted follows Q344's interim reading until it is answered in
+      full. Done when the keymap tests pin each chord in the `kyubi`
+      preset, the other presets keep `secondary-1..9` for groups, and a
+      view test switches space, room, tab and group by digit.
 
 - [ ] The new-tab panel (`secondary-t`,
       [D104](docs/architecture.md#decision-records)). A preview panel in
@@ -741,11 +741,13 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       sidebar. It overlaps the start panel (recent contexts, not drawn
       yet) and the proposed quick switcher (`switcher::Open`, not built;
       in the keybinding item under Planned features): settle whether it
-      is one view with them before building. Whether a split opens it is
-      [Q348](docs/open-questions.md#for-the-user). Done when
-      `secondary-t`, its action and palette entry open it, a view test
-      opens a room and the settings from it, and its snapshot lists what
-      it offers without Matrix identifiers (D25).
+      is one view with them before building. Both split keys open it in
+      the new group, in place of a second view of the room
+      ([Q348](docs/open-questions.md#for-the-user), D105), so the core's
+      `split` changes with it. Done when `secondary-t`, its action and
+      palette entry open it, a view test opens a room and the settings
+      from it, and its snapshot lists what it offers without Matrix
+      identifiers (D25).
 
 - [ ] A second panel on a room resets the first one's list. Read in the
       source on 2026-12-18, not yet seen in the app: opening a room that
@@ -4971,35 +4973,14 @@ What M6 built is under Done. What is left of the rules in
 - [ ] Kani on the code no proof covers
       ([testing-and-automation.md §9](docs/testing-and-automation.md),
       [Q84](docs/open-questions.md#for-the-user)). The owner listed Kani
-      model checking on 2026-12-18. Q84 (a Linux-only job, since Kani's
-      install guide lists no Windows build) is still open, and §9 calls
-      Kani a candidate. Intended outcome: Q84 answered, the functions
-      worth bounded checks chosen (unverified parsers and conversions in
-      the shell first), and a CI job running the harnesses. Done when
-      the job runs on CI with at least one harness per chosen crate and
-      its findings are recorded.
-
-- [ ] A ledger of unexpected check failures (the owner, 2026-12-18). The
-      verification ledger records proof attempts; nothing records when a
-      test, a property test, a fuzzer or a type check failed against the
-      agent's expectation, or what the failure revealed, though several
-      items here each note one such failure. Intended outcome: a ledger
-      beside [verification-ledger.md](docs/verification-ledger.md) with
-      a short entry per unexpected failure (check, kind, what it caught:
-      a real bug, a wrong test, a flake, an environment fault), an
-      AGENTS.md rule that agents add one in the commit that deals with
-      it, and a periodic summary of which checks prevent bugs. Done when
-      the ledger and its rule exist (AGENTS.md stays under its byte
-      limit) and the first entries are in.
-
-- [ ] A ledger of bugs found (the owner, 2026-12-18). Beside the failure
-      ledger: each bug found in kyubi, however it was found (a check, an
-      audit, the owner in the app), with the check that would have
-      caught it earlier, so that the choice of checks rests on evidence.
-      The verification ledger's field for exec bugs a failed proof
-      exposed, and the audits' "what it has caught so far", are the
-      nearest records today. Done when the ledger, its AGENTS.md rule
-      and the bugs of this file's open items since 2026-12-18 are in it.
+      model checking on 2026-12-18. Q84 was answered on 2026-12-18
+      (D105): a Linux CI job, nightly or on demand, with nothing
+      installed on the development machine. §9 still calls Kani a
+      candidate. Intended outcome: §9 updated, the functions worth
+      bounded checks chosen (unverified parsers and conversions in the
+      shell first), and a CI job running the harnesses. Done when the
+      job runs on CI with at least one harness per chosen crate and its
+      findings are recorded.
 
 - [ ] Audit the dependencies against a written acceptance rule (the
       owner, 2026-12-18). The owner's leaning: accept a dependency with
@@ -11997,3 +11978,35 @@ choices as `D`-records.
   `verify-heavy` in the same run. What stays open, the private variable
   and the unfiled upstream report, is the item "verify-heavy's Windows
   workaround rests on a private cargo variable" above.
+
+- [x] A ledger of unexpected check failures (the owner, 2026-12-18). The
+  verification ledger records proof attempts; nothing records when a
+  test, a property test, a fuzzer or a type check failed against the
+  agent's expectation, or what the failure revealed, though several
+  items here each note one such failure. Intended outcome: a ledger
+  beside [verification-ledger.md](docs/verification-ledger.md) with a
+  short entry per unexpected failure (check, kind, what it caught: a
+  real bug, a wrong test, a flake, an environment fault), an AGENTS.md
+  rule that agents add one in the commit that deals with it, and a
+  periodic summary of which checks prevent bugs. Done when the ledger
+  and its rule exist (AGENTS.md stays under its byte limit) and the
+  first entries are in.
+
+  Done 2026-12-18: [docs/check-ledger.md](docs/check-ledger.md) with
+  three entries backfilled from failures this file recorded, D105, and
+  the AGENTS.md rule (AGENTS.md at 20,539 bytes). The periodic summary
+  of which checks prevent bugs waits until there are entries to sum.
+
+- [x] A ledger of bugs found (the owner, 2026-12-18). Beside the failure
+  ledger: each bug found in kyubi, however it was found (a check, an
+  audit, the owner in the app), with the check that would have caught it
+  earlier, so that the choice of checks rests on evidence. The
+  verification ledger's field for exec bugs a failed proof exposed, and
+  the audits' "what it has caught so far", are the nearest records
+  today. Done when the ledger, its AGENTS.md rule and the bugs of this
+  file's open items since 2026-12-18 are in it.
+
+  Done 2026-12-18: [docs/bug-ledger.md](docs/bug-ledger.md) with B1
+  (backfilled) and B2 and B3 (the open items of 2026-12-18 with a bug's
+  cause: no sync after a lost network, the timeline's hover), D105, and
+  the AGENTS.md rule.

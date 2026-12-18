@@ -1,0 +1,98 @@
+# Check ledger
+
+The record of every check that failed when its author expected it to
+pass: a unit, view or end-to-end test, a property test, a fuzzer, a type
+check or build, clippy, a lint script, or a CI job (D105 in
+[architecture.md](architecture.md#decision-records)). Together with
+[bug-ledger.md](bug-ledger.md) it says which checks catch what, so that
+the choice of checks rests on evidence. Proof attempts are recorded in
+[verification-ledger.md](verification-ledger.md) instead.
+
+Write the entry in the commit that deals with the failure: the fix, the
+test's repair, or the `TODO.md` item that leaves it open. Entries are
+never deleted; a later finding about the same failure is a new entry
+that links the earlier one.
+
+## What counts
+
+A failure counts when the code or the change was believed finished: a
+push for CI's feedback, a landing, an on-demand run, a nightly, a fuzzer
+or a mutation pass. A test written to fail first, and a run started to
+reproduce a failure already recorded, do not count. Nothing compiles on
+the owner's machine (D93), so every type error CI reports counts, a
+typing slip included: slips say what the compiler catches, and they are
+cheap to record.
+
+## How to write an entry
+
+Add a `###` section under *Entries*, newest last, titled
+`YYYY-MM-DD, <check>, <verdict>`. The verdict is one of:
+
+- `bug`: the check caught a real defect in kyubi's code. Add the bug to
+  [bug-ledger.md](bug-ledger.md) and name its number.
+- `upstream`: it caught a defect in a dependency or a tool.
+- `slip`: it caught a mistake made while writing (a typo, a missing
+  import, a wrong type) before anything ran.
+- `wrong check`: the check was wrong, not the code.
+- `flake`: it failed and passed again with nothing changed, cause known.
+- `environment`: the runner, network or tool failed, not kyubi.
+- `unknown`: the cause was not found. Leave a `TODO.md` item.
+
+Then these fields, writing "none" rather than leaving one out:
+
+- **Check**: its name, its kind (unit, view, end-to-end, property,
+  fuzzer, type check, clippy, lint, Verus erasure, CI job), and where it
+  ran (CI run and job ID, or the recipe).
+- **Change under test**: the commit or branch, and what it changed.
+- **What failed**: the message's gist. Synthetic test data may be
+  quoted; nothing from a real account (AGENTS.md).
+- **Cause**: what was wrong, or what is known of it.
+- **Bug**: the bug ledger's number, or "none".
+- **Follow-up**: the fixing commit, or the `TODO.md` item.
+- **Model**: the model and harness that wrote the code that failed, when
+  known.
+
+## Entries
+
+Backfilled on 2026-12-18 from failures that `TODO.md` recorded before
+this ledger existed.
+
+### 2026-12-12, `leak::direct_account_ignores_the_hostile_environment`, unknown
+
+- **Check**: end-to-end test, `kyubi-e2e`; CI run 48982864250, Windows.
+- **Change under test**: `ci/answers-d80`, documentation only.
+- **What failed**: "0 of 1 logins completed ... login: the client could
+  not be built", after 17.2 s. The rerun of the failed job passed.
+- **Cause**: not known: a client build timing out against the mock
+  server under load, or the hostile proxy variables reaching the build.
+- **Bug**: none known.
+- **Follow-up**: the `TODO.md` item "Find why
+  `leak::direct_account_ignores_the_hostile_environment` failed once on
+  Windows".
+- **Model**: not recorded.
+
+### 2026-12-12, `a_peer_user_asks_kyubi_to_verify_in_the_room_they_share`, upstream
+
+- **Check**: end-to-end test (T1a), flaky in CI.
+- **Change under test**: unrelated changes; the test failed at random.
+- **What failed**: the peer's verification request never reached kyubi.
+- **Cause**: matrix-sdk hands an in-room verification request to its
+  verification machine only if it decrypts while its sync response is
+  processed (Q247; matrix-org/matrix-rust-sdk#7490).
+- **Bug**: B1.
+- **Follow-up**: the `TODO.md` item "A verification request kyubi cannot
+  decrypt when its sync brings ...".
+- **Model**: not recorded.
+
+### 2026-12-13, `gui::two_accounts_send_read_and_pool_keys_in_their_own_panels`, unknown
+
+- **Check**: end-to-end GUI test; CI run 49177882196, `gui-windows`,
+  first attempt; again in run 49207666917 on 2026-12-14.
+- **Change under test**: changes that touch no space path.
+- **What failed**: the step "vault removed from team" timed out; the
+  last snapshot still lists the child. The reruns passed.
+- **Cause**: not known: the remove failing, or the browser's reload
+  reading a hierarchy from before it.
+- **Bug**: none known.
+- **Follow-up**: the `TODO.md` item on this test.
+- **Model**: not recorded.

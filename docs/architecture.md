@@ -3069,3 +3069,33 @@ Reason: the owner's choices. The chip, the width cap and the room ID in
 a direct message's placeholder cost space or read wrongly in use; the
 digit chords give each level of the navigation (space, room, tab, group)
 its own modifier.
+
+### D105. The owner's answers of 2026-12-18 to Q84, Q345, Q348 and part of Q344, and two ledgers of what checks catch (accepted)
+
+The owner answered on 2026-12-18, and asked the same day that agents
+keep a record of failed checks and found bugs.
+
+- **Tabs by digit take `alt-shift-1` … `alt-shift-9`** (Q344, in part),
+  in place of D104's `secondary-alt-1` … `secondary-alt-9`, which on
+  Windows is AltGr and would stop the characters AltGr types with a
+  digit on many layouts. The rest of D104's chords stand. What the
+  chords count, and the shifted-digit and macOS caveats, stay open in
+  Q344.
+- **The room tree keeps a chevron column on every row** (Q345), empty
+  for rooms, so every avatar of one depth lines up and each level
+  indents by one step.
+- **A split opens the new-tab panel** (Q348): both split keys put D104's
+  new-tab panel in the new group, in place of a second view of the
+  focused room.
+- **Kani runs as a Linux CI job** (Q84), nightly or on demand, and is
+  not installed on the development machine.
+- **Two ledgers.** Every check that fails when its author expected it to
+  pass (a test, a property test, a fuzzer, a type check, clippy, a lint
+  or a CI job) gets an entry in [check-ledger.md](check-ledger.md), and
+  every bug found in kyubi, however it was found, gets one in
+  [bug-ledger.md](bug-ledger.md) with the check that would have found it
+  first. Each entry goes in the commit that deals with it, as for the
+  verification ledger (D18).
+
+Reason: the owner's choices. The ledgers exist to show which checks
+prevent bugs, so that the effort spent on checks follows evidence.
