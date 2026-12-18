@@ -112,3 +112,22 @@ this ledger existed.
   (AGENTS.md, Committing).
 - **Model**: Claude Opus 5.5 in Claude Code wrote the change; the
   failure is not in it.
+
+### 2026-12-18, `just deny` in `clippy (ubuntu-26.04)`, environment
+
+- **Check**: CI job, `clippy (ubuntu-26.04)` of `ci.yml` on the landing
+  commit `ci/landing`; run 50390905354, job 155468485627.
+- **Change under test**: the landing of "Line up the room tree's avatars
+  with a chevron column on every row" (Q345), which changes the
+  navigator's drawing, a view test, `TODO.md` and the design
+  specification.
+- **What failed**: `cargo deny --log-level error check` could not fetch
+  the RustSec advisory database: the clone of
+  `github.com/RustSec/advisory-db` timed out after 300 s.
+- **Cause**: the runner could not reach GitHub for the advisory
+  database; nothing the change touches.
+- **Bug**: none.
+- **Follow-up**: landed again unchanged, as AGENTS.md allows once for a
+  failure the change cannot reach.
+- **Model**: Claude Opus 5.5 in Claude Code (the change); the failure is
+  not in code.

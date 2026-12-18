@@ -36,6 +36,9 @@ use crate::views::ViewKind;
 const ROW: f32 = 27.;
 /// How far a subspace's children stand in from it.
 const INDENT: f32 = 14.;
+/// The width of the chevron column every row of the tree has, empty for a
+/// room, so every avatar of one depth stands at one place (Q345, D105).
+const CHEVRON: f32 = 12.;
 /// What stands for an account's label while there is no account.
 const NO_ACCOUNT: &str = "no account";
 /// The width of the space rail.
@@ -660,15 +663,26 @@ impl Workspace {
         let bright = badge.unread || open_here;
         let room = self.nav_entry(row.room);
         let face = room.map_or_default(|e| e.face);
-        let avatar = self.room_avatar(account, row.room, face, &row.name, 19.);
-        let fold = space.then(|| {
-            let which = if row.open {
-                Icon::ChevronDown
-            } else {
-                Icon::ChevronRight
-            };
-            icon(which, 12.).text_color(t.text_muted)
-        });
+        let place = under.map_or_else(|| k.to_string(), |s| format!("{k}.under.{s}"));
+        let avatar = self
+            .room_avatar(account, row.room, face, &row.name, 19.)
+            .flex_none()
+            .debug_selector(|| format!("navigator-{p}-avatar-{place}"));
+        // Every row has the column, a room's empty, so a subspace's avatar
+        // stands where a room's of its depth does (Q345, D105).
+        let fold = div()
+            .flex_none()
+            .w(px(CHEVRON))
+            .flex()
+            .justify_center()
+            .when(space, |d| {
+                let which = if row.open {
+                    Icon::ChevronDown
+                } else {
+                    Icon::ChevronRight
+                };
+                d.child(icon(which, CHEVRON).text_color(t.text_muted))
+            });
         // The exception is marked: most rooms are encrypted.
         let unencrypted = (!space && !room.is_some_and(|e| e.encrypted))
             .then(|| icon(Icon::Unlock, 11.).text_color(t.text_muted));
@@ -678,7 +692,6 @@ impl Workspace {
         } else {
             (false, false)
         };
-        let place = under.map_or_else(|| k.to_string(), |s| format!("{k}.under.{s}"));
         let select = navigator::Select { entry: k, under };
         let name = div()
             .flex_1()
@@ -755,7 +768,7 @@ impl Workspace {
                 (false, true) => d.bg(t.hover),
                 (false, false) => d.hover(|d| d.bg(t.hover)),
             })
-            .children(fold)
+            .child(fold)
             .child(avatar)
             .child(name)
             .children(unencrypted)
