@@ -32591,3 +32591,106 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   first tab, so the index a join is given does not matter there, and
   `joined_active` is then the active index of `g` alone; the body
   computes `index + a` only for a group without one.
+
+### 2026-12-18, Selection moves (the n-th room), not verified
+
+- **Component and properties**:
+  [22. Account markers and selection moves](verification.md#22-account-markers-and-selection-moves),
+  NV-6 and NV-7 (`nth_room` in `kyubi-core::navigator`: which drawn row
+  of the room tree is the n-th room, for the `kyubi` preset's `alt-1` …
+  `alt-9` of D104 and D105, under Q344's interim reading). Specified and
+  frozen; neither is proved. NV-1 to NV-5 and `move_selection` are
+  unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-5`, as the verus-specifier (D71),
+  in a Claude Code subagent started by the T3 Code thread that writes
+  the shell's side, in that thread's worktree and branch. The definition
+  asks for effort high; the harness ran the session with a
+  reasoning-effort setting of 15. No switch of model, and the advisor
+  tool was not called.
+
+- **Size**: `navigator.rs` of `kyubi-core`: one public function with a
+  stub body (`nth_room`), two specification functions (`spec_nth_room`,
+  the walk from the top; `spec_room_rows`, the count from the bottom)
+  and two lemmas with empty bodies. Lines are for the prover's entry to
+  count.
+
+- **Effort**: one session, of about forty minutes up to the frozen
+  commit (the last commit before it is dated 21:16 UTC). Nothing
+  compiled on the machine (D93); Verus runs on CI once the commit is
+  pushed, so this entry cannot say how. The prover's entry records it.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: NV-6 the clause of `nth_room` that counts the
+  room rows above the answer with `spec_room_rows` (from the bottom up,
+  where `spec_nth_room` walks from the top), the literal clauses for the
+  first room and for rows that are all rooms,
+  `lemma_nv6_nv7_the_walk_counts_room_rows`, and the worked examples of
+  `lemma_nv6_nv7_worked_examples`; NV-7 the clause of `nth_room` stated
+  with `spec_room_rows`, the literal clause for rows that are all
+  spaces, the same lemma and the worked examples.
+
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Slips, each a change to the body once it is written: (1) it
+  answers `None` always (the stub): NV-7; (2) it answers row `nth - 1`
+  whatever the row is: the `!spaces[i]` clause of NV-6; (3) it answers
+  the room after the one asked for: NV-6's count; (4) it answers the
+  last room when the rows run out: NV-7; (5) it answers the first room
+  for `nth` 0: NV-7; (6) its loop stops one row early, so a room on the
+  last row is never reached: NV-7; (7) it answers the index after the
+  room's row: NV-6. Misreadings, each one wrong idea applied to the body
+  and to `spec_nth_room` together: (8) space rows are counted, and a
+  space reached at the count answers nothing: NV-6's count with
+  `spec_room_rows`, and the worked examples; (9) rooms count from 0, so
+  `nth` 0 is the first room: NV-7's clause and NV-6's count; (10) an
+  `nth` past the last room answers the last room: NV-7 and the lemma;
+  (11) rooms are counted from the bottom up: NV-6's count, the literal
+  clause for the first room and the worked examples. Misreadings applied
+  to the body and to `spec_room_rows` together: (12) the count takes
+  space rows too, and so does the body: the clause with `spec_nth_room`,
+  the `!spaces[i]` clause and the lemma; (13) the count leaves out the
+  last row, and the body never reaches it: the clause with
+  `spec_nth_room` and the lemma.
+
+- **Second check**: none yet. The row "The n-th room (NV-6, NV-7)" of
+  verification.md's *Property tests in the shell* says so; the test is
+  for neither Verus role (D77), and its `TODO.md` item ("The n-th room's
+  test") is the shell thread's to add, since this session did not edit
+  `TODO.md`.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the specifier checked it against D104 and D105, the
+  interim reading of Q344, RT-1 to RT-7 and the shell's `nav_rows`
+  (`kyubi-ui`'s `workspace/navigator.rs`, which gives the rows the
+  navigator draws, the filter's matches alone while it has text), and
+  against the call `open_nth_room_now` that the shell thread was writing
+  in the same tree, which passes each `NavRow`'s `space` flag and the
+  chord's `n`. A stub that always answers `None` fails NV-7 on one room
+  row and `nth` 1; one that always answers `Some(0)` fails NV-7 on an
+  empty list. The verus-auditor's audit (D89) is due before the proof.
+  Not reviewed by a person. The component is not on the high-stakes
+  list: it decides nothing about what leaves the machine or is kept
+  secret.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body and the two lemmas, the verus-prover's;
+  and what section 22 lists under "Not proved" for NV-6 and NV-7: the
+  rows the shell passes, the open as a preview, which navigator a chord
+  reaches, and the readings that rest on Q344.
+
+- **Notes**: the n-th space tab, the n-th tab of the focused group and
+  the n-th centre group of D104 need no new decision: they index
+  `room_list::nav_tabs`, `Layout::activate` and `Layout::reading_order`
+  as they stand, and section 22 says so.

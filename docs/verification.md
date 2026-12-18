@@ -134,7 +134,7 @@ attempt, successful or not, is recorded in
 | 19 | Data root and automation gate | `kyubi-core::dirs`, `kyubi-core::action_answer` | DR-1 to DR-4, AG-1 to AG-12 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels or the OS accessibility tree in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist. Specified and proved 2026-12-15 (AG-9 to AG-12): a `do` answers `Refused` or `Failed` only for a text put in the status line since its action was dispatched, by that text's kind, and never for an earlier action's text or one that reports a success |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-17 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry; one removal runs at a time, for one account, in a fixed order with the secrets first among the deletions and the registry entry last, a failed step ends it, and "Remove account" does not begin with the keys at stake unless the user confirmed ([D11](architecture.md#decision-records)) |
 | 21 | Log filter source | `kyubi-core::logs` | LF-1 to LF-4 | The launch flag wins in every build; `RUST_LOG` counts only in a development build; otherwise the setting |
-| 22 | Account markers and selection moves | `kyubi-core::markers`, `kyubi-core::navigator` | MK-1 to MK-3, NV-1 to NV-5 | An `auto` marker colour is the registry position mod 8; after a removal the position is the number of smaller orders, so neighbours differ across a gap and no `order` is renumbered (awaiting the owner, [Q191](open-questions.md#for-the-user)); a navigator list's selection stays in the list, moves by one and clamps without wrapping |
+| 22 | Account markers and selection moves | `kyubi-core::markers`, `kyubi-core::navigator` | MK-1 to MK-3, NV-1 to NV-7 | An `auto` marker colour is the registry position mod 8; after a removal the position is the number of smaller orders, so neighbours differ across a gap and no `order` is renumbered (awaiting the owner, [Q191](open-questions.md#for-the-user)); a navigator list's selection stays in the list, moves by one and clamps without wrapping; the n-th room is the room row with n - 1 room rows above it, space rows not counted (NV-6, NV-7, specified 2026-12-18, interim reading of [Q344](open-questions.md#for-the-user)) |
 | 23 | Screen-capture exclusion | `kyubi-core::capture` | SC-1 to SC-4 | A failed read of the setting hides the window from capture, and a value that was read decides ([D42](architecture.md#decision-records)) |
 | 24 | Pending invites | `kyubi-core::invite` | IV-1 to IV-10 | An invite goes out without its history share only by the user's choice for an invite that failed and was reported; nothing is sent again on its own; a failed invite keeps its room and user, and a key never names two invites ([D46](architecture.md#decision-records)) |
 | 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-16 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)); one of the user's accounts asks for another's identity only for a pair listed in `accounts.cross_verify`, with a second confirmation when either is routed through Tor, and signs the other's master key only when the key its homeserver returned equals, byte for byte, the key the other account holds for itself; no account asks another of the user's accounts to verify, and a flow with one takes `Cancel` alone, also while the list of the user's accounts cannot be read (KV-13 to KV-16, specified and proved on 2026-12-12; the actor asks `request_permit`, `party` and `permits_with` since 2026-12-12, the panel not yet `allowed_with`) |
@@ -11425,6 +11425,14 @@ lists: the account rail, the space tabs or the room tree
 ([D38](architecture.md#decision-records)). Verified 2026-12-01 (ledger
 entry "Account markers and selection moves").
 
+Since 2026-12-18 `kyubi-core::navigator` also says which row of the room
+tree is the n-th room, for the `kyubi` preset's `alt-1` … `alt-9`
+([D104, D105](architecture.md#decision-records)): NV-6 and NV-7,
+specified and frozen that day by the verus-specifier (ledger entry
+"Selection moves (the n-th room)"), not yet proved. `kyubi-ui`'s
+`workspace/navigator.rs` calls it from `navigator::OpenNthRoom`, written
+the same day.
+
 The position of an account once removals have left gaps in the
 registry's orders was specified on 2026-12-07 by the verus-specifier as
 MK-2 and MK-3 (ledger entry "Account markers (the position after a
@@ -11451,12 +11459,15 @@ pub fn auto_marker_colour(orders: &[u32], order: u32) -> (r: u8);   // as specif
 
 pub enum Step { Next, Prev, First, Last, To(u32) }
 pub fn move_selection(current: Option<u32>, len: u32, step: Step) -> (r: Option<u32>);
+pub fn nth_room(spaces: &[bool], nth: usize) -> (r: Option<usize>);  // as specified, 2026-12-18
 ```
 
 `order` is the account's position in the registry order, counting from
 0, and the answer is a position in the eight-colour palette. `current`
 is a list's selection, an index counting from 0 or `None`, and `len` is
-the list's length.
+the list's length. `spaces` holds, for each row the room tree draws,
+from the top, whether it is a space (a subspace's row); `nth` counts
+rooms from 1, and the answer is a row's index, counting from 0.
 
 - MK-1. Auto colour. `marker_colour(order)` is `order % 8`, and so is
   below 8. Two different positions fewer than eight apart get different
@@ -11497,9 +11508,58 @@ the list's length.
   first item, since NV-1 allows no `None` in a list that has an item.
 - NV-5. From no selection. With `len > 0`, `Next` gives 0 and `Prev`
   gives `len - 1`.
+- NV-6. The n-th room (added 2026-12-18, as is NV-7). An answer
+  `Some(i)` of `nth_room(spaces, nth)` is a row of the list
+  (`i < spaces.len()`), a room's row (`!spaces[i]`), and exactly
+  `nth - 1` of the rows above it are rooms. Space rows are passed over
+  and not counted; a room drawn under two subspaces has a row under
+  each, and each row counts. So the first room is the first row that is
+  not a space, and in rows that are all rooms the n-th room is row
+  `n - 1`. The answer is the room row reached by walking the rows from
+  the top (`spec_nth_room`). Second statements: the clause of `nth_room`
+  that counts the room rows above the answer from the bottom up
+  (`spec_room_rows`), the two literal clauses (the first room; rows that
+  are all rooms), `lemma_nv6_nv7_the_walk_counts_room_rows`, and the
+  worked examples of `lemma_nv6_nv7_worked_examples`.
+- NV-7. No n-th room. The answer is `None` exactly when `nth` is 0 or
+  fewer than `nth` of the rows are rooms; in particular an empty list
+  and a list of spaces alone have none, and an `nth` past the last room
+  never gives the last room. Second statements: the clause of `nth_room`
+  stated with `spec_room_rows`, the literal clause for rows that are all
+  spaces, `lemma_nv6_nv7_the_walk_counts_room_rows` and the worked
+  examples.
 
-Both functions have no precondition and never panic, and neither do the
-two of MK-2 and MK-3.
+The worked examples, rows drawn as a space, a room, a space, a room and
+a room (a room in two open subspaces looks so, once under each): the
+first room is row 1, the second row 3, the third row 4; there is no
+fourth and no room 0. Two room rows: the second room is row 1.
+
+The three functions of NV-1 to NV-7 have no precondition and never
+panic, and neither do the two of MK-2 and MK-3. Together NV-6 and NV-7
+determine `nth_room`'s answer, since two different room rows have
+different counts of room rows above them; a stub that always answers
+`None` fails NV-7 on one room row and `nth` 1.
+
+Where the design did not speak, these readings were made on 2026-12-18
+for NV-6 and NV-7. They follow [Q344](open-questions.md#for-the-user)'s
+interim reading ("the room tree's room rows as drawn, subspace rows and
+what folds hide skipped"), which the build follows until the owner
+answers:
+
+- Rows as drawn are the rows `tree_rows` gives (RT-1 to RT-7), what
+  folds hide already absent, or, while the navigator's filter has text,
+  the filter's matches in their order, which are rooms alone, each
+  listed once. The count runs from the top of the list, not from the top
+  of the part scrolled into view.
+- A room drawn twice, under two open subspaces, counts twice, once for
+  each row, so `alt-2` may open the room `alt-1` opened. Counting each
+  room once would be another rule, and would need the rows' rooms as
+  input.
+- Space rows are not counted, open or folded, at any depth, and the
+  space a tab browses has no row of its own (RT-1).
+- `nth` 0 answers `None`, as does any `nth` past the last room: the
+  chord does nothing rather than open the nearest room. `nth` is not
+  bounded by 9: `kyubi-ctl do` may ask for any place.
 
 Where the design did not speak, these readings were made on 2026-12-07
 for MK-2 and MK-3; the first is the question itself (Q191):
@@ -11528,7 +11588,21 @@ refreshed: after an account starts or is removed and after a settings
 write; the window's own accounts' orders when the registry cannot be
 read); and that removal leaves the other entries' `order` as it was
 (`AccountBook::remove`, tested in `kyubi-matrix`'s
-`tests/removal_effects.rs`).
+`tests/removal_effects.rs`). For NV-6 and NV-7: that the shell passes
+the rows it draws, in the order it draws them, with each row's space
+flag as `tree_rows` gave it (`NavRow::space`), and opens the row
+answered, through the browsed account, as the navigator's preview (D99);
+which navigator and which account the chord reaches; that it waits for
+the browsed tab's rooms before counting; and the readings above, which
+rest on Q344. Not specified here, because each is an existing decision
+of the core used as it stands: the n-th space tab (`secondary-1` …
+`secondary-9`) is place `n - 1` of the tabs `room_list::nav_tabs` lists
+(RL-10), the n-th tab of the focused group (`alt-shift-1` …
+`alt-shift-9`) is `Layout::activate(group, n - 1)`, which refuses with
+`OutOfRange` a place the group lacks, and the n-th centre group
+(`secondary-shift-1` … `secondary-shift-9`) is place `n - 1` of
+`Layout::reading_order`, as `workspace::FocusGroup` was before D104.
+Turning a chord's `n` into `n - 1` and refusing 0 there is the shell's.
 
 ### 23. Screen-capture exclusion
 
@@ -17794,6 +17868,7 @@ island lands.
 | Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. Built for the processing step (2026-12-07, `tests/pipeline.rs`): synthetic JPEG, PNG, GIF, WebP, WAV, PDF, ZIP, text, WebM and TIFF files through the real parsers and the step, among them a JPEG with EXIF, a comment and trailing bytes stripped under original quality whose re-parse is clean, whose orientation block `image` reads, and which gets the permit under `refuse`, and a TIFF that no decoder takes and the step refuses. Built for the corpus (2026-12-07, `tests/corpus.rs`): 20 files written by real tools, not by kyubi (ffmpeg encoded them; ExifTool, Python's zipfile and the shell added made-up metadata, as `scripts/media-corpus.sh` records): a camera photo with a place, the device, its serial number, the owner, times, the software, a thumbnail, XMP and a comment; a motion photo with its video appended; ffmpeg's own JPEG and PNG; a screenshot PNG with text chunks and EXIF; still and animated WebP; an animated GIF with a comment; MP4 and QuickTime video with a place and the device; WebM; MP3, FLAC, Ogg, M4A and WAV with tags; a PDF with an incremental update adding its Info and XMP; a ZIP with times and comments; plain text; and a TIFF. The expectations come from what the script wrote: each file's parse as given finds each kind of thing the script put in it; under every combination of the settings, no file with metadata sent as it is gets a permit without a confirmation, a file whose parse failed (WebM, TIFF) gets none at all, a confirmation of every finding gets one exactly under `ask`, and a still image's re-encode stops with `Undecided`; a strip leaves none of the strings the script wrote; and the stripped camera photo carries kyubi's orientation block and gets the permit under `refuse`. The fixtures are made-up data, not photos of anyone's. Built for AT-18 and AT-19 (2026-12-07, `tests/saved.rs`): 347 offered names (plain, blank, each shell-interpreted extension in three spellings behind dots and spaces and after another extension) under every sniffed type and none, against the rule written with the standard library's string functions, with each answer checked not to be a name the shell interprets. Built for AT-20, AT-21, AT-23 and AT-32 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-13, `tests/reencode.rs`), from steps 5 and 6 of privacy-and-security.md's Images and D85: every width and height up to 40 under every bound up to 40, read and not, with and without original quality, against the nearest whole number worked out in exact fractions; sides around 16,384 and around the largest; the design's cases; and both formats with the type each is sent as. Not yet through the real decoder and encoder, which waits on `kyubi-media`'s call and on Q305 and Q306 ([TODO.md](../TODO.md)). Built for AT-24 and AT-25 by neither Verus role (D77; 2026-12-13, `tests/found.rs`): the JFIF headers `image`'s and ffmpeg's encoders write, and the header's layout from the JFIF specification written out by hand, against `jpeg_benign`, beside a header holding a thumbnail and JFXX, EXIF, XMP, ICC, IPTC and comment segments; the corpus's camera and motion photos, files of known PNG, WebP and GIF parts and every list of up to five verdicts, their findings listed by hand, against `found_places`; and the parts `kept_places` names, which hold none. Not yet: a camera's own JFIF header, which the corpus lacks, and the cases that rest on Q297 ([TODO.md](../TODO.md)). Built for AT-26 to AT-29 by neither Verus role (D77; 2026-12-13, `tests/cleaned.rs`), from Microsoft's naming page and the owner's answer to Q162: each added extension in three spellings; paths, both separators, every C0 control character, DEL and the C1 controls; names behind an override or an isolate, answered exactly; each reserved device name in three spellings, bare and with one extension; names of 239 to 300 bytes with one-, two- and four-byte characters at the cut; each answer checked for what it may not hold, and created as a file in a folder of its own on Windows. Not yet: the exact saved names, stream names (the colon) and device names before a second extension, which wait on Q296 ([TODO.md](../TODO.md)) |
 | Cross-verifying own accounts (KV-9 to KV-12) | `kyubi-matrix` | The default and an unread setting permitting nothing; a pair listed in either order and at any place; all sixteen pairs of policies with and without the second confirmation; one account, one user, and the order of the reasons; equal keys, an absent key beside every other, keys of five other lengths, and a difference at each of the 32 bytes (`tests/cross_verify.rs`, 2026-12-07; nothing cross-verifies yet). Open: the key query and the signing call taking their permits |
 | The marker position (MK-2, MK-3) | `kyubi-ui` | Every registry of accounts with orders below 12 (4,096 of them, each list out of order): the position against the rank in a sorted copy, the same for the list reversed, colours of accounts fewer than eight positions apart differing; registries without a gap up to 40 accounts against `marker_colour`; every removal from every registry of orders below 10; the orders 0 and 8 as neighbours (`tests/core/markers.rs`, 2026-12-07; awaiting Q191); `Marker::new` giving the orders 0 and 8 two colours (`kyubi-ui`'s `accounts.rs`, 2026-12-07) |
+| The n-th room (NV-6, NV-7) | `kyubi-ui` | Not built (2026-12-18, [TODO.md](../TODO.md), "The n-th room's test"), for neither Verus role ([D77](architecture.md#decision-records)), from D104 and Q344's interim reading: every list of up to eight rows, each a space or a room, under every `nth` from 0 to 10, against the rule written apart with the standard library (the `nth - 1`-th of the indices whose row is a room); and through `nav_rows`, a tree with folded and open subspaces and a room under two of them, and the filter's matches, where `alt-n` previews the room the user counts |
 | Account removal (ST-13 to ST-17) | `kyubi-matrix` | Each of the four removals run to its end against the order of the design's numbered list; a second removal refused while one runs; a ticket of another run, account or step changing nothing; a failure at every step of every plan ending the run there; every combination of the key-loss facts (`tests/removal.rs`, 2026-12-07). Each effect path taking its ticket and refusing another step's or another account's handle; a removal deleting the account's secrets, directories, settings and entry and nothing of another account, whose `order` stays; a removal run again over what is gone; a built client's directories deleted once it is dropped (`tests/removal_effects.rs`, 2026-12-07, M6 R6-A) |
 | Account state | `kyubi-matrix` | Every state under every step against tables written from the prose; every run of four events from every state for AS-4 and AS-8; the states entered from `Starting`; the actor's `StateCell` driven through soft and hard rejections from every state the actor enters, publishing the core's answer each time (`tests/account_state.rs`, 2026-12-05); for AS-9 to AS-15, every state under every edge against tables written from the States diagram, and every run of four edges from every state: only an unlock, a resume or a login starts an account, a signed-out account leaves by a login alone, a paused one by a resume, a rejected token or a stop, and no account under another policy than `tor` waits for Tor (`tests/account_edges.rs`, 2026-12-07); the restore at application start takes `at_restore`, `after_bridge` and `after_server_check`, with every entry listed in the state `at_restore` gives it, a paused entry's keys unread, and a `tor` account that holds no lease waiting for Tor once its delay passed (`tests/restore.rs`, 2026-12-07); no actor takes the other edges yet. Open: a running actor against a mock server whose `UnknownToken`, soft and hard, stops sync and sending |
 | Pending invites | `kyubi-matrix` | Random runs of the four inputs against a naive model written from accounts-and-crypto.md's prose: no send without a user input, without history only after a reported failure, no key for two invites; an actor test with a share made to fail that nothing is sent until a choice, that each choice sends once, and that an unknown key and a second outcome do nothing |
