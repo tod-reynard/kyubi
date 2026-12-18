@@ -114,7 +114,7 @@ attempt, successful or not, is recorded in
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
-| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-56 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means what is on screen, previews kept as previews and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, amended for [D110](architecture.md#decision-records) and specified again on 2026-12-18, proved the same day; the session's saves ask it since then); a checked loader drops, by `close`'s rules, the panels whose account is not at home in the window's profile and those the shell names, loads the rest and counts what it dropped (LT-50, LT-51, amended and proved the same day; the session's restore asks `restore_session_within` in the order "When the shell asks (D110)" gives since 2026-12-19); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified and verified on 2026-12-17) |
+| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-57 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means what is on screen, previews kept as previews and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, amended for [D110](architecture.md#decision-records) and specified again on 2026-12-18, proved the same day; the session's saves ask it since then); a checked loader drops, by `close`'s rules, the panels whose account is not at home in the window's profile and those the shell names, loads the rest and counts what it dropped (LT-50, LT-51, amended and proved the same day; the session's restore asks `restore_session_within` in the order "When the shell asks (D110)" gives since 2026-12-19); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified and verified on 2026-12-17); what a new-tab panel opens takes its place, focused, as one edit, even where another panel shows the same context (LT-57, [D112](architecture.md#decision-records), specified on 2026-12-18, not yet proved) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-42 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)); under `once-and-per-message` a row of the account's own that lacks a key fetches it from the backup at its first sight in a run and at no later one, one fetch of a session at a time, none after the backup returned its key, and after a fetch that found nothing only at the first sight of another row of the session (KS-42, specified and proved on 2026-12-13; its readings are [Q308](open-questions.md#for-the-user); the shell does not ask it yet) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
@@ -1507,7 +1507,9 @@ thirteen numbered conditions are the same invariant, split differently.
   single panel of a centre tab group (ui-and-keyboard.md's condition 9),
   so no dock ever holds one, and `move`, `move_group`, `join_group`,
   `split_out`, `transfer`, `replace_context` and `split` refuse one with
-  `StartPanel`. No start panel is recorded in `closed` or `jumps`.
+  `StartPanel`; `open_in_place` puts its new panel in the start panel's
+  place, as `insert` does (LT-57). No start panel is recorded in
+  `closed` or `jumps`.
 - WF-11. Links. A target link's `from` is a live navigation panel or
   timeline, and its `to` a live tab group; each panel has at most one
   target link. A filter link's `from` is a live navigation panel and its
@@ -1560,12 +1562,12 @@ Q24).
   `toggle_dock_focus`, `set_dock_visibility`, `resize_dock`, `link`,
   `unlink`, `clear_links`, `clear_incoming`, `pin_preview`, `swap_next`,
   `flip_axis`, `close_group`, `close_other_tabs`, `move_group`,
-  `join_group`, `replace_context`, `close_account`, `reopen_closed`,
-  `jump`, `undo` and `redo`. The queries (`reading_order`,
-  `default_target`, `dock_extents`, `draw_state`, `filters_for`, `find`,
-  `is_preview`) change nothing. The loaders (`from_nested`,
-  `restore_session`, `normalize_weights`, `prune`, `shape_only`,
-  `apply_layout`) are LT-12 and LT-37.
+  `join_group`, `replace_context`, `open_in_place`, `close_account`,
+  `reopen_closed`, `jump`, `undo` and `redo`. The queries
+  (`reading_order`, `default_target`, `dock_extents`, `draw_state`,
+  `filters_for`, `find`, `is_preview`) change nothing. The loaders
+  (`from_nested`, `restore_session`, `normalize_weights`, `prune`,
+  `shape_only`, `apply_layout`) are LT-12 and LT-37.
 - LT-2. Every edit that returns an error leaves the layout unchanged.
 - LT-3. `split(group, axis, side)` succeeds only if `group` is a live
   tab group, and then adds exactly one panel in `group`'s region: the
@@ -1733,15 +1735,15 @@ The properties:
   `close_group`, `close_other_tabs`, `close_account`, `merge`,
   `join_group`, a `move` or `move_group` that empties a group, an `open`
   that replaces a preview, a thread panel or the start panel,
-  `replace_context`, `transfer`, `undo`, `redo`), no link names a
-  removed panel or group. A target link whose group was removed points
-  where `repair` says, and is otherwise cleared, so its source falls
-  back to `default_target`. A link whose `from` was removed, and a
-  filter link whose `to` was removed, is cleared. A panel transferred
-  alone loses every link it was an end of; for a group transferred
-  whole, LT-25 states which links go with it. `replace_context` moves
-  the replaced panel's links to its successor (LT-31). No other link
-  changes.
+  `replace_context`, `open_in_place`, `transfer`, `undo`, `redo`), no
+  link names a removed panel or group. A target link whose group was
+  removed points where `repair` says, and is otherwise cleared, so its
+  source falls back to `default_target`. A link whose `from` was
+  removed, and a filter link whose `to` was removed, is cleared. A panel
+  transferred alone loses every link it was an end of; for a group
+  transferred whole, LT-25 states which links go with it.
+  `replace_context` moves the replaced panel's links to its successor
+  (LT-31), and so does `open_in_place` (LT-57). No other link changes.
 - LT-19. Opening an open context focuses it
   ([D17](architecture.md#decision-records)). When some live panel has
   `same_context` with the key being opened, anywhere in the workspace,
@@ -1749,10 +1751,14 @@ The properties:
   most recent in `mru`, if there are several), activates its tab, shows
   its region, and leaves the panel set and the links unchanged. An open
   of kind `Preview` reveals the panel without focusing it (LT-29). So no
-  `open` makes a second panel of a context already open. `split`
-  (`ctrl-w v`, `ctrl-w s`) is the one edit that does so on purpose.
-  `insert`, `transfer` and `from_nested` take keys as given; that they
-  are not used to duplicate a context is the shell's (not proved).
+  `open` makes a second panel of a context already open. `open_in_place`
+  (LT-57), what a new-tab panel opens, is the one edit that does so on
+  purpose ([D112](architecture.md#decision-records)). `split`, `insert`,
+  `transfer` and `from_nested` take keys as given; that they are not
+  used to duplicate a context is the shell's (not proved). Until D105
+  the shell's split keys passed `split` the focused panel's facts, which
+  made it the edit that duplicated on purpose; since D105 they pass a
+  new-tab panel's.
 - LT-20. Previews. An `open` of kind `Preview` from navigation panel `N`
   marks the new panel as `N`'s preview and leaves focus on `N`. The next
   `open` of kind `Preview` from `N` that creates a panel puts it in the
@@ -1899,6 +1905,45 @@ The properties:
   preview it finds stays one (LT-20), where an `open` would keep it.
   Second statement of that: `lemma_lt31_an_open_panel_is_only_focused`.
   LT-11 is untouched: `p`'s `ContextKey` never changes; `p` goes.
+- LT-57. Open in place (added 2026-12-18,
+  [D112](architecture.md#decision-records), proposed; specified, not yet
+  proved; amended the same day after its audit).
+  `open_in_place(p, facts)` is what a new-tab panel opens. It succeeds
+  exactly when `p` is a live panel that a view opens in place of (of
+  role `Other`, as a new-tab panel is, or the start panel), `facts` are
+  not a start panel's and the panel counter is not spent. It then makes
+  one fresh panel `n` with exactly `facts`, and the panel set is
+  `old - p + n`: `n` stands in `p`'s group at `p`'s tab index, as that
+  group's active tab, and the group is focused as `focus` focuses one
+  (first in `mru`, its dock shown if hidden, a zoom on another group
+  cleared). Every other tab of that group, every other node and every
+  other panel's facts and group are as they were, and so are the roots
+  and the docks' sizes. For a panel of role `Other`, every link end and
+  mark that named `p` names `n`, and `n` takes `p`'s own mark, as in
+  LT-31; a link or mark that `n`'s role cannot carry is dropped. When
+  `p` is the start panel, the result is exactly what
+  `insert(facts, g, 0)` into its group `g` leaves (WF-10), with `g` then
+  focused: `n` has no mark, and a link that named the start panel is
+  dropped. D17's first rule does not apply (LT-19): when another live
+  panel shows `facts.context`, it stays as it was and `n` is made all
+  the same. `p` is not recorded in `closed`; the edit spends one
+  `PanelId` and is one undo step (LT-36), and the jump list records `n`
+  by LT-35's rule. It is refused, with the workspace unchanged (LT-2),
+  `Stale` when `p` is not live (LT-10), else `NotInPlace` when `p` is a
+  navigation panel or a timeline, else `StartPanel` when `facts` are a
+  start panel's, else `Exhausted`. Its checked form
+  `open_in_place_within` asks the profile first (LT-49), and is the one
+  the shell calls. Stated by `open_in_place_post` over `placed_in`,
+  which is `taken_over` (LT-31's `swapped`, or for the start panel
+  `insert`'s result) followed by `refocus`, and by `open_in_place_err`.
+  Second statements: the contract's literal clauses, on when it succeeds
+  (the roles named one by one), the closed list, the counter and the
+  undo and redo stacks; `lemma_lt57_in_place_in_values`, told by tabs
+  and panels; `lemma_lt57_an_open_context_is_opened_again`, against
+  LT-19; `lemma_lt57_send_as_but_focused`, against LT-31's created
+  branch; and `lemma_lt57_a_start_panel_goes_as_insert_takes_it`, which
+  equates the whole arrangement with `insert`'s followed by `refocus`
+  (LT-3).
 - LT-32. Account removal. After `close_account(a)` no live panel, no
   `closed` entry and no `jumps` entry has `accounts == One(a)`, and
   exactly the panels that had it are removed, by LT-4's rules (one fresh
@@ -2148,6 +2193,9 @@ impl Layout {
                                   homes: &[AccountHome]) -> (r: Result<PanelId, ProfileError>);
     pub fn open_thread_tab_within(&mut self, from: PanelId, facts: PanelFacts,
                                   homes: &[AccountHome]) -> (r: Result<PanelId, ProfileError>);
+    // Added 2026-12-18 with LT-57:
+    pub fn open_in_place_within(&mut self, panel: PanelId, facts: PanelFacts,
+                                homes: &[AccountHome]) -> (r: Result<PanelId, ProfileError>);
 
     // The loaders take the profile of the workspace they make.
     pub fn from_nested(d: &LayoutDesc, start: ContextKey, profile: ProfileRef)
@@ -2172,11 +2220,12 @@ impl Layout {
 ```
 
 `homes` are the registry's rows, as before. The plain edits (`open`,
-`insert`, `split`, `replace_context`, `open_thread_tab`) and the plain
-loaders stay public beside the checked forms, because `kyubi-ui` calls
-them: until its calls go through the checked forms they are unchecked
-doors, and LT-51 holds only of a workspace that is edited through the
-checked ones ([TODO.md](../TODO.md)).
+`insert`, `split`, `replace_context`, `open_thread_tab`, and since
+2026-12-18 `open_in_place`) and the plain loaders stay public beside the
+checked forms, because `kyubi-ui` calls them: until its calls go through
+the checked forms they are unchecked doors, and LT-51 holds only of a
+workspace that is edited through the checked ones
+([TODO.md](../TODO.md)).
 
 - LT-44. The doors. An account is *at home* in a profile when the rows
   list it and every row that lists it names that profile, so an account
@@ -2228,14 +2277,15 @@ checked ones ([TODO.md](../TODO.md)).
 - LT-49. The checked edits (added 2026-12-12; it supersedes LT-44's
   `open_within` and `transfer_within`; proved the same day).
   `open_within`, `insert_within`, `split_within`,
-  `replace_context_within` and `open_thread_tab_within` take the
-  registry's rows and read the workspace's own profile. Each answers
-  `OtherProfile` and changes nothing exactly when the facts it is handed
-  are not admitted there, before any other refusal, and also when the
-  edit would make no panel and only focus one that shows the context
-  already. Otherwise it is the plain edit, with its result and its
-  refusals. After one that succeeded, every account the workspace names
-  it named before, or it is the account the new panel is bound to.
+  `replace_context_within` and `open_thread_tab_within`, and since
+  2026-12-18 `open_in_place_within` (LT-57), take the registry's rows
+  and read the workspace's own profile. Each answers `OtherProfile` and
+  changes nothing exactly when the facts it is handed are not admitted
+  there, before any other refusal, and also when the edit would make no
+  panel and only focus one that shows the context already. Otherwise it
+  is the plain edit, with its result and its refusals. After one that
+  succeeded, every account the workspace names it named before, or it is
+  the account the new panel is bound to.
 - LT-50. The checked loaders (added 2026-12-12; proved the same day).
   `from_nested_within`, `prune_within`, `apply_layout_within` and
   `restore_session_within` are the loaders followed by the check of what
@@ -2271,7 +2321,8 @@ and `close_account` promise when they succeed, written as
 from `open` and `transfer` themselves. Since 2026-12-12
 `transfer_contract` and the two lemmas over it are gone, and
 `insert_contract`, `split_contract`, `replace_context_contract` and
-`thread_tab_contract` are written the same way.
+`thread_tab_contract` are written the same way, and since 2026-12-18
+`open_in_place_contract`.
 
 Each of LT-48 to LT-51 is stated twice
 ([D77](architecture.md#decision-records)). Every checked edit holds, in
@@ -2288,9 +2339,10 @@ another form:
 - `lemma_lt48_no_edit_changes_the_profile` and
   `lemma_lt48_an_adding_edit_keeps_the_profile`: every workspace the
   edits' contracts name has the old one's profile;
-- `lemma_lt49_an_insert_names_no_new_account` and its three siblings for
-  `split`, `replace_context` and `open_thread_tab`, beside LT-45's for
-  `open`;
+- `lemma_lt49_an_insert_names_no_new_account` and its four siblings for
+  `split`, `replace_context`, `open_thread_tab` and `open_in_place`
+  (`lemma_lt49_an_in_place_open_names_no_new_account`, 2026-12-18, not
+  yet proved), beside LT-45's for `open`;
 - `lemma_lt50_a_description_is_admitted_as_its_tables_are`,
   `lemma_lt50_a_pruned_workspace_is_admitted_as_what_stays` and
   `lemma_lt50_an_applied_layout_is_admitted_as_its_parts`: what a loader
@@ -2674,6 +2726,46 @@ them so:
   one tab, with the same result. It records nothing in `closed` for a
   start panel it replaces, as `merge` does not. `into` stays collapsed
   or not by the rule that a focused group is drawn in full (LT-27).
+- LT-57 (2026-12-18, chosen by the specifier where D112 and
+  ui-and-keyboard.md's row for `open_in_place` are silent, and amended
+  the same day after the audit; not yet proved):
+  1. Only a panel that a view opens in place of is replaced: one of role
+     `Other`, as a new-tab panel is (D112), or the start panel. A
+     navigation panel or a timeline is refused with `NotInPlace`, a
+     variant added for it, since none of the others says so. The core
+     can tell roles apart, so the check is the core's (D15). A settings
+     view or any other panel of role `Other` may still be replaced; the
+     shell calls the edit only on a new-tab panel.
+  2. In place of the start panel, the result is `insert(facts, g, 0)`'s
+     exactly, then `g` focused: `n` has no mark, and a link that named
+     the start panel is dropped, not moved to `n`. Until the audit the
+     start panel was swapped as any other panel is, which carried its
+     mark and a filter link to it over to `n`.
+  3. `n` takes `p`'s own mark, as in LT-31, when `p` is of role `Other`.
+     A new-tab panel has none (D112), so for the shell's calls `n` has
+     none.
+  4. The zoom stays when it is on `p`'s group and is cleared when it is
+     on another, as `focus` does, so the focused group is drawn (WF-15).
+     A collapsed group stays collapsed and is drawn in full while it is
+     focused (LT-27).
+  5. Refusals are told in the order `Stale`, `NotInPlace`, `StartPanel`,
+     `Exhausted`: first what `p` is, then what `facts` are, then the
+     counter. Every success spends one `PanelId`, for `n`, the start
+     panel's replacement too: no start panel is made.
+  6. Its checked form, `open_in_place_within`, asks the profile first,
+     as every checked edit does (LT-49), and is the form the shell
+     calls.
+  7. `n`'s role is the one `facts` give. A navigation panel or timeline
+     made in place starts with no target link of its own.
+  8. It does not look at regions. A new-tab panel in a dock opens what
+     is chosen in that dock, a room too, as a target link into a dock
+     group does; a split of a dock group is a deliberate place. Where
+     `workspace::NewTab` puts a new-tab panel (a centre group, else the
+     default target) is the shell's (D112).
+  9. It applies no rule to views either. That a view the new-tab list
+     offers (the navigator, settings, the account manager, the log, the
+     features view) is offered only while no panel shows it, so that
+     only rooms are opened twice, is the shell's.
 - LT-25: a group cannot be transferred `Into` a group; the destination
   focuses the arrived group; the source records nothing in `closed`.
 - Loaders (LT-12, LT-37) take a `LayoutDesc`: per region, one node table
@@ -3276,15 +3368,15 @@ the interner keeps the spec behind every key that `closed`, `jumps`,
 `undo` or `redo` names; that the shell runs `close_account` in every
 window when an account is removed; that it draws each group as
 `draw_state` says; that the shell does not duplicate a context through
-`insert`, `transfer` or a saved layout; the serialization format of
-saved layouts (only that loading checks well-formedness, LT-12 and
-LT-37) and the renaming of a rejected session file; and that the focus,
-opening and link-repair rules match what users expect (property tests
-with hand-drawn workspaces from ui-and-keyboard.md check them). A normal
-form, such as "no split has a child split on the same axis", is not part
-of `wf`; adding it later is a strengthening. For LT-44 to LT-46: that
-`kyubi-ui` opens through `open_within`, which it does not yet (plain
-`open` is public and unchecked); that `insert`, `split`,
+`split`, `insert`, `transfer` or a saved layout; the serialization
+format of saved layouts (only that loading checks well-formedness, LT-12
+and LT-37) and the renaming of a rejected session file; and that the
+focus, opening and link-repair rules match what users expect (property
+tests with hand-drawn workspaces from ui-and-keyboard.md check them). A
+normal form, such as "no split has a child split on the same axis", is
+not part of `wf`; adding it later is a strengthening. For LT-44 to
+LT-46: that `kyubi-ui` opens through `open_within`, which it does not
+yet (plain `open` is public and unchecked); that `insert`, `split`,
 `replace_context`, `open_thread_tab` and the loaders are handed only
 facts of the window's own profile; that the other edits keep a workspace
 confined (none of them takes facts from outside, and `reopen_closed`,
@@ -3318,7 +3410,14 @@ each panel of that room is then closed; that the file is set aside
 exactly as "When the shell asks (D110)" says; and that a panel restored
 as a preview is drawn as one. That the closes of rooms answered gone
 leave the workspace as LT-50's drops would is not stated: they are
-`close`'s, recorded in the closed-panel list and undo.
+`close`'s, recorded in the closed-panel list and undo. For LT-57: that
+`kyubi-ui` calls `open_in_place_within` (not the plain `open_in_place`)
+only on a new-tab panel, with the facts of an entry the new-tab list
+offered; that the list offers a view only while no panel shows it, so
+that only rooms are opened twice; that `workspace::NewTab` puts a
+new-tab panel in a centre group or the default target (D112); that it
+drops the new-tab panel's entity and makes the new panel's; and that the
+split keys pass `split` a new-tab panel's facts (D105).
 
 **Effort.** 1,400 to 2,100 exec lines; 4,800 to 9,500 proof lines; 9 to
 14 weeks (raised on 2026-11-29 from 1,000 to 1,500, 3,500 to 7,000 and 7
@@ -17936,10 +18035,19 @@ one this component lets run (DP-8).
   `replace_context` of its panel puts another view there (LT-31). The
   shell calls `insert` only on a timeline's own group, and
   `replace_context` only on a space browser or a thread panel.
+  `open_in_place` cannot be called on it: the navigator is a navigation
+  panel, which it refuses with `NotInPlace` (LT-57). Nor does a new-tab
+  panel reach the sidebar's group: `workspace::NewTab` puts one in the
+  focused group only when that is a centre group, and else in the
+  default target, a centre group (D112).
 - That there is one navigator only. The sidebar answers for the one in
   the left dock, and no statement says that no second panel shows the
   navigator. That rests on an open of an open context focusing it
-  (LT-19) and on the sidebar's split being refused (SB-3).
+  (LT-19), on the sidebar's split being refused (SB-3), and, since
+  `open_in_place` makes a panel of a context that is open already
+  (LT-57), on the shell: a new-tab panel offers the navigator, and every
+  other view, only while no panel shows it (D112). That is the shell's
+  obligation; a view test covers it.
 - That the shell asks, carries out the answer, and passes the
   navigator's key.
 
@@ -18782,7 +18890,7 @@ every component is attempted, whatever the earlier ones cost (D18).
 ```mermaid
 flowchart LR
     p0["0. Plumbing<br/>pins, CI, empty trusted.rs,<br/>erasure job (Q13)"]
-    lt["1. Workspace and layout tree<br/>LT-0 to LT-56"]
+    lt["1. Workspace and layout tree<br/>LT-0 to LT-57"]
     eg["2. Network decisions<br/>EG, LA, NP, RS"]
     sr["3. Settings resolver<br/>SR-0 to SR-21"]
     id["4. Identifier parsers<br/>ID-1 to ID-12"]
@@ -18886,7 +18994,7 @@ island lands.
 | Profiles in the layout (LT-44 to LT-46) | `kyubi-ui` | `admits` against the test's own table of homes, for every kind of panel; `open_within` and `transfer_within` refusing a panel of another profile's account, of an account listed twice and of one not listed, and changing nothing; a group with one such panel at each tab; `open`'s and `transfer`'s refusals passed on; random runs of opens, transfers, closes, undos, redos, reopens and jumps over two windows of one profile and one of another, after each of which no window holds a panel of another profile's account; `close_account` after a move, with nothing bringing a panel back (`tests/layout/profiles.rs`, 2026-12-07; `kyubi-ui` itself still calls plain `open`). Since 2026-12-12 (D79) the tests of `transfer_within` and the transfers of the random runs are gone with the edit, each window is made with its profile, and `open_within` is handed none. For LT-48 to LT-51 (2026-12-14, by neither Verus role): each of the four other checked edits against the table and against the plain edit on a twin, with the plain edit's refusals passed on; random runs of all five checked edits with closes, the histories and `close_account`, after each of which every window holds only its profile's accounts and keeps its profile; each checked loader over descriptions built by hand as the plain loader, and no window a checked loader gives holding a panel of another profile's account; they fail on the frozen spec's stubs and pass on the proved bodies (a scratch crate on `kyubi-core` alone, at each commit). Not built until [Q267](open-questions.md#for-the-user) is answered: what a loader answers for a description holding such a panel, whether pruned panels, replaced regions and unused fallbacks are asked about, and the four edits' order of refusals and their answer for a context open already ([TODO.md](../TODO.md)) |
 | A background open (LT-47, LT-52) | `kyubi-ui` | Built 2026-12-13 by neither Verus role ([D77](architecture.md#decision-records)), from ui-and-keyboard.md, accounts-and-crypto.md and the answer to Q251, in `tests/layout/background.rs`: hand-drawn workspaces with the expected arrangement written out for each case of LT-47 (a tab after the active one, the centre's most recent group with focus in a dock, a zoom, a start panel out of focus replaced and a focused one refusing, an open context left as it is, one undo step); for LT-52 a workspace of each profile with rows the test writes itself; and sixty random runs of edits with a background open after each, after which focus, the focused panel, the zoom and every group's `previous_group` are what they were and the panel is where the test's own record of focus puts it. Not tested, as nothing designs it: which refusal wins when two apply, a start panel's facts, a spent counter |
 | A workspace as its description (LT-53 to LT-55) | `kyubi-ui` | Not built: `describe` is specified and proved, the shell does not call it, and its test that does not come from the specification is an open item of [TODO.md](../TODO.md), by neither Verus role |
-| Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers |
+| Workspace and layout tree | `kyubi-ui` | Random edit sequences, across regions, conserve the panel set, tile each region, leave docks unchanged under centre-wide operations, leave no dangling, cyclic or self-targeting link, and keep the focused group drawn in full, checked against an independently written model; undo and redo after random edits restore the arrangement with no stale `NodeId` resolving; hand-drawn workspaces from ui-and-keyboard.md with expected `focus_move` (edge steps included) and `open` answers. For LT-57 (`open_in_place`, D112), owed by neither Verus role and not written yet ([TODO.md](../TODO.md)): hand-drawn workspaces with the arrangement written out for a new-tab panel among other tabs, alone in a dock, in place of the start panel, beside a panel of the same room, in a zoomed and in an unzoomed group, and refused for a stale panel, a navigation panel or timeline, a start panel's facts, a spent counter and, through `open_in_place_within`, another profile's account; the start panel's replacement equal to `insert`'s; random runs of the shell's edits with `open_in_place_within` among them |
 | Key-pool policy | `kyubi-matrix` | Random profiles, account states and settings against a naive reference written from accounts-and-crypto.md's prose; integration tests with two `Client`s against a mock homeserver that the coordinator asks only the returned candidates, in order, calls `get_encryption_info` before `decrypt_event`, never asks an account of another profile, drops pooled rows when the setting turns off or the decrypting account locks, asks for confirmation on reply, quote and react and never on a receipt, that a row refused for sender trust is never pooled, and that a pooled attempt makes no backup request under `encryption.backup_download` `once`, nor under `once-and-per-message` with the proposed mapping. For KS-41 (2026-12-13, `tests/pool_confirm.rs`, by neither Verus role, D77): `asks_first` over every action, both provenances and every read of `key_pool.confirm` (`ask`, `allow`, failed, nothing read), each list built through a `match` with no wildcard, against the answer to Q138 written as code; the tests fail on the frozen spec's stub and pass on the proved body. The actor test that a pin, an unpin, a report and a reply on a pooled row go out unconfirmed under `allow` waits until the actor reads the setting ([Q284](open-questions.md#for-the-user), [TODO.md](../TODO.md)). For KS-42: none yet; the test of `SessionFetch::row_seen` and `answered` written by neither Verus role (D77) is an open item of [TODO.md](../TODO.md) |
 | Identifier parsers | `kyubi-matrix` | Differential testing against ruma's parsers on random and corpus inputs, with disagreements reviewed and recorded; the spec appendix's own examples. Built for Matrix links (2026-12-05, `tests/matrix_uri.rs`): the appendix's twelve examples, the reason each refusal gets, `format` read back, and percent-decoded bytes accepted exactly when the standard library calls them UTF-8. Built for the `matrix.to` writer (2026-12-05, `tests/matrix_to.rs`): links to users, aliases, rooms and events with every list of routing servers, each compared with the text ruma's `MatrixToUri` writes and read back by both parsers. Built for ID-15 (2026-12-07, the same file): the same identifiers and routing servers written by `format`, each compared with the text ruma's `MatrixUri` writes and read back by both parsers; an action written after the routing servers; `=`, `+` and `!` as themselves, an IPv6 routing server as it stands, and `%` as `%25` where ruma leaves it. Built for the parsers (2026-12-07, `tests/uri_differential.rs`, compiled locally and first run in CI): `parse_link` against ruma's `MatrixUri::parse` and `MatrixToUri::parse` on the specification's examples, which both read alike; on 4,000 links generated with a fixed seed from identifiers, routing servers and actions in the forms both read (percent-encoding chosen byte by byte, the drafts' type names, an authority, a fragment), which both must accept and read as built; and on four mutants of each (one or two characters inserted, deleted or replaced), which both must read alike wherever both accept them, but for an action kyubi drops. Mutants one parser alone accepts are counted, not checked one by one. The disagreements found by reading both parsers' source are recorded in section 4, each with an example the test holds to its recorded answer |
 | Device names | `kyubi-matrix` | Every output over many index pairs is in the reviewed word lists; typed names built from a seeded MXID, host name and user name in mixed case are flagged. For DN-9 to DN-13, by neither Verus role ([D77](architecture.md#decision-records)): `typed_name::`, the empty name, each `White_Space` character alone and mixed, invisible characters outside it, 64 and 65 bytes in characters of one to four bytes, a flagged name with no confirmation, its own and another's, and the name sent byte for byte. The test of `rename_step`'s call waits for the call ([Q261](open-questions.md#for-the-user)) |
