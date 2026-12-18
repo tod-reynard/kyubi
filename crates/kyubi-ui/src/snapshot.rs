@@ -407,6 +407,53 @@ pub enum ModelSnap {
         /// The shield's code, as matrix-sdk-ui gives it.
         shield_code: Option<&'static str>,
     },
+    /// The log viewer (D106): its query, the records it keeps by number,
+    /// level and names, and the fields it reveals by name. Never a value.
+    Log {
+        /// The query line's text.
+        query: String,
+        /// The terms the core ignored: (index from 0, why).
+        malformed: Vec<(usize, &'static str)>,
+        /// How many records the filter keeps.
+        kept: usize,
+        /// How many records this run dropped from the ring.
+        dropped: u64,
+        /// The newest kept records, at most 200, oldest first.
+        rows: Vec<LogRowSnap>,
+        /// The selected record's number.
+        selected: Option<u64>,
+        /// The selected range, lowest and highest number, while one is.
+        range: Option<(u64, u64)>,
+        /// Whether the panel follows the newest record.
+        follow: bool,
+        /// Whether the selected record's fields are listed.
+        detail: bool,
+        /// The field under the detail's cursor, by name.
+        field: Option<String>,
+        /// The revealed fields, by name, in the order revealed.
+        revealed: Vec<String>,
+        /// Whether `log.filter` is set for this session.
+        session_filter: bool,
+        /// Whether the session filter's field is open.
+        editing_session_filter: bool,
+    },
+}
+
+/// One record a log panel keeps: names and its number, never a value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LogRowSnap {
+    /// Its sequence number.
+    pub seq: u64,
+    /// `error`, `warn`, `info`, `debug` or `trace`.
+    pub level: &'static str,
+    /// The tag of its account's `acct-id`, if it is in an account span.
+    pub account: Option<String>,
+    /// The module path that emitted it.
+    pub target: String,
+    /// Its event name.
+    pub name: String,
+    /// The names of its span fields, then of its fields.
+    pub fields: Vec<String>,
 }
 
 /// One (account, module) row of the Features view.

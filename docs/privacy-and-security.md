@@ -3264,8 +3264,9 @@ read by outline without seeing their values.
   layer and the same redactor, but their names are whatever the
   dependency gives them.
 - **Where records go.** By default only into an in-memory ring buffer of
-  a fixed number of records, shown in the log view. In-memory logs
-  receive the same memory hardening as the rest of kyubi
+  a fixed number of records, shown in the log view (outline first,
+  values only of the fields the user names, for that panel; D106).
+  In-memory logs receive the same memory hardening as the rest of kyubi
   ([D74](architecture.md#decision-records)): process dump and attach
   hardening, locked memory for the redactor's per-run tag key, zeroized
   pre-redaction scratch buffers, and zeroization on ring eviction and
@@ -3520,6 +3521,17 @@ under Xvfb with `xclip` and under a headless sway with `wl-clipboard`
 (ci run 49159951445; the `ext` protocol, so the `wlr` fallback has not
 run), and on macOS with `osascript` and `pbpaste` (ci-macos run
 49159952528).
+
+*Built, 2026-12-18 (D106).* The log viewer copies records as outline
+JSON Lines ([plan](plans/log-viewer.md#copy)). A copy that carries the
+value of any revealed field goes through `kyubi_ui::secret_clipboard`,
+marked whatever `privacy.clipboard.mark_messages` says, and is refused
+where marking is impossible (headless Linux, a Wayland compositor with
+neither data-control protocol), the status line saying so and that
+hiding the values would let the outline be copied. It is not cleared
+after `secret_clear_secs`: the user copied it to paste it elsewhere. A
+copy of the outline alone, which holds no value but each record's
+`acct-id`, is a plain copy.
 
 *Registered, 2026-12-12 (M6).* Both settings are in `kyubi-settings`
 (`groups.rs`, group `privacy.clipboard`).

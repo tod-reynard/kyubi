@@ -334,12 +334,13 @@ expression: s
     "log.filter": {
       "type": "string",
       "title": "Filter",
-      "description": "Which log records are kept, in EnvFilter directive syntax: info\nfor kyubi itself and warn for everything else by default.\n\nkyubi --log-filter overrides this for one run. No filter turns off\nthe redaction of the records it keeps.",
-      "markdownDescription": "Which log records are kept, in `EnvFilter` directive syntax: `info`\nfor kyubi itself and `warn` for everything else by default.\n\n`kyubi --log-filter` overrides this for one run. No filter turns off\nthe redaction of the records it keeps.",
+      "description": "Which log records are kept, in EnvFilter directive syntax: info\nfor kyubi itself and warn for everything else by default.\n\nkyubi --log-filter overrides this for one run, and the log view\ncan set it until kyubi exits. No filter turns off the redaction of\nthe records it keeps.",
+      "markdownDescription": "Which log records are kept, in `EnvFilter` directive syntax: `info`\nfor kyubi itself and `warn` for everything else by default.\n\n`kyubi --log-filter` overrides this for one run, and the log view\ncan set it until kyubi exits. No filter turns off the redaction of\nthe records it keeps.",
       "default": "warn,kyubi=info",
       "x-kyubi-max-scope": "application",
       "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
+      "x-kyubi-sync": "never",
+      "x-kyubi-session": true
     },
     "network.direct.ipv4_only": {
       "type": "boolean",
@@ -1323,12 +1324,13 @@ expression: s
         "filter": {
           "type": "string",
           "title": "Filter",
-          "description": "Which log records are kept, in EnvFilter directive syntax: info\nfor kyubi itself and warn for everything else by default.\n\nkyubi --log-filter overrides this for one run. No filter turns off\nthe redaction of the records it keeps.",
-          "markdownDescription": "Which log records are kept, in `EnvFilter` directive syntax: `info`\nfor kyubi itself and `warn` for everything else by default.\n\n`kyubi --log-filter` overrides this for one run. No filter turns off\nthe redaction of the records it keeps.",
+          "description": "Which log records are kept, in EnvFilter directive syntax: info\nfor kyubi itself and warn for everything else by default.\n\nkyubi --log-filter overrides this for one run, and the log view\ncan set it until kyubi exits. No filter turns off the redaction of\nthe records it keeps.",
+          "markdownDescription": "Which log records are kept, in `EnvFilter` directive syntax: `info`\nfor kyubi itself and `warn` for everything else by default.\n\n`kyubi --log-filter` overrides this for one run, and the log view\ncan set it until kyubi exits. No filter turns off the redaction of\nthe records it keeps.",
           "default": "warn,kyubi=info",
           "x-kyubi-max-scope": "application",
           "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
+          "x-kyubi-sync": "never",
+          "x-kyubi-session": true
         }
       },
       "additionalProperties": false

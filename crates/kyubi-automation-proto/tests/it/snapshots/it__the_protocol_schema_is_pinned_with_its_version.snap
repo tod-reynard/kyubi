@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 27,
+  "protocol_version": 28,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1716,6 +1716,116 @@ expression: schema
               "encrypted",
               "shield"
             ]
+          },
+          {
+            "description": "The log viewer (D106): its query, the records it keeps by number,\nlevel and names, and the fields it reveals by name; never a value\n(protocol 28).",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "log"
+              },
+              "query": {
+                "description": "The query line's text, or a length marker.",
+                "type": "string"
+              },
+              "malformed": {
+                "description": "The terms the core ignored, each `<n>: <why>`, `n` from 1.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "kept": {
+                "description": "How many records the filter keeps.",
+                "type": "integer",
+                "format": "uint64",
+                "minimum": 0
+              },
+              "dropped": {
+                "description": "How many records this run dropped from the ring.",
+                "type": "integer",
+                "format": "uint64",
+                "minimum": 0
+              },
+              "rows": {
+                "description": "The newest kept records, at most 200, oldest first.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/LogRowSnapshot"
+                }
+              },
+              "selected": {
+                "description": "The selected record's number.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint64",
+                "minimum": 0
+              },
+              "range_start": {
+                "description": "The lowest number of the selected range, while there is one.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint64",
+                "minimum": 0
+              },
+              "range_end": {
+                "description": "The highest number of the selected range, while there is one.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint64",
+                "minimum": 0
+              },
+              "follow": {
+                "description": "Whether the panel follows the newest record.",
+                "type": "boolean"
+              },
+              "detail": {
+                "description": "Whether the selected record's fields are listed.",
+                "type": "boolean"
+              },
+              "field": {
+                "description": "The field under the detail's cursor, by name.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "revealed": {
+                "description": "The revealed fields, by name, in the order revealed.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "session_filter": {
+                "description": "Whether `log.filter` is set for this session.",
+                "type": "boolean"
+              },
+              "editing_session_filter": {
+                "description": "Whether the session filter's field is open.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "query",
+              "malformed",
+              "kept",
+              "dropped",
+              "rows",
+              "follow",
+              "detail",
+              "revealed",
+              "session_filter",
+              "editing_session_filter"
+            ]
           }
         ]
       },
@@ -3082,6 +3192,51 @@ expression: schema
         "required": [
           "service",
           "status"
+        ]
+      },
+      "LogRowSnapshot": {
+        "description": "One record a log panel keeps: its number and names, never a value\n(protocol 28).",
+        "type": "object",
+        "properties": {
+          "seq": {
+            "description": "The record's sequence number.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          },
+          "level": {
+            "description": "`error`, `warn`, `info`, `debug` or `trace`.",
+            "type": "string"
+          },
+          "account": {
+            "description": "The tag of its account's `acct-id`, if it is in an account span.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "target": {
+            "description": "The module path that emitted it.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Its event name.",
+            "type": "string"
+          },
+          "fields": {
+            "description": "The names of its span fields, then of its fields.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "seq",
+          "level",
+          "target",
+          "name",
+          "fields"
         ]
       },
       "AccountSnapshot": {

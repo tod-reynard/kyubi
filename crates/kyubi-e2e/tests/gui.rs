@@ -2621,7 +2621,7 @@ fn with_a_reset_instance_a_recorded_session_replays() {
     let started_at = launched["started_at"].as_u64().expect("started_at");
 
     // The navigator, focused at first, does not split (D94).
-    ctl.run(&["do", "workspace::OpenLog"]);
+    ctl.run(&["do", "workspace::OpenSettings"]);
     ctl.run(&["do", "tab_group::SplitRight"]);
     ctl.run(&["do", "tab_group::FocusLeft", "--no-settle"]);
     ctl.run(&["wait", "idle"]);

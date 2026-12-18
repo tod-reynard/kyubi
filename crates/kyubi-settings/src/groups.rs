@@ -25,9 +25,10 @@ pub struct Log {
     /// Which log records are kept, in `EnvFilter` directive syntax: `info`
     /// for kyubi itself and `warn` for everything else by default.
     ///
-    /// `kyubi --log-filter` overrides this for one run. No filter turns off
-    /// the redaction of the records it keeps.
-    #[setting(max_scope = "application", keywords = ["log", "debug", "trace"])]
+    /// `kyubi --log-filter` overrides this for one run, and the log view
+    /// can set it until kyubi exits. No filter turns off the redaction of
+    /// the records it keeps.
+    #[setting(max_scope = "application", session, keywords = ["log", "debug", "trace"])]
     pub filter: String,
 }
 

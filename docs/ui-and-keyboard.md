@@ -1865,6 +1865,24 @@ as codes (protocol 19). The view has no selection or keys of its own,
 sends no command when it opens, and does not show room-level
 resolutions.
 
+#### LogViewer
+
+Context `LogViewer`. *Built, 2026-12-18 (D106):* `workspace::OpenLog`
+(`space o l`) opens the log viewer in the bottom dock, or focuses it
+where it is. Its keys and actions are listed in the
+[plan](plans/log-viewer.md#actions-and-keys-d25): `/` edits the query
+(`LogFilter > Input`, where `escape` clears it and `enter` keeps it),
+`1` to `5` set its level, `a` keeps the account of the panel focused
+before, `j`/`k` select, `v` starts a range, `y` and `shift-y` copy,
+`enter` shows the fields, `h`/`l` move among them, `r` reveals the
+values of the one under the cursor and `shift-r` hides them all, and
+`shift-l` opens the session's `log.filter` (`LogSessionFilter > Input`),
+`shift-x` resetting it. `f` and `shift-f` stay hint mode's. The rows are
+a `uniform_list` (`kyubi.panel.log.<p>.list`) whose items are labelled
+with the outline alone; a revealed value is drawn as text with no role,
+so neither the accessibility tree nor the snapshot's `log` model
+(protocol 28) holds it.
+
 #### RoomList
 
 Context `RoomList`, inside `Navigation`, so the open keys above apply.

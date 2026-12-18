@@ -1873,6 +1873,10 @@ mod focused;
 /// The Features view (`view_tests/features.rs`).
 mod features;
 
+/// The log viewer: its filter, copies, revealed values and session filter
+/// (`view_tests/log_view.rs`, D106).
+mod log_view;
+
 /// The absolute selects of pinned-events entries and event panel rows
 /// (`view_tests/selects.rs`).
 mod selects;
