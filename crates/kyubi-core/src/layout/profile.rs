@@ -19,9 +19,10 @@
 //! workspace to another: the `transfer` of LT-25 is withdrawn (D79).
 //!
 //! The checked edits ([`Layout::open_within`], [`Layout::insert_within`],
-//! [`Layout::split_within`], [`Layout::replace_context_within`] and
-//! [`Layout::open_thread_tab_within`]) are `open`, `insert`, `split`,
-//! `replace_context` and `open_thread_tab` behind that check, read against
+//! [`Layout::split_within`], [`Layout::replace_context_within`],
+//! [`Layout::open_thread_tab_within`] and [`Layout::open_in_place_within`])
+//! are `open`, `insert`, `split`, `replace_context`, `open_thread_tab` and
+//! `open_in_place` behind that check, read against
 //! the workspace's own profile: they refuse with
 //! [`ProfileError::OtherProfile`] and change nothing when the panel they
 //! would make is not admitted, and otherwise do exactly what the edit does
@@ -61,6 +62,8 @@ use super::edit::*;
 use super::geometry::is_reading_order;
 #[cfg(verus_only)]
 use super::history::*;
+#[cfg(verus_only)]
+use super::in_place::*;
 #[cfg(verus_only)]
 use super::load::*;
 #[cfg(verus_only)]
@@ -504,6 +507,21 @@ pub open spec fn replace_context_contract(
     })
 }
 
+/// What `open_in_place(panel, facts)` leaves when it succeeds and returns
+/// `n`, as `open_in_place` states it (LT-57).
+pub open spec fn open_in_place_contract(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    panel: PanelId,
+    facts: PanelFacts,
+    n: PanelId,
+) -> bool {
+    &&& w.now.info.contains_key(panel)
+    &&& opens_in_place(w.now, panel)
+    &&& open_in_place_post(w.now, w2.now, panel, n, facts, w.next_panel)
+    &&& w2 == pushed(w, w2.now, 1, Seq::empty())
+}
+
 /// What `open_thread_tab(from, facts)` leaves when it succeeds and returns
 /// `p`, as `open_thread_tab` states it (LT-43).
 pub open spec fn thread_tab_contract(
@@ -913,6 +931,52 @@ impl Layout {
             Ok(p) => Ok(p),
             Err(e) => Err(ProfileError::Edit(e)),
         }
+    }
+
+    /// Opens a panel with `facts` in `panel`'s place, as
+    /// [`Layout::open_in_place`] does, unless the new panel is bound to an
+    /// account of another profile than the workspace's own.
+    ///
+    /// LT-49, LT-57: when `facts` are not admitted in the workspace's
+    /// profile ([`admits`]) nothing changes and the answer is
+    /// `OtherProfile`, before any other refusal. Otherwise the edit is
+    /// `open_in_place(panel, facts)`, with its result and its refusals.
+    ///
+    /// # Errors
+    ///
+    /// `OtherProfile` when the new panel is bound to an account that is
+    /// not at home in the workspace's profile; `Edit` with
+    /// `open_in_place`'s reason when it refuses. The workspace is unchanged
+    /// (LT-2).
+    pub fn open_in_place_within(
+        &mut self,
+        panel: PanelId,
+        facts: PanelFacts,
+        homes: &[AccountHome],
+    ) -> (r: Result<PanelId, ProfileError>)
+        ensures
+            match r {
+                Ok(n) => spec_admits(homes@, old(self)@.profile, facts.accounts)
+                    && open_in_place_contract(old(self)@, final(self)@, panel, facts, n),
+                Err(ProfileError::OtherProfile) => {
+                    &&& !spec_admits(homes@, old(self)@.profile, facts.accounts)
+                    &&& final(self)@ == old(self)@
+                },
+                Err(ProfileError::Edit(e)) => {
+                    &&& spec_admits(homes@, old(self)@.profile, facts.accounts)
+                    &&& final(self)@ == old(self)@
+                    &&& open_in_place_err(old(self)@.now, panel, facts, old(self)@.next_panel, e)
+                },
+            },
+            is_other_profile(r) <==> !spec_admits(homes@, old(self)@.profile, facts.accounts),
+            final(self)@.profile == old(self)@.profile,
+    {
+        // A stub (D71): the verus-prover writes the body, which asks the
+        // profile and then calls `open_in_place`. It refuses every call,
+        // which the contract refuses. It reads its arguments so that the
+        // build without Verus has none unused.
+        let _ = (&*self, panel, facts, homes);
+        Err(ProfileError::OtherProfile)
     }
 
     /// The workspace a description means, of profile `profile`, as
@@ -2187,6 +2251,7 @@ pub proof fn lemma_lt48_an_adding_edit_keeps_the_profile(
         split_contract(w, w2, group, axis, side, facts, p) ==> w2.profile == w.profile,
         replace_context_contract(w, w2, from, facts, p) ==> w2.profile == w.profile,
         thread_tab_contract(w, w2, from, facts, p) ==> w2.profile == w.profile,
+        open_in_place_contract(w, w2, from, facts, p) ==> w2.profile == w.profile,
         close_account_contract(w, w2, a) ==> w2.profile == w.profile,
 {
 }
@@ -2453,6 +2518,27 @@ pub proof fn lemma_lt49_a_thread_tab_names_no_new_account(
     }
 }
 
+/// LT-49, LT-57. An open in place names no new account: every account the
+/// workspace names after `open_in_place` succeeded it named before, or it
+/// is the account the new panel is bound to. The panel that was replaced
+/// is not recorded in the closed-panel list; it is still named in what
+/// undo brings back.
+pub proof fn lemma_lt49_an_in_place_open_names_no_new_account(
+    w: WorkspaceModel,
+    w2: WorkspaceModel,
+    panel: PanelId,
+    facts: PanelFacts,
+    n: PanelId,
+)
+    requires
+        w.wf(),
+        w2.wf(),
+        open_in_place_contract(w, w2, panel, facts, n),
+    ensures
+        forall|a: AcctRef| #[trigger] spec_names(w2, a) ==> spec_names(w, a) || bound_to(facts, a),
+{
+}
+
 /// LT-45. A window stays within its profile through an admitted open: a
 /// workspace that held only its profile's accounts holds only them after
 /// an `open` of a panel that is admitted there.
@@ -2482,7 +2568,7 @@ pub proof fn lemma_lt45_an_open_keeps_a_window_to_its_profile(
 /// names no account but the one of an admitted panel: when `w2` has `w`'s
 /// profile and names only what `w` named and the account `facts` are bound
 /// to, `facts` are admitted in that profile and `w` held only its
-/// profile's accounts, `w2` holds only them. With the five lemmas above
+/// profile's accounts, `w2` holds only them. With the six lemmas above
 /// and `lemma_lt48_an_adding_edit_keeps_the_profile`, that is every
 /// checked edit that succeeded.
 pub proof fn lemma_lt51_an_admitted_panel_keeps_a_workspace_to_its_profile(

@@ -291,6 +291,7 @@ implementation document.
 | **preview panel** | A panel opened in passing. The next open into the same tab group from the same source replaces it. It becomes an ordinary panel when focus enters it, when it is pinned or moved, or when its navigation panel's target link changes; [ui-and-keyboard.md](ui-and-keyboard.md) has the exact rules. |
 | **collapsed group** | A tab group shrunk to a strip at the edge of its split, its weight kept, restored by a key. |
 | **start panel** | The panel a centre tab group shows when nothing is open in it: recent contexts and the main keys. It is never the only thing keeping a dock alive. |
+| **new-tab panel** | A panel listing everything that opens in a tab (the profile's rooms and the other views), with a filter; what is chosen opens in its place. `secondary-t` and the split keys open one. It is not a start panel and not a navigation panel (D104, D105, D112). |
 | **focus** | The one panel that receives keystrokes. It is also the context that receipts and typing notices may be sent from (D11). |
 | **action** | A named GPUI action, `namespace::Name`, optionally with JSON arguments. It is what a key binding, a palette entry or a menu item invokes. |
 | **key context** | A GPUI key-context identifier on the element tree (`Workspace`, `RoomList`, `Timeline`, `Composer`, ...). Bindings are matched against it. |
@@ -3338,3 +3339,56 @@ Reason: the system's own notifications are the only way to learn of a
 resume or a network change without polling, and on Windows they come
 only when something changed. A registration the system refuses is logged
 and leaves D107's delays as they were.
+
+### D112. The new-tab panel: one list, opened in its place, beside the start panel (proposed)
+
+Settled on 2026-12-18 by the agent building D104's new-tab panel, where
+D104 and D105 are silent; the owner has not confirmed it.
+
+- **A view of its own, not the start panel's.** The new-tab panel is a
+  view (`NewTab`) and a panel like any other: it stands in any group of
+  any region beside other tabs, and is closed and moved as they are. The
+  start panel stays the centre's empty state (D29): only ever the single
+  panel of a centre group (invariant 9 of
+  [ui-and-keyboard.md](ui-and-keyboard.md#data-model)), with no text
+  field, so the bare keys and `space` sequences its hints name keep
+  working in it. One view for both would make every new-tab panel a
+  start panel in the glossary's sense and lift invariant 9. The two
+  share their list instead: the start panel's recent contexts, once
+  drawn, are the new-tab list's first section, and `secondary-t` on a
+  start panel puts a new-tab panel in its place (WF-10).
+- **Not a navigation panel.** It opens nothing elsewhere, so it has no
+  target link and opens no previews: its role in the core is `Other`.
+- **The quick switcher stays an overlay.** `switcher::Open` (not built)
+  is the palette in `mode=switcher`: it opens by D17's rules, the first
+  rule first, from wherever focus is, and leaves no panel behind. It
+  takes its entries and their order from the same source as the new-tab
+  panel, so the two never list different things.
+- **What it lists.** Every room of every account of the window's
+  profile, each with its account's marker, then the views that open in a
+  tab: the navigator, settings, the account manager, the log and the
+  features view. The filter orders them by `kyubi_core::keys::rank` over
+  the case-folded names, as the palette does. Threads join the list with
+  the threads work ([TODO.md](../TODO.md)).
+- **What is chosen opens in its place.** The chosen view takes the
+  new-tab panel's place, in its group at its tab index, as one edit the
+  core decides (`open_in_place`, LT-57 in
+  [verification.md](verification.md)). The new-tab panel is not recorded
+  among the closed panels, and D17's first rule does not apply: choosing
+  a room another panel shows makes a second view of it. That keeps the
+  one deliberate duplicate the split keys made before D105: split, then
+  choose the room.
+- **"Preview" read as "opened in passing".** D104 calls it a preview
+  panel. The core's preview mark names the navigation panel that opened
+  a panel, and none opens a new-tab panel, so it carries no mark: it is
+  a preview in that what it opens replaces it.
+- **`secondary-t` adds one** after the focused group's active tab
+  (`workspace::NewTab`); in a group that shows the start panel it takes
+  the start panel's place. The split keys of every preset put one in the
+  new group (D105).
+
+Reason: the start panel's invariant and its keys argue for two views of
+one list. Opening in place without the first rule is what a place made
+on purpose asks for (VS Code opens a file in the focused group even when
+another group shows it), and one core edit keeps it a single undo step
+(D15).

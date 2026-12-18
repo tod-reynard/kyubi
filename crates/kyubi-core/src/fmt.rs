@@ -406,6 +406,7 @@ impl fmt::Debug for EditError {
             Self::Full => "Full",
             Self::OutOfRange => "OutOfRange",
             Self::OtherRegion => "OtherRegion",
+            Self::NotInPlace => "NotInPlace",
         })
     }
 }
@@ -435,6 +436,7 @@ impl fmt::Display for EditError {
             Self::Full => "the layout cannot hold another node",
             Self::OutOfRange => "the index is out of range",
             Self::OtherRegion => "the two groups are in different regions",
+            Self::NotInPlace => "nothing opens in place of a navigation panel or a timeline",
         })
     }
 }

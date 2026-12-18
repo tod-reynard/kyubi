@@ -352,7 +352,7 @@ open (D15):
    target link keeps naming the old group; the new group does not become
    the target. Rule 1 still comes first: `v` or `s` on a context that is
    already open focuses its panel, and the status line says "already
-   open; `ctrl-w v` duplicates".
+   open; split and choose it in the new-tab panel to duplicate".
 
 Opening from the quick switcher uses the focused group if it is in the
 centre and the default target otherwise. While zoomed, a room that is
@@ -735,9 +735,9 @@ states it as WF-1 to WF-17):
 9. A start panel is only ever the single panel of a centre tab group. An
    edit that adds a panel to that group removes the start panel; `move`,
    `move_group`, `split_out`, `transfer` (of the panel or its group),
-   `replace_context` and `split` (copying) refuse a start panel with
-   `StartPanel`, and `merge` closes it instead of moving it. A start
-   panel is never recorded in `closed` or `jumps`.
+   `replace_context`, and `split` asked to make one, refuse a start
+   panel with `StartPanel`, and `merge` closes it instead of moving it.
+   A start panel is never recorded in `closed` or `jumps`.
 10. Every link's ends are live. A target link's `from` is a navigation
     panel or a timeline, and each has at most one target link. Its `to`
     is never the group that holds `from`. A filter link's `from` is a
@@ -840,6 +840,7 @@ each row:
 | `collapse(group)`, `restore(group)` | Collapse a tab group to a strip, or expand it; only its collapsed flag changes, so its weight is kept. Collapsing the focused group also moves focus to the most recent other expanded group of its region in `mru`, else the first in reading order, because the focused group is never drawn as a strip. `collapse` fails with `LastExpanded` if its parent split would have no child left that is not a collapsed group, or if it is its region's only group. |
 | `open(from, key, info, kind)` | Applies the rules in [Where an open lands](#where-an-open-lands) and returns the workspace with the plan carried out, plus the `PanelId` that was focused, revealed or created. `kind` is `Target`, `Preview`, `Beside(axis, side)` or `Thread`. `info` carries the new panel's role and account facts. |
 | `replace_context(panel, key, info)` | Send-as (`composer::SwitchAccount`). If a panel with `key` is already open, it is focused and nothing else changes. Otherwise a new panel with `key` takes `panel`'s place, in its group and at its tab index, `panel` closes, and every link `panel` was an end of, its thread place included, now names the new panel, which also takes over its preview or thread mark. Returns the new `PanelId`. |
+| `open_in_place(panel, key, info)` | What a new-tab panel opens (D112). A new panel with `key` takes `panel`'s place, in its group and at its tab index, as its active tab, and its group is focused; `panel` goes without being recorded in `closed`. Links and marks naming `panel` move to the new panel as for `replace_context`. Unlike an `open` or `replace_context`, it makes the panel even when another panel shows `key`. When `panel` is the start panel, the new panel replaces it as an `insert` would. |
 | `close_account(acct)` | Closes every panel whose `accounts` is `One(acct)`, by `close`'s rules, removes `acct`'s entries from `closed` and `jumps`, and empties `undo` and `redo`, so nothing brings a panel of the removed account back. `kyubi-ui` runs it in every window when an account is removed ([accounts-and-crypto.md](accounts-and-crypto.md#removing-an-account)). |
 | `transfer(item, to, dest)` | Moves a panel, or a whole group with `move_group`'s rules, into another window's workspace at `dest`. Both workspaces are inputs and outputs. Each moved panel gets a fresh `PanelId` from the destination's counter, and the map from old to new IDs is returned so `kyubi-ui` can re-key the entities. Links between panels that move together are carried; every other link a moved panel is an end of is removed, and the result says when that cleared a thread place, for the status line. Both workspaces' `undo` and `redo` are cleared, because an undo entry could otherwise bring back a panel that now lives in the other window. Since 2026-12-07 the public edit is `transfer_within(item, to, dest, homes, window)`, which first asks whether every moved panel's account is at home in the destination window's profile and refuses with `OtherProfile` otherwise ([verification.md §1](verification.md#1-workspace-and-layout-tree), LT-44; D37). *Withdrawn on 2026-12-12 ([D79](architecture.md#decision-records)): a panel never moves between windows, and the core has neither edit.* |
 | `focus_dock(dock)`, `toggle_dock_focus()` | `focus_dock` focuses the dock's first group in `mru`, else its first group in reading order, showing the dock if hidden. It fails with `EmptyDock` on a dock with no panels. The toggle goes from the centre to the dock whose group comes first in `mru`; with none in `mru`, to the first non-empty dock in the order left, right, bottom; with every dock empty it fails with `NoDock`. From a dock it goes back to the centre's first group in `mru`, else the centre's first in reading order. |
@@ -926,21 +927,23 @@ Proof obligations for [verification.md](verification.md):
 - Edits: each operation maps a well-formed workspace to a well-formed
   workspace, and the multiset of live `PanelId`s changes exactly as the
   operation says (`close` removes one, `insert`, `split` and an `open`
-  that creates add one, `replace_context` swaps one for one, `transfer`
-  moves one panel or one group's panels between two workspaces,
-  `close_group`, `close_other_tabs` and `close_account` remove exactly
-  the panels they name, `undo` and `redo` give the restored
-  arrangement's set, the rest preserve it).
+  that creates add one, `replace_context` and `open_in_place` swap one
+  for one, `transfer` moves one panel or one group's panels between two
+  workspaces, `close_group`, `close_other_tabs` and `close_account`
+  remove exactly the panels they name, `undo` and `redo` give the
+  restored arrangement's set, the rest preserve it).
 - Regions (D17): every panel lives in exactly one region and one tab
   group; moves between regions lose no panel; `equalize`, `rotate`,
   `close_others` and `focus_move` with focus in the centre leave every
   dock unchanged; filter links have no cycles; and no link dangles after
   any edit, by the repair rule, nor names its own source's group.
 - Opening: `open` never creates a panel whose `ContextKey` is already
-  open in the workspace, except through `split` for `ctrl-w v` and
-  `ctrl-w s`; the group it lands in is a dock group only when it is in
-  the dock that holds the group an explicit target link of the opening
-  panel names; and an open of kind `Preview` never moves focus.
+  open in the workspace; `open_in_place`, what a new-tab panel opens, is
+  the one edit that does so on purpose (D112, LT-57), and since D105 the
+  split keys open a new-tab panel, not a second view. The group an
+  `open` lands in is a dock group only when it is in the dock that holds
+  the group an explicit target link of the opening panel names; and an
+  open of kind `Preview` never moves focus.
 - Focus: if `F.x1 < EXTENT`, at least one candidate exists for `Right`
   inside F's region (likewise for the other directions); `focus_move` is
   deterministic and leaves the region only by step 3; and the focused
@@ -1315,6 +1318,7 @@ module contributes the actions, bindings, settings, gate and data wiring
 | Tor status | `TorStatus` | none; one entry per account whose network policy is `tor` or `tor-external` | `kyubi-net` bootstrap status stream | `kyubi-ui` | |
 | Notifications | `Notifications` | A set of accounts | per-account unread and highlight counts, `NotificationClient` | `kyubi-ui` | yes; opens the room at the event |
 | Start (the start panel) | `Start` | none | the window's jump list for recent contexts, the keymap for the main keys; the centre's empty state ([Panel chrome and empty states](#panel-chrome-and-empty-states)) | `kyubi-ui` | |
+| New tab (the new-tab panel) | `NewTab`, its filter under `Palette mode=new_tab` | none | every account's room list in the window's profile, and the views that open in a tab; what is chosen opens in its place (`open_in_place`, [D112](architecture.md#decision-records)) | `kyubi-ui` | no: it opens nothing elsewhere |
 
 Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
 §3 (matrix-sdk-ui 0.20.0). Notes:
@@ -1689,7 +1693,7 @@ The single chords at the end of the table (`ctrl-tab`, `alt-1..9`,
 | `ctrl-w w` / `ctrl-w shift-w` | focus next / previous group of the region in reading order | `focus` | yes |
 | `ctrl-w p` | focus the region's previous group (its most recent other group in `mru`) | `focus` | yes |
 | `ctrl-w d` | focus the most recent dock (else the first non-empty one: left, right, bottom), showing it if hidden; from a dock, back to the centre | `toggle_dock_focus` | yes |
-| `ctrl-w v` | split right, new group shows a copy of the active panel (the one deliberate duplicate; both share one draft) | `split` | yes |
+| `ctrl-w v` | split right; the new group shows a new-tab panel (D105), where choosing the room the active panel shows makes the one deliberate duplicate (both share one draft) | `split` | yes |
 | `ctrl-w s` | split below, likewise | `split` | yes |
 | `ctrl-w shift-v` / `ctrl-w shift-s` | split the active panel out into a new group right / below | `split_out` | yes |
 | `ctrl-w shift-h` / `shift-j` / `shift-k` / `shift-l` | move the active panel into the neighbouring group as a tab, or to a new group at the region's edge | `move` | yes |
@@ -2572,7 +2576,8 @@ and beside the rest:
 | Keys | Where | Action |
 |---|---|---|
 | `secondary-w` | everywhere, text too | close the panel (`tab_group::Close`) |
-| `secondary-\` / `secondary-shift-\` | everywhere, text too | split right / down |
+| `secondary-\` / `secondary-shift-\` | everywhere, text too | split right / down; the new group shows a new-tab panel (D105) |
+| `secondary-t` | everywhere, text too | open a new-tab panel after the focused group's active tab (`workspace::NewTab`, D104, D112) |
 | `secondary-p` | everywhere, text too; inside the palette's input `ctrl-p` stays the previous entry | open the palette (`palette::Open`), beside `secondary-shift-p` and `f1` |
 | `secondary-1` … `secondary-9` | everywhere, text too | show that space tab of the navigator, as the strip draws them (`navigator::ShowNthTab {tab}`) |
 | `alt-1` … `alt-9` | everywhere, text too | open that room of the shown space as the navigator's preview and focus it, counting the room rows the tree draws and not the subspace rows (`navigator::OpenNthRoom {room}`) |
@@ -2603,9 +2608,6 @@ character in place of `shift` and the digit on Linux and macOS
 another layout there, only Windows matches the written form. macOS keeps
 `cmd-shift-3` to `-5` for screenshots, so the third to fifth group have
 no chord there but the palette's.
-
-*Decided, not yet bound:* `secondary-t` opens a new-tab panel, and both
-split keys open it (D104, D105).
 
 Bound with it in the other presets too, where their keys are free:
 `secondary-shift-t` (reopen the panel closed last,
