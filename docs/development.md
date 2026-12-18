@@ -149,9 +149,10 @@ checks (D25), are in
   seeded server for `kyubi-ctl` sessions
   ([testing-and-automation.md](testing-and-automation.md#a-throwaway-local-homeserver)).
 - `just land -F <message file>` checks HEAD on CI as one commit on the
-  latest `origin/master` and lands it
-  ([testing-and-automation.md](testing-and-automation.md#ci-as-the-gate)).
-  `just land-test` tests it and the next.
+  latest `origin/master`, updates local `master` first, and then pushes
+  local `master` to `origin/master`
+  ([testing-and-automation.md](testing-and-automation.md#ci-as-the-gate),
+  D103). `just land-test` tests it and the next.
 - `just app-install` installs the app CI built from master for this
   user; `--wait` waits for the build, `--rollback` returns to the
   version before

@@ -433,12 +433,14 @@ e2e-down *args:
 automation-build profile="dev":
     sh e2e/harness/automation-build.sh {{ profile }}
 
-# Check HEAD on CI as one squashed commit on the latest origin/master, and
-# move master to it once everything passed (D93; scripts/land.py). It waits
-# while another thread lands, changes nothing in the worktree, and takes the
-# length of a CI run, so run it in the background. `-F <file>` is the commit
-# message; `--first <rev> <file>` lands a frozen spec as a commit of its own.
-[doc("Have CI check this branch as one commit, then move master to it")]
+# Check HEAD on CI as one squashed commit on the latest origin/master, update
+# local master first, and then push master to origin once everything passed
+# (D93, D103; scripts/land.py). It waits while another thread lands, refuses if
+# local master is dirty or has unpushed commits (when landing from another
+# branch), and takes the length of a CI run, so run it in the background.
+# `-F <file>` is the commit message; `--first <rev> <file>` lands a frozen spec
+# as a commit of its own.
+[doc("Have CI check this branch as one commit, update local master, then push it")]
 [positional-arguments]
 [script("uv", "run", "--no-project", "python")]
 land *args:

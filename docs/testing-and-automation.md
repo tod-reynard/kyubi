@@ -3427,7 +3427,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | `just check` | the checks `check.yml` and `check-verus.yml` make of a branch, here ([CI while you work](#ci-while-you-work)): `just lint`, then of clippy on both workspaces with warnings denied, `verify` and `erasure` only the stages the changes since the merge base with `origin/master` can affect (`scripts/check-plan.py`, D83, since 2026-12-12; `just check all` runs every stage), all built into the worktree's own `<worktree>/target/check` (`scripts/check-target.sh`; `KYUBI_CHECK_TARGET` names another; one directory per worktree since 2026-12-07), which a new worktree's first run seeds with the main checkout's units of the registry crates (`scripts/check-seed.py`, [Q156](open-questions.md#for-the-user)), swept first once a day; exists since 2026-12-06 | toolchain, Verus |
 | `just check-plan-test` | checks which cargo stages and which files' format check `just check` and `just lint` choose for fixed lists of changed paths, and which paths count as changed in a throwaway git repository (`scripts/check-plan-test.py`, D83); CI's verify jobs run it; exists since 2026-12-12 | toolchain, git |
 | `just check-target-test` | shows in a throwaway repository with two worktrees that one shared target directory gives a worktree the other's clippy result, and that `just check`'s directory per worktree gives each its own ([One target directory per worktree](#one-target-directory-per-worktree)); CI's verify jobs run it; exists since 2026-12-07 | toolchain, git |
-| `just land -F <file>` | checks HEAD on CI as one commit on the latest master and lands that commit ([CI as the gate](#ci-as-the-gate)); exists since 2026-12-17 | `gh`, logged in, with the right to push |
+| `just land -F <file>` | checks HEAD on CI as one commit on the latest master, updates local master, then pushes it ([CI as the gate](#ci-as-the-gate)); exists since 2026-12-17, amended 2026-12-18 (D103) | `gh`, logged in, with the right to push |
 | `just land-test` | tests landing and installing in throwaway directories; CI's verify jobs run it; exists since 2026-12-17 | git |
 | `just gh <args>` | `gh` on this clone's `origin` (`scripts/origin_repo.py`); exists since 2026-12-17 | `gh`, logged in |
 | `just app-install [--wait, --rollback]` | installs the app CI built from master for this user ([The installed app](#the-installed-app)); exists since 2026-12-17 | `gh`, logged in; Windows or Linux |
@@ -3646,16 +3646,22 @@ them, so do not start many together.
 
 ### CI as the gate
 
-**Decided** ([D93](architecture.md#decision-records), 2026-12-17,
-superseding D76 of 2026-12-12 and D72 of 2026-12-06). Every commit on
-`origin/master` passed `gate` as that same commit, except a Verus
-feature's frozen spec, which lands right under its proof (D71).
+**Decided** ([D93, D103](architecture.md#decision-records), 2026-12-17
+and 2026-12-18, superseding D76 of 2026-12-12 and D72 of 2026-12-06).
+Every commit on `origin/master` passed `gate` as that same commit,
+except a Verus feature's frozen spec, which lands right under its proof
+(D71), and local `master` is updated before `origin/master` is pushed.
 
 `just land -F <message file>` (`scripts/land.py`) lands HEAD:
 
-1. It merges HEAD into the latest `origin/master` with `git merge-tree`
-   and makes one commit of the result, in the object database alone: the
-   worktree and its branch stay as they are. A conflict ends it here.
+1. It checks local `master` before taking the lock: when landing from
+   another branch, local `master` must be an ancestor of `origin/master`
+   and any checked-out `master` worktree must have no uncommitted
+   changes to tracked files. It then merges HEAD into the latest
+   `origin/master` with `git merge-tree` and makes one commit of the
+   result, in the object database alone: the landing worktree and its
+   branch stay as they are. A conflict or a dirty or diverged local
+   `master` ends it here.
 2. It pushes that commit to `ci/landing`, which the server accepts only
    if the branch does not exist. The branch is the lock: while another
    thread holds it, the script waits, then starts again at 1 from the
@@ -3664,7 +3670,11 @@ feature's frozen spec, which lands right under its proof (D71).
 3. It waits for `gate`, and for `a11y-linux` and `fuzz` where the change
    started them. The first failure ends it, with the command that prints
    the failed job's log.
-4. It pushes the same commit to `master`, a fast-forward, and deletes
+4. It re-checks local `master`, updates local `master` to the checked
+   commit first (fast-forwarding its checked-out worktree if any, or
+   resetting with `--keep` when landing directly from `master`), and
+   only then pushes `refs/heads/master:refs/heads/master` to `origin`
+   (rolling local `master` back if the push fails). It deletes
    `ci/landing`, which it also does when anything above fails.
 
 It takes as long as CI's slowest gating job, so it runs in the
