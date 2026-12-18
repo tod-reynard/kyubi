@@ -102,8 +102,8 @@ class Sandbox:
         stamp = "2026-01-01T00:00:00Z" if self.holder_gone else "2999-01-01T00:00:00Z"
         return [{"status": "completed", "updatedAt": stamp}]
 
-    def land(self, first: str | None = None) -> tuple[int, str]:
-        land.ROOT = self.clone
+    def land(self, first: str | None = None, root: Path | None = None) -> tuple[int, str]:
+        land.ROOT = root or self.clone
         land.gh_json = self.gh
         attention.show = lambda _env: print("attention shown")
         land.time.sleep = lambda _seconds: self.on_wait()
@@ -135,6 +135,8 @@ def test_landing() -> None:
         status, report = box.land()
         box.git("fetch", "-q", "origin")
         expect("a feature lands", status, 0)
+        expect("local master moves to the landed commit",
+               box.git("rev-parse", "master"), box.git("rev-parse", "origin/master"))
         expect("and what is open on master is listed", "attention shown" in report, True)
         expect("as one commit on the master that moved", box.git("rev-parse", "origin/master^"), before)
         expect("with its own message", box.git("log", "-1", "--format=%B", "origin/master"), "Land the feature")
@@ -300,8 +302,132 @@ def test_attention() -> None:
     expect("what cannot be read is said", unread, ["Dependabot alerts: gh: disabled (HTTP 403)"])
 
 
+def test_local_master() -> None:
+    # Master checked out in the main worktree; feature lands from a second worktree.
+    with sandbox() as box:
+        box.git("checkout", "-q", "master")
+        worktree = box.tmp / "wt-work"
+        box.git("worktree", "add", "-q", str(worktree), "t3/work")
+        (worktree / "b").write_text("from-wt\n", encoding="utf-8", newline="\n")
+        subprocess.run(["git", "add", "b"], cwd=worktree, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "worktree feature"], cwd=worktree, check=True)
+
+        # Verify local master is already updated before `git push origin refs/heads/master:refs/heads/master` runs.
+        real_git = land.git
+        seen_local_before_push: list[tuple[str, str]] = []
+
+        def spy_git(*args: str, check: bool = True, **kw: object) -> subprocess.CompletedProcess[str]:
+            if args[:3] == ("push", "origin", "refs/heads/master:refs/heads/master"):
+                local_head = box.git("rev-parse", "master")
+                remote_head = box.remote("refs/heads/master")
+                seen_local_before_push.append((local_head, remote_head))
+            return real_git(*args, check=check, **kw)
+
+        land.git = spy_git
+        try:
+            status, _ = box.land(root=worktree)
+        finally:
+            land.git = real_git
+        landed = box.remote("refs/heads/master")
+        expect("worktree landing updates checked-out local master", (
+            status, box.git("rev-parse", "master"), (box.clone / "b").read_text(encoding="utf-8")),
+            (0, landed, "from-wt\n"))
+        expect("local master is updated before pushing to origin",
+               seen_local_before_push, [(landed, box.git("rev-parse", f"{landed}^"))])
+
+    # Dirty local master worktree stops before taking the lock.
+    with sandbox() as box:
+        box.git("checkout", "-q", "master")
+        worktree = box.tmp / "wt-dirty"
+        box.git("worktree", "add", "-q", str(worktree), "t3/work")
+        (worktree / "b").write_text("from-wt\n", encoding="utf-8", newline="\n")
+        subprocess.run(["git", "add", "b"], cwd=worktree, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "worktree feature"], cwd=worktree, check=True)
+        (box.clone / "a").write_text("dirty\n", encoding="utf-8", newline="\n")
+        before = box.remote("refs/heads/master")
+        status, report = box.land(root=worktree)
+        expect("dirty local master stops landing before CI", (status, "uncommitted" in report), (2, True))
+        expect("dirty local master pushes nothing", (box.remote("refs/heads/master"), box.remote(land.LOCK)), (before, ""))
+
+    # Unpushed commit on local master stops landing from another branch.
+    with sandbox() as box:
+        box.git("checkout", "-q", "master")
+        box.commit("unpushed on master", u="local\n")
+        box.git("checkout", "-q", "t3/work")
+        box.commit("branch work", b="b\n")
+        before = box.remote("refs/heads/master")
+        status, report = box.land()
+        expect("unpushed local master commit stops landing", (status, "not on origin/master" in report), (2, True))
+        expect("unpushed local master pushes nothing", (box.remote("refs/heads/master"), box.remote(land.LOCK)), (before, ""))
+
+    # Local master becomes dirty while CI runs: stops before pushing and frees the lock.
+    with sandbox() as box:
+        box.git("checkout", "-q", "master")
+        worktree = box.tmp / "wt-race"
+        box.git("worktree", "add", "-q", str(worktree), "t3/work")
+        (worktree / "b").write_text("from-wt\n", encoding="utf-8", newline="\n")
+        subprocess.run(["git", "add", "b"], cwd=worktree, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "worktree feature"], cwd=worktree, check=True)
+        before = box.remote("refs/heads/master")
+        orig_gh = box.gh
+
+        def dirty_during_ci(env: object, *args: str) -> object:
+            if args[:2] == ("run", "view"):
+                (box.clone / "a").write_text("edited during ci\n", encoding="utf-8", newline="\n")
+            return orig_gh(env, *args)
+
+        box.gh = dirty_during_ci  # type: ignore[method-assign]
+        status, report = box.land(root=worktree)
+        expect("local master dirtied during CI stops before push", (status, "uncommitted" in report), (1, True))
+        expect("nothing pushed and lock freed when master dirtied during CI",
+               (box.remote("refs/heads/master"), box.remote(land.LOCK)), (before, ""))
+
+    # Push failure rolls back local master and its checked-out working tree.
+    with sandbox() as box:
+        box.git("checkout", "-q", "master")
+        worktree = box.tmp / "wt-rollback"
+        box.git("worktree", "add", "-q", str(worktree), "t3/work")
+        (worktree / "b").write_text("from-wt\n", encoding="utf-8", newline="\n")
+        subprocess.run(["git", "add", "b"], cwd=worktree, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "worktree feature"], cwd=worktree, check=True)
+        before_local = box.git("rev-parse", "master")
+        orig_gh = box.gh
+
+        def move_origin_without_lock(env: object, *args: str) -> object:
+            if args[:2] == ("run", "view"):
+                other = box.tmp / "wt-other"
+                subprocess.run(["git", "clone", "-q", str(box.origin), str(other)], check=True)
+                for key, value in (("user.name", "test"), ("user.email", "test@example.invalid"),
+                                   ("core.autocrlf", "false"), ("commit.gpgsign", "false")):
+                    subprocess.run(["git", "config", key, value], cwd=other, check=True)
+                (other / "c").write_text("raced\n", encoding="utf-8", newline="\n")
+                subprocess.run(["git", "add", "c"], cwd=other, check=True)
+                subprocess.run(["git", "commit", "-q", "-m", "raced"], cwd=other, check=True)
+                subprocess.run(["git", "push", "-q", "origin", "master"], cwd=other, check=True)
+            return orig_gh(env, *args)
+
+        box.gh = move_origin_without_lock  # type: ignore[method-assign]
+        status, _ = box.land(root=worktree)
+        expect("push rejection fails and rolls back local master", (
+            status, box.git("rev-parse", "master"), (box.clone / "b").exists(), box.remote(land.LOCK)),
+            (1, before_local, False, ""))
+
+    # Landing directly from local master squashes commits, updates master, and pushes.
+    with sandbox() as box:
+        box.move_master(c="theirs\n")
+        box.git("checkout", "-q", "master")
+        box.commit("step one", b="b1\n")
+        box.commit("step two", b="b2\n")
+        status, report = box.land()
+        landed = box.remote("refs/heads/master")
+        expect("landing directly from master updates local master and pushes", (
+            status, box.git("rev-parse", "master"), (box.clone / "b").read_text(encoding="utf-8"),
+            (box.clone / "c").read_text(encoding="utf-8"), "git reset --keep" in report),
+            (0, landed, "b2\n", "theirs\n", False))
+
+
 def main() -> int:
-    for test in (test_attention, test_landing, test_failure, test_lock, test_refusals, test_two_commits, test_install, test_urls):
+    for test in (test_attention, test_landing, test_local_master, test_failure, test_lock, test_refusals, test_two_commits, test_install, test_urls):
         test()
     for f in failures:
         print(f"land-test: FAILED: {f}", file=sys.stderr)
