@@ -36,9 +36,6 @@ enum Why {
     NotANumber,
     BadUnit,
     TooLarge,
-    /// An `age:` whose digits overflow and whose unit is wrong: the prose
-    /// allows `BadUnit` or `TooLarge`, so either is taken.
-    BadUnitOrTooLarge,
 }
 
 fn why(problem: Problem) -> Why {
@@ -180,9 +177,10 @@ fn read(term: &[u8]) -> Result<(bool, Test), Why> {
             };
             match (number(&value[..digits]), unit) {
                 (Ok(n), Some(ms)) => Test::Age(n.checked_mul(ms).ok_or(Why::TooLarge)?),
-                (Ok(_), None) => return Err(Why::BadUnit),
+                // Reading 8 of section 45: a wrong unit before a number too
+                // large.
+                (_, None) => return Err(Why::BadUnit),
                 (Err(_), Some(_)) => return Err(Why::TooLarge),
-                (Err(_), None) => return Err(Why::BadUnitOrTooLarge),
             }
         }
         "since" if value.iter().all(u8::is_ascii_digit) => Test::Since(number(value)?),
@@ -638,11 +636,7 @@ proptest! {
         prop_assert_eq!(core.len(), malformed.len(), "{:?}", text);
         for ((at, got), (want_at, want)) in core.iter().zip(&malformed) {
             prop_assert_eq!(at, want_at, "{:?}", text);
-            if *want == Why::BadUnitOrTooLarge {
-                prop_assert!(matches!(got, Why::BadUnit | Why::TooLarge), "{:?}", text);
-            } else {
-                prop_assert_eq!(got, want, "{:?}", text);
-            }
+            prop_assert_eq!(got, want, "{:?}", text);
         }
         let parsed = parse(text.as_bytes());
         for r in &records {
