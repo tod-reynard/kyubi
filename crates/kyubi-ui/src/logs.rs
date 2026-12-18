@@ -95,8 +95,9 @@ pub struct Record {
 impl Record {
     /// The `acct-id` of the innermost account span the record is in, if it
     /// is in one: the one value the log view shows unasked (D106). A span
-    /// field named `acct` whose value is not of the `acct-` form is some
-    /// other value, never shown or filtered by, as the core reads it (LV-7).
+    /// field named `acct` whose value does not start with `acct-`, in either
+    /// case, is some other value, never shown or filtered by, as the core
+    /// reads it (LV-7).
     pub fn account(&self) -> Option<&str> {
         self.spans
             .iter()
@@ -105,7 +106,10 @@ impl Record {
                 FieldValue::Str(text) if name == ACCOUNT_FIELD => Some(text.as_str()),
                 _ => None,
             })
-            .filter(|text| text.starts_with(ACCOUNT_PREFIX))
+            .filter(|text| {
+                text.get(..ACCOUNT_PREFIX.len())
+                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case(ACCOUNT_PREFIX))
+            })
     }
 
     /// What the log filter may read of the record: no field value but the

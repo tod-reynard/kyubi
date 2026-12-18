@@ -65,18 +65,19 @@ enum Test {
 }
 
 impl Test {
-    /// The group a term counts in (LV-11): `acct:none` with `acct:`, the
-    /// bare words together.
-    fn group(&self) -> usize {
+    /// The key a term is grouped under (LV-11): `acct:none` with `acct:`;
+    /// `None` for a bare word, which is a group of its own (Q363 (a), as
+    /// amended after the audit).
+    fn group(&self) -> Option<usize> {
         match self {
-            Self::Level(_) => 0,
-            Self::Name(_) => 1,
-            Self::Target(_) => 2,
-            Self::Acct(_) | Self::NoAcct => 3,
-            Self::Age(_) => 4,
-            Self::Since(_) => 5,
-            Self::Has(_) => 6,
-            Self::Word(_) => 7,
+            Self::Level(_) => Some(0),
+            Self::Name(_) => Some(1),
+            Self::Target(_) => Some(2),
+            Self::Acct(_) | Self::NoAcct => Some(3),
+            Self::Age(_) => Some(4),
+            Self::Since(_) => Some(5),
+            Self::Has(_) => Some(6),
+            Self::Word(_) => None,
         }
     }
 }
@@ -212,17 +213,28 @@ fn contains_folded(s: &[u8], w: &[u8]) -> bool {
     w.is_empty() || s.windows(w.len()).any(|at| at.eq_ignore_ascii_case(w))
 }
 
+/// LV-7: a record's `acct-id`, its account value when that starts with
+/// `acct-` in either case; any other value is no account.
+fn acct_id(r: &Rec) -> Option<&[u8]> {
+    r.account
+        .map(str::as_bytes)
+        .filter(|a| starts_folded(a, b"acct-"))
+}
+
 /// LV-5 to LV-10: whether a term's test holds for a record.
 fn holds(test: &Test, r: &Rec, now: u64) -> bool {
     match test {
         Test::Level(l) => r.level <= *l,
         Test::Name(p) => starts_folded(r.name.as_bytes(), p),
         Test::Target(p) => starts_folded(r.target.as_bytes(), p),
-        Test::Acct(t) => r.account.is_some_and(|a| {
-            starts_folded(a.as_bytes(), t)
-                || starts_folded(a.as_bytes(), &[&b"acct-"[..], t.as_slice()].concat())
+        Test::Acct(t) => acct_id(r).is_some_and(|a| {
+            if starts_folded(t, b"acct-") {
+                starts_folded(a, t)
+            } else {
+                starts_folded(a, &[&b"acct-"[..], t.as_slice()].concat())
+            }
         }),
-        Test::NoAcct => r.account.is_none(),
+        Test::NoAcct => acct_id(r).is_none(),
         Test::Age(ms) => u128::from(r.time_ms) + u128::from(*ms) >= u128::from(now),
         Test::Since(n) => r.seq > *n,
         Test::Has(f) => r
@@ -236,18 +248,22 @@ fn holds(test: &Test, r: &Rec, now: u64) -> bool {
     }
 }
 
-/// LV-4, LV-11, LV-12: kept when every group has a term that holds and no
-/// negated term holds.
+/// LV-4, LV-11, LV-12: kept when every key has a term that holds, every
+/// bare word holds, and no negated term holds.
 fn model_keeps(query: &[(bool, Test)], r: &Rec, now: u64) -> bool {
     let negated_holds = query.iter().any(|(neg, t)| *neg && holds(t, r, now));
-    let groups_hold = (0..8).all(|g| {
+    let keys_hold = (0..7).all(|g| {
         let mut positives = query
             .iter()
-            .filter(|(neg, t)| !neg && t.group() == g)
+            .filter(|(neg, t)| !neg && t.group() == Some(g))
             .peekable();
         positives.peek().is_none() || positives.any(|(_, t)| holds(t, r, now))
     });
-    !negated_holds && groups_hold
+    let words_hold = query
+        .iter()
+        .filter(|(neg, t)| !neg && t.group().is_none())
+        .all(|(_, t)| holds(t, r, now));
+    !negated_holds && keys_hold && words_hold
 }
 
 /// Whether a term is not negated and has the key `key`, well formed or
@@ -429,6 +445,14 @@ fn case_variants() {
         assert!(core_keeps(text, &r), "{text}");
     }
     assert!(!core_keeps("has:ERROR", &r), "has: is exact");
+    // Q363 (c) as amended: a tag is read after `acct-` unless it holds it.
+    assert!(!core_keeps("acct:a", &r) && !core_keeps("acct:acc", &r));
+    assert!(core_keeps("acct:acct-", &r));
+    let other = Rec {
+        account: Some("xy-3f2a"),
+        ..r.clone()
+    };
+    assert!(!core_keeps("acct:xy", &other) && core_keeps("acct:none", &other));
     assert!(core_keeps(
         "ACCT:None",
         &Rec {
@@ -480,14 +504,18 @@ fn age_and_since_at_their_edges() {
     assert!(!core_keeps("since:7", &r));
 }
 
-/// LV-11: one term of each key must hold, the words counting as one key;
-/// LV-12: a negated term of any key drops what it holds for.
+/// LV-11: one term of each key must hold, and every bare word; LV-12: a
+/// negated term of any key drops what it holds for.
 #[test]
 fn terms_combine_by_key() {
     let r = kept_by_the_example();
     assert!(core_keeps("name:ui. name:net.", &r), "one of a key holds");
     assert!(!core_keeps("name:net. target:kyubi", &r), "every key must");
-    assert!(core_keeps("ui retry", &r), "words are one group");
+    assert!(core_keeps("net retry", &r), "every word holds");
+    assert!(
+        !core_keeps("ui retry", &r),
+        "each word must hold (Q363 (a))"
+    );
     assert!(
         core_keeps("acct:none acct:3f2a", &r),
         "acct:none goes with acct:"
@@ -607,6 +635,7 @@ fn record() -> impl Strategy<Value = Rec> {
             Some("acct-3f2a9c00-0000-4000-8000-000000000000"),
             Some("acct-ffff0000-0000-4000-8000-000000000000"),
             Some("ACCT-3F2A"),
+            Some("xy-3f2a"),
         ]),
     )
         .prop_map(
