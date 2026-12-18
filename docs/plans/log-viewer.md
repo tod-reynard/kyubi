@@ -1,7 +1,8 @@
 # Plan: the log viewer
 
-Status: **proposed** (researched 2026-12-18). No code depends on this
-plan yet, and no accepted decision record is changed by it. Tracked in
+Status: **accepted** (researched 2026-12-18; the owner answered Q358 to
+Q361 the same day as recommended, recorded as
+[D106](../architecture.md#decision-records)). Being built. Tracked in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans) and in
 the TODO item "A log viewer" under the same heading. Its open questions
 are Q358 to Q361 in [open-questions.md](../open-questions.md).
@@ -229,16 +230,20 @@ the tail. Structural controls carry roles and `accessibility_id`s under
 
 ## What it does not do
 
-- Change the log level. The ring holds what `log.filter` (D34) lets
-  through; the view filters within that. Raising the level from the view
-  would mean reloading the subscriber's filter at run time, which is
-  Q361.
+- Change the saved log level. The ring holds what `log.filter` (D34)
+  lets through; the query filters within that. The view may set
+  `log.filter` for the running session (Q361, D106): a session-scope
+  write that reloads the subscriber's filter and is gone on restart,
+  never a write to a settings file.
 - Read log files. `kyubi logs` reads encrypted files after the key
   storage's gate (D74); a viewer of files would need that gate inside
   the window. Not planned until asked.
 - Leave the machine. The view sends nothing; copying is the user's act.
 
 ## Open questions
+
+All four were answered by the owner on 2026-12-18, each as recommended
+above ([D106](../architecture.md#decision-records)).
 
 - **Q358.** Does the viewer show values at all (option 2), or only the
   outline (option 1)?

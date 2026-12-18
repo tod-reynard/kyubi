@@ -2992,23 +2992,31 @@ document in brackets at the end of an entry is the one that raised it.
   D22's outline (event names, field names and types), or let the user
   reveal the redacted values of named fields for the panel, as
   `kyubi logs --show` does (the plan's proposal)? A log on screen shows
-  in screenshots and shared screens. [plans/log-viewer.md]
+  in screenshots and shared screens. *Answered by the user, 2026-12-18:*
+  the outline, with the redacted value of a named field revealed on
+  request, for that panel only (D106). [plans/log-viewer.md]
 
 - **Q359. Where the log viewer opens.** In the bottom dock by default
   (the plan's proposal, beside the work it explains), or in the centre?
-  Either can be moved afterwards (D17). [plans/log-viewer.md]
+  Either can be moved afterwards (D17).
+  *Answered by the user, 2026-12-18:* the bottom dock (D106).
+  [plans/log-viewer.md]
 
 - **Q360. What "copy as JSONL" copies.** The plan proposes the outline
   lines `kyubi logs` prints, with values only of the revealed fields,
   and a clipboard marked like a secret (kept out of clipboard history
   and cloud sync) whenever a value goes with them. Or should a copy
-  always be the full redacted records? [plans/log-viewer.md]
+  always be the full redacted records?
+  *Answered by the user, 2026-12-18:* the outline lines, with values of
+  the revealed fields, and a copy carrying any value is marked as a
+  secret (D106). [plans/log-viewer.md]
 
 - **Q361. Changing the log level from the viewer.** Should the viewer
   set `log.filter` for the running session (a session-scope write and a
   reloaded `tracing` filter), so `debug` records can be caught without a
   restart, or stay a reader of what the filter already keeps?
-  [plans/log-viewer.md; D34]
+  *Answered by the user, 2026-12-18:* yes, at session scope, reloading
+  the filter, gone on restart (D106). [plans/log-viewer.md; D34]
 
 - **Q362. What the docks are called.** Where the user reads them, are
   the docks the "left dock", "right dock" and "bottom dock" (the

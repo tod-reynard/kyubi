@@ -8549,15 +8549,18 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and its items are here.
 
 - [ ] A log viewer (the owner, 2026-12-18;
-      [plan](docs/plans/log-viewer.md), Q358 to Q361).
+      [plan](docs/plans/log-viewer.md), Q358 to Q361 answered as
+      [D106](docs/architecture.md#decision-records)).
       `workspace::OpenLog` opens a `Log` panel that shows only "No log
-      records". Intended outcome: a panel (in the centre or the bottom
-      dock) listing the in-memory records' outline, filtered by level,
-      event name, account (`acct-id`) and time, with "copy selected as
-      JSONL". What it shows and copies follows D22 and D74: event names
-      and field names by default, values only as `kyubi logs` would show
-      them. Done when a view test filters a session's records and copies
-      two as JSONL lines that hold no Matrix identifier.
+      records". Intended outcome: a panel, opened in the bottom dock the
+      first time, listing the in-memory records' outline, filtered by
+      level, event name, account (`acct-id`) and time, with values of
+      named fields revealed on request for that panel, "copy selected as
+      JSONL" (outline lines, marked as a secret on the clipboard when a
+      value goes with them), and `log.filter` set for the running
+      session. What it shows and copies follows D22, D74 and D106. Done
+      when a view test filters a session's records and copies two as
+      JSONL lines that hold no Matrix identifier.
 
 - [ ] Context menus (the owner, 2026-12-18). Nothing opens on a right
       click (no `MouseButton::Right` handler in `kyubi-ui`); the

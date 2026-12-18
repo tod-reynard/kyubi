@@ -3099,3 +3099,50 @@ keep a record of failed checks and found bugs.
 
 Reason: the owner's choices. The ledgers exist to show which checks
 prevent bugs, so that the effort spent on checks follows evidence.
+
+### D106. The log viewer: values revealed by name, the bottom dock, outline copies marked when they carry values, and a session log filter (accepted)
+
+The owner answered Q358 to Q361 on 2026-12-18, each as the
+[log viewer plan](plans/log-viewer.md) recommends.
+
+- **Outline first, values by name** (Q358). The log viewer shows D22's
+  outline: time, level, the account's `acct-id` tag, target, event name,
+  and each field's name and JSON type. The user may reveal the stored,
+  redacted value of a named field; the reveal holds for that panel only,
+  is never saved, and is undone by hiding. A revealed value never
+  reaches an accessible label, a snapshot or a log line. The account
+  span's `acct` is the one value the viewer shows unasked: an `acct-id`
+  is kyubi's own local name for an account, not a Matrix identifier.
+- **The bottom dock** (Q359). `workspace::OpenLog` opens the viewer in
+  the bottom dock the first time; it may be moved anywhere afterwards
+  (D17), and a later open finds it where it is.
+- **Copies are outline JSON Lines** (Q360). "Copy selected as JSONL"
+  copies one outline object per record, the lines `kyubi logs` prints,
+  with values only of the revealed fields. A copy that carries any value
+  is marked as a secret on the clipboard (kept out of Windows clipboard
+  history and cloud sync, and the macOS and Linux markers), whatever
+  `privacy.clipboard.mark_messages` says; where the clipboard cannot be
+  marked, such a copy is refused, never made unmarked. It is not cleared
+  after `privacy.clipboard.secret_clear_secs`: it is not a key, and the
+  owner asked for the marking alone. An outline-only copy is a plain
+  copy.
+- **A session log filter** (Q361). `log.filter` may be set at session
+  scope, and the viewer sets it there: the running `tracing` filter is
+  reloaded with `log.filter` as the store resolves it, which a policy
+  lock still overrides, and the value is gone on restart. Directives
+  that do not parse are refused before anything is written. Resetting it
+  clears the session value and reloads the directives the run started
+  with (D34's choice of flag, `RUST_LOG` or setting). No filter turns
+  the redactor off (D34).
+- **The viewer's filter is decided in the core** (D15).
+  `kyubi_core::log_filter` parses the viewer's query and decides whether
+  a record matches it from the record's shape: level, time, sequence
+  number, target, event name, the names of its span fields and fields,
+  and its `acct-id`. It reads no other value, so a filter cannot probe a
+  hidden value.
+
+Reason: the owner's choices. A log on screen shows in screenshots and
+shared screens, so values appear only when asked for; one copy format
+serves the user, a bug report and an agent reading it under D22; and a
+session filter catches `debug` records without a restart while leaving
+the saved setting alone.
