@@ -35,6 +35,7 @@ mod extents;
 mod focus;
 mod geometry;
 mod history;
+mod in_place;
 mod keyboard;
 mod lemmas;
 mod links;
@@ -546,6 +547,9 @@ pub enum EditError {
     OutOfRange,
     /// The two nodes are in different regions.
     OtherRegion,
+    /// The panel is not one that a view opens in place of: it is a
+    /// navigation panel or a timeline (LT-57).
+    NotInPlace,
 }
 
 /// A recently closed panel: its facts, the group it was in (which may be

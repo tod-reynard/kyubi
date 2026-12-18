@@ -689,14 +689,18 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       its place, so the window can be used without the navigator's
       sidebar. It overlaps the start panel (recent contexts, not drawn
       yet) and the proposed quick switcher (`switcher::Open`, not built;
-      in the keybinding item under Planned features): settle whether it
-      is one view with them before building. Both split keys open it in
-      the new group, in place of a second view of the room
-      ([Q348](docs/open-questions.md#for-the-user), D105), so the core's
-      `split` changes with it. Done when `secondary-t`, its action and
-      palette entry open it, a view test opens a room and the settings
-      from it, and its snapshot lists what it offers without Matrix
-      identifiers (D25).
+      in the keybinding item under Planned features). Settled on
+      2026-12-18 as D112 (proposed): a view of its own beside the start
+      panel, sharing its list with the start panel's recent contexts and
+      with the switcher, and opening what is chosen in its place through
+      a new core edit, `open_in_place` (LT-57). Both split keys open it
+      in the new group, in place of a second view of the room
+      ([Q348](docs/open-questions.md#for-the-user), D105); the core's
+      `split` already takes the new panel's facts from the shell, so
+      only the shell's split changes. Done when `secondary-t`, its
+      action and palette entry open it, a view test opens a room and the
+      settings from it, and its snapshot lists what it offers without
+      Matrix identifiers (D25).
 
 - [ ] A profile switcher in the title bar
       ([Q347](docs/open-questions.md#for-the-user),
@@ -1166,6 +1170,19 @@ What M6 built is under Done. What is left of the rules in
       group drops, a group's tabs stand together in their order. Done
       when both exist, with expected values written from
       [D99, D100 and D102](docs/architecture.md#decision-records).
+
+- [ ] Property tests for `open_in_place` (LT-57,
+      [D112](docs/architecture.md#decision-records)), in `kyubi-ui`,
+      written by neither Verus role (D77), as the layout row of
+      [verification.md](docs/verification.md#property-tests-in-the-shell)
+      describes: hand-drawn workspaces with the arrangement written out
+      for a new-tab panel among other tabs, alone in a dock, in place of
+      the start panel, beside a panel of the same room, in a zoomed and
+      an unzoomed group, and each refusal; and random runs of the
+      shell's edits with `open_in_place` among them. The spec was frozen
+      on 2026-12-18 and is not proved yet. Done when the tests exist,
+      with expected values written from D112 and ui-and-keyboard.md's
+      row for the edit, and pass on the proved body.
 
 - [ ] Fable's second look at the high-stakes specs of the one-time audit
       ([D89](docs/architecture.md#decision-records)). Every component of
