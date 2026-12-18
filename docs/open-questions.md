@@ -277,6 +277,8 @@ document in brackets at the end of an entry is the one that raised it.
 
 - **Q84.** Adopt Kani as a Linux-only nightly job, given that its
   install guide lists no Windows build? [testing-and-automation.md]
+  *Answered by the user, 2026-12-18:* yes, a Linux CI job, nightly or on
+  demand, with nothing installed on the development machine (D105).
 
 - **Q85.** Should live automation sessions that synthesize OS keystrokes
   run only in a separate Windows session (VM, Windows Sandbox or a
@@ -2834,7 +2836,17 @@ document in brackets at the end of an entry is the one that raised it.
     report `secondary-shift-1` as the shifted character (`!` on a US
     layout, something else on others), as it does for
     `secondary-shift-\`. Until answered, none of the four is bound.
-    [architecture.md, D104; ui-and-keyboard.md, The kyubi preset]
+
+  *Answered in part by the user, 2026-12-18:* tabs take `alt-shift-1..9`
+  instead of `secondary-alt-1..9` (D105). Still open: what is counted,
+  and whether `alt-shift` with a digit and `secondary-shift` with a
+  digit reach GPUI as written on non-US layouts and on macOS. Until
+  answered, the build counts the space tabs as drawn, and the room
+  tree's room rows as drawn (subspace rows and what folds hide skipped),
+  in the navigator browsing the focused panel's account; a room chord
+  opens the room as the navigator's preview (D99); and every chord holds
+  in text too. [architecture.md, D104; ui-and-keyboard.md, The kyubi
+  preset]
 
 - **Q345. A subspace's chevron in the room tree.** The chevron (12 px
   and a 7 px gap) stands before a subspace's avatar, while each level of
@@ -2846,7 +2858,8 @@ document in brackets at the end of an entry is the one that raised it.
   every row, empty for rooms, so every avatar of one depth lines up and
   each level indents by one step. Which one? Dropping the chevron leaves
   the fold shown only by `h`/`l` and the children's presence.
-  [design/README.md, Room avatars in the room list]
+  *Answered by the user, 2026-12-18:* the chevron column on every row
+  (D105). [design/README.md, Room avatars in the room list]
 
 - **Q346. What the window calls a tab group, a panel and a view.** The
   glossary has *panel*, *tab group*, *view* and *region*; the owner says
@@ -2890,7 +2903,8 @@ document in brackets at the end of an entry is the one that raised it.
   [plans/navigator-and-splits.md](plans/navigator-and-splits.md)'s
   `workspace::NewSplitRight` proposes. Should both keys open the new-tab
   panel, should one key do each, or should a split keep copying the
-  room? [architecture.md, D104]
+  room? [architecture.md, D104] *Answered by the user, 2026-12-18:* both
+  split keys open the new-tab panel (D105).
 
 ## Settled by a test or prototype
 
