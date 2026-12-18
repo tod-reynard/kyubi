@@ -764,13 +764,14 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       [D37, D79](docs/architecture.md#decision-records)). Asked for by
       the owner on 2026-12-18: between the app's name and the palette,
       showing the window's profile on a colour drawn from its name,
-      switching to another profile, with unique profile names and each
-      profile's layout saved. Waits on Q347 (what switching does to the
-      window and whether hidden profiles keep running). Done when the
-      switcher has its action, key and palette entry, a view test
-      switches profile and back with each layout restored, and the
-      switcher's colour comes from the shared palette (see the theme
-      palette item under Design language).
+      switching to another profile
+      ([plan](docs/plans/profile-switcher.md), Q356, Q357), with unique
+      profile names and each profile's layout saved. Waits on Q347 (what
+      switching does to the window and whether hidden profiles keep
+      running). Done when the switcher has its action, key and palette
+      entry, a view test switches profile and back with each layout
+      restored, and the switcher's colour comes from the shared palette
+      (see the theme palette item under Design language).
 
 ## Design language
 
@@ -8025,7 +8026,8 @@ under [docs/plans/](docs/plans/README.md). Each item below is
 `Q`-numbers minted yet). Before starting implementation on any item,
 promote its candidate questions to
 [open-questions.md](docs/open-questions.md) and record the user's
-choices as `D`-records.
+choices as `D`-records. The plans of 2026-12-18 (media, profile
+switcher, log viewer, terminology) already have their `Q`-numbers.
 
 - [ ] Pre-send image redaction and censoring editor
       ([plan](docs/plans/image-redaction-editor.md),
@@ -8533,26 +8535,29 @@ choices as `D`-records.
       loads are off.
 
 - [ ] Write the media design (the owner, 2026-12-18) as a design
-      document, raising Q-numbers for what it cannot settle: video
-      previews; downloads and where they go; blurring and spoilers as a
-      scoped setting (always show, always blur, or honour what the
-      sender set, by the media-spoiler MSC, to be identified and checked
-      against spec.matrix.org); galleries; runs of consecutive uploads
-      laid out as one gallery using the panel's width and height; and a
-      per-room media browser, as its own panel or in the panel's sidebar
-      in place of the member list. It goes through the egress review
-      (D16) for every fetch it adds. Done when the document is linked
-      from architecture.md's requirements table and its items are here.
+      document, raising Q-numbers for what it cannot settle (first step
+      done 2026-12-18: [plans/media.md](docs/plans/media.md), Q349 to
+      Q355): video previews; downloads and where they go; blurring and
+      spoilers as a scoped setting (always show, always blur, or honour
+      what the sender set, by the media-spoiler MSC, to be identified
+      and checked against spec.matrix.org); galleries; runs of
+      consecutive uploads laid out as one gallery using the panel's
+      width and height; and a per-room media browser, as its own panel
+      or in the panel's sidebar in place of the member list. It goes
+      through the egress review (D16) for every fetch it adds. Done when
+      the document is linked from architecture.md's requirements table
+      and its items are here.
 
-- [ ] A log viewer (the owner, 2026-12-18). `workspace::OpenLog` opens a
-      `Log` panel that shows only "No log records". Intended outcome: a
-      panel (in the centre or the bottom dock) listing the in-memory
-      records' outline, filtered by level, event name, account
-      (`acct-id`) and time, with "copy selected as JSONL". What it shows
-      and copies follows D22 and D74: event names and field names by
-      default, values only as `kyubi logs` would show them. Done when a
-      view test filters a session's records and copies two as JSONL
-      lines that hold no Matrix identifier.
+- [ ] A log viewer (the owner, 2026-12-18;
+      [plan](docs/plans/log-viewer.md), Q358 to Q361).
+      `workspace::OpenLog` opens a `Log` panel that shows only "No log
+      records". Intended outcome: a panel (in the centre or the bottom
+      dock) listing the in-memory records' outline, filtered by level,
+      event name, account (`acct-id`) and time, with "copy selected as
+      JSONL". What it shows and copies follows D22 and D74: event names
+      and field names by default, values only as `kyubi logs` would show
+      them. Done when a view test filters a session's records and copies
+      two as JSONL lines that hold no Matrix identifier.
 
 - [ ] Context menus (the owner, 2026-12-18). Nothing opens on a right
       click (no `MouseButton::Right` handler in `kyubi-ui`); the
@@ -8571,6 +8576,102 @@ choices as `D`-records.
       Done when milestones.md gives each milestone's state with its
       date, and the other documents' status lines have been read against
       the code.
+
+- [ ] Spoilers and blur on media ([plan](docs/plans/media.md),
+      [Q349, Q350](docs/open-questions.md#for-the-user)). *Problem:* a
+      sender can mark media as a spoiler (MSC4193's unstable keys, as
+      Cinny sends them; MSC3725's content warnings), and the owner asked
+      for a scoped choice of always show, always blur or honour the
+      sender; kyubi reads no mark and has no setting.
+      *Intended outcome:* a core function that reads a mark from an
+      event's content, the room-scope `media.spoilers` setting with its
+      safety order, hidden tiles that fetch nothing until revealed,
+      locally blurred previews under `blur`, and `g h` revealing media
+      as it reveals text. Waits on Q349 and Q350. *Done when:* view
+      tests show a marked image hidden with its reason and no fetch
+      requested, an unmarked one blurred under `blur`, and each revealed
+      by `g h`.
+
+- [ ] Galleries: one verified layout for runs and MSC4274 galleries
+      ([plan](docs/plans/media.md),
+      [Q351](docs/open-questions.md#for-the-user)). *Problem:* runs of
+      single uploads read as a column of separate rows, and MSC4274
+      galleries are not drawn. *Intended outcome:*
+      `kyubi_core::media::gallery`, from aspect ratios, the panel's
+      width and a maximum height drawn from the panel's height, to one
+      rectangle per item (inside the box, no overlap, order kept, rows
+      filling the width, total height bounded), specified, audited and
+      proved with its ledger entry; the timeline grouping runs by Q351's
+      rule and drawing them with an item cursor (`h`/`l`). *Done when:*
+      the proof passes and a view test of five consecutive images finds
+      one gallery row with five item IDs inside the panel's bounds.
+
+- [ ] The media viewer and saving media ([plan](docs/plans/media.md),
+      [Q353](docs/open-questions.md#for-the-user)). *Problem:* `enter`
+      on a media row is meant to open the media viewer, which does not
+      exist, and nothing saves an attachment. *Intended outcome:* the
+      viewer overlay with `media::Next`, `Previous`, `Zoom`, `Fit`,
+      `Save` and `Close` (keys, palette entries, `kyubi-ctl do`), the
+      full file fetched as a click under `media_loads`; saving through
+      the OS dialog with a file name the core cleans, shown as a
+      transfer in the background tasks view, and its inventory row.
+      *Done when:* a view test opens an image, steps to the next, and
+      saves it under a cleaned name, and the core's file-name cleaning
+      is proved.
+
+- [ ] Video posters ([plan](docs/plans/media.md),
+      [Q354](docs/open-questions.md#for-the-user)). *Problem:* a video
+      row shows nothing of the video. *Intended outcome:* the sender's
+      `thumbnail_*` as a poster under `media_loads`, with duration and
+      size; videos kyubi sends carry a poster made from the processed
+      file; playback as Q354 decides. *Done when:* a view test shows a
+      test video's poster and duration, and a sent video's event carries
+      a `thumbnail_file`.
+
+- [ ] A room's media browser ([plan](docs/plans/media.md),
+      [Q352](docs/open-questions.md#for-the-user)). *Problem:* there is
+      no way to see a room's images, videos and files together.
+      *Intended outcome:* a `MediaBrowser` view over a timeline the
+      actor filters to media (`TimelineBuilder::event_filter`), a grid
+      with month headings and a files list, and the timeline's sidebar
+      able to hold it in place of the members, as Q352 decides.
+      *Done when:* a view test opens it from a room with three images
+      and a file, finds all four, and opens one in the viewer.
+
+- [ ] Hidden profiles and per-profile layouts
+      ([plan](docs/plans/profile-switcher.md),
+      [Q347, Q357](docs/open-questions.md#for-the-user)). *Problem:*
+      every account starts at launch whatever its profile, and layouts
+      are saved per window, so a profile switch would keep nothing.
+      *Intended outcome:* as Q347 is answered: layouts saved per profile
+      and sealed (D32) with an off-switch, and a profile-scope choice of
+      what a hidden profile's accounts do, starting and stopping them
+      through the core's startup schedule (D11, D73). *Done when:* a
+      view test switches profile and back with each layout restored, and
+      a harness test hides a `stop` profile and finds its accounts
+      stopped and restarted on the schedule.
+
+- [ ] The log viewer's filter in the core
+      ([plan](docs/plans/log-viewer.md),
+      [Q358 to Q361](docs/open-questions.md#for-the-user)). *Problem:*
+      the viewer's filter decides over plain data (D15).
+      *Intended outcome:* `kyubi_core::log_filter`, a parser for a
+      Logcat-like query (`level:`, `name:`, `target:`, `acct:`, `age:`,
+      `has:`, negation) and a matcher over a record's shape that reads
+      no field value, specified, audited and proved with its ledger
+      entry. *Done when:* the proof passes and the viewer's view test
+      filters through it.
+
+- [ ] User-visible words for the window's parts
+      ([plan](docs/plans/terminology.md),
+      [Q346, Q362](docs/open-questions.md#for-the-user)). *Problem:* the
+      glossary's *panel*, *tab group*, *view* and *dock* are not the
+      owner's *tab*, *pane* and *view*. *Intended outcome:* once Q346
+      and Q362 are answered, the glossary changed first where needed,
+      then palette labels, action descriptions, accessible labels and
+      ui-and-keyboard.md in one commit; action names kept. *Done when:*
+      a test lists the palette's labels and none uses a word the answer
+      retired.
 
 ## Done
 
