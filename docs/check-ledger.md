@@ -151,3 +151,23 @@ this ledger existed.
 - **Follow-up**: they pass once the `verus-prover` writes the bodies;
   run again then, before landing.
 - **Model**: `claude-opus-5-5`, Claude Code.
+
+### 2026-12-18, clippy on the log viewer's `kyubi-ui` code, slip
+
+- **Check**: clippy with warnings denied, the `clippy` job of
+  `check.yml`, runs 50405628931 and 50408502689.
+- **Change under test**: `1e15f1645` and `78d292274` on
+  `t3/log-viewer-panel`, the log viewer's second check and its answer to
+  the shell review, as built on `3e24d048a` and `656eaca0b`.
+- **What failed**: twenty pedantic lints in `log_view.rs`, `labels.rs`,
+  `log_filter_tests.rs` and `view_tests/log_view.rs`: `map_unwrap_or`,
+  `format_push_string`, `trivially_copy_pass_by_ref`,
+  `redundant_closure_for_method_calls`, `unused_self`,
+  `single_match_else`, `items_after_test_module`, `type_complexity`,
+  `doc_markdown`, string slicing and `assert!` on `is_empty`.
+- **Cause**: the code was written without a local clippy run (D93) and
+  pushed before the first run on `kyubi-ui` had been read in full; the
+  earlier type errors hid these lints.
+- **Bug**: none.
+- **Follow-up**: the next commit on the branch fixes each site.
+- **Model**: `claude-opus-5-5`, Claude Code.

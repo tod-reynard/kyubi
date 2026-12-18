@@ -36,6 +36,7 @@
 //!   what the run started with (Q361).
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -264,7 +265,7 @@ fn now_ms() -> u64 {
 }
 
 /// What the status line and the snapshot say of a term the core ignored.
-fn problem_name(problem: &log_filter::Problem) -> &'static str {
+fn problem_name(problem: log_filter::Problem) -> &'static str {
     match problem {
         log_filter::Problem::LoneMinus => "a lone minus",
         log_filter::Problem::EmptyValue => "no value",
@@ -324,7 +325,7 @@ impl Workspace {
             if self.log.panels.contains_key(panel) {
                 continue;
             }
-            let filter = self.log_field(*panel, false, window, cx);
+            let filter = Self::log_field(*panel, false, window, cx);
             self.log.panels.insert(
                 *panel,
                 LogPanel {
@@ -354,10 +355,7 @@ impl Workspace {
             self.log.poll = Some(cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(POLL).await;
-                    if this
-                        .update(cx, |this, cx| this.refresh_log_panels(cx))
-                        .is_err()
-                    {
+                    if this.update(cx, Self::refresh_log_panels).is_err() {
                         break;
                     }
                 }
@@ -368,7 +366,6 @@ impl Workspace {
     /// Makes a text field of log panel `panel`: its query line, or with
     /// `directives` the session filter's field.
     fn log_field(
-        &mut self,
         panel: u64,
         directives: bool,
         window: &mut Window,
@@ -422,7 +419,7 @@ impl Workspace {
         let malformed: Vec<(usize, &'static str)> = parsed
             .malformed
             .iter()
-            .map(|m| (m.term, problem_name(&m.problem)))
+            .map(|m| (m.term, problem_name(m.problem)))
             .collect();
         if malformed != state.malformed {
             self.status = parsed.malformed.first().map(|m| {
@@ -430,7 +427,7 @@ impl Workspace {
                     "Ignored in the log filter: term {}, {} ({})",
                     m.term + 1,
                     String::from_utf8_lossy(&m.text),
-                    problem_name(&m.problem)
+                    problem_name(m.problem)
                 ))
             });
         }
@@ -665,8 +662,7 @@ impl Workspace {
             return Vec::new();
         };
         log_ring(cx)
-            .map(|ring| ring.read(&[seq], field_names))
-            .unwrap_or_default()
+            .map_or_default(|ring| ring.read(&[seq], field_names))
             .into_iter()
             .flatten()
             .flatten()
@@ -703,12 +699,11 @@ impl Workspace {
             Some(name) if !name.is_empty() => name,
             _ => {
                 let at = self.log.panels.get(&panel).map_or(0, |s| s.field);
-                match self.log_field_names(panel, cx).into_iter().nth(at) {
-                    Some(name) => name,
-                    None => {
-                        self.refuse("Refused: no field to reveal", cx);
-                        return;
-                    }
+                if let Some(name) = self.log_field_names(panel, cx).into_iter().nth(at) {
+                    name
+                } else {
+                    self.refuse("Refused: no field to reveal", cx);
+                    return;
                 }
             }
         };
@@ -859,7 +854,7 @@ impl Workspace {
             Self::log_selection(state)
         };
         let show = state.revealed.clone();
-        let records = log_ring(cx).map(|r| r.records(&seqs)).unwrap_or_default();
+        let records = log_ring(cx).map_or_default(|r| r.records(&seqs));
         if records.is_empty() {
             self.refuse("Refused: no log records to copy", cx);
             return;
@@ -913,7 +908,7 @@ impl Workspace {
             return;
         }
         let current = Self::resolved_log_filter(cx).unwrap_or_default();
-        let field = self.log_field(panel, true, window, cx);
+        let field = Self::log_field(panel, true, window, cx);
         let input = field.input.clone();
         input.update(cx, |state, cx| state.set_value(current, window, cx));
         if let Some(state) = self.log.panels.get_mut(&panel) {
@@ -1073,7 +1068,7 @@ impl Workspace {
         let seqs = state.kept.get(newest..).unwrap_or_default();
         let rows = ring
             .as_ref()
-            .map(|r| {
+            .map_or_default(|r| {
                 r.read(seqs, |r| LogRowSnap {
                     seq: r.seq,
                     level: r.level,
@@ -1083,7 +1078,6 @@ impl Workspace {
                     fields: field_names(r),
                 })
             })
-            .unwrap_or_default()
             .into_iter()
             .flatten()
             .collect();
@@ -1222,9 +1216,10 @@ impl Workspace {
             .get(range.start..range.end.min(state.kept.len()))
             .unwrap_or_default();
         let selection = Self::log_selection(state);
-        let texts = log_ring(cx)
-            .map(|r| r.read(seqs, |record| row_text(record, &state.revealed)))
-            .unwrap_or_else(|| vec![None; seqs.len()]);
+        let texts = log_ring(cx).map_or_else(
+            || vec![None; seqs.len()],
+            |r| r.read(seqs, |record| row_text(record, &state.revealed)),
+        );
         seqs.iter()
             .zip(texts)
             .enumerate()
@@ -1382,12 +1377,12 @@ fn row_text(record: &Record, revealed: &[String]) -> RowText {
     let account = record.account().map(account_tag);
     let mut label = format!("{time} {} ", record.level);
     if let Some(tag) = &account {
-        label.push_str(&format!("acct {tag} "));
+        let _ = write!(label, "acct {tag} ");
     }
-    label.push_str(&format!("{} {}", record.target, record.name));
+    let _ = write!(label, "{} {}", record.target, record.name);
     let mut fields = Vec::new();
     for (name, value) in record.spans.iter().chain(&record.fields) {
-        label.push_str(&format!(", {name}: {}", value.json_type()));
+        let _ = write!(label, ", {name}: {}", value.json_type());
         if revealed.iter().any(|r| r == name) {
             fields.push(format!("{name} = {}", value.to_json()));
         } else {

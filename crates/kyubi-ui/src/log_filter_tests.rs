@@ -191,9 +191,12 @@ fn read(term: &[u8]) -> Result<(bool, Test), Why> {
     Ok((negated, test))
 }
 
+/// A query as the model reads it: each well-formed term, negated or not.
+type ModelQuery = Vec<(bool, Test)>;
+
 /// LV-3: the well-formed terms in order, and each malformed one's place
 /// and why.
-fn model_parse(text: &[u8]) -> (Vec<(bool, Test)>, Vec<(usize, Why)>) {
+fn model_parse(text: &[u8]) -> (ModelQuery, Vec<(usize, Why)>) {
     let mut query = Vec::new();
     let mut malformed = Vec::new();
     for (at, term) in terms(text).into_iter().enumerate() {
@@ -327,7 +330,7 @@ fn kept_by_the_example() -> Rec {
 #[test]
 fn the_plans_example_query() {
     let text = "level:warn name:net. acct:3f2a target:matrix_sdk -name:sync.tick age:5m has:error";
-    assert!(core_malformed(text).is_empty());
+    assert_eq!(core_malformed(text), [] as [(usize, Why); 0]);
     let kept = kept_by_the_example();
     assert!(core_keeps(text, &kept));
     let fails: [(&str, Rec); 6] = [
@@ -424,7 +427,10 @@ fn malformed_terms_are_named_and_ignored() {
         }
     ));
     // The largest numbers that fit are well formed.
-    assert!(core_malformed("since:18446744073709551615 age:307445734561825m").is_empty());
+    assert_eq!(
+        core_malformed("since:18446744073709551615 age:307445734561825m"),
+        [] as [(usize, Why); 0]
+    );
 }
 
 /// Q363 (b): keys, level names, prefixes, tags and words are compared

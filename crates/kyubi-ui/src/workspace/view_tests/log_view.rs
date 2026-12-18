@@ -62,9 +62,7 @@ fn record(
         level,
         target: target.to_owned(),
         name: name.to_owned(),
-        spans: acct
-            .map(|a| vec![("acct".to_owned(), FieldValue::Str(a.to_string()))])
-            .unwrap_or_default(),
+        spans: acct.map_or_default(|a| vec![("acct".to_owned(), FieldValue::Str(a.to_string()))]),
         fields: fields.into_iter().map(|(n, v)| (n.to_owned(), v)).collect(),
     }
 }
@@ -374,7 +372,7 @@ fn a_revealed_value_goes_only_to_a_marked_copy(cx: &mut TestAppContext) {
     // Hidden again, the copy is a plain outline.
     cx.dispatch_action(log::HideValues);
     cx.run_until_parked();
-    assert!(model(&workspace, cx).1.revealed.is_empty());
+    assert_eq!(model(&workspace, cx).1.revealed, Vec::<String>::new());
     let (plain, _) = clipboards(cx, false);
     cx.dispatch_action(log::CopySelected);
     cx.run_until_parked();
@@ -383,14 +381,20 @@ fn a_revealed_value_goes_only_to_a_marked_copy(cx: &mut TestAppContext) {
 
 /// `log::FilterFocusedAccount` keeps the records of the account of the
 /// panel focused before the log, through the core's `acct:` term, and the
-/// keys of the VimLike preset reach the log's actions.
+/// keys of the `VimLike` preset reach the log's actions.
 #[gpui::test]
 fn the_focused_panels_account_and_the_keys_filter_the_log(cx: &mut TestAppContext) {
     let (workspace, cx, _, ours) = logging(cx);
     cx.dispatch_action(log::FilterFocusedAccount);
     cx.run_until_parked();
     let filtered = model(&workspace, cx).1;
-    let tag: String = ours.to_string()["acct-".len()..].chars().take(8).collect();
+    let ours = ours.to_string();
+    let tag: String = ours
+        .strip_prefix("acct-")
+        .unwrap_or_default()
+        .chars()
+        .take(8)
+        .collect();
     assert!(
         filtered.query.contains(&format!("acct:{tag}")),
         "{:?}",
@@ -441,7 +445,7 @@ fn a_record_dropped_between_polls_leaves_the_list(cx: &mut TestAppContext) {
     for _ in 0..crate::logs::RING_CAPACITY {
         ring.push(filler());
     }
-    workspace.update(cx, |ws, cx| ws.refresh_log_panels(cx));
+    workspace.update(cx, Workspace::refresh_log_panels);
     cx.run_until_parked();
     let full = model(&workspace, cx).1;
     assert_eq!(full.kept, crate::logs::RING_CAPACITY);
