@@ -141,7 +141,7 @@ over the swatch.
 - **Interface and timeline copy:** **Source Sans 3** (SIL OFL-1.1,
   bundled in `crates/kyubi-ui/assets/fonts/` per D91). Default body size
   is 13.5 px (`line-height: 1.44`). The timeline uses the panel's whole
-  width (D104, 2026-12-18; the mockups still cap it at 760 px).
+  width (D104, 2026-12-18).
 - **Addresses, code, timestamps, shortcuts, counters:**
   **Source Code Pro** (SIL OFL-1.1, bundled per D97) with
   `tabular-nums`, matching Source Sans 3's vertical proportions
@@ -227,8 +227,9 @@ The navigator occupies the dedicated left dock with three layers:
 - **Composer:** Single-line 40 px bar with a 3.5 px left border in the
   account's colour, the sending account's
   **20 px rounded-square avatar**, lock/unlock status icon, explicit
-  placeholder `Send [un]encrypted as @user:server to #room:server`, and
-  an inline sender MXID chip that appears once a draft is typed.
+  placeholder `Send [un]encrypted as @user:server to #room:server` (in a
+  direct room, the other people's user IDs), and no chip before a draft
+  (D104).
 
 ### Avatar summary
 

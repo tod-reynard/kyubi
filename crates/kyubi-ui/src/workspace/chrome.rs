@@ -272,8 +272,9 @@ impl Workspace {
         }
     }
 
-    /// A panel's name on its tab: the room alone, since the avatar beside
-    /// it says the account, or the panel's title.
+    /// A panel's name on its tab: the room alone, since the avatars beside
+    /// it show the room and, where the tabs mix accounts, the account; or
+    /// the panel's title.
     pub(super) fn tab_title(&self, panel: PanelId) -> String {
         let kind = self.panel_kind(panel);
         let room = |account: usize, room| {
@@ -293,6 +294,38 @@ impl Workspace {
             | PanelKind::SpaceBrowser(_)
             | PanelKind::Verification(_) => self.title_for(Reader::Eye, panel),
         }
+    }
+
+    /// What a room's tab leads with: the room's avatar, or its initials
+    /// where it has none, and after it the account's where the group's tabs
+    /// are of more than one account (design/README.md, the D92 section).
+    /// A panel that is no room's has none.
+    fn tab_avatars(&self, panel: PanelId, mixed: bool) -> Option<gpui::Div> {
+        let (account, room) = self.panel_room(panel)?;
+        let p = panel.raw();
+        let model = self.accounts.get(account);
+        let face = model
+            .and_then(|m| Self::timeline_entry(m, room))
+            .map_or_default(|e| e.face);
+        let name = model.map_or_else(String::new, |m| m.room_name(room));
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(4.))
+                .child(
+                    self.room_avatar(account, room, face, &name, 16.)
+                        .debug_selector(|| format!("tab-{p}-room")),
+                )
+                .when(mixed, |d| {
+                    d.child(
+                        self.account_avatar(account, 13.)
+                            .debug_selector(|| format!("tab-{p}-account")),
+                    )
+                }),
+        )
     }
 
     /// A tab group's tabs. The bar is always in the accessibility tree. A
@@ -320,6 +353,13 @@ impl Workspace {
             ),
             _ => count > 1,
         };
+        // Whether the group's rooms are seen through more than one account,
+        // so that each tab names its account too.
+        let mut tab_accounts = panels
+            .iter()
+            .filter_map(|panel| self.panel_room(*panel).map(|(account, _)| account));
+        let first = tab_accounts.next();
+        let mixed = tab_accounts.any(|account| Some(account) != first);
         let tabs = panels.iter().enumerate().map(|(i, panel)| {
             let p = panel.raw();
             let shown = i == active;
@@ -351,10 +391,7 @@ impl Workspace {
                 window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
                 window.dispatch_action(Box::new(actions::Close), cx);
             };
-            let avatar = self
-                .panel_account(*panel)
-                .filter(|_| self.panel_room(*panel).is_some())
-                .map(|account| self.account_avatar(account, 15.));
+            let avatar = self.tab_avatars(*panel, mixed);
             let tab = self.draggable(tab, What::Panel(p), self.tab_title(*panel));
             let tab = self.drop_tab(tab, (id, i), *panel, cx);
             tab.on_mouse_up(MouseButton::Middle, move |_, window, cx| close(window, cx))

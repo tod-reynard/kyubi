@@ -42,9 +42,6 @@ use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// The height of a panel's header.
 const HEADER: f32 = 41.;
-/// How wide a message grows, in design pixels: past this, lines are too
-/// long to read.
-const MEASURE: f32 = 760.;
 /// How strong a composer's hint is, beside other muted text.
 const HINT: f32 = 0.75;
 /// The width below which a selected message's buttons are icons alone.
@@ -73,6 +70,10 @@ pub(super) struct RowFrame<'a> {
     /// Its place among the rows drawn, from 0, and how many are drawn.
     pub(super) at: Option<(usize, usize)>,
     pub(super) selected: bool,
+    /// Whether the panel's list holds the keys, so that a selected row is
+    /// drawn as one ([`Workspace::selection_shown`]). The accessibility tree
+    /// says which row is selected either way, as the navigator's does.
+    pub(super) shown: bool,
     /// What a screen reader says.
     pub(super) label: String,
     /// The absolute action that selects the row.
@@ -440,9 +441,10 @@ impl Workspace {
     }
 
     /// What an empty composer says: whether the message will be encrypted,
-    /// as which user it goes out, and to which room, by its main alias or
-    /// else its room ID. Display names may be shared, and these are not.
-    /// Text to draw only (D92): the input's label names both without it.
+    /// as which user it goes out, and to where: in a direct room the other
+    /// people's user IDs (D104), elsewhere the room's main alias or else its
+    /// room ID. Display names may be shared, and these are not. Text to
+    /// draw only (D92): the input's label names both without it.
     pub(super) fn composer_hint(model: &AccountModel, room: RoomKey) -> String {
         let user = model.drawn_name();
         match Self::timeline_entry(model, room) {
@@ -452,7 +454,12 @@ impl Workspace {
                 } else {
                     "unencrypted"
                 };
-                format!("Send {how} as {user} to {}", entry.address)
+                let to = if entry.direct && !entry.direct_with.is_empty() {
+                    people(&entry.direct_with)
+                } else {
+                    entry.address.clone()
+                };
+                format!("Send {how} as {user} to {to}")
             }
             None => format!("Send as {user}"),
         }
@@ -608,11 +615,11 @@ impl Workspace {
     }
 
     /// A timeline panel's composer. Its account's colour stands at its left
-    /// edge with the account's avatar. While it is empty its hint says as
-    /// whom and to where it sends; once a draft hides the hint, the
-    /// account's user ID stands before the draft, so the account it sends
-    /// as is never in doubt (D38; accounts-and-crypto.md, Never sending
-    /// from the wrong account). The input itself carries the composer's label and ID
+    /// edge with the account's avatar, so the account it sends as is never
+    /// in doubt (D38; accounts-and-crypto.md, Never sending from the wrong
+    /// account). While it is empty its hint says as whom and to where it
+    /// sends; a draft stands alone, with no user ID before it (D104). The
+    /// input itself carries the composer's label and ID
     /// (`reconcile_composers`).
     fn render_composer(
         &self,
@@ -626,7 +633,6 @@ impl Workspace {
         let Some(model) = self.accounts.get(account) else {
             return div().into_any_element();
         };
-        let typing = !state.read(cx).value().is_empty();
         let reply = self
             .timeline_ui
             .get(&p)
@@ -701,25 +707,10 @@ impl Workspace {
                             .items_center()
                             .gap(px(9.))
                             .child(self.account_avatar(account, 18.))
-                            .when(typing, |d| {
-                                d.child(
-                                    div()
-                                        .flex_none()
-                                        .max_w(px(200.))
-                                        .truncate()
-                                        .px(px(5.))
-                                        .rounded(px(3.))
-                                        .border_1()
-                                        .border_color(t.divider)
-                                        .font_family(MONO)
-                                        .text_size(scaled(10.5))
-                                        .text_color(t.text_muted)
-                                        .child(model.drawn_name().to_owned()),
-                                )
-                            })
                             .children(self.crypto_marks(account, format!("composer-{p}-crypto")))
                             .child(
                                 self.hinted_input(model, room, state, cx)
+                                    .debug_selector(|| format!("composer-input-{p}"))
                                     .flex_1()
                                     .min_w_0()
                                     .text_size(scaled(13.5)),
@@ -807,6 +798,7 @@ impl Workspace {
         };
         let p = panel.raw();
         let selected = self.timeline_ui.get(&p).and_then(|u| u.selected) == Some(r.key);
+        let shown = self.selection_shown(p);
         let (mut label, body) = if r.content.is_dispatched() {
             let setting = drawn_rows.setting;
             let resolutions = self.features.resolutions(account, Some(room));
@@ -878,6 +870,7 @@ impl Workspace {
             row: r,
             at: Some((at, *loaded)),
             selected,
+            shown,
             label,
             select: Box::new(accounts::SelectRow { row: r.key.0 }),
         };
@@ -886,9 +879,12 @@ impl Workspace {
         below.extend(self.render_reactions(p, r));
         self.row_frame(frame, below)
             .child(self.hint_target(hints::HintAction::Row(panel, r.key)))
-            .when(selected, |d| {
-                d.aria_active_descendant()
-                    .child(self.render_row_buttons(p, account, r))
+            .when(
+                selected,
+                gpui::StatefulInteractiveElement::aria_active_descendant,
+            )
+            .when(selected && shown, |d| {
+                d.child(self.render_row_buttons(p, account, r))
             })
             .into_any_element()
     }
@@ -918,10 +914,13 @@ impl Workspace {
             row: r,
             at,
             selected,
+            shown,
             label,
             select,
         } = frame;
         let key = r.key.0;
+        // Drawn as selected only while the panel's list holds the keys.
+        let marked = selected && shown;
         let small = |text: String| {
             div()
                 .flex_none()
@@ -970,14 +969,14 @@ impl Workspace {
             .children(send_status(view, p, r, t));
         // One edge at most: the selection's says where the keys act, so it
         // goes before a mention's.
-        let edge = if selected {
+        let edge = if marked {
             Some((t.link, 2.))
         } else if r.mention {
             Some((t.accent, 2.5))
         } else {
             None
         };
-        let back: Option<Hsla> = if selected {
+        let back: Option<Hsla> = if marked {
             Some(t.selection)
         } else if r.mention {
             Some(t.mention_highlight)
@@ -1005,10 +1004,16 @@ impl Workspace {
             .px(px(10.))
             .py(px(1.))
             .child(
+                // The element with the hover style has an ID: GPUI keeps
+                // hover state, and repaints when the pointer reaches or
+                // leaves it, only for one that has (gpui-pre 0.3.14,
+                // `Interactivity::paint_mouse_listeners`); without it the
+                // background waited for another repaint (bug B3).
                 div()
+                    .id(SharedString::from(format!("{id}-{key}-frame")))
+                    .debug_selector(|| format!("{id}-{key}-frame"))
                     .relative()
                     .w_full()
-                    .max_w(scaled(MEASURE))
                     .px(px(10.))
                     .py(px(6.))
                     .flex()
@@ -1016,7 +1021,9 @@ impl Workspace {
                     .gap(px(10.))
                     .rounded(RADIUS_CONTROL)
                     .when_some(back, gpui::Styled::bg)
-                    .when(back.is_none(), |d| d.hover(|d| d.bg(t.hover)))
+                    // Every row but one drawn as selected, an own or a
+                    // mention row too.
+                    .when(!marked, |d| d.hover(|d| d.bg(t.hover)))
                     .children(edge.map(|(colour, width)| account_edge(colour, width)))
                     .child(self.person_avatar(account, room, r.face, &r.sender_name, 28.))
                     .child(
@@ -1161,24 +1168,18 @@ impl Workspace {
             } else {
                 wide
             };
-            div()
-                .w_full()
-                .max_w(scaled(MEASURE - 12.))
-                .flex()
-                .flex_row()
-                .justify_end()
-                .child(
-                    div()
-                        .occlude()
-                        .flex()
-                        .flex_row()
-                        .p(px(1.))
-                        .rounded(RADIUS_CONTROL)
-                        .border_1()
-                        .border_color(edge)
-                        .bg(back)
-                        .children(buttons),
-                )
+            div().w_full().flex().flex_row().justify_end().child(
+                div()
+                    .occlude()
+                    .flex()
+                    .flex_row()
+                    .p(px(1.))
+                    .rounded(RADIUS_CONTROL)
+                    .border_1()
+                    .border_color(edge)
+                    .bg(back)
+                    .children(buttons),
+            )
         })
         .absolute()
         // Beside the sender's name, clear of the message's first line.
@@ -1279,6 +1280,27 @@ impl Workspace {
             .child(text)
             .child(rule())
             .into_any_element()
+    }
+}
+
+/// How many people a direct room's hint names before the rest are counted.
+const NAMED_PEOPLE: usize = 3;
+
+/// The people of a direct room as its hint names them: up to
+/// [`NAMED_PEOPLE`] user IDs, "a, b and c", and past that "a, b, c and 2
+/// more".
+fn people(ids: &[String]) -> String {
+    match ids {
+        [] => String::new(),
+        [only] => only.clone(),
+        [before @ .., last] if ids.len() <= NAMED_PEOPLE => {
+            format!("{} and {last}", before.join(", "))
+        }
+        _ => {
+            let named: Vec<&str> = ids.iter().take(NAMED_PEOPLE).map(String::as_str).collect();
+            let rest = ids.len().saturating_sub(NAMED_PEOPLE);
+            format!("{} and {rest} more", named.join(", "))
+        }
     }
 }
 

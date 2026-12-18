@@ -177,6 +177,7 @@ pub(super) fn model(handle: Arc<dyn AccountHandle>, order: u32) -> AccountModel 
         topic: None,
         face: kyubi_matrix::account::avatars::Face::default(),
         address: "#room:example.org".to_owned(),
+        direct_with: Vec::new(),
     });
     model
 }
@@ -821,6 +822,7 @@ fn the_navigator_reports_its_selected_room(cx: &mut TestAppContext) {
                     topic: None,
                     face: kyubi_matrix::account::avatars::Face::default(),
                     address: "#room:example.org".to_owned(),
+                    direct_with: Vec::new(),
                 });
             }
             model.tab_rooms_for = Some(tab);
@@ -1885,6 +1887,11 @@ mod rebuild;
 /// with an unmatched pending sequence in a text input, Q44 and Q109
 /// (`view_tests/composer.rs`).
 mod composer;
+
+/// How a timeline panel looks: hover, width, selection, a second panel on a
+/// room, the composer and the room avatars on tabs
+/// (`view_tests/timeline_look.rs`).
+mod timeline_look;
 
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler

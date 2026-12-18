@@ -127,6 +127,7 @@ fn a_room_entrys_badge_is_in_its_snapshot_and_label(cx: &mut TestAppContext) {
                     topic: None,
                     face: kyubi_matrix::account::avatars::Face::default(),
                     address: "#room:example.org".to_owned(),
+                    direct_with: Vec::new(),
                 });
             }
             model.tab_rooms_for = Some(tab);

@@ -70,7 +70,8 @@ Then these fields, writing "none" rather than leaving one out:
 ### B3. 2026-12-18, a timeline row's hover background lags
 
 - **Found by**: the owner using the app; cause read in the source on
-  2026-12-18, not yet confirmed by a test.
+  2026-12-18 and confirmed the same day by the view test below, which
+  fails without the element's ID (`on-ci.yml` run 50395134439).
 - **Where**: `kyubi-ui::workspace::timeline_view`, unverified shell.
 - **What goes wrong**: the hover style sits on an element without an id,
   so GPUI keeps no hover state for it and does not repaint on a mouse
@@ -78,6 +79,11 @@ Then these fields, writing "none" rather than leaving one out:
   causes.
 - **Since**: not traced.
 - **Would have caught it first**: a view test that moves the pointer
-  onto a row and checks the paint, or a source check that every element
-  with a hover style has an id. Neither exists.
-- **Fixed by**: open; the `TODO.md` item on the timeline's hover lag.
+  onto a row and checks that the view is notified, as
+  `timeline_look::a_row_s_hover_is_drawn_as_the_pointer_reaches_it` now
+  does; a source check that every element with a hover style has an id
+  would catch the class.
+- **Fixed by**: the commit that gives `row_frame`'s inner frame an ID
+  (2026-12-18, landing "Polish the timeline, composer and tabs"); the
+  live check stays open in the `TODO.md` item on the timeline's hover
+  lag.

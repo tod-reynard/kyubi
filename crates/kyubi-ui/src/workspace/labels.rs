@@ -208,6 +208,7 @@ mod tests {
             topic: None,
             face: kyubi_matrix::account::avatars::Face::default(),
             address: "#room:example.org".to_owned(),
+            direct_with: Vec::new(),
         }
     }
 

@@ -175,6 +175,9 @@ pub enum ModelSnap {
         draft_chars: usize,
         /// The selected row's key.
         selected: Option<u64>,
+        /// Whether the selected row is drawn as selected: only while the
+        /// panel's list holds the keys, as of the last frame.
+        selection_shown: bool,
         /// The key of the row the next message replies to.
         reply_to: Option<u64>,
         /// The pinned-events list above the rows, while it is shown.
