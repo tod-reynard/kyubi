@@ -21,8 +21,13 @@ neither at length. It links them and states only what an implementer
 needs. Where this file and a design document disagree, the design
 document decides, and this file is fixed in the same commit.
 
-Status: **design only**. No code exists yet, and every crate, function,
-type, file and test named `kyubi*` below is planned. Decision IDs (D4,
+Status: **built in part**, checked 2026-12-18. `kyubi-matrix` holds the
+account actor and `build_client` since milestone M2 (2026-11-30), and
+encryption, verification and the key pool since M5 (2026-12-02 and
+2026-12-03; [milestones.md](../milestones.md)). A crate, function, type,
+file or test named `kyubi*` below is not by that alone built, and drift
+between this file and the code is fixed in the same commit that finds it
+([AGENTS.md, Skills](../../AGENTS.md#skills)). Decision IDs (D4,
 D12, ...) are the [decision records][dr]; Q-numbers are in
 [open-questions.md](../open-questions.md). Status words follow
 [AGENTS.md](../../AGENTS.md#changing-the-design): **decided** is backed

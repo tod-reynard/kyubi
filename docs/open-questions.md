@@ -3617,6 +3617,11 @@ document in brackets at the end of an entry is the one that raised it.
   crate with only a binary target verifies, and a verified dependency
   listed under `trusted_crates` is compiled without being verified again
   while its specifications stay usable (scratch crates).
+  *Noted 2026-12-18:* release builds have run since 2026-12-03, every
+  one with plain `cargo build --release`: `release-check.yml` on CI, the
+  local `just release-check` of 2026-12-14, and `app.yml`, which builds
+  the installed app since 2026-12-17 (D93). The question stays open
+  until that practice is recorded as its answer.
 
 - **Q51. `--no-cheating` and vstd.** Does
   `cargo verus verify -- --no-cheating` fail on vstd, because

@@ -6,24 +6,24 @@ features are enabled, and why. Other documents quote versions from here.
 When this document and another one disagree on a version, this one is
 corrected first and the other follows.
 
-Status: **in the manifests** since milestone M0 (2026-11-29). Both
-workspaces exist, and every crate in the crate map (no `kyubi-feature-*`
-module yet) is an empty library that declares the dependencies the
-tables below give it, with `use dep as _;` lines so
-`cargo::unused_dependencies` sees them used. The two `Cargo.lock` files
-are now the source of truth for versions
-([The first lockfiles](#the-first-lockfiles)). Candidates that wait on a
-question, or on the code that uses them, are not declared: `xcap`,
-`fast-socks5`, `mockall` and the test-only crates no test uses yet
-(`proptest`, `insta`, `rstest`). Every version below was read from the
-crates.io API, the Rust channel manifests or the upstream repository on
-**2026-11-28**, unless the row says it comes from a research record made
-the same day or gives a later date. The rows for `kyubi-media`, the
-dev-only crates, `mockall`, `matrix-sdk-base` as a direct dependency,
-tracing-subscriber's feature table, `rstest` and the cargo-deny licence
-and ban additions were read on **2026-11-29**. A row is a plan, not a
-lock: the first `Cargo.lock` replaces the "version" column as the source
-of truth, and this document then records the reasons for each pin.
+Status: **in the manifests** since milestone M0 (2026-11-29), and used
+by the code built since M1 (checked 2026-12-18). Both workspaces exist,
+every crate in the crate map has code, the five first-release
+`kyubi-feature-*` crates since 2026-12-03, and the two `Cargo.lock`
+files are the source of truth for versions
+([The first lockfiles](#the-first-lockfiles)). `proptest` is in both
+lockfiles and `insta` in the root one; candidates that wait on a
+question, or on the code that uses them, are still not declared on
+2026-12-18: `xcap`, `fast-socks5`, `mockall` and `rstest`. Every version
+below was read from the crates.io API, the Rust channel manifests or the
+upstream repository on **2026-11-28**, unless the row says it comes from
+a research record made the same day or gives a later date. The rows for
+`kyubi-media`, the dev-only crates, `mockall`, `matrix-sdk-base` as a
+direct dependency, tracing-subscriber's feature table, `rstest` and the
+cargo-deny licence and ban additions were read on **2026-11-29**. A row
+is a plan, not a lock: the first `Cargo.lock` replaces the "version"
+column as the source of truth, and this document then records the
+reasons for each pin.
 
 Evidence labels in the tables:
 

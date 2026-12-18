@@ -9,8 +9,14 @@ kyubi's defaults for them, every path by which data leaves the machine
 (D16), fingerprinting, personal data carried inside sent content,
 isolation between local accounts, and protection of data at rest.
 
-Status: **design only**. Each design element is marked **decided**
-(backed by a decision record in
+Status: **built in part**, checked 2026-12-18. The verified network
+decisions, the one `reqwest::Client` constructor, the `kyubi-tor`
+helper, the leak harness, the wire-identity golden tests and the egress
+inventory's check against the code exist since milestone M4 (2026-12-02,
+[milestones.md](milestones.md#m4-network-privacy)); the
+[egress inventory](#rows-with-a-code-path) says which of its rows have
+code, and what is left is in [TODO.md](../TODO.md). Each design element
+is marked **decided** (backed by a decision record in
 [architecture.md](architecture.md#decision-records)), **proposed** (the
 recommendation, open to revision before code depends on it), or **open**
 (a question in [open-questions.md](open-questions.md)). Facts come from

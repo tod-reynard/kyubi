@@ -12,14 +12,16 @@ This document is the spine the other design documents hang from. Its
 crate names, glossary and decision records are the ones every other
 document uses. A change to any of them starts here.
 
-Status: **design, with an empty workspace.** Since milestone M0
-(2026-11-29) every crate in the crate map exists as an empty library
-with its dependencies, except the per-feature `kyubi-feature-*` crates,
-which arrive with their features; and `just check` builds, lints,
-verifies and audits both workspaces. No behaviour is implemented, so
-every type, function and command named below is planned unless it says
-otherwise. Versions were checked on 2026-11-28 and are recorded in
-[dependencies.md](dependencies.md).
+Status: **built in part**, checked 2026-12-18. Milestones M0 to M5 are
+done and M6 is under way ([milestones.md](milestones.md)). Every crate
+in the crate map exists, the five first-release `kyubi-feature-*` crates
+(threads, spaces, polls, pins and reporting) since 2026-12-03, and CI
+builds, lints, verifies and tests both workspaces before any commit
+lands on `master` ([D93](#decision-records)). A type, function or
+command named below is not by that alone built: milestones.md says what
+each milestone built, with its evidence, and [TODO.md](../TODO.md) what
+is left. Versions were checked on 2026-11-28 and are recorded in
+[dependencies.md](dependencies.md); the lockfiles decide them now.
 
 ## Contents
 

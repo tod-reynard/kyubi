@@ -7,9 +7,14 @@ schema validation. The model follows VS Code's settings system. Matrix
 supplies two of its scopes (space and room), and other people control
 part of the state those scopes depend on. That changes the trust rules.
 
-Status: **design only**. Terms (scope, condition block, max scope, merge
-kind, context, profile, window) are used exactly as defined in the
-[glossary](architecture.md#glossary). Status words follow the
+Status: **built in part**, checked 2026-12-18. The setting registry, the
+readers and lossless editors of JSONC, TOML and YAML, the verified
+settings resolver, the settings editor's first form, `--set` and the
+first `kyubi config` subcommands exist since milestone M3 (2026-12-01,
+[milestones.md](milestones.md#m3-several-accounts-and-settings)); what
+is left is in [TODO.md](../TODO.md). Terms (scope, condition block, max
+scope, merge kind, context, profile, window) are used exactly as defined
+in the [glossary](architecture.md#glossary). Status words follow the
 [README](README.md): **decided** means backed by an accepted decision
 record, **proposed** means the current recommendation, **open** means it
 has a Q-number in [open-questions.md](open-questions.md). The evidence
