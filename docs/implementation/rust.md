@@ -1157,6 +1157,10 @@ layers, commands and CI are designed in
   bridge; Tor paths are tested against `kyubi-tor`'s fixtures and the
   fake SOCKS recorder. Each capability tier gets its own server
   ([features-and-mscs.md](../features-and-mscs.md)).
+- **Property tests.** Add every counterexample a property test finds as
+  a fixed `#[test]` regression case; `proptest-regressions/` seed files
+  are gitignored and not committed
+  ([layer 5](../testing-and-automation.md#5-property-and-model-based-tests)).
 - **Snapshots** redact `acct-` UUIDs and the redactor's keyed-hash tags
   as well as the event IDs, timestamps and ports in
   [layer 6](../testing-and-automation.md#6-snapshot-tests).
