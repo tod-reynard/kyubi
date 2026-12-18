@@ -159,4 +159,18 @@ impl Workspace {
         };
         self.edit(window, cx, |l| l.focus_group(group));
     }
+
+    /// `tab_group::ActivateTab`: brings forward the focused group's tab at
+    /// place `nth`, from 1. The core's `activate` refuses a place the group
+    /// does not have, 0 included (LT-2).
+    pub(super) fn activate_nth_tab(
+        &mut self,
+        nth: usize,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let group = self.layout.focus();
+        let index = nth.checked_sub(1).unwrap_or(usize::MAX);
+        self.edit(window, cx, |l| l.activate(group, index));
+    }
 }

@@ -32621,9 +32621,15 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   count.
 
 - **Effort**: one session, of about forty minutes up to the frozen
-  commit (the last commit before it is dated 21:16 UTC). Nothing
-  compiled on the machine (D93); Verus runs on CI once the commit is
-  pushed, so this entry cannot say how. The prover's entry records it.
+  commit (`e61262fba`, 21:24 UTC). Nothing compiled on the machine
+  (D93). On CI, for the frozen commit: `check` (run 50391446447) passed,
+  clippy with warnings denied included; `check-verus` (run 50391446409)
+  ran the whole crate with `--no-cheating`: 4449 verified, 3 errors,
+  `nth_room` (the clause with `spec_nth_room` and NV-7's) and the two
+  lemmas, all unproved obligations and none a type or well-formedness
+  error, and the erasure stage of `kyubi-core` passed. The lemmas'
+  statements and worked examples were checked by hand against
+  `spec_nth_room` and `spec_room_rows`.
 
 - **Exec bugs a failed proof exposed**: none. No body is written.
 
@@ -32678,10 +32684,41 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   in the same tree, which passes each `NavRow`'s `space` flag and the
   chord's `n`. A stub that always answers `None` fails NV-7 on one room
   row and `nth` 1; one that always answers `Some(0)` fails NV-7 on an
-  empty list. The verus-auditor's audit (D89) is due before the proof.
-  Not reviewed by a person. The component is not on the high-stakes
-  list: it decides nothing about what leaves the machine or is kept
-  secret.
+  empty list. Not reviewed by a person. The component is not on the
+  high-stakes list: it decides nothing about what leaves the machine or
+  is kept secret.
+
+  The verus-auditor audited the frozen spec (commit `e61262fba`, landed
+  as the spec commit beneath the shell) on 2026-12-18: Claude Fable 5.2
+  (D89), in a fresh subagent session that had not written the spec; its
+  effort setting is not known to this session. It found nothing wrong or
+  weak in `nth_room`'s contract, its two spec functions or its two
+  lemmas: it evaluated the eight wrong behaviours it fixed from the
+  design before reading the code (always `None`, spaces counted, a space
+  answered, rooms counted from 0, past the end giving the last room,
+  `nth` 0 giving the first room, counting from the bottom, an ordinal in
+  place of a row index) and the worked examples by hand, and each is
+  refused. Its doubts were on the shell and the documents, answered so:
+  1. A room chord that waited for the tab's rooms opened its room and
+     took focus later, whatever the user did meanwhile. Changed: the
+     chord no longer waits; while the browsed tab's rooms are not here
+     it is refused ("Refused: the navigator's rooms are not here yet").
+  2. The choice between opening, waiting, dropping and firing was made
+     in the shell. Gone with the wait: what remains is the refusal on
+     one fact, whether the rows are here.
+  3. From a panel of another account the chord browses that account
+     first, so it leaves the shown space, where D104's sentence read
+     alone says "the space the navigator shows". Kept: it is Q344's
+     interim reading ("in the navigator browsing the focused panel's
+     account"), and Q344 sets the two sentences side by side for the
+     owner.
+  4. With no navigator open the chord did nothing and said nothing.
+     Changed: it is refused ("Refused: no navigator is open").
+  5. Three slips in the documents: the `TODO.md` item "The n-th room's
+     test" did not exist (added); a reading cited RT-1 for "the space a
+     tab browses has no row of its own", which is RT-4 (corrected); and
+     section 22 says the shell calls `nth_room`, which holds once the
+     shell lands with the spec (`just land --first`), so it stands.
 
 - **Upgrade breakage**: none yet.
 
@@ -32694,3 +32731,105 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the n-th centre group of D104 need no new decision: they index
   `room_list::nav_tabs`, `Layout::activate` and `Layout::reading_order`
   as they stand, and section 22 says so.
+
+### 2026-12-18, Selection moves (the n-th room), verified
+
+- **Component and properties**:
+  [22. Account markers and selection moves](verification.md#22-account-markers-and-selection-moves),
+  NV-6 and NV-7. This entry continues the one before it. Proved, on the
+  spec as frozen (commit `a6e9fe28d`) and without changing a public
+  contract, a property lemma's statement or a specification function:
+  the body of `nth_room` with every clause of its `ensures`,
+  `lemma_nv6_nv7_the_walk_counts_room_rows` and
+  `lemma_nv6_nv7_worked_examples`. Not proved: none of the numbered
+  properties; what they leave out is under "Not proved" in section 22.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as the entry before this one says. No
+    escalation back to the specifier.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a Claude
+    Code subagent of the T3 Code thread that writes the shell's side, in
+    its worktree and on its branch. The definition asks for effort high;
+    the harness ran the session with a reasoning-effort setting of 15.
+    No switch of model, and the advisor tool was not called.
+
+- **Size**: from the diff against the frozen commit, counted by `grep`
+  over the added lines that are neither blank nor a comment (not
+  `line_count`): 94 lines added and 4 removed (the stub) in
+  `navigator.rs`. Of these, 16 are exec (the body of `nth_room` without
+  its loop invariant and proof blocks) and 78 proof (the loop's
+  invariant and `decreases`, the ghost and proof blocks in the body, the
+  new private lemma `lemma_room_rows_front`, the bodies and `decreases`
+  of the two lemmas): ratio 4.9.
+
+- **Effort**: one agent session, from about 22:28 UTC to 22:50 UTC, with
+  no compaction. Nothing compiled on the machine (D93). The proof went
+  through on the first run; each run was of a scratch commit holding
+  this `navigator.rs` on the frozen spec's branch, pushed to
+  `ci/nth-room-proof`:
+  1. Run 50402656954, the whole crate with `--no-cheating` and
+     `--check-toolchain`, as `just verify` runs it
+     (`CARGO_BUILD_WARNINGS=warn`): 4454 verified, 0 errors, 129 s of
+     verification time by `--time`; `scripts/verus-api-check.py`: 391
+     files, 0 findings.
+  2. The same sources with `seen += 1` and `i += 1` for `x = x + 1`,
+     which clippy's `assign_op_pattern` would refuse: run 50403846700,
+     the same gate, 4454 verified, 0 errors, 88 s of verification time
+     by `--time`; the API scan 0 findings. Run 50403852982:
+     `cargo clippy -p kyubi-core --all-targets --all-features --locked`
+     with warnings denied passes, and `cargo test -p kyubi-core` (the
+     build without Verus) passes, with no tests of its own.
+
+  The proofs were not trimmed: no hint was taken out to see whether it
+  is needed.
+
+- **Exec bugs a failed proof exposed**: none; no run failed.
+
+- **Exec changed**: the body the specifier left. `nth_room` answers
+  `None` for `nth` 0, then walks the rows from the top, counting room
+  rows in `seen`, and answers the row at which the count would reach
+  `nth`; `None` when the rows run out. The loop's invariant ties the
+  rows left to `spec_nth_room`: the walk over `spaces[i..]` for
+  `nth - seen`, moved down by `i`, is the walk over all rows for `nth`.
+  Two more invariants carry the literal clauses (no room above row `i`
+  while `seen` is 0; `seen` is `i` when every row is a room).
+
+- **Contracts of private helpers changed**: none existed. New:
+  `lemma_room_rows_front`, the count of room rows read from the first
+  row down (`spec_room_rows` is defined from the last row up). The two
+  public lemmas gained a `decreases` clause (the first is proved by
+  induction on the rows, following `spec_nth_room`); their `ensures` are
+  unchanged.
+
+- **Second statements**: as the entry before this one lists them; all
+  are now proved.
+
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  list of 13 in the entry before this one stands, for the independent
+  mutation pass.
+
+- **Second check**: none yet, as in the entry before this one; owed by
+  neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as the entry before this one says. The proof found no
+  statement that is wrong, and no gap. The component is not on the
+  high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the shell's part and the rest of "Not proved" in
+  section 22.
+
+- **Notes**: the worked examples needed only
+  `reveal_with_fuel(spec_nth_room, 6)`, one more than the longest list.

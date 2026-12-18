@@ -306,6 +306,27 @@ pub mod navigator {
         pub tab: String,
     }
 
+    /// Show the browsed account's space tab at place `tab`, from 1, as the
+    /// strip draws them, the tab of rooms outside any space first (D104,
+    /// Q344). From a panel of another account, browse that account first.
+    #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct ShowNthTab {
+        /// The tab's place on the strip, from 1.
+        pub tab: usize,
+    }
+
+    /// Open the room at place `room`, from 1, among the rooms the room tree
+    /// draws (subspace rows not counted), as the navigator's preview, and
+    /// focus it (D99, D104, Q344). From a panel of another account, browse
+    /// that account first; the room opens once its rooms are here.
+    #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct OpenNthRoom {
+        /// The room's place among the drawn rooms, from 1.
+        pub room: usize,
+    }
+
     /// Select a room of the room tree by its interned key, as in its
     /// `.entry.<k>` ID. What selecting an entry through the accessibility
     /// tree does.
