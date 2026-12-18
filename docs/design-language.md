@@ -103,8 +103,9 @@ dividers; controls have a radius of 5, accounts' avatars 7, overlays 8.
   edge.
 - A **message** is its sender's avatar, name and time over its text. A
   person is round where a room or space is square, and has one colour
-  everywhere ([User colours](ui-and-keyboard.md#user-colours)). Lines
-  stop at 760 so they stay readable in a wide window.
+  everywhere ([User colours](ui-and-keyboard.md#user-colours)). Rows use
+  the panel's whole width ([D104](architecture.md#decision-records);
+  until 2026-12-18 lines stopped at 760).
 - **One edge at most.** A selected message has the selection's
   background and a teal edge; a mention has an amber one; the account's
   own messages a faint surface. The selection wins, since it says where
@@ -120,10 +121,12 @@ dividers; controls have a radius of 5, accounts' avatars 7, overlays 8.
   votes.
 - The **composer** has the account's colour and avatar before the text.
   Its empty field says `Send encrypted as @user:server to #room:server`,
-  fainter than any other text; once there is a draft, the user ID stands
-  before it as a small chip. Which account acts is never in doubt
+  fainter than any other text; a direct message names the other members'
+  user IDs in place of the room's address. Once there is a draft, the
+  avatar, the colour and the status bar's user ID still say which
+  account acts; no chip stands before the draft
   ([D38](architecture.md#decision-records),
-  [D92](architecture.md#decision-records)).
+  [D92, D104](architecture.md#decision-records)).
 - The **members** stand at the panel's right, under their roles, each
   with their name and under it their user ID.
 

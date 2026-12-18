@@ -2438,6 +2438,16 @@ and beside the rest:
 | `r`, `+` | a selected message | pick a reaction (`timeline::PickReaction`) |
 | `l`, `h`, `d` | a selected message | react with 👍, ❤️, 👎 at once; a pooled message asks first (D46, D80) |
 
+*Decided, not yet bound ([D104](architecture.md#decision-records),
+2026-12-18):* in this preset `secondary-1` … `secondary-9` choose the
+n-th space tab, `alt-1` … `alt-9` the n-th room of the shown space,
+`secondary-alt-1` … `secondary-alt-9` the n-th tab of the focused group,
+and `secondary-shift-1` … `secondary-shift-9` take over
+`workspace::FocusGroup`. `secondary-p` opens the palette and
+`secondary-t` a new-tab panel. What the digits count and where they hold
+in text is [Q344](open-questions.md#for-the-user); what a split opens is
+[Q348](open-questions.md#for-the-user).
+
 Bound with it in the other presets too, where their keys are free:
 `secondary-shift-t` (reopen the panel closed last,
 `workspace::ReopenClosed`), `shift-p` (`panel::KeepOpen`), `y` (copy the
@@ -3635,7 +3645,8 @@ the tooltip and the accessible name. Since 2026-12-17
 ([D92](architecture.md#decision-records)) a timeline's header shows the
 room's avatar, and the account as its colour down the edge, with the
 account's user ID in the tooltip and its label in the accessible name;
-its composer shows the account's avatar and its user ID.
+its composer shows the account's avatar and, until D104 (2026-12-18)
+drops it, its user ID.
 
 *Built (2026-12-17, [D96](architecture.md#decision-records)):* the
 window draws the user ID where it drew the label until now, and the
