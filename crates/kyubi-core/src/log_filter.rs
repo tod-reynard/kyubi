@@ -456,8 +456,8 @@ pub closed spec fn spec_group_holds(q: Seq<TermModel>, g: Option<Key>, s: Shape,
 
 /// LV-4, LV-11 and LV-12. Whether a query keeps a record: for every group
 /// that has a term that is not negated, one such term of the group holds;
-/// and no negated term holds. So terms of one group are ORed, groups are
-/// ANDed, and an empty query keeps every record.
+/// and no negated term holds. So the terms of one group are joined by or,
+/// groups by and, and an empty query keeps every record.
 pub closed spec fn spec_keeps(q: Seq<TermModel>, s: Shape, now: u64) -> bool {
     &&& forall|i: int|
         0 <= i < q.len() && !(#[trigger] q[i]).negated ==> spec_group_holds(
@@ -824,20 +824,19 @@ pub fn parse(text: &[u8]) -> (parsed: Parsed)
 /// Whether a query keeps a record of shape `shape`, at the time `now_ms`
 /// (Unix milliseconds, the shell's clock, read once per pass). LV-4: an
 /// empty query keeps every record. LV-5 to LV-10: each term's test. LV-11:
-/// terms of one key are ORed, the bare words counting as one key, and keys
-/// are ANDed. LV-12: a record that a negated term holds for is never kept.
-/// LV-13: it reads the shape and the time, nothing else.
+/// terms of one key are joined by or, the bare words counting as one key,
+/// and keys by and. LV-12: a record that a negated term holds for is never
+/// kept. LV-13: it reads the shape and the time, nothing else.
 pub fn keeps(query: &Query, shape: &Shape, now_ms: u64) -> (kept: bool)
     ensures
         kept == spec_keeps(query@, *shape, now_ms),
         // LV-4 in literal terms.
         query@.len() == 0 ==> kept,
 {
-    // A stub (D71): the verus-prover writes the body. It keeps a record only
-    // for the empty query, which the contract refuses for a query that a
-    // record meets.
-    let _ = (shape, now_ms);
-    query.terms.len() == 0
+    // A stub (D71): the verus-prover writes the body. It keeps every record,
+    // which the contract refuses for a query that a record fails.
+    let _ = (&query.terms, shape, now_ms);
+    true
 }
 
 /// The text with its level set: LV-14. Every `level:` term that is not

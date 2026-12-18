@@ -96,3 +96,20 @@ this ledger existed.
 - **Bug**: none known.
 - **Follow-up**: the `TODO.md` item on this test.
 - **Model**: not recorded.
+
+### 2026-12-18, clippy on `kyubi-core`, slip
+
+- **Check**: clippy with warnings denied, the `clippy` job of
+  `check.yml`, run 50398854366 (job 155495766853).
+- **Change under test**: `1fc622c44` on `t3/log-viewer-panel`, the
+  frozen spec of `kyubi-core::log_filter` (LV-1 to LV-16).
+- **What failed**: `doc_markdown` on the words "ORed" and "ANDed" in the
+  doc comment of `keeps`, and `len_zero` on the stub body
+  `query.terms.len() == 0`.
+- **Cause**: two words clippy reads as code, and a stub written without
+  `is_empty`. The same words in a `spec fn`'s doc comment were not
+  flagged, since the plain build erases spec functions.
+- **Bug**: none.
+- **Follow-up**: the next commit on the branch rewords the comments and
+  makes the stub keep every record.
+- **Model**: `claude-opus-5-5`, as the verus-specifier, Claude Code.

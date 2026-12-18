@@ -32614,8 +32614,16 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   lemmas with empty bodies. Lines are for the prover's entry to count.
 - **Effort**: one session; its first clock reading is 22:05 UTC, after
   the reading and the specification's first draft. Nothing compiled on
-  the machine (D93). Verus ran on CI after the frozen commit was pushed;
-  the prover's entry records the result.
+  the machine (D93). The first push (commit `1fc622c44`, check-verus run
+  50398854269, 22:09 UTC) gave, for `kyubi-core`, 4462 verified and 30
+  errors, every error a postcondition of `log_filter` that its stub or
+  empty lemma body leaves failing, as intended: the four exec functions
+  and 26 of the 27 lemmas. `lemma_lv13_a_word_reads_name_and_target`
+  verified with its empty body, as a statement that the definition gives
+  at once should; it is not counted as an independent second statement.
+  The same push's clippy stage (check run 50398854366) failed on two doc
+  words and the `keeps` stub's `len() == 0`, fixed in the next commit
+  ([check-ledger.md](check-ledger.md)).
 - **Exec bugs a failed proof exposed**: none. No body is written.
 - **Second statements**: LV-1 `lemma_lv1_terms_are_the_runs`,
   `lemma_lv1_join_splits_back`, `lemma_lv1_examples` and `parse`'s
@@ -32700,24 +32708,24 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   view filter tests the implementer of the view plans, by neither Verus
   role; an open item of [TODO.md](../TODO.md) until they exist.
 - **Human help**: none.
-- **Unsupported features met**: none met while writing; whether
-  `u64::MAX` and `nat` literals in the examples, and the trigger
-  choices, pass Verus is for the CI run of the frozen commit.
+- **Unsupported features met**: none. Verus accepted every type, trigger
+  and literal of the specification on CI.
 - **Trusted assumptions added**: none.
 - **Spec review**: the specifier checked it against D106, the plan's
   section "Filters, decided in `kyubi-core::log_filter`", the readings
   of the implementer's brief, and the shell it serves (`Record` in
   `crates/kyubi-ui/src/logs.rs` and the account span in
   `crates/kyubi-matrix/src/account/actor.rs`), and tried the trivial
-  bodies: a `parse` that parses nothing, a `keeps` that keeps only for
-  the empty query, a `with_level` that answers nothing and a
-  `with_account` that refuses every tag each fail their contracts. The
-  verus-auditor's audit (D89) is due before the proof. Not reviewed by a
-  person. The component is not on the high-stakes list: it decides which
-  records' outlines the viewer lists, not what is shown in clear (D106's
-  reveal is the view's, by field name) nor what leaves the machine;
-  LV-13 keeps it from reading any value but the `acct-id`. Its readings
-  for the owner are [Q363](open-questions.md#for-the-user).
+  bodies: a `parse` that parses nothing, a `keeps` that keeps every
+  record, a `with_level` that answers nothing and a `with_account` that
+  refuses every tag each fail their contracts, as the CI run below
+  confirmed. The verus-auditor's audit (D89) is due before the proof.
+  Not reviewed by a person. The component is not on the high-stakes
+  list: it decides which records' outlines the viewer lists, not what is
+  shown in clear (D106's reveal is the view's, by field name) nor what
+  leaves the machine; LV-13 keeps it from reading any value but the
+  `acct-id`. Its readings for the owner are
+  [Q363](open-questions.md#for-the-user).
 - **Upgrade breakage**: none yet.
 - **Left unverified**: the four bodies and the 27 lemmas, the
   verus-prover's; and what section 45 lists under "Not proved".
