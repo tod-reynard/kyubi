@@ -36,7 +36,8 @@
 //! events a pin or an unpin sends ([`pins`]).
 //! For the navigator's room tree: its rows
 //! with subspaces that fold, and which tab and folds show a room
-//! ([`room_tree`]).
+//! ([`room_tree`]). For the log viewer: its query, which records it keeps,
+//! and the edits of the query its quick keys make ([`log_filter`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -101,6 +102,8 @@ pub mod key_pool;
 pub mod key_verification;
 
 pub mod keys;
+
+pub mod log_filter;
 
 pub mod logs;
 

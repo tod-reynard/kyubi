@@ -3025,6 +3025,23 @@ document in brackets at the end of an entry is the one that raised it.
   something else? The navigator's sidebar (D94) and the timeline's
   member sidebar keep "sidebar" either way. [plans/terminology.md; Q346]
 
+- **Q363. Readings of the log viewer's query.** The frozen spec of
+  `kyubi-core::log_filter` (component 45, LV-1 to LV-16) reads the
+  plan's query as follows where the plan and D106 are silent. Should any
+  read otherwise? (a) Terms of one key are ORed, the bare words counting
+  as one key, and keys are ANDed, as in Logcat; (b) keys, level names,
+  names, targets, account tags and bare words are compared without ASCII
+  case, `has:` exactly, and `age:`'s units are small letters only; (c)
+  `acct:<tag>` matches the `acct-id` as a prefix, with or without its
+  `acct-`, and a record in no account matches no tag; (d) `age:5m` keeps
+  a record exactly five minutes old, and one dated after the clock; (e)
+  a malformed term is ignored and the rest of the query applies, rather
+  than the whole query being refused; (f) the quick keys rewrite the
+  text with one space between terms, keeping negated `-level:` and
+  `-acct:` terms. The spec reads each as written here; a different
+  answer changes LV-2, LV-7, LV-8, LV-11 or LV-14. [verification.md, 45;
+  plans/log-viewer.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

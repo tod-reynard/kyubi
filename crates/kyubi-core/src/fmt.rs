@@ -5194,3 +5194,98 @@ impl fmt::Debug for crate::timeline_list::EventOpen {
         }
     }
 }
+
+// The log viewer's query (LV-1 to LV-16). Names, targets, tags and terms
+// are printed as lengths: a term is what the user typed.
+debug_variants!(crate::log_filter::Level {
+    Error,
+    Warn,
+    Info,
+    Debug,
+    Trace
+});
+
+debug_variants!(crate::log_filter::Key {
+    Level,
+    Name,
+    Target,
+    Acct,
+    Age,
+    Since,
+    Has
+});
+
+debug_variants!(crate::log_filter::Problem {
+    LoneMinus,
+    EmptyValue,
+    UnknownLevel,
+    NotANumber,
+    BadUnit,
+    TooLarge
+});
+
+impl fmt::Debug for crate::log_filter::Shape {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Shape")
+            .field("seq", &self.seq)
+            .field("time_ms", &self.time_ms)
+            .field("level", &self.level)
+            .field("target", &self.target.len())
+            .field("name", &self.name.len())
+            .field("span_fields", &self.span_fields.len())
+            .field("fields", &self.fields.len())
+            .field("account", &self.account.as_ref().map(Vec::len))
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::log_filter::Test {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use crate::log_filter::Test;
+        match self {
+            Test::Level(level) => f.debug_tuple("Level").field(level).finish(),
+            Test::Name(p) => f.debug_tuple("Name").field(&p.len()).finish(),
+            Test::Target(p) => f.debug_tuple("Target").field(&p.len()).finish(),
+            Test::Account(t) => f.debug_tuple("Account").field(&t.len()).finish(),
+            Test::NoAccount => f.write_str("NoAccount"),
+            Test::Age(ms) => f.debug_tuple("Age").field(ms).finish(),
+            Test::Since(n) => f.debug_tuple("Since").field(n).finish(),
+            Test::Has(name) => f.debug_tuple("Has").field(&name.len()).finish(),
+            Test::Word(w) => f.debug_tuple("Word").field(&w.len()).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for crate::log_filter::Term {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Term")
+            .field("negated", &self.negated)
+            .field("test", &self.test)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::log_filter::Query {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Query").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for crate::log_filter::Malformed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Malformed")
+            .field("term", &self.term)
+            .field("text", &self.text.len())
+            .field("problem", &self.problem)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::log_filter::Parsed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Parsed")
+            .field("query", &self.query)
+            .field("malformed", &self.malformed)
+            .finish()
+    }
+}

@@ -151,6 +151,7 @@ attempt, successful or not, is recorded in
 | 42 | User colours | `kyubi-core::theme` | UC-1 to UC-6 | A sender's seed gets the theme colour whose hue is nearest to the one it asks for, the first of several as near, and a colour added to a theme moves senders only to itself ([ui-and-keyboard.md](ui-and-keyboard.md#user-colours)); verified 2026-12-16 |
 | 43 | The navigator's sidebar | `kyubi-core::layout` | SB-1 to SB-7 | While the left dock holds the navigator alone, it is the sidebar: splitting, splitting out, zooming, collapsing or moving it, moving anything else into the left dock and linking a target to it are refused, closing it hides the dock instead, and every other edit runs; an edit that runs, the two moves apart, leaves the sidebar standing ([D94](architecture.md#decision-records)); verified 2026-12-17 |
 | 44 | Drops | `kyubi-core::layout` | DP-1 to DP-11 | The zone of a panel under the pointer is the nearest edge within 26 %, else the centre; a drop moves the panel that was dragged, or that shows the room dragged, and only a room no panel shows gets a new one; it lands before the tab it was dropped on, last, or in a new group on the edge named; the navigator's sidebar is neither dragged nor dropped on; the edit a plan names is refused only for want of room; moving the focused panel by key is the same decision ([D100](architecture.md#decision-records)); verified 2026-12-17. A whole tab group is dragged by the same rules, beside another group or into it with its tabs in order ([D102](architecture.md#decision-records)); specified and verified on 2026-12-17 |
+| 45 | The log viewer's query | `kyubi-core::log_filter` | LV-1 to LV-16 | The log viewer's query parses from any text, each malformed term reported with its place and ignored; a record is kept when every key the query names has a term that holds and no negated term holds, so an empty query keeps every record, `level:` keeps exactly the records at that level or above and a negated term never widens the result; the matcher reads only the record's shape, in which the `acct-id` is the one value; the quick keys' edits replace the query's `level:` or `acct:` terms and keep the rest in order ([D106](architecture.md#decision-records)); specified 2026-12-18, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -17645,6 +17646,232 @@ For a whole group, where D102 is silent:
 facts of sequences with one element moved. The ledger entry gives what
 was measured.
 
+### 45. The log viewer's query
+
+**Purpose.** The log viewer lists the records of the in-memory log ring
+that a small query keeps, and its quick keys rewrite that query
+([D106](architecture.md#decision-records),
+[plans/log-viewer.md](plans/log-viewer.md#filters-decided-in-kyubi-corelog_filter)).
+Parsing the query, deciding whether a record matches it and rewriting it
+decide over plain data, so they are a core decision under
+[D15](architecture.md#decision-records), in `kyubi-core::log_filter`.
+The matcher reads a record's shape and nothing else of it, so a query
+cannot test a value the viewer hides.
+
+**Specified** on 2026-12-18 and frozen; not proved yet (ledger entry
+"The log viewer's query, not verified"). The audit of
+[D89](architecture.md#decision-records) is due before the proof. The
+readings below that the owner may want to decide are
+[Q363](open-questions.md#for-the-user).
+
+*Sketch (as frozen):*
+
+```rust
+pub enum Level { Error, Warn, Info, Debug, Trace }
+pub enum Key { Level, Name, Target, Acct, Age, Since, Has }
+pub enum Problem { LoneMinus, EmptyValue, UnknownLevel, NotANumber, BadUnit, TooLarge }
+pub struct Shape {
+    pub seq: u64, pub time_ms: u64, pub level: Level, pub target: Vec<u8>, pub name: Vec<u8>,
+    pub span_fields: Vec<Vec<u8>>, pub fields: Vec<Vec<u8>>, pub account: Option<Vec<u8>>,
+}
+pub struct Query { /* private: its well-formed terms */ }
+pub struct Malformed { pub term: usize, pub text: Vec<u8>, pub problem: Problem }
+pub struct Parsed { pub query: Query, pub malformed: Vec<Malformed> }
+
+pub fn parse(text: &[u8]) -> (parsed: Parsed)
+    ensures parsed.query@ == spec_query(text@),
+            parsed.malformed@.map_values(|m: Malformed| m@) == spec_malformed(text@), ...;
+pub fn keeps(query: &Query, shape: &Shape, now_ms: u64) -> (kept: bool)
+    ensures kept == spec_keeps(query@, *shape, now_ms), query@.len() == 0 ==> kept;
+pub fn with_level(text: &[u8], level: Level) -> (edited: Vec<u8>)
+    ensures edited@ == spec_with_level(text@, level), /* LV-14 in parsed terms */;
+pub fn with_account(text: &[u8], tag: &[u8]) -> (edited: Option<Vec<u8>>)
+    ensures edited is None <==> (tag@.len() == 0 || /* tag holds whitespace */),
+            edited matches Some(out) ==> out@ == spec_with_account(text@, tag@), ...;
+```
+
+**What a caller must give.** The viewer (`kyubi-ui`) passes the query
+line's bytes as typed, parses them again whenever they change, and asks
+`keeps` about each record of the ring with one reading of its clock for
+the pass. It builds each record's `Shape` from the ring's `Record`:
+
+- `seq`, `time_ms`, `target` and `name` as stored;
+- `level` from the record's level word, one variant for each of
+  `tracing`'s five levels;
+- `span_fields` the names of the record's span fields, outermost first,
+  and `fields` the names of its own fields, never their values;
+- `account` the value of the span field named `acct` when it is a string
+  (the account span `kyubi-matrix`'s actor opens with `acct = %acct`,
+  read in `crates/kyubi-matrix/src/account/actor.rs` on 2026-12-18), and
+  `None` otherwise. That value is an `acct-id`, kyubi's local name for
+  an account (`acct-` and a UUID), which the redactor passes unchanged;
+  it is no Matrix identifier (D106).
+
+The quick keys `1` to `5` replace the text with `with_level`, and `a`
+with `with_account` and the focused account's short tag (the first hex
+digits after `acct-`); on `None` the text stays as it is. The status
+line shows each `Malformed` term's text and problem.
+
+**Properties.**
+
+- LV-1. Terms. A query text splits on ASCII whitespace (space, tab, line
+  feed, form feed and carriage return) into its maximal runs of other
+  bytes, in order; empty terms do not exist. Second statements:
+  `lemma_lv1_terms_are_the_runs` (each term is not empty, holds no
+  whitespace and stands in the text between whitespace or the text's
+  ends, and the terms together are the text's other bytes in order),
+  `lemma_lv1_join_splits_back`, `lemma_lv1_examples`, and `parse`'s
+  literal clause for a text of whitespace only.
+- LV-2. A term's reading. A `-` first negates the term; the rest is the
+  term proper, and a `-` alone is malformed (`LoneMinus`). A term proper
+  whose text before its first `:` names one of `level`, `name`,
+  `target`, `acct`, `age`, `since` and `has`, in any case, is a keyed
+  term with the value after that `:`; any other term proper is a bare
+  word. An empty value is `EmptyValue`. `level:` takes the five level
+  names in any case (`UnknownLevel` otherwise); `acct:none` in any case
+  is "no account"; `age:` takes digits and exactly one unit, `s`, `m` or
+  `h` (`NotANumber` with no digit first, `BadUnit` otherwise) and reads
+  milliseconds; `since:` takes digits only (`NotANumber` otherwise); a
+  number, or an age in milliseconds, above `u64::MAX` is `TooLarge`.
+  Second statements: `lemma_lv2_terms_in_values` and
+  `lemma_lv2_numbers_in_values`, worked examples with the largest
+  values.
+- LV-3. The parse. The query holds the well-formed terms in the text's
+  order; each malformed term is reported once, in order, with its place
+  among the terms (from 0), its text and its problem, and takes no other
+  part. Second statements: `lemma_lv3_each_term_kept_or_reported` (every
+  term is kept or reported, never both, and each report names its term)
+  and `lemma_lv3_example`.
+- LV-4. An empty query keeps every record, and so does a text whose
+  terms are all malformed. Second statements: `keeps`'s literal clause,
+  `lemma_lv4_no_term_keeps_everything` and `parse`'s whitespace clause.
+- LV-5. `level:<l>` keeps exactly the records at `l` or more severe,
+  `error` the most severe. Second statement:
+  `lemma_lv5_level_keeps_at_or_above`, level by level.
+- LV-6. `name:<p>` and `target:<p>` keep the records whose event name,
+  or target, starts with `p`, ASCII letters of either case. Second
+  statements: `lemma_lv6_prefixes`, written byte by byte, and
+  `lemma_lv6_lv10_examples`.
+- LV-7. `acct:<t>` keeps the records in an account whose `acct-id`
+  starts with `t`, or with `acct-` and `t`, ASCII letters of either
+  case; a record in no account never matches it. `acct:none` keeps
+  exactly the records in no account. Second statements:
+  `lemma_lv7_accounts` and `lemma_lv7_examples`.
+- LV-8. `age:<n><unit>` keeps the records no older than the age at the
+  time the shell passes: `time_ms + age >= now`, in whole numbers, so no
+  sum overflows. `since:<n>` keeps the records whose sequence number is
+  above `n`. Second statements: `lemma_lv8_age_and_since`, written as
+  `now - time_ms <= age`, and `lemma_lv8_examples`.
+- LV-9. `has:<f>` keeps the records with a span field or a field named
+  exactly `f`, case included. Second statement: `lemma_lv9_examples`.
+- LV-10. A bare word keeps the records whose event name or target holds
+  it at any place, ASCII letters of either case. Second statements:
+  `lemma_lv10_a_word_anywhere`, `lemma_lv6_lv10_examples` and
+  `lemma_lv13_a_word_reads_name_and_target`.
+- LV-11. Combination. Terms that are not negated are grouped by key, the
+  bare words forming one group and `acct:none` going with `acct:`; a
+  record is kept when, in every group the query has, one of its terms
+  holds, and no negated term holds. The order of the terms and repeated
+  terms do not matter. Second statements: `lemma_lv11_combinations`
+  (literal cases of one and two terms),
+  `lemma_lv11_order_does_not_matter` and `lemma_lv11_a_positive_term` (a
+  term of a new group narrows by its test, one of a group already there
+  never narrows).
+- LV-12. A negated term never widens a query: put anywhere in any query,
+  it keeps exactly the records the query kept for which its test fails.
+  Statement: `lemma_lv12_a_negated_term_never_widens`. The property is a
+  relation between two queries, so the lemma is its second statement
+  beside `spec_keeps`.
+- LV-13. The matcher reads nothing but the shape. `keeps` takes the
+  query, the shape and the time; the shape holds no field value but the
+  `acct-id`; and the account is read only by `acct:` terms. Second
+  statements: the signatures and `Shape`'s fields, and
+  `lemma_lv13_the_account_only_through_acct` (two records alike but
+  their accounts are kept alike by a query without `acct:`) and
+  `lemma_lv13_a_word_reads_name_and_target`.
+- LV-14. Setting the level. `with_level(text, l)` takes out every term
+  that is not negated and has the key `level`, well formed or not, keeps
+  the others in order, and adds `level:<l>` at the end, the level's name
+  in small letters, one space between two terms. The query of the result
+  is the text's without its `level:` terms that are not negated, then
+  `level:<l>`. Second statements: `with_level`'s clause in parsed terms,
+  `lemma_lv14_the_second_level_replaces_the_first` and
+  `lemma_lv14_example`.
+- LV-15. Setting the account. `with_account(text, t)` does the same for
+  `acct:` and adds `acct:<t>`. It answers `None`, and no text, exactly
+  when `t` is empty or holds ASCII whitespace, which would not make one
+  term. Second statements: the literal `None` clause, `with_account`'s
+  clause in parsed terms,
+  `lemma_lv15_the_second_account_replaces_the_first` and
+  `lemma_lv15_example`.
+- LV-16. Totality. No public function has a precondition, and none
+  panics, overflows or loops forever on any input. The signatures state
+  it, and Verus checks the arithmetic and the termination of every loop
+  and recursive specification.
+
+**Readings chosen**, where the plan and D106 are silent:
+
+1. Whitespace is Rust's `u8::is_ascii_whitespace`: the vertical tab and
+   non-ASCII spaces are not.
+2. A `-` alone is malformed, and `--x` is the negated bare word `-x`.
+3. Only the text before a term's first `:` can name a key. A term whose
+   text before it names no key is a bare word, so `matrix_sdk::http`,
+   `x:y` and `:y` are bare words, and a `target:` value may hold `::`.
+4. An empty value is malformed, before the value is read for its key.
+5. Keys, level names and `none` are read without ASCII case; names,
+   targets, account tags and bare words are compared without it; other
+   bytes are compared exactly. `has:` is exact, case included, because
+   field names are code identifiers. `age:`'s units are small letters
+   only, so `5M` is `BadUnit`, neither minutes nor months.
+6. `level:` takes the five names only, not `warning`, `err` or a number.
+7. An `acct:` tag matches as a prefix of the `acct-id`, with or without
+   its `acct-`, so the short tag the viewer shows can be typed. A record
+   in no account matches no tag, so `-acct:<t>` keeps it. `acct:none` is
+   of the `acct:` group, so `acct:none acct:3f` keeps both.
+8. `age:` keeps a record exactly as old as the age, and a record whose
+   time is after the clock's (a clock set back). Leading zeros are
+   allowed. The problems are tried in the order `NotANumber`, `BadUnit`,
+   `TooLarge`.
+9. `since:<n>` keeps sequence numbers above `n`, not `n` itself, so a
+   copied line's number shows what came after it.
+10. `has:` names a whole field name, of a span field or of the event's
+    own fields.
+11. A bare word matches the event name or the target, never a field
+    name, the account or a value.
+12. Combination, after Logcat: terms of one key are ORed, the bare words
+    counting as one key; keys are ANDed; a negated term excludes.
+13. A malformed term is ignored entirely, negated or not, and the rest
+    of the query applies; a query of malformed terms only keeps every
+    record.
+14. The edits do not keep the user's spacing: the result's terms are
+    joined by one space. A negated `-level:` or `-acct:` term stays.
+15. `with_account` with the tag `none` writes `acct:none`, which means
+    "no account"; the viewer's tags are hex and never `none`.
+16. A malformed term's report carries its text, so the shell shows it
+    without splitting the query itself.
+
+**Not proved.**
+
+- That the shell builds each shape as "What a caller must give" says:
+  names only, and the `acct` span field's value as the account. A
+  record's event name and target hold no value by D22's stable names and
+  the plan's placeholder for a dependency's unnamed event; nothing here
+  checks that.
+- That the `acct` value is an `acct-id`, and that the redactor passes it
+  unchanged.
+- That the shell parses again on every change of the text and reads the
+  clock once per pass.
+- How long a pass takes: up to 4096 records, each against every term.
+
+A test of `kyubi-ui`, by neither Verus role, is to check the spec
+against the plan
+([Property tests in the shell](#property-tests-in-the-shell)).
+
+**Effort.** Small to medium: the parse is byte work with a few
+recursions, the matcher a pair of quantifiers, and the edits rest on one
+lemma, that terms joined by spaces split back into themselves. The
+ledger entry gives what was measured.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -17821,6 +18048,7 @@ island lands.
 | User colours | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/user_colours.rs`: every seed of two turns over every list of three colours made from six known hues, the nearest round the wheel and the first of two as near; no colour for an empty list; a grey as red |
 | The navigator's sidebar | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `workspace/sidebar_tests.rs`: from each built-in layout, random runs of the shell's layout edits, each `SidebarEdit` asked about and carried out as answered, after each of which the left dock holds the one navigator alone; the two moves, opens, threads, target links, undo, redo, reopening, jumps and a removed account among them. And every answer against a table written from D94, for a left dock that is the sidebar (shown, hidden, zoomed), empty, a split, of two tabs or of another view, with stale IDs |
 | Drops, and previews since D99 (LT-20) | `kyubi-ui` | Not built for either, as open items of [TODO.md](../TODO.md), for neither Verus role ([D77](architecture.md#decision-records)). Drops: `drop_zone` over every point of small panels against a comparison in fractions written from D100; a table of plans for hand-drawn workspaces, with whole groups dragged among them (D102), each carried out by the shell's own steps and compared with the tabs drawn by hand; and random drops, after which the panel set has grown by one only for a room no panel showed, and a dragged group's tabs stand together in their order. Previews: random runs of edits, with the test's own record of which panel is a preview and what ends it by D99 |
+| The log viewer's query | `kyubi-ui` | kyubi-ui log view filter tests (planned by the implementer), by neither Verus role ([D77](architecture.md#decision-records)), written from [plans/log-viewer.md](plans/log-viewer.md) and D106: the plan's example query and each key's cases against records of chosen shapes, negated and malformed terms, case variants, and random queries against a matcher written apart with the standard library; the two edits against a rewriting of the text written apart. Not built yet, an open item of [TODO.md](../TODO.md) |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
