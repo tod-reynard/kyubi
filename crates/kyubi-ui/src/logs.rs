@@ -33,6 +33,9 @@ pub const RING_CAPACITY: usize = 4096;
 /// `acct-id` (`kyubi_matrix::log_events::ACCOUNT_SPAN`'s `acct`).
 pub const ACCOUNT_FIELD: &str = "acct";
 
+/// What every `acct-id` starts with.
+pub const ACCOUNT_PREFIX: &str = "acct-";
+
 /// One field value, already redacted when it is a string.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FieldValue {
@@ -91,7 +94,9 @@ pub struct Record {
 
 impl Record {
     /// The `acct-id` of the innermost account span the record is in, if it
-    /// is in one: the one value the log view shows unasked (D106).
+    /// is in one: the one value the log view shows unasked (D106). A span
+    /// field named `acct` whose value is not of the `acct-` form is some
+    /// other value, never shown or filtered by, as the core reads it (LV-7).
     pub fn account(&self) -> Option<&str> {
         self.spans
             .iter()
@@ -100,6 +105,7 @@ impl Record {
                 FieldValue::Str(text) if name == ACCOUNT_FIELD => Some(text.as_str()),
                 _ => None,
             })
+            .filter(|text| text.starts_with(ACCOUNT_PREFIX))
     }
 
     /// What the log filter may read of the record: no field value but the
@@ -281,8 +287,27 @@ impl LogRing {
             .collect()
     }
 
+    /// `read` of each record numbered `seqs`, in the order asked, in place:
+    /// `None` for one the ring no longer holds. The log view reads names
+    /// this way, and values only of the fields revealed, without copying a
+    /// record (D74).
+    pub fn read<T>(&self, seqs: &[u64], mut read: impl FnMut(&Record) -> T) -> Vec<Option<T>> {
+        let ring = self.inner.lock().unwrap();
+        let first = ring.records.front().map(|r| r.seq);
+        seqs.iter()
+            .map(|seq| {
+                // The ring holds consecutive numbers from `first`.
+                let at = usize::try_from(seq.checked_sub(first?)?).ok()?;
+                ring.records
+                    .get(at)
+                    .filter(|r| r.seq == *seq)
+                    .map(&mut read)
+            })
+            .collect()
+    }
+
     /// The records numbered `seqs` that the ring still holds, in the order
-    /// asked: what the log view draws or copies, read when it does.
+    /// asked: what the log view copies, read when it does.
     pub fn records(&self, seqs: &[u64]) -> Vec<Record> {
         let ring = self.inner.lock().unwrap();
         let Some(first) = ring.records.front().map(|r| r.seq) else {
@@ -372,7 +397,25 @@ mod tests {
             .map(|r| r.seq)
             .collect();
         assert_eq!(got, [4, last, 5]);
+        assert_eq!(
+            ring.read(&[2, 4, last + 1], |r| r.seq),
+            [None, Some(4), None]
+        );
         assert_eq!(ring.shapes_since(last - 2).len(), 2);
+    }
+
+    /// LV-7, as the shell reads it: a span field `acct` whose value is no
+    /// `acct-id` is no account, so no row shows it and no `acct:` term
+    /// reads it.
+    #[test]
+    fn only_an_acct_id_is_an_account() {
+        let mut r = record("a.b", Vec::new());
+        r.spans = vec![(
+            ACCOUNT_FIELD.to_owned(),
+            FieldValue::Str("xy-3f2a".to_owned()),
+        )];
+        assert_eq!(r.account(), None);
+        assert!(r.shape().account.is_none());
     }
 
     /// The shape names the fields and holds no value but the account's.

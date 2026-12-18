@@ -81,3 +81,93 @@ Then these fields, writing "none" rather than leaving one out:
   onto a row and checks the paint, or a source check that every element
   with a hover style has an id. Neither exists.
 - **Fixed by**: open; the `TODO.md` item on the timeline's hover lag.
+
+### B4. 2026-12-18, the log list blanks when its oldest record is dropped between polls
+
+- **Found by**: the `shell-reviewer` (D90), reading the code and
+  `gpui-pre` 0.3.14's `uniform_list`.
+- **Where**: `kyubi-ui::workspace::log_view`, unverified shell, not
+  landed.
+- **What goes wrong**: with the ring full, a record stored after a poll
+  drops the oldest kept one; a frame drawn before the next poll measures
+  a missing row at height zero, so the list blanks or jumps.
+- **Since**: `1794794f4`.
+- **Would have caught it first**: a view test that fills the ring and
+  draws without a poll. It exists now
+  (`a_record_dropped_between_polls_leaves_the_list`).
+- **Fixed by**: the commit that adds this entry: the list drops such
+  records at each draw, and a missing record draws as a placeholder row.
+
+### B5. 2026-12-18, records lose their account after the log filter is loosened
+
+- **Found by**: the `shell-reviewer` (D90), reading `tracing-subscriber`
+  0.3.23's per-layer filtering.
+- **Where**: `kyubi::main` and `kyubi::logs`, unverified shell, not
+  landed.
+- **What goes wrong**: a per-layer filter fixes a span's enablement when
+  it opens; an account span opened under a stricter filter kept no
+  `acct`, so after the log view loosened the filter its records had no
+  account for the rest of the run.
+- **Since**: `1794794f4`, which made the filter reloadable.
+- **Would have caught it first**: a test through the real reload handle.
+  It exists now (`a_reloaded_filter_keeps_the_account_span`).
+- **Fixed by**: the commit that adds this entry: `AccountSpans` always
+  enables the account span.
+
+### B6. 2026-12-18, a log record stored during a scan could be kept twice
+
+- **Found by**: the `verus-auditor`'s audit of the log viewer's query
+  (D89), reading the shell.
+- **Where**: `kyubi-ui::workspace::log_view`, unverified shell, not
+  landed.
+- **What goes wrong**: the scan read the ring's counter and its records
+  under two locks; a record stored between them was kept and read again
+  on the next pass.
+- **Since**: `1794794f4`.
+- **Would have caught it first**: a property test of the scan against a
+  ring filled concurrently. It does not exist.
+- **Fixed by**: the commit that adds this entry: the scan takes the
+  counter from the records it read.
+
+### B7. 2026-12-18, a failed reload left the session log filter set
+
+- **Found by**: the `shell-reviewer` (D90).
+- **Where**: `kyubi-ui::workspace::log_view`, unverified shell, not
+  landed.
+- **What goes wrong**: when the reload failed after the session value
+  was written, the setting and the snapshot claimed a filter that was
+  not running.
+- **Since**: `1794794f4`.
+- **Would have caught it first**: a view test with a failing reloader.
+  It exists now
+  (`a_policy_keeps_its_filter_and_a_failed_reload_writes_nothing`).
+- **Fixed by**: the commit that adds this entry.
+
+### B8. 2026-12-18, a failed secret copy on Windows could leave its text unmarked
+
+- **Found by**: the `shell-reviewer` (D90), reading code the log viewer
+  relies on.
+- **Where**: `kyubi-ui::secret_clipboard`, Windows, unverified shell.
+- **What goes wrong**: if placing a mark failed after the text was
+  placed, the clipboard closed with the text and without its marks,
+  while the status line said nothing was copied.
+- **Since**: the Windows secret copy (M6, 2026-12-07).
+- **Would have caught it first**: a test with a mark format that fails
+  to register. It does not exist; the failure is very unlikely.
+- **Fixed by**: the commit that adds this entry: the clipboard is
+  emptied before it closes on that path.
+
+### B9. 2026-12-18, the log detail's cursor and the scroll position outlived their record
+
+- **Found by**: the `shell-reviewer` (D90).
+- **Where**: `kyubi-ui::workspace::log_view`, unverified shell, not
+  landed.
+- **What goes wrong**: while following, a new record moved the selection
+  but kept the detail's cursor, so `r` could reveal a different field
+  than the one shown; and every poll scrolled back to the selection,
+  undoing a wheel scroll.
+- **Since**: `1794794f4`.
+- **Would have caught it first**: a view test that reveals under the
+  cursor while records arrive. It does not exist.
+- **Fixed by**: the commit that adds this entry: the cursor resets and
+  the list scrolls only when the selection changes.

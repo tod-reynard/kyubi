@@ -3528,10 +3528,13 @@ value of any revealed field goes through `kyubi_ui::secret_clipboard`,
 marked whatever `privacy.clipboard.mark_messages` says, and is refused
 where marking is impossible (headless Linux, a Wayland compositor with
 neither data-control protocol), the status line saying so and that
-hiding the values would let the outline be copied. It is not cleared
-after `secret_clear_secs`: the user copied it to paste it elsewhere. A
-copy of the outline alone, which holds no value but each record's
-`acct-id`, is a plain copy.
+hiding the values would let the outline be copied; the status line calls
+such a copy "marked sensitive". It is not cleared after
+`secret_clear_secs`: the user copied it to paste it elsewhere. A copy of
+the outline alone, which holds no value at all (the `acct-id` is a value
+there too), is a plain copy. On Windows a marked copy that fails after
+its text was placed empties the clipboard before closing it, so a failed
+copy never leaves the text unmarked.
 
 *Registered, 2026-12-12 (M6).* Both settings are in `kyubi-settings`
 (`groups.rs`, group `privacy.clipboard`).

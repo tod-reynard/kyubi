@@ -352,7 +352,7 @@ fn a_revealed_value_goes_only_to_a_marked_copy(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         status(&workspace, cx).as_deref(),
-        Some("1 log record copied, marked secret, with the values of reason")
+        Some("1 log record copied, marked sensitive, with the values of reason")
     );
     assert!(plain.given.borrow().is_empty(), "no plain copy of a value");
     let given = marking.given.borrow().clone();
@@ -412,6 +412,49 @@ fn the_focused_panels_account_and_the_keys_filter_the_log(cx: &mut TestAppContex
     cx.run_until_parked();
     let cleared = model(&workspace, cx).1;
     assert_eq!((cleared.query.as_str(), cleared.kept), ("", 5));
+
+    // Once the account is removed, its slot names no account to filter by.
+    workspace.update(cx, |ws, _| ws.accounts[0].removed = true);
+    cx.dispatch_action(log::FilterFocusedAccount);
+    cx.run_until_parked();
+    assert_eq!(
+        status(&workspace, cx).as_deref(),
+        Some("Refused: no panel of an account had focus")
+    );
+    assert_eq!(model(&workspace, cx).1.query, "");
+}
+
+/// A record the full ring drops between two polls leaves the list at the
+/// next draw, so every row the list measures exists.
+#[gpui::test]
+fn a_record_dropped_between_polls_leaves_the_list(cx: &mut TestAppContext) {
+    let (workspace, cx, ring, _) = logging(cx);
+    let filler = || {
+        record(
+            "info",
+            "kyubi_ui",
+            "ui.frame",
+            None,
+            vec![("ms", FieldValue::Uint(1))],
+        )
+    };
+    for _ in 0..crate::logs::RING_CAPACITY {
+        ring.push(filler());
+    }
+    workspace.update(cx, |ws, cx| ws.refresh_log_panels(cx));
+    cx.run_until_parked();
+    let full = model(&workspace, cx).1;
+    assert_eq!(full.kept, crate::logs::RING_CAPACITY);
+    // One more evicts the oldest kept record; no poll runs, only a draw.
+    ring.push(filler());
+    workspace.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    let drawn = model(&workspace, cx).1;
+    assert_eq!(drawn.kept, crate::logs::RING_CAPACITY - 1);
+    // Records 1 to 5 went with the fill; the fill is 6 to 4101 and the
+    // push evicted 6, which waits for no poll to leave the list.
+    assert_eq!(ring.first_seq(), Some(7));
+    assert_eq!(drawn.selected, Some(4101), "it follows the newest kept");
 }
 
 /// A term the core ignores is named on the status line and in the
@@ -428,7 +471,7 @@ fn an_ignored_term_is_named(cx: &mut TestAppContext) {
     assert_eq!(seqs(&typed), [2, 4], "name:net. still keeps");
     assert_eq!(
         status(&workspace, cx).as_deref(),
-        Some("Ignored in the log filter: term 1 (no such level)")
+        Some("Ignored in the log filter: term 1, level:loud (no such level)")
     );
 }
 
@@ -436,6 +479,8 @@ fn an_ignored_term_is_named(cx: &mut TestAppContext) {
 /// and keeps what it reloaded.
 struct Reloads {
     reloaded: RefCell<Vec<String>>,
+    /// Whether a reload fails, as one would on a filter it cannot replace.
+    fail: std::cell::Cell<bool>,
 }
 
 impl FilterReload for Reloads {
@@ -449,6 +494,9 @@ impl FilterReload for Reloads {
 
     fn reload(&self, directives: &str) -> Result<(), String> {
         self.check(directives)?;
+        if self.fail.get() {
+            return Err("the filter could not be replaced".to_owned());
+        }
         self.reloaded.borrow_mut().push(directives.to_owned());
         Ok(())
     }
@@ -458,19 +506,24 @@ impl FilterReload for Reloads {
     }
 }
 
-/// `log::ApplySessionFilter` writes `log.filter` at session scope and
-/// reloads the running filter with it; directives that do not parse are
-/// refused before anything is written; `log::ResetSessionFilter` clears it
-/// and reloads what the run started with (Q361, D106).
-#[gpui::test]
-fn the_session_filter_is_set_refused_and_reset(cx: &mut TestAppContext) {
-    let dir = std::env::temp_dir().join(format!("kyubi-log-filter-{}", std::process::id()));
+/// A settings store in a directory of its own, with a machine policy
+/// pinning `log.filter` to `policy` when given, and a filter reloader;
+/// both installed.
+fn session_store(cx: &mut TestAppContext, name: &str, policy: Option<&str>) -> Rc<Reloads> {
+    let dir = std::env::temp_dir().join(format!("kyubi-{name}-{}", std::process::id()));
     let _clean = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("the config directory");
+    std::fs::create_dir_all(dir.join("machine")).expect("the config directory");
     std::fs::write(dir.join("settings.jsonc"), "{}").expect("the user file");
+    if let Some(policy) = policy {
+        std::fs::write(
+            dir.join("machine").join("policy.toml"),
+            format!("\"log.filter\" = \"{policy}\"\n"),
+        )
+        .expect("the policy file");
+    }
     let settings = Settings::load(Options {
         config: dir.clone(),
-        machine_policy: None,
+        machine_policy: Some(dir.join("machine")),
         env: kyubi_core::network::EnvFindings {
             whonix_workstation_file: false,
             whonix_marker_file: false,
@@ -482,21 +535,67 @@ fn the_session_filter_is_set_refused_and_reset(cx: &mut TestAppContext) {
     .expect("the settings load");
     let reloads = Rc::new(Reloads {
         reloaded: RefCell::default(),
+        fail: std::cell::Cell::new(false),
     });
     let installed: Rc<dyn FilterReload> = Rc::<Reloads>::clone(&reloads);
     cx.update(|cx| {
         cx.set_global(SettingsGlobal(settings));
         cx.set_global(FilterReloadGlobal(installed));
     });
+    reloads
+}
+
+/// The session's `log.filter`, if one is set.
+fn session(cx: &mut VisualTestContext) -> Option<serde_json::Value> {
+    cx.update(|_, cx| {
+        cx.global::<SettingsGlobal>()
+            .0
+            .session_toggle("log.filter")
+            .cloned()
+    })
+}
+
+/// A machine policy keeps its `log.filter` in force over the session's,
+/// and the running filter is reloaded with the policy's; a reload that
+/// fails takes the session value back, so the setting never claims a
+/// filter that is not running.
+#[gpui::test]
+fn a_policy_keeps_its_filter_and_a_failed_reload_writes_nothing(cx: &mut TestAppContext) {
+    let reloads = session_store(cx, "log-filter-policy", Some("error"));
     let (workspace, cx, _, _) = logging(cx);
-    let session = |cx: &mut VisualTestContext| {
-        cx.update(|_, cx| {
-            cx.global::<SettingsGlobal>()
-                .0
-                .session_toggle("log.filter")
-                .cloned()
-        })
-    };
+    cx.dispatch_action(ApplySessionFilter {
+        directives: Some("debug".to_owned()),
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        status(&workspace, cx).as_deref(),
+        Some("Log filter set until kyubi exits; a policy keeps another in force")
+    );
+    assert_eq!(
+        *reloads.reloaded.borrow(),
+        ["error"],
+        "the policy's, not the typed"
+    );
+
+    reloads.fail.set(true);
+    cx.dispatch_action(ApplySessionFilter {
+        directives: Some("info".to_owned()),
+    });
+    cx.run_until_parked();
+    let said = status(&workspace, cx).unwrap_or_default();
+    assert!(said.starts_with("Log filter not replaced"), "{said}");
+    assert_eq!(session(cx), None);
+    assert!(!model(&workspace, cx).1.session_filter);
+}
+
+/// `log::ApplySessionFilter` writes `log.filter` at session scope and
+/// reloads the running filter with it; directives that do not parse are
+/// refused before anything is written; `log::ResetSessionFilter` clears it
+/// and reloads what the run started with (Q361, D106).
+#[gpui::test]
+fn the_session_filter_is_set_refused_and_reset(cx: &mut TestAppContext) {
+    let reloads = session_store(cx, "log-filter", None);
+    let (workspace, cx, _, _) = logging(cx);
 
     // Typed into its field and applied with `enter`.
     cx.dispatch_action(log::EditSessionFilter);
@@ -539,5 +638,4 @@ fn the_session_filter_is_set_refused_and_reset(cx: &mut TestAppContext) {
     assert_eq!(session(cx), None);
     assert_eq!(*reloads.reloaded.borrow(), ["warn,kyubi=debug", "info"]);
     assert!(!model(&workspace, cx).1.session_filter);
-    let _clean = std::fs::remove_dir_all(&dir);
 }

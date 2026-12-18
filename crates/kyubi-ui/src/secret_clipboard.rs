@@ -271,16 +271,25 @@ mod platform {
             let _open = Open::new()?;
             // SAFETY: this thread holds the clipboard open.
             unsafe { EmptyClipboard() }.map_err(|_os| ClipboardError::Os)?;
-            put(u32::from(CF_UNICODETEXT.0), &wide)?;
-            for &name in marks {
-                // SAFETY: `name` is a static NUL-terminated wide string.
-                let format = unsafe { RegisterClipboardFormatW(name) };
-                if format == 0 {
-                    return Err(ClipboardError::Os);
+            let placed = (|| {
+                put(u32::from(CF_UNICODETEXT.0), &wide)?;
+                for &name in marks {
+                    // SAFETY: `name` is a static NUL-terminated wide string.
+                    let format = unsafe { RegisterClipboardFormatW(name) };
+                    if format == 0 {
+                        return Err(ClipboardError::Os);
+                    }
+                    put(format, &[0_u32])?;
                 }
-                put(format, &[0_u32])?;
+                Ok(())
+            })();
+            if placed.is_err() {
+                // A copy that failed leaves nothing, never the text without
+                // its marks (D106: a secret is never copied unmarked).
+                // SAFETY: this thread still holds the clipboard open.
+                let _emptied = unsafe { EmptyClipboard() };
             }
-            Ok(())
+            placed
         })();
         // Best effort: the text's own copy here does not outlive the call.
         wide.fill(0);

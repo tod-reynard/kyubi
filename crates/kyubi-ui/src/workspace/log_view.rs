@@ -308,6 +308,18 @@ impl Workspace {
             .map(|p| p.raw())
             .collect();
         self.log.panels.retain(|p, _| open.contains(p));
+        // Records the ring dropped since the last poll leave the list now, so
+        // every row the list measures or draws exists.
+        let first = log_ring(cx).and_then(|ring| ring.first_seq());
+        for state in self.log.panels.values_mut() {
+            let gone = first.map_or(state.kept.len(), |first| {
+                state.kept.partition_point(|seq| *seq < first)
+            });
+            if gone > 0 {
+                state.kept.drain(..gone);
+                Self::settle_log_selection(state);
+            }
+        }
         for panel in &open {
             if self.log.panels.contains_key(panel) {
                 continue;
@@ -413,10 +425,12 @@ impl Workspace {
             .map(|m| (m.term, problem_name(&m.problem)))
             .collect();
         if malformed != state.malformed {
-            self.status = malformed.first().map(|(term, why)| {
+            self.status = parsed.malformed.first().map(|m| {
                 StatusLine::from(format!(
-                    "Ignored in the log filter: term {} ({why})",
-                    term + 1
+                    "Ignored in the log filter: term {}, {} ({})",
+                    m.term + 1,
+                    String::from_utf8_lossy(&m.text),
+                    problem_name(&m.problem)
                 ))
             });
         }
@@ -437,9 +451,11 @@ impl Workspace {
             return;
         };
         let now = now_ms();
-        state.scanned = ring.last_seq();
-        state.kept = ring
-            .shapes_since(0)
+        // The counter is read from what was scanned, under the one lock: a
+        // record stored after the read is the next pass's, never kept twice.
+        let shapes = ring.shapes_since(0);
+        state.scanned = shapes.last().map_or(0, |shape| shape.seq);
+        state.kept = shapes
             .iter()
             .filter(|shape| log_filter::keeps(&state.query, shape, now))
             .map(|shape| shape.seq)
@@ -450,6 +466,7 @@ impl Workspace {
     /// Keeps a selection that names a kept record, or the newest while the
     /// panel follows, and scrolls to it.
     fn settle_log_selection(state: &mut LogPanel) {
+        let before = state.selected;
         if state.follow {
             state.selected = state.kept.last().copied();
             state.anchor = None;
@@ -460,6 +477,12 @@ impl Workspace {
             state.selected = None;
             state.anchor = None;
         }
+        if state.selected == before {
+            // A scroll away from the selected row stays where the user put it.
+            return;
+        }
+        // The detail's cursor is on the new record's first field.
+        state.field = 0;
         if let Some(at) = state
             .selected
             .and_then(|seq| state.kept.binary_search(&seq).ok())
@@ -502,13 +525,16 @@ impl Workspace {
             let now = now_ms();
             let first = ring.first_seq().unwrap_or(0);
             state.kept.retain(|seq| *seq >= first);
+            let shapes = ring.shapes_since(state.scanned);
             state.kept.extend(
-                ring.shapes_since(state.scanned)
+                shapes
                     .iter()
                     .filter(|shape| log_filter::keeps(&state.query, shape, now))
                     .map(|shape| shape.seq),
             );
-            state.scanned = last;
+            if let Some(shape) = shapes.last() {
+                state.scanned = shape.seq;
+            }
             Self::settle_log_selection(state);
             changed = true;
         }
@@ -639,10 +665,11 @@ impl Workspace {
             return Vec::new();
         };
         log_ring(cx)
-            .map(|ring| ring.records(&[seq]))
+            .map(|ring| ring.read(&[seq], field_names))
             .unwrap_or_default()
-            .iter()
-            .flat_map(|r| r.spans.iter().chain(&r.fields).map(|(n, _)| n.clone()))
+            .into_iter()
+            .flatten()
+            .flatten()
             .collect()
     }
 
@@ -850,7 +877,7 @@ impl Workspace {
             let fields = valued.join(", ");
             match secret_clipboard::current(cx).copy(&text) {
                 Ok(_) => StatusLine::from(format!(
-                    "{what} copied, marked secret, with the values of {fields}"
+                    "{what} copied, marked sensitive, with the values of {fields}"
                 )),
                 Err(e) => StatusLine::failed(format!(
                     "{what} not copied: {e}; hide the values to copy the outline alone"
@@ -976,7 +1003,15 @@ impl Workspace {
             Ok(_) => StatusLine::from(
                 "Log filter set until kyubi exits; a policy keeps another in force".to_owned(),
             ),
-            Err(reason) => StatusLine::failed(format!("Log filter not replaced: {reason}")),
+            Err(reason) => {
+                // The running filter did not change, so neither does the
+                // setting: the session value would claim a filter not in
+                // force.
+                cx.global_mut::<SettingsGlobal>()
+                    .0
+                    .clear_session(LOG_FILTER);
+                StatusLine::failed(format!("Log filter not replaced: {reason}"))
+            }
         });
         if let Some(state) = self.log.panels.get_mut(&panel) {
             state.directives = None;
@@ -1038,22 +1073,19 @@ impl Workspace {
         let seqs = state.kept.get(newest..).unwrap_or_default();
         let rows = ring
             .as_ref()
-            .map(|r| r.records(seqs))
-            .unwrap_or_default()
-            .iter()
-            .map(|r| LogRowSnap {
-                seq: r.seq,
-                level: r.level,
-                account: r.account().map(account_tag),
-                target: r.target.clone(),
-                name: r.name.clone(),
-                fields: r
-                    .spans
-                    .iter()
-                    .chain(&r.fields)
-                    .map(|(n, _)| n.clone())
-                    .collect(),
+            .map(|r| {
+                r.read(seqs, |r| LogRowSnap {
+                    seq: r.seq,
+                    level: r.level,
+                    account: r.account().map(account_tag),
+                    target: r.target.clone(),
+                    name: r.name.clone(),
+                    fields: field_names(r),
+                })
             })
+            .unwrap_or_default()
+            .into_iter()
+            .flatten()
             .collect();
         let field = self
             .log_field_names(panel, cx)
@@ -1190,13 +1222,16 @@ impl Workspace {
             .get(range.start..range.end.min(state.kept.len()))
             .unwrap_or_default();
         let selection = Self::log_selection(state);
-        let records = log_ring(cx).map(|r| r.records(seqs)).unwrap_or_default();
-        records
-            .iter()
+        let texts = log_ring(cx)
+            .map(|r| r.read(seqs, |record| row_text(record, &state.revealed)))
+            .unwrap_or_else(|| vec![None; seqs.len()]);
+        seqs.iter()
+            .zip(texts)
             .enumerate()
-            .map(|(i, record)| {
-                let chosen = selection.contains(&record.seq);
-                self.log_row(p, record, range.start + i, state, chosen)
+            .map(|(i, (seq, text))| {
+                let text = text.unwrap_or_else(RowText::dropped);
+                let chosen = selection.contains(seq);
+                self.log_row(p, *seq, text, range.start + i, state, chosen)
             })
             .collect()
     }
@@ -1206,30 +1241,14 @@ impl Workspace {
     fn log_row(
         &self,
         p: u64,
-        record: &Record,
+        seq: u64,
+        text: RowText,
         at: usize,
         state: &LogPanel,
         chosen: bool,
     ) -> AnyElement {
         let t = &self.tokens;
-        let seq = record.seq;
-        let time = labels::log_time(record.time_ms).unwrap_or_default();
-        let account = record.account().map(account_tag);
-        let mut outline = format!("{time} {} ", record.level);
-        if let Some(tag) = &account {
-            outline.push_str(&format!("acct {tag} "));
-        }
-        outline.push_str(&format!("{} {}", record.target, record.name));
-        let mut fields = Vec::new();
-        for (name, value) in record.spans.iter().chain(&record.fields) {
-            outline.push_str(&format!(", {name}: {}", value.json_type()));
-            if state.revealed.iter().any(|r| r == name) {
-                fields.push(format!("{name} = {}", value.to_json()));
-            } else {
-                fields.push(format!("{name}: {}", value.json_type()));
-            }
-        }
-        let level_colour = match record.level {
+        let level_colour = match text.level {
             "error" => t.danger,
             "warn" => t.warning,
             _ => t.text_muted,
@@ -1238,7 +1257,7 @@ impl Workspace {
         div()
             .id(SharedString::from(format!("log-{p}-{seq}")))
             .role(Role::ListItem)
-            .aria_label(outline)
+            .aria_label(text.label)
             .aria_selected(chosen)
             .aria_position_in_set(at + 1)
             .aria_size_of_set(state.kept.len())
@@ -1266,12 +1285,15 @@ impl Workspace {
                     d.hover(|d| d.bg(t.hover))
                 }
             })
-            .child(div().text_color(t.text_muted).child(time))
-            .child(div().text_color(level_colour).child(record.level))
-            .children(account.map(|tag| div().text_color(t.accent).child(tag)))
-            .child(div().text_color(t.text_muted).child(record.target.clone()))
-            .child(div().child(record.name.clone()))
-            .child(div().text_color(t.text_muted).child(fields.join("  ")))
+            .child(div().text_color(t.text_muted).child(text.time))
+            .child(div().text_color(level_colour).child(text.level))
+            .children(
+                text.account
+                    .map(|tag| div().text_color(t.accent).child(tag)),
+            )
+            .child(div().text_color(t.text_muted).child(text.target))
+            .child(div().child(text.name))
+            .child(div().text_color(t.text_muted).child(text.fields))
             .into_any_element()
     }
 
@@ -1283,24 +1305,18 @@ impl Workspace {
         let Some(state) = self.log.panels.get(&p) else {
             return div().into_any_element();
         };
-        let record = state
+        let detail = state
             .selected
-            .and_then(|seq| log_ring(cx).map(|r| r.records(&[seq])))
-            .and_then(|mut records| records.pop());
-        let lines: Vec<AnyElement> = record.map_or_else(Vec::new, |r| {
-            let spans = r.spans.iter().map(|f| ("span", f));
-            let own = r.fields.iter().map(|f| ("field", f));
-            spans
-                .chain(own)
+            .and_then(|seq| {
+                log_ring(cx).map(|r| r.read(&[seq], |r| detail_lines(r, &state.revealed)))
+            })
+            .and_then(|mut lines| lines.pop().flatten());
+        let lines: Vec<AnyElement> = detail.map_or_else(Vec::new, |lines| {
+            lines
+                .into_iter()
                 .enumerate()
-                .map(|(i, (kind, (name, value)))| {
+                .map(|(i, DetailLine { name, label, text })| {
                     let under = i == state.field;
-                    let label = format!("{kind} {name}: {}", value.json_type());
-                    let text = if state.revealed.iter().any(|n| n == name) {
-                        format!("{kind} {name} = {}", value.to_json())
-                    } else {
-                        label.clone()
-                    };
                     div()
                         .id(SharedString::from(format!("log-{p}-detail-{i}")))
                         .role(Role::ListItem)
@@ -1331,6 +1347,104 @@ impl Workspace {
     }
 }
 
+/// What a row shows of a record: its accessible label, which is the
+/// outline alone, and its drawn parts, which show the values of the
+/// revealed fields.
+#[derive(Clone)]
+struct RowText {
+    time: String,
+    level: &'static str,
+    account: Option<String>,
+    target: String,
+    name: String,
+    label: String,
+    fields: String,
+}
+
+impl RowText {
+    /// The row of a record the ring dropped since the panel last looked.
+    fn dropped() -> Self {
+        Self {
+            time: String::new(),
+            level: "",
+            account: None,
+            target: String::new(),
+            name: "(dropped)".to_owned(),
+            label: "A record the log no longer holds".to_owned(),
+            fields: String::new(),
+        }
+    }
+}
+
+/// A record's row, with `revealed` the fields whose values are shown.
+fn row_text(record: &Record, revealed: &[String]) -> RowText {
+    let time = labels::log_time(record.time_ms).unwrap_or_default();
+    let account = record.account().map(account_tag);
+    let mut label = format!("{time} {} ", record.level);
+    if let Some(tag) = &account {
+        label.push_str(&format!("acct {tag} "));
+    }
+    label.push_str(&format!("{} {}", record.target, record.name));
+    let mut fields = Vec::new();
+    for (name, value) in record.spans.iter().chain(&record.fields) {
+        label.push_str(&format!(", {name}: {}", value.json_type()));
+        if revealed.iter().any(|r| r == name) {
+            fields.push(format!("{name} = {}", value.to_json()));
+        } else {
+            fields.push(format!("{name}: {}", value.json_type()));
+        }
+    }
+    RowText {
+        time,
+        level: record.level,
+        account,
+        target: record.target.clone(),
+        name: record.name.clone(),
+        label,
+        fields: fields.join("  "),
+    }
+}
+
+/// One line of the detail: the field's name, its accessible label (kind,
+/// name and type) and its drawn text (the value, once revealed).
+struct DetailLine {
+    name: String,
+    label: String,
+    text: String,
+}
+
+/// The detail's lines of a record, span fields first.
+fn detail_lines(record: &Record, revealed: &[String]) -> Vec<DetailLine> {
+    let spans = record.spans.iter().map(|f| ("span", f));
+    let own = record.fields.iter().map(|f| ("field", f));
+    spans
+        .chain(own)
+        .map(|(kind, (name, value))| {
+            let label = format!("{kind} {name}: {}", value.json_type());
+            let text = if revealed.iter().any(|n| n == name) {
+                format!("{kind} {name} = {}", value.to_json())
+            } else {
+                label.clone()
+            };
+            DetailLine {
+                name: name.clone(),
+                label,
+                text,
+            }
+        })
+        .collect()
+}
+
+/// A record's span-field and field names, in order.
+fn field_names(record: &Record) -> Vec<String> {
+    record
+        .spans
+        .iter()
+        .chain(&record.fields)
+        .map(|(n, _)| n.clone())
+        .collect()
+}
+
 /// The JSON Lines a copy of `records` holds with `show` revealed, and the
 /// revealed fields whose values went with them, in the order revealed.
 pub(super) fn copy_text(records: &[Record], show: &[String]) -> (String, Vec<String>) {
@@ -1349,4 +1463,56 @@ pub(super) fn copy_text(records: &[Record], show: &[String]) -> (String, Vec<Str
         .cloned()
         .collect();
     (text, valued)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{detail_lines, row_text};
+    use crate::logs::{ACCOUNT_FIELD, FieldValue, Record};
+
+    /// A record in an account span with one string and one number field,
+    /// each holding a seeded value.
+    fn record() -> Record {
+        Record {
+            seq: 3,
+            time_ms: 1_766_000_000_000,
+            level: "warn",
+            target: "kyubi_net".to_owned(),
+            name: "net.retry".to_owned(),
+            spans: vec![(
+                ACCOUNT_FIELD.to_owned(),
+                FieldValue::Str("acct-3f2a9c00-0000-4000-8000-000000000000".to_owned()),
+            )],
+            fields: vec![
+                (
+                    "reason".to_owned(),
+                    FieldValue::Str("seeded-value".to_owned()),
+                ),
+                ("tries".to_owned(), FieldValue::Uint(424_242)),
+            ],
+        }
+    }
+
+    /// D106: a revealed value is drawn, but neither a row's nor a detail
+    /// line's accessible label holds it, so the accessibility tree does
+    /// not; the account shows as its tag alone.
+    #[test]
+    fn a_revealed_value_is_drawn_and_never_labelled() {
+        let revealed = vec!["reason".to_owned(), "tries".to_owned()];
+        let row = row_text(&record(), &revealed);
+        assert!(row.fields.contains("seeded-value") && row.fields.contains("424242"));
+        for label in [&row.label, &row_text(&record(), &[]).label] {
+            assert!(!label.contains("seeded-value") && !label.contains("424242"));
+            assert!(label.contains("acct 3f2a9c00 ") && !label.contains("acct-3f2a"));
+            assert!(label.contains("reason: string") && label.contains("tries: number"));
+        }
+        let lines = detail_lines(&record(), &revealed);
+        assert_eq!(lines.len(), 3);
+        for line in &lines {
+            assert!(!line.label.contains("seeded-value") && !line.label.contains("424242"));
+            assert!(!line.label.contains("acct-3f2a"));
+        }
+        assert_eq!(lines[1].text, "field reason = \"seeded-value\"");
+        assert_eq!(lines[0].text, lines[0].label, "acct is not revealed");
+    }
 }

@@ -745,7 +745,7 @@ fn main() -> ExitCode {
     let reloader = std::rc::Rc::new(logs::Reloader::new(filter_handle, directives.clone()));
     let layer = tracing_subscriber::Layer::with_filter(
         logs::RingLayer::new(redactor.clone(), ring.clone()),
-        filter,
+        logs::AccountSpans(filter),
     );
     if tracing_subscriber::registry()
         .with(layer)

@@ -132,3 +132,22 @@ this ledger existed.
 - **Follow-up**: the next commit on the branch imports both traits and
   drops the qualification.
 - **Model**: `claude-opus-5-5`, Claude Code.
+
+### 2026-12-18, the log viewer's view tests, slip
+
+- **Check**: three view tests, `kyubi-ui`'s
+  `workspace::view_tests::log_view`, on demand: `on-ci.yml` run
+  50404055935 (Linux).
+- **Change under test**: `1e15f1645` on `t3/log-viewer-panel`.
+- **What failed**: `a_range_of_two_records_copies_as_two_outline_lines`
+  and `the_focused_panels_account_and_the_keys_filter_the_log` found an
+  empty query after `log::SetLevel` and `log::FilterFocusedAccount`;
+  `an_ignored_term_is_named` found no malformed term.
+- **Cause**: the run was started while `kyubi_core::log_filter` held the
+  frozen spec's stubs (D71), whose `with_level` gives an empty text,
+  `with_account` none and `parse` no term; the tests go through them.
+  The other 45 tests in the run passed.
+- **Bug**: none.
+- **Follow-up**: they pass once the `verus-prover` writes the bodies;
+  run again then, before landing.
+- **Model**: `claude-opus-5-5`, Claude Code.

@@ -271,6 +271,72 @@ where
     }
 }
 
+/// The ring layer's filter: `inner`, the `log.filter` directives, except
+/// that an account span is always enabled. A per-layer filter fixes a
+/// span's enablement when the span opens, so without this an account span
+/// opened under a stricter filter would leave every record in it without
+/// its `acct`, even after the log view loosened the filter for the session
+/// (D106). Its fields are the `acct-id` alone; events keep `inner`'s
+/// answer.
+pub(crate) struct AccountSpans<F>(pub(crate) F);
+
+impl<F> AccountSpans<F> {
+    /// Whether `metadata` is an account span's.
+    fn is_account_span(metadata: &tracing::Metadata<'_>) -> bool {
+        metadata.is_span() && metadata.name() == kyubi_matrix::log_events::ACCOUNT_SPAN
+    }
+}
+
+impl<S, F> tracing_subscriber::layer::Filter<S> for AccountSpans<F>
+where
+    F: tracing_subscriber::layer::Filter<S>,
+{
+    fn enabled(&self, metadata: &tracing::Metadata<'_>, cx: &Context<'_, S>) -> bool {
+        Self::is_account_span(metadata) || self.0.enabled(metadata, cx)
+    }
+
+    fn callsite_enabled(
+        &self,
+        metadata: &'static tracing::Metadata<'static>,
+    ) -> tracing::subscriber::Interest {
+        if Self::is_account_span(metadata) {
+            tracing::subscriber::Interest::always()
+        } else {
+            self.0.callsite_enabled(metadata)
+        }
+    }
+
+    fn event_enabled(&self, event: &Event<'_>, cx: &Context<'_, S>) -> bool {
+        self.0.event_enabled(event, cx)
+    }
+
+    fn max_level_hint(&self) -> Option<tracing::level_filters::LevelFilter> {
+        // `inner`'s hint may be below an account span's level; a hint that
+        // low would let `tracing` drop the span before this filter is asked.
+        None
+    }
+
+    fn on_new_span(&self, attrs: &Attributes<'_>, id: &Id, cx: Context<'_, S>) {
+        self.0.on_new_span(attrs, id, cx);
+    }
+
+    fn on_record(&self, id: &Id, values: &SpanValues<'_>, cx: Context<'_, S>) {
+        self.0.on_record(id, values, cx);
+    }
+
+    fn on_enter(&self, id: &Id, cx: Context<'_, S>) {
+        self.0.on_enter(id, cx);
+    }
+
+    fn on_exit(&self, id: &Id, cx: Context<'_, S>) {
+        self.0.on_exit(id, cx);
+    }
+
+    fn on_close(&self, id: Id, cx: Context<'_, S>) {
+        self.0.on_close(id, cx);
+    }
+}
+
 /// The running filter of the ring's layer, behind its reload handle: the
 /// log view sets `log.filter` for the session through it (Q361, D106). A
 /// filter removes records; none turns the redactor off (D34).
@@ -394,6 +460,43 @@ mod tests {
                 FieldValue::Str("acct-00000000-0000-4000-8000-000000000000".to_owned())
             )]
         );
+    }
+
+    /// D106: a session filter loosened after an account span opened under
+    /// a stricter one still tags the records in it with the account, and
+    /// going back to the run's own filter drops them again. Through the
+    /// reload handle `main` builds, not a fake.
+    #[test]
+    fn a_reloaded_filter_keeps_the_account_span() {
+        use kyubi_ui::logs::FilterReload as _;
+
+        const ACCT: &str = "acct-00000000-0000-4000-8000-000000000000";
+        let ring = LogRing::default();
+        let redactor = Redactor::new().expect("a key");
+        let (filter, handle) =
+            tracing_subscriber::reload::Layer::new(parse_filter("warn").expect("parses"));
+        let reloader = Reloader::new(handle, "warn".to_owned());
+        let subscriber =
+            tracing_subscriber::registry().with(tracing_subscriber::Layer::with_filter(
+                RingLayer::new(redactor, ring.clone()),
+                AccountSpans(filter),
+            ));
+        tracing::subscriber::with_default(subscriber, || {
+            let span = tracing::span!(Level::INFO, log_events::ACCOUNT_SPAN, acct = ACCT);
+            let _entered = span.enter();
+            tracing::debug!(name: log_events::ACCOUNT_STATE_CHANGED, state = "before");
+            reloader.reload("debug").expect("reloads");
+            tracing::debug!(name: log_events::ACCOUNT_STATE_CHANGED, state = "during");
+            reloader
+                .reload(&reloader.started_with())
+                .expect("reloads back");
+            tracing::debug!(name: log_events::ACCOUNT_STATE_CHANGED, state = "after");
+            tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, reason = "after");
+        });
+        let records = ring.since(0);
+        let shown: Vec<(&str, Option<&str>)> =
+            records.iter().map(|r| (r.level, r.account())).collect();
+        assert_eq!(shown, [("debug", Some(ACCT)), ("warn", Some(ACCT))]);
     }
 
     /// LR-9 (Q114, D78): through the layer's redactor, a `!` or a `$`
