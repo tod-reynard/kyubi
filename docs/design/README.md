@@ -198,7 +198,10 @@ The navigator occupies the dedicated left dock with three layers:
      px avatar — rounded square (radius 5 px) for rooms, circular
      (radius 999 px) for 1:1 direct messages, with deterministic
      hue-hashed fallback initials when no avatar is set. Subspaces show
-     a 16 px rounded-square avatar beside their fold chevron.
+     a 16 px rounded-square avatar beside their fold chevron. Every row
+     has a 12 px chevron column, empty for rooms, so every avatar of one
+     depth lines up and each level of depth indents by one 14 px step
+     (Q345, D105; built 2026-12-18).
    - **Encryption exception:** Encrypted rooms stay visually quiet in
      the list; unencrypted rooms carry a muted open-padlock icon.
    - **Multi-account disambiguation:** When browsing more than one

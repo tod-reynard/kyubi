@@ -707,15 +707,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       finds each tab's room avatar (its fallback when it has none), and
       one with two accounts finds the account avatar too.
 
-- [ ] A subspace's avatar lines up in the room tree
-      ([Q345](docs/open-questions.md#for-the-user)). The chevron and its
-      gap push a subspace's avatar 19 px right of a room's at the same
-      depth, while depth indents by 14 px
-      (`crates/kyubi-ui/src/workspace/navigator_view.rs`). Q345 is
-      answered (D105): a chevron column on every row, empty for rooms.
-      Done when a view test finds every avatar of one depth at one x,
-      and a child's one step right of its subspace's.
-
 - [ ] The digit chords and `secondary-p` of D104
       ([D104](docs/architecture.md#decision-records),
       [Q344](docs/open-questions.md#for-the-user)). `secondary-1..9`
@@ -8691,6 +8682,19 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       built" notes, which are dated and specific; the research records;
       and accepted D-records (D34's "`--set` is planned" stays as
       written; the flag is built, TODO.md Done).
+
+- [x] A subspace's avatar lines up in the room tree (2026-12-18,
+      [Q345](docs/open-questions.md#for-the-user),
+      [D105](docs/architecture.md#decision-records)). The chevron and
+      its gap pushed a subspace's avatar 19 px right of a room's at the
+      same depth, while depth indents by 14 px. Every row of the tree
+      now has a 12 px chevron column, empty for a room
+      (`crates/kyubi-ui/src/workspace/navigator_view.rs`). The view test
+      `every_avatar_of_one_depth_lines_up`
+      (`workspace/view_tests/navigator.rs`) measures each avatar's x
+      through a debug selector and finds every avatar of one depth at
+      one x and a child's one 14 px step right of its subspace's: passed
+      on CI, run 50388672923, with the navigator's other view tests.
 
 - [x] The navigator's sidebar (2026-12-17,
       [D94](docs/architecture.md#decision-records),

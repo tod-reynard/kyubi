@@ -271,6 +271,63 @@ fn a_spaces_rooms_are_a_tree_that_folds(cx: &mut TestAppContext) {
     );
 }
 
+/// Every row of the tree has a chevron column, a room's empty, so every
+/// avatar of one depth stands at one x, a subspace's where a room's does,
+/// and a subspace's children stand one step right of it (Q345, D105).
+#[gpui::test]
+fn every_avatar_of_one_depth_lines_up(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    // Each row of the tree as (room, the subspace it stands under, depth).
+    let rows: [(u64, Option<u64>, f32); 8] = [
+        (1, None, 0.),
+        (11, None, 0.),
+        (21, Some(11), 1.),
+        (22, Some(11), 1.),
+        (12, None, 0.),
+        (21, Some(12), 1.),
+        (13, Some(12), 1.),
+        (23, Some(13), 2.),
+    ];
+    let selectors: Vec<(&'static str, f32)> = workspace.update(cx, |ws, _| {
+        let p = ws
+            .layout
+            .panels()
+            .into_iter()
+            .find(|p| {
+                ws.panel_kind(*p)
+                    == super::super::PanelKind::View(crate::views::ViewKind::Navigator)
+            })
+            .map(|p| p.raw());
+        rows.iter()
+            .map(|&(room, under, depth)| {
+                let k = ws.timeline_context(0, RoomKey(room)).raw();
+                let place = under.map_or_else(
+                    || k.to_string(),
+                    |s| format!("{k}.under.{}", ws.timeline_context(0, RoomKey(s)).raw()),
+                );
+                let selector = format!("navigator-{}-avatar-{place}", p.unwrap_or_default());
+                let selector: &'static str = Box::leak(selector.into_boxed_str());
+                (selector, depth)
+            })
+            .collect()
+    });
+    let xs: Vec<(f32, f32)> = selectors
+        .into_iter()
+        .map(|(selector, depth)| {
+            let bounds = cx.debug_bounds(selector);
+            assert!(bounds.is_some(), "{selector} is drawn");
+            (bounds.map_or(0., |b| f32::from(b.origin.x)), depth)
+        })
+        .collect();
+    let first = xs.first().map_or(0., |(x, _)| *x);
+    for (at, (x, depth)) in xs.iter().enumerate() {
+        let want = first + 14. * depth;
+        assert!((x - want).abs() < 0.01, "row {at}: {x} where {want}");
+    }
+}
+
 /// The filter lists the matching rooms flat, once each and from folded
 /// subspaces too; clearing it gives the tree and its folds back.
 #[gpui::test]
