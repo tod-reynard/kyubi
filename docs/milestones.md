@@ -3,20 +3,26 @@
 The order in which kyubi is built, from an empty workspace to the first
 usable release. Each milestone is a coherent slice that leaves the
 project working. Each one lists what it delivers, the TODO items it
-closes, the open questions it settles or needs answered first, and an
-exit condition written so it can be handed to Claude Code's `/goal` as
-it stands.
+closes, the open questions it settles or needs answered first, and where
+it stands, with dates and evidence. The milestone still under way keeps
+an exit condition written so it can be handed to Claude Code's `/goal`
+as it stands.
 
 [TODO.md](../TODO.md) remains the list of work. This document only
 orders it and groups it. When a milestone finishes, its TODO items move
-to *Done* there, with their evidence.
+to *Done* there, with their evidence. Where a milestone below says what
+is left, it names the open TODO items rather than repeating them.
 
-Status: **proposed**, 2026-11-29. M0 is done (2026-11-29): the empty
-workspace and its checks exist, and the questions it settles are
-answered, except the release-build half of Q50. M1 is next.
+Status (checked 2026-12-18 against the code, TODO.md's Done list,
+[verification-ledger.md](verification-ledger.md) and `git log`): M0 to
+M5 are done, and M6 is under way. The order was proposed on 2026-11-29
+and kept; M0 to M5 took five days, 2026-11-29 to 2026-12-03. Each
+milestone left work behind as open TODO items, and each section below
+names them.
 
 ## Contents
 
+- [Where each milestone stands](#where-each-milestone-stands)
 - [How to run a milestone](#how-to-run-a-milestone)
 - [M0. Workspace](#m0-workspace)
 - [M1. Shell and layout](#m1-shell-and-layout)
@@ -25,6 +31,26 @@ answered, except the release-build half of Q50. M1 is next.
 - [M4. Network privacy](#m4-network-privacy)
 - [M5. Encryption complete](#m5-encryption-complete)
 - [M6. First usable release](#m6-first-usable-release)
+- [After M6](#after-m6)
+
+## Where each milestone stands
+
+| Milestone | State on 2026-12-18 | Dates | Main evidence |
+|---|---|---|---|
+| M0. Workspace | done | 2026-11-29 | `e127062cc`; TODO.md Done, "Create the Cargo workspace from the crate map" and "Add the Verus toolchain to the workspace" |
+| M1. Shell and layout | done | 2026-11-29 to 2026-11-30 | `f9081ed53`, `f8e3d6f4b`, `ab8cf10a2`; ledger entry "2026-11-30, Workspace and layout tree (rects and transfer), verified" |
+| M2. One account end to end | done | 2026-11-30 | `b71efc378`, `430fb1e29`, `cc849fb27`; TODO.md Done, "An account actor against a local homeserver" |
+| M3. Several accounts and settings | done | 2026-12-01 | `51490ce2d`, `6184def5a`, `a9f6377d7`; ledger entry "2026-12-01, Settings resolver, verified" |
+| M4. Network privacy | done | 2026-11-30 to 2026-12-02 | `4e3d606c1`, `463eac1a4`, `0404d73b3`; TODO.md Done, "The network-leak harness for D16 and D20, in-process tier" |
+| M5. Encryption complete | done | 2026-12-02 to 2026-12-03 | `d42f4bb9c`, `be7586ee6`, `6d2e910d3`; TODO.md Done, "The local key pool between accounts of one profile" |
+| M6. First usable release | under way | since 2026-12-03 | [M6's state](#m6-first-usable-release) |
+
+Commit hashes are those on `master` after the history was rewritten on
+2026-12-04 (`01751f64d`). The exit conditions of M0 to M5 each asked
+that `just ci` exit 0; the Done items record the checks that ran, and
+the first run of CI on GitHub was on 2026-12-02 (TODO.md Done,
+"Continuous integration with the jobs and operating systems in
+testing-and-automation.md").
 
 ## How to run a milestone
 
@@ -53,15 +79,15 @@ models and efforts of its roles in
 [verification-ledger.md](verification-ledger.md), so the ledger shows
 which model did what (R8).
 
-**Goals.** Run each milestone in auto mode with its `/goal` below.
-Setting a goal starts a turn at once, with the goal text as the only
-instruction, so each goal is a complete brief: what to implement and
-where it is specified, what to read first, the rules that bind, how to
-commit, when to stop, and the exit condition. After every turn a small
-model checks the condition against the session's output; it runs nothing
-itself, so every clause names a command whose result the session prints.
-A goal may be up to 4,000 characters. Every goal here shares one frame,
-and only the milestone, its exit condition and its turn limit differ:
+**Goals.** Run a milestone in auto mode with its `/goal`. Setting a goal
+starts a turn at once, with the goal text as the only instruction, so
+each goal is a complete brief: what to implement and where it is
+specified, what to read first, the rules that bind, how to commit, when
+to stop, and the exit condition. After every turn a small model checks
+the condition against the session's output; it runs nothing itself, so
+every clause names a command whose result the session prints. A goal may
+be up to 4,000 characters. Every goal shares one frame, and only the
+milestone, its exit condition and its turn limit differ:
 
 ```text
 /goal Implement milestone <Mn> of kyubi as docs/milestones.md#<anchor>
@@ -78,8 +104,12 @@ commits and any trusted.rs diff. Stop instead if a decision only the
 user can make blocks progress, after reporting it, or after <N> turns.
 ```
 
-The goals below are written out in full, ready to paste. If you change
-the frame, change it in every milestone.
+Only M6's goal is written out below, because M0 to M5 are done. The
+goals they ran under are in this file's history
+(`git log -- docs/milestones.md`); they committed once `just ci` exited
+0, before [D93](architecture.md#decision-records) moved every build to
+CI on 2026-12-17. If you change the frame, change it in every milestone
+still to run.
 
 **Blocking questions.** A milestone lists the user-owned questions it
 needs answered first. Answer them before starting it, or the agent stops
@@ -115,34 +145,23 @@ Q54, Q55, Q56 and Q57.
 - Q29 (NASM for `aws-lc-sys` on Windows). The first build needs it.
 - Q111 (which licence identifiers `deny.toml` admits).
 
-**Goal.** Paste this into a Claude Code session in auto mode. It is the
-whole brief, because the goal text is also the first instruction:
+**State: done, 2026-11-29.** Commit `e127062cc` created both workspaces,
+the lints, `deny.toml` and the Verus gate. TODO.md Done, "Create the
+Cargo workspace from the crate map" and "Add the Verus toolchain to the
+workspace", give the evidence: `just check` exited 0 on Windows, running
+the format check, clippy, rustdoc, cargo-deny and nextest on both
+workspaces, and `just verify` verified both crates (no component yet)
+and `just erasure` built them with plain cargo. Q13 and Q51 to Q57 were
+answered on 2026-11-29. Left from M0:
 
-```text
-/goal Implement milestone M0 of kyubi as docs/milestones.md#m0-workspace
-specifies. First read AGENTS.md, that milestone's section, every
-document and TODO.md item it links, and the skill and
-docs/implementation/ companion for each technology you touch. Check that
-every question the section lists under "Needs answered first" is
-answered in docs/open-questions.md; if one is not, report it and stop.
-Follow AGENTS.md's rules throughout: logic in kyubi-core (D15), nothing
-leaves the machine without the egress review (D16), nothing on the wire
-names kyubi (D23). Hand Verus proof work to the verus-prover subagent.
-Never weaken a spec, never add to a trusted.rs without the user's
-approval, and write a docs/verification-ledger.md entry for every
-verification attempt. Record each question the milestone settles in
-docs/open-questions.md with its date. Commit each coherent change once
-`just ci` exits 0, naming only your paths, and move finished TODO.md
-items to Done with their evidence. The goal is met when: `just ci`
-exits 0 on Windows and its output shows rustfmt, clippy, cargo-deny and
-`cargo verus verify --no-cheating` running for both workspaces; plain
-`cargo build` of kyubi-core exits 0; and open-questions.md records what
-the builds showed for Q13 and Q50 to Q57. Before claiming it, print
-`git log --oneline` for the milestone's commits and `git diff --stat` of
-any trusted.rs since the milestone began. Stop instead if a decision
-only the user can make blocks progress, after reporting it, or after 40
-turns.
-```
+- Q50's second half, which build makes release binaries, is still open
+  ([open-questions.md](open-questions.md#settled-by-a-test-or-prototype)).
+  Every release build since 2026-12-03 has been plain
+  `cargo build --release` (`release-check.yml`, and `app.yml` since
+  2026-12-17), as Q50 proposes, but no answer is recorded.
+- CI came later than M0: its first run on GitHub was on 2026-12-02, and
+  macOS has run nightly rather than on each change since that day
+  (`a723763f0`).
 
 ## M1. Shell and layout
 
@@ -179,35 +198,24 @@ turns.
 - Q26 (formatting for core types);
 - Q32 (the proposed verification conventions).
 
-**Goal.** Paste this into a Claude Code session in auto mode. It is the
-whole brief, because the goal text is also the first instruction:
-
-```text
-/goal Implement milestone M1 of kyubi as
-docs/milestones.md#m1-shell-and-layout specifies. First read AGENTS.md,
-that milestone's section, every document and TODO.md item it links, and
-the skill and docs/implementation/ companion for each technology you
-touch. Check that every question the section lists under "Needs answered
-first" is answered in docs/open-questions.md; if one is not, report it
-and stop. Follow AGENTS.md's rules throughout: logic in kyubi-core
-(D15), nothing leaves the machine without the egress review (D16),
-nothing on the wire names kyubi (D23). Hand Verus proof work to the
-verus-prover subagent. Never weaken a spec, never add to a trusted.rs
-without the user's approval, and write a docs/verification-ledger.md
-entry for every verification attempt. Record each question the milestone
-settles in docs/open-questions.md with its date. Commit each coherent
-change once `just ci` exits 0, naming only your paths, and move
-finished TODO.md items to Done with their evidence. The goal is met
-when: `just verify` exits 0 with every layout operation proved; the
-layout's ledger entry is written; `kyubi-ctl launch`, then
-`kyubi-ctl do` for a split, a move into the left dock and a tab merge,
-then `kyubi-ctl snapshot` prints the expected regions and focus;
-`kyubi-ctl screenshot` writes a PNG that you have opened and described;
-and `just ci` exits 0. Before claiming it, print `git log --oneline`
-for the milestone's commits and `git diff --stat` of any trusted.rs
-since the milestone began. Stop instead if a decision only the user can
-make blocks progress, after reporting it, or after 80 turns.
-```
+**State: done, 2026-11-30.** The blocking answers were recorded on
+2026-11-29 (`3099a3e05`, D28 to D31). The layout was verified in five
+attempts on 2026-11-29 and 2026-11-30 (`f9081ed53`, `3bfaec54c`,
+`6375ea76a`, `f7ae1b70a`, `ab8cf10a2`), the last ledger entry headed
+"2026-11-30, Workspace and layout tree (rects and transfer), verified":
+LT-0 to LT-42, `just verify` reporting 985 verified and 0 errors, no
+trusted assumption. The shell came in `f8e3d6f4b` and `55d010f44`, and
+the open actions went through the core in `80ea810f8`. TODO.md Done,
+"The workspace layout (regions, layout trees and links, D17)" and "A
+GPUI shell", record the live `kyubi-ctl` run: a split, a move into the
+left dock and a tab merge in the snapshot, and screenshots of the window
+on Windows 11. The first part of `kyubi-ctl` is in the Done item "The
+automation endpoint and `kyubi-ctl`", closed whole on 2026-12-12. Of the
+questions M1 was to settle, Q39 and Q42 were answered from source; Q58,
+Q75 and Q86 are partly answered; Q43, Q45, Q59 and Q60 were not settled
+by M1, and their entries say what will settle them; Q87 was answered in
+M6, on 2026-12-03. Left from M1: [TODO.md](../TODO.md), "The in-process
+contract layer over gpui-base's `test_support`" (Q75).
 
 ## M2. One account end to end
 
@@ -246,35 +254,26 @@ make blocks progress, after reporting it, or after 80 turns.
 - Q27 (where the tracing filter comes from);
 - Q28 (Windows platform calls).
 
-**Goal.** Paste this into a Claude Code session in auto mode. It is the
-whole brief, because the goal text is also the first instruction:
-
-```text
-/goal Implement milestone M2 of kyubi as
-docs/milestones.md#m2-one-account-end-to-end specifies. First read
-AGENTS.md, that milestone's section, every document and TODO.md item it
-links, and the skill and docs/implementation/ companion for each
-technology you touch. Check that every question the section lists under
-"Needs answered first" is answered in docs/open-questions.md; if one is
-not, report it and stop. Follow AGENTS.md's rules throughout: logic in
-kyubi-core (D15), nothing leaves the machine without the egress review
-(D16), nothing on the wire names kyubi (D23). Hand Verus proof work to
-the verus-prover subagent. Never weaken a spec, never add to a
-trusted.rs without the user's approval, and write a
-docs/verification-ledger.md entry for every verification attempt. Record
-each question the milestone settles in docs/open-questions.md with its
-date. Commit each coherent change once `just ci` exits 0, naming only
-your paths, and move finished TODO.md items to Done with their evidence.
-The goal is met when: `just e2e` exits 0 and its output shows a fixture
-account logging in to the local tuwunel, sending a message and reading
-it back from a scripted peer; the D23 header test passes; `kyubi-ctl`
-does the same against a live dev build, ending with `kyubi-ctl snapshot`
-showing the message; and `just ci` exits 0. Before claiming it, print
-`git log --oneline` for the milestone's commits and `git diff --stat` of
-any trusted.rs since the milestone began. Stop instead if a decision
-only the user can make blocks progress, after reporting it, or after 80
-turns.
-```
+**State: done, 2026-11-30.** The blocking answers were recorded that day
+(`41c721ccd`, D32 to D35). The harness came in `b71efc378`, the state at
+rest in `ef1159843`, the one `reqwest::Client` constructor in
+`c5a46414f`, the account actor in `430fb1e29`, the D23 wire test in
+`cc849fb27`, the actor's T1a tier in `8af458e16`, and the accounts in
+the app and `kyubi-ctl`, with the redacting log layer, in `9b22c4f98`.
+The ledger has the log redactor, the storage decisions and the log
+filter source verified on 2026-11-30. TODO.md Done, "An account actor
+against a local homeserver" and "`kyubi logs`, the log outline", give
+the evidence: the T1a tests
+`kyubi_actor_logs_in_sends_and_a_peer_reads_it` and
+`a_peer_message_reaches_kyubis_timeline_rows` against tuwunel v2.1.0,
+and a live `kyubi-ctl` run whose window showed the room list, the
+timeline and the messages. Of the questions, Q41, Q74 and Q99 were
+answered on 2026-11-30, Q71 and Q72 on 2026-12-07 (D73), and Q73 was
+settled for avatars on 2026-12-16; Q7, Q37 and Q91 are partly answered.
+Left from M2, all in [TODO.md](../TODO.md): "The end-to-end harness"
+(continuwuity, the T2 tier), "The account actor against Synapse and
+continuwuity (Q7)", "The account actor's next steps" and "Kyubi's state
+at rest wired into the app".
 
 ## M3. Several accounts and settings
 
@@ -314,35 +313,29 @@ turns.
 - Q23 (account-wide settings across profiles);
 - Q31 (space order for the primary-parent rule).
 
-**Goal.** Paste this into a Claude Code session in auto mode. It is the
-whole brief, because the goal text is also the first instruction:
-
-```text
-/goal Implement milestone M3 of kyubi as
-docs/milestones.md#m3-several-accounts-and-settings specifies. First
-read AGENTS.md, that milestone's section, every document and TODO.md
-item it links, and the skill and docs/implementation/ companion for each
-technology you touch. Check that every question the section lists under
-"Needs answered first" is answered in docs/open-questions.md; if one is
-not, report it and stop. Follow AGENTS.md's rules throughout: logic in
-kyubi-core (D15), nothing leaves the machine without the egress review
-(D16), nothing on the wire names kyubi (D23). Hand Verus proof work to
-the verus-prover subagent. Never weaken a spec, never add to a
-trusted.rs without the user's approval, and write a
-docs/verification-ledger.md entry for every verification attempt. Record
-each question the milestone settles in docs/open-questions.md with its
-date. Commit each coherent change once `just ci` exits 0, naming only
-your paths, and move finished TODO.md items to Done with their evidence.
-The goal is met when: `just verify` exits 0 with the settings resolver's
-properties proved and its ledger entry written; `just test` exits 0
-including the JSONC and TOML round-trip property tests (and YAML's, if
-Q8 allows UI editing of YAML); `just e2e` shows two fixture accounts
-live at once, each sending and reading in its own panel; and
-`just ci` exits 0. Before claiming it, print `git log --oneline` for
-the milestone's commits and `git diff --stat` of any trusted.rs since
-the milestone began. Stop instead if a decision only the user can make
-blocks progress, after reporting it, or after 100 turns.
-```
+**State: done, 2026-12-01.** The blocking answers were recorded that day
+(`2a390f926`). The setting registry and schemas came in `05214e660`, the
+JSONC and TOML readers and lossless editors in `3b70282ab`, YAML under
+D40 in `102dcc08e` and `0cd0cd172`, the verified resolver in `51490ce2d`
+(ledger "2026-12-01, Settings resolver, verified", SR-0 to SR-22), two
+accounts side by side through a minimal navigator, with the GUI tier, in
+`6184def5a`, the account markers in `24361918a` and `e7c15ea8a`, and the
+settings editor in `a9f6377d7`. TODO.md Done holds "Lossless edit
+adapters for JSONC, TOML and YAML", "YAML edits from the UI under D40",
+"The settings editor's first form", "`kyubi config check` in the
+binary", "A `--set <key>=<value>` launch flag" and "The `auto` account
+marker colour as a core decision". The two accounts sending and reading
+in their own panels are the T1b test
+`two_accounts_send_read_and_pool_keys_in_their_own_panels`, in the full
+`just e2e` of 2026-12-02. Q8 and Q46 were answered on 2026-12-01, and
+Q33 is partly answered. The navigator's lists from the core, its space
+tabs and its room tree came later, in M6 (TODO.md Done, "The navigator's
+lists from the core", 2026-12-04 and 2026-12-05; ledger "2026-12-16,
+Room tree and user colours, verified"). Left from M3, all in
+[TODO.md](../TODO.md): "The settings editor beyond its first form", "The
+settings store over the core's layer model", "`kyubi config`: the parts
+left after the first subcommands", "Settings registry and schemas: the
+parts left after the first registry" and "Profiles hold accounts".
 
 ## M4. Network privacy
 
@@ -377,35 +370,30 @@ blocks progress, after reporting it, or after 100 turns.
 - Q103 (hiding from screen capture by default);
 - Q104 (IPv4-only binding behind IPv4-only VPNs).
 
-**Goal.** Paste this into a Claude Code session in auto mode. It is the
-whole brief, because the goal text is also the first instruction:
-
-```text
-/goal Implement milestone M4 of kyubi as
-docs/milestones.md#m4-network-privacy specifies. First read AGENTS.md,
-that milestone's section, every document and TODO.md item it links, and
-the skill and docs/implementation/ companion for each technology you
-touch. Check that every question the section lists under "Needs answered
-first" is answered in docs/open-questions.md; if one is not, report it
-and stop. Follow AGENTS.md's rules throughout: logic in kyubi-core
-(D15), nothing leaves the machine without the egress review (D16),
-nothing on the wire names kyubi (D23). Hand Verus proof work to the
-verus-prover subagent. Never weaken a spec, never add to a trusted.rs
-without the user's approval, and write a docs/verification-ledger.md
-entry for every verification attempt. Record each question the milestone
-settles in docs/open-questions.md with its date. Commit each coherent
-change once `just ci` exits 0, naming only your paths, and move
-finished TODO.md items to Done with their evidence. The goal is met
-when: `just leak-test` exits 0 and its output shows it failing on a
-deliberately injected direct request and passing without it; `just e2e`
-shows an account logging in through the kyubi-tor helper; the egress
-decision's properties verify with their ledger entry written; the
-fingerprint golden tests pass; and `just ci` exits 0. Before claiming
-it, print `git log --oneline` for the milestone's commits and
-`git diff --stat` of any trusted.rs since the milestone began. Stop
-instead if a decision only the user can make blocks progress, after
-reporting it, or after 100 turns.
-```
+**State: done, 2026-12-02.** The egress route and account policy were
+verified first, on 2026-11-30 (`f762e34d1`). The blocking answers were
+recorded on 2026-12-01 (`52f3bf7e1`, D41 to D44). On 2026-12-01 came
+`kyubi-socks` (`6ddc05867`), the IPv4 family, link actions and helper
+restart rule (`5f6d14d9f`), the screen-capture exclusion and IPv4-only
+clients (`1607f48ce`), the leak harness (`4e3d606c1`), the ClientHello
+and header golden files (`463eac1a4`) and the inventory check against
+the code (`fa710f2d4`); on 2026-12-02 the redirect-hop rule
+(`0a2094adb`), the `kyubi-tor` helper with its supervisor and e2e tier
+(`0404d73b3`) and the supervisor's remaining decisions (`0e32129a5`).
+The ledger has the network decisions verified from 2026-11-30 to
+2026-12-02 and `kyubi-socks` on 2026-12-01. TODO.md Done, "The
+network-leak harness for D16 and D20, in-process tier", "The `kyubi-tor`
+helper with per-account SOCKS credentials" and "IPv4-only `direct`
+clients", give the evidence: `verdict=FAIL` for the injected leak and 5
+of 5 clean runs `PASS` (2026-12-01), `RAN tier=tor tests=2` in
+`just e2e` and `RAN tier=tor-live tests=1` for an onion homeserver
+(2026-12-02). Q35 and Q36 were answered from source on 2026-12-01, Q79
+on 2026-12-01 and Q90 on 2026-12-02; Q14 and Q76 are partly answered.
+Left from M4, all in [TODO.md](../TODO.md): "The `kyubi-tor` helper and
+its supervisor, what is left after M4", "The network-leak harness beyond
+its in-process tier", "IPv4-only `direct` clients, what is left", "The
+screen-capture exclusion beyond its first form" and "Network decisions
+not yet made".
 
 ## M5. Encryption complete
 
@@ -442,35 +430,36 @@ reporting it, or after 100 turns.
 - Q121 (the key request a pooled decryption can still queue; answered
   2026-12-02: accepted).
 
-**Goal.** Paste this into a Claude Code session in auto mode. It is the
-whole brief, because the goal text is also the first instruction:
-
-```text
-/goal Implement milestone M5 of kyubi as
-docs/milestones.md#m5-encryption-complete specifies. First read
-AGENTS.md, that milestone's section, every document and TODO.md item it
-links, and the skill and docs/implementation/ companion for each
-technology you touch. Check that every question the section lists under
-"Needs answered first" is answered in docs/open-questions.md; if one is
-not, report it and stop. Follow AGENTS.md's rules throughout: logic in
-kyubi-core (D15), nothing leaves the machine without the egress review
-(D16), nothing on the wire names kyubi (D23). Hand Verus proof work to
-the verus-prover subagent. Never weaken a spec, never add to a
-trusted.rs without the user's approval, and write a
-docs/verification-ledger.md entry for every verification attempt. Record
-each question the milestone settles in docs/open-questions.md with its
-date. Commit each coherent change once `just ci` exits 0, naming only
-your paths, and move finished TODO.md items to Done with their evidence.
-The goal is met when: `just e2e` exits 0 and its output shows the E2EE
-scenarios passing: two accounts verify each other, a backup restores on
-a new device, MSC4268 shares history on invite, and the local key pool
-lets the second account decrypt and shows the shared-key badge; the
-key-pool policy verifies with its ledger entry written; and
-`just ci` exits 0. Before claiming it, print `git log --oneline` for
-the milestone's commits and `git diff --stat` of any trusted.rs since
-the milestone began. Stop instead if a decision only the user can make
-blocks progress, after reporting it, or after 120 turns.
-```
+**State: done, 2026-12-03.** On 2026-12-02 the owner recorded D46
+(`a56ef4aba`), and accounts gained cross-signing, recovery, SAS and
+MSC4268 invites (`d42f4bb9c`), verification of another user in a DM
+(`f0f73ec83`), the verified pending invites and verification actions
+(`20993a843`), the verified key-pool policy (`be7586ee6`) and the local
+key pool with its badge and confirmation (`6d2e910d3`). The
+coordinator's decisions moved into the core the same day (`d8ffb286d`,
+`7aa8ac51c`) and its bookkeeping on 2026-12-03 (`9f13ca55b`,
+`4f2df3e5e`), each with its ledger entry. TODO.md Done holds "Encryption
+at the account actor, milestone M5 without the key pool", "Verification
+with another user in a DM", "The local key pool between accounts of one
+profile", "Verification steps and invites through the core", "The key
+pool's remaining shell choices, into the core" and "The key-pool
+coordinator's row bookkeeping into the core". The exit condition's
+scenarios are T1a tests in `crates/kyubi-e2e/tests/e2ee.rs`: two users
+verify each other, a second device recovers from the backup, MSC4268
+shares history on invite, and the key pool decrypts for another account
+of the profile; the T1b test
+`two_accounts_send_read_and_pool_keys_in_their_own_panels` asserts the
+shared-key badge. The full `just e2e` of 2026-12-02 printed
+`RAN tier=real tests=14` and `RAN tier=gui tests=1`. Q10 and Q34 were
+answered on 2026-12-02; Q12 is not settled, because kyubi has no OAuth
+login to measure (its entry, 2026-12-07); Q122 is still open. Left from
+M5, all in [TODO.md](../TODO.md): "Encryption in the UI", "The per-row
+backup fetch of `encryption.backup_download = once-and-per-message`",
+"Tests for the key pool's rejected-token and own-decryption paths",
+"Cross-verifying own accounts, off by default", "Verification with a
+user who shares no DM room" (Q124), "MSC4268 history to an invitee that
+has not fetched the inviter's identity" (Q123), and the E2EE scenarios
+beyond the T1a ones, in "The end-to-end harness".
 
 ## M6. First usable release
 
@@ -511,6 +500,82 @@ blocks progress, after reporting it, or after 120 turns.
 - Q106 (HEIC and AVIF attachments);
 - Q112 (the EXIF parser).
 
+**State: under way since 2026-12-03, not done on 2026-12-18.** The six
+blocking questions were answered on 2026-12-03 (`aa9d12534`). The owner
+changed the scope twice. On 2026-12-06 (`4a3cf0d2b`) the room list's
+thread-count badge (TH-6, TH-7) and the MSC4238 pinned read marker left
+the first release, and the polls create dialog and its key bindings
+stayed in it. On 2026-12-12 (`192fb8f54`) the verified islands left M6.
+Each deliverable stands as follows.
+
+- **The first-release features: built, not finished.** All five
+  first-release modules were built on 2026-12-03: threads (`4687689bb`),
+  spaces (`a5fe462cf`), polls (`dd2fc2e72`), and pins and reporting
+  (`c04feed95`). Reporting is complete (TODO.md Done, "Reporting: the
+  rest of the module"), and so are the polls module's first-release
+  items (TODO.md Done, "The polls module's first-release items",
+  2026-12-06). Open: "Threads: the rest of the module", "Spaces: the
+  rest of the module", "Pinned events: the rest of the module", "The
+  polls module, what is left after 2026-12-06" and "The rest of the
+  module UI", under *Feature modules* in [TODO.md](../TODO.md).
+- **Panels finished: in part.** Drops, previews and the drag of a whole
+  tab group were specified, audited and verified on 2026-12-17 (D99,
+  D100, D102; ledger "Drops and previews, verified" and "Drops and
+  layout tree (a whole tab group, D102), verified"), and the left dock
+  became the navigator's sidebar the same day (D94; TODO.md Done, "The
+  navigator's sidebar"). Open: "Named layouts", "A workspace as its
+  description, for saving" and the items of the owner's notes of
+  2026-12-18 (D104) under *Workspace*; "Moving a group to a centre that
+  shows only the start panel" and "The layout in the shell, what the
+  audit found" under *Verified core*.
+- **Accessibility: the pass is done; items remain.** The accessibility
+  pass and `kyubi-ctl a11y` were built on 2026-12-03 (`532bd0044`;
+  TODO.md Done, "The accessibility pass and its out-of-process checks"),
+  and the a11y tier runs in CI on every landing and nightly
+  (`a11y-linux.yml`). Open: every item under *Accessibility* in
+  [TODO.md](../TODO.md), among them the split dividers as `Splitter`s,
+  the live-region announcer, masked inputs for login, the in-process
+  contract layer (Q75) and Orca's flat review (Q131).
+- **The rest of the verified components: most are verified, the rest and
+  the audit's findings are open.**
+  [verification.md's summary](verification.md#summary) lists 44
+  components, each with ledger entries; `kyubi-core`'s trusted module is
+  still empty. The one-time audit of every specification proved before
+  D89 (2026-12-16,
+  [audits/2026-12-16-core-specs.md](audits/2026-12-16-core-specs.md))
+  found specifications that say the wrong thing and shell code that
+  departs from the design. Open, under *Verified core* in
+  [TODO.md](../TODO.md): "Every other verified component" (the smaller
+  decisions), "Specifications that say the wrong thing, from the
+  one-time audit", "Fable's second look at the high-stakes specs of the
+  one-time audit", each audit batch's item, the items for the
+  verus-specifier and verus-prover, and the shell tasks that call
+  verified decisions ("Matrix links in the shell", "Timed delays in the
+  shell", "Hint mode in the shell", "Callers for the components verified
+  without one").
+- **The release-artifact check: done.** Built on 2026-12-03
+  (`512a6dc19`), it passes in CI (`release-check.yml` runs 47748442497
+  and 48941235629) and passed locally on 2026-12-14 (TODO.md Done, "The
+  release-artifact check's local run"). Open: "Build paths in a release
+  binary", under *Testing and automation*.
+
+Of what M6 closes, the test layers item is done (TODO.md Done, "The test
+layers in testing-and-automation.md as `just` recipes", 2026-12-06),
+with "What the test layers still lack" open, and the `kyubi-ctl` item is
+done (TODO.md Done, "The automation endpoint and `kyubi-ctl`", closed
+2026-12-12), with "kyubi's single-instance lock on `<data>`" open. Of
+the questions, Q89 was answered on 2026-12-03, Q47 on 2026-12-06, and
+Q44, Q48, Q88, Q108 and Q109 on 2026-12-14; Q11 (NVDA answered on
+2026-12-03, Orca split into Q131) and Q49 are partly answered.
+
+Against the exit condition on 2026-12-18: the release-artifact check
+passes on a release build; the accessibility checks pass in CI;
+`just verify` passes in CI on every landing, and every component in the
+summary has ledger entries, but components and corrections are still
+open; every commit on `master` has passed CI whole since D93
+(2026-12-17); and the first-release rows are built but not finished. The
+condition is not met.
+
 **Goal.** Paste this into a Claude Code session in auto mode. It is the
 whole brief, because the goal text is also the first instruction:
 
@@ -540,3 +605,15 @@ print `git log --oneline` for the milestone's commits and
 instead if a decision only the user can make blocks progress, after
 reporting it, or after 150 turns.
 ```
+
+## After M6
+
+No milestone after M6 is defined. The work planned for after the first
+release is in [TODO.md](../TODO.md), under
+*Planned features and exploratory plans*, with a plan for each in
+[plans/](plans/README.md), and in "Verified islands in the shell crates"
+under *Verified core*. The owner's notes of 2026-12-18 added items there
+that are not yet placed in or after M6: images in the timeline and the
+media design, a log viewer, a profile switcher, the window's
+user-visible words and context menus. All but the context menus have a
+proposed plan in [plans/](plans/README.md) since that day (`cf4b70523`).

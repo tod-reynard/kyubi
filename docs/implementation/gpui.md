@@ -10,16 +10,20 @@ of kyubi's design. Where this document and the skill disagree on a kyubi
 matter, this document and the design records it links win. Where they
 disagree on what GPUI does, the pinned source wins, as the skill says.
 
-Status: **design only**. No code exists. Everything here is **proposed**
-unless it names an accepted D-record. Status words follow
+Status: **built in part**, checked 2026-12-18. `kyubi-ui` holds the GPUI
+shell since milestone M1 (2026-11-30) and the feature crates' views
+since 2026-12-03 ([milestones.md](../milestones.md)); drift between this
+file and the code is fixed in the same commit that finds it
+([AGENTS.md, Skills](../../AGENTS.md#skills)). A convention here is
+**proposed** unless it names an accepted D-record. Status words follow
 [AGENTS.md](../../AGENTS.md#changing-the-design). The design itself is
 in [ui-and-keyboard.md](../ui-and-keyboard.md),
 [architecture.md](../architecture.md) and
 [testing-and-automation.md](../testing-and-automation.md). This document
 links to them rather than restating them, and states only what an
 implementer needs at the keyboard. Snippets are illustrative and
-**unchecked against a compiler**. The kyubi types and `kyubi-core`
-functions they call are not designed yet.
+**unchecked against a compiler**, and the kyubi types and `kyubi-core`
+functions they call may differ from those in the code.
 
 ## Contents
 
