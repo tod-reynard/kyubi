@@ -140,7 +140,8 @@ over the swatch.
 
 - **Interface and timeline copy:** **Source Sans 3** (SIL OFL-1.1,
   bundled in `crates/kyubi-ui/assets/fonts/` per D91). Default body size
-  is 13.5 px (`line-height: 1.44`, reading column capped at 760 px).
+  is 13.5 px (`line-height: 1.44`). The timeline uses the panel's whole
+  width (D104, 2026-12-18; the mockups still cap it at 760 px).
 - **Addresses, code, timestamps, shortcuts, counters:**
   **Source Code Pro** (SIL OFL-1.1, bundled per D97) with
   `tabular-nums`, matching Source Sans 3's vertical proportions

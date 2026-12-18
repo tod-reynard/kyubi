@@ -2662,7 +2662,7 @@ The parts of the proposal that show the plans in
 [docs/plans/](plans/README.md) are not decided by this record, and the
 other proposals stay in the repository as what was considered.
 
-### D92. Matrix IDs are shown where names could be mistaken (accepted)
+### D92. Matrix IDs are shown where names could be mistaken (accepted; the composer's user-ID chip and a direct message's address superseded by D104 on 2026-12-18)
 
 The owner asked for it on 2026-12-17: accounts, people and rooms may
 share display names, so where that would mislead, the window draws the
@@ -2924,7 +2924,7 @@ Reason: the owner's mockup. Which of two edges is nearest, and what a
 drop on one's own group means, are the rules a shell gets wrong
 silently.
 
-### D101. The `kyubi` keymap preset is the default (accepted)
+### D101. The `kyubi` keymap preset is the default (accepted; digit chords, `secondary-p` and `secondary-t` amended by D104 on 2026-12-18)
 
 The owner asked for it on 2026-12-17, adopting the default table of
 [keybindings-and-actions.md](plans/keybindings-and-actions.md) and
@@ -3017,3 +3017,55 @@ causing stale checkouts and surprise pulls. Updating local `master`
 before pushing keeps the main checkout in step with `origin/master`
 while preserving D93's rule that every commit on `master` passed CI as
 it is.
+
+### D104. The owner's notes of 2026-12-18: the composer, the timeline's width and the `kyubi` preset's digit chords (accepted)
+
+The owner wrote these down on 2026-12-18 in a list of notes on the
+running app. The rest of that list is in [TODO.md](../TODO.md) and in
+Q344 to Q348.
+
+- **The composer drops the user-ID chip.** Once a draft hides the
+  placeholder, no chip with the account's user ID stands before it. The
+  composer's avatar and account colour, and the status bar's user ID,
+  name the account. The chip read as a mention pill and said again what
+  both already say. This supersedes D92's clause "once a draft hides it,
+  the account's user ID stands before the draft"; the rest of D92
+  stands.
+
+- **A direct message's composer names its people.** In a room the
+  account marks as direct, the placeholder names the user IDs of the
+  other members in place of the room's alias or room ID. Every other
+  room keeps D92's address.
+
+- **A timeline uses its panel's whole width.** Rows are not capped at a
+  reading measure (760 px since D91's Suzuri pass).
+
+- **The `kyubi` preset's digit chords** (D101), written as the owner
+  wrote them, with `ctrl` as `secondary` the way the preset writes its
+  other platform chords:
+
+  | Keys | Action |
+  |---|---|
+  | `secondary-1` … `secondary-9` | the n-th space tab of the navigator |
+  | `alt-1` … `alt-9` | the n-th room of the space the navigator shows |
+  | `secondary-alt-1` … `secondary-alt-9` | the n-th tab of the focused tab group |
+  | `secondary-shift-1` … `secondary-shift-9` | the n-th tab group of the centre (`workspace::FocusGroup`, which had `secondary-1` … `secondary-9`) |
+
+  What counts as the n-th space and room, and where each chord holds in
+  text, is Q344. The `vim-like` and `standard` presets keep
+  `secondary-1` … `secondary-9` for the groups.
+
+- **`secondary-p` opens the palette** in the `kyubi` preset, beside
+  `secondary-shift-p` and `f1`. Inside the palette's input it keeps
+  meaning the previous entry.
+
+- **`secondary-t` opens a new-tab panel** in the focused tab group: a
+  preview panel listing everything that opens in a tab (rooms, settings,
+  the account manager, the other views), with a filter, so that a user
+  can work without the navigator's sidebar. Whether a split opens it
+  too, in place of a second view of the same room, is Q348.
+
+Reason: the owner's choices. The chip, the width cap and the room ID in
+a direct message's placeholder cost space or read wrongly in use; the
+digit chords give each level of the navigation (space, room, tab, group)
+its own modifier.

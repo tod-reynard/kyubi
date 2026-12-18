@@ -641,6 +641,135 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       and a live session, with what a platform IME does on a focus move
       checked by hand or recorded as untested.
 
+- [ ] The composer as D104 has it
+      ([D92, D104](docs/architecture.md#decision-records)). Today the
+      composer draws the account's user ID as a bordered chip while a
+      draft is typed (`composer`'s row in
+      `crates/kyubi-ui/src/workspace/timeline_view.rs`), which reads as
+      a mention pill, and a direct message's placeholder names the
+      room's alias or room ID (`composer_hint`, from
+      `RoomEntry::address`). Intended outcome: no chip; in a room
+      `RoomEntry::direct` marks, the placeholder names the other
+      members' user IDs, handed to the window as text like `address`
+      (D92: drawn, never in a label, snapshot or log). How many it names
+      before it shortens to "and N more" is chosen when built. Done when
+      a view test shows a draft with no chip and a direct room's
+      placeholder with its member's user ID and no room ID.
+
+- [ ] Timelines use their panel's whole width
+      ([D104](docs/architecture.md#decision-records)). Rows are capped
+      at `MEASURE` (760 px) in `row_frame` and the row buttons
+      (`crates/kyubi-ui/src/workspace/timeline_view.rs`), which leaves a
+      wide panel's right side empty. Intended outcome: the cap goes, the
+      row buttons stay at the row's right edge, and the Suzuri mockups
+      ([docs/design/](docs/design/README.md)) drop the 760 px column.
+      Done when a view test of a wide panel finds a long message
+      wrapping at the panel's width.
+
+- [ ] The timeline's hover background lags (the owner, 2026-12-18),
+      where the room tree's is at once. Cause, read in the source on
+      2026-12-18 and not yet confirmed by a test: the hover style is on
+      the row's inner frame (`row_frame` in
+      `crates/kyubi-ui/src/workspace/timeline_view.rs`), which has no
+      `.id()`. In gpui-pre 0.3.14 a div keeps hover state, and notifies
+      its view on a mouse move, only when it has an id
+      (`src/elements/div.rs`, the `MouseMoveEvent` listener and
+      `hover_state`); without one the hover is only re-evaluated when
+      something else repaints the window. The room tree's rows have the
+      id and the hover on one element. Intended outcome: the hovered
+      element has an id (or the style moves to the outer row, which has
+      one), and own and mention rows, which get no hover today, get one.
+      Every notify re-renders the whole `Workspace` entity, so measure a
+      hover in a long timeline beside a second panel after the fix
+      ([plans/performance-and-responsiveness.md](docs/plans/performance-and-responsiveness.md)).
+      Done when a view test that moves the pointer onto a row finds its
+      hover background drawn without any other notify, and the live app
+      shows it at once.
+
+- [ ] A timeline's selection shows only while the timeline has focus
+      (the owner, 2026-12-18). The selected message keeps its
+      background, teal edge and buttons when focus moves to the composer
+      or another panel (`TimelineUi.selected`, drawn regardless of focus
+      in `crates/kyubi-ui/src/workspace/timeline_view.rs`), while the
+      navigator draws its selection only when focused. Proposed outcome:
+      the selection is kept, so `j`/`k` resume from it and a reply still
+      names its message, but drawn only while the timeline panel has
+      focus, with the snapshot saying so. Done when a view test moves
+      focus to the composer and to another panel and finds no selection
+      drawn, and back again finds it where it was.
+
+- [ ] Tabs lead with the room's avatar
+      ([docs/design/README.md](docs/design/README.md), the D92 section:
+      "Tabs lead with 16 px room avatars ... plus a 13 px account avatar
+      when tabs mix accounts"). The tab bar draws the account's avatar
+      for a room's panel (`crates/kyubi-ui/src/workspace/chrome.rs`).
+      Done when a view test of a group with two rooms of one account
+      finds each tab's room avatar (its fallback when it has none), and
+      one with two accounts finds the account avatar too.
+
+- [ ] A subspace's avatar lines up in the room tree
+      ([Q345](docs/open-questions.md#for-the-user)). The chevron and its
+      gap push a subspace's avatar 19 px right of a room's at the same
+      depth, while depth indents by 14 px
+      (`crates/kyubi-ui/src/workspace/navigator_view.rs`). Waits on
+      Q345's choice of fix. Done when a view test finds every avatar of
+      one depth at one x, and a child's one step right of its
+      subspace's.
+
+- [ ] The digit chords and `secondary-p` of D104
+      ([D104](docs/architecture.md#decision-records),
+      [Q344](docs/open-questions.md#for-the-user)). `secondary-1..9`
+      choose a space tab, `alt-1..9` a room of the shown space,
+      `secondary-alt-1..9` a tab of the focused group, and
+      `secondary-shift-1..9` a centre group (moved from
+      `secondary-1..9`, `GROUP_KEYS` in
+      `crates/kyubi-ui/src/keymap.rs`), in the `kyubi` preset only;
+      `secondary-p` opens the palette. Each needs its action (with
+      arguments for `kyubi-ctl do`), its palette entry and its row in
+      [The kyubi preset](docs/ui-and-keyboard.md#the-kyubi-preset).
+      Waits on Q344 for what is counted and whether they hold in text.
+      Done when the keymap tests pin each chord in the `kyubi` preset,
+      the other presets keep `secondary-1..9` for groups, and a view
+      test switches space, room, tab and group by digit.
+
+- [ ] The new-tab panel (`secondary-t`,
+      [D104](docs/architecture.md#decision-records)). A preview panel in
+      the focused group listing everything that opens in a tab (the
+      profile's rooms and threads, settings, the account manager, the
+      log and the other views), with a filter, opening what is chosen in
+      its place, so the window can be used without the navigator's
+      sidebar. It overlaps the start panel (recent contexts, not drawn
+      yet) and the proposed quick switcher (`switcher::Open`, not built;
+      in the keybinding item under Planned features): settle whether it
+      is one view with them before building. Whether a split opens it is
+      [Q348](docs/open-questions.md#for-the-user). Done when
+      `secondary-t`, its action and palette entry open it, a view test
+      opens a room and the settings from it, and its snapshot lists what
+      it offers without Matrix identifiers (D25).
+
+- [ ] A second panel on a room resets the first one's list. Read in the
+      source on 2026-12-18, not yet seen in the app: opening a room that
+      another panel shows makes the actor resend its rows as a `Reset`
+      (`resend` in `crates/kyubi-matrix/src/account/actor.rs`), and the
+      window applies the batch to every panel's `ListState` of that room
+      (`crates/kyubi-ui/src/workspace/timeline_list.rs`), so the panel
+      already open may lose its scroll position. Done when a view test
+      opens a room scrolled back in one panel, opens it in a second, and
+      finds the first still where it was.
+
+- [ ] A profile switcher in the title bar
+      ([Q347](docs/open-questions.md#for-the-user),
+      [D37, D79](docs/architecture.md#decision-records)). Asked for by
+      the owner on 2026-12-18: between the app's name and the palette,
+      showing the window's profile on a colour drawn from its name,
+      switching to another profile, with unique profile names and each
+      profile's layout saved. Waits on Q347 (what switching does to the
+      window and whether hidden profiles keep running). Done when the
+      switcher has its action, key and palette entry, a view test
+      switches profile and back with each layout restored, and the
+      switcher's colour comes from the shared palette (see the theme
+      palette item under Design language).
+
 ## Design language
 
 - [ ] The rest of Suzuri's window
@@ -691,6 +820,23 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       taskbar on Windows and the start panel draws the mascot as a
       bundled resource, never fetched
       ([D23, D98](docs/architecture.md#decision-records)).
+
+- [ ] One hashed palette for people, rooms, spaces and profiles (the
+      owner, 2026-12-18). The theme's `user_colors`
+      ([User colours](docs/ui-and-keyboard.md#user-colours),
+      `Tokens.users` in `crates/kyubi-ui/src/theme.rs`, chosen by
+      `kyubi_core::theme::user_colour`) colours sender names and
+      people's fallback avatars, while rooms and spaces without an
+      avatar get one fixed surface colour (`avatars.rs`), and the design
+      asks for hue-hashed initials
+      ([docs/design/README.md](docs/design/README.md)). Intended
+      outcome: the field is renamed for what it is (a palette of hashed
+      colours, not the users'), the same core choice colours rooms',
+      spaces' and people's fallback avatars and the profile switcher's
+      background (Q347), and theme files with the old name still load
+      with a diagnostic. Done when a view test finds a room's and a
+      space's fallback avatar coloured from the palette by their seed,
+      and the theme docs and `docs/design/themes/` use the new name.
 
 ## Accessibility
 
@@ -1192,6 +1338,25 @@ What M6 built is under Done. What is left of the rules in
       is used; D73 changes by a new record. Done when a test that drops
       the network and restores it sees `Offline`, `Syncing` and a
       return.
+
+- [ ] Accounts come back after a lost network or a sleep (the owner,
+      2026-12-18: kyubi does not recover from either). Read in the
+      source on 2026-12-18: the actor calls `SyncService::start` once
+      (`crates/kyubi-matrix/src/account/actor.rs`) and builds it without
+      offline mode, and in matrix-sdk-ui 0.20.0 any sync error sets
+      `State::Error` and ends the service's loop, which the caller must
+      start again (`src/sync_service.rs`, its module docs); kyubi only
+      watches the state, so after one error the account stays in `Error`
+      for good. `kyubi-platform` has no hook for resume from sleep or a
+      network change. Intended outcome: a core decision, with its
+      delays, on when an account in `Error` starts its sync again (and
+      when it gives up and asks), the shell restarting it, a restart on
+      resume and on a network change where the platform tells us, and
+      nothing of this crossing a Tor account's route (D6). Goes with the
+      outage item above (offline mode or telling a network failure
+      apart, D73). Done when the harness drops an account's network and
+      restores it and the account syncs again without a restart of
+      kyubi.
 
 - [ ] The layout in the shell, what the audit found (audit batches
       [L1](docs/audits/2026-12-16-core-specs/L1.md) and
@@ -4310,6 +4475,19 @@ What M6 built is under Done. What is left of the rules in
   an agent that is neither role for them, and every survivor of that run
   has gone to the verus-specifier the same way.
 
+- [ ] Rewrite the code `-V check-api-safety` shaped
+      ([D75](docs/architecture.md#decision-records)). Since the flag
+      went, `for` loops, indexing, `?` and `vec!` are allowed in
+      verified code again, but the core still has the `while` loops and
+      other rewrites the flag forced, kept "until a change touches it".
+      The owner asked on 2026-12-18 to rewrite it on purpose, after the
+      audit findings (the audit items above). Intended outcome: module
+      by module, a frozen spec left unchanged, the exec code written as
+      plain Rust where Verus accepts it, each proof passing again and
+      each attempt in the ledger. Done when no `while` loop or other
+      flag-shaped construct remains that plain Rust could replace, with
+      the list of those kept and why.
+
 ## Testing and automation
 
 - [ ] A settings file in TOML can panic the parser instead of being
@@ -4789,6 +4967,53 @@ What M6 built is under Done. What is left of the rules in
       plain data and belongs in `kyubi-core` (D15): it waits on
       [Q322](docs/open-questions.md#for-the-user) and then a specifier.
       Done when the design says which, and the navigator does it.
+
+- [ ] Kani on the code no proof covers
+      ([testing-and-automation.md §9](docs/testing-and-automation.md),
+      [Q84](docs/open-questions.md#for-the-user)). The owner listed Kani
+      model checking on 2026-12-18. Q84 (a Linux-only job, since Kani's
+      install guide lists no Windows build) is still open, and §9 calls
+      Kani a candidate. Intended outcome: Q84 answered, the functions
+      worth bounded checks chosen (unverified parsers and conversions in
+      the shell first), and a CI job running the harnesses. Done when
+      the job runs on CI with at least one harness per chosen crate and
+      its findings are recorded.
+
+- [ ] A ledger of unexpected check failures (the owner, 2026-12-18). The
+      verification ledger records proof attempts; nothing records when a
+      test, a property test, a fuzzer or a type check failed against the
+      agent's expectation, or what the failure revealed, though several
+      items here each note one such failure. Intended outcome: a ledger
+      beside [verification-ledger.md](docs/verification-ledger.md) with
+      a short entry per unexpected failure (check, kind, what it caught:
+      a real bug, a wrong test, a flake, an environment fault), an
+      AGENTS.md rule that agents add one in the commit that deals with
+      it, and a periodic summary of which checks prevent bugs. Done when
+      the ledger and its rule exist (AGENTS.md stays under its byte
+      limit) and the first entries are in.
+
+- [ ] A ledger of bugs found (the owner, 2026-12-18). Beside the failure
+      ledger: each bug found in kyubi, however it was found (a check, an
+      audit, the owner in the app), with the check that would have
+      caught it earlier, so that the choice of checks rests on evidence.
+      The verification ledger's field for exec bugs a failed proof
+      exposed, and the audits' "what it has caught so far", are the
+      nearest records today. Done when the ledger, its AGENTS.md rule
+      and the bugs of this file's open items since 2026-12-18 are in it.
+
+- [ ] Audit the dependencies against a written acceptance rule (the
+      owner, 2026-12-18). The owner's leaning: accept a dependency with
+      unsafe or C code beneath it when it is large, actively maintained
+      and itself audited (matrix-rust-sdk is the case: replacing it for
+      purity would be worse), and replace a small or unmaintained crate
+      with kyubi's own verified, pure-Rust code. Intended outcome: the
+      rule written into [dependencies.md](docs/dependencies.md)'s
+      supply-chain policy as proposed, each locked crate of both
+      workspaces sorted by it (with cargo-deny and cargo-vet's data),
+      the crates to replace listed here, and a dated research note in
+      `docs/research/` on which crates are formally verified and whether
+      any fits kyubi. Done when the rule, the sorted list and the note
+      exist.
 
 ## Feature modules
 
@@ -8315,6 +8540,56 @@ choices as `D`-records.
       in Verus, and T1a/e2e tests verify passphrase unlock/migration,
       encrypted `KYL1` logs + authenticated `kyubi logs`, cryptographic
       lock teardown, and opaque SQLite files on disk.
+
+- [ ] Images in the timeline, at least as previews (the owner,
+      2026-12-18). No media but avatars is fetched yet; the item
+      "Previews and media ask the core first" gates every fetch on
+      `media_loads`. Intended outcome: an image message shows a
+      thumbnail (decoded off the UI thread, passed to `img()` as bytes,
+      never a URL), held back as `privacy.media.autoload` and Q160 say,
+      opening in the media viewer (`timeline::OpenPrimary`). Done when a
+      view test shows a test image's thumbnail, and its placeholder when
+      loads are off.
+
+- [ ] Write the media design (the owner, 2026-12-18) as a design
+      document, raising Q-numbers for what it cannot settle: video
+      previews; downloads and where they go; blurring and spoilers as a
+      scoped setting (always show, always blur, or honour what the
+      sender set, by the media-spoiler MSC, to be identified and checked
+      against spec.matrix.org); galleries; runs of consecutive uploads
+      laid out as one gallery using the panel's width and height; and a
+      per-room media browser, as its own panel or in the panel's sidebar
+      in place of the member list. It goes through the egress review
+      (D16) for every fetch it adds. Done when the document is linked
+      from architecture.md's requirements table and its items are here.
+
+- [ ] A log viewer (the owner, 2026-12-18). `workspace::OpenLog` opens a
+      `Log` panel that shows only "No log records". Intended outcome: a
+      panel (in the centre or the bottom dock) listing the in-memory
+      records' outline, filtered by level, event name, account
+      (`acct-id`) and time, with "copy selected as JSONL". What it shows
+      and copies follows D22 and D74: event names and field names by
+      default, values only as `kyubi logs` would show them. Done when a
+      view test filters a session's records and copies two as JSONL
+      lines that hold no Matrix identifier.
+
+- [ ] Context menus (the owner, 2026-12-18). Nothing opens on a right
+      click (no `MouseButton::Right` handler in `kyubi-ui`); the
+      keybinding item above lists "a context menu" for messages only.
+      Intended outcome: a menu on a message, a room, a space tab, a tab
+      and a member, each listing the actions that already exist for it
+      with their keys, opened by a right click, `shift-f10` and the menu
+      key (D25). Done when a view test opens each by key and by click
+      and runs an action from it.
+
+- [ ] Bring the documents up to date with the repository (the owner,
+      2026-12-18). [docs/milestones.md](docs/milestones.md) still says
+      "M1 is next" while M6 is under way, and other status lines may be
+      as old. Intended outcome: each document's status lines and "built"
+      notes checked against the code and the Done list, and corrected.
+      Done when milestones.md gives each milestone's state with its
+      date, and the other documents' status lines have been read against
+      the code.
 
 ## Done
 
