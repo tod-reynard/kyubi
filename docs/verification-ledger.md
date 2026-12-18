@@ -32627,8 +32627,18 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   The same push's clippy stage (check run 50398854366) failed on two doc
   words and the `keeps` stub's `len() == 0`, fixed in the next commit
   ([check-ledger.md](check-ledger.md)). The audit ran 22:31:55 to
-  22:39:21 UTC; the amendment was written from about 22:40 to 22:55 UTC,
-  its commit and runs are below.
+  22:39:21 UTC; the amendment was written from about 22:40 to 22:51 UTC
+  (commit `3e24d048a`). Its check-verus run 50405628722 gave, for
+  `kyubi-core`, 4463 verified and 30 errors, every error again a
+  postcondition of `log_filter`: the four exec functions and 26 of the
+  28 lemmas. `lemma_lv11_groups_written_out` verified with its empty
+  body, as `lemma_lv13_a_word_reads_name_and_target` does: Verus unfolds
+  `spec_keeps` over a query of two literal terms. It still counts as a
+  second statement, since it states the grouping key by key without
+  `spec_group`, so a wrong `spec_group` or `spec_keeps` fails it. The
+  run was cancelled after that stage. Its check run 50405628931 failed
+  only on `kyubi-ui` clippy findings in the implementer's files;
+  `kyubi-core` gave none.
 - **Exec bugs a failed proof exposed**: none. No body is written.
 - **Second statements**: LV-1 `lemma_lv1_terms_are_the_runs`,
   `lemma_lv1_join_splits_back`, `lemma_lv1_examples` and `parse`'s
