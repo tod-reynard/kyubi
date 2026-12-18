@@ -19,6 +19,11 @@ otherwise; SDK and GPUI facts were inspected in the locked registry
 sources (`gpui-pre` 0.3.14, `gpui-component` 0.11.0, `matrix-sdk`
 0.20.0, `ruma-common` 0.21.0, `image` 0.25.10).
 
+The media, profile switcher, log viewer and terminology plans were
+written on **2026-12-18** for the owner's notes of that day. Unlike the
+earlier plans, their questions have `Q`-numbers (Q346, Q347 and Q349 to
+Q362), and their facts were checked on that date.
+
 ## Index
 
 | Plan | Scope | Core / Verus impact | Touches existing decisions |
@@ -36,6 +41,10 @@ sources (`gpui-pre` 0.3.14, `gpui-component` 0.11.0, `matrix-sdk`
 | [Keybindings and actions](keybindings-and-actions.md) | Fully remappable scoped keybindings (per room via opaque `keymap_scope`), inline palette rebinding, VS Code-style `when` clauses, Zed-style orthogonal `keymap.base` (`Kyubi`, `VSCode`, `Chat`, `Emacs`, `Tmux`, `i3`, `None`) + `keymap.modal` (`Off` / full `Vim` / `Helix` composer) | `kyubi-core::settings` trusted-scope gate; `kyubi-core::keys` conflict checks (`KT-12`..`KT-18`); `kyubi-core::modal` (`MD-1`..`MD-5`) | **Supersedes D28** (and refines D50) if `Kyubi` becomes default base with orthogonal full `Vim`/`Helix` modal layer; extends D9, D25 |
 | [Configuration ergonomics](configuration-ergonomics.md) | Cross-platform XDG directories, granular CLI path flags, TOML default format, complete JSON Schemas and standalone `kyubi config check <file>` with Vim `:make` output | `kyubi-core::dirs` precedence rules (`DR-1`..`DR-6`) | Keeps D9/D40 three-format parity and D20 no-env-network rule; changes default `new_file_format` to `toml` |
 | [On-device data security](on-device-data-security.md) | Stronger per-platform OS keyrings (macOS Data Protection Keychain, Linux `oo7` Secret Portal, Windows optional TPM wrap), first-class passphrase mode (`keys.enc`), optional auto-lock, per-platform memory hardening, full SQLite page encryption (`SQLite3MultipleCiphers`), and encrypted opt-in logs (`KYL1`) + hardened in-memory logs | `kyubi-core::lock` state machine & `UnlockedPermit` (`LK-1`..`LK-8`); `kyubi-core::storage` KDF bounds, migration, SQLite path & log framing gates (`ST-18`..`ST-23`) | Implements D74; extends D14, D22, D25, D32, D35; preserves D5 two-workspace split |
+| [Media](media.md) | Image and video previews, saving, blur and spoilers as a scoped setting (MSC4193, MSC3725), galleries for runs of uploads and MSC4274, the media viewer, a per-room media browser; Q349 to Q355 | `kyubi_core::media::gallery` layout and a spoiler-mark reader; every fetch through `media_loads` (EG-24, EG-27) | Extends D16 (no new destination), D25; reads `m.media_preview_config` (released in v1.20) |
+| [Profile switcher](profile-switcher.md) | The title bar's profile switcher: switching in place or opening the profile's window, hidden profiles running or not, per-profile layouts, a colour from the name; options for Q347, and Q356, Q357 | the workspace replaced whole on a switch; hidden profiles started and stopped through the startup schedule | Keeps D37 and D79; would supersede configuration.md's `profile::Switch`; D11, D42, D62 |
+| [Log viewer](log-viewer.md) | The `LogViewer` panel over the redacted in-memory ring: outline rows, values revealed by field name, a Logcat-like filter, "copy selected as JSONL"; Q358 to Q361 | `kyubi_core::log_filter` query parser and matcher reading no value | Follows D22, D33, D36, D74, D25; works without Q113 |
+| [Terminology](terminology.md) | How Vim, Neovim, Emacs, VS Code, Zed, Helix, tmux, i3 and others name windows, splits, tabs and docks, and the user-visible words recommended for kyubi; for Q346, and Q362 | none | Glossary unchanged until Q346 is answered |
 
 ## Reading order and connections
 
