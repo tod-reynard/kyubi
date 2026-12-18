@@ -3017,6 +3017,26 @@ document in brackets at the end of an entry is the one that raised it.
   something else? The navigator's sidebar (D94) and the timeline's
   member sidebar keep "sidebar" either way. [plans/terminology.md; Q346]
 
+- **Q363. The dependency acceptance rule.** Accept or adjust the rule
+  proposed on 2026-12-18 in
+  [dependencies.md](dependencies.md#acceptance-rule), written from the
+  owner's leaning of the same day: accept a crate with unsafe or C
+  beneath it when it is large, active and audited; replace a small or
+  stale one with kyubi's own verified code where D15's placement test
+  allows. Three points need the owner's word. (1) The thresholds: active
+  within 12 months, large at 1,000,000 downloads in 90 days or 200
+  reverse dependencies or a team-run project of 20,000 lines, audited by
+  an imported cargo-vet audit or a third-party audit at most five years
+  old. (2) Whether an audit of one layer counts for its stack: no
+  published audit of matrix-sdk or matrix-sdk-crypto was found, only
+  vodozemac's (2022), so the owner's own example lands in "accept, audit
+  pending", which the rule still accepts. (3) Whether `deny.toml` should
+  set `unmaintained = "all"`, which would fail `just deny` today on ten
+  transitive crates until each is ignored with a reason. The sorted list
+  is in
+  [research/2026-12-18-dependency-audit.md](research/2026-12-18-dependency-audit.md).
+  Code depends on none of it yet; an answer becomes a D-record.
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
