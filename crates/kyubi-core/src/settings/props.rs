@@ -19,9 +19,9 @@ use super::fold::{
 };
 #[cfg(verus_only)]
 use super::layer::{
-    Facts, Ignored, LayerKey, LayerModel, MetaModel, Permit, Scope, Source, applies, in_scopes,
-    key_rank, lemma_key_rank_is_injective, lemma_sr7_scope_major, lemma_sr7_sources_apply_in_order,
-    narrower, permitted, scope_rank, spec_permits,
+    CondSet, Facts, Ignored, JoinRule, LayerKey, LayerModel, MetaModel, Permit, Scope, Source,
+    applies, in_scopes, key_rank, lemma_key_rank_is_injective, lemma_sr7_scope_major,
+    lemma_sr7_sources_apply_in_order, narrower, permitted, same_value, scope_rank, spec_permits,
 };
 #[cfg(verus_only)]
 use super::order::{
@@ -857,9 +857,16 @@ pub proof fn lemma_sr4_policy_sources_rank(user: LayerKey, machine: LayerKey, de
 
 /// SR-8. What the record of the fold says. The fold with its record gives
 /// the result of `resolve`. Its winner is a layer that contributes; the
-/// layers it lists as met or merged contribute and come after the winner;
-/// and when no meet changed the result and nothing was merged since, the
-/// result is the winner's value, or the default when there is no winner.
+/// layers it lists as met contribute, and those it lists as merged
+/// contribute and come after the winner; and when no meet after the winner
+/// changed the result and nothing was merged since, the result is the same
+/// value as the winner's (S-5: so a layer whose meet gave its own value is
+/// the winner), or the default's when there is no winner. The layers it
+/// lists as tightening are the winner or come after it; a layer clamped
+/// before a winner by a meet stays listed as clamped (audit of the frozen
+/// spec, 2026-12-19, and its re-audit), so clamped layers may come before
+/// the winner. That a layer which sets the value clears the record is
+/// stated in values by `lemma_sr8_worked_example_2`.
 pub proof fn lemma_sr8_trace_explains_the_result(
     s: Seq<Placed>,
     key: Seq<char>,
@@ -882,14 +889,14 @@ pub proof fn lemma_sr8_trace_explains_the_result(
                 facts,
             ) is Some
             &&& forall|i: int| #[trigger]
-                t.tightened.contains(i) ==> floor < i < s.len() && contribution(
+                t.tightened.contains(i) ==> 0 <= i && floor <= i < s.len() && contribution(
                     s[i],
                     key,
                     meta,
                     facts,
                 ) is Some
             &&& forall|i: int| #[trigger]
-                t.clamped.contains(i) ==> floor < i < s.len() && contribution(
+                t.clamped.contains(i) ==> 0 <= i < s.len() && contribution(
                     s[i],
                     key,
                     meta,
@@ -902,10 +909,15 @@ pub proof fn lemma_sr8_trace_explains_the_result(
                     meta,
                     facts,
                 ) is Some
-            &&& t.tightened.len() == 0 && t.merged.len() == 0 ==> t.v.acc == match t.winner {
-                Some(w) => value_at(s[w], key),
-                None => meta.default,
-            }
+            &&& (forall|i: int| #[trigger] t.tightened.contains(i) ==> i <= floor) && t.merged.len()
+                == 0 ==> same_value(
+                meta,
+                t.v.acc,
+                match t.winner {
+                    Some(w) => value_at(s[w], key),
+                    None => meta.default,
+                },
+            )
         }),
     decreases s.len(),
 {
@@ -985,6 +997,435 @@ pub proof fn lemma_sr8_trace_explains_the_result(
             },
         }
     }
+}
+
+/// A layer of the worked examples: plain values or a block, from a file, at
+/// chain position 0, holding one value for `key`.
+pub open spec fn example_layer(
+    scope: Scope,
+    condition: Option<CondSet>,
+    key: Seq<char>,
+    v: ValueModel,
+) -> LayerModel {
+    LayerModel {
+        key: LayerKey { scope, depth: 0, condition, source: Source::File },
+        table: None,
+        settings_parent: None,
+        entries: seq![(key, v)],
+    }
+}
+
+/// A block holding one condition: `[dm]` when `dm`, else `[public]`.
+pub open spec fn example_block(dm: bool) -> CondSet {
+    CondSet {
+        dm,
+        encrypted: false,
+        favourite: false,
+        invite: false,
+        low_priority: false,
+        public: !dm,
+        thread: false,
+    }
+}
+
+/// A stack of two trusted layers of plain values, application then account,
+/// each holding a list for `key`.
+pub open spec fn example_pair(
+    key: Seq<char>,
+    first: Seq<ValueModel>,
+    second: Seq<ValueModel>,
+) -> Seq<Placed> {
+    seq![
+        Placed {
+            layer: example_layer(Scope::Application, None, key, ValueModel::List(first)),
+            trusted: true,
+        },
+        Placed {
+            layer: example_layer(Scope::Account, None, key, ValueModel::List(second)),
+            trusted: true,
+        },
+    ]
+}
+
+/// SR-8, S-5, in values: configuration.md's worked example 1.
+/// `privacy.url_previews.client_fetch` is `tighten-only`, ordered `false` ⊑
+/// `true`, max scope `account`. The application file says `true`, the
+/// profile `false` and the account `true`. The result is `false`, and it
+/// came from the profile: the profile is the winner and limits the result,
+/// the application's value is overridden, and the account's is met and
+/// clamped.
+pub proof fn lemma_sr8_worked_example_1(key: Seq<char>, meta: MetaModel, facts: Facts)
+    requires
+        meta.max_scope is Account,
+        meta.merge is TightenOnly,
+        meta.order == Some(SafeOrder::Bool(false)),
+        !meta.on_homeserver,
+        in_scopes(meta.nonempty_scopes, Scope::Application),
+        in_scopes(meta.nonempty_scopes, Scope::Profile),
+        in_scopes(meta.nonempty_scopes, Scope::Account),
+    ensures
+        ({
+            let s = seq![
+                Placed {
+                    layer: example_layer(Scope::Application, None, key, ValueModel::Bool(true)),
+                    trusted: true,
+                },
+                Placed {
+                    layer: example_layer(Scope::Profile, None, key, ValueModel::Bool(false)),
+                    trusted: true,
+                },
+                Placed {
+                    layer: example_layer(Scope::Account, None, key, ValueModel::Bool(true)),
+                    trusted: true,
+                },
+            ];
+            &&& spec_resolve(s, key, meta, facts).value == ValueModel::Bool(false)
+            &&& spec_role(s, key, meta, facts, 0) == Role::Overridden
+            &&& spec_role(s, key, meta, facts, 1) == Role::Winner { tightened: true }
+            &&& spec_role(s, key, meta, facts, 2) == Role::Met { tightened: false, clamped: true }
+        }),
+{
+}
+
+/// A space layer of plain values saying `true` for `key`, trusted when the
+/// binding that brings it in is pinned.
+pub open spec fn example_space(key: Seq<char>, pinned: bool) -> Placed {
+    Placed {
+        layer: example_layer(Scope::Space, None, key, ValueModel::Bool(true)),
+        trusted: pinned,
+    }
+}
+
+/// A room's own table, which is trusted, saying `false` for `key`.
+pub open spec fn example_room(key: Seq<char>) -> Placed {
+    Placed { layer: example_layer(Scope::Room, None, key, ValueModel::Bool(false)), trusted: true }
+}
+
+/// SR-8, in values: configuration.md's worked example 2, and the
+/// re-audit of the amended spec (2026-12-19, finding 1): a layer that sets
+/// the value clears the record. `privacy.receipts.public` is `replace`,
+/// ordered `false` ⊑ `true`, default `false`. Space S says `true`. Unpinned
+/// for room X, S is untrusted: meet gives `false`, so no layer is the
+/// winner and S is met and clamped. Pinned for room Y, S is trusted and
+/// `true` replaces: S is the winner. Y's own table then says `false`, which
+/// replaces again: Y's table is the winner, not limiting, and S is
+/// overridden. One case is added to the example, `x_own`, which is not in
+/// configuration.md and is the spec's reading: when X's own table says
+/// `false`, which sets the value, X's table is the winner and S is
+/// overridden, so the clamp is not kept.
+pub proof fn lemma_sr8_worked_example_2(key: Seq<char>, meta: MetaModel, facts: Facts)
+    requires
+        meta.max_scope is Room,
+        meta.merge is Replace,
+        meta.order == Some(SafeOrder::Bool(false)),
+        meta.default == ValueModel::Bool(false),
+        !meta.on_homeserver,
+        in_scopes(meta.nonempty_scopes, Scope::Space),
+        in_scopes(meta.nonempty_scopes, Scope::Room),
+    ensures
+        ({
+            let x = seq![example_space(key, false)];
+            let x_own = seq![example_space(key, false), example_room(key)];
+            let y = seq![example_space(key, true)];
+            let y_own = seq![example_space(key, true), example_room(key)];
+            &&& spec_resolve(x, key, meta, facts).value == ValueModel::Bool(false)
+            &&& spec_role(x, key, meta, facts, 0) == Role::Met { tightened: false, clamped: true }
+            &&& spec_resolve(x_own, key, meta, facts).value == ValueModel::Bool(false)
+            &&& spec_role(x_own, key, meta, facts, 0) == Role::Overridden
+            &&& spec_role(x_own, key, meta, facts, 1) == Role::Winner { tightened: false }
+            &&& spec_resolve(y, key, meta, facts).value == ValueModel::Bool(true)
+            &&& spec_role(y, key, meta, facts, 0) == Role::Winner { tightened: false }
+            &&& spec_resolve(y_own, key, meta, facts).value == ValueModel::Bool(false)
+            &&& spec_role(y_own, key, meta, facts, 0) == Role::Overridden
+            &&& spec_role(y_own, key, meta, facts, 1) == Role::Winner { tightened: false }
+        }),
+{
+}
+
+/// SR-8, S-5, in values: configuration.md's worked example 3.
+/// `privacy.media.autoload` is `replace`, ordered `never` (0) ⊑ `joined`
+/// (1) ⊑ `all` (2), default `joined`. The account's `[dm]` block says `all`
+/// and its `[public]` block `never`, both untrusted. In a public direct chat
+/// the result is `never` and it came from the `[public]` block, the winner,
+/// which limits it; the `[dm]` block, whose `all` was not applied, is met
+/// and clamped. In a direct chat that is not public the
+/// result is the default `joined`: no layer is the winner, the `[dm]` block
+/// is met and clamped, and the `[public]` block is inactive. When that
+/// chat's own room table, which is trusted, says `all`, the result is
+/// `all`: the room table is the winner, not limiting, and the `[dm]` block
+/// is overridden.
+pub proof fn lemma_sr8_worked_example_3(
+    key: Seq<char>,
+    meta: MetaModel,
+    public_dm: Facts,
+    private_dm: Facts,
+)
+    requires
+        meta.max_scope is Room,
+        meta.merge is Replace,
+        meta.order == Some(SafeOrder::Enum),
+        meta.default == ValueModel::Enum(1),
+        !meta.on_homeserver,
+        in_scopes(meta.nonempty_scopes, Scope::Account),
+        in_scopes(meta.nonempty_scopes, Scope::Room),
+        public_dm.direct,
+        public_dm.join_rule == JoinRule::Public,
+        private_dm.direct,
+        private_dm.join_rule == JoinRule::Invite,
+    ensures
+        ({
+            let s = seq![
+                Placed {
+                    layer: example_layer(
+                        Scope::Account,
+                        Some(example_block(true)),
+                        key,
+                        ValueModel::Enum(2),
+                    ),
+                    trusted: false,
+                },
+                Placed {
+                    layer: example_layer(
+                        Scope::Account,
+                        Some(example_block(false)),
+                        key,
+                        ValueModel::Enum(0),
+                    ),
+                    trusted: false,
+                },
+            ];
+            let own = s.push(
+                Placed {
+                    layer: example_layer(Scope::Room, None, key, ValueModel::Enum(2)),
+                    trusted: true,
+                },
+            );
+            &&& spec_resolve(s, key, meta, public_dm).value == ValueModel::Enum(0)
+            &&& spec_role(s, key, meta, public_dm, 0) == Role::Met {
+                tightened: false,
+                clamped: true,
+            }
+            &&& spec_role(s, key, meta, public_dm, 1) == Role::Winner { tightened: true }
+            &&& spec_resolve(s, key, meta, private_dm).value == ValueModel::Enum(1)
+            &&& spec_role(s, key, meta, private_dm, 0) == Role::Met {
+                tightened: false,
+                clamped: true,
+            }
+            &&& spec_role(s, key, meta, private_dm, 1) == Role::Inactive
+            &&& spec_resolve(own, key, meta, private_dm).value == ValueModel::Enum(2)
+            &&& spec_role(own, key, meta, private_dm, 0) == Role::Overridden
+            &&& spec_role(own, key, meta, private_dm, 1) == Role::Inactive
+            &&& spec_role(own, key, meta, private_dm, 2) == Role::Winner { tightened: false }
+        }),
+{
+}
+
+/// SR-8, S-11, in values: a `subset`-ordered `tighten-only` setting whose
+/// application file anchors it. An account value holding the same members
+/// in another order is neither limiting nor limited: it is overridden. One
+/// that leaves a value neither layer holds limits the result and is
+/// clamped, and the application stays the winner. One whose meet gives its
+/// own members, in another order, is the winner.
+pub proof fn lemma_sr8_a_set_in_another_order(key: Seq<char>, meta: MetaModel, facts: Facts)
+    requires
+        meta.max_scope is Account,
+        meta.merge is TightenOnly,
+        meta.order == Some(SafeOrder::Subset),
+        !meta.on_homeserver,
+        in_scopes(meta.nonempty_scopes, Scope::Application),
+        in_scopes(meta.nonempty_scopes, Scope::Account),
+    ensures
+        ({
+            let a = ValueModel::Str(seq!['a']);
+            let b = ValueModel::Str(seq!['b']);
+            let c = ValueModel::Str(seq!['c']);
+            let d = ValueModel::Str(seq!['d']);
+            let same = example_pair(key, seq![a, b], seq![b, a]);
+            let fewer = example_pair(key, seq![a, b, c], seq![b, c, d]);
+            let own = example_pair(key, seq![a, b, c], seq![c, b]);
+            &&& spec_resolve(same, key, meta, facts).value == ValueModel::List(seq![a, b])
+            &&& spec_role(same, key, meta, facts, 0) == Role::Winner { tightened: false }
+            &&& spec_role(same, key, meta, facts, 1) == Role::Overridden
+            &&& spec_resolve(fewer, key, meta, facts).value == ValueModel::List(seq![b, c])
+            &&& spec_role(fewer, key, meta, facts, 0) == Role::Winner { tightened: false }
+            &&& spec_role(fewer, key, meta, facts, 1) == Role::Met {
+                tightened: true,
+                clamped: true,
+            }
+            &&& spec_resolve(own, key, meta, facts).value == ValueModel::List(seq![b, c])
+            &&& spec_role(own, key, meta, facts, 0) == Role::Overridden
+            &&& spec_role(own, key, meta, facts, 1) == Role::Winner { tightened: true }
+        }),
+{
+}
+
+/// SR-3, SR-8, S-11, in values: the third audit of the spec (2026-12-19,
+/// finding 1). A `subset`-ordered `tighten-only` setting: the application
+/// says `[a, b, c]`, which anchors; the profile's `[b, c, d]` leaves
+/// `[b, c]`, a value neither layer holds, so the profile limits the result
+/// and is clamped; the account's `[b]` then gives its own value, so it is
+/// the winner and the only layer that limits the result. The profile stays
+/// clamped, since its `d` was still not applied, and no longer limits.
+pub proof fn lemma_sr8_a_clamp_that_limited_stays_clamped(
+    key: Seq<char>,
+    meta: MetaModel,
+    facts: Facts,
+)
+    requires
+        meta.max_scope is Account,
+        meta.merge is TightenOnly,
+        meta.order == Some(SafeOrder::Subset),
+        !meta.on_homeserver,
+        in_scopes(meta.nonempty_scopes, Scope::Application),
+        in_scopes(meta.nonempty_scopes, Scope::Profile),
+        in_scopes(meta.nonempty_scopes, Scope::Account),
+    ensures
+        ({
+            let a = ValueModel::Str(seq!['a']);
+            let b = ValueModel::Str(seq!['b']);
+            let c = ValueModel::Str(seq!['c']);
+            let d = ValueModel::Str(seq!['d']);
+            let s = seq![
+                Placed {
+                    layer: example_layer(
+                        Scope::Application,
+                        None,
+                        key,
+                        ValueModel::List(seq![a, b, c]),
+                    ),
+                    trusted: true,
+                },
+                Placed {
+                    layer: example_layer(
+                        Scope::Profile,
+                        None,
+                        key,
+                        ValueModel::List(seq![b, c, d]),
+                    ),
+                    trusted: true,
+                },
+                Placed {
+                    layer: example_layer(Scope::Account, None, key, ValueModel::List(seq![b])),
+                    trusted: true,
+                },
+            ];
+            &&& spec_resolve(s, key, meta, facts).value == ValueModel::List(seq![b])
+            &&& spec_role(s, key, meta, facts, 0) == Role::Overridden
+            &&& spec_role(s, key, meta, facts, 1) == Role::Met { tightened: false, clamped: true }
+            &&& spec_role(s, key, meta, facts, 2) == Role::Winner { tightened: true }
+        }),
+{
+}
+
+/// Three trusted layers of plain values, application, profile and account,
+/// each holding an enumeration value for `key`.
+pub open spec fn example_three(key: Seq<char>, app: u16, profile: u16, account: u16) -> Seq<
+    Placed,
+> {
+    seq![
+        Placed {
+            layer: example_layer(Scope::Application, None, key, ValueModel::Enum(app)),
+            trusted: true,
+        },
+        Placed {
+            layer: example_layer(Scope::Profile, None, key, ValueModel::Enum(profile)),
+            trusted: true,
+        },
+        Placed {
+            layer: example_layer(Scope::Account, None, key, ValueModel::Enum(account)),
+            trusted: true,
+        },
+    ]
+}
+
+/// SR-3, SR-8, in values: the audit of the frozen spec (2026-12-19, finding
+/// 1). `encryption.receive_from` is `tighten-only`, ordered `cross-signed`
+/// (0) ⊑ `cross-signed-or-legacy` (1) ⊑ `any-device` (2). The application
+/// says 1, which anchors. A layer saying 2 is not applied, so it is met and
+/// clamped, and a layer saying 0 gives the value, so it is the winner and
+/// limits it, in whichever order the profile and the account hold them:
+/// the clamp of a layer stays when a later meet makes another the winner.
+/// When the application says 2, the profile 1 and the account 0, each meet
+/// gives its own value: the account is the winner and the only layer that
+/// limits the result, and the profile, whose limit the account's value is
+/// safer than, is overridden like the application (re-audit of the amended
+/// spec, 2026-12-19, finding 2).
+pub proof fn lemma_sr8_a_clamp_stays_under_a_later_winner(
+    key: Seq<char>,
+    meta: MetaModel,
+    facts: Facts,
+)
+    requires
+        meta.max_scope is Account,
+        meta.merge is TightenOnly,
+        meta.order == Some(SafeOrder::Enum),
+        !meta.on_homeserver,
+        in_scopes(meta.nonempty_scopes, Scope::Application),
+        in_scopes(meta.nonempty_scopes, Scope::Profile),
+        in_scopes(meta.nonempty_scopes, Scope::Account),
+    ensures
+        ({
+            let looser_first = example_three(key, 1, 2, 0);
+            let tighter_first = example_three(key, 1, 0, 2);
+            let each_tighter = example_three(key, 2, 1, 0);
+            &&& spec_resolve(looser_first, key, meta, facts).value == ValueModel::Enum(0)
+            &&& spec_role(looser_first, key, meta, facts, 0) == Role::Overridden
+            &&& spec_role(looser_first, key, meta, facts, 1) == Role::Met {
+                tightened: false,
+                clamped: true,
+            }
+            &&& spec_role(looser_first, key, meta, facts, 2) == Role::Winner { tightened: true }
+            &&& spec_resolve(tighter_first, key, meta, facts).value == ValueModel::Enum(0)
+            &&& spec_role(tighter_first, key, meta, facts, 0) == Role::Overridden
+            &&& spec_role(tighter_first, key, meta, facts, 1) == Role::Winner { tightened: true }
+            &&& spec_role(tighter_first, key, meta, facts, 2) == Role::Met {
+                tightened: false,
+                clamped: true,
+            }
+            &&& spec_resolve(each_tighter, key, meta, facts).value == ValueModel::Enum(0)
+            &&& spec_role(each_tighter, key, meta, facts, 0) == Role::Overridden
+            &&& spec_role(each_tighter, key, meta, facts, 1) == Role::Overridden
+            &&& spec_role(each_tighter, key, meta, facts, 2) == Role::Winner { tightened: true }
+        }),
+{
+}
+
+/// SR-3, SR-8, in values: the third audit of the spec (2026-12-19). A
+/// clamp stays under every later winner, not only the next one. An
+/// `enum`-ordered `tighten-only` setting: a conditional default says 2,
+/// which anchors; the application's 3 is not applied, so it is met and
+/// clamped; the profile's 1 and then the account's 0 each give their own
+/// value. The account is the winner, the default and the profile are
+/// overridden, and the application stays clamped.
+pub proof fn lemma_sr8_a_clamp_stays_under_every_later_winner(
+    key: Seq<char>,
+    meta: MetaModel,
+    facts: Facts,
+)
+    requires
+        meta.max_scope is Account,
+        meta.merge is TightenOnly,
+        meta.order == Some(SafeOrder::Enum),
+        !meta.on_homeserver,
+        in_scopes(meta.nonempty_scopes, Scope::Default),
+        in_scopes(meta.nonempty_scopes, Scope::Application),
+        in_scopes(meta.nonempty_scopes, Scope::Profile),
+        in_scopes(meta.nonempty_scopes, Scope::Account),
+    ensures
+        ({
+            let s = seq![
+                Placed {
+                    layer: example_layer(Scope::Default, None, key, ValueModel::Enum(2)),
+                    trusted: true,
+                },
+            ] + example_three(key, 3, 1, 0);
+            &&& spec_resolve(s, key, meta, facts).value == ValueModel::Enum(0)
+            &&& spec_role(s, key, meta, facts, 0) == Role::Overridden
+            &&& spec_role(s, key, meta, facts, 1) == Role::Met { tightened: false, clamped: true }
+            &&& spec_role(s, key, meta, facts, 2) == Role::Overridden
+            &&& spec_role(s, key, meta, facts, 3) == Role::Winner { tightened: true }
+        }),
+{
 }
 
 /// SR-8. The reports hold one entry for every layer that defines the key.

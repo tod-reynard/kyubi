@@ -20,11 +20,13 @@ use vstd::utf8::encode_utf8;
 
 verus! {
 
-/// A byte of a percent-encoded identifier after its escaped sigil: a visible
-/// ASCII byte that does not end a path segment or a query value.
+/// LR-11. A byte of a percent-encoded identifier after its escaped sigil: a
+/// visible ASCII byte other than `/`, `?`, `#`, `<`, `>` and `"`. Every byte
+/// a request path carries as itself is one (ruma-common 0.21.0 encodes a path
+/// segment with `PATH_PERCENT_ENCODE_SET`, which leaves `&` and `'` as they
+/// are), and so is the `%` of an escape.
 pub open spec fn is_segment_byte(b: u8) -> bool {
-    0x21 <= b <= 0x7e && b != b'/' && b != b'?' && b != b'&' && b != b'#' && b != b'<' && b != b'>'
-        && b != b'"' && b != b'\''
+    0x21 <= b <= 0x7e && b != b'/' && b != b'?' && b != b'#' && b != b'<' && b != b'>' && b != b'"'
 }
 
 /// The percent-encoded form of an identifier, as request paths carry it: the
@@ -94,9 +96,9 @@ pub open spec fn ascii_lower(b: u8) -> u8 {
     }
 }
 
-/// `s` starts with `authorization:`, the name in any ASCII case.
-pub open spec fn auth_key_at(s: Seq<u8>) -> bool {
-    &&& s.len() >= 14
+/// LR-12. `s` starts with the name `authorization`, in any ASCII case.
+pub open spec fn auth_name_at(s: Seq<u8>) -> bool {
+    &&& s.len() >= 13
     &&& ascii_lower(s[0]) == b'a'
     &&& ascii_lower(s[1]) == b'u'
     &&& ascii_lower(s[2]) == b't'
@@ -110,30 +112,57 @@ pub open spec fn auth_key_at(s: Seq<u8>) -> bool {
     &&& ascii_lower(s[10]) == b'i'
     &&& ascii_lower(s[11]) == b'o'
     &&& ascii_lower(s[12]) == b'n'
-    &&& s[13] == b':'
 }
 
-/// A byte of an `Authorization` header's value: printable ASCII other than
-/// `<` and `>`.
+/// LR-12. Optional whitespace, as HTTP writes it between a field's `:` and
+/// its value: a space or a horizontal tab.
+pub open spec fn is_ows(b: u8) -> bool {
+    b == b' ' || b == 0x09
+}
+
+/// LR-12. A byte that may stand between the name `authorization` and its
+/// `:`: a `"` or a `'`, which close a quoted name as JSON and Rust's `Debug`
+/// of a header map write it, a `\`, which escapes such a quote when the text
+/// is quoted again, and optional whitespace.
+pub open spec fn is_name_close(b: u8) -> bool {
+    b == b'"' || b == b'\'' || b == b'\\' || is_ows(b)
+}
+
+/// LR-12. A byte of an `Authorization` header's value: printable ASCII or a
+/// horizontal tab, other than `<` and `>`.
 pub open spec fn is_auth_byte(b: u8) -> bool {
-    0x20 <= b <= 0x7e && b != b'<' && b != b'>'
+    (0x20 <= b <= 0x7e || b == 0x09) && b != b'<' && b != b'>'
 }
 
-/// The value of the header in `s` starts at `v`: only spaces come between the
-/// `:` and `v`, the byte at `v` is not a space, and the value runs to the end
-/// of `s`.
+/// LR-12. In `s`, which starts with the name, the `:` after the name is at
+/// `c` and the value starts at `v`: only bytes that close a name stand
+/// between the name and `c`, and only optional whitespace between `c` and
+/// `v`.
+pub open spec fn auth_colon_at(s: Seq<u8>, c: int, v: int) -> bool {
+    &&& 13 <= c < v
+    &&& forall|k: int| 13 <= k < c ==> is_name_close(#[trigger] s[k])
+    &&& s[c] == b':'
+    &&& forall|k: int| c < k < v ==> is_ows(#[trigger] s[k])
+}
+
+/// LR-12. The value of the header in `s` starts at `v`: after the name come
+/// bytes that close it, one `:` and optional whitespace; the byte at `v` is
+/// not whitespace; and the value runs over header bytes to the end of `s`.
 pub open spec fn auth_value_at(s: Seq<u8>, v: int) -> bool {
     &&& 14 <= v < s.len()
-    &&& forall|k: int| 14 <= k < v ==> #[trigger] s[k] == b' '
-    &&& s[v] != b' '
+    &&& exists|c: int| #[trigger] auth_colon_at(s, c, v)
+    &&& !is_ows(s[v])
     &&& forall|k: int| v <= k < s.len() ==> is_auth_byte(#[trigger] s[k])
 }
 
-/// The secret pattern for an `Authorization` header: the name in any ASCII
-/// case, `:`, any spaces, and a value of one or more header bytes that does
-/// not start with a space.
+/// LR-12. The secret pattern for an `Authorization` header, as a request
+/// writes it and as JSON and Rust's `Debug` print it: the name in any ASCII
+/// case, any bytes that close a quoted name, `:`, optional whitespace (spaces
+/// and tabs), and a value of one or more header bytes that does not start
+/// with whitespace and runs to the end of the line. The match starts at the
+/// name, so a quote before it is no part of it.
 pub open spec fn auth_ok(s: Seq<u8>) -> bool {
-    &&& auth_key_at(s)
+    &&& auth_name_at(s)
     &&& exists|v: int| auth_value_at(s, v)
 }
 
@@ -141,6 +170,45 @@ pub open spec fn auth_ok(s: Seq<u8>) -> bool {
 /// name, or an `Authorization` header with its name.
 pub open spec fn secret_ok(s: Seq<u8>) -> bool {
     token_ok(s) || auth_ok(s)
+}
+
+/// The bytes of `:example.org`.
+pub open spec fn colon_example_org() -> Seq<u8> {
+    seq![b':', b'e', b'x', b'a', b'm', b'p', b'l', b'e', b'.', b'o', b'r', b'g']
+}
+
+/// The word `authorization`, in lower case as Rust's `Debug` of a header map
+/// prints it.
+pub open spec fn authorization_lower() -> Seq<u8> {
+    seq![b'a', b'u', b't', b'h', b'o', b'r', b'i', b'z', b'a', b't', b'i', b'o', b'n']
+}
+
+/// The word `Authorization`, as a request line writes it.
+pub open spec fn authorization_title() -> Seq<u8> {
+    seq![b'A', b'u', b't', b'h', b'o', b'r', b'i', b'z', b'a', b't', b'i', b'o', b'n']
+}
+
+/// The bytes of `Bearer syt_secret`.
+pub open spec fn bearer_secret() -> Seq<u8> {
+    seq![
+        b'B',
+        b'e',
+        b'a',
+        b'r',
+        b'e',
+        b'r',
+        b' ',
+        b's',
+        b'y',
+        b't',
+        b'_',
+        b's',
+        b'e',
+        b'c',
+        b'r',
+        b'e',
+        b't',
+    ]
 }
 
 /// LR-8. A hostname byte: `A-Z a-z 0-9 - .`.
@@ -1630,6 +1698,116 @@ proof fn lemma_span_ends_at(s: Seq<u8>, j: int, m: int, e: int, kind: Kind)
         lemma_no_colon_not_delimited(x, b'!');
         assert(x[m - j] == s[m]);
     }
+}
+
+/// LR-11, stated apart from `is_segment_byte`'s list. Every byte that
+/// ruma-common 0.21.0 writes as itself in a path segment is a segment byte:
+/// visible ASCII other than the ten bytes `PATH_PERCENT_ENCODE_SET` adds to
+/// the control bytes (`"`, `#`, `<`, `>`, `?`, `` ` ``, `{`, `}`, `/`, `\`)
+/// and the space. So is the `%` of an escape, and `&` and `'` are. A `/`,
+/// which ends a segment, a `?`, which starts the query, a `#` and a space
+/// are none. And in values, from the audit of 2026-12-16 (R-1): the whole of
+/// `%23rock&roll:example.org`, of `%23it's:example.org`, and of
+/// `%23caf%C3%A9:example.org` (an alias whose localpart is not ASCII) is a
+/// match of kind `alias`.
+pub proof fn lemma_lr11_a_path_segment_is_one_match()
+    ensures
+        forall|b: u8|
+            0x21 <= b <= 0x7e && b != b'"' && b != b'#' && b != b'<' && b != b'>' && b != b'?' && b
+                != b'`' && b != b'{' && b != b'}' && b != b'/' && b != b'\\'
+                ==> #[trigger] is_segment_byte(b),
+        is_segment_byte(b'%') && is_segment_byte(b'&') && is_segment_byte(b'\''),
+        !is_segment_byte(b'/') && !is_segment_byte(b'?') && !is_segment_byte(b'#')
+            && !is_segment_byte(b' '),
+        ({
+            let s = seq![b'%', b'2', b'3', b'r', b'o', b'c', b'k', b'&', b'r', b'o', b'l', b'l']
+                + colon_example_org();
+            free_at(s, 0, s.len() as int, Kind::Alias)
+        }),
+        ({
+            let s = seq![b'%', b'2', b'3', b'i', b't', b'\'', b's'] + colon_example_org();
+            free_at(s, 0, s.len() as int, Kind::Alias)
+        }),
+        ({
+            let s = seq![b'%', b'2', b'3', b'c', b'a', b'f', b'%', b'C', b'3', b'%', b'A', b'9']
+                + colon_example_org();
+            free_at(s, 0, s.len() as int, Kind::Alias)
+        }),
+{
+}
+
+/// LR-12, stated apart from `auth_ok`, in values. A space and a tab are
+/// optional whitespace, and a tab may stand in a value. Each of these is a
+/// match of kind `secret` from the name to the end of the value: the `Debug`
+/// of a header map, `{"authorization": "Bearer syt_secret"}`, from its third
+/// byte (audit R-3, input A); `Authorization:`, a tab and
+/// `Bearer syt_secret` (input B); `Authorization: Bearer`, a tab and
+/// `syt_secret`; the JSON `"Authorization":"Bearer syt_secret"`, from its
+/// second byte; and the same quoted again, `\"authorization\": \"Bearer
+/// syt_secret\"`, from its third byte. And these are none: `authorizations:
+/// x`, whose name runs on, and `Authorization:`, a space and a tab, which
+/// has no value.
+pub proof fn lemma_lr12_authorization_as_written_and_as_printed()
+    ensures
+        is_ows(b' ') && is_ows(0x09) && is_auth_byte(0x09) && !is_ows(b'B'),
+        ({
+            let s = seq![b'{', b'"'] + authorization_lower() + seq![b'"', b':', b' ', b'"']
+                + bearer_secret() + seq![b'"', b'}'];
+            free_at(s, 2, s.len() as int, Kind::Secret)
+        }),
+        ({
+            let s = authorization_title() + seq![b':', 0x09u8] + bearer_secret();
+            free_at(s, 0, s.len() as int, Kind::Secret)
+        }),
+        ({
+            let s = authorization_title() + seq![
+                b':',
+                b' ',
+                b'B',
+                b'e',
+                b'a',
+                b'r',
+                b'e',
+                b'r',
+                0x09u8,
+                b's',
+                b'y',
+                b't',
+                b'_',
+                b's',
+                b'e',
+                b'c',
+                b'r',
+                b'e',
+                b't',
+            ];
+            free_at(s, 0, s.len() as int, Kind::Secret)
+        }),
+        ({
+            let s = seq![b'"'] + authorization_title() + seq![b'"', b':', b'"'] + bearer_secret()
+                + seq![b'"'];
+            free_at(s, 1, s.len() as int, Kind::Secret)
+        }),
+        ({
+            let s = seq![b'\\', b'"'] + authorization_lower() + seq![
+                b'\\',
+                b'"',
+                b':',
+                b' ',
+                b'\\',
+                b'"',
+            ] + bearer_secret() + seq![b'\\', b'"'];
+            free_at(s, 2, s.len() as int, Kind::Secret)
+        }),
+        ({
+            let s = authorization_lower() + seq![b's', b':', b' ', b'x'];
+            forall|e: int| !#[trigger] free_at(s, 0, e, Kind::Secret)
+        }),
+        ({
+            let s = authorization_title() + seq![b':', b' ', 0x09u8];
+            forall|e: int| !#[trigger] free_at(s, 0, e, Kind::Secret)
+        }),
+{
 }
 
 } // verus!

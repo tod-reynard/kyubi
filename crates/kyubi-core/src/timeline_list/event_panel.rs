@@ -13,11 +13,11 @@
 //! decided here (D15):
 //!
 //! - [`NewerWatch`] says when the panel asks its account's actor for newer
-//!   rows: while the last row on screen or the selected row is among the
-//!   last [`super::PAGE_THRESHOLD`] rows of its list, one request at a
-//!   time, and never once the end of the timeline is reached (TL-20 to
-//!   TL-22). It is the older rows' rule read from the end of the list
-//!   (TL-11 to TL-13).
+//!   rows: while fewer than [`super::PAGE_THRESHOLD`] rows the selection may
+//!   rest on stand after the last row on screen or the selected row, one
+//!   request at a time, and never once the end of the timeline is reached
+//!   (TL-20 to TL-22). It is the older rows' rule read from the end of the
+//!   list (TL-11 to TL-13).
 //! - [`open_event`] says what opening an event does: an event a panel
 //!   holds already is shown there, under that panel's number, and asked
 //!   for again only when its timeline failed; any other event gets a new
@@ -25,48 +25,60 @@
 //!
 //! Nothing here holds a Matrix identifier: accounts, rooms and events are
 //! the shell's numbers.
-use super::PAGE_THRESHOLD;
+use super::{ListRow, PAGE_THRESHOLD};
 use vstd::prelude::*;
 
 verus! {
 
-/// TL-20. Whether `place` is a row among the last
-/// [`super::PAGE_THRESHOLD`] rows of a list of `len` rows: it is a row of
-/// the list, and fewer than that many rows stand after it. A place at or
+/// TL-20. Whether `place` is a row of a list near its end: the list holds
+/// the place, and fewer than [`super::PAGE_THRESHOLD`] rows on which the
+/// selection may rest (KS-35) stand after it. Rows the selection may not
+/// rest on, those nothing draws among them, are not counted. A place at or
 /// past the list's length is no row.
-pub closed spec fn spec_among_last(len: usize, place: Option<usize>) -> bool {
-    place matches Some(at) && at < len && len - at <= PAGE_THRESHOLD
+pub closed spec fn spec_among_last(rows: Seq<ListRow>, place: Option<usize>) -> bool {
+    place matches Some(at) && at < rows.len() && super::spec_rests_between(
+        rows,
+        at + 1,
+        rows.len() as int,
+    ) < PAGE_THRESHOLD
 }
 
-/// TL-20. Whether the last row on screen is among the last
-/// [`super::PAGE_THRESHOLD`] rows of a list of `len` rows, where the rows on
-/// screen end before the place `visible_end`. The last row on screen is the
-/// row before that place, and the list's last row where the place lies
-/// past the list. A screen that ends before the first row shows no row, and
-/// neither does the screen of an empty list.
-pub closed spec fn spec_screen_at_end(len: usize, visible_end: Option<usize>) -> bool {
-    visible_end matches Some(end) && 0 < end && 0 < len && (end >= len || len - end
-        < PAGE_THRESHOLD)
+/// TL-20. Whether the last row on screen is near the end of a list, where
+/// the rows on screen end before the place `visible_end`: fewer than
+/// [`super::PAGE_THRESHOLD`] rows on which the selection may rest stand
+/// after it. The last row on screen is the row before that place, and the
+/// list's last row where the place lies past the list. A screen that ends
+/// before the first row shows no row, and neither does the screen of an
+/// empty list.
+pub closed spec fn spec_screen_at_end(rows: Seq<ListRow>, visible_end: Option<usize>) -> bool {
+    visible_end matches Some(end) && 0 < end && 0 < rows.len() && super::spec_rests_between(
+        rows,
+        end as int,
+        rows.len() as int,
+    ) < PAGE_THRESHOLD
 }
 
 /// TL-20. Whether what a panel shows is near the end of its list: the last
-/// row on screen, or the selected row, is among the last
-/// [`super::PAGE_THRESHOLD`] rows.
-pub closed spec fn spec_near_end(seen: NewerSeen) -> bool {
-    spec_screen_at_end(seen.len, seen.visible_end) || spec_among_last(seen.len, seen.selected)
+/// row on screen, or the selected row, is near its end.
+pub closed spec fn spec_near_end(rows: Seq<ListRow>, seen: NewerSeen) -> bool {
+    spec_screen_at_end(rows, seen.visible_end) || spec_among_last(rows, seen.selected)
 }
 
 /// TL-20. Whether a page of newer rows is asked for: no request for newer
 /// rows is outstanding, the end of the timeline is not reached, and what
 /// the panel shows is near the end of its list.
-pub closed spec fn spec_newer_due(watch: NewerModel, seen: NewerSeen) -> bool {
-    !watch.outstanding && !watch.end_reached && spec_near_end(seen)
+pub closed spec fn spec_newer_due(watch: NewerModel, rows: Seq<ListRow>, seen: NewerSeen) -> bool {
+    !watch.outstanding && !watch.end_reached && spec_near_end(rows, seen)
 }
 
 /// TL-20, TL-21. A watch after one look at the panel: a request is
 /// outstanding once one is asked for, and the watch is otherwise as it was.
-pub closed spec fn spec_newer_step(watch: NewerModel, seen: NewerSeen) -> NewerModel {
-    if spec_newer_due(watch, seen) {
+pub closed spec fn spec_newer_step(
+    watch: NewerModel,
+    rows: Seq<ListRow>,
+    seen: NewerSeen,
+) -> NewerModel {
+    if spec_newer_due(watch, rows, seen) {
         NewerModel { outstanding: true, end_reached: false, stale: false }
     } else {
         watch
@@ -201,11 +213,9 @@ pub closed spec fn spec_after_open(
 }
 
 /// What an event panel shows, for the trigger of its requests for newer
-/// rows.
+/// rows. The rows it counts, and so their number, are passed beside it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct NewerSeen {
-    /// The number of rows the panel's list holds now.
-    pub len: usize,
     /// The place after the last row on screen, as the list's latest scroll
     /// event gave it: the end of its visible range, which may lie past the
     /// end of the list. `None` before the first such event, and again once
@@ -340,10 +350,11 @@ impl NewerWatch {
     }
 
     /// Decides whether an event panel asks its account's actor for newer
-    /// rows now. `seen` is what the panel shows: the number of rows its
-    /// list holds, the place after the last row on screen, as the list's
-    /// latest scroll event gave it and only while the rows are as they
-    /// were then, and the place of the selected row as it is now.
+    /// rows now. `rows` are the panel's rows as they are now, each with its
+    /// key and the kind the panel draws it by (KS-35). `seen` is what the
+    /// panel shows: the place after the last row on screen, as the list's
+    /// latest scroll event gave it and only while the rows are as they were
+    /// then, and the place of the selected row as it is now.
     ///
     /// The shell asks after a scroll event, after a move of the selection
     /// and after a batch of diffs that changed the rows, and at no other
@@ -355,45 +366,56 @@ impl NewerWatch {
     ///
     /// - TL-20: a page of newer rows is asked for exactly when no request
     ///   for newer rows is outstanding, the end of the timeline is not
-    ///   reached, and the last row on screen or the selected row is among
-    ///   the last [`super::PAGE_THRESHOLD`] rows of the list. A screen that
-    ///   shows no row, a selected place that is no row of the list and an
-    ///   empty list ask for nothing.
+    ///   reached, and fewer than [`super::PAGE_THRESHOLD`] rows on which
+    ///   the selection may rest stand after the last row on screen or after
+    ///   the selected row. Rows the selection may not rest on are not
+    ///   counted, so rows nothing draws after the newest message hold
+    ///   nothing back. A screen that shows no row, a selected place that is
+    ///   no row of the list and an empty list ask for nothing.
     /// - TL-21: once a page is asked for, a request is outstanding, and
     ///   while one is outstanding none is asked for: one request at a time.
     ///   A step that asks for nothing leaves the watch as it was.
     /// - TL-25: the function has no precondition and never panics.
-    pub fn step(&mut self, seen: NewerSeen) -> (ask: bool)
+    pub fn step(&mut self, rows: &[ListRow], seen: NewerSeen) -> (ask: bool)
         ensures
-            ask == spec_newer_due(old(self)@, seen),
-            final(self)@ == spec_newer_step(old(self)@, seen),
-            // TL-20. Only near the end, and never past the end.
-            ask ==> (seen.visible_end matches Some(end) && 0 < end && 0 < seen.len && seen.len < end
-                + PAGE_THRESHOLD) || (seen.selected matches Some(place) && place < seen.len
-                && seen.len - place <= PAGE_THRESHOLD),
+            ask == spec_newer_due(old(self)@, rows@, seen),
+            final(self)@ == spec_newer_step(old(self)@, rows@, seen),
+            // TL-20 again, over the places. Only for a row of the list, and
+            // never past the end.
+            ask ==> 0 < rows@.len() && ((seen.visible_end matches Some(end) && 0 < end) || (
+            seen.selected matches Some(place) && place < rows@.len())),
             ask ==> !old(self)@.end_reached,
+            // TL-20. A row with no row the selection may rest on after it
+            // asks: the newest such row, and a screen that ends below it.
+            !old(self)@.outstanding && !old(self)@.end_reached && 0 < rows@.len() && (
+            seen.selected matches Some(place) && place < rows@.len() && forall|i: int|
+                place < i < rows@.len() ==> !super::spec_rests(rows@, i)) ==> ask,
+            !old(self)@.outstanding && !old(self)@.end_reached && 0 < rows@.len() && (
+            seen.visible_end matches Some(end) && 0 < end && forall|i: int|
+                end <= i < rows@.len() ==> !super::spec_rests(rows@, i)) ==> ask,
+            // TL-20. Every row among the last ten asks.
+            !old(self)@.outstanding && !old(self)@.end_reached && 0 < rows@.len() && ((
+            seen.visible_end matches Some(end) && 0 < end && rows@.len() < end + PAGE_THRESHOLD)
+                || (seen.selected matches Some(place) && place < rows@.len() && rows@.len() - place
+                <= PAGE_THRESHOLD)) ==> ask,
+            // TL-20. Where the selection may rest on each of the last ten
+            // rows, only a row among them asks.
+            ask && PAGE_THRESHOLD <= rows@.len() && (forall|i: int|
+                rows@.len() - PAGE_THRESHOLD <= i < rows@.len() ==> super::spec_rests(rows@, i))
+                ==> (seen.visible_end matches Some(end) && 0 < end && rows@.len() < end
+                + PAGE_THRESHOLD) || (seen.selected matches Some(place) && place < rows@.len()
+                && rows@.len() - place <= PAGE_THRESHOLD),
             // TL-21. One request at a time.
             ask ==> !old(self)@.outstanding && final(self)@.outstanding,
             old(self)@.outstanding ==> !ask,
             !ask ==> final(self)@ == old(self)@,
     {
-        // The last row on screen is the one before `end`, or the list's
-        // last row where `end` lies past the list.
-        let screen_near = match seen.visible_end {
-            Some(end) => 0 < end && 0 < seen.len && (end >= seen.len || seen.len - end
-                < PAGE_THRESHOLD),
-            None => false,
-        };
-        let selected_near = match seen.selected {
-            Some(place) => place < seen.len && seen.len - place <= PAGE_THRESHOLD,
-            None => false,
-        };
-        let ask = !self.outstanding && !self.end_reached && (screen_near || selected_near);
-        if ask {
-            self.outstanding = true;
-            self.stale = false;
-        }
-        ask
+        // A stub (D71): the verus-prover writes the body. It asks for
+        // nothing and leaves the watch, which the contract refuses
+        // wherever a page is due. It reads the watch and its arguments so
+        // that the build without Verus has none unused.
+        let _ = (&self.outstanding, &self.end_reached, rows, seen);
+        false
     }
 
     /// Notes the actor's answer to a request for newer rows.
@@ -558,11 +580,16 @@ fn same_target(a: EventTarget, b: EventTarget) -> (same: bool)
     }
 }
 
-/// TL-20, in values. Of a list of 30 rows the last ten are places 20 to
-/// 29, so a screen is near the end when it ends before place 21 or later;
-/// a screen that ends past the list shows its last row; a selected place
-/// past the list is no row; and a list of at most ten rows is near its end
-/// at every row.
+/// TL-20, in values. Of thirty messages the last ten are places 20 to 29,
+/// so a screen is near the end when it ends before place 21 or later; a
+/// screen that ends past the list shows its last row; a selected place past
+/// the list is no row; and a list of at most ten messages is near its end
+/// at every row. Eighteen messages followed by twelve membership changes,
+/// which nothing draws and the selection may not rest on (the case of the
+/// audit of 2026-12-16, C-1, read from the end): `shift-g` selects place 17,
+/// and a step there asks, as does a screen that ends below it; the screen
+/// and the selection ask while fewer than ten messages stand after them.
+/// Thirty such rows and nothing else are near the end everywhere.
 pub proof fn lemma_tl20_cases()
     ensures
         PAGE_THRESHOLD == 10,
@@ -571,117 +598,202 @@ pub proof fn lemma_tl20_cases()
             let out = NewerModel { outstanding: true, end_reached: false, stale: false };
             let ended = NewerModel { outstanding: false, end_reached: true, stale: false };
             let at = |end: Option<usize>, selected: Option<usize>|
-                NewerSeen { len: 30, visible_end: end, selected };
+                NewerSeen { visible_end: end, selected };
+            let message = |i: int|
+                ListRow { key: i as u64, kind: crate::key_pool::RowKind::Message };
+            let rows = Seq::new(30, message);
+            let trailing = Seq::new(
+                30,
+                |i: int|
+                    ListRow {
+                        key: i as u64,
+                        kind: if i < 18 {
+                            crate::key_pool::RowKind::Message
+                        } else {
+                            crate::key_pool::RowKind::Other
+                        },
+                    },
+            );
+            let blank = Seq::new(
+                30,
+                |i: int| ListRow { key: i as u64, kind: crate::key_pool::RowKind::Other },
+            );
             // The screen: its last row is the one before the place given.
-            &&& spec_newer_due(idle, at(Some(30), None))
-            &&& spec_newer_due(idle, at(Some(21), None))
-            &&& !spec_newer_due(idle, at(Some(20), None))
+            &&& spec_newer_due(idle, rows, at(Some(30), None))
+            &&& spec_newer_due(idle, rows, at(Some(21), None))
+            &&& !spec_newer_due(idle, rows, at(Some(20), None))
             &&& !spec_newer_due(
                 idle,
+                rows,
                 at(Some(1), None),
             )
             // A screen that ends past the list shows the list's last row;
             // one that ends before the first row shows none.
-            &&& spec_newer_due(idle, at(Some(31), None))
-            &&& spec_newer_due(idle, at(Some(45), None))
+            &&& spec_newer_due(idle, rows, at(Some(31), None))
+            &&& spec_newer_due(idle, rows, at(Some(45), None))
             &&& !spec_newer_due(
                 idle,
+                rows,
                 at(Some(0), None),
             )
             // The selected row.
-            &&& spec_newer_due(idle, at(None, Some(29)))
-            &&& spec_newer_due(idle, at(None, Some(20)))
-            &&& !spec_newer_due(idle, at(None, Some(19)))
-            &&& !spec_newer_due(idle, at(None, Some(30)))
+            &&& spec_newer_due(idle, rows, at(None, Some(29)))
+            &&& spec_newer_due(idle, rows, at(None, Some(20)))
+            &&& !spec_newer_due(idle, rows, at(None, Some(19)))
+            &&& !spec_newer_due(idle, rows, at(None, Some(30)))
             &&& !spec_newer_due(
                 idle,
+                rows,
                 at(None, Some(31)),
             )
             // Either is enough, and neither asks for nothing.
-            &&& spec_newer_due(idle, at(Some(6), Some(25)))
-            &&& spec_newer_due(idle, at(Some(26), Some(5)))
-            &&& !spec_newer_due(idle, at(Some(6), Some(5)))
+            &&& spec_newer_due(idle, rows, at(Some(6), Some(25)))
+            &&& spec_newer_due(idle, rows, at(Some(26), Some(5)))
+            &&& !spec_newer_due(idle, rows, at(Some(6), Some(5)))
             &&& !spec_newer_due(
                 idle,
+                rows,
                 at(None, None),
             )
             // An empty list asks for nothing, whatever its screen is said
             // to hold.
-            &&& !spec_newer_due(idle, NewerSeen { len: 0, visible_end: Some(1), selected: None })
-            &&& !spec_newer_due(idle, NewerSeen { len: 0, visible_end: Some(0), selected: Some(0) })
+            &&& !spec_newer_due(idle, rows.take(0), at(Some(1), None))
+            &&& !spec_newer_due(idle, rows.take(0), at(Some(0), Some(0)))
             &&& !spec_newer_due(
                 idle,
-                NewerSeen { len: 0, visible_end: None, selected: None },
+                rows.take(0),
+                at(None, None),
             )
             // A short list is near its end everywhere.
-            &&& spec_newer_due(idle, NewerSeen { len: 5, visible_end: Some(1), selected: None })
-            &&& spec_newer_due(idle, NewerSeen { len: 10, visible_end: Some(1), selected: None })
-            &&& !spec_newer_due(idle, NewerSeen { len: 11, visible_end: Some(1), selected: None })
-            &&& spec_newer_due(idle, NewerSeen { len: 10, visible_end: None, selected: Some(0) })
+            &&& spec_newer_due(idle, rows.take(5), at(Some(1), None))
+            &&& spec_newer_due(idle, rows.take(10), at(Some(1), None))
+            &&& !spec_newer_due(idle, rows.take(11), at(Some(1), None))
+            &&& spec_newer_due(idle, rows.take(10), at(None, Some(0)))
             &&& !spec_newer_due(
                 idle,
-                NewerSeen { len: 11, visible_end: None, selected: Some(0) },
+                rows.take(11),
+                at(None, Some(0)),
+            )
+            // Rows nobody sees after the newest message.
+            &&& spec_newer_due(idle, trailing, at(None, Some(17)))
+            &&& spec_newer_due(idle, trailing, at(Some(18), None))
+            &&& spec_newer_due(idle, trailing, at(Some(30), None))
+            &&& spec_newer_due(idle, trailing, at(Some(9), None))
+            &&& !spec_newer_due(idle, trailing, at(Some(8), None))
+            &&& spec_newer_due(idle, trailing, at(None, Some(8)))
+            &&& !spec_newer_due(
+                idle,
+                trailing,
+                at(None, Some(7)),
+            )
+            // Nothing that can be selected.
+            &&& spec_newer_due(idle, blank, at(Some(1), None))
+            &&& spec_newer_due(
+                idle,
+                blank,
+                at(None, Some(3)),
             )
             // Not while a request is out, and not past the end.
-            &&& !spec_newer_due(out, at(Some(30), Some(29)))
+            &&& !spec_newer_due(out, rows, at(Some(30), Some(29)))
+            &&& !spec_newer_due(out, trailing, at(None, Some(17)))
             &&& !spec_newer_due(
                 ended,
+                rows,
                 at(Some(30), Some(29)),
             )
             // The step.
-            &&& spec_newer_step(idle, at(Some(30), None)) == out
-            &&& spec_newer_step(idle, at(Some(1), None)) == idle
-            &&& spec_newer_step(out, at(Some(30), None)) == out
-            &&& spec_newer_step(ended, at(Some(30), None)) == ended
+            &&& spec_newer_step(idle, rows, at(Some(30), None)) == out
+            &&& spec_newer_step(idle, rows, at(Some(1), None)) == idle
+            &&& spec_newer_step(out, rows, at(Some(30), None)) == out
+            &&& spec_newer_step(ended, rows, at(Some(30), None)) == ended
         }),
 {
 }
 
 /// TL-20. When a page of newer rows is asked for: exactly when no request
-/// is outstanding, the end is not reached, and the last row on screen or
-/// the selected row is a row of the list with fewer than
-/// [`super::PAGE_THRESHOLD`] rows after it, where the last row on screen
-/// is the row before the place the screen ends at, or the list's last
-/// row. A panel that shows neither asks for nothing, and neither does an
-/// empty list.
-pub proof fn lemma_tl20_newer_rows_are_asked_near_the_end(watch: NewerModel, seen: NewerSeen)
+/// is outstanding, the end is not reached, and the panel shows something
+/// near the end. Stated over the places, apart from the count the
+/// specification functions make: a panel that shows neither asks for
+/// nothing, and neither does an empty list; a selected row with no row the
+/// selection may rest on after it is near the end, and so is a screen that
+/// ends with no such row after it; every row among the last ten is near
+/// the end; where the selection may rest on each of the last ten rows, only
+/// a row among them is; and where it may rest on every row, the rule is the
+/// mirror's places, fewer than ten after it.
+pub proof fn lemma_tl20_newer_rows_are_asked_near_the_end(
+    watch: NewerModel,
+    rows: Seq<ListRow>,
+    seen: NewerSeen,
+)
     ensures
-        spec_near_end(seen) <==> (seen.visible_end matches Some(end) && 0 < end && 0 < seen.len
-            && seen.len < end + 10) || (seen.selected matches Some(place) && place < seen.len
-            && seen.len - place <= 10),
-        spec_newer_due(watch, seen) <==> !watch.outstanding && !watch.end_reached && spec_near_end(
+        spec_newer_due(watch, rows, seen) <==> !watch.outstanding && !watch.end_reached
+            && spec_near_end(rows, seen),
+        !spec_near_end(rows, NewerSeen { visible_end: None, selected: None }),
+        rows.len() == 0 ==> !spec_near_end(rows, seen),
+        // Rows the selection may not rest on are not counted.
+        (seen.selected matches Some(place) && place < rows.len() && forall|i: int|
+            place < i < rows.len() ==> !super::spec_rests(rows, i)) ==> spec_near_end(rows, seen),
+        0 < rows.len() && (seen.visible_end matches Some(end) && 0 < end && forall|i: int|
+            end <= i < rows.len() ==> !super::spec_rests(rows, i)) ==> spec_near_end(rows, seen),
+        // Every row among the last ten is near the end.
+        0 < rows.len() && ((seen.visible_end matches Some(end) && 0 < end && rows.len() < end + 10)
+            || (seen.selected matches Some(place) && place < rows.len() && rows.len() - place
+            <= 10)) ==> spec_near_end(rows, seen),
+        // Where the selection may rest on each of the last ten rows, only a
+        // row among them is.
+        10 <= rows.len() && (forall|i: int|
+            rows.len() - 10 <= i < rows.len() ==> super::spec_rests(rows, i)) && spec_near_end(
+            rows,
             seen,
-        ),
-        !spec_near_end(NewerSeen { len: seen.len, visible_end: None, selected: None }),
-        seen.len == 0 ==> !spec_near_end(seen),
+        ) ==> (seen.visible_end matches Some(end) && 0 < end && rows.len() < end + 10) || (
+        seen.selected matches Some(place) && place < rows.len() && rows.len() - place <= 10),
+        // Where it may rest on every row: the mirror's places.
+        (forall|i: int| 0 <= i < rows.len() ==> super::spec_rests(rows, i)) ==> (spec_near_end(
+            rows,
+            seen,
+        ) <==> (seen.visible_end matches Some(end) && 0 < end && 0 < rows.len() && rows.len() < end
+            + 10) || (seen.selected matches Some(place) && place < rows.len() && rows.len() - place
+            <= 10)),
 {
 }
 
 /// TL-21. One request for newer rows at a time. A step that asks leaves a
 /// request outstanding; while one is outstanding no step asks, whatever the
-/// panel shows; a step that does not ask and a replaced list leave an
-/// outstanding request outstanding; and only an answer ends it. So of two
-/// steps with no answer between them at most one asks. After a failed
-/// request a later step may ask again.
+/// panel shows and whatever rows it holds; a step that does not ask and a
+/// replaced list leave an outstanding request outstanding; and only an
+/// answer ends it. So of two steps with no answer between them at most one
+/// asks. After a failed request a later step may ask again.
 pub proof fn lemma_tl21_one_request_at_a_time(
     watch: NewerModel,
+    rows: Seq<ListRow>,
     seen: NewerSeen,
+    later_rows: Seq<ListRow>,
     later: NewerSeen,
     outcome: NewerOutcome,
 )
     ensures
-        spec_newer_due(watch, seen) ==> spec_newer_step(watch, seen).outstanding,
-        watch.outstanding ==> !spec_newer_due(watch, seen) && spec_newer_step(watch, seen) == watch,
+        spec_newer_due(watch, rows, seen) ==> spec_newer_step(watch, rows, seen).outstanding,
+        watch.outstanding ==> !spec_newer_due(watch, rows, seen) && spec_newer_step(
+            watch,
+            rows,
+            seen,
+        ) == watch,
         watch.outstanding ==> spec_newer_replaced(watch).outstanding,
         !spec_newer_answered(watch, outcome).outstanding,
         !watch.outstanding ==> spec_newer_answered(watch, outcome) == watch,
-        !(spec_newer_due(watch, seen) && spec_newer_due(spec_newer_step(watch, seen), later)),
-        !(spec_newer_due(watch, seen) && spec_newer_due(
-            spec_newer_replaced(spec_newer_step(watch, seen)),
+        !(spec_newer_due(watch, rows, seen) && spec_newer_due(
+            spec_newer_step(watch, rows, seen),
+            later_rows,
             later,
         )),
-        spec_newer_due(watch, seen) ==> spec_newer_due(
-            spec_newer_answered(spec_newer_step(watch, seen), NewerOutcome::Failed),
+        !(spec_newer_due(watch, rows, seen) && spec_newer_due(
+            spec_newer_replaced(spec_newer_step(watch, rows, seen)),
+            later_rows,
+            later,
+        )),
+        spec_newer_due(watch, rows, seen) ==> spec_newer_due(
+            spec_newer_answered(spec_newer_step(watch, rows, seen), NewerOutcome::Failed),
+            rows,
             seen,
         ),
 {
@@ -695,16 +807,17 @@ pub proof fn lemma_tl21_one_request_at_a_time(
 /// replaced list forgets it.
 pub proof fn lemma_tl22_nothing_is_asked_past_the_end(
     watch: NewerModel,
+    rows: Seq<ListRow>,
     seen: NewerSeen,
     outcome: NewerOutcome,
 )
     ensures
-        watch.end_reached ==> !spec_newer_due(watch, seen),
+        watch.end_reached ==> !spec_newer_due(watch, rows, seen),
         spec_newer_answered(watch, outcome).end_reached <==> watch.end_reached || (watch.outstanding
             && !watch.stale && outcome == (NewerOutcome::Loaded { reached_end: true })),
         !spec_newer_replaced(watch).end_reached,
-        spec_newer_due(watch, seen) ==> {
-            let asked = spec_newer_step(watch, seen);
+        spec_newer_due(watch, rows, seen) ==> {
+            let asked = spec_newer_step(watch, rows, seen);
             &&& spec_newer_answered(asked, NewerOutcome::Loaded { reached_end: true }).end_reached
             &&& !spec_newer_answered(asked, NewerOutcome::Loaded { reached_end: false }).end_reached
             &&& !spec_newer_answered(asked, NewerOutcome::Failed).end_reached
@@ -717,6 +830,7 @@ pub proof fn lemma_tl22_nothing_is_asked_past_the_end(
                     spec_newer_replaced(asked),
                     NewerOutcome::Loaded { reached_end: true },
                 ),
+                rows,
                 seen,
             )
         },

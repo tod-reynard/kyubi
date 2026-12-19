@@ -13,7 +13,9 @@
 //! [`trace`] is the same fold with a record of which layer did what, for
 //! `inspect` (SR-8).
 #[cfg(verus_only)]
-use super::layer::{Facts, MergeKind, MetaModel, Permit, Scope, applies, permitted, spec_permits};
+use super::layer::{
+    Facts, MergeKind, MetaModel, Permit, Scope, applies, permitted, same_value, spec_permits,
+};
 use super::layer::{Ignored, LayerKey, LayerModel};
 #[cfg(verus_only)]
 use super::order::meet;
@@ -65,16 +67,20 @@ pub ghost struct ResolvedModel {
 pub ghost struct Trace {
     /// The state of the fold.
     pub v: VState,
-    /// The layer whose value the result was last set to, by its position in
-    /// the stack. `None` while the result still starts from the default.
+    /// The layer that last gave the result its value, by its position in the
+    /// stack: the last layer that set it, or whose meet gave its own value
+    /// (S-5). `None` while the value is still the default's.
     pub winner: Option<int>,
-    /// The layers since the winner whose meet changed the result.
+    /// The layers since the winner, or since the start while there is none,
+    /// whose meet changed the result, the winner included when it gave the
+    /// value by a meet.
     pub tightened: Seq<int>,
-    /// The layers since the winner whose value was met and did not become
-    /// the result: it would have loosened, so it was limited.
+    /// The layers since the last layer that set the value whose value was
+    /// met and is not the same as the result of that meet: it would have
+    /// loosened, so it was limited.
     pub clamped: Seq<int>,
-    /// The layers since the winner whose value was merged in by `deep-merge`
-    /// or `union`.
+    /// The layers since the last layer that set the value whose value was
+    /// merged in by `deep-merge` or `union`.
     pub merged: Seq<int>,
 }
 
@@ -238,7 +244,34 @@ pub open spec fn locked(s: Seq<Placed>, key: Seq<char>, meta: MetaModel, facts: 
         ) is Some
 }
 
+/// SR-8. Whether a meet gave the layer's own value: the result after the
+/// meet is the same value as the layer's (`same_value`, so a set in another
+/// order counts as the same, S-11) and not the same as the result before it.
+/// The layer then gave the value, as a layer that sets it does (S-5).
+pub open spec fn meet_gives(
+    meta: MetaModel,
+    before: ValueModel,
+    after: ValueModel,
+    layer: ValueModel,
+) -> bool {
+    same_value(meta, after, layer) && !same_value(meta, after, before)
+}
+
 /// One step of the fold with its record.
+///
+/// A layer that sets the value becomes the winner, and the record since the
+/// winner starts again: every earlier layer's value was replaced. A meet
+/// records, each by `same_value`, whether it changed the result
+/// (`tightened`) and whether the result is not the layer's own value
+/// (`clamped`). A meet that gives its own value ([`meet_gives`]) becomes
+/// the winner and the only layer that limits the result: the earlier
+/// layers that tightened gave a value it is at least as safe as, so without
+/// them the result is the same, and they no longer count as limiting. The
+/// layers clamped before it stay clamped, a layer that also tightened
+/// included, since their own values were still not applied; an earlier
+/// layer that tightened and was not clamped is overridden, like a winner
+/// that set the value (audit of the frozen spec, 2026-12-19, findings 1
+/// and 2; re-audit, finding 2; third audit, finding 1).
 pub open spec fn tstep(meta: MetaModel, t: Trace, step: Step, at: int) -> Trace {
     let kind = step_kind(meta, t.v.anchored, step);
     let next = vstep(meta, t.v, step);
@@ -250,20 +283,30 @@ pub open spec fn tstep(meta: MetaModel, t: Trace, step: Step, at: int) -> Trace 
             clamped: Seq::empty(),
             merged: Seq::empty(),
         },
-        StepKind::Meet => Trace {
-            v: next,
-            winner: t.winner,
-            tightened: if next.acc != t.v.acc {
-                t.tightened.push(at)
-            } else {
-                t.tightened
-            },
-            clamped: if next.acc != step.value {
-                t.clamped.push(at)
-            } else {
-                t.clamped
-            },
-            merged: t.merged,
+        StepKind::Meet => if meet_gives(meta, t.v.acc, next.acc, step.value) {
+            Trace {
+                v: next,
+                winner: Some(at),
+                tightened: seq![at],
+                clamped: t.clamped,
+                merged: t.merged,
+            }
+        } else {
+            Trace {
+                v: next,
+                winner: t.winner,
+                tightened: if !same_value(meta, next.acc, t.v.acc) {
+                    t.tightened.push(at)
+                } else {
+                    t.tightened
+                },
+                clamped: if !same_value(meta, next.acc, step.value) {
+                    t.clamped.push(at)
+                } else {
+                    t.clamped
+                },
+                merged: t.merged,
+            }
         },
         StepKind::Deep | StepKind::Union => Trace {
             v: next,
@@ -299,7 +342,7 @@ pub open spec fn trace(s: Seq<Placed>, key: Seq<char>, meta: MetaModel, facts: F
 /// SR-8. The part a contributing layer played in the result.
 pub open spec fn active_role(t: Trace, at: int) -> Role {
     if t.winner == Some(at) {
-        Role::Winner
+        Role::Winner { tightened: t.tightened.contains(at) }
     } else if t.tightened.contains(at) || t.clamped.contains(at) {
         Role::Met { tightened: t.tightened.contains(at), clamped: t.clamped.contains(at) }
     } else if t.merged.contains(at) {
@@ -401,10 +444,16 @@ pub enum Trust {
 /// The part a layer that defines a key played in the key's result (SR-8).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Role {
-    /// The result was last set to this layer's value: the winner. Layers
-    /// marked [`Role::Met`] and [`Role::Merged`] changed it afterwards.
-    Winner,
-    /// The layer's value was met with the result so far.
+    /// The layer that last gave the result its value: the winner, which set
+    /// it or whose meet gave its own value. Layers marked [`Role::Met`] after
+    /// it and [`Role::Merged`] changed it afterwards.
+    Winner {
+        /// It gave the value by a meet that changed the result: it also
+        /// limits the result ("Limited by", SR-8's `clamped_by`).
+        tightened: bool,
+    },
+    /// The layer's value was met with the result so far, and it is not the
+    /// winner.
     Met {
         /// The meet changed the result: this layer limits it ("Limited by").
         tightened: bool,
@@ -415,8 +464,9 @@ pub enum Role {
     /// The layer's value was merged in by `deep-merge` or `union`.
     Merged,
     /// The layer may set the setting and applies, and a later layer's value
-    /// replaced the result it contributed to; or its value was met and
-    /// changed nothing.
+    /// replaced the result it contributed to, or its own value was applied
+    /// and a later meet gave a value at least as safe; or its value was met
+    /// and changed nothing.
     Overridden,
     /// The layer may not set the setting to its value, for the reason given.
     Ignored(Ignored),

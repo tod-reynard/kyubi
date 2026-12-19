@@ -16,7 +16,10 @@
 //! the lock of the one cell that holds the state, in the order the actor
 //! learns of the events:
 //!
-//! - an account starts where [`at_restore`] says;
+//! - an account of the registry starts where [`at_restore`] says, and an
+//!   account just added where [`super::at_start`] says (`Starting`, a
+//!   start like any other here: the bridge question below follows it; since
+//!   2026-12-19, after the audit of the frozen spec);
 //! - [`after_unlock`] once the store key and the session were read after the
 //!   user's unlock, and never for an unlock that failed;
 //! - [`after_bridge`] for each report of the account's connect gate, with the
@@ -30,13 +33,50 @@
 //!
 //! Whenever one of these answers `Starting`, the actor asks [`after_bridge`]
 //! next, with the gate's state at that moment, before it builds or starts
-//! anything, and then `after_sync` with its sync service's state as it is
-//! then, when it has one: the service reports a state only when it changes.
-//! Every function leaves a state it is not for as it is, so an event that
-//! arrives after a sign-out, a stop or a pause changes nothing.
+//! anything. If the answer is still `Starting`, the actor starts its sync
+//! service (`SyncService::start`, which does nothing while the service
+//! runs; the service it has, or the one it builds when it has none or its
+//! client was rebuilt), and only then asks `after_sync` with the service's
+//! state as it is then: the service reports a state only when it changes.
+//! Starting first matters after a Tor outage (the audit's V-1, 2026-12-19):
+//! the service stopped on an error while the gate was closed, and asked
+//! before the start, its stale `Error` would take `Starting` to `Error`
+//! with no restart pending, since the one its report armed ended while the
+//! account waited (SY-5). Every function leaves a state it is not for as it
+//! is, so an event that arrives after a sign-out, a stop or a pause changes
+//! nothing.
+//!
+//! A pause stops the account's actor, and the stop's `after_stop` keeps
+//! `Paused` (AS-6, changed 2026-12-19 after the audit's V-3), so the two
+//! may be asked in either order and a resume then starts the account.
+//!
+//! An actor's stop is the last step it takes, and a stop is asked only for
+//! the end of the account's run. Two rules close the runs the audit of the
+//! frozen spec found (2026-12-19):
+//!
+//! - Every start that needs a new actor is asked only once the stop of the
+//!   account's previous actor, if one was asked for, has been stepped and
+//!   answered; until then the start waits. That covers a resume, a login,
+//!   an unlock (a resume without the keys gives `Locked` and needs no
+//!   actor, so the unlock after it may come while the paused actor is
+//!   still shutting down), and a restart of the actor with a rebuilt
+//!   client, as a changed decryption setting asks, whose new run starts on
+//!   the account's cell where `at_restore(true, true)` says. The rule alone
+//!   enforces the wait: nothing in the store or the SDK is relied on to
+//!   refuse a second actor. A stop stepped after such a start would take
+//!   `Starting` to `Stopped` while the new actor syncs.
+//! - Rebuilding a `tor` account's client because the helper's port changed
+//!   is no stop: the actor keeps the account's cell, steps no
+//!   [`super::after_stop`], and replaces its client and service. Before it
+//!   starts the new service (by the rule above, once `Ready` gives
+//!   `Starting`) it ends the old service's state stream and the task that
+//!   steps it, so no report of the old service is stepped after the new
+//!   start. A stop asked for the rebuild would give `Stopped`, which
+//!   `Ready` leaves as it is, and a stale `Terminated` of the old service
+//!   stepped after the start would give `Stopped` too.
 use super::{AccountState, StepModel};
 #[cfg(verus_only)]
-use super::{spec_signed_out, spec_step, spec_syncs_or_sends};
+use super::{SyncReport, spec_signed_out, spec_step, spec_syncs_or_sends};
 use crate::egress::NetworkPolicy;
 use vstd::prelude::*;
 
@@ -303,10 +343,12 @@ pub fn after_unlock(current: AccountState) -> (next: AccountState)
 /// AS-11: only an account under the `tor` policy is moved. When the bridge
 /// is down, such an account waits for Tor if it syncs or sends, and is no
 /// longer `Starting`, `Syncing`, `Offline` or `Error`. When the bridge is
-/// ready, an account that waited is `Starting`. No report makes an account
-/// that does not sync or send do so, or the reverse, and an account under
-/// another policy never comes to wait for Tor. The function has no
-/// precondition and never panics.
+/// ready, an account that waited is `Starting`, and every other state is as
+/// it was: the actor's own start then brings it to `Syncing` (the module's
+/// stepping rule, changed 2026-12-19 after the audit's V-1). No report
+/// makes an account that does not sync or send do so, or the reverse, and
+/// an account under another policy never comes to wait for Tor. The
+/// function has no precondition and never panics.
 pub fn after_bridge(current: AccountState, policy: NetworkPolicy, report: BridgeReport) -> (next:
     AccountState)
     ensures
@@ -317,6 +359,18 @@ pub fn after_bridge(current: AccountState, policy: NetworkPolicy, report: Bridge
         policy is Tor && report is Down ==> !(next is Starting) && !(next is Syncing) && !(
         next is Offline) && !(next is Error),
         policy is Tor && report is Ready ==> !(next is WaitingForTor),
+        // AS-11, told by states (added 2026-12-19 after the audit's V-1):
+        // `Down` makes each of the five states that sync or send wait and
+        // leaves every other as it was; `Ready` starts a waiting account and
+        // leaves every other state as it was.
+        policy is Tor && report is Down && (current is Starting || current is WaitingForTor
+            || current is Syncing || current is Offline || current is Error)
+            ==> next is WaitingForTor,
+        policy is Tor && report is Down && (current is Locked || current is Paused
+            || current is Unsupported || current is SoftLoggedOut || current is SignedOut
+            || current is Stopped) ==> next == current,
+        policy is Tor && report is Ready && current is WaitingForTor ==> next is Starting,
+        policy is Tor && report is Ready && !(current is WaitingForTor) ==> next == current,
 {
     match policy {
         NetworkPolicy::Tor => match report {
@@ -657,14 +711,17 @@ pub proof fn lemma_as15_signed_out_until_a_sign_in(state: AccountState, edge: Ed
 {
 }
 
-/// AS-15. Paused until resumed: from `Paused` only a resume, a rejected
-/// token and a stop lead elsewhere.
+/// AS-15. Paused until resumed: from `Paused` only a resume and a rejected
+/// token lead elsewhere. A stop does not (AS-6, changed 2026-12-19 after
+/// the audit's V-3: until then a stop led to `Stopped`, which a resume
+/// leaves as it is).
 pub proof fn lemma_as15_paused_until_resumed(state: AccountState, edge: EdgeModel)
     requires
         state is Paused,
     ensures
         spec_edge(state, edge) is Paused || edge is Resume || (edge matches EdgeModel::Step(step)
-            && (step is UnknownToken || step is Stop)),
+            && step is UnknownToken),
+        edge == EdgeModel::Step(StepModel::Stop) ==> spec_edge(state, edge) is Paused,
 {
 }
 
@@ -734,6 +791,220 @@ pub proof fn lemma_as5_a_waiting_account_reaches_the_network_only_through_its_br
             policy: NetworkPolicy::Tor,
             report: BridgeReport::Ready,
         }) && spec_edge(AccountState::WaitingForTor, edge) is Starting,
+{
+}
+
+/// AS-11 over a run (added 2026-12-19 after the audit's V-1): while a `tor`
+/// account's bridge is down, the account stays out of `Starting`,
+/// `Syncing`, `Offline` and `Error`, the four states that reach the
+/// network. Over a run that holds no `Ready` under `tor` and none of the
+/// user's three starts, an account in none of the four is in none of them
+/// at its end, whatever sync reports, responses, rejected tokens, stops,
+/// `Down` reports, reports for other policies, pauses and server answers
+/// the run holds. A user's start leads to `Starting`, which the stepping
+/// rule follows at once with the bridge's state, `Down` while it is down
+/// (AS-11's clause for one step).
+pub proof fn lemma_as11_no_network_state_while_the_bridge_is_down(
+    start: AccountState,
+    edges: Seq<EdgeModel>,
+)
+    requires
+        !(start is Starting || start is Syncing || start is Offline || start is Error),
+        forall|i: int|
+            0 <= i < edges.len() ==> !spec_users_start(#[trigger] edges[i]) && edges[i] != (
+            EdgeModel::Bridge { policy: NetworkPolicy::Tor, report: BridgeReport::Ready }),
+    ensures
+        !(spec_edges(start, edges) is Starting || spec_edges(start, edges) is Syncing || spec_edges(
+            start,
+            edges,
+        ) is Offline || spec_edges(start, edges) is Error),
+{
+    // The verus-prover writes the induction over `edges`, adding its
+    // `decreases edges.len()`, as for the run lemmas above.
+}
+
+/// AS-5 and AS-11 in values (added 2026-12-19 after the audit's V-1): the
+/// audit's run of a `tor` account whose helper dies. From any of the four
+/// states that reach the network, the bridge's `Down` makes the account
+/// wait; whatever the sync service then reports, the closed gate's `Error`
+/// included, and any response in flight, it keeps waiting; the bridge's
+/// `Ready` makes it `Starting`. By the stepping rule the actor then asks
+/// the bridge again, starts its service and asks with the service's
+/// `Running`: `Syncing`. A `Ready` that is stale, the gate closed again,
+/// gives `WaitingForTor` at that second question. Asked before the start,
+/// the service's stale `Error` would give `Error`, which is why the rule
+/// starts first.
+pub proof fn lemma_as11_a_tor_outage_waits_then_starts(from: AccountState, report: SyncReport)
+    requires
+        from is Starting || from is Syncing || from is Offline || from is Error,
+    ensures
+        spec_edge(
+            from,
+            EdgeModel::Bridge { policy: NetworkPolicy::Tor, report: BridgeReport::Down },
+        ) == AccountState::WaitingForTor,
+        spec_edge(
+            spec_edge(
+                from,
+                EdgeModel::Bridge { policy: NetworkPolicy::Tor, report: BridgeReport::Down },
+            ),
+            EdgeModel::Step(StepModel::Sync(report)),
+        ) == AccountState::WaitingForTor,
+        spec_edge(
+            spec_edge(
+                spec_edge(
+                    from,
+                    EdgeModel::Bridge { policy: NetworkPolicy::Tor, report: BridgeReport::Down },
+                ),
+                EdgeModel::Step(StepModel::Sync(report)),
+            ),
+            EdgeModel::Step(StepModel::Response),
+        ) == AccountState::WaitingForTor,
+        spec_edge(
+            spec_edge(
+                spec_edge(
+                    from,
+                    EdgeModel::Bridge { policy: NetworkPolicy::Tor, report: BridgeReport::Down },
+                ),
+                EdgeModel::Step(StepModel::Sync(report)),
+            ),
+            EdgeModel::Bridge { policy: NetworkPolicy::Tor, report: BridgeReport::Ready },
+        ) == AccountState::Starting,
+        spec_edge(
+            spec_edge(
+                AccountState::Starting,
+                EdgeModel::Bridge { policy: NetworkPolicy::Tor, report: BridgeReport::Ready },
+            ),
+            EdgeModel::Step(StepModel::Sync(SyncReport::Running)),
+        ) == AccountState::Syncing,
+        spec_edge(
+            AccountState::Starting,
+            EdgeModel::Bridge { policy: NetworkPolicy::Tor, report: BridgeReport::Down },
+        ) == AccountState::WaitingForTor,
+        spec_edge(AccountState::Starting, EdgeModel::Step(StepModel::Sync(SyncReport::Error)))
+            == AccountState::Error,
+        // Why a rebuild for a changed port steps no stop (added 2026-12-19
+        // after the audit of the frozen spec): a stop of a waiting account
+        // gives `Stopped`, which `Ready` leaves as it is.
+        spec_edge(
+            spec_edge(AccountState::WaitingForTor, EdgeModel::Step(StepModel::Stop)),
+            EdgeModel::Bridge { policy: NetworkPolicy::Tor, report: BridgeReport::Ready },
+        ) == AccountState::Stopped,
+        // Why the rebuild ends the old service's stream before the new
+        // start (added 2026-12-19 after the re-audit): a stale `Terminated`
+        // of the old service stepped after `Ready` gives `Stopped`.
+        spec_edge(
+            spec_edge(
+                AccountState::WaitingForTor,
+                EdgeModel::Bridge { policy: NetworkPolicy::Tor, report: BridgeReport::Ready },
+            ),
+            EdgeModel::Step(StepModel::Sync(SyncReport::Terminated)),
+        ) == AccountState::Stopped,
+{
+}
+
+/// AS-6 and AS-12 (added 2026-12-19 after the audit's V-3): a pause
+/// survives the stop it causes. The audit's run in values: a syncing
+/// account paused, its actor stopped, then resumed, is `Starting` when its
+/// keys were read and `Locked` when they were not. For every state, a pause
+/// and a stop give the same state in either order, and after both a resume
+/// starts the account as an enabled registry entry starts (AS-9), unless it
+/// was signed out.
+pub proof fn lemma_as6_a_stop_keeps_the_pause(current: AccountState, keys: bool)
+    ensures
+        spec_edge(
+            spec_edge(
+                spec_edge(AccountState::Syncing, EdgeModel::Pause),
+                EdgeModel::Step(StepModel::Stop),
+            ),
+            EdgeModel::Resume { keys: true },
+        ) == AccountState::Starting,
+        spec_edge(
+            spec_edge(
+                spec_edge(AccountState::Syncing, EdgeModel::Pause),
+                EdgeModel::Step(StepModel::Stop),
+            ),
+            EdgeModel::Resume { keys: false },
+        ) == AccountState::Locked,
+        spec_edge(spec_edge(current, EdgeModel::Pause), EdgeModel::Step(StepModel::Stop))
+            == spec_edge(spec_edge(current, EdgeModel::Step(StepModel::Stop)), EdgeModel::Pause),
+        !spec_signed_out(current) ==> spec_edge(
+            spec_edge(spec_edge(current, EdgeModel::Pause), EdgeModel::Step(StepModel::Stop)),
+            EdgeModel::Resume { keys },
+        ) == spec_at_restore(true, keys),
+        // Why a resume waits for the stop of the old actor (added
+        // 2026-12-19 after the audit of the frozen spec): asked after the
+        // resume, that stop gives `Stopped`, as it does after a login.
+        spec_edge(
+            spec_edge(
+                spec_edge(AccountState::Syncing, EdgeModel::Pause),
+                EdgeModel::Resume { keys: true },
+            ),
+            EdgeModel::Step(StepModel::Stop),
+        ) == AccountState::Stopped,
+        spec_edge(
+            spec_edge(AccountState::SignedOut, EdgeModel::SignedIn { same_device: false }),
+            EdgeModel::Step(StepModel::Stop),
+        ) == AccountState::Stopped,
+        // The same for an unlock and for a restart of the actor (added
+        // 2026-12-19 after the re-audit). A resume without the keys gives
+        // `Locked`; the unlock after it starts the account, and the paused
+        // actor's late stop then gives `Stopped`. With the stop first, the
+        // run ends `Starting`.
+        spec_edge(
+            spec_edge(
+                spec_edge(
+                    spec_edge(AccountState::Syncing, EdgeModel::Pause),
+                    EdgeModel::Resume { keys: false },
+                ),
+                EdgeModel::Unlocked,
+            ),
+            EdgeModel::Step(StepModel::Stop),
+        ) == AccountState::Stopped,
+        spec_edge(
+            spec_edge(
+                spec_edge(
+                    spec_edge(AccountState::Syncing, EdgeModel::Pause),
+                    EdgeModel::Step(StepModel::Stop),
+                ),
+                EdgeModel::Resume { keys: false },
+            ),
+            EdgeModel::Unlocked,
+        ) == AccountState::Starting,
+        // A restart's new run starts where `at_restore(true, true)` says;
+        // the old actor's late stop then gives `Stopped`.
+        spec_edge(spec_at_restore(true, true), EdgeModel::Step(StepModel::Stop))
+            == AccountState::Stopped,
+{
+}
+
+/// AS-6 in values (added 2026-12-19 after the audit's V-3): a stop ends
+/// what runs and keeps why nothing runs. Each of the five states that sync
+/// or send is `Stopped` after a stop. A server kyubi does not support stays
+/// `Unsupported` through the stop of its actor (D13), a locked account
+/// stays `Locked`, and an unlock after the stop still starts it (AS-10).
+pub proof fn lemma_as6_a_stop_ends_what_runs_and_keeps_why_nothing_runs()
+    ensures
+        spec_edge(AccountState::Starting, EdgeModel::Step(StepModel::Stop))
+            == AccountState::Stopped,
+        spec_edge(AccountState::WaitingForTor, EdgeModel::Step(StepModel::Stop))
+            == AccountState::Stopped,
+        spec_edge(AccountState::Syncing, EdgeModel::Step(StepModel::Stop)) == AccountState::Stopped,
+        spec_edge(AccountState::Offline, EdgeModel::Step(StepModel::Stop)) == AccountState::Stopped,
+        spec_edge(AccountState::Error, EdgeModel::Step(StepModel::Stop)) == AccountState::Stopped,
+        spec_edge(
+            spec_edge(AccountState::Syncing, EdgeModel::ServerCheck { supported: false }),
+            EdgeModel::Step(StepModel::Stop),
+        ) == AccountState::Unsupported,
+        spec_edge(
+            spec_edge(AccountState::Locked, EdgeModel::Step(StepModel::Stop)),
+            EdgeModel::Unlocked,
+        ) == AccountState::Starting,
+        spec_edge(AccountState::Paused, EdgeModel::Step(StepModel::Stop)) == AccountState::Paused,
+        spec_edge(AccountState::SoftLoggedOut, EdgeModel::Step(StepModel::Stop))
+            == AccountState::SoftLoggedOut,
+        spec_edge(AccountState::SignedOut, EdgeModel::Step(StepModel::Stop))
+            == AccountState::SignedOut,
+        spec_edge(AccountState::Stopped, EdgeModel::Step(StepModel::Stop)) == AccountState::Stopped,
 {
 }
 
