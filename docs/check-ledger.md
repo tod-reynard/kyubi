@@ -854,3 +854,24 @@ Backfilled on 2026-12-19 (issue 2).
   allows once for a test the change cannot reach; the race stays in
   `TODO.md`, "The platform's wake hooks beyond Windows".
 - **Model**: not known for the test (D107, D111).
+
+### 2026-12-19, clippy and the test build of the workspace walk, slip
+
+- **Check**: clippy with warnings denied, `check` run 50480220170 on
+  `t3/workspace-random-walk-test`; and the same branch's test build,
+  `on-ci` run 50480233960 (`cargo nextest`, `package(kyubi-ui)`, which
+  sets `CARGO_BUILD_WARNINGS=deny`), which stopped before any test ran.
+- **Change under test**: `8df9b2fc6`, the first draft of the workspace
+  walk (`workspace/walk_tests.rs`) and its paint checks (`paint.rs`).
+- **What failed**: seven warnings: `unused_qualifications` on
+  `super::Workspace::resolved_log_filter`; `let_underscore_drop` on
+  `let _ = redraw(cx)`; `clippy::items_after_test_module` in
+  `log_view.rs`, `receipts.rs` and `threads.rs`, where the new
+  `#[cfg(test)]` `panel_keys` impls went after each file's `mod tests`;
+  `clippy::missing_fields_in_debug` on the walk's `Debug` impl; and
+  `clippy::manual_is_multiple_of` on `case % 2 == 0`.
+- **Cause**: lints the draft was not written against; nothing compiles
+  on the owner's machine (D93), so CI was the first to see them.
+- **Bug**: none.
+- **Follow-up**: the next commit on the branch clears all seven.
+- **Model**: `claude-opus-5-5`, in Claude Code.

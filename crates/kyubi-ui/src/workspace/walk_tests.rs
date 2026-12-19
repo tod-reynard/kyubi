@@ -14,7 +14,8 @@
 //! removal, or the next call of a fallible dependency failing (the log
 //! filter's reload, the plain and the secret clipboard). An event can also
 //! race a press, both in one update with no frame between them, so that
-//! the press lands on what the last frame drew.
+//! the press lands on what the last frame drew, or race a key, which GPUI
+//! dispatches after drawing a frame the user has not seen.
 //!
 //! After every step, the walk judges:
 //!
@@ -49,7 +50,7 @@ use std::time::Duration;
 
 use eyeball_im::VectorDiff;
 use gpui::{
-    Action, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput,
+    Action, Entity, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput,
     TestAppContext, TestDispatcher, VisualTestContext, point, px,
 };
 use kyubi_core::layout::PanelId;
@@ -108,6 +109,9 @@ const KEYS: &[&str] = &[
     "2",
 ];
 
+/// Keys a background event races: those that act on a selection.
+const RACING_KEYS: &[&str] = &["enter", "up", "down"];
+
 /// A fallible dependency whose next call the walk makes fail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Dependency {
@@ -153,6 +157,9 @@ enum Step {
     Background(Event),
     /// An event and a press in one update, with no frame between them.
     Race(Event, u16, u16),
+    /// An event and a key in one update: GPUI draws the event's frame
+    /// before it dispatches the key, too soon for anyone to see it.
+    KeyRace(Event, &'static str),
 }
 
 /// What the reference model tracks: which accounts were removed, so that
@@ -200,21 +207,26 @@ impl ReferenceStateMachine for Walk {
             1 => (0..2000u16).prop_map(Step::Clock),
             4 => event().prop_map(Step::Background),
             1 => (event(), at()).prop_map(|(e, (x, y))| Step::Race(e, x, y)),
+            1 => (event(), proptest::sample::select(RACING_KEYS))
+                .prop_map(|(e, k)| Step::KeyRace(e, k)),
         ]
         .boxed()
     }
 
     fn preconditions(state: &Model, step: &Step) -> bool {
         match step {
-            Step::Background(Event::Remove(a)) | Step::Race(Event::Remove(a), ..) => {
-                !state.removed[*a] && !state.removed[1 - *a]
-            }
+            Step::Background(Event::Remove(a))
+            | Step::Race(Event::Remove(a), ..)
+            | Step::KeyRace(Event::Remove(a), _) => !state.removed[*a] && !state.removed[1 - *a],
             _ => true,
         }
     }
 
     fn apply(mut state: Model, step: &Step) -> Model {
-        if let Step::Background(Event::Remove(a)) | Step::Race(Event::Remove(a), ..) = step {
+        if let Step::Background(Event::Remove(a))
+        | Step::Race(Event::Remove(a), ..)
+        | Step::KeyRace(Event::Remove(a), _) = step
+        {
             state.removed[*a] = true;
         }
         state
@@ -675,6 +687,18 @@ impl Running {
                     let _up = window.dispatch_event(PlatformInput::MouseUp(up), app);
                 });
             }
+            Step::KeyRace(event, key) => {
+                self.done.push(format!("event {event:?} racing key {key}"));
+                let workspace = self.workspace.clone();
+                let event = event.clone();
+                let mut cx = self.cx.clone();
+                cx.update(|window, app| {
+                    workspace.update(app, |ws, cx| self.happen(&event, ws, cx));
+                    let os = app.platform_info().os;
+                    let keystroke = Keystroke::parse_with_os(key, os).expect("a racing key parses");
+                    let _taken = window.dispatch_keystroke(keystroke, app);
+                });
+            }
         }
         self.cx.run_until_parked();
     }
@@ -770,7 +794,7 @@ impl Running {
     fn confirms(&self, step: &Step) -> bool {
         const CONFIRM: &str = "palette::Confirm";
         match step {
-            Step::Key(key) => *key == "enter",
+            Step::Key(key) | Step::KeyRace(_, key) => *key == "enter",
             Step::Action(i) => {
                 !self.actions.is_empty()
                     && self.actions[usize::from(*i) % self.actions.len()].name() == CONFIRM

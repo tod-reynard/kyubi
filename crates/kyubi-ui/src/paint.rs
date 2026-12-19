@@ -93,6 +93,12 @@ mod checks {
     /// still count as inside it: rounding in layout, not a crossing.
     const SLACK: f32 = 0.5;
 
+    /// How far, in pixels, a fill must run along a border it crosses for
+    /// the crossing to count: less is two edges meeting, a divider on a
+    /// panel's edge or the strokes of a drawn outline, not a mark under a
+    /// ring.
+    const RUN: f32 = 2.;
+
     /// An axis-aligned rectangle in scaled pixels.
     #[derive(Clone, Copy, PartialEq)]
     pub(crate) struct Rect {
@@ -168,8 +174,9 @@ mod checks {
         (!r.is_thin()).then_some(r)
     }
 
-    /// The bands a quad's border paints, within its content mask.
-    fn bands(q: &Quad) -> Vec<Rect> {
+    /// The bands a quad's border paints, within its content mask, each
+    /// with whether it runs across (top and bottom) rather than down.
+    fn bands(q: &Quad) -> Vec<(Rect, bool)> {
         if q.border_color.is_transparent() {
             return Vec::new();
         }
@@ -177,33 +184,62 @@ mod checks {
         let w = &q.border_widths;
         let mask = Rect::of(&q.content_mask.bounds);
         [
-            Rect {
-                y1: b.y0 + w.top.as_f32(),
-                ..b
-            },
-            Rect {
-                y0: b.y1 - w.bottom.as_f32(),
-                ..b
-            },
-            Rect {
-                x1: b.x0 + w.left.as_f32(),
-                ..b
-            },
-            Rect {
-                x0: b.x1 - w.right.as_f32(),
-                ..b
-            },
+            (
+                Rect {
+                    y1: b.y0 + w.top.as_f32(),
+                    ..b
+                },
+                true,
+            ),
+            (
+                Rect {
+                    y0: b.y1 - w.bottom.as_f32(),
+                    ..b
+                },
+                true,
+            ),
+            (
+                Rect {
+                    x1: b.x0 + w.left.as_f32(),
+                    ..b
+                },
+                false,
+            ),
+            (
+                Rect {
+                    x0: b.x1 - w.right.as_f32(),
+                    ..b
+                },
+                false,
+            ),
         ]
         .into_iter()
-        .map(|band| band.meet(mask))
-        .filter(|band| !band.is_thin())
+        .map(|(band, across)| (band.meet(mask), across))
+        .filter(|(band, _)| !band.is_thin())
         .collect()
+    }
+
+    /// Whether fill `f` lies under band `band` across the band's whole
+    /// width and for at least [`RUN`] pixels (at `scale`) along it, and
+    /// reaches past the band.
+    fn covers(band: Rect, across: bool, f: Rect, scale: f32) -> bool {
+        let m = band.meet(f);
+        if m.is_thin() || band.within(f) {
+            return false;
+        }
+        let (width, cover, run) = if across {
+            (band.y1 - band.y0, m.y1 - m.y0, m.x1 - m.x0)
+        } else {
+            (band.x1 - band.x0, m.x1 - m.x0, m.y1 - m.y0)
+        };
+        cover >= width - SLACK && run >= RUN * scale
     }
 
     /// The borders of `quads`, in the order GPUI draws them, that cross a
     /// fill drawn before them while the fill reaches outside the border's
     /// own element: a container's border over a descendant that overhangs
-    /// it (B56). A border inside one of `overlays` (in pixels, at `scale`)
+    /// it (B56). The fill must lie under the band across its width and for
+    /// [`RUN`] pixels along it. A border inside one of `overlays` (in pixels, at `scale`)
     /// is not judged against a fill outside that overlay.
     pub(crate) fn crossings(
         quads: &[Quad],
@@ -232,11 +268,11 @@ mod checks {
                 if f.within(own) || inside.iter().any(|o| !f.within(*o)) {
                     continue;
                 }
-                for band in &bands {
-                    if !band.meet(f).is_thin() && !band.within(f) {
+                for &(band, across) in &bands {
+                    if covers(band, across, f, scale) {
                         found.push(Crossing {
                             under: (i, f),
-                            over: (j, own, *band),
+                            over: (j, own, band),
                         });
                         break;
                     }
@@ -308,7 +344,7 @@ mod checks {
         }
         let shown: Vec<String> = found
             .iter()
-            .take(5)
+            .take(30)
             .map(|c| {
                 format!(
                     "  border {} of element {:?} crosses fill {} {:?} in band {:?}",
@@ -399,6 +435,33 @@ mod checks {
                 quad(panel, false, 1.),
             ];
             assert!(crossings(&quads, &[], 1.).is_empty());
+        }
+
+        /// Edges that meet are no crossing: a divider whose border lies
+        /// half on a panel's edge, and the strokes of an outline that
+        /// overlap at its corners by less than [`super::RUN`].
+        #[test]
+        fn edges_that_meet_are_no_crossing() {
+            let panel = rect(10., 12., 700., 48.);
+            let divider = rect(0., 11., 720., 3.);
+            let side = rect(800., 18., 2.6, 36.);
+            let top = rect(800., 15., 38., 4.3);
+            let mut line = quad(divider, false, 2.);
+            line.border_widths = Edges {
+                top: ScaledPixels(2.),
+                ..Edges::default()
+            };
+            let quads = [
+                quad(panel, true, 0.),
+                quad(side, true, 0.),
+                line,
+                quad(top, false, 2.),
+            ];
+            assert!(
+                crossings(&quads, &[], 2.).is_empty(),
+                "{:?}",
+                crossings(&quads, &[], 2.)
+            );
         }
 
         /// An overlay's border over two panels crosses their fills, unless
