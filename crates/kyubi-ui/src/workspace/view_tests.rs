@@ -1909,6 +1909,10 @@ mod composer;
 /// (`view_tests/timeline_look.rs`).
 mod timeline_look;
 
+/// The rows on screen as the timeline's list drew them, and when the
+/// panels step the paging watch (`view_tests/paging.rs`).
+mod paging;
+
 /// A feature module the slash-command test registers, which no build
 /// links: `/probe <n>` dispatches `kyubi_probe::Probe`, whose handler
 /// records where it ran and what the view host says of the panel's place.
@@ -2727,7 +2731,8 @@ fn selected_and_items(
 
 /// The panel's list follows its mirror through the core's calls, and the
 /// selection follows its row across a splice (TL-1, TL-2, TL-8 to TL-10):
-/// `j` from no selection goes to the newest row (TL-6, Q158); rows put in
+/// `j` from no selection goes to the oldest row on screen, the first of the
+/// five, which all fit it (TL-18, D82); rows put in
 /// before the selected row and a set of it keep it selected; the selected
 /// row removed gives the selection to the row after it, and the newest row
 /// removed to the row before it. A diff that does not fit (TL-3) changes
@@ -2743,8 +2748,8 @@ fn the_selection_follows_its_row_across_a_splice(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         selected_and_items(&workspace, cx, panel).0,
-        Some(5),
-        "j from no selection goes to the newest row"
+        Some(1),
+        "j from no selection goes to the oldest row on screen"
     );
 
     workspace.update(cx, |ws, cx| {
@@ -2820,12 +2825,14 @@ fn the_selection_follows_its_row_across_a_splice(cx: &mut TestAppContext) {
 /// The timeline asks its account's actor for older rows when the core's
 /// watch says so (TL-11 to TL-13): `g g` selects the oldest row and sends
 /// one request; while it is outstanding no move asks again; a failed
-/// answer asks nothing by itself, and the next move near the start asks
-/// again; once an answer says the start is reached, no move asks.
+/// answer asks nothing by itself, nor does the frame it draws, and the next
+/// move near the start asks again; once an answer says the start is
+/// reached, no move asks. A hundred messages, so that the screen at the
+/// list's end is far from the start.
 #[gpui::test]
 fn the_timeline_asks_for_older_rows_one_request_at_a_time(cx: &mut TestAppContext) {
     use kyubi_matrix::account::actor::PageAnswer;
-    let (workspace, cx, panel, pages, _opened) = paging_timeline(cx, 1..=30);
+    let (workspace, cx, panel, pages, _opened) = paging_timeline(cx, 1..=100);
     let asked = |pages: &Pages| pages.lock().map_or(0, |p| p.len());
     let answer = |cx: &mut VisualTestContext, pages: &Pages, outcome: PageAnswer| {
         let pending = pages.lock().ok().and_then(|mut p| p.pop());
@@ -2866,12 +2873,12 @@ fn the_timeline_asks_for_older_rows_one_request_at_a_time(cx: &mut TestAppContex
         &workspace,
         cx,
         vec![VectorDiff::PushFront {
-            value: message_row(100, false),
+            value: message_row(1000, false),
         }],
     );
     cx.dispatch_action(crate::accounts::SelectOldestRow);
     cx.run_until_parked();
-    assert_eq!(selected_and_items(&workspace, cx, panel).0, Some(100));
+    assert_eq!(selected_and_items(&workspace, cx, panel).0, Some(1000));
     assert_eq!(asked(&pages), 0, "nothing is asked past the start");
 }
 

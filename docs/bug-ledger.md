@@ -49,18 +49,34 @@ family that keeps collecting entries is where checking effort should go
 next; one that never does is a candidate to stop paying for. Rows were
 written on 2026-12-19, when the owner pointed out that the first
 entries' answers named each bug's regression test rather than a general
-check.
+check. B18 to B55 were answered again the same day, which added the rows
+I, T, V, A and E. The bugs of Fable's second look of the same day, B57
+to B65, added the rows L and D.
+
+Most of B18 to B55 are defects in verified specifications: a proof shows
+that code meets its spec, not that the spec says what the design means.
+The checks that find those are I, V and A. The one-time audit of
+2026-12-16, which found B18 to B37, was A run late; most of what it
+found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys and pointer moves over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace | B3, B5, B8, B9, B10, B12, B13, B14, B15 | no: planned as layer 5's workspace machine in [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests) and never built; `TODO.md`, "A random walk of the workspace" |
-| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans | once the faults stop, every account syncs again within its bound; the state shown names the fault's class | B2, B4 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | B1 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| C. Interleavings | every schedule of the threads that share a structure, through loom or shuttle | the result of the same operations run one after another | B7 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
-| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account) | B6 | no |
-| S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | B11 | no; `TODO.md`, "An idle soak with rate budgets" |
-| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips | B17 | yes, nightly (`fuzz.yml`) |
-| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's) | B16 | nightly only on macOS |
+| W. Workspace walk | random sequences of actions, keys and pointer moves over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace | 12: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62 | no: planned as layer 5's workspace machine in [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests) and never built; `TODO.md`, "A random walk of the workspace" |
+| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 23: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
+| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 3: B2, B4, B39 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 1: B1 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 2: B7, B51 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
+| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account) | 1: B6 | no |
+| S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
+| T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 4: B52, B53, B54, B55 | no; `TODO.md`, "Account timing under D11's budget" |
+| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 5: B17, B21, B22, B23, B59 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
+| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's) | 1: B16 | nightly only on macOS |
+| V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
+| A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 5: B40, B41, B44, B45, B48 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 1: B49 | yes, with every change |
+| L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 1: B58 | no |
+| D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
+| Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background | 1: B56 | no; part of `TODO.md`, "A random walk of the workspace" |
 
 ## Entries
 
@@ -433,3 +449,1292 @@ check.
   it (merged as `b8ed94d1b0ef`), whose own test now expects an error for
   the 81-part input; pinned in `a7bde0f6a`. Since D113 a parser panic in
   any settings format is a syntax error over the file.
+
+### B18. 2026-12-19, an encoded room alias with `&` or `'` is partly left in a log
+
+- **Found by**: an audit,
+  [core specs, 2026-12-16](audits/2026-12-16-core-specs/R.md), R-1.
+- **Where**: `kyubi-core::redact` (`is_segment_byte`), verified.
+- **What goes wrong**: in a request path such as
+  `/_matrix/client/v3/directory/room/%23rock&roll:example.org`, the
+  redactor's span ends at the `&`, so `&roll:example.org` stays in the
+  log line; likewise `'s:example.org` of `%23it's:example.org`. ruma
+  writes `&` and `'` raw in a path; matrix-sdk logs reqwest errors,
+  whose `Debug` holds the URL, at `error`.
+- **Since**: the redactor's first proof (2026-11-30).
+- **Would have caught it first**: an independent test of the redactor
+  ([I](#checks-the-entries-call-for)): random identifiers and secrets
+  drawn from the spec's grammar, printed as the pinned crates print them
+  (in a request path by ruma's encoder, in the `Debug` of a reqwest
+  error) inside random log text, judged by "no byte of a planted value
+  survives the redactor". It needs no list of the bytes ruma leaves raw.
+  It does not exist; the `TODO.md` item "Property tests for LR-10 to
+  LR-12 of the log redactor" plans tests aimed at the audit's findings.
+- **Regression test**: `lemma_lr11_a_path_segment_is_one_match`, a
+  second statement in the frozen spec of 2026-12-19 relating segment
+  bytes to ruma's set, proof pending.
+- **Fixed by**: open; the frozen spec of 2026-12-19 (LR-11), proof
+  pending.
+
+### B19. 2026-12-19, a match that starts inside a redactor span keeps its rest in clear
+
+- **Found by**: an audit,
+  [core specs, 2026-12-16](audits/2026-12-16-core-specs/R.md), R-2.
+- **Where**: `kyubi-core::redact` (`scan`, `find`), verified.
+- **What goes wrong**: when an identifier or a secret starts inside the
+  span of another and ends after it, the span stops where its own match
+  ends and the rest is copied: `#3:Authorization: Bearer <token>` keeps
+  `: Bearer <token>`; a 255-byte opaque room span that reaches into an
+  `access_token=` value keeps the token's last bytes;
+  `@a:mxc://example.org/<media>` keeps `://example.org/<media>`.
+- **Since**: the redactor's first proof (2026-11-30); the 255-byte case
+  since LR-9 (2026-12-12).
+- **Would have caught it first**: the same independent test
+  ([I](#checks-the-entries-call-for)) with several planted values in one
+  line and no separator between them, judged by "no byte of a planted
+  value survives"; matches that start inside one another then come by
+  chance. It does not exist.
+- **Regression test**: none yet; the `TODO.md` item "Property tests for
+  LR-10 to LR-12 of the log redactor" starts with overlapping matches.
+  LR-10, stated over bytes in the frozen spec of 2026-12-19, is the fix,
+  not a test.
+- **Fixed by**: open; the frozen spec of 2026-12-19 (LR-10), proof
+  pending.
+
+### B20. 2026-12-19, an `Authorization` header printed by Rust's `Debug` or with a tab is not redacted
+
+- **Found by**: an audit,
+  [core specs, 2026-12-16](audits/2026-12-16-core-specs/R.md), R-3.
+- **Where**: `kyubi-core::redact` (`auth_ok`), verified.
+- **What goes wrong**: `{"authorization": "Bearer <token>"}`, the
+  `Debug` of an http `HeaderMap`, and `Authorization:` followed by a tab
+  are not matched, so the token would be copied. No pinned crate was
+  found logging either; ruma does not mark the header sensitive.
+- **Since**: the redactor's first proof (2026-11-30).
+- **Would have caught it first**: the same independent test
+  ([I](#checks-the-entries-call-for)), printing each planted secret
+  through every printer the pinned crates have for its type (an http
+  `HeaderMap`'s `Debug`, JSON, a request line with any whitespace),
+  judged by "no byte of a planted value survives". It does not exist.
+- **Regression test**: none yet; the same `TODO.md` item lists the
+  header's spellings.
+- **Fixed by**: open; the frozen spec of 2026-12-19 (LR-12), proof
+  pending.
+
+### B21. 2026-12-19, a spoiler nested 32 levels deep is shown in the clear
+
+- **Found by**: an audit (the one-time audit of the core specs,
+  `audits/2026-12-16-core-specs/RT.md`, RT-1).
+- **Where**: `kyubi-core::rich_text` (verified: the specification was
+  wrong), as `kyubi-ui::workspace::rich_rows` draws it.
+- **What goes wrong**: a spoiler at the depth limit (32 nested elements,
+  then `<span data-mx-spoiler>`) loses its spoiler node, so its text is
+  drawn, labelled, put in the snapshot and quoted into the composer in
+  the clear, and `g h` says the message has no spoilers.
+- **Since**: `4dac285a4` (the sanitizer).
+- **Would have caught it first**: the fuzzer `formatted_body`
+  ([F](#checks-the-entries-call-for)), which exists, judged by an
+  invariant it does not check: text inside a spoiler element of the
+  input stays inside a spoiler node of the output. It asserts no panic
+  and the sanitizer's limits only; fuzzed nesting reaches the depth
+  limit without anyone choosing 32.
+- **Regression test**: `rich_text_tests::a_spoiler_keeps_the_last_level`
+  (`d91f6fdcc`), through `sanitize` only; through html5ever and the
+  row's label, snapshot text and quote it is the `TODO.md` item "Shell
+  tests for HS-9, the new HS-8 and a code's class list". HS-9 in the
+  frozen spec of 2026-12-19 is the fix, not a test.
+- **Fixed by**: open: frozen spec of 2026-12-19, proof to follow.
+
+### B22. 2026-12-19, a message whose formatted body keeps only empty nodes draws a blank row
+
+- **Found by**: an audit (RT-2).
+- **Where**: `kyubi-core::rich_text` (`RichText::is_empty`, verified to
+  a wrong spec), read by `kyubi-ui::workspace::rich_rows::prepare`.
+- **What goes wrong**: `<p></p>`, or a paragraph that held only a remote
+  image, sanitizes to a paragraph and its close; `is_empty` is false, so
+  the row draws nothing where it should show `body`, and the generic
+  fallback shows "" where it should say "Formatted text with nothing to
+  show".
+- **Since**: `4dac285a4`.
+- **Would have caught it first**: the fuzzer `formatted_body`
+  ([F](#checks-the-entries-call-for)), which exists, judged by two
+  outputs that must agree: `is_empty` is true exactly when the sanitized
+  body holds no text or image to draw. It does not check that, and
+  `<p></p>` is among the first inputs a fuzzer tries.
+- **Regression test**: none yet; part (2) of the `TODO.md` item "Shell
+  tests for HS-9, the new HS-8 and a code's class list", `<p></p>` and
+  its kin through `prepare`, is left.
+- **Fixed by**: open: frozen spec of 2026-12-19, proof to follow.
+
+### B23. 2026-12-19, a code's language is lost when its class names a second class
+
+- **Found by**: an audit (RT-6).
+- **Where**: `kyubi-core::rich_text` (`spec_language`, verified to a
+  wrong spec).
+- **What goes wrong**: `<code class="language-rust hljs">` keeps no
+  language. No visible effect yet: the renderer does not read the
+  language.
+- **Since**: `4dac285a4`.
+- **Would have caught it first**: the fuzzer `formatted_body`
+  ([F](#checks-the-entries-call-for)), which exists, given a dictionary
+  of the attributes and classes clients send, judged by an oracle
+  written from the design: the language is the suffix of the element's
+  `language-` class, whatever other classes the attribute names. It
+  checks no language. `rich_text_tests` then had only one-class
+  attributes and took `language-a b` as no language.
+- **Regression test**: the class lists added to `rich_text_tests` in
+  `d91f6fdcc`, part (3) of the `TODO.md` item "Shell tests for HS-9, the
+  new HS-8 and a code's class list".
+- **Fixed by**: open: frozen spec of 2026-12-19, proof to follow.
+
+### B24. 2026-12-16, the profile `default` takes another profile's values through `extends`
+
+- **Found by**: an audit (the one-time core-spec audit, batch S, S-3).
+- **Where**: `kyubi-core::settings::profile` (`climb`,
+  `spec_profile_chain`, `profile_chain`), verified: the proved spec was
+  wrong.
+- **What goes wrong**: a `default` profile file with `extends` names a
+  base, and every window on `default`, or on a profile that extends it,
+  takes the base's values, profile layers being trusted;
+  configuration.md says `default` may not have `extends`.
+- **Since**: the settings resolver's proof, 2026-12-01.
+- **Would have caught it first**: a second statement of each of the
+  design's sentences in values ([V](#checks-the-entries-call-for)),
+  written from configuration.md rather than from the spec: "`default`
+  may not have `extends`" is one sentence, and a case of a `default`
+  file naming a base fails against the proved spec. D77 asks for such
+  statements for properties specified from 2026-12-12; the resolver was
+  proved on 2026-12-01 and had none.
+- **Regression test**: `lemma_sr16_default_has_no_base`.
+- **Fixed by**: the frozen spec of 2026-12-19 (SR-16, S-3), proved on
+  2026-12-19 (`5acb234ba`, `60a87550a`, `c3a4de7a0`; the verification
+  ledger's entry of that day).
+
+### B25. 2026-12-16, the settings editor names a layer that did not give the value
+
+- **Found by**: an audit (batch S, S-5).
+- **Where**: `kyubi-core::settings::fold` (`tstep`) and `resolve`
+  (`inspect`), verified: the proved spec was wrong; shown by
+  `kyubi-ui::settings_editor`.
+- **What goes wrong**: when a narrower layer's meet gives the value
+  (worked example 1's profile, worked example 3's `[public]` block), the
+  winner stays the layer set before it, or none, so the editor says the
+  value comes from the application file or from the default.
+- **Since**: the settings resolver's proof, 2026-12-01.
+- **Would have caught it first**: a second statement of
+  configuration.md's worked example 1 in values
+  ([V](#checks-the-entries-call-for)), its winner and roles copied from
+  the design. A fixed case of that example existed
+  (`example_1_a_narrower_scope_cannot_loosen_a_tighten_only_setting`),
+  but its expected roles were the code's answer, not the design's, so it
+  agreed with the bug. The resolver predates D77.
+- **Regression test**:
+  `example_1_a_narrower_scope_cannot_loosen_a_tighten_only_setting`,
+  rewritten to configuration.md in `9da61713b`.
+- **Fixed by**: the frozen spec of 2026-12-19 (SR-8, S-5), proved on
+  2026-12-19 (`5acb234ba`, `60a87550a`, `c3a4de7a0`; the verification
+  ledger's entry of that day), and
+  `example_1_a_narrower_scope_cannot_loosen_a_tighten_only_setting`
+  rewritten to configuration.md in `9da61713b`. What the editor lists
+  under "Limited by" waits for Q368.
+
+### B26. 2026-12-16, the same set in another order counts as limited and as a sync conflict
+
+- **Found by**: an audit (batch S, S-11).
+- **Where**: `kyubi-core::settings::fold` (`tstep`) and `sync`
+  (`spec_sync_merge`), verified: the proved spec was wrong.
+- **What goes wrong**: for a set setting, a layer holding the same
+  members in another order is reported as clamped ("Limited by"), and
+  the sync merge reports a conflict between such lists. The effective
+  value is right.
+- **Since**: the settings resolver's proof, 2026-12-01.
+- **Would have caught it first**: a relational second statement
+  ([V](#checks-the-entries-call-for)): a set setting whose members come
+  in another order gives the same result, its trace and the sync merge
+  included. A set has no order by definition, so the statement follows
+  from the type alone. The resolver predates D77 and had none.
+- **Regression test**: `lemma_sr8_a_set_in_another_order` and
+  `lemma_sr17_a_set_in_another_order_is_the_same`.
+- **Fixed by**: the frozen spec of 2026-12-19 (SR-8, SR-17, S-11),
+  proved on 2026-12-19 (`5acb234ba`, `60a87550a`, `c3a4de7a0`; the
+  verification ledger's entry of that day).
+
+### B27. 2026-12-19, a module's aggregation can be drawn as an unsupported event, or its item left unclaimed
+
+- **Found by**: an audit (the one-time audit of the core's specs,
+  [batch G](audits/2026-12-16-core-specs/G.md), finding G-1).
+- **Where**: `kyubi-core::timeline` (`claim_set`, `admits`,
+  `rebuild_due`), verified code meeting a wrong specification (EF-1 to
+  EF-3).
+- **What goes wrong**: when a module that only reads a type
+  (`EventRole::Hidden`) sorts before another module that declares the
+  same type as an aggregation, the filter admits the aggregation and the
+  generic fallback draws it as an unsupported event; with an item
+  instead, the item is never claimed while its module is active. The
+  registry check reports nothing, since it never sees `Hidden` entries.
+  No module of this release reaches it: their `Hidden` types are state
+  types no other module declares.
+- **Since**: f21b54bb4 (2026-12-03), which specified and verified the
+  filter.
+- **Would have caught it first**: an independent test of the timeline
+  filter ([I](#checks-the-entries-call-for)): random module registries,
+  each type declared by random modules in random roles and orders
+  (`Hidden` readers among them), judged by "every aggregation or item is
+  claimed by the module that declares it, and nothing a module declares
+  reaches the generic fallback". It does not exist; the `TODO.md` item
+  "The timeline filter's second check for a `Hidden` entry of a type
+  another module registers" plans one aimed at this case.
+- **Regression test**: planned: `lemma_ef1_a_read_entry_decides_nothing`
+  in the frozen spec of 2026-12-19, and the `TODO.md` item above.
+- **Fixed by**: the frozen spec of 2026-12-19 and its proof (open until
+  the prover lands it).
+
+### B28. 2026-12-19, a short binding bound after a longer one makes the longer unreachable, and the conflict checker reports nothing
+
+- **Found by**: an audit (the one-time audit of the core's
+  specifications, 2026-12-16, batch KT, finding KT-2), confirmed by the
+  verus-specifier against the locked source of `gpui-pre` 0.3.14 on
+  2026-12-19.
+- **Where**: `kyubi-core::keys::conflicts` (verified: KT-15 and
+  `spec_ambiguous_at`), and ui-and-keyboard.md's account of GPUI's
+  pending flag, which the specification followed.
+- **What goes wrong**: an ambiguity was found only when GPUI's pending
+  flag is set, which `gpui-pre` 0.3.14 does only for a longer binding
+  bound after the winning short one. A default `g g` followed by the
+  user's `g` gives no finding, though GPUI runs `g` at once and `g g`
+  can never be typed; two shipped defaults in that order give no error,
+  so the planned test of the shipped keymap would pass. No shipped
+  default is hit today, and the checker's shell is not built.
+- **Since**: `27a31ebdb` ("Freeze the spec of the keymap conflict
+  findings (KT-12 to KT-18)", 2026-12-07).
+- **Would have caught it first**: an independent test of the conflict
+  findings ([I](#checks-the-entries-call-for)): exhaustive runs over
+  small real `gpui::Keymap`s holding a short and a longer binding in
+  both orders, judged by what GPUI does when the keys are typed rather
+  than by its pending flag alone. It exists now (`conflict_tests`); it
+  did not when the audit found this.
+- **Regression test**:
+  `lemma_kt15_a_prefix_is_found_whichever_binding_came_first`, both
+  orders of a short and a long binding, proved on 2026-12-19; the shell
+  test is the `TODO.md` item "The conflict findings' test after the
+  amendment of 2026-12-19".
+- **Fixed by**: open: the amendment of KT-15 (2026-12-19), proved the
+  same day, and the `TODO.md` item "The conflict findings' test after
+  the amendment of 2026-12-19".
+
+### B29. 2026-12-16, a new message is not announced while one of the account's own messages is unsent or failed
+
+- **Found by**: an audit (the one-time core-spec audit, batch P, P-2).
+- **Where**: `kyubi-core::announce::rows` (`new_messages`,
+  `spec_adds_at_end`), verified: the proved spec was wrong, resting on a
+  wrong assumption about matrix-sdk-ui written under Not proved in
+  verification.md §34.
+- **What goes wrong**: with any local echo held at the timeline's end (a
+  message sending, or failed), matrix-sdk-ui 0.20.0 inserts a newly
+  arrived event ahead of the echo (`VectorDiff::Insert`), and AN-9 took
+  every insert for history, so nothing is announced. A failed send keeps
+  its row until it is resent or discarded, so the room stays silent for
+  that whole time; a message being sent does the same for its round
+  trip.
+- **Since**: `fcdf9333f` (AN-9, 2026-12-05).
+- **Would have caught it first**: an independent test of the announcer
+  ([I](#checks-the-entries-call-for)) through matrix-sdk-ui's real
+  timeline: random sync responses and own sends (sending, failed,
+  resent, discarded), judged by "each remote message that arrives while
+  the room is open is announced once, and no other". It takes the SDK's
+  diffs from the SDK, not from the spec's reading of it. It does not
+  exist: the shell's property test took the specification's reading, and
+  `announce_tests.rs` builds its diffs by hand.
+- **Regression test**:
+  `workspace::announcer::tests::a_message_ahead_of_a_failed_echo_is_heard`.
+- **Fixed by**: the frozen spec of 2026-12-19 (`2b7bb4bef`, amended to
+  `15fddf67e` after four audits; the first frozen fix let history be
+  heard from the second row of a batch into a list with no remote event,
+  which the verus-auditor found and which was corrected before its
+  proof; the facts moved into the core after the re-audit, F2), its
+  proof (`e3be163d4` to `1fe7ea2f4`, gate run 50466712244), and
+  `4c6bebe74`, in which `announcer::added_rows` passes the held rows,
+  the diffs as `ListDiff`s, the carried rows with their keys and the key
+  moves. Tested by
+  `workspace::announcer::tests::a_message_ahead_of_a_failed_echo_is_heard`
+  (run 50464825887, against the body of `eaa3e5520`, which the later
+  trims changed in proof hints only).
+
+### B30. 2026-12-16, a row first shown in an event-focused panel is never pooled in the run
+
+- **Found by**: an audit (the one-time audit of the core's specs,
+  [batch K](audits/2026-12-16-core-specs/K.md), finding K-2).
+- **Where**: `kyubi-core::key_pool` (`SeenRows::sight`, KS-30),
+  verified: the proved spec was wrong; and the shell's asker in
+  `kyubi-matrix::key_pool`, which read a reason it could not find as
+  `Other`.
+- **What goes wrong**: when the first report of an undecryptable row
+  comes from an event-focused timeline, whose events the room's event
+  cache does not hold, the asker reads no reason, passes `Other`, and
+  `sight` spends the row: the pool never asks another account for it in
+  the run, even when the room timeline reports it later as lacking a
+  key.
+- **Since**: the coordinator's choices moved into the core, 2026-12-02.
+- **Would have caught it first**: an independent test of the key pool
+  ([I](#checks-the-entries-call-for)): random runs of sightings of
+  undecryptable rows from each kind of timeline (room, event-focused,
+  thread) in random order, keys arriving and trust changing among them,
+  judged by accounts-and-crypto.md: a row an account lacks the key for
+  is asked of another account, and a row it refuses itself is never
+  pooled. It does not exist; the `TODO.md` item "The key pool passes the
+  account's own answer" plans tests aimed at these cases.
+- **Regression test**: `lemma_ks30_cases`, in the frozen spec of
+  2026-12-19, proof pending.
+- **Fixed by**: open; frozen spec of 2026-12-19, the proof and the shell
+  change pending (`TODO.md` "The key pool passes the account's own
+  answer").
+
+### B31. 2026-12-16, a pooled result stays shown after the account itself refuses the sender
+
+- **Found by**: an audit (batch K, finding K-3).
+- **Where**: `kyubi-core::key_pool` (`row_standing`, `row_pending`,
+  `row_provenance`, `keeps_result`, `RowAsk::next`; KS-32, KS-33,
+  KS-37), verified: the proved spec was wrong; and the shell, which asks
+  `pool_eligible` once, at the first sight.
+- **What goes wrong**: a row taken up because the account lacked its key
+  gets another account's result. When the account then receives the key
+  and its own client refuses the sender (`SenderIdentityNotTrusted`
+  under its trust requirement), the pooled plaintext stays shown, the
+  row keeps standing as pooled, and if it was hidden it keeps being
+  asked for, against "a row R refused itself, above all
+  `SenderIdentityNotTrusted`, is never pooled" (accounts-and-crypto.md).
+- **Since**: the coordinator's choices moved into the core, 2026-12-02.
+- **Would have caught it first**: the same independent test
+  ([I](#checks-the-entries-call-for)), judged at every step, not only
+  the first sight, by "a row R refused itself, above all
+  `SenderIdentityNotTrusted`, is never pooled". It does not exist.
+- **Regression test**: `lemma_ks33_cases` and
+  `lemma_ks32_a_refused_row_keeps_no_result`, in the frozen spec of
+  2026-12-19, proof pending.
+- **Fixed by**: open; frozen spec of 2026-12-19, the proof and the shell
+  change pending (`TODO.md` "The key pool passes the account's own
+  answer").
+
+### B32. 2026-12-19, a `tor` account whose sync failed while its bridge was down stays in `Error` after the bridge comes back
+
+- **Found by**: an audit (the one-time audit of the core's
+  specifications, 2026-12-16,
+  [batch V](audits/2026-12-16-core-specs/V.md), finding V-1); its values
+  were changed on 2026-12-18 for the spec's own audit (A1 of the sync
+  restarts), and the verus-specifier found the remaining part on
+  2026-12-19 by walking the run through the stepping rule.
+- **Where**: `kyubi-core::account_state` (`after_sync`, `after_bridge`)
+  and the stepping rule in `account_state/edges.rs`'s module
+  documentation and verification.md §18, verified code under a wrong
+  rule for its caller.
+- **What goes wrong**: the helper dies; the account waits for Tor; the
+  closed gate fails its sync. Until 2026-12-18 that report gave `Error`,
+  which `Ready` kept. Since then the account keeps waiting and `Ready`
+  gives `Starting`, but the rule had the actor ask `after_sync` with the
+  service's stale `Error` before starting it, giving `Error` with no
+  restart pending (the one the report armed ended while the account
+  waited, SY-5): the account never synced again until a wake. Not
+  reached: nothing reports a bridge at run time.
+- **Since**: the specification of AS-11, 2026-12-07 (the edges' frozen
+  spec, "Freeze the spec of AS-9 to AS-15").
+- **Would have caught it first**: an independent test of the account
+  state ([I](#checks-the-entries-call-for)): random runs of an account's
+  events (the bridge down and up, failed syncs, stale reports, restarts,
+  wakes) fed to the core's steps as verification.md §18's stepping rule
+  feeds them, judged by "once the faults stop, the account syncs again
+  within its bound", the oracle of [N](#checks-the-entries-call-for)
+  applied to the core. It does not exist; the `TODO.md` item "The
+  account state's test for AS-6 as changed and for the audit's runs V-1
+  and V-3" plans one aimed at these runs.
+- **Regression test**: `lemma_as11_a_tor_outage_waits_then_starts`, in
+  the frozen spec of 2026-12-19, proof pending; the shell test is the
+  `TODO.md` item above.
+- **Fixed by**: open; the frozen spec of 2026-12-19, its proof pending,
+  and the shell that reports the bridge at run time (the `kyubi-tor`
+  helper's `TODO.md` item).
+
+### B33. 2026-12-19, stopping a paused account's actor loses the pause, and a resume then does nothing
+
+- **Found by**: an audit (batch V, finding V-3).
+- **Where**: `kyubi-core::account_state` (`after_stop`, AS-6), verified:
+  the proved spec was wrong.
+- **What goes wrong**: a pause gives `Paused`, the stop of the actor it
+  causes gave `Stopped`, and `after_resume(Stopped, _)` is `Stopped`:
+  the account reads "stopped" and a resume starts nothing. The same for
+  an `Unsupported` account (D13's "server not supported" state lost) and
+  a `Locked` one (an unlock lost). Not reached: pause is not built, and
+  no shell path stops a locked or unsupported account's cell today.
+- **Since**: AS-6's proof, 2026-12-05, with AS-12 (2026-12-07), which
+  made the pause and resume edges meet it.
+- **Would have caught it first**: the same independent test
+  ([I](#checks-the-entries-call-for)), with pauses, resumes, stops of
+  the actor, locks, unlocks and a server found unsupported among its
+  events, judged by the states accounts-and-crypto.md names: a resume
+  after a pause brings the account back, and no stop of the actor
+  forgets a state the user must act on. It does not exist.
+- **Regression test**: `lemma_as6_a_stop_keeps_the_pause`, in the frozen
+  spec of 2026-12-19, proof pending; the shell test is the same
+  `TODO.md` item as B32's.
+- **Fixed by**: open; the frozen spec of 2026-12-19, its proof pending.
+
+### B34. 2026-12-19, a restored session whose history leads to a hidden dock loses every link
+
+- **Found by**: an audit (the one-time audit of the core's
+  specifications, 2026-12-16,
+  [batch L2](audits/2026-12-16-core-specs/L2.md), finding L2-5).
+- **Where**: `kyubi-core::layout::restore` (`merged`, `merge`,
+  `restore_session`), verified code meeting a wrong specification
+  (LT-37).
+- **What goes wrong**: when a region of the session file fails its check
+  and held focus, focus falls to the first remaining focus-history entry
+  even when it is in a hidden dock. That merge is never well formed, so
+  the session is loaded as the plain merge: every link, the focus
+  history and every thread or preview mark between regions are dropped,
+  though only the replaced region's were to go. The session's restore
+  (`restore_session_within`, since 2026-12-18) reaches it with a damaged
+  session file whose history names a hidden dock.
+- **Since**: 6375ea76a (2026-11-30, "Write and verify the rest of the
+  layout component").
+- **Would have caught it first**: an independent test of the session's
+  restore ([I](#checks-the-entries-call-for)): random workspaces saved,
+  one random region damaged, then restored, judged by "everything
+  outside the damaged region comes back": its links, the focus history
+  and the marks between other regions. It does not exist; the `TODO.md`
+  item "Property tests for a restored session's focus and for the docks
+  under a zoom" plans one aimed at this case.
+- **Regression test**:
+  `lemma_lt37_focus_falls_back_to_a_group_that_can_hold_it` and
+  `lemma_lt37_a_hidden_dock_keeps_the_links`, in the frozen spec of
+  2026-12-19, proof pending.
+- **Fixed by**: the frozen spec of 2026-12-19 and its proof (open until
+  the prover lands it).
+
+### B35. 2026-12-19, `dock_extents` draws docks that a zoom hides
+
+- **Found by**: an audit (batch L2, finding L2-6).
+- **Where**: `kyubi-core::layout::extents` (`dock_extent`,
+  `dock_extents`), verified code meeting a wrong specification (LT-23).
+- **What goes wrong**: while a group is zoomed, a shown dock is given
+  its stored size, though D17 hides the docks until unzoom and
+  `draw_state` hides the dock's groups; a shell following the design
+  would draw an empty band beside the zoomed group. Not reached today:
+  the shell does not call `dock_extents` (L2-4).
+- **Since**: 6375ea76a (2026-11-30).
+- **Would have caught it first**: an independent test of the layout
+  ([I](#checks-the-entries-call-for)): random layouts with zooms among
+  their actions, judged by "two outputs that describe one layout agree":
+  `dock_extents` gives space only to docks `draw_state` draws. The
+  agreement lemma required no zoom, and so stepped round it; a random
+  test has no such precondition. It does not exist; the same `TODO.md`
+  item as B34's plans one aimed at this case.
+- **Regression test**: `lemma_lt23_a_zoom_draws_no_dock` and the literal
+  clause of `dock_extents`, in the frozen spec of 2026-12-19, proof
+  pending.
+- **Fixed by**: the frozen spec of 2026-12-19 and its proof (open until
+  the prover lands it).
+
+### B36. 2026-12-16, rows the selection cannot rest on stop the timeline's back-pagination
+
+- **Found by**: an audit (the one-time core-spec audit, batch C, C-1).
+- **Where**: `kyubi-core::timeline_list` (`PageWatch::step`, TL-11) and
+  `timeline_list::event_panel` (TL-20), verified: the proved spec was
+  wrong.
+- **What goes wrong**: the watch counted mirror rows, not rows the
+  selection may rest on. With twelve membership rows before the oldest
+  message, `g g` selected place 12, the watch asked for nothing, and `k`
+  there stayed, so the keyboard could never load older history in that
+  room. The same after a page of twenty such rows in front of the
+  selection, and in a list of such rows alone; and the event panel's
+  newer rows from the end.
+- **Since**: `0de393a45` (TL-11, 2026-12-07); TL-20 since 2026-12-14.
+- **Would have caught it first**: an independent test of the timeline
+  list ([I](#checks-the-entries-call-for)): random timelines mixing
+  messages with rows the selection cannot rest on, in any number and
+  place, with random keys (`g g`, `k`, `j`) and page answers, judged by
+  the key table: moving up from the oldest loaded row asks for older
+  history until the room's start. It does not exist.
+- **Regression test**: none named; the amended TL-11 and TL-20 are the
+  fix, and the shell's tests are to follow them under the `TODO.md` item
+  "The timeline list's property tests follow the amended TL-11, TL-19
+  and TL-20".
+- **Fixed by**: open: the frozen spec of 2026-12-19 (TL-11, TL-20
+  amended), its proof and the shell change (TODO.md).
+
+### B37. 2026-12-16, a loaded page whose rows came before its answer stops loading when no row is selected
+
+- **Found by**: an audit (the one-time core-spec audit, batch C, C-2).
+- **Where**: `kyubi-core::timeline_list` (TL-19 with `PageSeen`'s
+  `first_visible`), verified, and the timeline panel's step after an
+  answer (`kyubi-ui`).
+- **What goes wrong**: the screen's place was dropped as stale after a
+  batch, so D82's extra step after an answer saw no place when no row
+  was selected and asked for nothing. Loading stopped with the screen at
+  the top of the history.
+- **Since**: `59e66c796` (D82's TL-19, 2026-12-12).
+- **Would have caught it first**: the same independent test
+  ([I](#checks-the-entries-call-for)), with page answers and their rows
+  arriving in either order, with and without a selection, judged by
+  "loading goes on until the screen is filled or the room's start is
+  reached". It does not exist.
+- **Regression test**: none named; the shell's tests are to follow the
+  amended TL-19 under the same `TODO.md` item as B36's.
+- **Fixed by**: open: the frozen spec of 2026-12-19 (the screen read
+  from the list at each step), its proof and the shell change.
+
+### B38. 2026-12-19, a link inside a masked spoiler is opened by the click that reveals it, and by `o`
+
+- **Found by**: an audit (the verus-auditor's audit of component 16's
+  frozen spec, 2026-12-19, a finding on the shell), from the pinned
+  sources, not run.
+- **Where**: `kyubi-ui::workspace::rich_rows` (`render_body`'s click
+  handler, `find_link`), unverified shell, with `gpui-pre` 0.3.14's
+  `InteractiveText::on_click`.
+- **What goes wrong**: on a masked row, `render_body` passes the spoiler
+  ranges and then the link ranges to `on_click`, counting on the spoiler
+  taking the click first; GPUI calls the listener for every range that
+  holds the click (`src/elements/text.rs` 1032-1039), so one click on a
+  link inside a masked spoiler both reveals it and opens the link (a
+  Matrix link at once, a web link through the question that shows its
+  URL). `o`, or `kyubi-ctl do timeline::OpenLink`, opens or asks about a
+  link the row still masks, since `find_link` never looks at the
+  spoilers. ui-and-keyboard.md: "a link inside a masked spoiler takes no
+  click until it is revealed".
+- **Since**: `b51b66651` (2026-12-13), which gave the spoiler ranges to
+  the same `on_click` as the links.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) over fixture rooms whose messages
+  hold spoilers and links, with presses at random points and `o` among
+  its inputs, judged by "a key or press acts on what is drawn": masked
+  text is not drawn, so a press on it or `o` on its row may reveal it
+  and do nothing else. It does not exist.
+- **Regression test**: none; the fix is open.
+- **Fixed by**: open; the `TODO.md` item "A link inside a masked spoiler
+  is opened before the reveal".
+
+### B39. 2026-12-19, a room's send queue stays disabled after a network error, so a message is never sent
+
+- **Found by**: an audit (the verus-auditor's audit of component 18's
+  frozen spec, 2026-12-19, a note on the shell), confirmed by the
+  verus-specifier in the locked source of matrix-sdk 0.20.0.
+- **Where**: `kyubi-matrix` (unverified shell) as it uses matrix-sdk
+  0.20.0's send queue.
+- **What goes wrong**: on a recoverable send error
+  (`RetryKind::Transient` or `RetryKind::NetworkFailure`, or
+  `ConcurrentRequestFailed`) the SDK's room queue stores
+  `locally_enabled = false` and keeps the request (`send_queue/mod.rs`,
+  the sending task's `Err` branch, about lines 1112-1141 at 0.20.0). The
+  task then sleeps until a notification and goes back to sleep while the
+  flag is false (about line 786). The flag comes back only through
+  `RoomSendQueue::set_enabled(true)`, `SendQueue::set_enabled(true)` or
+  `Client::resume()`; matrix-sdk-ui's `SyncService` touches none of
+  them, and nothing in `kyubi-matrix/src` calls them. So after a network
+  outage, a Tor outage or a sleep, the message stays unsent after sync
+  is back (D107), and so does every later message in that room for the
+  rest of the run. testing-and-automation.md ("Tor helper killed
+  mid-request") expects "the message is sent once".
+- **Since**: the first send through the send queue (not bisected).
+- **Would have caught it first**: the faulty-network run
+  ([N](#checks-the-entries-call-for)) with messages sent while the
+  faults run, judged by "every message sent meanwhile goes out once"
+  beside "every account syncs again". testing-and-automation.md already
+  expects this of a Tor helper killed mid-request. It does not exist;
+  `tests/outage.rs` cuts on a fixed schedule and checks sync only.
+- **Regression test**: none; the fix is open.
+- **Fixed by**: open; the `TODO.md` item "Re-enable a room's send queue
+  once sync is back".
+
+### B40. 2026-12-19, the frozen paging spec took the first row on screen from where GPUI names none
+
+- **Found by**: an audit (the verus-auditor's audit of the frozen spec
+  2b7bb4bef, finding 1), before any shell used it.
+- **Where**: `kyubi-core::timeline_list` (`PageSeen::first_visible`'s
+  documented source, TL-11), a verified component's specification.
+- **What goes wrong**: the spec frozen on 2026-12-19 took the first row
+  on screen from `ListState::logical_scroll_top`. At the end of a list
+  aligned to the bottom that answers the list's length, so a timeline of
+  ten or more messages that fits its screen could not page by the wheel,
+  which it could before.
+- **Since**: `2b7bb4bef` (2026-12-19).
+- **Would have caught it first**: the audit that found it
+  ([A](#checks-the-entries-call-for)), which exists (D89) and ran at the
+  freeze, before any shell used the spec. Nothing general would have
+  come earlier: there was no body or shell to test, and a second
+  statement restates the spec's rule without checking its reading of
+  GPUI. An independent test through GPUI's real `ListState`
+  ([I](#checks-the-entries-call-for)) would have found it once a shell
+  used it.
+- **Regression test**: none; the shell change is open.
+- **Fixed by**: the spec's answer of 2026-12-19 (`8d3a3b581`, reading
+  38: the rows the list prepainted in its latest layout); the shell
+  change is open (`TODO.md`, "The timeline panel reads its rows on
+  screen from its list's latest layout").
+
+### B41. 2026-12-19, `j` from no selection at the end of a timeline would select the newest row
+
+- **Found by**: an audit (the verus-auditor's audit of the frozen spec
+  2b7bb4bef, finding 4).
+- **Where**: verification.md §36's feed for TL-18 and TL-15 (`Screen`),
+  design text for the shell.
+- **What goes wrong**: the feed, "`logical_scroll_top` for the first
+  row, and `bounds_for_item` ... for the last", names no row on screen
+  at the end of a list aligned to the bottom, so `j` from no selection
+  would select the newest row, not the oldest on screen. No shell built
+  it yet (the panel passes `None`).
+- **Since**: `59e66c796` (2026-12-12).
+- **Would have caught it first**: the audit that found it
+  ([A](#checks-the-entries-call-for)), which exists (D89). No shell
+  built the feed, so no test could run it, and nothing general would
+  have come earlier.
+- **Regression test**: none; the shell change is open.
+- **Fixed by**: the design text of 2026-12-19 (reading 38); the shell
+  change is open (the same `TODO.md` item as B40).
+
+### B42. 2026-12-19, the conflict checker reports a `false` entry, and the default it disables, as bindings no view handles
+
+- **Found by**: an audit (the verus-auditor on the frozen amendment of
+  KT-15, 2026-12-19, D89).
+- **Where**: `kyubi-core::keys::conflicts` (verified: KT-17,
+  `spec_unhandled_at`).
+- **What goes wrong**: a user who writes `"q": false` to remove a
+  default gets two warnings that no view handles an action: one on the
+  `false` entry and one on the default it removed, although
+  verification.md's own reading says such entries make no finding. The
+  core could not tell a binding disabled in every stack from one bound
+  in none. Not reached: the checker's shell is not built.
+- **Since**: `27a31ebdb` (2026-12-07).
+- **Would have caught it first**: an independent test of the conflict
+  findings ([I](#checks-the-entries-call-for)): exhaustive runs over
+  small real `gpui::Keymap`s with `false` and `unbind` entries among
+  their bindings, judged by what GPUI does when the keys are typed
+  (where a binding runs, and that a disabled one runs nowhere). It
+  exists now (`conflict_tests`); it did not when the audit found this.
+- **Regression test**: `lemma_kt17_a_disabled_binding_is_not_unhandled`.
+- **Fixed by**: open: the amended KT-17 (2026-12-19), its proof, and the
+  `TODO.md` item "The conflict findings' test after the amendment of
+  2026-12-19".
+
+### B43. 2026-12-19, an ambiguity GPUI's flag alone shows is credited to the wrong keymap, or to none
+
+- **Found by**: an audit (the verus-auditor on the frozen amendment of
+  KT-15, 2026-12-19, D89).
+- **Where**: `kyubi-core::keys::conflicts` (verified: KT-15,
+  `spec_ambiguity_owner`).
+- **What goes wrong**: where a longer binding of the user's sets GPUI's
+  pending flag but a `false` entry disables it at its full length, the
+  probe names it nowhere, so the ambiguity was kyubi's error (over a
+  default) or no finding (over the component library's binding), while
+  GPUI makes the user wait a second at every press. Not reached: the
+  checker's shell is not built.
+- **Since**: `27a31ebdb` (2026-12-07).
+- **Would have caught it first**: the same independent test
+  ([I](#checks-the-entries-call-for)), whose keymaps put `false` entries
+  between a short and a long binding among the shapes they enumerate,
+  judged by which binding alone keeps GPUI's wait. It exists now
+  (`conflict_tests`); it did not when the audit found this.
+- **Regression test**: probes 8 and 9 of
+  `lemma_kt15_a_prefix_is_found_whichever_binding_came_first`.
+- **Fixed by**: open: the amended KT-15 (2026-12-19) and its proof.
+
+### B44. 2026-12-19, a frozen spec loses a layer's clamp when a later layer tightens
+
+- **Found by**: an audit (the verus-auditor on the frozen spec
+  `6a2a11c2e`, findings 1 to 3).
+- **Where**: `kyubi-core::settings::fold` (`tstep`) and `profile`
+  (`climb`), verified component, frozen spec not yet proved.
+- **What goes wrong**: in the frozen spec, a meet that became the winner
+  cleared the record of the meets before it, so a layer whose looser
+  value was not applied was reported overridden; a winner by a meet was
+  not marked as limiting; and a base `default` that the caller did not
+  declare counted as missing.
+- **Since**: `6a2a11c2e` (the frozen spec of S-3, S-5 and S-11).
+- **Would have caught it first**: the audit that found it
+  ([A](#checks-the-entries-call-for)), which exists (D89), at the freeze
+  and before any proof. Nothing general would have come earlier: the
+  second statements written with the spec held no clamp before a later
+  winner and no undeclared `default`.
+- **Regression test**: `lemma_sr8_a_clamp_stays_under_a_later_winner`
+  and the undeclared case of `lemma_sr16_default_has_no_base`.
+- **Fixed by**: the amended spec `b96876560` (2026-12-19), proved the
+  same day.
+
+### B45. 2026-12-19, an amended spec lists a superseded limit as limiting
+
+- **Found by**: an audit (the verus-auditor's re-audit of the amended
+  spec `b96876560`, findings 1 and 2).
+- **Where**: `kyubi-core::settings::fold` (`tstep`) and
+  `settings::props` (`lemma_sr8_trace_explains_the_result`), verified
+  component, frozen spec not yet proved.
+- **What goes wrong**: in the amended spec, a layer whose meet gave the
+  value and that a later meet winner made safer still was reported
+  `Met { tightened: true, clamped: false }`, so "Limited by" would name
+  a layer whose removal changes nothing, against two sentences of §2;
+  and the rule that a set clears the record had no second statement
+  left.
+- **Since**: `b96876560`.
+- **Would have caught it first**: the re-audit that found it
+  ([A](#checks-the-entries-call-for)), which exists (D89), before any
+  proof. A second statement of each of configuration.md's worked
+  examples in values ([V](#checks-the-entries-call-for)) would have
+  found the second half at the freeze, worked example 2 being a set
+  after a clamp; for the first, two successive meet winners, nothing
+  general came before the audit.
+- **Regression test**: `example_three(2, 1, 0)` and
+  `lemma_sr8_worked_example_2`.
+- **Fixed by**: the amended spec `8d3a3b581` (2026-12-19), proved the
+  same day.
+
+### B46. 2026-12-19, a known message moved to the end by the event cache is announced again
+
+- **Found by**: an audit (the verus-auditor's audit of the frozen AN-9
+  spec, 2026-12-19, finding 2).
+- **Where**: `kyubi-core::announce::rows` (`new_messages`,
+  `spec_adds_at_end`), verified to a wrong spec.
+- **What goes wrong**: a sync response that holds an event the event
+  cache already has, beside a new one, is deduplicated by removing the
+  held event and pushing the whole response at the end; the timeline
+  removes the item and adds it again at the end under its old ID, and
+  AN-9 heard it as a new message ("2 new messages" for one).
+- **Since**: `fcdf9333f` (AN-9, 2026-12-05) for a push at the back;
+  `2b7bb4bef` widened it to an insert ahead of local echoes.
+- **Would have caught it first**: an independent test of the announcer
+  ([I](#checks-the-entries-call-for)) through matrix-sdk-ui's real
+  timeline and event cache: random sync responses, events the cache
+  already holds among them, judged by "each new remote message is
+  announced once, and no other". It does not exist: `announce_tests.rs`
+  builds its diffs by hand.
+- **Regression test**:
+  `workspace::announcer::tests::a_known_message_moved_by_deduplication_is_not_heard`.
+- **Fixed by**: the frozen spec of 2026-12-19 (`known` in `8d3a3b581`;
+  from `0847a9f71` the core's own replay, a row seen before when held,
+  moved or carried earlier, after the re-audit's F2), its proof
+  (`1fe7ea2f4`), and the shell's conversion in `4c6bebe74`. Tested by
+  `workspace::announcer::tests::a_known_message_moved_by_deduplication_is_not_heard`
+  (run 50464825887).
+
+### B47. 2026-12-19, a new message added, removed and added again in one batch is announced twice
+
+- **Found by**: an audit (the verus-auditor's re-audit of the frozen
+  AN-9 spec `8d3a3b581`, 2026-12-19, F3).
+- **Where**: `kyubi-core::announce::rows` (`new_messages`), verified to
+  a spec that did not exclude it; and the round-2 freeze, whose `known`
+  was the shell's "held before the batch" only.
+- **What goes wrong**: eyeball-im hands the shell every pending
+  transaction at once, so one batch can push a new message, remove it
+  and push it again (the event cache's deduplication across two
+  updates). Each push was judged alone and both were heard: "2 new
+  messages" for one.
+- **Since**: `fcdf9333f` (AN-9, 2026-12-05).
+- **Would have caught it first**: the same independent test
+  ([I](#checks-the-entries-call-for)), with the SDK's batches as
+  eyeball-im hands them over, judged by counting the distinct events
+  heard against the new ones sent. It does not exist.
+- **Regression test**: `an9_a_row_is_heard_once` in
+  `crates/kyubi-ui/src/announce_tests.rs`.
+- **Fixed by**: the frozen spec of 2026-12-19 (`0847a9f71`: `spec_known`
+  over earlier rows, the no-key-twice clause), its proof (`1fe7ea2f4`),
+  and `4c6bebe74`. Tested by `an9_a_row_is_heard_once` in
+  `crates/kyubi-ui/src/announce_tests.rs` (run 50464825887).
+
+### B48. 2026-12-19, the frozen AN-9 spec heard the older events a sync repeats
+
+- **Found by**: an audit (the verus-auditor's fourth audit of AN-9, of
+  `8ea6d7b71`, finding 1).
+- **Where**: `kyubi-core::announce::rows` (`spec_lands_new`), the frozen
+  spec only; no body was written and no shell passed the origin.
+- **What goes wrong**: a row from a sync needed no anchor before it. The
+  event cache removes the held events a sync response repeats and pushes
+  the whole response at the back, so the older events of the response
+  landed with no anchor before them and were heard; opening a small room
+  could announce up to 19 old messages.
+- **Since**: `8ea6d7b71` (2026-12-19).
+- **Would have caught it first**: the audit that found it
+  ([A](#checks-the-entries-call-for)), the fourth of AN-9, which exists
+  (D89). Only the frozen spec existed, with no body to test, so nothing
+  general would have come earlier.
+- **Regression test**:
+  `workspace::announcer::tests::a_sync_repeating_older_events_is_not_heard`
+  and `an9_a_repeated_sync_is_not_heard_again` in `announce_tests.rs`.
+- **Fixed by**: the frozen spec of 2026-12-19 after the fourth audit
+  (`15fddf67e`, the exemption withdrawn), its proof (`1fe7ea2f4`), and
+  `4c6bebe74`. Tested by
+  `workspace::announcer::tests::a_sync_repeating_older_events_is_not_heard`
+  and `an9_a_repeated_sync_is_not_heard_again` in `announce_tests.rs`
+  (run 50464825887).
+
+### B49. 2026-12-19, `j` in a list filled after an empty first layout takes the newest row
+
+- **Found by**: a view test (check ledger, 2026-12-19, `kyubi-ui` paging
+  view tests and `the_selection_follows_its_row_across_a_splice`).
+- **Where**: `kyubi-ui`, `workspace/timeline_list.rs`,
+  `Record::on_screen`; unverified shell.
+- **What goes wrong**: a timeline panel first drawn with no rows and
+  then filled by a batch answered "never laid out" rather than "stale",
+  so `j` pressed before the next layout moved at once with no rows on
+  screen and selected the newest row instead of waiting and taking the
+  oldest row on screen (TL-18, reading 44).
+- **Since**: 78b3b91eb (never landed).
+- **Would have caught it first**: the view tests written with the change
+  ([E](#checks-the-entries-call-for)), which existed and found it on its
+  CI run, before it landed. Nothing general would have come earlier; a
+  Kani harness over `on_screen`'s order of checks (D109) would have
+  found it at the same point.
+- **Regression test**: the view tests that found it,
+  `the_selection_follows_its_row_across_a_splice` among them; nothing
+  was added.
+- **Fixed by**: 4879bf6a3.
+
+### B50. 2026-12-19, a binding the user disabled, bound before the component library's, makes the component library's wait the user's warning
+
+- **Found by**: the independent property test of the conflict findings
+  (`conflict_tests`, its named situation
+  `a_binding_bound_before_the_winner_keeps_no_wait` and its real-keymap
+  runs, first in CI run 50466181058 on `07b82cb94` and again in
+  50467188664 on `dd95c10c6`), by neither Verus role; and the
+  verus-auditor's fourth audit of KT-15 (finding 2), 2026-12-19.
+- **Where**: `kyubi-core::keys::conflicts` (verified: KT-15,
+  `spec_ambiguity_owner` and `spec_ambiguity_other`, and the body proved
+  against them).
+- **What goes wrong**: where only GPUI's pending flag shows an
+  ambiguity, the owner and the binding named were taken from every
+  binding that extends the sequence, including one bound before the
+  winning binding, which GPUI skips when it sets the flag. The user's
+  `"g g"` in `A` and `"g g": false` in `B`, then the component library's
+  `g` and `g g` in `A`: typing `g` waits for the component library's
+  `g g`, yet the checker reported the user's warning naming the user's
+  disabled `g g`. In the same way a finding of the user's could name a
+  binding of the user's bound before the winner that set no flag. Not
+  reached: the checker's shell is not built, and gpui-component 0.11.0
+  and gpui-base 0.11.0 ship no multi-keystroke binding.
+- **Since**: `b96876560` (the owner from `extending`) and `8d3a3b581`
+  (`other` from `extending`), 2026-12-19; ddaf2e447 narrowed the gate
+  but not these.
+- **Would have caught it first**: the independent test `conflict_tests`
+  ([I](#checks-the-entries-call-for)), exhaustive runs over small real
+  `gpui::Keymap`s judged by what GPUI does when the keys are typed,
+  which existed and found it on its first CI run, before the proof
+  landed; the fourth audit ([A](#checks-the-entries-call-for)) found it
+  the same day. Nothing general would have come earlier.
+- **Regression test**: `conflict_tests`' situation
+  `a_binding_bound_before_the_winner_keeps_no_wait`, and probes 15 and
+  18 of `lemma_kt15_a_prefix_is_found_whichever_binding_came_first`.
+- **Fixed by**: `1e7087d96` (KT-15 amended, 2026-12-19, fifth round) and
+  its proof (`f30217410`, `5c558ec8a`). `conflict_tests` passes on the
+  proved body, `a_binding_bound_before_the_winner_keeps_no_wait` and the
+  real-keymap runs included (run 50469268621).
+
+### B51. 2026-12-19, a request to report undecryptable rows again can be lost
+
+- **Found by**: the D90 `shell-reviewer` review of the key pool's shell
+  (9632e752b, f3b44aab5), finding 4.
+- **Where**: `kyubi-matrix::account::actor` (the room timeline's
+  forwarder, `Forward::run`), and the same order in `account::focused`
+  and `account::threads`; unverified shell.
+- **What goes wrong**: a forwarder reported its first items, then (the
+  room forwarder after `refresh_roots(..).await`) subscribed to the
+  seat's report-again signal and to the pool's changes. A signal the
+  asker sent in between, after a read that a lag gave a permit (KS-45),
+  was lost, so the open timeline's undecryptable rows were not reported
+  again and a row the pool had dropped stayed unpooled until something
+  else reported it; a change of what the pool holds sent after a row was
+  converted left that row stale.
+- **Since**: 9632e752b.
+- **Would have caught it first**: every interleaving of a forwarder's
+  start (its first report and its subscriptions) with the asker's
+  report-again signals and the pool's changes, through shuttle
+  ([C](#checks-the-entries-call-for)), judged against the same
+  operations run one after another: in either order the rows end up
+  reported again. It does not exist, and needs a seam in `run` so that
+  its tasks run under the checker's scheduler.
+- **Regression test**: none for the order; the tests added with the fix
+  check that each forwarder reports again when asked.
+- **Fixed by**: 4ad690576 (each forwarder subscribes before it converts
+  and reports its first items). Tests: run 50468350860 (`kyubi-matrix`
+  lib 65 of 65, `it` 353 of
+  353) and run 50469903689 (clippy clean, lib 65 of 65, the inventory
+  test 5 of 5, and mutations M1 to M10 each caught by its test).
+
+### B52. 2026-12-19, the fan-outs' least gap was one millisecond
+
+- **Found by**: the D90 `shell-reviewer` review of the key pool's shell,
+  finding 3(a).
+- **Where**: `kyubi-matrix::key_pool` (`Inner::send_opened`) and
+  `kyubi-ui::workspace::timeline_list` (the paging fan-out); unverified
+  shell.
+- **What goes wrong**: both passed the core's `FAN_OUT_MIN_GAP`, one
+  unit, as `GapBounds::min`, while the shell waits in milliseconds, so
+  two accounts' own reads or older-row requests could go one millisecond
+  apart, which D11 means to rule out; Q378's recommendation is one
+  second.
+- **Since**: the timeline list's fan-out (verification.md §36 reading
+  42) and 9632e752b for the key pool.
+- **Would have caught it first**: an account-timing run
+  ([T](#checks-the-entries-call-for)): two or more accounts under random
+  user actions that reach several of them (here a pool toggle and
+  paging), judged by D11's budget read from each account's request
+  instants: no two accounts' requests that one action caused are closer
+  than the least gap. It fails whenever a drawn gap falls under a
+  second. It does not exist; the unit tests then asserted the gap the
+  code gave, one millisecond and `1..=5_000` ms.
+- **Regression test**: the key pool's test and the paging view test,
+  which assert a least gap of one second since `4ad690576` and
+  `874e9be44`.
+- **Fixed by**: 4ad690576 (`FAN_OUT_MIN_GAP_MS = 1_000` in both). Tests:
+  run 50468350860 (`kyubi-matrix` lib 65 of 65, `it` 353 of
+  353) and run 50469903689 (clippy clean, lib 65 of 65, the inventory
+  test 5 of 5, and mutations M1 to M10 each caught by its test).
+
+### B53. 2026-12-19, one settings change gave each profile its own fan-out schedule
+
+- **Found by**: the D90 `shell-reviewer` review of the key pool's shell,
+  finding 3(b).
+- **Where**: `kyubi-ui::workspace` (the settings read that calls the
+  pool) and `kyubi-matrix::key_pool`; unverified shell.
+- **What goes wrong**: the workspace called `KeyPool::set_enabled` once
+  per profile, so one toggle of `key_pool.enabled` that opened accounts
+  in two profiles started two schedules from the same instant, and the
+  first accounts of each could read their own clients within a
+  millisecond of each other.
+- **Since**: 9632e752b.
+- **Would have caught it first**: the account-timing run
+  ([T](#checks-the-entries-call-for)) with accounts in two profiles and
+  settings changes among its actions, judged by the same budget. It does
+  not exist.
+- **Regression test**:
+  `turning_two_profiles_on_at_once_reads_all_their_accounts_on_one_schedule`,
+  though it fails the old shape only when the two schedules happen to
+  come within a second.
+- **Fixed by**: 4ad690576 (`KeyPool::set_enabled_all`, one call). Tests:
+  run 50468350860 (`kyubi-matrix` lib 65 of 65, `it` 353 of
+  353) and run 50469903689 (clippy clean, lib 65 of 65, the inventory
+  test 5 of 5, and mutations M1 to M10 each caught by its test).
+
+### B54. 2026-12-19, an own read's turn counted from when the asker took it
+
+- **Found by**: the D90 `shell-reviewer` review of the key pool's shell,
+  finding 3(c).
+- **Where**: `kyubi-matrix::key_pool` (`asker`); unverified shell.
+- **What goes wrong**: `Ask::Read` carried a wait, and the asker slept
+  that long from when it took the note, so a note that waited in the
+  queue (the asker busy with an ask) moved the account's turn later and
+  could bring two accounts' turns closer than the schedule's gap.
+- **Since**: 9632e752b.
+- **Would have caught it first**: the account-timing run
+  ([T](#checks-the-entries-call-for)) with a busy asker, its actions
+  queueing several asks at once, judged by the same budget. It does not
+  exist.
+- **Regression test**:
+  `a_read_due_later_waits_for_its_turn_then_has_the_timelines_report_again`,
+  for not-before; the late side is not tested.
+- **Fixed by**: 4ad690576 (`Ask::Read { due: Instant }`). Tests: run
+  50468350860 (`kyubi-matrix` lib 65 of 65, `it` 353 of
+  353) and run 50469903689 (clippy clean, lib 65 of 65, the inventory
+  test 5 of 5, and mutations M1 to M10 each caught by its test).
+
+### B55. 2026-12-19, two accounts' back-pagination of one user action goes unspaced when it spans frames
+
+- **Found by**: the D90 shell review of the timeline list's
+  back-pagination (`shell-reviewer`, Fable 5.2, 2026-12-19, findings 1
+  and 2), by reading; not run.
+- **Where**: `kyubi-ui`, `workspace/timeline_list.rs`, `send_asks`;
+  unverified shell.
+- **What goes wrong**: the fan-out spaces the requests of one frame
+  only. Two panels of two accounts whose first rows on screen reach the
+  threshold in different frames of one gesture (a window or divider
+  drag) each ask alone, so each request goes at once: two homeservers
+  get a pagination request within a fraction of a second of each other
+  with no jitter (D11, Q378). A `j` that waited and another account's
+  layout step in one frame do the same. And a second multi-account frame
+  while a schedule waits starts a second schedule with its own gaps, so
+  turns of the two can fall together (TM-6 leaves one schedule to the
+  shell). Before this branch every request went at once; the branch
+  spaces those of one frame and leaves these.
+- **Since**: 78b3b91eb (never landed); reading 42 of verification.md §36
+  promises the spacing for one frame's steps only.
+- **Would have caught it first**: the account-timing run
+  ([T](#checks-the-entries-call-for)) with gestures that span frames
+  (window and divider drags, a `j` that waits) over panels of two
+  accounts, judged by the same budget. TM-6 leaves the schedule across
+  frames to the shell, so only a check of the requests themselves sees
+  it. It does not exist.
+- **Regression test**: none; the fix is open.
+- **Fixed by**: open: TODO.md "The timeline list's fan-out spans frames
+  through one schedule in the core".
+
+### B56. 2026-12-17, the selected account's ring is drawn over its avatar's counter
+
+- **Found by**: the owner, looking at the README screenshots an agent
+  had taken during the Suzuri redesign, on 2026-12-17; recorded here on
+  2026-12-19.
+- **Where**: `kyubi-ui`, the account strip's avatars, unverified shell.
+- **What goes wrong**: the ring that marks the selected account was the
+  avatar element's border, and GPUI paints an element's border after its
+  children, so the ring crossed the notification counter, the open-panel
+  dot and the warning shield that sit on the avatar's edge.
+- **Since**: the Suzuri redesign's branch; never on `master`.
+- **Would have caught it first**: the paint-order check
+  ([Z](#checks-the-entries-call-for)) on any frame that shows a selected
+  account with a mark: nothing is painted over an element except by its
+  descendants and by overlays, and a child that overhangs its parent is
+  not painted over by the parent's border. It knows nothing of rings or
+  counters. The frame's quads carry their draw order (gpui-pre 0.3.14's
+  `Window::painted_quads`); which element a quad belongs to is the hard
+  part. It does not exist; it is being built with the workspace walk.
+- **Regression test**: none; the fix was checked in screenshots.
+- **Fixed by**: `d483dc070` ("Give the app the Suzuri look, its
+  navigator and avatars"), before it landed: the ring is a layer of its
+  own beneath the marks.
+
+### B57. 2026-12-19, a send the key pool then refuses is confirmed first, and counts as the session's confirmation
+
+- **Found by**: an audit (Fable's second look at the high-stakes
+  specifications, [HS-9](audits/2026-12-19-fable-second-look/HS-9.md),
+  finding HS9-5), by reading; not run.
+- **Where**: `kyubi-matrix::account::actor` (the send paths through
+  `send_as` and `module_send_permit`, then `act_on_row`); unverified
+  shell, which asks two verified checks in the wrong order.
+- **What goes wrong**: the actor asks the send-as check
+  (`SendSession::check`) before `act_on_row` asks the key pool's
+  `needs_confirmation`, where accounts-and-crypto.md has the action path
+  ask the key-pool policy "before the send-as check". In a room with
+  `composer.confirm_send = first-in-session`, a reply whose target row
+  was decrypted by the pool after the target was set is confirmed by the
+  user ("Send as ...?") and then refused with `NeedsConfirmation`; the
+  session counts as confirmed, so no later send of the session asks.
+- **Since**: not traced to a commit.
+- **Would have caught it first**: an independent test of the send paths
+  ([I](#checks-the-entries-call-for)) through the real actor and a mock
+  server: random sequences of reply targets, sends, confirmations and
+  pooled decryptions arriving between them, judged by SA-6's sentence
+  "the user is never asked to confirm a send that would be refused". It
+  does not exist.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "Encrypted text and keys: where the key
+  pool's shell departs from the design".
+
+### B58. 2026-12-19, a `do` reply carries the status line's text in clear outside a fixture session
+
+- **Found by**: an audit (Fable's second look,
+  [HS-19](audits/2026-12-19-fable-second-look/HS-19.md), finding
+  HS19-1), by reading; not run. The session that filed the audit read
+  the reply path again.
+- **Where**: `kyubi-automation` (the `do` request's reply), unverified
+  shell; and verification.md §19, which has a `Refused` or `Failed` put
+  "into the reply with the text that stands beside the mark just read",
+  with no reveal decision (`kyubi-core::dirs`'s `Reveal` has no kind for
+  it).
+- **What goes wrong**: a `Refused` or `Failed` answer puts the status
+  line's text into the reply without a reveal permit. In a session the
+  reveal decision does not count as a fixture session, where
+  `snapshot --unredacted`, `logs --show` and `screenshot` answer
+  `NotFixtureSession`, `do` of the send action with a draft beginning
+  `/budget-q3` replies that there is no command `/budget-q3`: the
+  draft's first word in clear. Every handler's refusal text and every
+  text a module gives the status line leave the same way. Not reached
+  while every session is a fixture session; it is a hole in the second
+  check, which "checks it on every request, so a bug in the gate does
+  not by itself reveal anything" (testing-and-automation.md).
+- **Since**: the status line's text in `do`'s reply (AG-9 to AG-12, in
+  `action_answer.rs`, last changed 2026-12-15); not traced further.
+- **Would have caught it first**: a planted-data run
+  ([L](#checks-the-entries-call-for)): a session that is not a fixture
+  session, whose drafts, room names, refusal texts and module texts hold
+  planted text, driven by random endpoint requests and actions, judged
+  by "no reply carries a planted byte unless a reveal permit for its
+  kind was given". It does not exist.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "The automation endpoint: what Fable's
+  second look found", and its core part in "Specifications that Fable's
+  second look found weak".
+
+### B59. 2026-12-19, a screenshot path with `..` writes outside the data root
+
+- **Found by**: an audit (Fable's second look,
+  [HS-19](audits/2026-12-19-fable-second-look/HS-19.md), finding
+  HS19-4), by reading; not run. The session that filed the audit read
+  the check again.
+- **Where**: `kyubi-automation` (the `screenshot` request), unverified
+  shell.
+- **What goes wrong**: the check `path.starts_with(screenshots)`
+  compares components and does not resolve `..`, so
+  `<root>/automation/screenshots/../../../elsewhere/x.png` passes and
+  the PNG is written outside the root, where testing-and-automation.md
+  says "the app writes no file outside its data root". Only in a fixture
+  session, by a client that holds the endpoint's token and runs as the
+  same user.
+- **Since**: not traced to a commit.
+- **Would have caught it first**: a fuzzer of the endpoint's requests
+  ([F](#checks-the-entries-call-for)) whose paths are generated with
+  `..`, links and absolute parts, judged by "every file the app writes
+  lies inside its data root". It does not exist: the nightly fuzzers
+  judge no panic, round trips and limits only.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "The automation endpoint: what Fable's
+  second look found".
+
+### B60. 2026-12-19, at the window's opening a failed read of the screen-capture setting is not reported
+
+- **Found by**: an audit (Fable's second look,
+  [HS-23-24](audits/2026-12-19-fable-second-look/HS-23-24.md), finding
+  HS23-1), by reading; not run.
+- **Where**: `kyubi-ui`, `Workspace::apply_capture`; unverified shell.
+- **What goes wrong**: on Windows, the first `apply_capture` of a run
+  sets the notice that the setting could not be read; since the window
+  is then hidden and the first-hidden notice has not been shown, that
+  notice replaces it and tells the user to set
+  `privacy.screen_capture.exclude` to `false`, a setting that could not
+  be read. privacy-and-security.md: "A failed read keeps the window
+  hidden and says so in the status line." Two more of the same kind: on
+  macOS and Linux the failure notice says the window stays hidden while
+  nothing hides it, and "could not be hidden" is shown also when the
+  failed call was the one that shows the window. On Windows the window
+  is hidden either way.
+- **Since**: not traced to a commit.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with any fallible read or OS call
+  failing at any call, judged by "what the UI claims (snapshot,
+  settings, status line) is what is running". It does not exist.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "The screen-capture notices".
+
+### B61. 2026-12-19, a media preview setting the homeserver sets to a value that is not text counts as unset, so media loads
+
+- **Found by**: an audit (Fable's second look,
+  [HS-2-3-6](audits/2026-12-19-fable-second-look/HS-2-3-6.md), finding
+  HS2-1), by reading; not run.
+- **Where**: `kyubi-matrix::account::avatars` (`room_rules`, `field`,
+  `room_config`, `global_config`), unverified shell, feeding
+  `kyubi-core::settings::media` (`homeserver_previews`,
+  `homeserver_invite_avatars`, SR-19), verified, whose inputs cannot say
+  "defined, but not text" or "could not be read".
+- **What goes wrong**: a room's `m.media_preview_config` of
+  `{"media_previews": false}`, `null` or `1` reaches the core through
+  `as_str()` as "not set", so the global event or `on` decides and media
+  loads as the local `privacy.media.autoload` allows. The Matrix
+  specification has the room's value used when the event defines the
+  property, and "Clients MUST treat any unrecognised value for either
+  property as `off`". A failed read of the room's event is passed as
+  "not set" too, decided in the shell towards loading, where
+  configuration.md gives the reading of these values to the core.
+- **Since**: the caller `room_rules`, written after the audit of
+  2026-12-16, which judged the contract alone.
+- **Would have caught it first**: an independent test of the media rules
+  ([I](#checks-the-entries-call-for)) through serde_json and ruma's
+  event types: random contents of every JSON type for the stable and
+  unstable events at room and global level, and failed reads, judged by
+  the specification's two sentences. It does not exist.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "A media preview setting the homeserver
+  sets to a value that is not text counts as unset", and its core part
+  in "Specifications that Fable's second look found weak".
+
+### B62. 2026-12-19, a late rename answer lands on another account's dialog
+
+- **Found by**: an audit (Fable's second look,
+  [HS-5](audits/2026-12-19-fable-second-look/HS-5.md), finding HS5-7),
+  by reading; not run.
+- **Where**: `kyubi-ui`, `workspace/account_manager.rs` (`renamed`,
+  `Cancel`); unverified shell.
+- **What goes wrong**: a rename's answer is matched to the dialog by
+  panel alone. The user submits a name for account A while A's actor is
+  busy, cancels, selects account B and types the same name; A's
+  `Flagged` answer then makes B's dialog flagged with A's class, and
+  `ctrl-enter` sends the name on B with `confirmed`, past B's own check.
+  A late `Ok` closes B's dialog with "Device renamed". The name must be
+  retyped exactly before the answer comes. The design sends "a flagged
+  name only when the user confirmed that very name".
+- **Since**: not traced to a commit.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), with actors' answers arriving
+  late between steps, judged by "state tied to a selection refers to
+  what is selected": an answer changes only the dialog it was asked for.
+  It does not exist.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "The device rename: what is left".
+
+### B63. 2026-12-19, two events with one ID in different rooms are merged into one notification
+
+- **Found by**: an audit (Fable's second look,
+  [HS-10](audits/2026-12-19-fable-second-look/HS-10.md), finding
+  HS10-1), by reading; not run.
+- **Where**: `kyubi-core::notify` (`spec_event_named`, NT-3 and NT-4),
+  verified: the spec compares the interned event number alone; and
+  `kyubi-matrix::account::notify` (`ProfileIds::event`), unverified,
+  which interns the event ID alone.
+- **What goes wrong**: account B's homeserver hands B an event with an
+  ID that account A already showed in another room (in room versions 1
+  and 2 the sending server chooses the ID). The core answers `Merge`:
+  A's notification of the real message is replaced by the other room's
+  text, under both accounts' names, and a click opens A's room. The
+  design merges "the same event ID in a shared room". Not a leak; honest
+  servers on room version 3 and later do not produce it.
+- **Since**: the deduplication of NT-3 and NT-4, verified 2026-12-04.
+- **Would have caught it first**: an independent test of the
+  notification path ([I](#checks-the-entries-call-for)) through
+  matrix-sdk: random events for several accounts and rooms, with IDs
+  repeated across rooms as a hostile or old-version server can, judged
+  by accounts-and-crypto.md's deduplication sentence. It does not exist.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "Specifications that Fable's second look
+  found weak".
+
+### B64. 2026-12-19, a harness homeserver typed with a trailing slash locks the fixture root
+
+- **Found by**: an audit (Fable's second look,
+  [HS-19](audits/2026-12-19-fable-second-look/HS-19.md), finding
+  HS19-3), by reading; not run.
+- **Where**: `kyubi-core::dirs` (`listed`, `gate_open`; AG-1 and AG-5),
+  verified: the spec compares homeservers as strings, where the harness
+  file holds "scheme, host and port of each harness homeserver"; fed by
+  the registry's text in `kyubi`'s `main.rs`.
+- **What goes wrong**: an account added with the homeserver typed as
+  `http://127.0.0.1:20123/` against the allowlist entry
+  `http://127.0.0.1:20123` passes NP-1, which compares URL parts, and is
+  stored with the slash. From then on every reveal answers
+  `ForeignAccount`, and at the next launch the gate refuses and the app
+  exits; only `kyubi-ctl fixture reset` recovers the root. It fails
+  closed: equal strings have equal parts.
+- **Since**: the gate's comparison (`dirs.rs`, last changed 2026-12-05).
+- **Would have caught it first**: an independent test of the gate
+  ([I](#checks-the-entries-call-for)): random spellings of one
+  homeserver (a trailing slash, letter case, the default port written
+  out) made through `Url` as the callers make them, judged by "NP-1's
+  admission and the gate agree". It does not exist.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "Specifications that Fable's second look
+  found weak".
+
+### B65. 2026-12-19, a harness file in a root with real accounts sets their registry aside and opens the endpoint
+
+- **Found by**: an audit (Fable's second look,
+  [HS-20](audits/2026-12-19-fable-second-look/HS-20.md), finding
+  HS20-1), by reading; not run.
+- **Where**: `kyubi-core::storage` (`choose_secret_store`, ST-3;
+  `state_key_action`, ST-8) and `kyubi-core::dirs` (`gate_open`, AG-1),
+  verified, each right for its inputs; composed by `kyubi`'s `main.rs`
+  (`open_accounts`, `main`) and `kyubi-matrix::storage::book`,
+  unverified.
+- **What goes wrong**: a development build given `--data-root X`, where
+  X holds accounts whose registry is sealed under the OS keyring's state
+  key and a `harness.json` put there by hand that names other
+  homeservers. ST-3 chooses the fixture store, which holds no state key,
+  so ST-8 answers `SetAsideRegistry`: the real registry is renamed
+  aside, an empty one is made, and the gate, reading that empty
+  registry, opens the endpoint under `--automation`.
+  testing-and-automation.md wants the refusal "stored account outside
+  the allowlist" with nothing of the root changed. No real account is
+  served, since their keys stay in the keyring, but the registry is
+  moved without the user asking, and a later start without the harness
+  file stops because the registry does not open. The first two steps
+  need no `--automation`.
+- **Since**: not traced to a commit.
+- **Would have caught it first**: a data-root run
+  ([D](#checks-the-entries-call-for)): random data roots (accounts
+  stored under the keyring's or the fixture store's key, a harness file
+  absent, damaged or naming other homeservers) started with each flag
+  and build kind, judged by the design's start rules: the endpoint
+  starts only when every stored account is on the allowlist, and a start
+  it refuses changes nothing in the root. It does not exist.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "A harness file in a root with real
+  accounts sets their registry aside", and its core part in
+  "Specifications that Fable's second look found weak".

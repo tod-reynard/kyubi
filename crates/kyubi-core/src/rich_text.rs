@@ -4,7 +4,7 @@
 //! rich-text model under an allowlist and limits.
 //!
 //! Component 16 of [verification.md](../../../docs/verification.md),
-//! properties HS-1 to HS-8. Received HTML is never rendered as HTML
+//! properties HS-1 to HS-9. Received HTML is never rendered as HTML
 //! ([ui-and-keyboard.md](../../../docs/ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model)).
 //! An HTML parser in the shell turns `formatted_body` into a tree, the
 //! shell writes that tree out as a flat list of [`HtmlToken`]s in document
@@ -29,6 +29,12 @@
 //! the shell shows as a mention or opens in the app, and no other link does
 //! (HS-3): a `matrix:` target the parser refuses is no link at all, and a
 //! `matrix.to` target it refuses is an ordinary `https` link.
+//!
+//! Text inside a spoiler is never kept outside one (HS-9): the last level
+//! the nesting limit allows is kept for a spoiler, so a spoiler nested as
+//! deep as the limit is still a spoiler. A result with nothing to draw (no
+//! text but white space, no image, no rule) says so, and the shell then
+//! shows `body` (HS-8).
 use crate::ids::{MatrixUri, MxcUri};
 #[cfg(verus_only)]
 use crate::ids::{mxc_uri_ok, spec_parse_link};
@@ -860,11 +866,22 @@ pub closed spec fn spec_language_byte(byte: u8) -> bool {
     ||| byte == 0x5f
 }
 
-/// HS-2. The language a `code` element's class names: the class is
-/// `language-` and a name of 1 to 32 bytes from the language alphabet, and
+/// HS-2, HS-8. Whether a byte is ASCII white space as HTML reads it: tab,
+/// line feed, form feed, carriage return or space (U+0009, U+000A, U+000C,
+/// U+000D, U+0020). It separates the classes of a `class` attribute (HS-2),
+/// and a text of it alone draws nothing (HS-8).
+pub closed spec fn spec_ascii_space(byte: u8) -> bool {
+    ||| byte == 0x09
+    ||| byte == 0x0a
+    ||| byte == 0x0c
+    ||| byte == 0x0d
+    ||| byte == 0x20
+}
+
+/// HS-2. The language one class names: the class is `language-`, in any
+/// ASCII case, and a name of 1 to 32 bytes from the language alphabet, and
 /// nothing else.
-pub closed spec fn spec_language(class: Seq<char>) -> Option<Seq<char>> {
-    let bytes = vstd::utf8::encode_utf8(class);
+pub closed spec fn spec_class_language(bytes: Seq<u8>) -> Option<Seq<char>> {
     let prefix = vstd::utf8::encode_utf8("language-"@);
     if spec_starts_with(bytes, prefix) && 1 <= bytes.len() - prefix.len() <= 32 && forall|k: int|
         prefix.len() <= k < bytes.len() ==> spec_language_byte(#[trigger] bytes[k]) {
@@ -874,6 +891,35 @@ pub closed spec fn spec_language(class: Seq<char>) -> Option<Seq<char>> {
     } else {
         None
     }
+}
+
+/// HS-2. The language of the first class, from the class that starts at
+/// `start` on, that names one. `at` is the position the scan has reached in
+/// that class: a byte of ASCII white space ends it, and so does the end of
+/// the attribute.
+pub closed spec fn spec_language_scan(bytes: Seq<u8>, start: int, at: int) -> Option<Seq<char>>
+    decreases bytes.len() - at,
+{
+    if at < 0 || at >= bytes.len() {
+        spec_class_language(bytes.subrange(start, bytes.len() as int))
+    } else if spec_ascii_space(bytes[at]) {
+        match spec_class_language(bytes.subrange(start, at)) {
+            Some(name) => Some(name),
+            None => spec_language_scan(bytes, at + 1, at + 1),
+        }
+    } else {
+        spec_language_scan(bytes, start, at + 1)
+    }
+}
+
+/// HS-2. The language a `code` element's class names. The attribute is a
+/// list of classes separated by ASCII white space, as HTML reads it, and
+/// Matrix keeps "only classes which start with `language-`" of it: the
+/// language is the name of the first class that is `language-` and a name
+/// of 1 to 32 bytes from the language alphabet, and the other classes are
+/// dropped. A list with no such class names none.
+pub closed spec fn spec_language(class: Seq<char>) -> Option<Seq<char>> {
+    spec_language_scan(vstd::utf8::encode_utf8(class), 0, 0)
 }
 
 /// The value of the first attribute of a name, from a position on.
@@ -1287,17 +1333,30 @@ pub closed spec fn spec_leaf(run: Run, token: RichTokenModel, span: bool, limits
     }
 }
 
-/// HS-1, HS-4, HS-5. The state after one more token of the input, at
+/// HS-4, HS-9. Whether an element of a kind opens a node of the output when
+/// the output is `depth` deep. Every kind opens one while that node would
+/// not be at the last level `max_depth` allows, and a spoiler opens one at
+/// that last level as well: the last level is kept for a spoiler. So the
+/// output's last level, when it is reached, is always a spoiler, and what
+/// is flattened below it is drawn inside that spoiler.
+pub closed spec fn spec_opens(kind: KindModel, depth: nat, limits: Limits) -> bool {
+    ||| depth + 1 < limits.max_depth
+    ||| (kind is Spoiler && depth < limits.max_depth)
+}
+
+/// HS-1, HS-4, HS-5, HS-9. The state after one more token of the input, at
 /// position `at`.
 ///
 /// Inside a dropped element nothing is kept, and only the nesting is
 /// counted. Outside one, an element is classified: it starts dropping, it
-/// keeps only its content, it adds a leaf, or it opens a node, unless the
-/// output is already `max_depth` deep, when it keeps only its content
-/// (HS-4). A text is added whole when it fits, and otherwise cut at the
-/// last character boundary that fits. The run stops, and adds nothing more,
-/// at the first span that would pass `max_spans` or text that would pass
-/// `max_text` (HS-5).
+/// keeps only its content, it adds a leaf, or it opens a node. An element
+/// that `spec_opens` does not let open a node keeps only its content
+/// (HS-4), except a spoiler under limits that allow no level at all, where
+/// no spoiler can be kept: the run stops there, so that no text of it is
+/// kept outside a spoiler (HS-9). A text is added whole when it fits, and
+/// otherwise cut at the last character boundary that fits. The run stops,
+/// and adds nothing more, at the first span that would pass `max_spans` or
+/// text that would pass `max_text` (HS-5).
 pub closed spec fn spec_step(
     run: Run,
     token: HtmlToken,
@@ -1333,8 +1392,12 @@ pub closed spec fn spec_step(
                         true,
                         limits,
                     ),
-                    ClassModel::Element(kind) => if run.depth >= limits.max_depth {
-                        Run { frames: run.frames.push(false), ..run }
+                    ClassModel::Element(kind) => if !spec_opens(kind, run.depth, limits) {
+                        if kind is Spoiler && limits.max_depth == 0 {
+                            Run { stopped: true, ..run }
+                        } else {
+                            Run { frames: run.frames.push(false), ..run }
+                        }
                     } else if spec_is_inline(kind) && run.spans >= limits.max_spans {
                         Run { stopped: true, ..run }
                     } else {
@@ -1443,7 +1506,7 @@ pub closed spec fn spec_closes(count: nat) -> Seq<RichTokenModel> {
     Seq::new(count, |i: int| RichTokenModel::Close)
 }
 
-/// HS-1 to HS-8. What the sanitizer makes of a parsed `formatted_body`: the
+/// HS-1 to HS-9. What the sanitizer makes of a parsed `formatted_body`: the
 /// output of the run over all of the input, with every node still open
 /// closed, and whether a limit cut it short.
 pub closed spec fn spec_sanitize(input: Seq<HtmlToken>, limits: Limits, theme: Theme) -> (
@@ -1652,7 +1715,115 @@ pub closed spec fn spec_is_prefix(start: Seq<u8>, whole: Seq<u8>) -> bool {
     start.len() <= whole.len() && whole.take(start.len() as int) == start
 }
 
-/// HS-1 to HS-7. What holds of a sanitizer's answer, given its input:
+/// HS-9. Whether a token of the input starts a spoiler, read from the
+/// markup alone: a `span` element with a `data-mx-spoiler` attribute,
+/// whatever its value.
+pub closed spec fn spec_spoiler_element(token: HtmlToken) -> bool {
+    token matches HtmlToken::Open { tag, attrs } && tag@ == "span"@ && spec_attr(
+        attrs@,
+        "data-mx-spoiler"@,
+    ) is Some
+}
+
+/// HS-9. The input's elements open before position `upto`, outermost first,
+/// each as whether it is a spoiler: an `Open` adds one, a `Close` ends the
+/// innermost (and is passed over when none is open), and a text changes
+/// nothing. These are the elements that hold the token at `upto`, whatever
+/// the sanitizer made of them.
+pub closed spec fn spec_input_open(input: Seq<HtmlToken>, upto: int) -> Seq<bool>
+    decreases upto,
+{
+    if upto <= 0 {
+        Seq::empty()
+    } else {
+        let before = spec_input_open(input, upto - 1);
+        match input[upto - 1] {
+            HtmlToken::Open { .. } => before.push(spec_spoiler_element(input[upto - 1])),
+            HtmlToken::Close => if before.len() == 0 {
+                before
+            } else {
+                before.drop_last()
+            },
+            HtmlToken::Text(_) => before,
+        }
+    }
+}
+
+/// HS-9. The nodes of the output open after a run of its tokens, outermost
+/// first, each as whether it is a spoiler.
+pub closed spec fn spec_output_open(out: Seq<RichTokenModel>) -> Seq<bool>
+    decreases out.len(),
+{
+    if out.len() == 0 {
+        Seq::empty()
+    } else {
+        let before = spec_output_open(out.drop_last());
+        match out.last() {
+            RichTokenModel::Open { kind, .. } => before.push(kind is Spoiler),
+            RichTokenModel::Close => if before.len() == 0 {
+                before
+            } else {
+                before.drop_last()
+            },
+            _ => before,
+        }
+    }
+}
+
+/// HS-9. The position of the input token an output token comes from: every
+/// token but a `Close` names one.
+pub closed spec fn spec_source(token: RichTokenModel) -> Option<int> {
+    match token {
+        RichTokenModel::Open { source, .. } => Some(source),
+        RichTokenModel::Close => None,
+        RichTokenModel::Text { source, .. } => Some(source),
+        RichTokenModel::Break { source } => Some(source),
+        RichTokenModel::Rule { source } => Some(source),
+        RichTokenModel::Image { source, .. } => Some(source),
+    }
+}
+
+/// HS-9. Whether the token at place `k` of the output, when the input token
+/// it comes from lies inside a spoiler element, lies inside a spoiler node
+/// of the output: a node open before it is a spoiler.
+pub closed spec fn spec_inside_a_spoiler(
+    input: Seq<HtmlToken>,
+    tokens: Seq<RichTokenModel>,
+    k: int,
+) -> bool {
+    match spec_source(tokens[k]) {
+        Some(source) => spec_input_open(input, source).contains(true) ==> spec_output_open(
+            tokens.take(k),
+        ).contains(true),
+        None => true,
+    }
+}
+
+/// HS-8. Whether a token of the output draws something a reader sees: an
+/// image (drawn, or its alternative text, or a placeholder), a rule, or a
+/// text run that shows a byte other than ASCII white space. A node, a line
+/// break and a run of white space alone draw nothing.
+pub closed spec fn spec_draws(input: Seq<HtmlToken>, token: RichTokenModel) -> bool {
+    match token {
+        RichTokenModel::Image { .. } | RichTokenModel::Rule { .. } => true,
+        RichTokenModel::Text { .. } => exists|i: int|
+            0 <= i < spec_token_text(input, token).len() && !spec_ascii_space(
+                #[trigger] spec_token_text(input, token)[i],
+            ),
+        _ => false,
+    }
+}
+
+/// HS-8. Whether an output has nothing to draw, so that the shell shows
+/// `body` as plain text: none of its tokens draws anything.
+pub closed spec fn spec_nothing_to_draw(
+    input: Seq<HtmlToken>,
+    tokens: Seq<RichTokenModel>,
+) -> bool {
+    forall|k: int| 0 <= k < tokens.len() ==> !spec_draws(input, #[trigger] tokens[k])
+}
+
+/// HS-1 to HS-7, HS-9. What holds of a sanitizer's answer, given its input:
 ///
 /// - every token comes from the input token its `source` names, which the
 ///   rules classify as that token (HS-1, HS-2, HS-3, HS-7), and a text run
@@ -1661,6 +1832,8 @@ pub closed spec fn spec_is_prefix(start: Seq<u8>, whole: Seq<u8>) -> bool {
 ///   end none is (HS-4);
 /// - there are at most `max_spans` spans, `max_text` bytes of text and two
 ///   tokens for each token of the input (HS-5);
+/// - every token that comes from inside a spoiler element of the input lies
+///   inside a spoiler node of the output (HS-9), whatever the limits;
 /// - the text is a start of the text of the input outside the dropped
 ///   elements, and all of it unless the answer says it was cut short
 ///   (HS-6, HS-5).
@@ -1677,6 +1850,7 @@ pub closed spec fn spec_sanitized_ok(
     &&& spec_spans(tokens) <= limits.max_spans
     &&& spec_text_len(tokens) <= limits.max_text
     &&& tokens.len() <= 2 * input.len()
+    &&& forall|k: int| 0 <= k < tokens.len() ==> #[trigger] spec_inside_a_spoiler(input, tokens, k)
     &&& spec_is_prefix(
         spec_out_text(input, tokens),
         spec_kept_text(input, theme, input.len() as int),
@@ -2051,13 +2225,18 @@ impl View for RichToken {
     }
 }
 
-/// A sanitized `formatted_body`: the tokens of the rich-text model, and
-/// whether a limit cut them short. Only [`sanitize`] makes one.
+/// A sanitized `formatted_body`: the tokens of the rich-text model, whether
+/// a limit cut them short, and whether they have nothing to draw. Only
+/// [`sanitize`] makes one.
 pub struct RichText {
     /// The tokens, in document order.
     tokens: Vec<RichToken>,
     /// Whether a limit cut the output short.
     shortened: bool,
+    /// Whether the tokens have nothing to draw (HS-8): no text but ASCII
+    /// white space, no image and no rule. The tokens alone cannot say,
+    /// since a text run names the input's text without holding it.
+    blank: bool,
 }
 
 impl RichText {
@@ -2069,6 +2248,12 @@ impl RichText {
     /// Whether a limit cut the output short, as a spec value.
     pub closed spec fn cut_short(&self) -> bool {
         self.shortened
+    }
+
+    /// Whether the output has nothing to draw, as a spec value. `sanitize`
+    /// states what it is: `spec_nothing_to_draw` of its input and tokens.
+    pub closed spec fn nothing_to_draw(&self) -> bool {
+        self.blank
     }
 
     /// The tokens, in document order.
@@ -2088,13 +2273,18 @@ impl RichText {
         self.shortened
     }
 
-    /// Whether the output holds nothing at all, so that the shell shows
-    /// `body` as plain text (HS-8).
+    /// Whether sanitizing left nothing to draw, so that the shell shows
+    /// `body` as plain text (HS-8): no text run shows anything but ASCII
+    /// white space, and there is no image and no rule. An output of empty
+    /// paragraphs, line breaks or white space is empty in this sense, though
+    /// it holds tokens.
     pub fn is_empty(&self) -> (empty: bool)
         ensures
-            empty == (self.models().len() == 0),
+            empty == self.nothing_to_draw(),
     {
-        self.tokens.as_slice().is_empty()
+        // The field is the answer `sanitize` computed (D71: that body is
+        // the verus-prover's).
+        self.blank
     }
 }
 
@@ -2856,45 +3046,102 @@ fn language_byte(byte: u8) -> (ok: bool)
     matches!(byte, 0x30..=0x39 | 0x41..=0x5a | 0x61..=0x7a | 0x2b | 0x2d | 0x23 | 0x2e | 0x5f)
 }
 
-/// The language a `code` element's class names (HS-2).
+/// Whether a byte is ASCII white space as HTML reads it (HS-2, HS-8).
+fn ascii_space(byte: u8) -> (space: bool)
+    ensures
+        space == spec_ascii_space(byte),
+{
+    matches!(byte, 0x09 | 0x0a | 0x0c | 0x0d | 0x20)
+}
+
+/// The language one class of a `class` attribute names, the class being
+/// the bytes from `start` to `end` (HS-2).
+fn class_language(bytes: &[u8], start: usize, end: usize) -> (language: Option<String>)
+    requires
+        start <= end <= bytes@.len(),
+    ensures
+        spec_text_of(language) == spec_class_language(bytes@.subrange(start as int, end as int)),
+{
+    let ghost class = bytes@.subrange(start as int, end as int);
+    let prefix = "language-".as_bytes();
+    let count = prefix.len();
+    if end - start < count {
+        return None;
+    }
+    for k in it: 0..count
+        invariant
+            class == bytes@.subrange(start as int, end as int),
+            prefix@ == vstd::utf8::encode_utf8("language-"@),
+            count == prefix@.len(),
+            start + count <= end <= bytes@.len(),
+            forall|t: int|
+                0 <= t < it.index() ==> spec_fold(class[t]) == spec_fold(#[trigger] prefix@[t]),
+    {
+        proof {
+            assert(class[k as int] == bytes@[start + k]);
+        }
+        if fold_byte(bytes[start + k]) != fold_byte(prefix[k]) {
+            return None;
+        }
+    }
+    let from = start + count;
+    if end - from == 0 || end - from > 32 {
+        return None;
+    }
+    let mut name = String::new();
+    for k in it: 0..end - from
+        invariant
+            class == bytes@.subrange(start as int, end as int),
+            from == start + count,
+            count == vstd::utf8::encode_utf8("language-"@).len(),
+            from <= end <= bytes@.len(),
+            forall|t: int|
+                count <= t < count + it.index() ==> spec_language_byte(#[trigger] class[t]),
+            name@ == Seq::new(it.index() as nat, |i: int| bytes@[from + i] as char),
+    {
+        let byte = bytes[from + k];
+        proof {
+            assert(class[count + k] == byte);
+        }
+        if !language_byte(byte) {
+            return None;
+        }
+        proof {
+            let next = Seq::new((k + 1) as nat, |i: int| bytes@[from + i] as char);
+            assert(name@.push(byte as char) =~= next);
+        }
+        name.push(byte as char);
+    }
+    proof {
+        assert(name@ =~= Seq::new((class.len() - count) as nat, |i: int| class[count + i] as char));
+    }
+    Some(name)
+}
+
+/// The language a `code` element's class names (HS-2): the first class of
+/// the list that names one.
 fn parse_language(class: &str) -> (language: Option<String>)
     ensures
         spec_text_of(language) == spec_language(class@),
 {
     let bytes = class.as_bytes();
-    let prefix = "language-".as_bytes();
-    if !starts_with(bytes, prefix) {
-        return None;
-    }
-    let from = prefix.len();
     let len = bytes.len();
-    if len - from == 0 || len - from > 32 {
-        return None;
-    }
-    let mut name = String::new();
-    let mut k: usize = from;
-    while k < len
+    let mut start: usize = 0;
+    for at in it: 0..len
         invariant
             bytes@ == vstd::utf8::encode_utf8(class@),
-            prefix@ == vstd::utf8::encode_utf8("language-"@),
             len == bytes@.len(),
-            from == prefix@.len(),
-            from <= k <= len,
-            forall|t: int| from <= t < k ==> spec_language_byte(#[trigger] bytes@[t]),
-            name@ == Seq::new((k - from) as nat, |i: int| bytes@[from + i] as char),
-        decreases len - k,
+            start <= it.index(),
+            spec_language(class@) == spec_language_scan(bytes@, start as int, it.index()),
     {
-        let byte = bytes[k];
-        if !language_byte(byte) {
-            return None;
+        if ascii_space(bytes[at]) {
+            if let Some(name) = class_language(bytes, start, at) {
+                return Some(name);
+            }
+            start = at + 1;
         }
-        name.push(byte as char);
-        proof {
-            assert(name@ =~= Seq::new((k + 1 - from) as nat, |i: int| bytes@[from + i] as char));
-        }
-        k += 1;
     }
-    Some(name)
+    class_language(bytes, start, len)
 }
 
 /// The value of an element's first attribute of a name.
@@ -2939,6 +3186,41 @@ fn is_inline(kind: &Kind) -> (inline: bool)
             | Kind::Colour { .. }
             | Kind::Spoiler { .. }
     )
+}
+
+/// Whether a kind is a spoiler.
+fn is_spoiler(kind: &Kind) -> (spoiler: bool)
+    ensures
+        spoiler == (kind@ is Spoiler),
+{
+    matches!(kind, Kind::Spoiler { .. })
+}
+
+/// Whether the first `len` bytes of a text show a byte other than ASCII
+/// white space (HS-8).
+fn shows(bytes: &[u8], len: usize) -> (shown: bool)
+    requires
+        len <= bytes@.len(),
+    ensures
+        shown == exists|i: int| 0 <= i < len && !spec_ascii_space(#[trigger] bytes@[i]),
+{
+    // A `while` loop: clippy's `needless_range_loop` refuses a `for` over
+    // `0..len` that only indexes `bytes`, and the iterator it asks for
+    // (`iter().take(len)`) is one this module has no proof over.
+    let mut at: usize = 0;
+    while at < len
+        invariant
+            len <= bytes@.len(),
+            at <= len,
+            forall|t: int| 0 <= t < at ==> spec_ascii_space(#[trigger] bytes@[t]),
+        decreases len - at,
+    {
+        if !ascii_space(bytes[at]) {
+            return true;
+        }
+        at += 1;
+    }
+    false
 }
 
 /// An owned copy of an optional text.
@@ -3232,7 +3514,7 @@ fn cut(bytes: &[u8], at: usize) -> (keep: usize)
 /// - HS-3: a link is a Matrix link exactly when component 4's parser accepts
 ///   its target.
 /// - HS-4: no node is deeper than `limits.max_depth`, and every node is
-///   closed.
+///   closed; the last level is kept for a spoiler.
 /// - HS-5: at most `limits.max_spans` spans and `limits.max_text` bytes of
 ///   text, a text cut only at a character boundary, at most two tokens for
 ///   each token of the input, and the answer says when it was cut short.
@@ -3240,11 +3522,14 @@ fn cut(bytes: &[u8], at: usize) -> (keep: usize)
 ///   elements' and what a limit cut.
 /// - HS-7: a kept colour is readable, and none is kept under a
 ///   high-contrast theme.
-/// - HS-8: no precondition, no panic, on any input.
+/// - HS-8: no precondition, no panic, on any input; the answer says when
+///   it has nothing to draw.
+/// - HS-9: whatever comes from inside a spoiler is drawn inside one.
 pub fn sanitize(input: &[HtmlToken], limits: Limits, theme: Theme) -> (rich: RichText)
     ensures
         (rich.models(), rich.cut_short()) == spec_sanitize(input@, limits, theme),
         spec_sanitized_ok(input@, limits, theme, rich.models(), rich.cut_short()),
+        rich.nothing_to_draw() == spec_nothing_to_draw(input@, rich.models()),
 {
     proof {
         lemma_hs_the_answer_is_sanitized(input@, limits, theme);
@@ -3257,6 +3542,7 @@ pub fn sanitize(input: &[HtmlToken], limits: Limits, theme: Theme) -> (rich: Ric
     let mut spans: usize = 0;
     let mut text: usize = 0;
     let mut stopped = false;
+    let mut blank = true;
     let mut at: usize = 0;
     proof {
         assert(spec_models(out@) =~= Seq::<RichTokenModel>::empty());
@@ -3279,6 +3565,7 @@ pub fn sanitize(input: &[HtmlToken], limits: Limits, theme: Theme) -> (rich: Ric
                 text: text as nat,
                 stopped,
             }),
+            blank == spec_nothing_to_draw(input@, spec_models(out@)),
         decreases count - at,
     {
         let ghost before = spec_run(input@, limits, theme, at as int);
@@ -3309,6 +3596,7 @@ pub fn sanitize(input: &[HtmlToken], limits: Limits, theme: Theme) -> (rich: Ric
                             Class::Rule => {
                                 out.push(RichToken::Rule { source: at });
                                 frames.push(false);
+                                blank = false;
                             },
                             Class::Image { src, alt } => {
                                 if spans >= limits.max_spans {
@@ -3317,12 +3605,23 @@ pub fn sanitize(input: &[HtmlToken], limits: Limits, theme: Theme) -> (rich: Ric
                                     out.push(RichToken::Image { source: at, src, alt });
                                     frames.push(false);
                                     spans += 1;
+                                    blank = false;
                                 }
                             },
                             Class::Element(kind) => {
                                 let inline = is_inline(&kind);
-                                if depth >= limits.max_depth {
-                                    frames.push(false);
+                                let spoiler = is_spoiler(&kind);
+                                // A node opens while it would not be at the
+                                // last level, and a spoiler opens at the
+                                // last level too (HS-4, HS-9).
+                                let opens = depth < limits.max_depth && (limits.max_depth - depth
+                                    > 1 || spoiler);
+                                if !opens {
+                                    if spoiler && limits.max_depth == 0 {
+                                        stopped = true;
+                                    } else {
+                                        frames.push(false);
+                                    }
                                 } else if inline && spans >= limits.max_spans {
                                     stopped = true;
                                 } else {
@@ -3359,12 +3658,24 @@ pub fn sanitize(input: &[HtmlToken], limits: Limits, theme: Theme) -> (rich: Ric
                             out.push(RichToken::Text { source: at, len });
                             spans += 1;
                             text += len;
+                            proof {
+                                lemma_text_draws(input@, at as int, len as int, bytes@);
+                            }
+                            if shows(bytes, len) {
+                                blank = false;
+                            }
                         } else {
                             let keep = cut(bytes, limits.max_text - text);
                             if keep > 0 {
                                 out.push(RichToken::Text { source: at, len: keep });
                                 spans += 1;
                                 text += keep;
+                                proof {
+                                    lemma_text_draws(input@, at as int, keep as int, bytes@);
+                                }
+                                if shows(bytes, keep) {
+                                    blank = false;
+                                }
                             }
                             stopped = true;
                         }
@@ -3392,6 +3703,7 @@ pub fn sanitize(input: &[HtmlToken], limits: Limits, theme: Theme) -> (rich: Ric
             if out@.len() == old_out.len() + 1 {
                 assert(out@.drop_last() =~= old_out);
                 lemma_models_of_a_push(old_out, out@);
+                lemma_nothing_after_a_push(input@, spec_models(old_out), out@.last()@);
             }
             if frames@.len() == old_frames.len() + 1 {
                 assert(frames@.drop_last() =~= old_frames);
@@ -3409,6 +3721,7 @@ pub fn sanitize(input: &[HtmlToken], limits: Limits, theme: Theme) -> (rich: Ric
         invariant
             left <= depth,
             spec_models(out@) == done.out + spec_closes((depth - left) as nat),
+            blank == spec_nothing_to_draw(input@, spec_models(out@)),
         decreases left,
     {
         let ghost old_out = out@;
@@ -3416,13 +3729,14 @@ pub fn sanitize(input: &[HtmlToken], limits: Limits, theme: Theme) -> (rich: Ric
         proof {
             assert(out@.drop_last() =~= old_out);
             lemma_models_of_a_push(old_out, out@);
+            lemma_nothing_after_a_push(input@, spec_models(old_out), RichTokenModel::Close);
             assert(done.out + spec_closes((depth - left + 1) as nat) =~= (done.out + spec_closes(
                 (depth - left) as nat,
             )).push(RichTokenModel::Close));
         }
         left -= 1;
     }
-    RichText { tokens: out, shortened: stopped }
+    RichText { tokens: out, shortened: stopped, blank }
 }
 
 /// HS-7. Every linear value is between 0 and 10,000, the value of 0 is 0
@@ -3842,7 +4156,465 @@ proof fn lemma_closing_the_open_nodes(
     }
 }
 
-/// HS-1 to HS-7. The sanitizer's answer has every property of
+/// HS-9. Every open input element at a frame that is a spoiler has a
+/// spoiler among the output's open nodes up to that frame's level: its own
+/// node, or the node at the last level when it was flattened there.
+spec fn spec_covered(io: Seq<bool>, frames: Seq<bool>, oo: Seq<bool>) -> bool {
+    forall|i: int|
+        0 <= i < frames.len() && #[trigger] io[i] ==> oo.take(
+            spec_open_frames(frames.take(i + 1)) as int,
+        ).contains(true)
+}
+
+/// HS-9. How the input's open elements stand to a run that goes on: one
+/// frame for each outside a dropped element, the rest dropped; one open
+/// node of the output for each level of depth; the last level, when it is
+/// reached, a spoiler; and every spoiler element covered.
+spec fn spec_open_ok(input: Seq<HtmlToken>, limits: Limits, upto: int, run: Run) -> bool {
+    &&& spec_input_open(input, upto).len() == run.frames.len() + run.skip
+    &&& spec_output_open(run.out).len() == run.depth
+    &&& run.depth == limits.max_depth && run.depth > 0 ==> spec_output_open(run.out)[run.depth - 1]
+    &&& spec_covered(spec_input_open(input, upto), run.frames, spec_output_open(run.out))
+}
+
+/// HS-9. What holds of a run after the first `upto` tokens: every token of
+/// its output from inside a spoiler element lies inside a spoiler node,
+/// and, while it goes on, `spec_open_ok`.
+spec fn spec_spoilers_ok(input: Seq<HtmlToken>, limits: Limits, upto: int, run: Run) -> bool {
+    &&& forall|k: int|
+        0 <= k < run.out.len() ==> #[trigger] spec_inside_a_spoiler(input, run.out, k)
+    &&& !run.stopped ==> spec_open_ok(input, limits, upto, run)
+}
+
+/// Frames up to a place open no more nodes than all of them.
+proof fn lemma_open_frames_prefix(frames: Seq<bool>, n: int)
+    requires
+        0 <= n <= frames.len(),
+    ensures
+        spec_open_frames(frames.take(n)) <= spec_open_frames(frames),
+    decreases frames.len(),
+{
+    if n == frames.len() {
+        assert(frames.take(n) =~= frames);
+    } else {
+        assert(frames.drop_last().take(n) =~= frames.take(n));
+        lemma_open_frames_prefix(frames.drop_last(), n);
+    }
+}
+
+/// A `true` among the first `n` places is among the first `m >= n` and in
+/// the whole.
+proof fn lemma_take_contains(s: Seq<bool>, n: int, m: int)
+    requires
+        0 <= n <= m <= s.len(),
+        s.take(n).contains(true),
+    ensures
+        s.take(m).contains(true),
+        s.contains(true),
+{
+    let j = choose|j: int| 0 <= j < s.take(n).len() && s.take(n)[j] == true;
+    assert(s.take(m)[j] == s[j]);
+}
+
+/// HS-9. A new frame keeps the old frames covered, and covers its own
+/// element when the caller shows it.
+proof fn lemma_cover_push(
+    io: Seq<bool>,
+    frames: Seq<bool>,
+    oo: Seq<bool>,
+    x: bool,
+    b: bool,
+    oo2: Seq<bool>,
+)
+    requires
+        spec_covered(io, frames, oo),
+        io.len() == frames.len(),
+        spec_open_frames(frames) <= oo.len(),
+        oo.len() <= oo2.len(),
+        oo2.take(oo.len() as int) == oo,
+        x ==> oo2.take(spec_open_frames(frames.push(b)) as int).contains(true),
+    ensures
+        spec_covered(io.push(x), frames.push(b), oo2),
+{
+    assert forall|i: int|
+        0 <= i < frames.push(b).len() && #[trigger] io.push(x)[i] implies oo2.take(
+        spec_open_frames(frames.push(b).take(i + 1)) as int,
+    ).contains(true) by {
+        if i < frames.len() {
+            assert(frames.push(b).take(i + 1) =~= frames.take(i + 1));
+            assert(io.push(x)[i] == io[i]);
+            lemma_open_frames_prefix(frames, i + 1);
+            let n = spec_open_frames(frames.take(i + 1)) as int;
+            assert(oo2.take(n) =~= oo.take(n));
+        } else {
+            assert(frames.push(b).take(i + 1) =~= frames.push(b));
+        }
+    }
+}
+
+/// HS-9. Closing the innermost frame keeps the others covered.
+proof fn lemma_cover_pop(io: Seq<bool>, frames: Seq<bool>, oo: Seq<bool>, oo2: Seq<bool>)
+    requires
+        spec_covered(io, frames, oo),
+        io.len() == frames.len(),
+        frames.len() > 0,
+        spec_open_frames(frames.drop_last()) <= oo2.len(),
+        oo2.len() <= oo.len(),
+        oo.take(oo2.len() as int) == oo2,
+    ensures
+        spec_covered(io.drop_last(), frames.drop_last(), oo2),
+{
+    assert forall|i: int|
+        0 <= i < frames.drop_last().len() && #[trigger] io.drop_last()[i] implies oo2.take(
+        spec_open_frames(frames.drop_last().take(i + 1)) as int,
+    ).contains(true) by {
+        assert(frames.drop_last().take(i + 1) =~= frames.take(i + 1));
+        assert(io.drop_last()[i] == io[i]);
+        lemma_open_frames_prefix(frames.drop_last(), i + 1);
+        let n = spec_open_frames(frames.take(i + 1)) as int;
+        assert(oo2.take(n) =~= oo.take(n));
+    }
+}
+
+/// HS-9. An element opened or closed inside a dropped one leaves the
+/// frames covered.
+proof fn lemma_cover_inside_a_drop(io: Seq<bool>, frames: Seq<bool>, oo: Seq<bool>, x: bool)
+    requires
+        spec_covered(io, frames, oo),
+        frames.len() <= io.len(),
+    ensures
+        spec_covered(io.push(x), frames, oo),
+        frames.len() < io.len() ==> spec_covered(io.drop_last(), frames, oo),
+{
+    assert forall|i: int| 0 <= i < frames.len() && #[trigger] io.push(x)[i] implies oo.take(
+        spec_open_frames(frames.take(i + 1)) as int,
+    ).contains(true) by {
+        assert(io.push(x)[i] == io[i]);
+    }
+    if frames.len() < io.len() {
+        assert forall|i: int| 0 <= i < frames.len() && #[trigger] io.drop_last()[i] implies oo.take(
+            spec_open_frames(frames.take(i + 1)) as int,
+        ).contains(true) by {
+            assert(io.drop_last()[i] == io[i]);
+        }
+    }
+}
+
+/// HS-9. Outside a dropped element, a position inside a spoiler element is
+/// inside a spoiler node.
+proof fn lemma_inside_from_cover(io: Seq<bool>, frames: Seq<bool>, oo: Seq<bool>)
+    requires
+        spec_covered(io, frames, oo),
+        io.len() == frames.len(),
+        spec_open_frames(frames) <= oo.len(),
+    ensures
+        io.contains(true) ==> oo.contains(true),
+{
+    if io.contains(true) {
+        let i = choose|i: int| 0 <= i < io.len() && io[i] == true;
+        lemma_open_frames_prefix(frames, i + 1);
+        lemma_take_contains(oo, spec_open_frames(frames.take(i + 1)) as int, oo.len() as int);
+    }
+}
+
+/// The output's open nodes after one more token.
+proof fn lemma_output_open_push(out: Seq<RichTokenModel>, t: RichTokenModel)
+    ensures
+        spec_output_open(out.push(t)) == match t {
+            RichTokenModel::Open { kind, .. } => spec_output_open(out).push(kind is Spoiler),
+            RichTokenModel::Close => if spec_output_open(out).len() == 0 {
+                spec_output_open(out)
+            } else {
+                spec_output_open(out).drop_last()
+            },
+            _ => spec_output_open(out),
+        },
+{
+    assert(out.push(t).drop_last() =~= out);
+}
+
+/// HS-9. A token added inside a spoiler node, when it comes from inside a
+/// spoiler element, keeps every token of the output inside one.
+proof fn lemma_inside_after_push(input: Seq<HtmlToken>, out: Seq<RichTokenModel>, t: RichTokenModel)
+    requires
+        forall|k: int| 0 <= k < out.len() ==> #[trigger] spec_inside_a_spoiler(input, out, k),
+        spec_source(t) is Some ==> (spec_input_open(input, spec_source(t)->Some_0).contains(true)
+            ==> spec_output_open(out).contains(true)),
+    ensures
+        forall|k: int|
+            0 <= k < out.push(t).len() ==> #[trigger] spec_inside_a_spoiler(input, out.push(t), k),
+{
+    let pushed = out.push(t);
+    assert forall|k: int| 0 <= k < pushed.len() implies #[trigger] spec_inside_a_spoiler(
+        input,
+        pushed,
+        k,
+    ) by {
+        if k < out.len() {
+            assert(pushed.take(k) =~= out.take(k));
+            assert(pushed[k] == out[k]);
+            assert(spec_inside_a_spoiler(input, out, k));
+        } else {
+            assert(pushed.take(k) =~= out);
+            assert(pushed[k] == t);
+        }
+    }
+}
+
+/// HS-9. A spoiler element is classified as a spoiler.
+proof fn lemma_spoiler_class(token: HtmlToken, theme: Theme)
+    requires
+        spec_spoiler_element(token),
+    ensures
+        token matches HtmlToken::Open { tag, attrs } && spec_classify(
+            tag@,
+            attrs@,
+            theme,
+        ) matches ClassModel::Element(kind) && kind is Spoiler,
+{
+    reveal(spec_classify);
+}
+
+/// HS-9. The facts of `spec_spoilers_ok` hold after one more token of the
+/// input.
+proof fn lemma_step_keeps_spoilers(
+    input: Seq<HtmlToken>,
+    limits: Limits,
+    theme: Theme,
+    at: int,
+    run: Run,
+)
+    requires
+        0 <= at < input.len(),
+        spec_run_ok(input, limits, theme, at, run),
+        spec_spoilers_ok(input, limits, at, run),
+    ensures
+        spec_spoilers_ok(input, limits, at + 1, spec_step(run, input[at], at, limits, theme)),
+{
+    let next = spec_step(run, input[at], at, limits, theme);
+    let io = spec_input_open(input, at);
+    let oo = spec_output_open(run.out);
+    if !run.stopped {
+        if run.skip == 0 {
+            lemma_inside_from_cover(io, run.frames, oo);
+        }
+        match input[at] {
+            HtmlToken::Open { tag, attrs } => {
+                let x = spec_spoiler_element(input[at]);
+                assert(spec_input_open(input, at + 1) == io.push(x));
+                if run.skip > 0 {
+                    lemma_cover_inside_a_drop(io, run.frames, oo, x);
+                } else {
+                    if x {
+                        lemma_spoiler_class(input[at], theme);
+                    }
+                    assert(oo.take(oo.len() as int) =~= oo);
+                    match spec_classify(tag@, attrs@, theme) {
+                        ClassModel::Skip => {
+                            lemma_cover_inside_a_drop(io, run.frames, oo, x);
+                        },
+                        ClassModel::Transparent => {
+                            lemma_cover_push(io, run.frames, oo, x, false, oo);
+                        },
+                        ClassModel::Break => {
+                            let t = RichTokenModel::Break { source: at };
+                            lemma_output_open_push(run.out, t);
+                            lemma_inside_after_push(input, run.out, t);
+                            lemma_cover_push(io, run.frames, oo, x, false, oo);
+                        },
+                        ClassModel::Rule => {
+                            let t = RichTokenModel::Rule { source: at };
+                            lemma_output_open_push(run.out, t);
+                            lemma_inside_after_push(input, run.out, t);
+                            lemma_cover_push(io, run.frames, oo, x, false, oo);
+                        },
+                        ClassModel::Image { src, alt } => {
+                            let t = RichTokenModel::Image { source: at, src, alt };
+                            lemma_output_open_push(run.out, t);
+                            lemma_inside_after_push(input, run.out, t);
+                            lemma_cover_push(io, run.frames, oo, x, false, oo);
+                        },
+                        ClassModel::Element(kind) => {
+                            assert(run.frames.push(false).drop_last() =~= run.frames);
+                            assert(run.frames.push(true).drop_last() =~= run.frames);
+                            if !spec_opens(kind, run.depth, limits) {
+                                if !(kind is Spoiler && limits.max_depth == 0) {
+                                    if x {
+                                        assert(oo[run.depth - 1]);
+                                    }
+                                    lemma_cover_push(io, run.frames, oo, x, false, oo);
+                                }
+                            } else {
+                                let t = RichTokenModel::Open { kind, source: at };
+                                let oo2 = oo.push(kind is Spoiler);
+                                lemma_output_open_push(run.out, t);
+                                lemma_inside_after_push(input, run.out, t);
+                                assert(oo2.take(oo.len() as int) =~= oo);
+                                assert(oo2.take(oo2.len() as int) =~= oo2);
+                                if x {
+                                    assert(oo2[oo.len() as int]);
+                                }
+                                lemma_cover_push(io, run.frames, oo, x, true, oo2);
+                            }
+                        },
+                    }
+                }
+            },
+            HtmlToken::Close => {
+                if run.skip > 0 {
+                    assert(spec_input_open(input, at + 1) == io.drop_last());
+                    lemma_cover_inside_a_drop(io, run.frames, oo, false);
+                } else if run.frames.len() > 0 {
+                    assert(spec_input_open(input, at + 1) == io.drop_last());
+                    if run.frames.last() {
+                        let t = RichTokenModel::Close;
+                        lemma_output_open_push(run.out, t);
+                        lemma_inside_after_push(input, run.out, t);
+                        assert(oo.take(oo.drop_last().len() as int) =~= oo.drop_last());
+                        lemma_cover_pop(io, run.frames, oo, oo.drop_last());
+                    } else {
+                        assert(oo.take(oo.len() as int) =~= oo);
+                        lemma_cover_pop(io, run.frames, oo, oo);
+                    }
+                } else {
+                    assert(spec_input_open(input, at + 1) == io);
+                }
+            },
+            HtmlToken::Text(text) => {
+                assert(spec_input_open(input, at + 1) == io);
+                let len = vstd::utf8::encode_utf8(text@).len();
+                if run.skip == 0 && len > 0 && run.spans < limits.max_spans {
+                    if run.text + len <= limits.max_text {
+                        let t = RichTokenModel::Text { source: at, len: len as int };
+                        lemma_output_open_push(run.out, t);
+                        lemma_inside_after_push(input, run.out, t);
+                    } else {
+                        let keep = spec_cut(
+                            vstd::utf8::encode_utf8(text@),
+                            limits.max_text - run.text,
+                        );
+                        if keep > 0 {
+                            let t = RichTokenModel::Text { source: at, len: keep };
+                            lemma_inside_after_push(input, run.out, t);
+                        }
+                    }
+                }
+            },
+        }
+    }
+}
+
+/// HS-9. The facts of `spec_spoilers_ok` hold after any number of the
+/// input's tokens.
+proof fn lemma_spoilers_of_the_run(input: Seq<HtmlToken>, limits: Limits, theme: Theme, upto: int)
+    requires
+        0 <= upto <= input.len(),
+    ensures
+        spec_spoilers_ok(input, limits, upto, spec_run(input, limits, theme, upto)),
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_spoilers_of_the_run(input, limits, theme, upto - 1);
+        lemma_the_run_is_ok(input, limits, theme, upto - 1);
+        lemma_step_keeps_spoilers(
+            input,
+            limits,
+            theme,
+            upto - 1,
+            spec_run(input, limits, theme, upto - 1),
+        );
+    } else {
+        let run = spec_run(input, limits, theme, upto);
+        assert(spec_input_open(input, upto) =~= Seq::<bool>::empty());
+        assert(spec_output_open(run.out) =~= Seq::<bool>::empty());
+    }
+}
+
+/// HS-9. Every token of the sanitizer's answer that comes from inside a
+/// spoiler element lies inside a spoiler node.
+proof fn lemma_hs9_the_answer_keeps_spoilers(input: Seq<HtmlToken>, limits: Limits, theme: Theme)
+    ensures
+        forall|k: int|
+            0 <= k < spec_sanitize(input, limits, theme).0.len()
+                ==> #[trigger] spec_inside_a_spoiler(
+                input,
+                spec_sanitize(input, limits, theme).0,
+                k,
+            ),
+{
+    let run = spec_run(input, limits, theme, input.len() as int);
+    lemma_spoilers_of_the_run(input, limits, theme, input.len() as int);
+    let tokens = run.out + spec_closes(run.depth);
+    assert forall|k: int| 0 <= k < tokens.len() implies #[trigger] spec_inside_a_spoiler(
+        input,
+        tokens,
+        k,
+    ) by {
+        if k < run.out.len() {
+            assert(tokens.take(k) =~= run.out.take(k));
+            assert(tokens[k] == run.out[k]);
+            assert(spec_inside_a_spoiler(input, run.out, k));
+        } else {
+            assert(tokens[k] == RichTokenModel::Close);
+        }
+    }
+}
+
+/// HS-8. A token added to an output draws something, or leaves what it has
+/// to draw as it was.
+proof fn lemma_nothing_after_a_push(
+    input: Seq<HtmlToken>,
+    out: Seq<RichTokenModel>,
+    t: RichTokenModel,
+)
+    ensures
+        spec_nothing_to_draw(input, out.push(t)) == (spec_nothing_to_draw(input, out)
+            && !spec_draws(input, t)),
+{
+    let pushed = out.push(t);
+    if spec_nothing_to_draw(input, pushed) {
+        assert forall|k: int| 0 <= k < out.len() implies !spec_draws(input, #[trigger] out[k]) by {
+            assert(pushed[k] == out[k]);
+        }
+        assert(pushed[out.len() as int] == t);
+    }
+    if spec_nothing_to_draw(input, out) && !spec_draws(input, t) {
+        assert forall|k: int| 0 <= k < pushed.len() implies !spec_draws(
+            input,
+            #[trigger] pushed[k],
+        ) by {
+            if k < out.len() {
+                assert(pushed[k] == out[k]);
+            }
+        }
+    }
+}
+
+/// HS-8. A text run draws something exactly when one of its kept bytes is
+/// not ASCII white space.
+proof fn lemma_text_draws(input: Seq<HtmlToken>, at: int, len: int, bytes: Seq<u8>)
+    requires
+        0 <= at < input.len(),
+        bytes == spec_text_bytes(input[at]),
+        0 <= len <= bytes.len(),
+    ensures
+        spec_draws(input, RichTokenModel::Text { source: at, len }) == exists|i: int|
+            0 <= i < len && !spec_ascii_space(#[trigger] bytes[i]),
+{
+    let token = RichTokenModel::Text { source: at, len };
+    let shown = spec_token_text(input, token);
+    assert(shown =~= bytes.take(len));
+    if exists|i: int| 0 <= i < len && !spec_ascii_space(#[trigger] bytes[i]) {
+        let i = choose|i: int| 0 <= i < len && !spec_ascii_space(#[trigger] bytes[i]);
+        assert(shown[i] == bytes[i]);
+    }
+    if spec_draws(input, token) {
+        let i = choose|i: int| 0 <= i < shown.len() && !spec_ascii_space(#[trigger] shown[i]);
+        assert(shown[i] == bytes[i]);
+    }
+}
+
+/// HS-1 to HS-7, HS-9. The sanitizer's answer has every property of
 /// `spec_sanitized_ok`, for every input, every limits and every theme.
 pub proof fn lemma_hs_the_answer_is_sanitized(input: Seq<HtmlToken>, limits: Limits, theme: Theme)
     ensures
@@ -3858,6 +4630,7 @@ pub proof fn lemma_hs_the_answer_is_sanitized(input: Seq<HtmlToken>, limits: Lim
     let run = spec_run(input, limits, theme, count);
     lemma_the_run_is_ok(input, limits, theme, count);
     lemma_closing_the_open_nodes(input, theme, run.out, run.depth, limits.max_depth as int);
+    lemma_hs9_the_answer_keeps_spoilers(input, limits, theme);
 }
 
 /// HS-1. Tags: an element is dropped with its content exactly when its tag
@@ -4051,8 +4824,10 @@ pub proof fn lemma_hs4_every_start_is_within_depth(out: Seq<RichTokenModel>, max
 }
 
 /// HS-5. A run stops only at a limit: at a span when the output already
-/// holds `max_spans`, or at a text that does not fit in what is left of
-/// `max_text`. So the content before the first such place is all kept.
+/// holds `max_spans`, at a text that does not fit in what is left of
+/// `max_text`, or, under limits that allow no level at all, at a spoiler,
+/// which cannot be kept there (HS-9). So the content before the first such
+/// place is all kept.
 pub proof fn lemma_hs5_a_run_stops_only_at_a_limit(
     run: Run,
     token: HtmlToken,
@@ -4065,8 +4840,1477 @@ pub proof fn lemma_hs5_a_run_stops_only_at_a_limit(
         spec_step(run, token, at, limits, theme).stopped,
     ensures
         run.spans >= limits.max_spans || (token matches HtmlToken::Text(text) && run.text
-            + vstd::utf8::encode_utf8(text@).len() > limits.max_text),
+            + vstd::utf8::encode_utf8(text@).len() > limits.max_text) || (limits.max_depth == 0
+            && spec_spoiler_element(token)),
 {
+    reveal(spec_classify);
+}
+
+/// HS-9. The input of the audit's example: 32 `div`s, a spoiler, its text
+/// and 33 closes.
+spec fn spec_example_input(input: Seq<HtmlToken>) -> bool {
+    &&& input.len() == 67
+    &&& forall|i: int|
+        #![trigger input[i]]
+        0 <= i < 32 ==> (input[i] matches HtmlToken::Open { tag, .. } && tag@ == "div"@)
+    &&& input[32] matches HtmlToken::Open { tag, attrs } && tag@ == "span"@ && attrs@.len() == 1
+        && attrs@[0].name@ == "data-mx-spoiler"@ && attrs@[0].value@.len() == 0
+    &&& input[33] matches HtmlToken::Text(text) && text@ == "secret"@
+    &&& forall|i: int| #![trigger input[i]] 34 <= i < 67 ==> input[i] is Close
+}
+
+/// HS-9. The token at place `i` of the example's answer.
+spec fn spec_example_token(i: int) -> RichTokenModel {
+    if i < 31 {
+        RichTokenModel::Open { kind: KindModel::Paragraph, source: i }
+    } else if i == 31 {
+        RichTokenModel::Open { kind: KindModel::Spoiler { reason: None }, source: 32 }
+    } else if i == 32 {
+        RichTokenModel::Text { source: 33, len: 6 }
+    } else {
+        RichTokenModel::Close
+    }
+}
+
+/// HS-9. The first `n` tokens of the example's answer.
+spec fn spec_example_out(n: int) -> Seq<RichTokenModel> {
+    Seq::new(n as nat, |i: int| spec_example_token(i))
+}
+
+/// HS-9. The example's run over its first `n <= 31` tokens: a paragraph
+/// opened for each `div`.
+proof fn lemma_example_divs(input: Seq<HtmlToken>, theme: Theme, n: int)
+    requires
+        spec_example_input(input),
+        0 <= n <= 31,
+    ensures
+        spec_run(input, Limits { max_depth: 32, max_spans: 4096, max_text: 65536 }, theme, n).out
+            =~= spec_example_out(n),
+        spec_run(input, Limits { max_depth: 32, max_spans: 4096, max_text: 65536 }, theme, n).frames
+            =~= Seq::new(n as nat, |j: int| true),
+        spec_run(input, Limits { max_depth: 32, max_spans: 4096, max_text: 65536 }, theme, n).skip
+            == 0,
+        spec_run(input, Limits { max_depth: 32, max_spans: 4096, max_text: 65536 }, theme, n).depth
+            == n,
+        spec_run(input, Limits { max_depth: 32, max_spans: 4096, max_text: 65536 }, theme, n).spans
+            == 0,
+        spec_run(input, Limits { max_depth: 32, max_spans: 4096, max_text: 65536 }, theme, n).text
+            == 0,
+        !spec_run(
+            input,
+            Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+            theme,
+            n,
+        ).stopped,
+    decreases n,
+{
+    if n > 0 {
+        lemma_example_divs(input, theme, n - 1);
+        reveal(spec_classify);
+        if let HtmlToken::Open { tag, attrs } = input[n - 1] {
+            assert(tag@ == "div"@);
+            assert(spec_classify(tag@, attrs@, theme) == ClassModel::Element(KindModel::Paragraph));
+        }
+        assert(spec_example_out(n) =~= spec_example_out(n - 1).push(
+            RichTokenModel::Open { kind: KindModel::Paragraph, source: n - 1 },
+        ));
+        assert(Seq::new(n as nat, |j: int| true) =~= Seq::new((n - 1) as nat, |j: int| true).push(
+            true,
+        ));
+    }
+}
+
+/// HS-9. The example's run after its 36th token: the 32nd `div` kept only
+/// its content, the spoiler took the last level, its text is inside it,
+/// and the spoiler and the flattened `div` are closed.
+proof fn lemma_example_middle(input: Seq<HtmlToken>, theme: Theme)
+    requires
+        spec_example_input(input),
+    ensures
+        spec_run(input, Limits { max_depth: 32, max_spans: 4096, max_text: 65536 }, theme, 36).out
+            =~= spec_example_out(34),
+        spec_run(
+            input,
+            Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+            theme,
+            36,
+        ).frames =~= Seq::new(31, |j: int| true),
+        spec_run(input, Limits { max_depth: 32, max_spans: 4096, max_text: 65536 }, theme, 36).skip
+            == 0,
+        spec_run(input, Limits { max_depth: 32, max_spans: 4096, max_text: 65536 }, theme, 36).depth
+            == 31,
+        !spec_run(
+            input,
+            Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+            theme,
+            36,
+        ).stopped,
+{
+    let limits = Limits { max_depth: 32, max_spans: 4096, max_text: 65536 };
+    lemma_example_divs(input, theme, 31);
+    reveal(spec_classify);
+    reveal_strlit("secret");
+    lemma_ascii_bytes("secret"@);
+    let all = Seq::new(31, |j: int| true);
+    let r31 = spec_run(input, limits, theme, 31);
+    let r32 = spec_run(input, limits, theme, 32);
+    let r33 = spec_run(input, limits, theme, 33);
+    let r34 = spec_run(input, limits, theme, 34);
+    let r35 = spec_run(input, limits, theme, 35);
+    let r36 = spec_run(input, limits, theme, 36);
+    if let HtmlToken::Open { tag, attrs } = input[31] {
+        assert(tag@ == "div"@);
+        assert(spec_classify(tag@, attrs@, theme) == ClassModel::Element(KindModel::Paragraph));
+    }
+    assert(r32.out == r31.out);
+    assert(r32.frames == all.push(false));
+    assert(r32.depth == 31);
+    if let HtmlToken::Open { tag, attrs } = input[32] {
+        assert(spec_attr(attrs@, "data-mx-spoiler"@) == Some(attrs@[0].value@));
+        assert(spec_classify(tag@, attrs@, theme) == ClassModel::Element(
+            KindModel::Spoiler { reason: None },
+        ));
+    }
+    assert(spec_example_out(32) =~= spec_example_out(31).push(
+        RichTokenModel::Open { kind: KindModel::Spoiler { reason: None }, source: 32 },
+    ));
+    assert(r33.out == spec_example_out(32));
+    assert(r33.frames == all.push(false).push(true));
+    assert(r33.depth == 32);
+    assert(r33.spans == 1);
+    if let HtmlToken::Text(text) = input[33] {
+        assert(vstd::utf8::encode_utf8(text@).len() == 6);
+    }
+    assert(spec_example_out(33) =~= spec_example_out(32).push(
+        RichTokenModel::Text { source: 33, len: 6 },
+    ));
+    assert(r34.out == spec_example_out(33));
+    assert(r34.frames == all.push(false).push(true));
+    assert(input[34] is Close);
+    assert(all.push(false).push(true).drop_last() =~= all.push(false));
+    assert(spec_example_out(34) =~= spec_example_out(33).push(RichTokenModel::Close));
+    assert(r35.out == spec_example_out(34));
+    assert(r35.frames == all.push(false));
+    assert(r35.depth == 31);
+    assert(input[35] is Close);
+    assert(all.push(false).drop_last() =~= all);
+    assert(r36.out == spec_example_out(34));
+}
+
+/// HS-9. The example's run after `36 + j` tokens: `j` more of the
+/// paragraphs closed.
+proof fn lemma_example_closes(input: Seq<HtmlToken>, theme: Theme, j: int)
+    requires
+        spec_example_input(input),
+        0 <= j <= 31,
+    ensures
+        spec_run(
+            input,
+            Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+            theme,
+            36 + j,
+        ).out =~= spec_example_out(34 + j),
+        spec_run(
+            input,
+            Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+            theme,
+            36 + j,
+        ).frames =~= Seq::new((31 - j) as nat, |k: int| true),
+        spec_run(
+            input,
+            Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+            theme,
+            36 + j,
+        ).skip == 0,
+        spec_run(
+            input,
+            Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+            theme,
+            36 + j,
+        ).depth == 31 - j,
+        !spec_run(
+            input,
+            Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+            theme,
+            36 + j,
+        ).stopped,
+    decreases j,
+{
+    if j == 0 {
+        lemma_example_middle(input, theme);
+    } else {
+        lemma_example_closes(input, theme, j - 1);
+        assert(input[35 + j] is Close);
+        let open = Seq::new((32 - j) as nat, |k: int| true);
+        assert(open.last());
+        assert(open.drop_last() =~= Seq::new((31 - j) as nat, |k: int| true));
+        assert(spec_example_out(34 + j) =~= spec_example_out(33 + j).push(RichTokenModel::Close));
+    }
+}
+
+/// HS-9, second statement: the audit's example (RT-1 of
+/// `docs/audits/2026-12-16-core-specs/RT.md`), in values. Under the
+/// standard limits, a spoiler inside 32 nested `div`s stays a spoiler: 31
+/// paragraphs open, the 32nd `div` keeps only its content, and the spoiler
+/// takes the last level, with its text inside it.
+pub proof fn lemma_hs9_a_spoiler_32_levels_deep_stays_one(input: Seq<HtmlToken>, theme: Theme)
+    requires
+        input.len() == 67,
+        forall|i: int|
+            #![trigger input[i]]
+            0 <= i < 32 ==> (input[i] matches HtmlToken::Open { tag, .. } && tag@ == "div"@),
+        input[32] matches HtmlToken::Open { tag, attrs } && tag@ == "span"@ && attrs@.len() == 1
+            && attrs@[0].name@ == "data-mx-spoiler"@ && attrs@[0].value@.len() == 0,
+        input[33] matches HtmlToken::Text(text) && text@ == "secret"@,
+        forall|i: int| #![trigger input[i]] 34 <= i < 67 ==> input[i] is Close,
+    ensures
+        spec_sanitize(
+            input,
+            Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+            theme,
+        ).0.len() == 65,
+        forall|i: int|
+            #![trigger spec_sanitize(
+                input,
+                Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+                theme,
+            ).0[i]]
+            0 <= i < 31 ==> spec_sanitize(
+                input,
+                Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+                theme,
+            ).0[i] == (RichTokenModel::Open { kind: KindModel::Paragraph, source: i }),
+        spec_sanitize(
+            input,
+            Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+            theme,
+        ).0[31] == (RichTokenModel::Open { kind: KindModel::Spoiler { reason: None }, source: 32 }),
+        spec_sanitize(
+            input,
+            Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+            theme,
+        ).0[32] == (RichTokenModel::Text { source: 33, len: 6 }),
+        forall|i: int|
+            #![trigger spec_sanitize(
+                input,
+                Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+                theme,
+            ).0[i]]
+            33 <= i < 65 ==> spec_sanitize(
+                input,
+                Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+                theme,
+            ).0[i] is Close,
+        !spec_sanitize(input, Limits { max_depth: 32, max_spans: 4096, max_text: 65536 }, theme).1,
+{
+    assert(spec_example_input(input));
+    lemma_example_closes(input, theme, 31);
+    let run = spec_run(
+        input,
+        Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+        theme,
+        67,
+    );
+    assert(run.out + spec_closes(0) =~= run.out);
+}
+
+/// HS-9, second statement: under limits that allow no level at all, a
+/// spoiler cannot be kept, and nothing from it or after it is kept: the run
+/// stops at it, adding nothing.
+pub proof fn lemma_hs9_no_level_keeps_no_spoiler(
+    run: Run,
+    token: HtmlToken,
+    at: int,
+    limits: Limits,
+    theme: Theme,
+)
+    requires
+        !run.stopped,
+        run.skip == 0,
+        limits.max_depth == 0,
+        spec_spoiler_element(token),
+    ensures
+        spec_step(run, token, at, limits, theme).stopped,
+        spec_step(run, token, at, limits, theme).out == run.out,
+{
+    lemma_spoiler_class(token, theme);
+}
+
+/// HS-8, second statement: "nothing to draw" stated over the output's text
+/// joined into one, as HS-6 reads it, and not token by token: the text the
+/// output shows is ASCII white space alone, and the output holds no image
+/// and no rule. A line break and a node draw nothing. The bytes that count
+/// as white space are HTML's five, and no others.
+pub proof fn lemma_hs8_nothing_to_draw_is_blank_text(
+    input: Seq<HtmlToken>,
+    tokens: Seq<RichTokenModel>,
+)
+    ensures
+        spec_nothing_to_draw(input, tokens) <==> ((forall|i: int|
+            0 <= i < spec_out_text(input, tokens).len() ==> spec_ascii_space(
+                #[trigger] spec_out_text(input, tokens)[i],
+            )) && (forall|k: int|
+            #![trigger tokens[k]]
+            0 <= k < tokens.len() ==> !(tokens[k] is Image) && !(tokens[k] is Rule))),
+        spec_ascii_space(0x09) && spec_ascii_space(0x0a) && spec_ascii_space(0x0c)
+            && spec_ascii_space(0x0d) && spec_ascii_space(0x20),
+        !spec_ascii_space(0x0b) && !spec_ascii_space(0x00) && !spec_ascii_space(0x41)
+            && !spec_ascii_space(0xa0) && !spec_ascii_space(0xc2),
+{
+    lemma_blank_text(input, tokens);
+}
+
+/// HS-8. Every byte of a text is ASCII white space.
+spec fn spec_all_space(text: Seq<u8>) -> bool {
+    forall|i: int| 0 <= i < text.len() ==> spec_ascii_space(#[trigger] text[i])
+}
+
+/// HS-8. No token is an image or a rule.
+spec fn spec_no_image_or_rule(tokens: Seq<RichTokenModel>) -> bool {
+    forall|k: int|
+        #![trigger tokens[k]]
+        0 <= k < tokens.len() ==> !(tokens[k] is Image) && !(tokens[k] is Rule)
+}
+
+/// Two texts joined are white space alone exactly when each is.
+proof fn lemma_all_space_join(a: Seq<u8>, b: Seq<u8>)
+    ensures
+        spec_all_space(a + b) == (spec_all_space(a) && spec_all_space(b)),
+{
+    if spec_all_space(a + b) {
+        assert forall|i: int| 0 <= i < a.len() implies spec_ascii_space(#[trigger] a[i]) by {
+            assert((a + b)[i] == a[i]);
+        }
+        assert forall|i: int| 0 <= i < b.len() implies spec_ascii_space(#[trigger] b[i]) by {
+            assert((a + b)[a.len() + i] == b[i]);
+        }
+    }
+    if spec_all_space(a) && spec_all_space(b) {
+        assert forall|i: int| 0 <= i < (a + b).len() implies spec_ascii_space(
+            #[trigger] (a + b)[i],
+        ) by {
+            if i < a.len() {
+                assert((a + b)[i] == a[i]);
+            } else {
+                assert((a + b)[i] == b[i - a.len()]);
+            }
+        }
+    }
+}
+
+/// HS-8. An output has nothing to draw exactly when its joined text is
+/// white space alone and it holds no image and no rule.
+proof fn lemma_blank_text(input: Seq<HtmlToken>, tokens: Seq<RichTokenModel>)
+    ensures
+        spec_nothing_to_draw(input, tokens) == (spec_all_space(spec_out_text(input, tokens))
+            && spec_no_image_or_rule(tokens)),
+    decreases tokens.len(),
+{
+    if tokens.len() > 0 {
+        let before = tokens.drop_last();
+        let t = tokens.last();
+        let shown = spec_token_text(input, t);
+        lemma_blank_text(input, before);
+        assert(before.push(t) =~= tokens);
+        lemma_nothing_after_a_push(input, before, t);
+        lemma_all_space_join(spec_out_text(input, before), shown);
+        if spec_no_image_or_rule(tokens) {
+            assert forall|k: int| 0 <= k < before.len() implies !(before[k] is Image) && !(
+            before[k] is Rule) by {
+                assert(tokens[k] == before[k]);
+            }
+            assert(tokens[tokens.len() - 1] == t);
+        }
+        if spec_no_image_or_rule(before) && !(t is Image) && !(t is Rule) {
+            assert forall|k: int| 0 <= k < tokens.len() implies !(tokens[k] is Image) && !(
+            tokens[k] is Rule) by {
+                if k < before.len() {
+                    assert(tokens[k] == before[k]);
+                }
+            }
+        }
+        if t is Text {
+            if !spec_all_space(shown) {
+                let i = choose|i: int|
+                    0 <= i < shown.len() && !spec_ascii_space(#[trigger] shown[i]);
+                assert(spec_draws(input, t));
+            }
+        } else {
+            assert(shown =~= Seq::<u8>::empty());
+        }
+    }
+}
+
+/// HS-8, second statement: the audit's example (RT-2 of
+/// `docs/audits/2026-12-16-core-specs/RT.md`), in values.
+/// `<p><img src="https://example.org/cat.png" alt="cat"> </p>` keeps a
+/// paragraph and a space, since a remote image is no image: it has nothing
+/// to draw, so the shell shows `body`. `<p>cat</p>` has.
+pub proof fn lemma_hs8_an_empty_paragraph_has_nothing_to_draw(
+    blank: Seq<HtmlToken>,
+    read: Seq<HtmlToken>,
+    theme: Theme,
+)
+    requires
+        blank.len() == 5,
+        blank[0] matches HtmlToken::Open { tag, .. } && tag@ == "p"@,
+        blank[1] matches HtmlToken::Open { tag, attrs } && tag@ == "img"@ && attrs@.len() == 2
+            && attrs@[0].name@ == "src"@ && attrs@[0].value@ == "https://example.org/cat.png"@
+            && attrs@[1].name@ == "alt"@ && attrs@[1].value@ == "cat"@,
+        blank[2] is Close,
+        blank[3] matches HtmlToken::Text(text) && text@ == " "@,
+        blank[4] is Close,
+        read.len() == 3,
+        read[0] matches HtmlToken::Open { tag, .. } && tag@ == "p"@,
+        read[1] matches HtmlToken::Text(text) && text@ == "cat"@,
+        read[2] is Close,
+    ensures
+        spec_sanitize(blank, Limits { max_depth: 32, max_spans: 4096, max_text: 65536 }, theme).0
+            == seq![
+            RichTokenModel::Open { kind: KindModel::Paragraph, source: 0 },
+            RichTokenModel::Text { source: 3, len: 1 },
+            RichTokenModel::Close,
+        ],
+        spec_nothing_to_draw(
+            blank,
+            spec_sanitize(
+                blank,
+                Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+                theme,
+            ).0,
+        ),
+        !spec_nothing_to_draw(
+            read,
+            spec_sanitize(
+                read,
+                Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+                theme,
+            ).0,
+        ),
+{
+    let limits = Limits { max_depth: 32, max_spans: 4096, max_text: 65536 };
+    let paragraph = RichTokenModel::Open { kind: KindModel::Paragraph, source: 0 };
+    let space = RichTokenModel::Text { source: 3, len: 1 };
+    let word = RichTokenModel::Text { source: 1, len: 3 };
+    let kept = seq![paragraph, space, RichTokenModel::Close];
+    lemma_example_blank_run(blank, theme);
+    lemma_example_read_run(read, theme);
+    reveal_strlit(" ");
+    lemma_ascii_bytes(" "@);
+    reveal_strlit("cat");
+    lemma_ascii_bytes("cat"@);
+    assert(spec_token_text(blank, space) =~= seq![0x20u8]);
+    assert forall|k: int| 0 <= k < kept.len() implies !spec_draws(blank, #[trigger] kept[k]) by {
+        if k == 1 {
+            assert(spec_token_text(blank, kept[k]) =~= seq![0x20u8]);
+        }
+    }
+    assert(spec_token_text(read, word)[0] == 0x63u8);
+    assert(spec_draws(read, word));
+    assert(spec_sanitize(read, limits, theme).0[1] == word);
+}
+
+/// HS-8's example: `p` is a paragraph.
+proof fn lemma_example_paragraph(tag: Seq<char>, attrs: Seq<HtmlAttr>, theme: Theme)
+    requires
+        tag == "p"@,
+    ensures
+        spec_classify(tag, attrs, theme) == ClassModel::Element(KindModel::Paragraph),
+{
+    reveal(spec_classify);
+}
+
+/// HS-8's example: an `img` whose `src` is a remote URL keeps nothing.
+proof fn lemma_example_remote_image(tag: Seq<char>, attrs: Seq<HtmlAttr>, theme: Theme)
+    requires
+        tag == "img"@,
+        attrs.len() == 2,
+        attrs[0].name@ == "src"@,
+        attrs[0].value@ == "https://example.org/cat.png"@,
+    ensures
+        spec_classify(tag, attrs, theme) == ClassModel::Transparent,
+{
+    reveal(spec_classify);
+    reveal_strlit("https://example.org/cat.png");
+    lemma_ascii_bytes("https://example.org/cat.png"@);
+    let remote = vstd::utf8::encode_utf8("https://example.org/cat.png"@);
+    assert(remote[0] == 0x68u8);
+    assert(!mxc_uri_ok(remote));
+    assert(spec_attr(attrs, "src"@) == Some(attrs[0].value@));
+}
+
+/// HS-8's example: what the sanitizer keeps of
+/// `<p><img src="https://example.org/cat.png" alt="cat"> </p>`.
+proof fn lemma_example_blank_run(blank: Seq<HtmlToken>, theme: Theme)
+    requires
+        blank.len() == 5,
+        blank[0] matches HtmlToken::Open { tag, .. } && tag@ == "p"@,
+        blank[1] matches HtmlToken::Open { tag, attrs } && tag@ == "img"@ && attrs@.len() == 2
+            && attrs@[0].name@ == "src"@ && attrs@[0].value@ == "https://example.org/cat.png"@
+            && attrs@[1].name@ == "alt"@ && attrs@[1].value@ == "cat"@,
+        blank[2] is Close,
+        blank[3] matches HtmlToken::Text(text) && text@ == " "@,
+        blank[4] is Close,
+    ensures
+        spec_sanitize(blank, Limits { max_depth: 32, max_spans: 4096, max_text: 65536 }, theme).0
+            == seq![
+            RichTokenModel::Open { kind: KindModel::Paragraph, source: 0 },
+            RichTokenModel::Text { source: 3, len: 1 },
+            RichTokenModel::Close,
+        ],
+{
+    let limits = Limits { max_depth: 32, max_spans: 4096, max_text: 65536 };
+    let paragraph = RichTokenModel::Open { kind: KindModel::Paragraph, source: 0 };
+    if let HtmlToken::Open { tag, attrs } = blank[0] {
+        lemma_example_paragraph(tag@, attrs@, theme);
+    }
+    if let HtmlToken::Open { tag, attrs } = blank[1] {
+        lemma_example_remote_image(tag@, attrs@, theme);
+    }
+    if let HtmlToken::Text(text) = blank[3] {
+        reveal_strlit(" ");
+        lemma_ascii_bytes(" "@);
+        assert(vstd::utf8::encode_utf8(text@).len() == 1);
+    }
+    let b0 = spec_run(blank, limits, theme, 0);
+    assert(b0.out.len() == 0 && b0.frames.len() == 0 && b0.depth == 0 && !b0.stopped);
+    let b1 = spec_run(blank, limits, theme, 1);
+    let b2 = spec_run(blank, limits, theme, 2);
+    let b3 = spec_run(blank, limits, theme, 3);
+    let b4 = spec_run(blank, limits, theme, 4);
+    let b5 = spec_run(blank, limits, theme, 5);
+    assert(b1.out =~= seq![paragraph]);
+    assert(b1.frames =~= seq![true]);
+    assert(b2.out == b1.out);
+    assert(b2.frames =~= seq![true, false]);
+    assert(seq![true, false].drop_last() =~= seq![true]);
+    assert(b3.frames =~= seq![true]);
+    assert(b3.out == b1.out);
+    let space = RichTokenModel::Text { source: 3, len: 1 };
+    assert(b4.out =~= seq![paragraph, space]);
+    assert(seq![true].drop_last() =~= Seq::<bool>::empty());
+    let kept = seq![paragraph, space, RichTokenModel::Close];
+    assert(b5.out =~= kept);
+    assert(b5.depth == 0);
+    assert(b5.out + spec_closes(0) =~= kept);
+}
+
+/// HS-8's example: what the sanitizer keeps of `<p>cat</p>`.
+proof fn lemma_example_read_run(read: Seq<HtmlToken>, theme: Theme)
+    requires
+        read.len() == 3,
+        read[0] matches HtmlToken::Open { tag, .. } && tag@ == "p"@,
+        read[1] matches HtmlToken::Text(text) && text@ == "cat"@,
+        read[2] is Close,
+    ensures
+        spec_sanitize(read, Limits { max_depth: 32, max_spans: 4096, max_text: 65536 }, theme).0
+            == seq![
+            RichTokenModel::Open { kind: KindModel::Paragraph, source: 0 },
+            RichTokenModel::Text { source: 1, len: 3 },
+            RichTokenModel::Close,
+        ],
+{
+    let limits = Limits { max_depth: 32, max_spans: 4096, max_text: 65536 };
+    let paragraph = RichTokenModel::Open { kind: KindModel::Paragraph, source: 0 };
+    if let HtmlToken::Open { tag, attrs } = read[0] {
+        lemma_example_paragraph(tag@, attrs@, theme);
+    }
+    if let HtmlToken::Text(text) = read[1] {
+        reveal_strlit("cat");
+        lemma_ascii_bytes("cat"@);
+        assert(vstd::utf8::encode_utf8(text@).len() == 3);
+    }
+    let r0 = spec_run(read, limits, theme, 0);
+    assert(r0.out.len() == 0 && r0.frames.len() == 0 && r0.depth == 0 && !r0.stopped);
+    let r1 = spec_run(read, limits, theme, 1);
+    let r2 = spec_run(read, limits, theme, 2);
+    let r3 = spec_run(read, limits, theme, 3);
+    let word = RichTokenModel::Text { source: 1, len: 3 };
+    assert(r1.out =~= seq![paragraph]);
+    assert(r1.frames =~= seq![true]);
+    assert(r2.out =~= seq![paragraph, word]);
+    assert(r3.out =~= seq![paragraph, word, RichTokenModel::Close]);
+    assert(r3.out + spec_closes(r3.depth) =~= r3.out);
+}
+
+/// HS-2, second statement: a code's language in the design's and the
+/// audit's examples (RT-6 of `docs/audits/2026-12-16-core-specs/RT.md`),
+/// in values. A `class` is a list of classes; the first that is `language-`
+/// and a name gives the language, and the others are dropped.
+pub proof fn lemma_hs2_the_language_among_the_classes()
+    ensures
+        spec_language("language-rust"@) == Some("rust"@),
+        spec_language("language-c++"@) == Some("c++"@),
+        spec_language("language-rust hljs"@) == Some("rust"@),
+        spec_language("hljs language-rust"@) == Some("rust"@),
+        spec_language("hljs\tlanguage-c++"@) == Some("c++"@),
+        spec_language("language-rust language-go"@) == Some("rust"@),
+        spec_language("language-<x> language-go"@) == Some("go"@),
+        spec_language("language-a b"@) == Some("a"@),
+        spec_language("language-"@) is None,
+        spec_language("language- hljs"@) is None,
+        spec_language("hljs"@) is None,
+        spec_language("rust"@) is None,
+        spec_language("language-<script>"@) is None,
+        spec_language(""@) is None,
+{
+    lemma_hs2_example_1();
+    lemma_hs2_example_2();
+    lemma_hs2_example_3();
+    lemma_hs2_example_4();
+    lemma_hs2_example_5();
+    lemma_hs2_example_6();
+    lemma_hs2_example_7();
+    lemma_hs2_example_8();
+    lemma_hs2_example_9();
+    lemma_hs2_example_10();
+    lemma_hs2_example_11();
+    lemma_hs2_example_12();
+    lemma_hs2_example_13();
+    lemma_hs2_example_14();
+}
+
+/// HS-2. The bytes of `language-`, written out, for the worked examples.
+spec fn spec_lp() -> Seq<u8> {
+    seq![0x6cu8, 0x61u8, 0x6eu8, 0x67u8, 0x75u8, 0x61u8, 0x67u8, 0x65u8, 0x2du8]
+}
+
+/// The bytes of `language-` are the ones written out.
+proof fn lemma_language_prefix()
+    ensures
+        vstd::utf8::encode_utf8("language-"@) == spec_lp(),
+        spec_lp().len() == 9,
+{
+    reveal_strlit("language-");
+    lemma_ascii_bytes("language-"@);
+    assert(vstd::utf8::encode_utf8("language-"@) =~= spec_lp());
+}
+
+/// HS-2, for the worked examples: whether the bytes from `start` match
+/// `language-` from its `k`th byte on, letters compared without their case.
+spec fn spec_prefix_from(bytes: Seq<u8>, start: int, k: int) -> bool
+    decreases 9 - k,
+{
+    if k >= 9 {
+        true
+    } else if spec_fold(bytes[start + k]) != spec_fold(spec_lp()[k]) {
+        false
+    } else {
+        spec_prefix_from(bytes, start, k + 1)
+    }
+}
+
+/// HS-2, for the worked examples: whether every byte from `k` to `end` is
+/// one a language's name may hold.
+spec fn spec_name_from(bytes: Seq<u8>, k: int, end: int) -> bool
+    decreases end - k,
+{
+    if k >= end {
+        true
+    } else if !spec_language_byte(bytes[k]) {
+        false
+    } else {
+        spec_name_from(bytes, k + 1, end)
+    }
+}
+
+/// HS-2, for the worked examples: the bytes from `from` to `k`.
+spec fn spec_name_bytes(bytes: Seq<u8>, from: int, k: int) -> Seq<u8>
+    decreases k - from,
+{
+    if k <= from {
+        Seq::empty()
+    } else {
+        spec_name_bytes(bytes, from, k - 1).push(bytes[k - 1])
+    }
+}
+
+/// HS-2, for the worked examples: `spec_class_language` of the class from
+/// `start` to `end`, written so that `by (compute)` evaluates it.
+spec fn spec_class_at(bytes: Seq<u8>, start: int, end: int) -> Option<Seq<u8>> {
+    if end - start < 10 || end - start > 41 {
+        None
+    } else if !spec_prefix_from(bytes, start, 0) {
+        None
+    } else if !spec_name_from(bytes, start + 9, end) {
+        None
+    } else {
+        Some(spec_name_bytes(bytes, start + 9, end))
+    }
+}
+
+/// HS-2, for the worked examples: `spec_language_scan`, written so that
+/// `by (compute)` evaluates it.
+spec fn spec_scan_at(bytes: Seq<u8>, start: int, at: int) -> Option<Seq<u8>>
+    decreases bytes.len() - at,
+{
+    if at < 0 || at >= bytes.len() {
+        spec_class_at(bytes, start, bytes.len() as int)
+    } else if spec_ascii_space(bytes[at]) {
+        match spec_class_at(bytes, start, at) {
+            Some(name) => Some(name),
+            None => spec_scan_at(bytes, at + 1, at + 1),
+        }
+    } else {
+        spec_scan_at(bytes, start, at + 1)
+    }
+}
+
+/// A language's name, as bytes, read as characters.
+spec fn spec_chars(name: Option<Seq<u8>>) -> Option<Seq<char>> {
+    match name {
+        Some(name) => Some(Seq::new(name.len(), |i: int| name[i] as char)),
+        None => None,
+    }
+}
+
+proof fn lemma_prefix_from(bytes: Seq<u8>, start: int, k: int)
+    requires
+        0 <= start,
+        start + 9 <= bytes.len(),
+        0 <= k <= 9,
+    ensures
+        spec_prefix_from(bytes, start, k) <==> forall|j: int|
+            k <= j < 9 ==> spec_fold(bytes[start + j]) == spec_fold(#[trigger] spec_lp()[j]),
+    decreases 9 - k,
+{
+    if k < 9 {
+        lemma_prefix_from(bytes, start, k + 1);
+        assert(spec_lp()[k] == spec_lp()[k]);
+    }
+}
+
+proof fn lemma_name_from(bytes: Seq<u8>, k: int, end: int)
+    requires
+        0 <= k,
+        end <= bytes.len(),
+    ensures
+        spec_name_from(bytes, k, end) <==> forall|j: int|
+            k <= j < end ==> spec_language_byte(#[trigger] bytes[j]),
+    decreases end - k,
+{
+    if k < end {
+        lemma_name_from(bytes, k + 1, end);
+    }
+}
+
+proof fn lemma_name_bytes(bytes: Seq<u8>, from: int, k: int)
+    requires
+        0 <= from <= k <= bytes.len(),
+    ensures
+        spec_name_bytes(bytes, from, k) == bytes.subrange(from, k),
+    decreases k - from,
+{
+    if k > from {
+        lemma_name_bytes(bytes, from, k - 1);
+        assert(bytes.subrange(from, k) =~= bytes.subrange(from, k - 1).push(bytes[k - 1]));
+    } else {
+        assert(bytes.subrange(from, k) =~= Seq::<u8>::empty());
+    }
+}
+
+/// The written-out class language is `spec_class_language`.
+proof fn lemma_class_at(bytes: Seq<u8>, start: int, end: int)
+    requires
+        0 <= start <= end <= bytes.len(),
+    ensures
+        spec_class_language(bytes.subrange(start, end)) == spec_chars(
+            spec_class_at(bytes, start, end),
+        ),
+{
+    let sub = bytes.subrange(start, end);
+    let prefix = vstd::utf8::encode_utf8("language-"@);
+    lemma_language_prefix();
+    if 10 <= end - start <= 41 {
+        lemma_prefix_from(bytes, start, 0);
+        lemma_name_from(bytes, start + 9, end);
+        lemma_name_bytes(bytes, start + 9, end);
+        if spec_starts_with(sub, prefix) {
+            assert forall|j: int| 0 <= j < 9 implies spec_fold(bytes[start + j]) == spec_fold(
+                #[trigger] spec_lp()[j],
+            ) by {
+                assert(sub[j] == bytes[start + j]);
+                assert(spec_fold(sub[j]) == spec_fold(prefix[j]));
+            }
+        }
+        if spec_prefix_from(bytes, start, 0) {
+            assert forall|k: int| 0 <= k < prefix.len() implies spec_fold(sub[k]) == spec_fold(
+                #[trigger] prefix[k],
+            ) by {
+                assert(sub[k] == bytes[start + k]);
+                assert(spec_lp()[k] == prefix[k]);
+            }
+        }
+        if forall|k: int| prefix.len() <= k < sub.len() ==> spec_language_byte(#[trigger] sub[k]) {
+            assert forall|j: int| start + 9 <= j < end implies spec_language_byte(
+                #[trigger] bytes[j],
+            ) by {
+                assert(sub[j - start] == bytes[j]);
+            }
+        }
+        if spec_name_from(bytes, start + 9, end) {
+            assert forall|k: int| prefix.len() <= k < sub.len() implies spec_language_byte(
+                #[trigger] sub[k],
+            ) by {
+                assert(sub[k] == bytes[start + k]);
+            }
+        }
+        let name = bytes.subrange(start + 9, end);
+        assert(Seq::new((sub.len() - prefix.len()) as nat, |i: int| sub[prefix.len() + i] as char)
+            =~= Seq::new(name.len(), |i: int| name[i] as char));
+    }
+}
+
+/// The written-out scan is `spec_language_scan`.
+proof fn lemma_scan_at(bytes: Seq<u8>, start: int, at: int)
+    requires
+        0 <= start <= at <= bytes.len(),
+    ensures
+        spec_language_scan(bytes, start, at) == spec_chars(spec_scan_at(bytes, start, at)),
+    decreases bytes.len() - at,
+{
+    if at >= bytes.len() {
+        lemma_class_at(bytes, start, bytes.len() as int);
+    } else if spec_ascii_space(bytes[at]) {
+        lemma_class_at(bytes, start, at);
+        lemma_scan_at(bytes, at + 1, at + 1);
+    } else {
+        lemma_scan_at(bytes, start, at + 1);
+    }
+}
+
+/// A worked example of HS-2 that names a language.
+proof fn lemma_language_found(class: Seq<char>, bytes: Seq<u8>, name: Seq<u8>, expect: Seq<char>)
+    requires
+        vstd::utf8::encode_utf8(class) == bytes,
+        spec_scan_at(bytes, 0, 0) == Some(name),
+        name.len() == expect.len(),
+        forall|i: int| 0 <= i < name.len() ==> #[trigger] expect[i] == name[i] as char,
+    ensures
+        spec_language(class) == Some(expect),
+{
+    lemma_scan_at(bytes, 0, 0);
+    assert(Seq::new(name.len(), |i: int| name[i] as char) =~= expect);
+}
+
+/// A worked example of HS-2 that names none.
+proof fn lemma_language_none(class: Seq<char>, bytes: Seq<u8>)
+    requires
+        vstd::utf8::encode_utf8(class) == bytes,
+        spec_scan_at(bytes, 0, 0) is None,
+    ensures
+        spec_language(class) is None,
+{
+    lemma_scan_at(bytes, 0, 0);
+}
+
+/// HS-2's worked example 1: `language-rust`.
+proof fn lemma_hs2_example_1()
+    ensures
+        spec_language("language-rust"@) == Some("rust"@),
+{
+    reveal_strlit("rust");
+    reveal_strlit("language-rust");
+    lemma_ascii_bytes("language-rust"@);
+    let bytes = seq![
+        0x6cu8,
+        0x61u8,
+        0x6eu8,
+        0x67u8,
+        0x75u8,
+        0x61u8,
+        0x67u8,
+        0x65u8,
+        0x2du8,
+        0x72u8,
+        0x75u8,
+        0x73u8,
+        0x74u8,
+    ];
+    assert(vstd::utf8::encode_utf8("language-rust"@) =~= bytes);
+    assert(spec_scan_at(
+        seq![
+            0x6cu8,
+            0x61u8,
+            0x6eu8,
+            0x67u8,
+            0x75u8,
+            0x61u8,
+            0x67u8,
+            0x65u8,
+            0x2du8,
+            0x72u8,
+            0x75u8,
+            0x73u8,
+            0x74u8,
+        ],
+        0,
+        0,
+    ) == Some(seq![0x72u8, 0x75u8, 0x73u8, 0x74u8])) by (compute);
+    lemma_language_found("language-rust"@, bytes, seq![0x72u8, 0x75u8, 0x73u8, 0x74u8], "rust"@);
+}
+
+/// HS-2's worked example 2: `language-c++`.
+proof fn lemma_hs2_example_2()
+    ensures
+        spec_language("language-c++"@) == Some("c++"@),
+{
+    reveal_strlit("c++");
+    reveal_strlit("language-c++");
+    lemma_ascii_bytes("language-c++"@);
+    let bytes = seq![
+        0x6cu8,
+        0x61u8,
+        0x6eu8,
+        0x67u8,
+        0x75u8,
+        0x61u8,
+        0x67u8,
+        0x65u8,
+        0x2du8,
+        0x63u8,
+        0x2bu8,
+        0x2bu8,
+    ];
+    assert(vstd::utf8::encode_utf8("language-c++"@) =~= bytes);
+    assert(spec_scan_at(
+        seq![
+            0x6cu8,
+            0x61u8,
+            0x6eu8,
+            0x67u8,
+            0x75u8,
+            0x61u8,
+            0x67u8,
+            0x65u8,
+            0x2du8,
+            0x63u8,
+            0x2bu8,
+            0x2bu8,
+        ],
+        0,
+        0,
+    ) == Some(seq![0x63u8, 0x2bu8, 0x2bu8])) by (compute);
+    lemma_language_found("language-c++"@, bytes, seq![0x63u8, 0x2bu8, 0x2bu8], "c++"@);
+}
+
+/// HS-2's worked example 3: `language-rust hljs`.
+proof fn lemma_hs2_example_3()
+    ensures
+        spec_language("language-rust hljs"@) == Some("rust"@),
+{
+    reveal_strlit("rust");
+    reveal_strlit("language-rust hljs");
+    lemma_ascii_bytes("language-rust hljs"@);
+    let bytes = seq![
+        0x6cu8,
+        0x61u8,
+        0x6eu8,
+        0x67u8,
+        0x75u8,
+        0x61u8,
+        0x67u8,
+        0x65u8,
+        0x2du8,
+        0x72u8,
+        0x75u8,
+        0x73u8,
+        0x74u8,
+        0x20u8,
+        0x68u8,
+        0x6cu8,
+        0x6au8,
+        0x73u8,
+    ];
+    assert(vstd::utf8::encode_utf8("language-rust hljs"@) =~= bytes);
+    assert(spec_scan_at(
+        seq![
+            0x6cu8,
+            0x61u8,
+            0x6eu8,
+            0x67u8,
+            0x75u8,
+            0x61u8,
+            0x67u8,
+            0x65u8,
+            0x2du8,
+            0x72u8,
+            0x75u8,
+            0x73u8,
+            0x74u8,
+            0x20u8,
+            0x68u8,
+            0x6cu8,
+            0x6au8,
+            0x73u8,
+        ],
+        0,
+        0,
+    ) == Some(seq![0x72u8, 0x75u8, 0x73u8, 0x74u8])) by (compute);
+    lemma_language_found(
+        "language-rust hljs"@,
+        bytes,
+        seq![0x72u8, 0x75u8, 0x73u8, 0x74u8],
+        "rust"@,
+    );
+}
+
+/// HS-2's worked example 4: `hljs language-rust`.
+proof fn lemma_hs2_example_4()
+    ensures
+        spec_language("hljs language-rust"@) == Some("rust"@),
+{
+    reveal_strlit("rust");
+    reveal_strlit("hljs language-rust");
+    lemma_ascii_bytes("hljs language-rust"@);
+    let bytes = seq![
+        0x68u8,
+        0x6cu8,
+        0x6au8,
+        0x73u8,
+        0x20u8,
+        0x6cu8,
+        0x61u8,
+        0x6eu8,
+        0x67u8,
+        0x75u8,
+        0x61u8,
+        0x67u8,
+        0x65u8,
+        0x2du8,
+        0x72u8,
+        0x75u8,
+        0x73u8,
+        0x74u8,
+    ];
+    assert(vstd::utf8::encode_utf8("hljs language-rust"@) =~= bytes);
+    assert(spec_scan_at(
+        seq![
+            0x68u8,
+            0x6cu8,
+            0x6au8,
+            0x73u8,
+            0x20u8,
+            0x6cu8,
+            0x61u8,
+            0x6eu8,
+            0x67u8,
+            0x75u8,
+            0x61u8,
+            0x67u8,
+            0x65u8,
+            0x2du8,
+            0x72u8,
+            0x75u8,
+            0x73u8,
+            0x74u8,
+        ],
+        0,
+        0,
+    ) == Some(seq![0x72u8, 0x75u8, 0x73u8, 0x74u8])) by (compute);
+    lemma_language_found(
+        "hljs language-rust"@,
+        bytes,
+        seq![0x72u8, 0x75u8, 0x73u8, 0x74u8],
+        "rust"@,
+    );
+}
+
+/// HS-2's worked example 5: `hljs\tlanguage-c++`.
+proof fn lemma_hs2_example_5()
+    ensures
+        spec_language("hljs\tlanguage-c++"@) == Some("c++"@),
+{
+    reveal_strlit("c++");
+    reveal_strlit("hljs\tlanguage-c++");
+    lemma_ascii_bytes("hljs\tlanguage-c++"@);
+    let bytes = seq![
+        0x68u8,
+        0x6cu8,
+        0x6au8,
+        0x73u8,
+        0x09u8,
+        0x6cu8,
+        0x61u8,
+        0x6eu8,
+        0x67u8,
+        0x75u8,
+        0x61u8,
+        0x67u8,
+        0x65u8,
+        0x2du8,
+        0x63u8,
+        0x2bu8,
+        0x2bu8,
+    ];
+    assert(vstd::utf8::encode_utf8("hljs\tlanguage-c++"@) =~= bytes);
+    assert(spec_scan_at(
+        seq![
+            0x68u8,
+            0x6cu8,
+            0x6au8,
+            0x73u8,
+            0x09u8,
+            0x6cu8,
+            0x61u8,
+            0x6eu8,
+            0x67u8,
+            0x75u8,
+            0x61u8,
+            0x67u8,
+            0x65u8,
+            0x2du8,
+            0x63u8,
+            0x2bu8,
+            0x2bu8,
+        ],
+        0,
+        0,
+    ) == Some(seq![0x63u8, 0x2bu8, 0x2bu8])) by (compute);
+    lemma_language_found("hljs\tlanguage-c++"@, bytes, seq![0x63u8, 0x2bu8, 0x2bu8], "c++"@);
+}
+
+/// HS-2's worked example 6: `language-rust language-go`.
+proof fn lemma_hs2_example_6()
+    ensures
+        spec_language("language-rust language-go"@) == Some("rust"@),
+{
+    reveal_strlit("rust");
+    reveal_strlit("language-rust language-go");
+    lemma_ascii_bytes("language-rust language-go"@);
+    let bytes = seq![
+        0x6cu8,
+        0x61u8,
+        0x6eu8,
+        0x67u8,
+        0x75u8,
+        0x61u8,
+        0x67u8,
+        0x65u8,
+        0x2du8,
+        0x72u8,
+        0x75u8,
+        0x73u8,
+        0x74u8,
+        0x20u8,
+        0x6cu8,
+        0x61u8,
+        0x6eu8,
+        0x67u8,
+        0x75u8,
+        0x61u8,
+        0x67u8,
+        0x65u8,
+        0x2du8,
+        0x67u8,
+        0x6fu8,
+    ];
+    assert(vstd::utf8::encode_utf8("language-rust language-go"@) =~= bytes);
+    assert(spec_scan_at(
+        seq![
+            0x6cu8,
+            0x61u8,
+            0x6eu8,
+            0x67u8,
+            0x75u8,
+            0x61u8,
+            0x67u8,
+            0x65u8,
+            0x2du8,
+            0x72u8,
+            0x75u8,
+            0x73u8,
+            0x74u8,
+            0x20u8,
+            0x6cu8,
+            0x61u8,
+            0x6eu8,
+            0x67u8,
+            0x75u8,
+            0x61u8,
+            0x67u8,
+            0x65u8,
+            0x2du8,
+            0x67u8,
+            0x6fu8,
+        ],
+        0,
+        0,
+    ) == Some(seq![0x72u8, 0x75u8, 0x73u8, 0x74u8])) by (compute);
+    lemma_language_found(
+        "language-rust language-go"@,
+        bytes,
+        seq![0x72u8, 0x75u8, 0x73u8, 0x74u8],
+        "rust"@,
+    );
+}
+
+/// HS-2's worked example 7: `language-<x> language-go`.
+proof fn lemma_hs2_example_7()
+    ensures
+        spec_language("language-<x> language-go"@) == Some("go"@),
+{
+    reveal_strlit("go");
+    reveal_strlit("language-<x> language-go");
+    lemma_ascii_bytes("language-<x> language-go"@);
+    let bytes = seq![
+        0x6cu8,
+        0x61u8,
+        0x6eu8,
+        0x67u8,
+        0x75u8,
+        0x61u8,
+        0x67u8,
+        0x65u8,
+        0x2du8,
+        0x3cu8,
+        0x78u8,
+        0x3eu8,
+        0x20u8,
+        0x6cu8,
+        0x61u8,
+        0x6eu8,
+        0x67u8,
+        0x75u8,
+        0x61u8,
+        0x67u8,
+        0x65u8,
+        0x2du8,
+        0x67u8,
+        0x6fu8,
+    ];
+    assert(vstd::utf8::encode_utf8("language-<x> language-go"@) =~= bytes);
+    assert(spec_scan_at(
+        seq![
+            0x6cu8,
+            0x61u8,
+            0x6eu8,
+            0x67u8,
+            0x75u8,
+            0x61u8,
+            0x67u8,
+            0x65u8,
+            0x2du8,
+            0x3cu8,
+            0x78u8,
+            0x3eu8,
+            0x20u8,
+            0x6cu8,
+            0x61u8,
+            0x6eu8,
+            0x67u8,
+            0x75u8,
+            0x61u8,
+            0x67u8,
+            0x65u8,
+            0x2du8,
+            0x67u8,
+            0x6fu8,
+        ],
+        0,
+        0,
+    ) == Some(seq![0x67u8, 0x6fu8])) by (compute);
+    lemma_language_found("language-<x> language-go"@, bytes, seq![0x67u8, 0x6fu8], "go"@);
+}
+
+/// HS-2's worked example 8: `language-a b`.
+proof fn lemma_hs2_example_8()
+    ensures
+        spec_language("language-a b"@) == Some("a"@),
+{
+    reveal_strlit("a");
+    reveal_strlit("language-a b");
+    lemma_ascii_bytes("language-a b"@);
+    let bytes = seq![
+        0x6cu8,
+        0x61u8,
+        0x6eu8,
+        0x67u8,
+        0x75u8,
+        0x61u8,
+        0x67u8,
+        0x65u8,
+        0x2du8,
+        0x61u8,
+        0x20u8,
+        0x62u8,
+    ];
+    assert(vstd::utf8::encode_utf8("language-a b"@) =~= bytes);
+    assert(spec_scan_at(
+        seq![
+            0x6cu8,
+            0x61u8,
+            0x6eu8,
+            0x67u8,
+            0x75u8,
+            0x61u8,
+            0x67u8,
+            0x65u8,
+            0x2du8,
+            0x61u8,
+            0x20u8,
+            0x62u8,
+        ],
+        0,
+        0,
+    ) == Some(seq![0x61u8])) by (compute);
+    lemma_language_found("language-a b"@, bytes, seq![0x61u8], "a"@);
+}
+
+/// HS-2's worked example 9: `language-`.
+proof fn lemma_hs2_example_9()
+    ensures
+        spec_language("language-"@) is None,
+{
+    reveal_strlit("language-");
+    lemma_ascii_bytes("language-"@);
+    let bytes = seq![0x6cu8, 0x61u8, 0x6eu8, 0x67u8, 0x75u8, 0x61u8, 0x67u8, 0x65u8, 0x2du8];
+    assert(vstd::utf8::encode_utf8("language-"@) =~= bytes);
+    assert(spec_scan_at(
+        seq![0x6cu8, 0x61u8, 0x6eu8, 0x67u8, 0x75u8, 0x61u8, 0x67u8, 0x65u8, 0x2du8],
+        0,
+        0,
+    ) is None) by (compute);
+    lemma_language_none("language-"@, bytes);
+}
+
+/// HS-2's worked example 10: `language- hljs`.
+proof fn lemma_hs2_example_10()
+    ensures
+        spec_language("language- hljs"@) is None,
+{
+    reveal_strlit("language- hljs");
+    lemma_ascii_bytes("language- hljs"@);
+    let bytes = seq![
+        0x6cu8,
+        0x61u8,
+        0x6eu8,
+        0x67u8,
+        0x75u8,
+        0x61u8,
+        0x67u8,
+        0x65u8,
+        0x2du8,
+        0x20u8,
+        0x68u8,
+        0x6cu8,
+        0x6au8,
+        0x73u8,
+    ];
+    assert(vstd::utf8::encode_utf8("language- hljs"@) =~= bytes);
+    assert(spec_scan_at(
+        seq![
+            0x6cu8,
+            0x61u8,
+            0x6eu8,
+            0x67u8,
+            0x75u8,
+            0x61u8,
+            0x67u8,
+            0x65u8,
+            0x2du8,
+            0x20u8,
+            0x68u8,
+            0x6cu8,
+            0x6au8,
+            0x73u8,
+        ],
+        0,
+        0,
+    ) is None) by (compute);
+    lemma_language_none("language- hljs"@, bytes);
+}
+
+/// HS-2's worked example 11: `hljs`.
+proof fn lemma_hs2_example_11()
+    ensures
+        spec_language("hljs"@) is None,
+{
+    reveal_strlit("hljs");
+    lemma_ascii_bytes("hljs"@);
+    let bytes = seq![0x68u8, 0x6cu8, 0x6au8, 0x73u8];
+    assert(vstd::utf8::encode_utf8("hljs"@) =~= bytes);
+    assert(spec_scan_at(seq![0x68u8, 0x6cu8, 0x6au8, 0x73u8], 0, 0) is None) by (compute);
+    lemma_language_none("hljs"@, bytes);
+}
+
+/// HS-2's worked example 12: `rust`.
+proof fn lemma_hs2_example_12()
+    ensures
+        spec_language("rust"@) is None,
+{
+    reveal_strlit("rust");
+    lemma_ascii_bytes("rust"@);
+    let bytes = seq![0x72u8, 0x75u8, 0x73u8, 0x74u8];
+    assert(vstd::utf8::encode_utf8("rust"@) =~= bytes);
+    assert(spec_scan_at(seq![0x72u8, 0x75u8, 0x73u8, 0x74u8], 0, 0) is None) by (compute);
+    lemma_language_none("rust"@, bytes);
+}
+
+/// HS-2's worked example 13: `language-<script>`.
+proof fn lemma_hs2_example_13()
+    ensures
+        spec_language("language-<script>"@) is None,
+{
+    reveal_strlit("language-<script>");
+    lemma_ascii_bytes("language-<script>"@);
+    let bytes = seq![
+        0x6cu8,
+        0x61u8,
+        0x6eu8,
+        0x67u8,
+        0x75u8,
+        0x61u8,
+        0x67u8,
+        0x65u8,
+        0x2du8,
+        0x3cu8,
+        0x73u8,
+        0x63u8,
+        0x72u8,
+        0x69u8,
+        0x70u8,
+        0x74u8,
+        0x3eu8,
+    ];
+    assert(vstd::utf8::encode_utf8("language-<script>"@) =~= bytes);
+    assert(spec_scan_at(
+        seq![
+            0x6cu8,
+            0x61u8,
+            0x6eu8,
+            0x67u8,
+            0x75u8,
+            0x61u8,
+            0x67u8,
+            0x65u8,
+            0x2du8,
+            0x3cu8,
+            0x73u8,
+            0x63u8,
+            0x72u8,
+            0x69u8,
+            0x70u8,
+            0x74u8,
+            0x3eu8,
+        ],
+        0,
+        0,
+    ) is None) by (compute);
+    lemma_language_none("language-<script>"@, bytes);
+}
+
+/// HS-2's worked example 14: an empty `class`.
+proof fn lemma_hs2_example_14()
+    ensures
+        spec_language(""@) is None,
+{
+    reveal_strlit("");
+    lemma_ascii_bytes(""@);
+    let bytes = Seq::<u8>::empty();
+    assert(vstd::utf8::encode_utf8(""@) =~= bytes);
+    assert(spec_scan_at(Seq::<u8>::empty(), 0, 0) is None) by (compute);
+    lemma_language_none(""@, bytes);
 }
 
 /// HS-6. Text kept in order, spelled out: one run of bytes is a start of

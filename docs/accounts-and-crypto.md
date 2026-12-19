@@ -1045,8 +1045,9 @@ automatic effect in another.
   ([verification.md §9](verification.md#9-sending-account-checks),
   verified 2026-12-04). It issues a permit for the focused panel's
   account, room and thread or main timeline ([D61][dr]), or none, and an
-  actor sends a receipt only with that permit. Nothing calls it yet
-  ([TODO.md](../TODO.md)).
+  actor sends a receipt only with that permit. `kyubi-ui` asks it
+  through `ReceiptWatch::step` (SA-13) after every change of focus,
+  rows, window activation or draft.
 - Joining, leaving, muting or favouriting a room, and accepting an
   invite, act on one account. "Leave with all my accounts" exists only
   as an explicit action. It runs the leaves one after another, separated
@@ -1733,8 +1734,11 @@ Route 2. Within one profile ([D37][dr]), when an account's timeline
 holds an event it cannot decrypt, kyubi asks the profile's other
 accounts to decrypt it, each in its own client, and shows the result in
 the requesting account's timeline. No key is copied, nothing pooled is
-written to the requesting account's store, and nothing is sent. Every
-decision named here is a function of the verified **key-pool policy** in
+written to the requesting account's store, and the pool sends nothing of
+its own; the requesting account's own read of a row can queue that
+account's own key request
+([below](#the-requesters-own-read-and-its-key-request)). Every decision
+named here is a function of the verified **key-pool policy** in
 `kyubi-core` ([verification.md, 3](verification.md#3-key-pool-policy));
 the shell gathers facts, calls it and carries out its answer
 ([D15][dr]).
@@ -1745,18 +1749,20 @@ shows its rows, and T1a and T1b test it
 ([testing-and-automation.md](testing-and-automation.md#e2ee-scenarios)).
 Where the build differs from or adds to the text below:
 
-- **Where the event and its reason come from.** R's undecryptable row is
-  reported by the one task that forwards its open timeline's diffs, so
-  rows loaded by back-pagination are reported too. The reason and the
-  raw encrypted event come from R's event cache (`EventCache::room(..)`
-  then `RoomEventCache::find_event`, whose
-  `TimelineEventKind::UnableToDecrypt` holds the event and its
-  `UnableToDecryptInfo`), not from `EventTimelineItem::original_json()`,
-  which carries no reason. ruma 0.18 (ruma-common 0.21) has no checked
-  cast from the timeline union to `OriginalSyncRoomEncryptedEvent`, so
-  the raw event is cast with `Raw::cast_unchecked`; it is encrypted
-  because the cache holds it as undecryptable. A row the cache does not
-  hold that way is not pooled.
+- **Where the event and the account's own answer come from.** R's
+  undecryptable row is reported by the task that forwards each open
+  timeline's diffs, an event-focused panel's included, so rows loaded by
+  back-pagination are reported too. The raw encrypted event is the
+  timeline item's `original_json()`, which for an undecryptable item is
+  the encrypted event, in an event-focused timeline as in the room's
+  own. R's own client's answer for the row is read with
+  `Room::decrypt_event` in R's own client under an `OwnReadPermit`
+  (KS-45, [D114][dr]), only while the pool is on for R's profile,
+  another account of that profile is registered and R's room-key stream
+  is live; at a sight with no permit the reason is the one R's event
+  cache stored (`RoomEventCache::find_event`), or none when the cache
+  does not hold the row as undecryptable. A row of another algorithm
+  than Megolm is not pooled.
 - **The members.** The pool lists every account the registry holds when
   the window starts and every account added since, each with its profile
   and `order`. Each entry is the core's `PoolMember::new` of what the
@@ -1786,32 +1792,38 @@ Where the build differs from or adds to the text below:
   2026-12-12).
 - **Asking once and asking again.** The forwarding task reports every
   undecryptable row. The asker takes a row up at its first sight in the
-  run only (`SeenRows::sight`, KS-30); a row of another algorithm than
-  Megolm, and one the event cache does not hold as undecryptable, is
-  `UtdReason::Other`, which `pool_eligible` refuses (KS-29). A row waits
-  exactly while the account's own client holds it as undecryptable and
-  the pool shows no result for it (`row_pending`, KS-33), so a row whose
-  result R's trust setting hides still waits. The forwarding task tells
-  the pool when R's own client decrypts a row, and the row stops
-  waiting; its own decryption is shown from then on (`row_standing`),
-  and an action on it asks nothing (`row_provenance`). Beside the
-  room-key stream (`retry_targets`), a candidate that starts, and a
-  candidate whose room-key stream lagged, is asked for the rows
-  `retry_all` names for it (KS-31). Every read of `key_pool.enabled`
-  goes through `pool_switch` with the profile's last read (KS-38); when
-  the pool turns on, the waiting rows `turned_on_targets` names, those
-  of the profile's accounts, are asked again of all their candidates.
-  One ask of a row is the core's `RowAsk` (KS-37): `begin` fixes the
-  candidates it goes through, in KS-19's order, narrowed to the account
-  that received keys, started or lagged when there is one, and before
-  each `next`, given what the row holds then, names the next or ends the
-  ask. So a hidden result goes on to the next candidate, and a shown
-  one, or the account's own decryption, ends the ask. What a candidate
-  gave is recorded and the next step taken under one lock. A result,
-  shown or hidden, is kept exactly while its decrypter is a candidate
-  for the requester (`keeps_result`, KS-32), asked whenever an account
-  stops, a token is rejected or the setting changes; otherwise it is
-  dropped with its plaintext and the row is asked again.
+  run with a known answer only, if that answer lacks a key
+  (`SeenRows::sight`, KS-30); a sight with no answer decides nothing. A
+  row taken keeps an `OwnRecord` (KS-44): it is asked of no candidate
+  until R's own client is read again after the take and still lacks the
+  key. Whenever R receives keys, its stream lags, subscribes or ends, or
+  the read's permit can be had again after none, R's own client is read
+  again about its rows (`reread_targets`, KS-43); a refusal or a
+  decryption read then drops the pooled result and ends the asking, and
+  a read begun before the key is not kept. A row waits exactly while R's
+  own client is known to lack its key and the pool shows no result for
+  it (`row_pending`, KS-33). The forwarding task tells the pool when R's
+  own client shows a row decrypted or redacted, and the row neither
+  waits nor keeps a result from then on (`row_standing`), and an action
+  on it asks nothing (`row_provenance`). Beside the room-key stream
+  (`retry_targets`), a candidate that starts, and a candidate whose
+  room-key stream lagged, is asked for the rows `retry_all` names for it
+  (KS-31). Every read of `key_pool.enabled` goes through `pool_switch`
+  with the profile's last read (KS-38); when the pool turns on, the
+  waiting rows `turned_on_targets` names, those of the profile's
+  accounts, are asked again of all their candidates. One ask of a row is
+  the core's `RowAsk` (KS-37): `begin` fixes the candidates it goes
+  through, in KS-19's order, narrowed to the account that received keys,
+  started or lagged when there is one, and before each `next`, given
+  what the row holds then, names the next or ends the ask. So a hidden
+  result goes on to the next candidate, and a shown one, or the
+  account's own decryption, ends the ask. What a candidate gave is
+  recorded and the next step taken under one lock. A result, shown or
+  hidden, is kept exactly while its decrypter is a candidate for the
+  requester and R's own client is known to lack the row's key
+  (`keeps_result`, KS-32), asked whenever an account stops, a token is
+  rejected or the setting changes; otherwise it is dropped with its
+  plaintext and the row is asked again.
 - **The selection** rests only on rows the core's `selectable` takes
   (KS-35): messages, the pool's included, rows that show as
   undecryptable, and the rows a feature module's renderer or the generic
@@ -1877,8 +1889,10 @@ The first decryption that succeeds and that the policy lets R show
 The decrypting actor holds a `KeyPoolPermit` that the core issued for
 (R, C, X), and its decrypt call takes it by value; the permit, its type
 invariant and the clippy entry that confines
-`matrix_sdk::Room::decrypt_event` to `kyubi-matrix/src/key_pool.rs` are
-proposed ([verification.md, 3](verification.md#3-key-pool-policy)).
+`matrix_sdk::Room::decrypt_event` to `kyubi-matrix/src/key_pool.rs`,
+where it runs only under a `KeyPoolPermit` or, for the requester's own
+client, an `OwnReadPermit` ([D114][dr]), are proposed
+([verification.md, 3](verification.md#3-key-pool-policy)).
 
 **Why step 2 comes first.** matrix-sdk's default feature
 `automatic-room-key-forwarding` is on in kyubi's build (the workspace
@@ -1901,6 +1915,46 @@ session the first time a decryption of it fails there (at most one per
 session, and only with a verified own device); the pool can only make it
 come earlier. The feature stays on. A decryption refused for sender
 trust (`SenderIdentityNotTrusted`) queues no request.
+
+#### The requester's own read and its key request
+
+The same rule applies to R. Reading R's own client about a row under an
+`OwnReadPermit` ([D114][dr], proposed;
+[Q379](open-questions.md#for-the-user), open) is a decryption in R's
+client, and one that fails with `MissingRoomKey` or
+`UnknownMessageIndex` queues an `m.room_key_request` from R to its own
+devices, room and session ID in clear, unless R's client has stored one
+for that session already. Where R's decryption of the row at sync made
+one, the read sends nothing new. Where it could not, because R had no
+verified own device then and has one now, the read queues R's first
+request for that session, which leaves at R's next sync. That request is
+the one R's own client would send the next time it tried the row
+*[inferred]*; the read can make it come earlier.
+
+One change that lets several accounts be read (the pool turned on for
+their profiles, a profile mate registered) reads them one account at a
+time, on the core's `fan_out_schedule` with gaps of one to five seconds
+([Q378](open-questions.md#for-the-user)) counted from one start, so no
+two of the requests such reads queue are queued in the same instant
+([D11][dr]). One read of the settings turns the pool on or off for every
+profile in one change, so the profiles' accounts share that schedule.
+Reads that keys or a lag start for one account go at once.
+
+R's request and a candidate's can be queued in the same instant for one
+session, rarely: the pool asks the candidates straight after R's read,
+and a candidate C that holds the session only from a later message index
+queues its own request when its decryption fails (above, Q121). The two
+requests leave on R's and C's next sync requests, which each account's
+own sync loop sends: matrix-sdk 0.20.0 sends the queued requests
+alongside each sliding-sync request and after handling each response
+(`sliding_sync/mod.rs` L612–650 and L712–722, read on 2026-12-19). When
+they leave is set by those loops, not by when the pool queued them
+*[inferred]*. A homeserver that holds both accounts links the two by the
+session ID however far apart they leave; an observer of the traffic
+alone sees each account's sync requests, whose times the sync loops set.
+A stagger between R's read and the ask would hold up the pooled answer
+without making the two harder to link for either. None is added; whether
+the own read is accepted at all is Q379.
 
 #### What a pooled row shows
 
@@ -2064,7 +2118,7 @@ observations.
 | Mechanism | Who could link A and B | Record left behind |
 |---|---|---|
 | Route 1, MSC4268 invite | Every member and server in the room sees the invite. Both homeservers see a to-device message from A to B's devices, and A's homeserver stores the encrypted bundle. If the invite fails after the share, only the two homeservers see the link. | Invite in room state; the bundle file on A's media repository |
-| Route 2, pooled decryption | Nobody: nothing is sent and nothing is stored. The one SDK request that can still leave, a key request from the decrypting account to its own devices when it holds the session only from a later index, accepted ([Q121](open-questions.md#for-the-user), 2026-12-02). With `once-and-per-message`, R's own backup fetch follows R's own undecryptable row. | None |
+| Route 2, pooled decryption | Nobody through the pool itself, which sends and stores nothing. Two SDK requests can still leave, each a key request from one account to its own devices naming the room and session in clear: the decrypting account's when it holds the session only from a later index, accepted ([Q121](open-questions.md#for-the-user), 2026-12-02); and the requesting account's first request for the session when its own read fails and its client had made none ([D114][dr], proposed; [Q379](open-questions.md#for-the-user), open). Each goes to its own account's homeserver; queued in one instant for one session, they leave at each account's next sync *[inferred]*, and a homeserver that holds both accounts links them by the session ([above](#the-requesters-own-read-and-its-key-request)). With `once-and-per-message`, R's own backup fetch follows R's own undecryptable row. | None |
 | Acting on a pooled message | The room's members and servers see R reply to, quote or react to an event R had no visible key for *[inferred]*. Asked each time ([above](#acting-on-a-pooled-message)). | The reply or reaction |
 | Cross-verification, manual | A's homeserver receives A's key query for B and stores A's user-signing signature over B's master key. *[inferred]* If B is on another server, the query reaches B's homeserver over federation. | Signatures |
 | Cross-verification, interactive | Both homeservers, through a DM room and its verification events. | DM room |
@@ -2222,7 +2276,7 @@ mitigations in this document:
 | Application start | Each account's actor starts after an independent random delay of 0 to `privacy.timing.startup_delay_max_secs` seconds (default 30), in random order. |
 | Receipts, typing | Sent only from the focused panel's account. Reading a shared room in one context never marks it read in another. |
 | Explicit multi-account actions ("leave with all my accounts", mutual cross-verification) | Run one account at a time, separated by independent random delays. Never in the same instant. |
-| Key pool | Sends nothing, so needs no delay ([D46][dr]). With `encryption.backup_download` at `once`, a pooled decryption never fetches from the decrypting account's backup ([Backups and their download](#backups-and-their-download)). The residual key request was accepted ([Q121](open-questions.md#for-the-user), 2026-12-02). |
+| Key pool | Sends nothing of its own ([D46][dr]). With `encryption.backup_download` at `once`, a pooled decryption never fetches from the decrypting account's backup ([Backups and their download](#backups-and-their-download)). The decrypting account's residual key request was accepted ([Q121](open-questions.md#for-the-user), 2026-12-02). The requesting accounts' own reads, which can queue their own key requests ([D114][dr], proposed; [Q379](open-questions.md#for-the-user), open), run one account at a time with gaps of one to five seconds when one change opens several ([Q378](open-questions.md#for-the-user)). |
 | Dehydrated-device rotation | A weekly timer per account, with a random per-account offset. |
 | Server-facts refresh | A timer per account, with a random per-account phase from `phase_in` (built 2026-12-07). The period is a day, a suggestion ([Q235](open-questions.md#for-the-user); [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated)). |
 | Sign out everywhere, remove account | One account per action. Never fanned out. |
@@ -2292,6 +2346,13 @@ document:
     or invite without history, at the user's choice).
   - [Q121](open-questions.md#for-the-user): the key request a pooled
     decryption can still queue (answered 2026-12-02: accepted).
+  - [Q378](open-questions.md#for-the-user): how far apart the accounts
+    of one fan-out go, and whether the other fan-outs share the range
+    (open; the key pool's own reads use the timeline list's one to five
+    seconds meanwhile).
+  - [Q379](open-questions.md#for-the-user): whether the requesting
+    account's own client may be read again, and so queue its own key
+    request (open; D114 proposed).
 - Settled by a test or prototype:
   - [Q7](open-questions.md#settled-by-a-test-or-prototype): servers
     without simplified sliding sync.

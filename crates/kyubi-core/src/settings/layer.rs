@@ -8,9 +8,9 @@
 //! [`LayerKey`] and never with a trust or a position: the core orders the
 //! layers by [`key_rank`] (SR-7) and derives their trust (SR-13).
 use super::order::SafeOrder;
-use super::value::{Value, ValueModel};
+use super::value::{Value, ValueModel, same_members_of};
 #[cfg(verus_only)]
-use super::value::{entries_model, is_empty_set};
+use super::value::{entries_model, is_empty_set, lemma_list_view, same_members};
 use vstd::prelude::*;
 
 verus! {
@@ -537,6 +537,25 @@ impl View for SettingMeta {
     }
 }
 
+/// SR-8, SR-17. Whether a setting's values are sets: its safety order is
+/// `subset` or `superset`, or its merge kind is `union`. The registry gives
+/// these a set type (configuration.md, *Setting metadata*); a `replace` list
+/// without such an order is one value, whose order counts.
+pub open spec fn set_valued(meta: MetaModel) -> bool {
+    meta.order == Some(SafeOrder::Subset) || meta.order == Some(SafeOrder::Superset)
+        || meta.merge is Union
+}
+
+/// SR-8, SR-17. Whether two values of a setting are the same value: equal,
+/// or, for a setting whose values are sets, two lists with the same members,
+/// in any order and with any repeats (S-11).
+pub open spec fn same_value(meta: MetaModel, a: ValueModel, b: ValueModel) -> bool {
+    a == b || (set_valued(meta) && match (a, b) {
+        (ValueModel::List(x), ValueModel::List(y)) => same_members(x, y),
+        _ => false,
+    })
+}
+
 /// Why a layer's value for a setting is ignored (SR-14).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Ignored {
@@ -801,6 +820,30 @@ pub fn permits(meta: &SettingMeta, layer: &LayerKey) -> (permit: Permit)
         Permit::Never(Ignored::Restricted)
     } else {
         by_size
+    }
+}
+
+/// SR-8, SR-17. Whether two values of a setting are the same value: equal,
+/// or, for a setting whose values are sets, two lists with the same members.
+pub(crate) fn same_value_of(meta: &SettingMeta, a: &Value, b: &Value) -> (same: bool)
+    ensures
+        same == same_value(meta@, a@, b@),
+{
+    if a.same(b) {
+        return true;
+    }
+    let subset = matches!(meta.order, Some(SafeOrder::Subset));
+    let superset = matches!(meta.order, Some(SafeOrder::Superset));
+    let sets = subset || superset || matches!(meta.merge, MergeKind::Union);
+    match (a, b) {
+        (Value::List(x), Value::List(y)) => {
+            proof {
+                lemma_list_view(*x);
+                lemma_list_view(*y);
+            }
+            sets && same_members_of(x, y)
+        },
+        _ => false,
     }
 }
 

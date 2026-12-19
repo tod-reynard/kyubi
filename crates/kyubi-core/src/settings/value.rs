@@ -165,6 +165,16 @@ pub open spec fn is_empty_set(v: ValueModel) -> bool {
     }
 }
 
+/// SR-8, SR-17. Whether two lists hold the same members, read as sets: every
+/// member of one is a member of the other, whatever their order and however
+/// often a member repeats.
+pub open spec fn same_members(a: Seq<ValueModel>, b: Seq<ValueModel>) -> bool {
+    forall|e: ValueModel|
+        #![trigger a.contains(e)]
+        #![trigger b.contains(e)]
+        a.contains(e) <==> b.contains(e)
+}
+
 /// A setting's value, as plain data.
 ///
 /// `kyubi-settings` builds one from each value it parsed and validated. A
@@ -570,6 +580,72 @@ pub(crate) fn list_has(items: &Vec<Value>, v: &Value) -> (found: bool)
         i += 1;
     }
     false
+}
+
+/// Whether every member of `a` is a member of `b`.
+fn members_in(a: &Vec<Value>, b: &Vec<Value>) -> (all: bool)
+    ensures
+        all == (forall|e: ValueModel| #[trigger]
+            list_model(a@).contains(e) ==> list_model(b@).contains(e)),
+{
+    let mut i: usize = 0;
+    while i < a.len()
+        invariant
+            i <= a@.len(),
+            forall|m: int| 0 <= m < i ==> list_model(b@).contains(#[trigger] list_model(a@)[m]),
+        decreases a@.len() - i,
+    {
+        let found = list_has(b, &a.as_slice()[i]);
+        proof {
+            assert(list_model(a@)[i as int] == a@[i as int]@);
+        }
+        if !found {
+            proof {
+                assert(list_model(a@).contains(a@[i as int]@));
+            }
+            return false;
+        }
+        i += 1;
+    }
+    proof {
+        assert forall|e: ValueModel| #[trigger] list_model(a@).contains(e) implies list_model(
+            b@,
+        ).contains(e) by {
+            let m = choose|m: int| 0 <= m < list_model(a@).len() && list_model(a@)[m] == e;
+            assert(list_model(b@).contains(list_model(a@)[m]));
+        }
+    }
+    true
+}
+
+/// SR-8, SR-17. Whether two lists hold the same members, read as sets.
+pub(crate) fn same_members_of(a: &Vec<Value>, b: &Vec<Value>) -> (same: bool)
+    ensures
+        same == same_members(list_model(a@), list_model(b@)),
+{
+    let forward = members_in(a, b);
+    let backward = members_in(b, a);
+    proof {
+        let x = list_model(a@);
+        let y = list_model(b@);
+        if forward && backward {
+            assert forall|e: ValueModel| x.contains(e) <==> y.contains(e) by {
+                if x.contains(e) {
+                    assert(y.contains(e));
+                }
+                if y.contains(e) {
+                    assert(x.contains(e));
+                }
+            }
+        } else if !forward {
+            let e = choose|e: ValueModel| x.contains(e) && !y.contains(e);
+            assert(!(x.contains(e) <==> y.contains(e)));
+        } else {
+            let e = choose|e: ValueModel| y.contains(e) && !x.contains(e);
+            assert(!(x.contains(e) <==> y.contains(e)));
+        }
+    }
+    forward && backward
 }
 
 /// SR-1, SR-10. `deep-merge` of two values.

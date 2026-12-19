@@ -113,13 +113,17 @@ pub closed spec fn spec_after_sync_response(current: AccountState) -> AccountSta
     }
 }
 
-/// AS-6. The state after the actor was shut down: `Stopped`, unless the
-/// account was signed out, which a stop does not undo.
+/// AS-6. The state after the actor was shut down: `Stopped` for an account
+/// that syncs or sends, and every other state as it was (changed
+/// 2026-12-19 after the audit's V-3). A stop ends what runs; it does not
+/// undo why nothing runs: a sign-out (the server's), a pause (the user's,
+/// whose actor is stopped because of it), a server kyubi does not support
+/// (D13), a locked keyring, or a stop before.
 pub closed spec fn spec_after_stop(current: AccountState) -> AccountState {
-    if spec_signed_out(current) {
-        current
-    } else {
+    if spec_syncs_or_sends(current) {
         AccountState::Stopped
+    } else {
+        current
     }
 }
 
@@ -412,31 +416,45 @@ pub fn after_sync_response(current: AccountState) -> (next: AccountState)
 
 /// Decides the state of an account whose actor was shut down.
 ///
-/// - AS-6: the answer is `Stopped`, except that a signed-out account stays
-///   signed out: stopping the actor does not make the server accept the
-///   token again, and the state says so for whoever starts the account next.
+/// - AS-6: an account that syncs or sends (`Starting`, `WaitingForTor`,
+///   `Syncing`, `Offline`, `Error`) is `Stopped`, and every other state is
+///   as it was (changed 2026-12-19 after the audit's V-3; until then every
+///   state but the signed-out two became `Stopped`). So a signed-out
+///   account stays signed out, since stopping the actor does not make the
+///   server accept the token again; a paused account stays paused, since
+///   the pause is what stops its actor, and a resume then starts it (AS-12);
+///   an unsupported one stays unsupported (D13), and a locked one stays
+///   locked, so an unlock still starts it (AS-10).
 /// - AS-2: the answer is never a state that syncs or sends.
 /// - AS-3: the function has no precondition and never panics.
 pub fn after_stop(current: AccountState) -> (next: AccountState)
     ensures
         next == spec_after_stop(current),
-        // AS-6. Stopped, or still signed out.
+        // AS-6, told by states. What runs is stopped.
+        current == AccountState::Starting || current == AccountState::WaitingForTor || current
+            == AccountState::Syncing || current == AccountState::Offline || current
+            == AccountState::Error ==> next == AccountState::Stopped,
+        // AS-6, told by states. Why nothing runs is kept.
+        current == AccountState::Locked || current == AccountState::Paused || current
+            == AccountState::Unsupported || current == AccountState::SoftLoggedOut || current
+            == AccountState::SignedOut || current == AccountState::Stopped ==> next == current,
+        // AS-4. Signed out stays.
         spec_signed_out(current) ==> next == current,
-        !spec_signed_out(current) ==> next == AccountState::Stopped,
         // AS-2. Nothing more is sent.
         !spec_syncs_or_sends(next),
 {
     match current {
-        AccountState::SoftLoggedOut | AccountState::SignedOut => current,
-        AccountState::Locked
-        | AccountState::Starting
+        AccountState::Starting
         | AccountState::WaitingForTor
         | AccountState::Syncing
         | AccountState::Offline
-        | AccountState::Error
+        | AccountState::Error => AccountState::Stopped,
+        AccountState::Locked
         | AccountState::Paused
         | AccountState::Unsupported
-        | AccountState::Stopped => AccountState::Stopped,
+        | AccountState::SoftLoggedOut
+        | AccountState::SignedOut
+        | AccountState::Stopped => current,
     }
 }
 
@@ -575,16 +593,21 @@ pub proof fn lemma_as16_only_a_response_brings_sync_back(state: AccountState, ev
 {
 }
 
-/// AS-6. Stop: the answer is `Stopped` unless the account was signed out,
-/// and no step leaves `Stopped` but a rejected token, which signs the
-/// account out.
+/// AS-6. Stop (changed 2026-12-19 after the audit's V-3): a stop changes a
+/// state exactly when the state syncs or sends, and then to `Stopped`; a
+/// second stop changes nothing; the stop's answer is one of the states a
+/// stop keeps; and no step leaves `Stopped` but a rejected token, which
+/// signs the account out.
 pub proof fn lemma_as6_stop(current: AccountState, event: StepModel)
     ensures
-        spec_after_stop(current) == (if spec_signed_out(current) {
-            current
-        } else {
-            AccountState::Stopped
-        }),
+        spec_after_stop(current) != current <==> spec_syncs_or_sends(current),
+        spec_after_stop(current) != current ==> spec_after_stop(current) is Stopped,
+        spec_after_stop(spec_after_stop(current)) == spec_after_stop(current),
+        spec_after_stop(current) is Locked || spec_after_stop(current) is Paused || spec_after_stop(
+            current,
+        ) is Unsupported || spec_after_stop(current) is SoftLoggedOut || spec_after_stop(
+            current,
+        ) is SignedOut || spec_after_stop(current) is Stopped,
         !(event is UnknownToken) ==> spec_step(AccountState::Stopped, event)
             == AccountState::Stopped,
         event is UnknownToken ==> spec_signed_out(spec_step(AccountState::Stopped, event)),

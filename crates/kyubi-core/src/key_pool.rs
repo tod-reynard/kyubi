@@ -6,7 +6,7 @@
 //! which waiting rows are asked again when an account receives keys (D46).
 //!
 //! Component 3 of [verification.md](../../../docs/verification.md),
-//! properties KS-17 to KS-40. No key and no message content passes through
+//! properties KS-17 to KS-45. No key and no message content passes through
 //! this module: it reads account facts, room, session and event identifiers
 //! and verification levels, and answers.
 //!
@@ -17,8 +17,24 @@
 //! and the setting is [`pool_enabled`] of what reading it gave (KS-34). It
 //! asks:
 //!
-//! - [`SeenRows::sight`] whether a row its timeline reports is taken up: on
-//!   its first sight in the run, and never again (KS-30);
+//! - [`SeenRows::sight`] whether a row its timeline reports is taken up,
+//!   given what the account's own client answered for it then: at the
+//!   row's first sight in the run with a known answer, if the answer is a
+//!   reason the pool takes, and never again. A sight whose answer is not
+//!   known decides nothing (KS-30);
+//! - [`own_read`] for the [`OwnReadPermit`] under which the account's own
+//!   client is read again about one room's rows: only while the pool is on
+//!   for its profile, another account of that profile is registered, and
+//!   the account's room-key stream is live. Without one nothing is
+//!   decrypted again: a sight is given what the account's client already
+//!   holds (the event cache's stored reason, or whether it holds the row's
+//!   session), which can take a row up or spend it but never starts an
+//!   ask, and a row taken keeps the answer not known (KS-45);
+//! - [`OwnRecord`] for each row it took: what the account's own client
+//!   last answered for the row, read after the row was taken and again
+//!   after every key that may change the answer, so that an answer read
+//!   before a key came is never kept, and none is taken once the record's
+//!   epoch has stopped (KS-44);
 //! - [`pool_eligible`] whether a row that could not be decrypted is one the
 //!   pool takes (KS-29);
 //! - [`candidates`] which accounts to ask, in which order (KS-17 to KS-20);
@@ -49,11 +65,19 @@
 //! - [`retry_all`] which waiting rows to ask an account for when it starts
 //!   or when its room-key stream lost batches: the rows [`retry_targets`] would name had the account received
 //!   every waiting row's key (KS-31);
-//! - [`keeps_result`] whether a result a row already has stays, which is
-//!   exactly while [`permit`] would still be issued to its decrypter (KS-32);
+//! - [`keeps_result`] whether a result a row has, or one that has just come
+//!   back, stays, which is exactly while [`permit`] would still be issued
+//!   to its decrypter and the account's own client is known to lack the
+//!   row's key (KS-32);
 //! - [`row_standing`], [`row_pending`] and [`row_provenance`] how a row
-//!   stands: the account's own decryption before the pool's result, and a
-//!   row waiting exactly while neither shows it (KS-33).
+//!   stands, from what the account's own client last answered for it: its
+//!   own decryption, its own refusal and an answer not known before the
+//!   pool's result, and a row waiting exactly while it lacks a key and
+//!   nothing shows it (KS-33);
+//! - [`reread_targets`] which of an account's own rows its own client is
+//!   asked about again when the account receives keys, when its room-key
+//!   stream lags, and when the own read's permit becomes issuable again,
+//!   so that a refusal that comes with the key reaches the pool (KS-43).
 //!
 //! The coordinator's bookkeeping is two step functions and two choices of
 //! rows (KS-37 to KS-40). It keeps an [`ActorRecord`] for each account and a
@@ -224,6 +248,40 @@ pub closed spec fn permit_ok(p: PermitModel, f: PoolModel) -> bool {
     &&& listed_once(f.members)
     &&& f.requester == p.requester
     &&& is_candidate(f, p.decrypter)
+}
+
+/// KS-45. Whether entry `j` of a list is another account of the profile of
+/// the requester, whose own entry is `i`, whatever its state.
+pub closed spec fn shares_profile(
+    members: Seq<MemberModel>,
+    requester: AcctId,
+    i: int,
+    j: int,
+) -> bool {
+    &&& 0 <= i < members.len()
+    &&& 0 <= j < members.len()
+    &&& members[i].acct == requester
+    &&& members[j].acct != requester
+    &&& members[j].profile == members[i].profile
+}
+
+/// KS-45. Whether the requester's own client may be read again about its
+/// rows: the pool is on for its profile, another account of that profile
+/// is registered (signed in or not), and the requester's room-key stream is
+/// live, so that a key that changes an answer reaches the pool.
+pub closed spec fn spec_reads_own(f: PoolModel, keys_live: bool) -> bool {
+    &&& f.enabled
+    &&& keys_live
+    &&& exists|i: int, j: int| #[trigger] shares_profile(f.members, f.requester, i, j)
+}
+
+/// KS-45. What every [`OwnReadPermit`] satisfies, with the facts it was
+/// issued under: those facts name no account twice, their requester is the
+/// permit's, and the own read was allowed under them.
+pub closed spec fn own_read_ok(p: OwnReadModel, f: PoolModel, keys_live: bool) -> bool {
+    &&& listed_once(f.members)
+    &&& f.requester == p.requester
+    &&& spec_reads_own(f, keys_live)
 }
 
 /// KS-22, KS-23. The place of a trust requirement in the safety order
@@ -451,32 +509,122 @@ spec fn texts(events: Seq<String>) -> Seq<Seq<char>> {
     Seq::new(events.len(), |i: int| events[i]@)
 }
 
-/// KS-30. One sight of a row, named by the text of its event ID: the rows
-/// seen afterwards, and whether the row is taken up. A row not seen before is
-/// added and taken up; a row seen before changes nothing and is not.
-pub closed spec fn spec_sight(seen: Seq<Seq<char>>, event: Seq<char>) -> (Seq<Seq<char>>, bool) {
-    if seen.contains(event) {
+/// KS-30. One sight of a row, named by the text of its event ID, with what
+/// the account's own client answered for it at that sight, `Unknown` when
+/// no answer was had: the rows seen afterwards, and whether the row is taken
+/// up. A sight whose answer is not known changes nothing and takes nothing
+/// up. A row seen before changes nothing and is not taken up. A row not
+/// seen before, with a known answer, is added, and taken up exactly when the
+/// answer is a reason the pool takes (KS-29); a row the client decrypted is
+/// seen and not taken up.
+pub closed spec fn spec_sight(seen: Seq<Seq<char>>, event: Seq<char>, own: OwnDecryption) -> (
+    Seq<Seq<char>>,
+    bool,
+) {
+    if own is Unknown || seen.contains(event) {
         (seen, false)
     } else {
-        (seen.push(event), true)
+        (seen.push(event), spec_own_lacks_key(own))
     }
 }
 
-/// KS-30. The rows seen after a run of sights, by an asker that had seen
-/// none before it.
-pub closed spec fn seen_after(sights: Seq<Seq<char>>) -> Seq<Seq<char>>
+/// KS-30. The rows seen after a run of sights, each a row and the own
+/// client's answer at that sight, by an asker that had seen none before it.
+pub closed spec fn seen_after(sights: Seq<(Seq<char>, OwnDecryption)>) -> Seq<Seq<char>>
     decreases sights.len(),
 {
     if sights.len() == 0 {
         Seq::empty()
     } else {
-        spec_sight(seen_after(sights.drop_last()), sights.last()).0
+        spec_sight(seen_after(sights.drop_last()), sights.last().0, sights.last().1).0
     }
 }
 
 /// KS-30. Whether sight `i` of a run takes its row up.
-pub closed spec fn taken_up_at(sights: Seq<Seq<char>>, i: int) -> bool {
-    0 <= i < sights.len() && spec_sight(seen_after(sights.take(i)), sights[i]).1
+pub closed spec fn taken_up_at(sights: Seq<(Seq<char>, OwnDecryption)>, i: int) -> bool {
+    0 <= i < sights.len() && spec_sight(seen_after(sights.take(i)), sights[i].0, sights[i].1).1
+}
+
+/// KS-33. Whether the account's own client is known to hold a row as
+/// undecryptable for want of a key: the last answer it gave is a reason the
+/// pool takes (KS-29).
+pub closed spec fn spec_own_lacks_key(own: OwnDecryption) -> bool {
+    match own {
+        OwnDecryption::Failed(reason) => spec_pool_eligible(reason),
+        _ => false,
+    }
+}
+
+/// KS-33. Whether the account's own client refused a row itself: the last
+/// answer it gave is a reason the pool does not take, above all sender
+/// trust.
+pub closed spec fn spec_own_refused(own: OwnDecryption) -> bool {
+    match own {
+        OwnDecryption::Failed(reason) => !spec_pool_eligible(reason),
+        _ => false,
+    }
+}
+
+/// KS-44. The record of a row the pool has just taken: no answer of the own
+/// client is known yet, and no key has come since.
+pub closed spec fn spec_own_taken() -> OwnRecordModel {
+    OwnRecordModel { own: OwnDecryption::Unknown, epoch: 0 }
+}
+
+/// KS-44. The record after a key reached the account that may change the
+/// own client's answer for the row: the answer is no longer known, and the
+/// epoch moves on, so that an answer read before it is not kept. A row the
+/// own client shows stays shown. The epoch stops at the largest `u64`.
+pub closed spec fn spec_own_key_came(r: OwnRecordModel) -> OwnRecordModel {
+    if r.own is Decrypted {
+        r
+    } else {
+        OwnRecordModel {
+            own: OwnDecryption::Unknown,
+            epoch: if r.epoch < u64::MAX as nat {
+                r.epoch + 1
+            } else {
+                r.epoch
+            },
+        }
+    }
+}
+
+/// KS-44. The record after the own client's timeline showed the row
+/// decrypted, or as no longer encrypted (redacted): it stays shown for the
+/// rest of the run.
+pub closed spec fn spec_own_shown(r: OwnRecordModel) -> OwnRecordModel {
+    OwnRecordModel { own: OwnDecryption::Decrypted, epoch: r.epoch }
+}
+
+/// KS-44. Whether an answer of the own client, read from a start in epoch
+/// `started`, is taken: it was started after the last key came, the row is
+/// not shown, and the epoch has not stopped. Once the epoch is the largest
+/// `u64`, a key no longer moves it on, so a read could not be told from
+/// one begun before the last key: no answer is taken then, and the row
+/// keeps the `Unknown` its last key left (2026-12-19, after the re-audit).
+pub closed spec fn spec_own_takes(r: OwnRecordModel, started: nat) -> bool {
+    started == r.epoch && !(r.own is Decrypted) && r.epoch < u64::MAX as nat
+}
+
+/// KS-44. The record after an answer `read` of the own client, read from a
+/// start in epoch `started`, and whether the row is to be asked of its
+/// candidates again from the start: an answer that is taken replaces the
+/// last one, and the row is asked again exactly when it lacked no known key
+/// before and lacks one now. An answer that is not taken changes nothing
+/// and asks nothing.
+pub closed spec fn spec_own_answered(r: OwnRecordModel, read: OwnDecryption, started: nat) -> (
+    OwnRecordModel,
+    bool,
+) {
+    if spec_own_takes(r, started) {
+        (
+            OwnRecordModel { own: read, epoch: r.epoch },
+            !spec_own_lacks_key(r.own) && spec_own_lacks_key(read),
+        )
+    } else {
+        (r, false)
+    }
 }
 
 /// KS-31. The room and session of every row, in the rows' order: the keys an
@@ -491,14 +639,16 @@ pub closed spec fn every_key_received(keys: Seq<KeyModel>, rows: Seq<RowModel>) 
     forall|i: int| 0 <= i < rows.len() ==> key_received(keys, #[trigger] rows[i])
 }
 
-/// KS-33. How a row stands, from two facts: whether the account's own client
-/// holds it as undecryptable, and what the pool holds for it. A row the
-/// account's own client decrypted, or never had to, is its own, whatever the
-/// pool holds. Otherwise it is pooled when the pool shows a result, hidden
-/// when the pool has a result that the account's trust requirement hides,
-/// and waiting when the pool has none.
-pub closed spec fn spec_row_standing(own_undecryptable: bool, result: PoolResult) -> RowStanding {
-    if !own_undecryptable {
+/// KS-33. How a row stands, from two facts: what the account's own client
+/// last answered for it, and what the pool holds for it. A row the account's
+/// own client shows is its own, whatever the pool holds; so is a row it
+/// refused itself, for a reason the pool does not take (KS-29), and a row
+/// whose answer is not known, each of which shows as that client shows it,
+/// undecryptable. Otherwise the row is known to lack a key, and it is pooled
+/// when the pool shows a result, hidden when the pool has a result that the
+/// account's trust requirement hides, and waiting when the pool has none.
+pub closed spec fn spec_row_standing(own: OwnDecryption, result: PoolResult) -> RowStanding {
+    if !spec_own_lacks_key(own) {
         RowStanding::Own
     } else {
         match result {
@@ -509,19 +659,40 @@ pub closed spec fn spec_row_standing(own_undecryptable: bool, result: PoolResult
     }
 }
 
-/// KS-33. Whether a row waits for a key: nothing shows it, so it stands as
-/// waiting or as hidden.
-pub closed spec fn spec_row_pending(own_undecryptable: bool, result: PoolResult) -> bool {
-    spec_row_standing(own_undecryptable, result) is Waiting || spec_row_standing(
-        own_undecryptable,
-        result,
-    ) is Hidden
+/// KS-33. Whether a row waits for a key: it lacks one and nothing shows it,
+/// so it stands as waiting or as hidden.
+pub closed spec fn spec_row_pending(own: OwnDecryption, result: PoolResult) -> bool {
+    spec_row_standing(own, result) is Waiting || spec_row_standing(own, result) is Hidden
+}
+
+/// KS-32. Whether a result the pool holds for a row, or one that has just
+/// come back for it, stays: its decrypter is a candidate for the requester,
+/// and the requester's own client is known to lack the row's key. A row the
+/// own client shows, refused, or has no known answer for keeps none.
+pub closed spec fn spec_keeps_result(f: PoolModel, by: AcctId, own: OwnDecryption) -> bool {
+    is_candidate(f, by) && spec_own_lacks_key(own)
+}
+
+/// KS-43. Whether a row the pool took, with the own client's last answer
+/// `own`, is one the account `received_by`'s own client is asked about
+/// again: the row is the account's own and not shown by its own client, and
+/// its room and session are among the keys received, or the account's
+/// room-key stream lost batches, or its last answer is not known.
+pub closed spec fn spec_reread(
+    received_by: AcctId,
+    keys: Seq<KeyModel>,
+    lagged: bool,
+    row: RowModel,
+    own: OwnDecryption,
+) -> bool {
+    row.requester == received_by && !(own is Decrypted) && (lagged || own is Unknown
+        || key_received(keys, row))
 }
 
 /// KS-33. Whose keys decrypted what a row shows: another account's exactly
 /// when the row stands as pooled.
-pub closed spec fn spec_row_provenance(own_undecryptable: bool, result: PoolResult) -> Provenance {
-    if spec_row_standing(own_undecryptable, result) is Pooled {
+pub closed spec fn spec_row_provenance(own: OwnDecryption, result: PoolResult) -> Provenance {
+    if spec_row_standing(own, result) is Pooled {
         Provenance::Pooled
     } else {
         Provenance::Own
@@ -568,12 +739,10 @@ pub closed spec fn spec_member(
 /// KS-37. One step of the asking of a row, given what the row holds now: the
 /// account named and the ask that is left, while the row waits (KS-33) and the
 /// list has an account that was not named; `None` when the ask ends.
-pub closed spec fn spec_ask_next(
-    m: AskModel,
-    own_undecryptable: bool,
-    result: PoolResult,
-) -> Option<(AcctId, AskModel)> {
-    if spec_row_pending(own_undecryptable, result) && m.asked < m.list.len() {
+pub closed spec fn spec_ask_next(m: AskModel, own: OwnDecryption, result: PoolResult) -> Option<
+    (AcctId, AskModel),
+> {
+    if spec_row_pending(own, result) && m.asked < m.list.len() {
         Some((m.list[m.asked as int], AskModel { list: m.list, asked: m.asked + 1 }))
     } else {
         None
@@ -584,8 +753,8 @@ pub closed spec fn spec_ask_next(
 /// and every account of the list was named. Whether the row waits is read
 /// first, so an ask whose last account gave a result that is shown ends
 /// because the row no longer waits.
-pub closed spec fn spec_ask_end(own_undecryptable: bool, result: PoolResult) -> AskEnd {
-    if spec_row_pending(own_undecryptable, result) {
+pub closed spec fn spec_ask_end(own: OwnDecryption, result: PoolResult) -> AskEnd {
+    if spec_row_pending(own, result) {
         AskEnd::Exhausted
     } else {
         AskEnd::NotWaiting
@@ -594,7 +763,9 @@ pub closed spec fn spec_ask_end(own_undecryptable: bool, result: PoolResult) -> 
 
 /// KS-37. The ask after a run of steps from `m`, each given what the row held
 /// then; `None` once a step has ended it.
-pub closed spec fn spec_ask_after(m: AskModel, facts: Seq<(bool, PoolResult)>) -> Option<AskModel>
+pub closed spec fn spec_ask_after(m: AskModel, facts: Seq<(OwnDecryption, PoolResult)>) -> Option<
+    AskModel,
+>
     decreases facts.len(),
 {
     if facts.len() == 0 {
@@ -612,9 +783,11 @@ pub closed spec fn spec_ask_after(m: AskModel, facts: Seq<(bool, PoolResult)>) -
 
 /// KS-37. The account that step `i` of a run from `m` names; `None` when the
 /// step ends the ask or the ask had ended before it.
-pub closed spec fn spec_named_at(m: AskModel, facts: Seq<(bool, PoolResult)>, i: int) -> Option<
-    AcctId,
-> {
+pub closed spec fn spec_named_at(
+    m: AskModel,
+    facts: Seq<(OwnDecryption, PoolResult)>,
+    i: int,
+) -> Option<AcctId> {
     if 0 <= i < facts.len() {
         match spec_ask_after(m, facts.take(i)) {
             Some(s) => match spec_ask_next(s, facts[i].0, facts[i].1) {
@@ -629,7 +802,7 @@ pub closed spec fn spec_named_at(m: AskModel, facts: Seq<(bool, PoolResult)>, i:
 }
 
 /// Whether the row waited at each of the first `n` steps of a run.
-spec fn waited_through(facts: Seq<(bool, PoolResult)>, n: int) -> bool {
+spec fn waited_through(facts: Seq<(OwnDecryption, PoolResult)>, n: int) -> bool {
     forall|j: int| 0 <= j < n ==> spec_row_pending((#[trigger] facts[j]).0, facts[j].1)
 }
 
@@ -771,6 +944,14 @@ pub ghost struct PermitModel {
     pub room: Seq<char>,
 }
 
+/// What an [`OwnReadPermit`] names (KS-45).
+pub ghost struct OwnReadModel {
+    /// The account whose own client is read.
+    pub requester: AcctId,
+    /// The text of the room's ID.
+    pub room: Seq<char>,
+}
+
 /// One received key as the policy reads it.
 pub ghost struct KeyModel {
     /// The text of the room's ID.
@@ -787,6 +968,25 @@ pub ghost struct RowModel {
     pub room: Seq<char>,
     /// The session ID of the row's event.
     pub session: Seq<char>,
+}
+
+/// One row the pool took, with the own client's last answer for it, as the
+/// policy reads it (KS-43).
+pub ghost struct TakenModel {
+    /// The row.
+    pub row: RowModel,
+    /// What the requester's own client last answered for it (KS-44).
+    pub own: OwnDecryption,
+}
+
+/// The record of the own client's answer for one row the pool took, as the
+/// policy reads it (KS-44).
+pub ghost struct OwnRecordModel {
+    /// The last answer taken.
+    pub own: OwnDecryption,
+    /// How many keys that may change the answer have come since the row was
+    /// taken, up to the largest `u64`.
+    pub epoch: nat,
 }
 
 /// The asking of one row as the policy reads it.
@@ -1167,6 +1367,82 @@ impl KeyPoolPermit {
     }
 }
 
+/// The core's leave for the requesting account to read its own client's
+/// answer for its rows of one room again (KS-45): its own
+/// `Room::decrypt_event` on a row's encrypted event, the second sanctioned
+/// use of that call beside [`KeyPoolPermit`]. The read function takes the
+/// permit by value. Issued by [`own_read`] only while the pool is on for
+/// the account's profile, another account of that profile is registered,
+/// and the account's room-key stream is live. Without a permit the shell
+/// decrypts nothing again: at a sight it passes what the account's client
+/// already holds (see [`SeenRows::sight`]), and a row taken keeps
+/// [`OwnDecryption::Unknown`] (D114).
+pub struct OwnReadPermit {
+    /// The account whose own client is read.
+    requester: AcctId,
+    /// The room whose rows may be read.
+    room: RoomId,
+    /// The facts and the stream's state the permit was issued under. Ghost
+    /// state, erased from the built code.
+    _issued: Ghost<(PoolModel, bool)>,
+}
+
+impl View for OwnReadPermit {
+    type V = OwnReadModel;
+
+    closed spec fn view(&self) -> OwnReadModel {
+        OwnReadModel { requester: self.requester, room: self.room.text() }
+    }
+}
+
+impl OwnReadPermit {
+    /// The facts this permit was issued under.
+    pub closed spec fn issued_under(self) -> PoolModel {
+        self._issued@.0
+    }
+
+    /// Whether the requester's room-key stream was live when the permit was
+    /// issued.
+    pub closed spec fn issued_live(self) -> bool {
+        self._issued@.1
+    }
+
+    /// KS-45. The own read was allowed under the facts the permit was issued
+    /// under.
+    #[verifier::type_invariant]
+    spec fn issued_while_reads_own(self) -> bool {
+        own_read_ok(self@, self._issued@.0, self._issued@.1)
+    }
+
+    /// The account whose own client is read. The actor that takes the
+    /// permit checks that this is its own account.
+    ///
+    /// KS-45: the own read was allowed for it when the permit was issued.
+    pub fn requester(&self) -> (acct: AcctId)
+        ensures
+            acct == self@.requester,
+            own_read_ok(self@, self.issued_under(), self.issued_live()),
+            spec_reads_own(self.issued_under(), self.issued_live()),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        self.requester
+    }
+
+    /// The room whose rows may be read under this permit.
+    pub fn room(&self) -> (room: &RoomId)
+        ensures
+            room.text() == self@.room,
+            own_read_ok(self@, self.issued_under(), self.issued_live()),
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        &self.room
+    }
+}
+
 /// The resolved `encryption.receive_from` of an account: the trust it
 /// requires of a sender's device before its client returns an event.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1324,10 +1600,11 @@ pub enum UtdReason {
     /// `SenderIdentityNotTrusted`: the account's own trust requirement
     /// refused the sender.
     SenderNotTrusted,
-    /// Any other reason. A row that names no Megolm session (an event of
-    /// another algorithm), and a row the account's event cache does not hold
-    /// as undecryptable, have this one: the shell converts every row it
-    /// reports and drops none before [`pool_eligible`] is asked.
+    /// Any other reason the account's own client gave. A row that names no
+    /// Megolm session (an event of another algorithm) has this one: the
+    /// shell converts every row it reports and drops none before
+    /// [`pool_eligible`] is asked. A row whose reason the shell could not
+    /// read is not `Other`: it is [`OwnDecryption::Unknown`].
     Other,
 }
 
@@ -1351,7 +1628,9 @@ impl View for ReceivedKey {
 /// pool takes (KS-29) and that nothing shows yet (KS-33). The account's own
 /// client has not decrypted it, and the pool shows no result for it; a row
 /// that another account decrypted and the requester's trust requirement
-/// hides still waits.
+/// hides still waits. [`reread_targets`] and [`rows_kept_at_stop`] read
+/// every row the pool took, waiting or not; the first takes them in this
+/// form inside a [`TakenRow`].
 pub struct PendingRow {
     /// The account whose timeline holds the row.
     pub requester: AcctId,
@@ -1369,12 +1648,186 @@ impl View for PendingRow {
     }
 }
 
+/// One row the pool took, whatever it holds, with the requester's own
+/// client's last answer for it: the [`OwnRecord::own`] of the row's record
+/// (KS-43, KS-44).
+pub struct TakenRow {
+    /// The row.
+    pub row: PendingRow,
+    /// What the requester's own client last answered for it.
+    pub own: OwnDecryption,
+}
+
+impl View for TakenRow {
+    type V = TakenModel;
+
+    open spec fn view(&self) -> TakenModel {
+        TakenModel { row: self.row@, own: self.own }
+    }
+}
+
+/// The models of a list of rows the pool took.
+pub open spec fn taken_model(rows: Seq<TakenRow>) -> Seq<TakenModel> {
+    Seq::new(rows.len(), |i: int| rows[i]@)
+}
+
+/// What the requester's own client last answered for one row the pool took,
+/// and how many keys that may change that answer have reached the account
+/// since the row was taken (KS-44). The pool keeps one for each row it
+/// took. Only [`OwnRecord::taken`] makes one; [`OwnRecord::key_came`],
+/// [`OwnRecord::shown`] and [`OwnRecord::answered`] are the only steps. An
+/// answer is read from a start in one epoch ([`OwnRecord::epoch`]), and an
+/// answer read from an earlier epoch than the record's is not taken, so an
+/// answer the client gave before a key came never replaces one after it.
+/// Once the epoch reaches the largest `u64` it stops and no answer is taken:
+/// the row keeps no result and is asked of nobody for the rest of the run.
+pub struct OwnRecord {
+    /// The last answer taken.
+    own: OwnDecryption,
+    /// The epoch: keys that may change the answer since the row was taken.
+    epoch: u64,
+}
+
+impl View for OwnRecord {
+    type V = OwnRecordModel;
+
+    closed spec fn view(&self) -> OwnRecordModel {
+        OwnRecordModel { own: self.own, epoch: self.epoch as nat }
+    }
+}
+
+impl OwnRecord {
+    /// The record of a row the pool has just taken: no answer of the own
+    /// client is known yet, whatever its sight's answer was, so the row
+    /// waits for nothing and is asked of no candidate until an answer read
+    /// after the take says it lacks a key (KS-44). KS-28: no precondition
+    /// and no panic.
+    pub fn taken() -> (r: OwnRecord)
+        ensures
+            r@ == spec_own_taken(),
+            r@.own == OwnDecryption::Unknown,
+            r@.epoch == 0,
+    {
+        OwnRecord { own: OwnDecryption::Unknown, epoch: 0 }
+    }
+
+    /// The own client's last answer taken for the row. KS-28: no
+    /// precondition and no panic.
+    pub fn own(&self) -> (own: OwnDecryption)
+        ensures
+            own == self@.own,
+    {
+        self.own
+    }
+
+    /// The epoch an answer read now is read from: the shell passes it back
+    /// with the answer to [`OwnRecord::answered`]. KS-28: no precondition and
+    /// no panic.
+    pub fn epoch(&self) -> (epoch: u64)
+        ensures
+            epoch as nat == self@.epoch,
+    {
+        self.epoch
+    }
+
+    /// The record after a key reached the account that may change the own
+    /// client's answer for the row ([`reread_targets`] named the row): the
+    /// answer is no longer known, so no pooled result stays or comes for the
+    /// row and no candidate is asked for it until an answer read from now on
+    /// is taken; and the epoch moves on, so an answer read before is not
+    /// taken. A row the own client shows is not changed (KS-44). KS-28: no
+    /// precondition and no panic; the epoch stops at the largest `u64`.
+    #[must_use]
+    pub fn key_came(self) -> (r: OwnRecord)
+        ensures
+            r@ == spec_own_key_came(self@),
+            self@.own is Decrypted ==> r@ == self@,
+            !(self@.own is Decrypted) ==> r@.own == OwnDecryption::Unknown,
+            !(self@.own is Decrypted) && self@.epoch < u64::MAX as nat ==> r@.epoch == self@.epoch
+                + 1,
+            r@.epoch >= self@.epoch,
+    {
+        match self.own {
+            OwnDecryption::Decrypted => self,
+            OwnDecryption::Failed(_) | OwnDecryption::Unknown => {
+                let epoch = if self.epoch < u64::MAX {
+                    self.epoch + 1
+                } else {
+                    self.epoch
+                };
+                OwnRecord { own: OwnDecryption::Unknown, epoch }
+            },
+        }
+    }
+
+    /// The record after the own client's timeline showed the row as not
+    /// undecryptable: decrypted, or redacted so that nothing of it is
+    /// encrypted any more. The row stays shown for the run: no later answer
+    /// is taken for it, and no key changes it (KS-44). KS-28: no
+    /// precondition and no panic.
+    #[must_use]
+    pub fn shown(self) -> (r: OwnRecord)
+        ensures
+            r@ == spec_own_shown(self@),
+            r@.own == OwnDecryption::Decrypted,
+            r@.epoch == self@.epoch,
+    {
+        OwnRecord { own: OwnDecryption::Decrypted, epoch: self.epoch }
+    }
+
+    /// Takes an answer `read` of the own client, read from a start in epoch
+    /// `started` (the [`OwnRecord::epoch`] when the read began), with
+    /// [`OwnDecryption::Unknown`] for a read that gave no answer; and says
+    /// whether the row is now to be asked of its candidates from the start.
+    ///
+    /// KS-44: the answer is taken exactly when `started` is the record's
+    /// epoch, the row is not shown, and the epoch has not stopped at the
+    /// largest `u64`; then it replaces the last answer, a failed read
+    /// included, so that a read that gives nothing leaves the row with no
+    /// pooled result rather than the answer before the key. A `Decrypted`
+    /// answer taken is final for the run, as `shown` is, even while the own
+    /// timeline still shows the row undecryptable. The row is asked again
+    /// exactly when the answer is taken, the last answer was not known to
+    /// lack a key, and the new one lacks it. An answer not taken changes
+    /// nothing and asks nothing. KS-28: no precondition and no panic.
+    pub fn answered(self, read: OwnDecryption, started: u64) -> (r: (OwnRecord, bool))
+        ensures
+            (r.0@, r.1) == spec_own_answered(self@, read, started as nat),
+            // KS-44. The rule in the terms of its arguments.
+            started as nat == self@.epoch && !(self@.own is Decrypted) && self@.epoch
+                < u64::MAX as nat ==> r.0@.own == read && r.0@.epoch == self@.epoch,
+            started as nat != self@.epoch || self@.own is Decrypted || self@.epoch
+                == u64::MAX as nat ==> r.0@ == self@ && !r.1,
+            r.1 <==> started as nat == self@.epoch && !(self@.own is Decrypted) && self@.epoch
+                < u64::MAX as nat && !(self@.own == OwnDecryption::Failed(UtdReason::MissingSession)
+                || self@.own == OwnDecryption::Failed(UtdReason::UnknownIndex)) && (read
+                == OwnDecryption::Failed(UtdReason::MissingSession) || read
+                == OwnDecryption::Failed(UtdReason::UnknownIndex)),
+            // KS-44. A decryption taken is final: no later key or answer
+            // changes it.
+            r.0@.own is Decrypted ==> spec_own_key_came(r.0@) == r.0@ && forall|
+                later: OwnDecryption,
+                at: nat,
+            | #[trigger]
+                spec_own_answered(r.0@, later, at) == (r.0@, false),
+    {
+        let shown = matches!(self.own, OwnDecryption::Decrypted);
+        if started == self.epoch && !shown && self.epoch < u64::MAX {
+            let ask = !own_lacks_key(self.own) && own_lacks_key(read);
+            (OwnRecord { own: read, epoch: self.epoch }, ask)
+        } else {
+            (self, false)
+        }
+    }
+}
+
 /// The rows of one account's timelines that its asker has been shown in a
-/// run, each named by the text of its event ID. Only [`SeenRows::empty`]
-/// makes one, and only [`SeenRows::sight`] adds to it (KS-30). Its view is
-/// the event IDs in the order of their first sight.
+/// run with a known answer, each named by the text of its event ID. Only
+/// [`SeenRows::empty`] makes one, and only [`SeenRows::sight`] adds to it
+/// (KS-30). Its view is the event IDs in the order of their first sight with
+/// a known answer.
 pub struct SeenRows {
-    /// The event IDs, in the order of their first sight.
+    /// The event IDs, in the order of their first sight with a known answer.
     events: Vec<String>,
 }
 
@@ -1398,39 +1851,82 @@ impl SeenRows {
     pub fn empty() -> (seen: SeenRows)
         ensures
             seen@ == Seq::<Seq<char>>::empty(),
-            seen@ == seen_after(Seq::<Seq<char>>::empty()),
+            seen@ == seen_after(Seq::<(Seq<char>, OwnDecryption)>::empty()),
     {
         SeenRows { events: Vec::new() }
     }
 
-    /// Records one sight of the row whose event ID is `event`, and decides
-    /// whether the row is taken up: the asker goes on to ask why it could
-    /// not be decrypted ([`pool_eligible`]) and, for a row the pool takes,
-    /// asks the candidates.
-    ///
-    /// KS-30: the answer is `true` exactly when the row was not seen before
-    /// in the run, and the row is seen afterwards. So a row is taken up on
-    /// its first sight and on no later one, whatever the first sight led to;
-    /// it is asked again only through [`retry_targets`], [`retry_all`],
-    /// [`turned_on_targets`] and a dropped result ([`keeps_result`]). KS-28:
-    /// no precondition and no panic.
-    pub fn sight(&mut self, event: &str) -> (first: bool)
+    /// Whether the row whose event ID is `event` was seen in the run with a
+    /// known answer. A row it holds is never taken up again, so the shell may
+    /// leave the own client's answer for such a row unread; [`SeenRows::sight`]
+    /// gives the same answer for it whatever it is passed. KS-28: no
+    /// precondition and no panic.
+    pub fn holds(&self, event: &str) -> (seen: bool)
         ensures
-            first == spec_sight(old(self)@, event@).1,
-            final(self)@ == spec_sight(old(self)@, event@).0,
-            // KS-30. Taken up exactly on the first sight.
-            first <==> !old(self)@.contains(event@),
-            first ==> final(self)@ == old(self)@.push(event@),
-            !first ==> final(self)@ == old(self)@,
-            // Seen afterwards, and each row held once.
-            final(self)@.contains(event@),
+            seen == self@.contains(event@),
+            seen ==> forall|own: OwnDecryption| #[trigger]
+                spec_sight(self@, event@, own) == (self@, false),
+    {
+        seen_before(self.events.as_slice(), event)
+    }
+
+    /// Records one sight of the row whose event ID is `event`, and decides
+    /// whether the row is taken up, so that the candidates are asked for it.
+    /// `own` is what the account's own client answered for the row at this
+    /// sight: decrypted, or why it could not decrypt it, or
+    /// [`OwnDecryption::Unknown`] when the shell had no answer. Under an
+    /// [`OwnReadPermit`] the shell decrypts the row afresh; with none it
+    /// passes what the client already holds: `Failed` of the reason the
+    /// event cache stored for a row it holds undecryptable, `Decrypted` for
+    /// one it holds decrypted, and for a row the cache does not hold
+    /// `Failed(MissingSession)` when the client holds no session of the
+    /// row's ID (`Room::get_encryption_info` gives none) and `Unknown` when
+    /// it does (KS-45, D114). So the account's own backup fetch, which
+    /// [`SessionFetch::row_seen`] decides from this sight, never waits for
+    /// the pool. An answer passed with no permit can take a row up or spend
+    /// it, never start an ask: a row taken starts from
+    /// [`OwnRecord::taken`].
+    ///
+    /// KS-30: a sight whose answer is not known changes nothing and takes
+    /// nothing up, so a later sight of the row decides. A sight of a row not
+    /// seen before, with a known answer, records the row; it takes the row
+    /// up exactly when the answer is a reason the pool takes, a missing
+    /// session or an unknown message index (KS-29). A row the client
+    /// decrypted or refused is recorded and not taken up. A sight of a row
+    /// seen before changes nothing and takes nothing up. So a row is taken
+    /// up at most once in a run, at its first sight with a known answer, and
+    /// a row decrypted or refused at that sight is never taken up in the
+    /// run. A row taken up starts from [`OwnRecord::taken`], and no candidate
+    /// is asked for it before an answer read after the take (KS-44). KS-28:
+    /// no precondition and no panic.
+    pub fn sight(&mut self, event: &str, own: OwnDecryption) -> (taken: bool)
+        ensures
+            taken == spec_sight(old(self)@, event@, own).1,
+            final(self)@ == spec_sight(old(self)@, event@, own).0,
+            // KS-30. Taken up exactly at a first sight with a known answer
+            // that lacks a key.
+            taken <==> !old(self)@.contains(event@) && (own == OwnDecryption::Failed(
+                UtdReason::MissingSession,
+            ) || own == OwnDecryption::Failed(UtdReason::UnknownIndex)),
+            // KS-30. A sight whose answer is not known, and a sight of a row
+            // seen before, change nothing.
+            own is Unknown || old(self)@.contains(event@) ==> final(self)@ == old(self)@ && !taken,
+            // KS-30. A first sight with a known answer records the row,
+            // whatever the answer: a decrypted or refused row is seen too.
+            !(own is Unknown) && !old(self)@.contains(event@) ==> final(self)@ == old(self)@.push(
+                event@,
+            ),
+            own is Decrypted || own == OwnDecryption::Failed(UtdReason::SenderNotTrusted) || own
+                == OwnDecryption::Failed(UtdReason::Other) ==> !taken,
+            !(own is Unknown) ==> final(self)@.contains(event@),
+            // Each row held once.
             old(self)@.no_duplicates(),
             final(self)@.no_duplicates(),
     {
         proof {
             use_type_invariant(&*self);
         }
-        if seen_before(self.events.as_slice(), event) {
+        if matches!(own, OwnDecryption::Unknown) || seen_before(self.events.as_slice(), event) {
             return false;
         }
         let ghost before = texts(self.events@);
@@ -1442,7 +1938,7 @@ impl SeenRows {
             assert(before.push(event@)[before.len() as int] == event@);
         }
         self.events = events;
-        true
+        own_lacks_key(own)
     }
 
     /// The number of rows seen, each counted once.
@@ -1472,11 +1968,35 @@ pub enum PoolResult {
     Hidden,
 }
 
+/// What the account's own client answered for a row of its timeline: it
+/// shows the row, or why it could not decrypt it, or that no answer is known
+/// (KS-30, KS-33, KS-44). An answer is the client's own answer when it was
+/// read (`Room::decrypt_event` in the shell), not a reason the client stored
+/// at an earlier attempt and left in place when a later one failed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OwnDecryption {
+    /// The account's own client shows the row: it decrypted it, or the row
+    /// was redacted so that nothing of it is encrypted any more.
+    Decrypted,
+    /// The account's own client could not decrypt the row, for this reason.
+    Failed(UtdReason),
+    /// No answer is known: none was read since the row was taken or since a
+    /// key that may change it came ([`OwnRecord::key_came`]), or the read gave
+    /// none (no client, no room, an error, no event to decrypt). It is read
+    /// as neither lacking a key nor refused: the row shows as its own client
+    /// shows it, keeps no pooled result and waits for nothing.
+    Unknown,
+}
+
 /// How a row stands (KS-33).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum RowStanding {
     /// The account's own client shows it: it decrypted the row, or the row
-    /// was never one it could not decrypt.
+    /// was never one it could not decrypt, or it refused the row itself,
+    /// above all for sender trust, or failed for a reason a key does not
+    /// cure, or its answer is not known since a key came. A refused row, and
+    /// one whose answer is not known, shows as that client shows it,
+    /// undecryptable, whatever the pool holds, and it does not wait.
     Own,
     /// The pool shows it, decrypted with another account's keys.
     Pooled,
@@ -1615,7 +2135,7 @@ pub enum AskStep {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum AskEnd {
     /// The row no longer waits (KS-33): the pool shows a result for it, or
-    /// the account's own client decrypted it.
+    /// the account's own client decrypted it or refused it.
     NotWaiting,
     /// The row still waits and every account of the list was named: none
     /// gave a result that is shown.
@@ -1743,53 +2263,61 @@ impl RowAsk {
     }
 
     /// Decides what the coordinator does next for the row, given what the
-    /// row holds now: `own_undecryptable` is whether the account's own
-    /// client holds it as undecryptable, and `result` is what the pool holds
-    /// for it, after whatever the account named last gave was recorded.
+    /// row holds now: `own` is what the account's own client last answered
+    /// for it (its [`OwnRecord::own`]), and `result` is what the pool holds
+    /// for it, after whatever the account named last gave was recorded or
+    /// refused ([`keeps_result`]).
     ///
     /// KS-37: the answer names the next account of the list exactly while
     /// the row waits ([`row_pending`], KS-33) and an account is left. So a
     /// result the requester's trust requirement hides never ends an ask that
-    /// has an account left, and a result that is shown always does.
+    /// has an account left, and a result that is shown always does, as does
+    /// the account's own decryption, its own refusal of the row, or a key
+    /// that leaves its answer not known.
     /// Otherwise the ask ends: as `NotWaiting` when the row no longer waits,
     /// whether or not an account is left, and as `Exhausted` when it waits
     /// and none is. KS-28: no precondition and no panic.
-    pub fn next(self, own_undecryptable: bool, result: PoolResult) -> (step: AskStep)
+    pub fn next(self, own: OwnDecryption, result: PoolResult) -> (step: AskStep)
         ensures
-            step matches AskStep::Ask { candidate, rest } ==> spec_ask_next(
-                self@,
-                own_undecryptable,
-                result,
-            ) == Some((candidate, rest@)),
-            step matches AskStep::Ended(end) ==> spec_ask_next(
-                self@,
-                own_undecryptable,
-                result,
-            ) is None && end == spec_ask_end(own_undecryptable, result),
-            // KS-37. On exactly while the row waits and an account is left.
-            step is Ask <==> own_undecryptable && !(result is Shown) && self@.asked
-                < self@.list.len(),
+            step matches AskStep::Ask { candidate, rest } ==> spec_ask_next(self@, own, result)
+                == Some((candidate, rest@)),
+            step matches AskStep::Ended(end) ==> spec_ask_next(self@, own, result) is None && end
+                == spec_ask_end(own, result),
+            // KS-37. On exactly while the row lacks a key, no result is
+            // shown, and an account is left.
+            step is Ask <==> (own == OwnDecryption::Failed(UtdReason::MissingSession) || own
+                == OwnDecryption::Failed(UtdReason::UnknownIndex)) && !(result is Shown)
+                && self@.asked < self@.list.len(),
             step matches AskStep::Ask { candidate, rest } ==> candidate
                 == self@.list[self@.asked as int] && rest@.list == self@.list && rest@.asked
                 == self@.asked + 1,
-            // KS-37. Why it ends.
-            step matches AskStep::Ended(end) ==> (end is NotWaiting <==> !own_undecryptable
-                || result is Shown),
-            step matches AskStep::Ended(end) ==> (end is Exhausted <==> own_undecryptable && !(
-            result is Shown) && self@.asked == self@.list.len()),
+            // KS-37. Why it ends. The account's own decryption, its own
+            // refusal, an answer not known and a shown result end it as
+            // `NotWaiting`.
+            step matches AskStep::Ended(end) ==> (end is NotWaiting <==> !(own
+                == OwnDecryption::Failed(UtdReason::MissingSession) || own == OwnDecryption::Failed(
+                UtdReason::UnknownIndex,
+            )) || result is Shown),
+            step matches AskStep::Ended(end) ==> (end is Exhausted <==> (own
+                == OwnDecryption::Failed(UtdReason::MissingSession) || own == OwnDecryption::Failed(
+                UtdReason::UnknownIndex,
+            )) && !(result is Shown) && self@.asked == self@.list.len()),
+            own == OwnDecryption::Failed(UtdReason::SenderNotTrusted) || own
+                == OwnDecryption::Failed(UtdReason::Other) || own is Decrypted || own is Unknown
+                ==> !(step is Ask) && spec_ask_end(own, result) is NotWaiting,
             self@.asked <= self@.list.len(),
             self@.list.no_duplicates(),
     {
         proof {
             use_type_invariant(&self);
         }
-        if !row_pending(own_undecryptable, result) {
+        if !row_pending(own, result) {
             return AskStep::Ended(AskEnd::NotWaiting);
         }
         if self.asked >= self.list.len() {
             return AskStep::Ended(AskEnd::Exhausted);
         }
-        let candidate = self.list.as_slice()[self.asked];
+        let candidate = self.list[self.asked];
         let rest = RowAsk { list: self.list, asked: self.asked + 1 };
         AskStep::Ask { candidate, rest }
     }
@@ -1989,29 +2517,6 @@ fn same_text(left: &str, right: &str) -> (same: bool)
         vstd::utf8::encode_utf8_decode_utf8(right@);
     }
     true
-}
-
-/// Whether an event ID is among those seen.
-fn seen_before(events: &[String], event: &str) -> (r: bool)
-    ensures
-        r == texts(events@).contains(event@),
-{
-    let mut at: usize = 0;
-    while at < events.len()
-        invariant
-            at <= events@.len(),
-            forall|i: int| 0 <= i < at ==> (#[trigger] texts(events@)[i]) != event@,
-        decreases events@.len() - at,
-    {
-        if same_text(events[at].as_str(), event) {
-            proof {
-                assert(texts(events@)[at as int] == event@);
-            }
-            return true;
-        }
-        at += 1;
-    }
-    false
 }
 
 /// An account that the list names twice, if there is one.
@@ -2353,6 +2858,73 @@ fn key_listed(keys: &[ReceivedKey], row: &PendingRow) -> (r: bool)
     false
 }
 
+/// Whether an event ID is among those seen.
+fn seen_before(events: &[String], event: &str) -> (r: bool)
+    ensures
+        r == texts(events@).contains(event@),
+{
+    let mut at: usize = 0;
+    while at < events.len()
+        invariant
+            at <= events@.len(),
+            forall|i: int| 0 <= i < at ==> (#[trigger] texts(events@)[i]) != event@,
+        decreases events@.len() - at,
+    {
+        if same_text(events[at].as_str(), event) {
+            proof {
+                assert(texts(events@)[at as int] == event@);
+            }
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Whether the own client's answer is known to lack a key (KS-33).
+fn own_lacks_key(own: OwnDecryption) -> (r: bool)
+    ensures
+        r == spec_own_lacks_key(own),
+{
+    match own {
+        OwnDecryption::Failed(reason) => pool_eligible(reason),
+        OwnDecryption::Decrypted | OwnDecryption::Unknown => false,
+    }
+}
+
+/// Whether another account than the requester, whose entry is `rp`, is
+/// listed in the requester's profile (KS-45).
+fn profile_mate(members: &[PoolMember], requester: AcctId, rp: usize) -> (r: bool)
+    requires
+        rp < members@.len(),
+        members_model(members@)[rp as int].acct == requester,
+    ensures
+        r <==> exists|j: int| #[trigger]
+            shares_profile(members_model(members@), requester, rp as int, j),
+{
+    let ghost ms = members_model(members@);
+    for j in it: 0..members.len()
+        invariant
+            rp < members@.len(),
+            ms == members_model(members@),
+            ms[rp as int].acct == requester,
+            forall|x: int|
+                #![trigger shares_profile(ms, requester, rp as int, x)]
+                0 <= x < it.index() ==> !shares_profile(ms, requester, rp as int, x),
+    {
+        if !members[j].acct.same(requester) && same_text(
+            members[j].profile.as_str(),
+            members[rp].profile.as_str(),
+        ) {
+            proof {
+                assert(shares_profile(ms, requester, rp as int, j as int));
+            }
+            return true;
+        }
+    }
+    false
+}
+
 /// Decides whether the pool takes a row that could not be decrypted, from
 /// the reason the requesting account's own client gave.
 ///
@@ -2457,6 +3029,85 @@ pub fn permit(f: &PoolFacts, decrypter: AcctId, room: RoomId) -> (r: Option<KeyP
         Some(KeyPoolPermit { requester: f.requester, decrypter, room, _issued: Ghost(f@) })
     } else {
         None
+    }
+}
+
+/// Issues the permit for the requester of `f` to read its own client's
+/// answer for its rows of `room` again (`Room::decrypt_event` in its own
+/// client). `keys_live` is whether the requester's room-key stream is live:
+/// subscribed (`room_keys_received_stream` gave a stream) and not ended
+/// since.
+///
+/// KS-45: the answer is a permit exactly when the pool is on for the
+/// requester's profile, another account of that profile is registered,
+/// signed in or not, and `keys_live`; the permit names the requester of
+/// `f` and `room`. So with the pool off, for an account alone in its
+/// profile, and while a key that changes an answer could not reach the
+/// pool, nothing is decrypted again in the own client: every row the pool
+/// took keeps the answer `Unknown`, and a sight is given only what the
+/// client already holds ([`SeenRows::sight`]). Whether a permit is issued
+/// does not depend on `room`, so it is a fact of the account; the shell
+/// treats each change of it between none and a permit as a lag of the
+/// account's room-key stream ([`reread_targets`]). Every requester with a
+/// candidate may be read
+/// (`lemma_ks45_a_requester_with_a_candidate_may_be_read`). KS-28: no
+/// precondition and no panic.
+pub fn own_read(f: &PoolFacts, room: RoomId, keys_live: bool) -> (r: Option<OwnReadPermit>)
+    ensures
+        r is Some <==> spec_reads_own(f@, keys_live),
+        // KS-45. The rule in the terms of its arguments.
+        r is Some <==> f@.enabled && keys_live && exists|i: int, j: int|
+            0 <= i < f@.members.len() && 0 <= j < f@.members.len() && (
+            #[trigger] f@.members[i]).acct == f@.requester && (#[trigger] f@.members[j]).acct
+                != f@.requester && f@.members[j].profile == f@.members[i].profile,
+        !f@.enabled || !keys_live ==> r is None,
+        r matches Some(p) ==> {
+            &&& p@ == OwnReadModel { requester: f@.requester, room: room.text() }
+            &&& p.issued_under() == f@
+            &&& p.issued_live() == keys_live
+            &&& own_read_ok(p@, f@, keys_live)
+        },
+{
+    proof {
+        use_type_invariant(f);
+    }
+    proof {
+        lemma_reads_own_in_terms_of_the_entries(f@, keys_live);
+    }
+    if !(f.enabled && keys_live) {
+        return None;
+    }
+    let members = f.members.as_slice();
+    let ghost ms = members_model(members@);
+    match find_member(members, f.requester) {
+        None => None,
+        Some(rp) => {
+            let mate = profile_mate(members, f.requester, rp);
+            proof {
+                // The requester's entry is `rp` alone, so a mate of any of
+                // its entries is a mate of `rp`.
+                assert forall|i: int, j: int| #[trigger]
+                    shares_profile(ms, f@.requester, i, j) implies shares_profile(
+                    ms,
+                    f@.requester,
+                    rp as int,
+                    j,
+                ) by {
+                    if i < rp as int {
+                        assert(ms[i].acct != ms[rp as int].acct);
+                    } else if i > rp as int {
+                        assert(ms[rp as int].acct != ms[i].acct);
+                    }
+                }
+            }
+            if mate {
+                Some(
+                    OwnReadPermit { requester: f.requester, room, _issued: Ghost((f@, keys_live)) },
+                )
+            } else {
+                None
+            }
+        },
     }
 }
 
@@ -2585,7 +3236,11 @@ impl SessionFetch {
     /// session's record afterwards. `self` is the record of the row's room
     /// and session, `plan` the plan the account's client was built with,
     /// `reason` why the account's own client could not decrypt the row, and
-    /// `first_sight` the answer of [`SeenRows::sight`] for the row.
+    /// `first_sight` the answer of [`SeenRows::sight`] for the row: whether
+    /// this sight took it up, which only the row's first sight with a known
+    /// answer of the own client can (KS-30, since 2026-12-19). `reason` is
+    /// that answer's reason; the shell asks only for a sight whose answer is
+    /// a failure.
     ///
     /// KS-42: the fetch goes out exactly when KS-25 allows it (the
     /// account's own row, under a plan with the own-row fetch; never a
@@ -2854,48 +3509,86 @@ pub fn retry_all(f: &ProfileFacts, candidate: AcctId, pending: &[PendingRow]) ->
     out
 }
 
-/// Decides whether the result a row has stays: `by` is the account that
+/// Decides whether a result for a row stays: `by` is the account that
 /// decrypted the row for the requester of `f`, whether the requester shows
-/// the result or its trust requirement hides it. The coordinator asks for
-/// every such row whenever an account stops, the server rejects an account's
-/// token, or `key_pool.enabled` changes (a start adds candidates and drops
-/// none), with facts built then: [`ActorRecord::step`] and [`pool_switch`]
-/// say when.
-/// On `false` it drops the result at once and asks for the row again, of
-/// every candidate.
+/// the result or its trust requirement hides it, and `own` is what the
+/// requester's own client last answered for the row (its
+/// [`OwnRecord::own`]). The coordinator asks when a result comes back from
+/// `by`, before it records it or keeps its plaintext; for every row with a
+/// result whenever an account stops, the server rejects an account's token,
+/// or `key_pool.enabled` changes (a start adds candidates and drops none),
+/// with facts built then ([`ActorRecord::step`] and [`pool_switch`] say
+/// when); and for a row whenever its record changes ([`OwnRecord::key_came`],
+/// [`OwnRecord::shown`], [`OwnRecord::answered`]). On `false` it does not
+/// record a result that came back, and drops a result it holds at once, with
+/// its plaintext; a row that lacks a key is then asked again of every
+/// candidate, and any other row waits for nothing ([`row_pending`]), so
+/// that ask names nobody.
 ///
 /// KS-32: the answer is `true` exactly while `by` is a candidate for the
 /// requester, which is exactly while [`permit`] would issue a permit to `by`
-/// for the requester, whatever the room. KS-28: no precondition and no panic.
-pub fn keeps_result(f: &PoolFacts, by: AcctId) -> (keep: bool)
+/// for the requester, whatever the room, and the requester's own client is
+/// known to lack the row's key (KS-33). A row the requester shows itself,
+/// refused itself, or has no known answer for keeps no result: the
+/// account's own key wins, its refusal wins, and a key whose effect is not
+/// yet read leaves nothing pooled. KS-28: no precondition and no panic.
+pub fn keeps_result(f: &PoolFacts, by: AcctId, own: OwnDecryption) -> (keep: bool)
     ensures
-        keep == is_candidate(f@, by),
-        keep <==> candidate_set(f@).contains(by),
+        keep == spec_keeps_result(f@, by, own),
+        // KS-32. The rule in the terms of its arguments.
+        keep <==> candidate_set(f@).contains(by) && (own == OwnDecryption::Failed(
+            UtdReason::MissingSession,
+        ) || own == OwnDecryption::Failed(UtdReason::UnknownIndex)),
+        keep ==> is_candidate(f@, by),
+        // KS-32 over KS-33. No result stays for a row the requester refused
+        // itself, shows itself, or has no known answer for, whoever
+        // decrypted it.
+        own == OwnDecryption::Failed(UtdReason::SenderNotTrusted) || own == OwnDecryption::Failed(
+            UtdReason::Other,
+        ) || own is Decrypted || own is Unknown ==> !keep,
+        // KS-32, kept. While the requester lacks the key, the result stays
+        // exactly while its decrypter is a candidate.
+        spec_own_lacks_key(own) ==> (keep <==> is_candidate(f@, by)),
         listed_once(f@.members),
 {
     proof {
         use_type_invariant(f);
     }
-    check_candidate(f.members.as_slice(), f.enabled, f.requester, by)
+    check_candidate(f.members.as_slice(), f.enabled, f.requester, by) && own_lacks_key(own)
 }
 
-/// Decides how a row stands. `own_undecryptable` is whether the account's
-/// own client holds the row as undecryptable now, and `result` is what the
-/// pool holds for it.
+/// Decides how a row stands. `own` is what the account's own client last
+/// answered for the row: it shows it, why it could not decrypt it, or no
+/// answer known. `result` is what the pool holds for it.
 ///
-/// KS-33: a row the account's own client does not hold as undecryptable is
-/// `Own`, whatever the pool holds, so the account's own decryption wins.
-/// Otherwise the row is `Pooled` for a shown result, `Hidden` for a hidden
-/// one and `Waiting` for none. KS-28: no precondition and no panic.
-pub fn row_standing(own_undecryptable: bool, result: PoolResult) -> (standing: RowStanding)
+/// KS-33: a row the account's own client shows is `Own`, whatever the pool
+/// holds, so the account's own decryption wins. A row it refused itself,
+/// for sender trust or for any reason a key does not cure (KS-29), is `Own`
+/// too, whatever the pool holds: it shows as the account's own client shows
+/// it, undecryptable, so the account's own refusal wins and no other
+/// account's laxer view of the sender overrides it. So is a row whose answer
+/// is not known. Otherwise the row is known to lack a key and is `Pooled`
+/// for a shown result, `Hidden` for a hidden one and `Waiting` for none.
+/// KS-28: no precondition and no panic.
+pub fn row_standing(own: OwnDecryption, result: PoolResult) -> (standing: RowStanding)
     ensures
-        standing == spec_row_standing(own_undecryptable, result),
-        standing is Own <==> !own_undecryptable,
-        standing is Pooled <==> own_undecryptable && result is Shown,
-        standing is Hidden <==> own_undecryptable && result is Hidden,
-        standing is Waiting <==> own_undecryptable && result is Nothing,
+        standing == spec_row_standing(own, result),
+        // KS-33. The rule in the terms of its arguments.
+        standing is Own <==> !(own == OwnDecryption::Failed(UtdReason::MissingSession) || own
+            == OwnDecryption::Failed(UtdReason::UnknownIndex)),
+        // KS-33 (K-3). A refused row, and a row whose answer is not known,
+        // never stands as pooled, whatever the pool holds.
+        own == OwnDecryption::Failed(UtdReason::SenderNotTrusted) || own == OwnDecryption::Failed(
+            UtdReason::Other,
+        ) || own is Decrypted || own is Unknown ==> standing == RowStanding::Own,
+        standing is Pooled <==> (own == OwnDecryption::Failed(UtdReason::MissingSession) || own
+            == OwnDecryption::Failed(UtdReason::UnknownIndex)) && result is Shown,
+        standing is Hidden <==> (own == OwnDecryption::Failed(UtdReason::MissingSession) || own
+            == OwnDecryption::Failed(UtdReason::UnknownIndex)) && result is Hidden,
+        standing is Waiting <==> (own == OwnDecryption::Failed(UtdReason::MissingSession) || own
+            == OwnDecryption::Failed(UtdReason::UnknownIndex)) && result is Nothing,
 {
-    if own_undecryptable {
+    if own_lacks_key(own) {
         match result {
             PoolResult::Nothing => RowStanding::Waiting,
             PoolResult::Shown => RowStanding::Pooled,
@@ -2910,23 +3603,157 @@ pub fn row_standing(own_undecryptable: bool, result: PoolResult) -> (standing: R
 /// [`retry_targets`] and [`retry_all`] are asked about, and whether a
 /// candidate is asked for it at all.
 ///
-/// KS-33: the answer is `true` exactly when nothing shows the row: the
-/// account's own client holds it as undecryptable, and the pool shows no
-/// result for it. So a row whose result the account's trust requirement
-/// hides keeps waiting, and a row the account decrypted itself never does.
-/// KS-28: no precondition and no panic.
-pub fn row_pending(own_undecryptable: bool, result: PoolResult) -> (pending: bool)
+/// KS-33: the answer is `true` exactly when the row lacks a key and nothing
+/// shows it: the account's own client last answered a missing session or an
+/// unknown message index for it, and the pool shows no result for it. So a
+/// row whose result the account's trust requirement hides keeps waiting,
+/// and a row the account shows itself or refused itself, or whose answer is
+/// not known, never does. KS-28: no precondition and no panic.
+pub fn row_pending(own: OwnDecryption, result: PoolResult) -> (pending: bool)
     ensures
-        pending == spec_row_pending(own_undecryptable, result),
-        pending <==> own_undecryptable && !(result is Shown),
-        pending <==> spec_row_standing(own_undecryptable, result) is Waiting || spec_row_standing(
-            own_undecryptable,
+        pending == spec_row_pending(own, result),
+        // KS-33. The rule in the terms of its arguments.
+        pending <==> (own == OwnDecryption::Failed(UtdReason::MissingSession) || own
+            == OwnDecryption::Failed(UtdReason::UnknownIndex)) && !(result is Shown),
+        pending <==> spec_row_standing(own, result) is Waiting || spec_row_standing(
+            own,
             result,
         ) is Hidden,
-        own_undecryptable && result is Hidden ==> pending,
-        !own_undecryptable ==> !pending,
+        own == OwnDecryption::Failed(UtdReason::MissingSession) && result is Hidden ==> pending,
+        own is Decrypted || own is Unknown ==> !pending,
+        own == OwnDecryption::Failed(UtdReason::SenderNotTrusted) || own == OwnDecryption::Failed(
+            UtdReason::Other,
+        ) ==> !pending,
 {
-    own_undecryptable && !matches!(result, PoolResult::Shown)
+    own_lacks_key(own) && !matches!(result, PoolResult::Shown)
+}
+
+/// Decides which of the rows the pool took are asked about again of the
+/// own client of `received_by`, the account that received `keys`. In the
+/// step that handles the keys, under the pool's lock, with `rows` as they
+/// are in that step, the shell calls [`OwnRecord::key_came`] on the record
+/// of each row named and asks [`keeps_result`] for it (which then drops any
+/// result); then it reads that client's answer for the row, from the
+/// record's new [`OwnRecord::epoch`], and gives it to
+/// [`OwnRecord::answered`], under an [`OwnReadPermit`]; when [`own_read`]
+/// gives none it reads nothing and the row keeps
+/// [`OwnDecryption::Unknown`]. `lagged` is whether which keys came is not
+/// known: the account's room-key stream lost batches, or [`own_read`]'s
+/// answer for the account changed between none and a permit (the stream
+/// was subscribed or ended; the pool turned on or off for its profile; its
+/// only other account of the profile was registered or the last one
+/// removed). An account joining or leaving a profile whose accounts
+/// already had another is no lag. `rows` is
+/// every row the pool took, of every requester, waiting or not, each with
+/// its record's [`OwnRecord::own`]. The answer holds places in `rows`.
+///
+/// KS-43: the answer holds exactly the rows of `received_by` itself that its
+/// own client does not show and whose room and session are among the keys,
+/// or whose last answer is not known, or every such row when the stream
+/// lagged; each once and in the order of `rows`. So a key that makes the
+/// account's own client refuse a row it lacked a key for, above all for
+/// sender trust, reaches the pool: the matrix-sdk 0.20.0 event cache keeps
+/// the reason it stored before. A row whose last read gave no answer is
+/// read again at the account's next keys. A row the own client shows is
+/// never read again. It never names a row of another account, whose own
+/// client the key did not reach ([`retry_targets`] names those). KS-28: no
+/// precondition and no panic.
+pub fn reread_targets(
+    received_by: AcctId,
+    keys: &[ReceivedKey],
+    lagged: bool,
+    rows: &[TakenRow],
+) -> (r: Vec<usize>)
+    ensures
+        forall|i: usize|
+            #![trigger r@.contains(i)]
+            r@.contains(i) <==> (i < rows@.len() && spec_reread(
+                received_by,
+                keys_model(keys@),
+                lagged,
+                rows@[i as int].row@,
+                rows@[i as int].own,
+            )),
+        // KS-43. The rule in the terms of its arguments.
+        forall|i: usize|
+            #![trigger r@.contains(i)]
+            r@.contains(i) <==> (i < rows@.len() && rows@[i as int].row.requester == received_by
+                && !(rows@[i as int].own is Decrypted) && (lagged || rows@[i as int].own is Unknown
+                || exists|k: int|
+                0 <= k < keys@.len() && (#[trigger] keys@[k]).room.text()
+                    == rows@[i as int].row.room.text() && keys@[k].session@
+                    == rows@[i as int].row.session@)),
+        // KS-43. No row of another account, and no row the own client shows.
+        forall|i: usize|
+            #![trigger r@.contains(i)]
+            i < rows@.len() && (rows@[i as int].row.requester != received_by
+                || rows@[i as int].own is Decrypted) ==> !r@.contains(i),
+        forall|a: int, b: int| 0 <= a < b < r@.len() ==> r@[a] < r@[b],
+{
+    let ghost km = keys_model(keys@);
+    let mut out: Vec<usize> = Vec::new();
+    let mut i: usize = 0;
+    while i < rows.len()
+        invariant
+            i <= rows@.len(),
+            km == keys_model(keys@),
+            forall|a: int|
+                0 <= a < out@.len() ==> (#[trigger] out@[a]) < i && spec_reread(
+                    received_by,
+                    km,
+                    lagged,
+                    rows@[out@[a] as int].row@,
+                    rows@[out@[a] as int].own,
+                ),
+            forall|x: int|
+                0 <= x < i && spec_reread(
+                    received_by,
+                    km,
+                    lagged,
+                    (#[trigger] rows@[x]).row@,
+                    rows@[x].own,
+                ) ==> out@.contains(x as usize),
+            forall|a: int, b: int|
+                0 <= a < b < out@.len() ==> #[trigger] out@[a] < #[trigger] out@[b],
+        decreases rows@.len() - i,
+    {
+        let taken = &rows[i];
+        let shown = matches!(taken.own, OwnDecryption::Decrypted);
+        let unknown = matches!(taken.own, OwnDecryption::Unknown);
+        if taken.row.requester.same(received_by) && !shown && (lagged || unknown || key_listed(
+            keys,
+            &taken.row,
+        )) {
+            proof {
+                assert forall|x: int|
+                    0 <= x < i && spec_reread(
+                        received_by,
+                        km,
+                        lagged,
+                        (#[trigger] rows@[x]).row@,
+                        rows@[x].own,
+                    ) implies out@.push(i).contains(x as usize) by {
+                    let a = choose|a: int| 0 <= a < out@.len() && out@[a] == x as usize;
+                    assert(out@.push(i)[a] == x as usize);
+                }
+                assert(out@.push(i)[out@.len() as int] == i);
+            }
+            out.push(i);
+        }
+        i += 1;
+    }
+    proof {
+        assert forall|i: usize| #![trigger rows@[i as int]] i < rows@.len() implies key_received(
+            km,
+            rows@[i as int].row@,
+        ) <==> exists|k: int|
+            0 <= k < keys@.len() && (#[trigger] keys@[k]).room.text()
+                == rows@[i as int].row.room.text() && keys@[k].session@
+                == rows@[i as int].row.session@ by {
+            lemma_key_received_of_the_keys(keys@, rows@[i as int].row@);
+        }
+    }
+    out
 }
 
 /// Decides whether an action on a row asks the user first, given what
@@ -2970,18 +3797,24 @@ pub fn asks_first(action: RowAction, row: Provenance, confirm: ConfirmRead) -> (
 /// Decides whose keys decrypted what a row shows, for [`needs_confirmation`].
 ///
 /// KS-33: the answer is `Pooled` exactly when the row stands as pooled: the
-/// account's own client holds it as undecryptable and the pool shows a
-/// result. A row the account decrypted itself is `Own` even while the pool
-/// still holds a result for it, and so is a hidden or a waiting row. KS-28:
-/// no precondition and no panic.
-pub fn row_provenance(own_undecryptable: bool, result: PoolResult) -> (provenance: Provenance)
+/// account's own client last answered a missing session or an unknown
+/// message index for it and the pool shows a result. A row the account shows
+/// itself is `Own` even while the pool still holds a result for it, and so
+/// is a row it refused itself, a row whose answer is not known, and a hidden
+/// or a waiting row. KS-28: no precondition and no panic.
+pub fn row_provenance(own: OwnDecryption, result: PoolResult) -> (provenance: Provenance)
     ensures
-        provenance == spec_row_provenance(own_undecryptable, result),
-        provenance is Pooled <==> own_undecryptable && result is Shown,
-        provenance is Pooled <==> spec_row_standing(own_undecryptable, result) is Pooled,
-        !own_undecryptable ==> provenance is Own,
+        provenance == spec_row_provenance(own, result),
+        // KS-33. The rule in the terms of its arguments.
+        provenance is Pooled <==> (own == OwnDecryption::Failed(UtdReason::MissingSession) || own
+            == OwnDecryption::Failed(UtdReason::UnknownIndex)) && result is Shown,
+        provenance is Pooled <==> spec_row_standing(own, result) is Pooled,
+        own is Decrypted || own is Unknown ==> provenance is Own,
+        own == OwnDecryption::Failed(UtdReason::SenderNotTrusted) || own == OwnDecryption::Failed(
+            UtdReason::Other,
+        ) ==> provenance is Own,
 {
-    if own_undecryptable && matches!(result, PoolResult::Shown) {
+    if own_lacks_key(own) && matches!(result, PoolResult::Shown) {
         Provenance::Pooled
     } else {
         Provenance::Own
@@ -3813,13 +4646,13 @@ pub proof fn lemma_ks41_cases()
 /// row as the pool's bookkeeping gives it (KS-33): an action asks exactly
 /// when the pool shows the row, the action is no read receipt and the read
 /// is not `allow`, so a row that waits, a hidden one and one the account
-/// decrypted itself ask under no read.
+/// decrypted or refused itself ask under no read.
 pub proof fn lemma_ks41_the_setting_only_takes_asking_away(
     action: RowAction,
     row: Provenance,
     confirm: ConfirmRead,
     other: ConfirmRead,
-    own_undecryptable: bool,
+    own: OwnDecryption,
     result: PoolResult,
 )
     ensures
@@ -3836,9 +4669,12 @@ pub proof fn lemma_ks41_the_setting_only_takes_asking_away(
         confirm != ConfirmRead::Value(PoolConfirm::Allow) && other != ConfirmRead::Value(
             PoolConfirm::Allow,
         ) ==> spec_asks_first(action, row, confirm) == spec_asks_first(action, row, other),
-        spec_asks_first(action, spec_row_provenance(own_undecryptable, result), confirm) <==> (
-        spec_row_standing(own_undecryptable, result) is Pooled && !(action is ReadReceipt)
-            && confirm != ConfirmRead::Value(PoolConfirm::Allow)),
+        spec_asks_first(action, spec_row_provenance(own, result), confirm) <==> (spec_row_standing(
+            own,
+            result,
+        ) is Pooled && !(action is ReadReceipt) && confirm != ConfirmRead::Value(
+            PoolConfirm::Allow,
+        )),
 {
 }
 
@@ -4027,21 +4863,25 @@ pub proof fn lemma_ks42_one_fetch_at_a_time_and_again_only_at_a_new_row(
 {
 }
 
-/// KS-42 over KS-30. A row fetches at most once in a run: its second sight
-/// is not a first one (`SeenRows::sight`), and a sight that is not the
-/// first fetches nothing and leaves the record as it was, whatever the
-/// record, the plan and the reason.
+/// KS-42 over KS-30. A row fetches at most once in a run: once a sight of
+/// it had a known answer, no later sight takes it up (`SeenRows::sight`),
+/// and a sight that does not take its row up fetches nothing and leaves the
+/// record as it was, whatever the record, the plan and the reason.
 pub proof fn lemma_ks42_a_row_fetches_at_most_once(
     seen: Seq<Seq<char>>,
     event: Seq<char>,
+    first: OwnDecryption,
+    later: OwnDecryption,
     record: SessionFetch,
     plan: DownloadPlan,
     cause: FetchCause,
     reason: UtdReason,
 )
+    requires
+        !(first is Unknown),
     ensures
         ({
-            let again = spec_sight(spec_sight(seen, event).0, event).1;
+            let again = spec_sight(spec_sight(seen, event, first).0, event, later).1;
             &&& !again
             &&& spec_row_seen(record, plan, cause, reason, again) == FetchStep {
                 record,
@@ -4049,8 +4889,8 @@ pub proof fn lemma_ks42_a_row_fetches_at_most_once(
             }
         }),
 {
-    // KS-30: the second sight of a row is not a first one.
-    lemma_ks30_a_sight_takes_up_an_unseen_row(seen, event);
+    // KS-30: after a sight with a known answer the row is seen.
+    lemma_ks30_a_sight_takes_up_an_unseen_row(seen, event, first, later);
 }
 
 /// KS-26. Token integrity: under the facts a permit was issued under, its
@@ -4120,21 +4960,41 @@ pub proof fn lemma_ks29_only_rows_that_lack_a_key_are_pooled(reason: UtdReason)
 {
 }
 
-/// The place of the first sight of the row that sight `i` shows.
-proof fn lemma_first_sight(sights: Seq<Seq<char>>, i: int) -> (first: int)
-    requires
-        0 <= i < sights.len(),
+/// KS-45. Whether the own read is allowed, with the two entries written out.
+proof fn lemma_reads_own_in_terms_of_the_entries(f: PoolModel, keys_live: bool)
     ensures
-        0 <= first <= i,
-        sights[first] == sights[i],
-        forall|j: int| 0 <= j < first ==> (#[trigger] sights[j]) != sights[i],
-    decreases i,
+        spec_reads_own(f, keys_live) <==> f.enabled && keys_live && exists|i: int, j: int|
+            0 <= i < f.members.len() && 0 <= j < f.members.len() && (#[trigger] f.members[i]).acct
+                == f.requester && (#[trigger] f.members[j]).acct != f.requester
+                && f.members[j].profile == f.members[i].profile,
 {
-    if exists|j: int| 0 <= j < i && (#[trigger] sights[j]) == sights[i] {
-        let j = choose|j: int| 0 <= j < i && (#[trigger] sights[j]) == sights[i];
-        lemma_first_sight(sights, j)
-    } else {
-        i
+    if exists|i: int, j: int|
+        0 <= i < f.members.len() && 0 <= j < f.members.len() && (#[trigger] f.members[i]).acct
+            == f.requester && (#[trigger] f.members[j]).acct != f.requester && f.members[j].profile
+            == f.members[i].profile {
+        let (i, j) = choose|i: int, j: int|
+            0 <= i < f.members.len() && 0 <= j < f.members.len() && (#[trigger] f.members[i]).acct
+                == f.requester && (#[trigger] f.members[j]).acct != f.requester
+                && f.members[j].profile == f.members[i].profile;
+        assert(shares_profile(f.members, f.requester, i, j));
+    }
+}
+
+/// KS-43. A row's room and session are among the received keys exactly
+/// when one of the keys names them.
+proof fn lemma_key_received_of_the_keys(keys: Seq<ReceivedKey>, row: RowModel)
+    ensures
+        key_received(keys_model(keys), row) <==> exists|k: int|
+            0 <= k < keys.len() && (#[trigger] keys[k]).room.text() == row.room && keys[k].session@
+                == row.session,
+{
+    if exists|k: int|
+        0 <= k < keys.len() && (#[trigger] keys[k]).room.text() == row.room && keys[k].session@
+            == row.session {
+        let k = choose|k: int|
+            0 <= k < keys.len() && (#[trigger] keys[k]).room.text() == row.room && keys[k].session@
+                == row.session;
+        assert(key_matches(keys_model(keys)[k], row));
     }
 }
 
@@ -4151,110 +5011,269 @@ proof fn lemma_every_row_has_its_key(rows: Seq<RowModel>)
     }
 }
 
-/// A sight of a run takes its row up exactly when no earlier sight showed
-/// that row.
-proof fn lemma_taken_up_exactly_when_not_shown_before(sights: Seq<Seq<char>>, i: int)
-    requires
-        0 <= i < sights.len(),
+/// KS-30. One sight: a sight whose answer is not known changes nothing and
+/// takes nothing up. A sight of a row seen before changes nothing and takes
+/// nothing up. A sight of a row not seen before, with a known answer, adds
+/// the row after the others, and takes it up exactly when the answer is a
+/// missing session or an unknown message index; a row the own client shows
+/// or refused is added and not taken up. After a sight with a known answer
+/// the row is seen, so no later sight takes it up, whatever its answer. A
+/// list that held each row once still does.
+pub proof fn lemma_ks30_a_sight_takes_up_an_unseen_row(
+    seen: Seq<Seq<char>>,
+    event: Seq<char>,
+    own: OwnDecryption,
+    later: OwnDecryption,
+)
     ensures
-        taken_up_at(sights, i) <==> forall|j: int|
-            0 <= j < i ==> (#[trigger] sights[j]) != sights[i],
-{
-    let earlier = sights.take(i);
-    lemma_ks30_the_rows_seen_are_the_rows_of_the_sights(earlier);
-    if exists|j: int| 0 <= j < i && (#[trigger] sights[j]) == sights[i] {
-        let j = choose|j: int| 0 <= j < i && (#[trigger] sights[j]) == sights[i];
-        assert(earlier[j] == sights[i]);
-    }
-}
-
-/// KS-30. One sight: a row is taken up exactly when it was not seen before,
-/// and it is seen afterwards. A row seen before changes nothing, a row not
-/// seen before is added after the others, and a second sight straight after
-/// the first is not taken up. A list that held each row once still does.
-pub proof fn lemma_ks30_a_sight_takes_up_an_unseen_row(seen: Seq<Seq<char>>, event: Seq<char>)
-    ensures
-        spec_sight(seen, event).1 <==> !seen.contains(event),
-        spec_sight(seen, event).0 == (if seen.contains(event) {
+        spec_sight(seen, event, own).1 <==> !seen.contains(event) && (own == OwnDecryption::Failed(
+            UtdReason::MissingSession,
+        ) || own == OwnDecryption::Failed(UtdReason::UnknownIndex)),
+        spec_sight(seen, event, own).0 == (if seen.contains(event) || own is Unknown {
             seen
         } else {
             seen.push(event)
         }),
-        spec_sight(seen, event).0.contains(event),
-        !spec_sight(spec_sight(seen, event).0, event).1,
-        seen.no_duplicates() ==> spec_sight(seen, event).0.no_duplicates(),
+        !(own is Unknown) ==> spec_sight(seen, event, own).0.contains(event),
+        !(own is Unknown) ==> !spec_sight(spec_sight(seen, event, own).0, event, later).1,
+        own is Unknown ==> spec_sight(seen, event, own) == (seen, false),
+        own is Decrypted ==> !spec_sight(seen, event, own).1,
+        seen.no_duplicates() ==> spec_sight(seen, event, own).0.no_duplicates(),
 {
     assert(seen.push(event)[seen.len() as int] == event);
 }
 
-/// KS-30. A run of sights, from an asker that had seen none: the rows seen
-/// after it are the rows of its sights, each held once, and one more sight
-/// extends the run by one step.
-pub proof fn lemma_ks30_the_rows_seen_are_the_rows_of_the_sights(sights: Seq<Seq<char>>)
+/// KS-30. The rows seen after a run are the rows of its sights with a known
+/// answer, each held once.
+proof fn lemma_seen_after_a_run(sights: Seq<(Seq<char>, OwnDecryption)>)
     ensures
-        seen_after(Seq::<Seq<char>>::empty()) == Seq::<Seq<char>>::empty(),
         seen_after(sights).no_duplicates(),
         forall|e: Seq<char>|
             #![trigger seen_after(sights).contains(e)]
-            #![trigger sights.contains(e)]
-            seen_after(sights).contains(e) <==> sights.contains(e),
-        forall|event: Seq<char>| #[trigger]
-            seen_after(sights.push(event)) == spec_sight(seen_after(sights), event).0,
+            seen_after(sights).contains(e) <==> exists|j: int|
+                0 <= j < sights.len() && (#[trigger] sights[j]).0 == e && !(sights[j].1 is Unknown),
     decreases sights.len(),
 {
-    assert forall|event: Seq<char>| #[trigger]
-        seen_after(sights.push(event)) == spec_sight(seen_after(sights), event).0 by {
-        assert(sights.push(event).drop_last() =~= sights);
-    }
     if sights.len() > 0 {
         let rest = sights.drop_last();
         let last = sights.last();
         let before = seen_after(rest);
-        lemma_ks30_the_rows_seen_are_the_rows_of_the_sights(rest);
+        lemma_seen_after_a_run(rest);
+        if !(last.1 is Unknown) && !before.contains(last.0) {
+            assert(before.push(last.0)[before.len() as int] == last.0);
+        }
         assert forall|e: Seq<char>|
             #![trigger seen_after(sights).contains(e)]
-            #![trigger sights.contains(e)]
-            seen_after(sights).contains(e) <==> sights.contains(e) by {
-            if sights.contains(e) {
-                let k = choose|k: int| 0 <= k < sights.len() && sights[k] == e;
-                if k < rest.len() {
-                    assert(rest[k] == e);
+            seen_after(sights).contains(e) <==> exists|j: int|
+                0 <= j < sights.len() && (#[trigger] sights[j]).0 == e && !(
+                sights[j].1 is Unknown) by {
+            if exists|j: int|
+                0 <= j < sights.len() && (#[trigger] sights[j]).0 == e && !(
+                sights[j].1 is Unknown) {
+                let j = choose|j: int|
+                    0 <= j < sights.len() && (#[trigger] sights[j]).0 == e && !(
+                    sights[j].1 is Unknown);
+                if j < rest.len() {
+                    assert(rest[j] == sights[j]);
                 }
             }
-            if !before.contains(last) {
-                assert(before.push(last)[before.len() as int] == last);
-                if before.contains(e) {
-                    let k = choose|k: int| 0 <= k < before.len() && before[k] == e;
-                    assert(before.push(last)[k] == e);
-                }
+            if !(last.1 is Unknown) && !before.contains(last.0) && before.contains(e) {
+                let k = choose|k: int| 0 <= k < before.len() && before[k] == e;
+                assert(before.push(last.0)[k] == e);
             }
         }
     }
 }
 
-/// KS-30. Ask once: over a run of sights from an asker that had seen none,
-/// a sight takes its row up exactly when no earlier sight showed that row.
-/// So no later sight of the row is taken up, and every row shown is taken up
-/// at one sight, its first.
-pub proof fn lemma_ks30_a_row_is_taken_up_at_its_first_sight_alone(sights: Seq<Seq<char>>, i: int)
+/// A sight of a run takes its row up exactly when its answer lacks a key and
+/// no earlier sight of that row had a known answer.
+proof fn lemma_taken_up_at(sights: Seq<(Seq<char>, OwnDecryption)>, i: int)
     requires
         0 <= i < sights.len(),
     ensures
-        taken_up_at(sights, i) <==> forall|j: int|
-            0 <= j < i ==> (#[trigger] sights[j]) != sights[i],
-        forall|k: int|
-            #![trigger taken_up_at(sights, k)]
-            i < k < sights.len() && sights[k] == sights[i] ==> !taken_up_at(sights, k),
-        exists|j: int| 0 <= j <= i && sights[j] == sights[i] && #[trigger] taken_up_at(sights, j),
+        taken_up_at(sights, i) <==> spec_own_lacks_key(sights[i].1) && forall|j: int|
+            0 <= j < i ==> !((#[trigger] sights[j]).0 == sights[i].0 && !(sights[j].1 is Unknown)),
 {
-    lemma_taken_up_exactly_when_not_shown_before(sights, i);
+    let earlier = sights.take(i);
+    lemma_seen_after_a_run(earlier);
+    if exists|j: int|
+        0 <= j < i && (#[trigger] sights[j]).0 == sights[i].0 && !(sights[j].1 is Unknown) {
+        let j = choose|j: int|
+            0 <= j < i && (#[trigger] sights[j]).0 == sights[i].0 && !(sights[j].1 is Unknown);
+        assert(earlier[j] == sights[j]);
+    }
+}
+
+/// KS-30. A run of sights, from an asker that had seen none: the rows seen
+/// after it are the rows of its sights whose answer was known, each held
+/// once, and one more sight extends the run by one step. A run whose
+/// answers were none of them known has seen nothing.
+pub proof fn lemma_ks30_the_rows_seen_are_the_rows_of_the_sights(
+    sights: Seq<(Seq<char>, OwnDecryption)>,
+)
+    ensures
+        seen_after(Seq::<(Seq<char>, OwnDecryption)>::empty()) == Seq::<Seq<char>>::empty(),
+        seen_after(sights).no_duplicates(),
+        forall|e: Seq<char>|
+            #![trigger seen_after(sights).contains(e)]
+            seen_after(sights).contains(e) <==> exists|j: int|
+                0 <= j < sights.len() && (#[trigger] sights[j]).0 == e && !(sights[j].1 is Unknown),
+        forall|event: Seq<char>, own: OwnDecryption| #[trigger]
+            seen_after(sights.push((event, own))) == spec_sight(seen_after(sights), event, own).0,
+        (forall|j: int| 0 <= j < sights.len() ==> (#[trigger] sights[j]).1 is Unknown)
+            ==> seen_after(sights) == Seq::<Seq<char>>::empty(),
+{
+    lemma_seen_after_a_run(sights);
+    assert forall|event: Seq<char>, own: OwnDecryption| #[trigger]
+        seen_after(sights.push((event, own))) == spec_sight(seen_after(sights), event, own).0 by {
+        assert(sights.push((event, own)).drop_last() =~= sights);
+    }
+    if forall|j: int| 0 <= j < sights.len() ==> (#[trigger] sights[j]).1 is Unknown {
+        if seen_after(sights).len() > 0 {
+            assert(seen_after(sights).contains(seen_after(sights)[0]));
+        }
+    }
+}
+
+/// KS-30. Ask once, at the first sight with a known answer: over a run of
+/// sights from an asker that had seen none, a sight takes its row up
+/// exactly when its answer is a missing session or an unknown message index
+/// and no earlier sight of that row had a known answer. So a sight whose
+/// answer is not known neither takes its row up nor spends it; once a sight
+/// of a row had a known answer, no later sight of the row takes it up; and
+/// a row is taken up at most once in a run.
+pub proof fn lemma_ks30_a_row_is_taken_up_at_its_first_sight_alone(
+    sights: Seq<(Seq<char>, OwnDecryption)>,
+    i: int,
+)
+    requires
+        0 <= i < sights.len(),
+    ensures
+        taken_up_at(sights, i) <==> (sights[i].1 == OwnDecryption::Failed(UtdReason::MissingSession)
+            || sights[i].1 == OwnDecryption::Failed(UtdReason::UnknownIndex)) && forall|j: int|
+            0 <= j < i ==> !((#[trigger] sights[j]).0 == sights[i].0 && !(sights[j].1 is Unknown)),
+        sights[i].1 is Unknown ==> !taken_up_at(sights, i),
+        !(sights[i].1 is Unknown) ==> forall|k: int|
+            #![trigger taken_up_at(sights, k)]
+            i < k < sights.len() && sights[k].0 == sights[i].0 ==> !taken_up_at(sights, k),
+        taken_up_at(sights, i) ==> forall|k: int|
+            #![trigger taken_up_at(sights, k)]
+            0 <= k < sights.len() && k != i && sights[k].0 == sights[i].0 ==> !taken_up_at(
+                sights,
+                k,
+            ),
+{
+    lemma_taken_up_at(sights, i);
     assert forall|k: int|
         #![trigger taken_up_at(sights, k)]
-        i < k < sights.len() && sights[k] == sights[i] implies !taken_up_at(sights, k) by {
-        lemma_taken_up_exactly_when_not_shown_before(sights, k);
+        0 <= k < sights.len() && k != i && sights[k].0 == sights[i].0 implies (k > i && !(
+    sights[i].1 is Unknown) ==> !taken_up_at(sights, k)) && (taken_up_at(sights, i)
+        ==> !taken_up_at(sights, k)) by {
+        lemma_taken_up_at(sights, k);
     }
-    let first = lemma_first_sight(sights, i);
-    lemma_taken_up_exactly_when_not_shown_before(sights, first);
+}
+
+/// KS-30 in values (K-2 of the 2026-12-16 audit, and finding 6 of the
+/// audit of the frozen spec). One row `e` and the own client's answers at
+/// its sights:
+///
+/// - first with no answer (`Unknown`: a read that failed, or with no
+///   [`OwnReadPermit`] a row the cache does not hold whose session the
+///   client holds), then a missing session: taken up at the second sight;
+/// - two sights with no known answer: nothing taken up, nothing seen;
+/// - a missing session twice: taken up at the first sight alone;
+/// - an unknown message index after a sight with no known answer: taken up;
+/// - refused for sender trust, then a missing session: never taken up;
+/// - another failure, then a missing session: never taken up;
+/// - decrypted (a stale item), then a missing session: never taken up, and
+///   seen;
+/// - a missing session after another row's sight: taken up.
+pub proof fn lemma_ks30_cases(e: Seq<char>, other: Seq<char>)
+    requires
+        e != other,
+    ensures
+        ({
+            let ms = OwnDecryption::Failed(UtdReason::MissingSession);
+            let run = seq![(e, OwnDecryption::Unknown), (e, ms)];
+            &&& !taken_up_at(run, 0)
+            &&& taken_up_at(run, 1)
+            &&& seen_after(run) == seq![e]
+        }),
+        ({
+            let run = seq![(e, OwnDecryption::Unknown), (e, OwnDecryption::Unknown)];
+            &&& !taken_up_at(run, 0)
+            &&& !taken_up_at(run, 1)
+            &&& seen_after(run) == Seq::<Seq<char>>::empty()
+        }),
+        ({
+            let ms = OwnDecryption::Failed(UtdReason::MissingSession);
+            let run = seq![(e, ms), (e, ms)];
+            &&& taken_up_at(run, 0)
+            &&& !taken_up_at(run, 1)
+        }),
+        ({
+            let ui = OwnDecryption::Failed(UtdReason::UnknownIndex);
+            let run = seq![(e, OwnDecryption::Unknown), (e, ui)];
+            &&& taken_up_at(run, 1)
+        }),
+        ({
+            let ms = OwnDecryption::Failed(UtdReason::MissingSession);
+            let run = seq![(e, OwnDecryption::Failed(UtdReason::SenderNotTrusted)), (e, ms)];
+            &&& !taken_up_at(run, 0)
+            &&& !taken_up_at(run, 1)
+            &&& seen_after(run) == seq![e]
+        }),
+        ({
+            let ms = OwnDecryption::Failed(UtdReason::MissingSession);
+            let run = seq![(e, OwnDecryption::Failed(UtdReason::Other)), (e, ms)];
+            &&& !taken_up_at(run, 0)
+            &&& !taken_up_at(run, 1)
+        }),
+        ({
+            let ms = OwnDecryption::Failed(UtdReason::MissingSession);
+            let run = seq![(e, OwnDecryption::Decrypted), (e, ms)];
+            &&& !taken_up_at(run, 0)
+            &&& !taken_up_at(run, 1)
+            &&& seen_after(run) == seq![e]
+        }),
+        ({
+            let ms = OwnDecryption::Failed(UtdReason::MissingSession);
+            let run = seq![(other, OwnDecryption::Failed(UtdReason::Other)), (e, ms)];
+            &&& !taken_up_at(run, 0)
+            &&& taken_up_at(run, 1)
+            &&& seen_after(run) == seq![other, e]
+        }),
+{
+    let ms = OwnDecryption::Failed(UtdReason::MissingSession);
+    let ot = OwnDecryption::Failed(UtdReason::Other);
+    lemma_two_sights((e, OwnDecryption::Unknown), (e, ms));
+    lemma_two_sights((e, OwnDecryption::Unknown), (e, OwnDecryption::Unknown));
+    lemma_two_sights((e, ms), (e, ms));
+    lemma_two_sights(
+        (e, OwnDecryption::Unknown),
+        (e, OwnDecryption::Failed(UtdReason::UnknownIndex)),
+    );
+    lemma_two_sights((e, OwnDecryption::Failed(UtdReason::SenderNotTrusted)), (e, ms));
+    lemma_two_sights((e, ot), (e, ms));
+    lemma_two_sights((e, OwnDecryption::Decrypted), (e, ms));
+    lemma_two_sights((other, ot), (e, ms));
+}
+
+/// The first sights of a run of two.
+proof fn lemma_two_sights(x: (Seq<char>, OwnDecryption), y: (Seq<char>, OwnDecryption))
+    ensures
+        seq![x, y][0] == x,
+        seq![x, y][1] == y,
+        seq![x, y].take(0) =~= Seq::<(Seq<char>, OwnDecryption)>::empty(),
+        seq![x, y].take(1) =~= seq![x],
+        seq![x, y].drop_last() =~= seq![x],
+        seq![x].drop_last() =~= Seq::<(Seq<char>, OwnDecryption)>::empty(),
+        seq![x].last() == x,
+        seq![x, y].last() == y,
+        !(x.1 is Unknown) ==> seen_after(seq![x]).contains(x.0),
+{
+    reveal_with_fuel(seen_after, 2);
+    assert(seq![x.0][0] == x.0);
 }
 
 /// KS-31. Ask everything again: when every waiting row's room and session
@@ -4354,36 +5373,142 @@ pub proof fn lemma_ks32_a_result_stays_exactly_while_its_decrypter_is_a_candidat
 {
 }
 
-/// KS-33. How a row stands: the account's own decryption comes before the
-/// pool's result, and a row waits exactly while nothing shows it. A row is
-/// its own exactly when the account's client does not hold it as
-/// undecryptable; otherwise it is pooled, hidden or waiting as the pool
-/// shows a result, hides one or has none. It waits exactly when it is
-/// waiting or hidden, so a hidden row keeps waiting, and a row the account
-/// or the pool shows does not. It is `Pooled` for the confirmation exactly
-/// when it stands as pooled, so an action needs the confirmation only then.
-pub proof fn lemma_ks33_a_row_waits_exactly_while_nothing_shows_it(
-    own_undecryptable: bool,
+/// KS-32 over KS-33 (K-3 of the 2026-12-16 audit, and findings 2, 4 and 5
+/// of the audit of the frozen spec). A result stays exactly while its
+/// decrypter is a candidate and the requester's own client is known to lack
+/// the row's key: a row the requester refused, for sender trust or another
+/// reason a key does not cure, keeps no result under any facts; nor does a
+/// row it shows itself, decrypted or redacted, since its own key wins; nor
+/// a row whose answer is not known, since a key came and its effect is not
+/// read yet. A row it lacks a key for keeps its result exactly as KS-32
+/// kept it before. A row that keeps no result neither shows the pool's
+/// result nor waits, whatever the pool holds.
+pub proof fn lemma_ks32_a_refused_row_keeps_no_result(
+    f: PoolModel,
+    by: AcctId,
+    own: OwnDecryption,
     result: PoolResult,
+)
+    ensures
+        spec_keeps_result(f, by, OwnDecryption::Failed(UtdReason::SenderNotTrusted)) == false,
+        spec_keeps_result(f, by, OwnDecryption::Failed(UtdReason::Other)) == false,
+        spec_keeps_result(f, by, OwnDecryption::Failed(UtdReason::MissingSession)) == is_candidate(
+            f,
+            by,
+        ),
+        spec_keeps_result(f, by, OwnDecryption::Failed(UtdReason::UnknownIndex)) == is_candidate(
+            f,
+            by,
+        ),
+        spec_keeps_result(f, by, OwnDecryption::Decrypted) == false,
+        spec_keeps_result(f, by, OwnDecryption::Unknown) == false,
+        spec_keeps_result(f, by, own) ==> is_candidate(f, by),
+        !spec_own_lacks_key(own) ==> !spec_keeps_result(f, by, own) && !spec_row_pending(
+            own,
+            result,
+        ) && spec_row_standing(own, result) is Own && spec_row_provenance(own, result) is Own,
+{
+}
+
+/// KS-33. How a row stands: the account's own decryption, its own refusal
+/// and an answer not known come before the pool's result, and a row waits
+/// exactly while it lacks a key and nothing shows it. A row is its own
+/// exactly when the account's client shows it, its last answer is a reason
+/// the pool does not take (it refused the row), or no answer is known;
+/// otherwise it is pooled, hidden or waiting as the pool shows a result,
+/// hides one or has none. It waits exactly when it is waiting or hidden, so
+/// a hidden row keeps waiting, and a row the account or the pool shows, the
+/// account refused, or with no known answer, does not. It is `Pooled` for
+/// the confirmation exactly when it stands as pooled, so an action needs
+/// the confirmation only then. And a row that does not lack a key stands by
+/// the account's own answer alone: two such rows stand alike whatever the
+/// pool holds for each.
+pub proof fn lemma_ks33_a_row_waits_exactly_while_nothing_shows_it(
+    own: OwnDecryption,
+    result: PoolResult,
+    other: PoolResult,
     action: RowAction,
 )
     ensures
         ({
-            let standing = spec_row_standing(own_undecryptable, result);
-            let pending = spec_row_pending(own_undecryptable, result);
-            let provenance = spec_row_provenance(own_undecryptable, result);
-            &&& standing is Own <==> !own_undecryptable
-            &&& standing is Pooled <==> own_undecryptable && result is Shown
-            &&& standing is Hidden <==> own_undecryptable && result is Hidden
-            &&& standing is Waiting <==> own_undecryptable && result is Nothing
+            let lacks = own == OwnDecryption::Failed(UtdReason::MissingSession) || own
+                == OwnDecryption::Failed(UtdReason::UnknownIndex);
+            let refused = own == OwnDecryption::Failed(UtdReason::SenderNotTrusted) || own
+                == OwnDecryption::Failed(UtdReason::Other);
+            let standing = spec_row_standing(own, result);
+            let pending = spec_row_pending(own, result);
+            let provenance = spec_row_provenance(own, result);
+            &&& own is Decrypted || own is Unknown || lacks || refused
+            &&& standing is Own <==> own is Decrypted || own is Unknown || refused
+            &&& standing is Pooled <==> lacks && result is Shown
+            &&& standing is Hidden <==> lacks && result is Hidden
+            &&& standing is Waiting <==> lacks && result is Nothing
             &&& pending <==> standing is Waiting || standing is Hidden
             &&& pending <==> !(standing is Own) && !(standing is Pooled)
-            &&& pending <==> own_undecryptable && !(result is Shown)
+            &&& pending <==> lacks && !(result is Shown)
             &&& provenance is Pooled <==> standing is Pooled
             &&& pending ==> provenance is Own
             &&& spec_needs_confirmation(action, provenance) <==> standing is Pooled && !(
             action is ReadReceipt)
+            &&& !lacks ==> spec_row_standing(own, other) == standing && !spec_row_pending(
+                own,
+                other,
+            ) && spec_row_provenance(own, other) is Own
         }),
+{
+}
+
+/// KS-33 in values (K-3 of the 2026-12-16 audit). The row was first held
+/// for want of a key and another account's result is shown; then the
+/// account's own client receives the key and refuses the sender: the row
+/// stands as its own (undecryptable, as its own client shows it), shows no
+/// pooled result, waits for nothing, asks no
+/// confirmation, and an ask of it names nobody. A row the client refused
+/// for another reason stands alike. A row that lacks a key and has a hidden
+/// result still waits and is asked on.
+pub proof fn lemma_ks33_cases(m: AskModel)
+    requires
+        m.asked < m.list.len(),
+    ensures
+        spec_row_standing(OwnDecryption::Failed(UtdReason::MissingSession), PoolResult::Shown)
+            == RowStanding::Pooled,
+        spec_row_provenance(OwnDecryption::Failed(UtdReason::MissingSession), PoolResult::Shown)
+            == Provenance::Pooled,
+        spec_row_standing(OwnDecryption::Failed(UtdReason::SenderNotTrusted), PoolResult::Shown)
+            == RowStanding::Own,
+        !spec_row_pending(OwnDecryption::Failed(UtdReason::SenderNotTrusted), PoolResult::Shown),
+        !spec_row_pending(OwnDecryption::Failed(UtdReason::SenderNotTrusted), PoolResult::Nothing),
+        !spec_row_pending(OwnDecryption::Failed(UtdReason::SenderNotTrusted), PoolResult::Hidden),
+        spec_row_provenance(OwnDecryption::Failed(UtdReason::SenderNotTrusted), PoolResult::Shown)
+            == Provenance::Own,
+        spec_ask_next(
+            m,
+            OwnDecryption::Failed(UtdReason::SenderNotTrusted),
+            PoolResult::Nothing,
+        ) is None,
+        spec_ask_end(OwnDecryption::Failed(UtdReason::SenderNotTrusted), PoolResult::Nothing)
+            == AskEnd::NotWaiting,
+        spec_row_standing(OwnDecryption::Failed(UtdReason::Other), PoolResult::Hidden)
+            == RowStanding::Own,
+        spec_row_standing(OwnDecryption::Decrypted, PoolResult::Shown) == RowStanding::Own,
+        spec_row_standing(OwnDecryption::Failed(UtdReason::UnknownIndex), PoolResult::Hidden)
+            == RowStanding::Hidden,
+        spec_row_pending(OwnDecryption::Failed(UtdReason::UnknownIndex), PoolResult::Hidden),
+        spec_ask_next(
+            m,
+            OwnDecryption::Failed(UtdReason::UnknownIndex),
+            PoolResult::Hidden,
+        ) is Some,
+        spec_row_standing(OwnDecryption::Failed(UtdReason::MissingSession), PoolResult::Nothing)
+            == RowStanding::Waiting,
+        // A key came and its effect is not read yet: the row stands as its
+        // own, shows nothing pooled, waits for nothing, and is not asked on.
+        spec_row_standing(OwnDecryption::Unknown, PoolResult::Shown) == RowStanding::Own,
+        spec_row_provenance(OwnDecryption::Unknown, PoolResult::Shown) == Provenance::Own,
+        !spec_row_pending(OwnDecryption::Unknown, PoolResult::Nothing),
+        !spec_row_pending(OwnDecryption::Unknown, PoolResult::Hidden),
+        spec_ask_next(m, OwnDecryption::Unknown, PoolResult::Hidden) is None,
+        spec_ask_end(OwnDecryption::Unknown, PoolResult::Nothing) == AskEnd::NotWaiting,
 {
 }
 
@@ -4471,7 +5596,7 @@ pub proof fn lemma_ks36_only_the_account_of_a_running_actor_is_a_candidate(
 /// The ask after a run of steps: it lives exactly when the row waited at
 /// every step and the list had an account for each, and has then named one
 /// account a step. A run of no steps leaves the ask as it was.
-proof fn lemma_ask_after_a_run(m: AskModel, facts: Seq<(bool, PoolResult)>)
+proof fn lemma_ask_after_a_run(m: AskModel, facts: Seq<(OwnDecryption, PoolResult)>)
     ensures
         spec_ask_after(m, facts) == (if waited_through(facts, facts.len() as int) && (facts.len()
             == 0 || m.asked + facts.len() <= m.list.len()) {
@@ -4507,37 +5632,41 @@ proof fn lemma_ask_after_a_run(m: AskModel, facts: Seq<(bool, PoolResult)>)
 /// KS-37. One step of an ask: it names the next account of the list exactly
 /// while the row waits and an account is left, and the ask that is left has
 /// the same list with one more account named. A hidden result never ends an
-/// ask that has an account left, and a shown result, or the account's own
-/// decryption, always ends it. An ask ends as `NotWaiting` exactly when the
-/// row no longer waits, whether or not an account is left.
+/// ask that has an account left, and a shown result, the account's own
+/// decryption, its own refusal of the row or an answer not known always
+/// ends it. An ask ends as
+/// `NotWaiting` exactly when the row no longer waits, whether or not an
+/// account is left.
 pub proof fn lemma_ks37_an_ask_goes_on_exactly_while_the_row_waits(
     m: AskModel,
-    own_undecryptable: bool,
+    own: OwnDecryption,
     result: PoolResult,
 )
     ensures
-        spec_ask_next(m, own_undecryptable, result) is Some <==> own_undecryptable && !(
-        result is Shown) && m.asked < m.list.len(),
-        spec_ask_next(m, own_undecryptable, result) is Some <==> spec_row_pending(
-            own_undecryptable,
-            result,
-        ) && m.asked < m.list.len(),
-        spec_ask_next(m, own_undecryptable, result) matches Some(step) ==> step.0
-            == m.list[m.asked as int] && step.1 == (AskModel { list: m.list, asked: m.asked + 1 }),
-        own_undecryptable && result is Hidden && m.asked < m.list.len() ==> spec_ask_next(
-            m,
-            own_undecryptable,
-            result,
-        ) is Some,
-        result is Shown || !own_undecryptable ==> spec_ask_next(
-            m,
-            own_undecryptable,
-            result,
-        ) is None && spec_ask_end(own_undecryptable, result) is NotWaiting,
-        spec_ask_end(own_undecryptable, result) is NotWaiting <==> !own_undecryptable
-            || result is Shown,
-        spec_ask_end(own_undecryptable, result) is Exhausted <==> own_undecryptable && !(
-        result is Shown),
+        ({
+            let lacks = own == OwnDecryption::Failed(UtdReason::MissingSession) || own
+                == OwnDecryption::Failed(UtdReason::UnknownIndex);
+            &&& spec_ask_next(m, own, result) is Some <==> lacks && !(result is Shown) && m.asked
+                < m.list.len()
+            &&& spec_ask_next(m, own, result) is Some <==> spec_row_pending(own, result) && m.asked
+                < m.list.len()
+            &&& (spec_ask_next(m, own, result) matches Some(step) ==> step.0
+                == m.list[m.asked as int] && step.1 == (AskModel {
+                list: m.list,
+                asked: m.asked + 1,
+            }))
+            &&& lacks && result is Hidden && m.asked < m.list.len() ==> spec_ask_next(
+                m,
+                own,
+                result,
+            ) is Some
+            &&& result is Shown || !lacks ==> spec_ask_next(m, own, result) is None && spec_ask_end(
+                own,
+                result,
+            ) is NotWaiting
+            &&& spec_ask_end(own, result) is NotWaiting <==> !lacks || result is Shown
+            &&& spec_ask_end(own, result) is Exhausted <==> lacks && !(result is Shown)
+        }),
 {
 }
 
@@ -4549,7 +5678,7 @@ pub proof fn lemma_ks37_an_ask_goes_on_exactly_while_the_row_waits(
 /// holds each account once, no account is named twice.
 pub proof fn lemma_ks37_an_ask_names_its_list_in_order_until_it_ends(
     m: AskModel,
-    facts: Seq<(bool, PoolResult)>,
+    facts: Seq<(OwnDecryption, PoolResult)>,
     i: int,
 )
     requires
@@ -4584,7 +5713,7 @@ pub proof fn lemma_ks37_an_ask_names_its_list_in_order_until_it_ends(
 }
 
 /// The account a step of a run names, in closed form.
-proof fn lemma_named_at(m: AskModel, facts: Seq<(bool, PoolResult)>, i: int)
+proof fn lemma_named_at(m: AskModel, facts: Seq<(OwnDecryption, PoolResult)>, i: int)
     requires
         0 <= i < facts.len(),
     ensures
@@ -4837,6 +5966,330 @@ pub proof fn lemma_ks40_a_stop_forgets_the_stopped_accounts_rows_alone(
         let before = |u: usize, v: usize| u < v;
         lemma_sorted_lists_of_one_set_are_equal(before, other, kept);
     }
+}
+
+/// KS-43. The account's own client is asked again about its own rows
+/// alone: a row is named exactly when it is the account's, its own client
+/// does not show it, and its key came, or the stream lagged, or its last
+/// answer is not known. A row named for an account is never one
+/// `retry_targets` asks that account to decrypt for another, and the
+/// reverse: one account's key is read again by its own client for its own
+/// rows and offered to the others for theirs. With the row's key among the
+/// keys, a lag changes nothing; a row the own client shows is never named.
+pub proof fn lemma_ks43_the_own_client_is_asked_about_its_own_rows_alone(
+    f: ProfileFactsModel,
+    received_by: AcctId,
+    keys: Seq<KeyModel>,
+    row: RowModel,
+    own: OwnDecryption,
+)
+    ensures
+        spec_reread(received_by, keys, true, row, own) <==> row.requester == received_by && !(
+        own is Decrypted),
+        spec_reread(received_by, keys, false, row, own) <==> row.requester == received_by && !(
+        own is Decrypted) && (own is Unknown || exists|k: int|
+            0 <= k < keys.len() && (#[trigger] keys[k]).room == row.room && keys[k].session
+                == row.session),
+        !spec_reread(received_by, keys, true, row, OwnDecryption::Decrypted),
+        !(spec_reread(received_by, keys, false, row, own) && retried(f, received_by, keys, row)),
+        !(spec_reread(received_by, keys, true, row, own) && retried(f, received_by, keys, row)),
+        key_received(keys, row) ==> spec_reread(received_by, keys, false, row, own) == spec_reread(
+            received_by,
+            keys,
+            true,
+            row,
+            own,
+        ),
+{
+}
+
+/// KS-43 in values. Account `a` received the key of room `x`, session `s`.
+/// Its own row of that room and session is read again; its row of another
+/// session is not, unless its stream lagged or its last answer is not
+/// known; a row of `b` of the same room and session is not, lag or no lag;
+/// and a row its own client shows is not, whatever came.
+pub proof fn lemma_ks43_cases(a: AcctId, b: AcctId, x: Seq<char>, s: Seq<char>, t: Seq<char>)
+    requires
+        a != b,
+        s != t,
+    ensures
+        ({
+            let keys = seq![KeyModel { room: x, session: s }];
+            let ms = OwnDecryption::Failed(UtdReason::MissingSession);
+            let sn = OwnDecryption::Failed(UtdReason::SenderNotTrusted);
+            &&& spec_reread(a, keys, false, RowModel { requester: a, room: x, session: s }, ms)
+            &&& spec_reread(a, keys, false, RowModel { requester: a, room: x, session: s }, sn)
+            &&& !spec_reread(a, keys, false, RowModel { requester: a, room: x, session: t }, ms)
+            &&& spec_reread(a, keys, true, RowModel { requester: a, room: x, session: t }, ms)
+            &&& spec_reread(
+                a,
+                keys,
+                false,
+                RowModel { requester: a, room: x, session: t },
+                OwnDecryption::Unknown,
+            )
+            &&& !spec_reread(a, keys, false, RowModel { requester: b, room: x, session: s }, ms)
+            &&& !spec_reread(a, keys, true, RowModel { requester: b, room: x, session: s }, ms)
+            &&& !spec_reread(
+                a,
+                keys,
+                true,
+                RowModel { requester: a, room: x, session: s },
+                OwnDecryption::Decrypted,
+            )
+            &&& !spec_reread(
+                a,
+                Seq::<KeyModel>::empty(),
+                false,
+                RowModel { requester: a, room: x, session: s },
+                ms,
+            )
+        }),
+{
+    let key = KeyModel { room: x, session: s };
+    assert(key_matches(seq![key][0], RowModel { requester: a, room: x, session: s }));
+}
+
+/// KS-44. The record of the own client's answer. A row just taken has no
+/// known answer and is asked of nobody until an answer read after the take
+/// is taken; that answer asks it of its candidates exactly when it lacks a
+/// key. A key that came leaves the answer not known and moves the epoch on,
+/// so an answer read before the key is not taken, whatever it says; one
+/// read after it is. An answer not taken changes nothing. A row the own
+/// client shows stays shown: no key and no answer changes it. A read that
+/// gives no answer is taken as not known, so the row keeps no result and
+/// waits for nothing (KS-32, KS-33). A decryption taken is final. Once the
+/// epoch has stopped at the largest `u64`, no answer is taken, so the title
+/// holds with no bound on the keys. Every answer of a record is one that
+/// was read from its current epoch, or none.
+pub proof fn lemma_ks44_an_answer_read_before_a_key_is_never_kept(
+    r: OwnRecordModel,
+    read: OwnDecryption,
+    started: nat,
+    f: PoolModel,
+    by: AcctId,
+    result: PoolResult,
+)
+    ensures
+        spec_own_taken().own is Unknown,
+        !spec_own_lacks_key(spec_own_taken().own),
+        spec_own_answered(spec_own_taken(), read, 0).0.own == read,
+        spec_own_answered(spec_own_taken(), read, 0).1 <==> spec_own_lacks_key(read),
+        // A key came: the answer read before it is not taken, whatever the
+        // epoch, a stopped one included.
+        !(r.own is Decrypted) ==> spec_own_answered(spec_own_key_came(r), read, r.epoch) == (
+            spec_own_key_came(r),
+            false,
+        ),
+        // Once the epoch has stopped, no answer is taken.
+        r.epoch >= u64::MAX as nat ==> spec_own_answered(r, read, started) == (r, false),
+        // A decryption taken is final.
+        spec_own_takes(r, started) && read is Decrypted ==> spec_own_key_came(
+            spec_own_answered(r, read, started).0,
+        ) == spec_own_answered(r, read, started).0,
+        // An answer read after the key is taken while the epoch runs.
+        !(r.own is Decrypted) && spec_own_key_came(r).epoch < u64::MAX as nat ==> spec_own_answered(
+            spec_own_key_came(r),
+            read,
+            spec_own_key_came(r).epoch,
+        ).0.own == read,
+        // Between the key and the answer after it, nothing is kept or asked.
+        !(r.own is Decrypted) ==> !spec_keeps_result(f, by, spec_own_key_came(r).own)
+            && !spec_row_pending(spec_own_key_came(r).own, result) && spec_row_provenance(
+            spec_own_key_came(r).own,
+            result,
+        ) is Own,
+        // A failed read leaves nothing kept.
+        spec_own_takes(r, started) ==> !spec_keeps_result(
+            f,
+            by,
+            spec_own_answered(r, OwnDecryption::Unknown, started).0.own,
+        ),
+        // A shown row stays shown.
+        spec_own_shown(r).own is Decrypted,
+        spec_own_key_came(spec_own_shown(r)) == spec_own_shown(r),
+        spec_own_answered(spec_own_shown(r), read, started) == (spec_own_shown(r), false),
+        // An answer that is not taken changes nothing and asks nothing.
+        !spec_own_takes(r, started) ==> spec_own_answered(r, read, started) == (r, false),
+        // The epoch never goes back.
+        spec_own_key_came(r).epoch >= r.epoch,
+        spec_own_answered(r, read, started).0.epoch == r.epoch,
+        spec_own_shown(r).epoch == r.epoch,
+{
+}
+
+/// KS-44 in values (findings 1, 2, 4 and 5 of the audit of the frozen
+/// spec). Row E is taken; the own client's first answer (`ms`, a missing
+/// session) was read before a key of E's session came:
+///
+/// - a key came after the take: the answer read before it is not taken;
+///   the one read after it, a refusal for sender trust, is, and E keeps no
+///   result and is asked of nobody;
+/// - no key came: the answer read after the take is taken and asks E of
+///   its candidates;
+/// - the read after the key gave nothing: E keeps no result;
+/// - E was shown (decrypted or redacted): no later key or answer makes it
+///   wait again, and it keeps no result;
+/// - a second answer of the same epoch that still lacks a key does not ask
+///   E again.
+pub proof fn lemma_ks44_cases(f: PoolModel, by: AcctId)
+    ensures
+        ({
+            let ms = OwnDecryption::Failed(UtdReason::MissingSession);
+            let sn = OwnDecryption::Failed(UtdReason::SenderNotTrusted);
+            let taken = spec_own_taken();
+            let keyed = spec_own_key_came(taken);
+            let stale = spec_own_answered(keyed, ms, 0);
+            let fresh = spec_own_answered(keyed, sn, 1);
+            &&& keyed == OwnRecordModel { own: OwnDecryption::Unknown, epoch: 1 }
+            &&& stale == (keyed, false)
+            &&& fresh == (OwnRecordModel { own: sn, epoch: 1 }, false)
+            &&& !spec_keeps_result(f, by, fresh.0.own)
+            &&& !spec_row_pending(fresh.0.own, PoolResult::Nothing)
+            &&& spec_row_standing(fresh.0.own, PoolResult::Shown) == RowStanding::Own
+        }),
+        ({
+            let ms = OwnDecryption::Failed(UtdReason::MissingSession);
+            let first = spec_own_answered(spec_own_taken(), ms, 0);
+            let again = spec_own_answered(first.0, ms, 0);
+            &&& first == (OwnRecordModel { own: ms, epoch: 0 }, true)
+            &&& spec_row_pending(first.0.own, PoolResult::Nothing)
+            &&& again == (first.0, false)
+        }),
+        ({
+            let ms = OwnDecryption::Failed(UtdReason::MissingSession);
+            let had = OwnRecordModel { own: ms, epoch: 3 };
+            let failed = spec_own_answered(spec_own_key_came(had), OwnDecryption::Unknown, 4);
+            &&& failed == (OwnRecordModel { own: OwnDecryption::Unknown, epoch: 4 }, false)
+            &&& !spec_keeps_result(f, by, failed.0.own)
+            &&& spec_row_provenance(failed.0.own, PoolResult::Shown) == Provenance::Own
+        }),
+        ({
+            let ms = OwnDecryption::Failed(UtdReason::MissingSession);
+            let shown = spec_own_shown(OwnRecordModel { own: ms, epoch: 2 });
+            &&& shown == OwnRecordModel { own: OwnDecryption::Decrypted, epoch: 2 }
+            &&& spec_own_key_came(shown) == shown
+            &&& spec_own_answered(shown, ms, 2) == (shown, false)
+            &&& !spec_keeps_result(f, by, shown.own)
+            &&& !spec_row_pending(shown.own, PoolResult::Nothing)
+        }),
+        ({
+            let ms = OwnDecryption::Failed(UtdReason::MissingSession);
+            let read = spec_own_answered(spec_own_taken(), OwnDecryption::Decrypted, 0);
+            &&& read == (OwnRecordModel { own: OwnDecryption::Decrypted, epoch: 0 }, false)
+            &&& spec_own_key_came(read.0) == read.0
+            &&& spec_own_answered(read.0, ms, 0) == (read.0, false)
+        }),
+        ({
+            let ms = OwnDecryption::Failed(UtdReason::MissingSession);
+            let max = u64::MAX as nat;
+            let stopped = spec_own_key_came(OwnRecordModel { own: ms, epoch: max });
+            &&& stopped == OwnRecordModel { own: OwnDecryption::Unknown, epoch: max }
+            &&& spec_own_answered(stopped, ms, max) == (stopped, false)
+            &&& !spec_keeps_result(f, by, stopped.own)
+            &&& !spec_row_pending(stopped.own, PoolResult::Nothing)
+        }),
+{
+}
+
+/// KS-45. Every requester that has a candidate may have its own client read
+/// while its room-key stream is live: the own read is never what stops the
+/// pool from asking about a row a candidate could decrypt.
+pub proof fn lemma_ks45_a_requester_with_a_candidate_may_be_read(f: PoolModel, c: AcctId)
+    ensures
+        is_candidate(f, c) ==> spec_reads_own(f, true),
+        !spec_reads_own(f, true) ==> candidate_set(f) =~= ISet::<AcctId>::empty(),
+        !spec_reads_own(f, false),
+{
+    // A candidate's entry is another account of the requester's profile.
+    assert forall|d: AcctId| #[trigger] is_candidate(f, d) implies spec_reads_own(f, true) by {
+        let (i, j) = choose|i: int, j: int| #[trigger]
+            pools_with(f.members, f.requester, i, j) && f.members[j].acct == d;
+        assert(shares_profile(f.members, f.requester, i, j));
+    }
+}
+
+/// KS-45 in values. Accounts `a` and `b` share profile `p`, `c` is in `q`:
+///
+/// - the pool on, `b` registered but signed out, the stream live: `a` may
+///   be read; with the stream not live, or the pool off, it may not;
+/// - `a` alone in `p` (only `c`, of `q`, beside it), or alone in the list:
+///   it may not.
+pub proof fn lemma_ks45_cases(a: AcctId, b: AcctId, c: AcctId, p: Seq<char>, q: Seq<char>)
+    requires
+        a != b,
+        a != c,
+        b != c,
+        p != q,
+    ensures
+        ({
+            let ma = MemberModel { acct: a, profile: p, order: 0, signed_in: true, unlocked: true };
+            let mb = MemberModel {
+                acct: b,
+                profile: p,
+                order: 1,
+                signed_in: false,
+                unlocked: false,
+            };
+            let mc = MemberModel { acct: c, profile: q, order: 2, signed_in: true, unlocked: true };
+            let on = PoolModel { requester: a, members: seq![ma, mb], enabled: true };
+            let off = PoolModel { requester: a, members: seq![ma, mb], enabled: false };
+            let apart = PoolModel { requester: a, members: seq![ma, mc], enabled: true };
+            let alone = PoolModel { requester: a, members: seq![ma], enabled: true };
+            &&& spec_reads_own(on, true)
+            &&& !spec_reads_own(on, false)
+            &&& !spec_reads_own(off, true)
+            &&& !spec_reads_own(apart, true)
+            &&& !spec_reads_own(alone, true)
+        }),
+{
+    let ma = MemberModel { acct: a, profile: p, order: 0, signed_in: true, unlocked: true };
+    let mb = MemberModel { acct: b, profile: p, order: 1, signed_in: false, unlocked: false };
+    let mc = MemberModel { acct: c, profile: q, order: 2, signed_in: true, unlocked: true };
+    let apart = seq![ma, mc];
+    let alone = seq![ma];
+    let on = PoolModel { requester: a, members: seq![ma, mb], enabled: true };
+    assert(shares_profile(on.members, on.requester, 0, 1));
+    assert forall|i: int, j: int| #[trigger] shares_profile(apart, a, i, j) implies false by {}
+    assert forall|i: int, j: int| #[trigger] shares_profile(alone, a, i, j) implies false by {}
+}
+
+// trim trial: lemma_ks45_cases without the refutations
+proof fn lemma_ks45_cases_t0(a: AcctId, b: AcctId, c: AcctId, p: Seq<char>, q: Seq<char>)
+    requires
+        a != b,
+        a != c,
+        b != c,
+        p != q,
+    ensures
+        ({
+            let ma = MemberModel { acct: a, profile: p, order: 0, signed_in: true, unlocked: true };
+            let mb = MemberModel {
+                acct: b,
+                profile: p,
+                order: 1,
+                signed_in: false,
+                unlocked: false,
+            };
+            let mc = MemberModel { acct: c, profile: q, order: 2, signed_in: true, unlocked: true };
+            let on = PoolModel { requester: a, members: seq![ma, mb], enabled: true };
+            let off = PoolModel { requester: a, members: seq![ma, mb], enabled: false };
+            let apart = PoolModel { requester: a, members: seq![ma, mc], enabled: true };
+            let alone = PoolModel { requester: a, members: seq![ma], enabled: true };
+            &&& spec_reads_own(on, true)
+            &&& !spec_reads_own(on, false)
+            &&& !spec_reads_own(off, true)
+            &&& !spec_reads_own(apart, true)
+            &&& !spec_reads_own(alone, true)
+        }),
+{
+    let ma = MemberModel { acct: a, profile: p, order: 0, signed_in: true, unlocked: true };
+    let mb = MemberModel { acct: b, profile: p, order: 1, signed_in: false, unlocked: false };
+    let mc = MemberModel { acct: c, profile: q, order: 2, signed_in: true, unlocked: true };
+    let apart = seq![ma, mc];
+    let alone = seq![ma];
+    let on = PoolModel { requester: a, members: seq![ma, mb], enabled: true };
+    assert(shares_profile(on.members, on.requester, 0, 1));
 }
 
 } // verus!

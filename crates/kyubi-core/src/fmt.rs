@@ -827,6 +827,7 @@ impl fmt::Debug for crate::keys::BindingSeen {
         f.debug_struct("BindingSeen")
             .field("layer", &self.layer)
             .field("action", &self.action)
+            .field("disables", &self.disables)
             .finish()
     }
 }
@@ -850,6 +851,8 @@ impl fmt::Debug for crate::keys::Probe {
             .field("matched", &self.matched)
             .field("pending", &self.pending)
             .field("longer", &self.longer)
+            .field("complete", &self.complete)
+            .field("extending", &self.extending)
             .finish()
     }
 }
@@ -1805,6 +1808,12 @@ debug_variants!(crate::settings::StackError {
     PinMismatch,
 });
 debug_variants!(crate::settings::EditError { NoSuchLayer });
+debug_variants!(crate::settings::ProfileCut {
+    DefaultExtends,
+    Repeated,
+    Missing,
+    TooLong,
+});
 debug_variants!(crate::settings::ProfilePick {
     CommandLine,
     Saved,
@@ -2000,7 +2009,10 @@ impl fmt::Debug for crate::settings::SpaceChain {
 impl fmt::Debug for crate::settings::Role {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Winner => f.write_str("Winner"),
+            Self::Winner { tightened } => f
+                .debug_struct("Winner")
+                .field("tightened", tightened)
+                .finish(),
             Self::Met { tightened, clamped } => f
                 .debug_struct("Met")
                 .field("tightened", tightened)
@@ -2218,6 +2230,14 @@ impl fmt::Debug for crate::key_pool::KeyPoolPermit {
     }
 }
 
+impl fmt::Debug for crate::key_pool::OwnReadPermit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OwnReadPermit")
+            .field("requester", &self.requester())
+            .finish_non_exhaustive()
+    }
+}
+
 debug_variants!(crate::key_pool::ReceiveFrom {
     CrossSigned,
     CrossSignedOrLegacy,
@@ -2309,6 +2329,24 @@ impl fmt::Debug for crate::key_pool::PendingRow {
     }
 }
 
+impl fmt::Debug for crate::key_pool::TakenRow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TakenRow")
+            .field("row", &self.row)
+            .field("own", &self.own)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::key_pool::OwnRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OwnRecord")
+            .field("own", &self.own())
+            .field("epoch", &self.epoch())
+            .finish()
+    }
+}
+
 debug_model!(
     crate::key_pool::MemberModel => "MemberModel",
     crate::key_pool::PoolModel => "PoolModel",
@@ -2316,6 +2354,9 @@ debug_model!(
     crate::key_pool::PermitModel => "PermitModel",
     crate::key_pool::KeyModel => "KeyModel",
     crate::key_pool::RowModel => "RowModel",
+    crate::key_pool::TakenModel => "TakenModel",
+    crate::key_pool::OwnRecordModel => "OwnRecordModel",
+    crate::key_pool::OwnReadModel => "OwnReadModel",
 );
 
 // A pending invite names its room and user by the shell's interned keys, and
@@ -2550,6 +2591,16 @@ debug_variants!(crate::key_pool::RowStanding {
     Hidden,
     Waiting,
 });
+
+impl fmt::Debug for crate::key_pool::OwnDecryption {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Decrypted => f.write_str("Decrypted"),
+            Self::Failed(reason) => f.debug_tuple("Failed").field(reason).finish(),
+            Self::Unknown => f.write_str("Unknown"),
+        }
+    }
+}
 
 impl fmt::Debug for crate::key_pool::EnabledRead {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -4820,15 +4871,40 @@ debug_variants!(crate::announce::RowOrigin {
     Sent,
     Failed,
 });
+debug_variants!(crate::announce::RowDivider {
+    Day,
+    ReadMarker,
+    Start,
+});
 
 impl fmt::Debug for crate::announce::CarriedRow {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CarriedRow")
             .field("diff", &self.diff)
+            .field("key", &self.key)
             .field("shows", &self.shows)
             .field("own", &self.own)
             .field("origin", &self.origin)
             .field("sender", &self.sender)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::announce::HeldRow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HeldRow")
+            .field("key", &self.key)
+            .field("origin", &self.origin)
+            .field("divider", &self.divider)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::announce::KeyMove {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("KeyMove")
+            .field("from", &self.from)
+            .field("to", &self.to)
             .finish()
     }
 }
@@ -5160,7 +5236,6 @@ impl fmt::Debug for crate::timeline_list::PageWatch {
 impl fmt::Debug for crate::timeline_list::NewerSeen {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("NewerSeen")
-            .field("len", &self.len)
             .field("visible_end", &self.visible_end)
             .field("selected", &self.selected)
             .finish()

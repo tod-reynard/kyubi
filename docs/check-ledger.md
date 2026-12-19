@@ -855,6 +855,686 @@ Backfilled on 2026-12-19 (issue 2).
   `TODO.md`, "The platform's wake hooks beyond Windows".
 - **Model**: not known for the test (D107, D111).
 
+### 2026-12-19, clippy `needless_range_loop` on `timeline::first_registration`, slip
+
+- **Check**: clippy, `check.yml`'s clippy job 155660868536 (run
+  50448453917), on Linux.
+- **Change under test**: `c6feecfc0` on
+  `t3/verified-core-spec-audit-fixes`: the timeline filter's `claim_set`
+  and `rebuild_due` bodies and the proofs of EF-1 to EF-3.
+- **What failed**: "the loop variable `j` is only used to index `table`"
+  on `for j in it: 0..at` (`clippy::needless_range_loop`).
+- **Cause**: the new `for` loop over a range (D75) read `table[j]` and
+  nothing else of `j`; clippy's suggestion, `table.iter().take(at)`,
+  would need vstd's prophetic `Take` specification in the proof. The
+  same run's lint job 155660868136 failed on verusfmt's layout of six
+  hunks of `timeline.rs`, kept by hand: the prover leaves formatting to
+  the coordinator.
+- **Bug**: none.
+- **Follow-up**: `49c8613d5`, a private `registers_at(table, j, ..)`
+  that takes the index, and verusfmt's diff applied.
+- **Model**: `claude-opus-5-5`, Claude Code (verus-prover subagent).
+
+### 2026-12-19, `just lint` and clippy on the log redactor's proof, slip
+
+- **Check**: lint (verusfmt `--check`) and clippy, `check.yml` on push;
+  runs 50448941997 (`8f5cf9012`), 50449659973 (`e9be09666`) and
+  50450047604 (`0daed2835`, which holds them).
+- **Change under test**: the proof of the log redactor's LR-10 to LR-12
+  (`redact/pattern.rs`, `redact/scan.rs`).
+- **What failed**: verusfmt found both files not formatted; clippy
+  warned `many_single_char_names` in `longest_auth` and
+  `semicolon_if_nothing_returned` on a `proof { }` block in `grow`
+  (warnings denied).
+- **Cause**: the prover may not run the formatter in the shared tree and
+  kept verusfmt's layout by hand, missing several spots; and single-
+  letter names and an `if`/`else` holding a proof block in exec code.
+- **Bug**: none.
+- **Follow-up**: `04285b2bd` (verusfmt `--check` clean on the four
+  redact files; push check 50450821692 shows no redact finding).
+- **Model**: `claude-opus-5-5`, Claude Code subagent (verus-prover).
+
+### 2026-12-19, on-ci focus run of the log redactor, wrong check
+
+- **Check**: Verus focus run of `redact::pattern`, `redact::scan` and
+  `redact::residue`, `on-ci.yml` run 50448947670.
+- **Change under test**: `8f5cf9012`, the redactor's first proof.
+- **What failed**: Verus reported 141 verified, 0 errors, and the job
+  exited 101: cargo denied the warnings of other, unfinished modules.
+- **Cause**: the command did not set `CARGO_BUILD_WARNINGS=warn`.
+- **Bug**: none.
+- **Follow-up**: later runs set it (50449661572).
+- **Model**: `claude-opus-5-5`, Claude Code subagent (verus-prover).
+
+### 2026-12-19, on-ci timing run of the earlier redactor body, wrong check
+
+- **Check**: a timing run, `on-ci.yml` run 50449957914.
+- **Change under test**: none; a release timing of `find` at
+  `8f5cf9012`.
+- **What failed**: `git checkout 8f5cf9012` exited 128: the commit was
+  not in the runner's shallow clone.
+- **Cause**: the command did not deepen the clone first.
+- **Bug**: none.
+- **Follow-up**: run 50450169533 with `git fetch --deepen=40` first.
+- **Model**: `claude-opus-5-5`, Claude Code subagent (verus-prover).
+
+### 2026-12-19, on-ci gate of the log redactor, wrong check
+
+- **Check**: Verus gate (`--no-cheating`) and API scan, `on-ci.yml` run
+  50450834156.
+- **Change under test**: `04285b2bd`, the redactor's clippy and verusfmt
+  fixes.
+- **What failed**: the job printed "4720 verified, 48 errors" and exited
+  101 before it counted the errors by file or ran the API scan.
+- **Cause**: the command piped Verus into `tail`; under the runner's
+  `pipefail` and `-e` the expected failure of other components' proofs
+  ended the script.
+- **Bug**: none.
+- **Follow-up**: run 50451239845 with `set +e +o pipefail` and the log
+  written to a file.
+- **Model**: `claude-opus-5-5`, Claude Code subagent (verus-prover).
+
+### 2026-12-19, clippy on the rich-text sanitizer's proof, slip
+
+- **Check**:
+  `cargo clippy --workspace --all-targets --all-features --locked`
+  (stage `clippy-root`), clippy, check run 50451428623.
+- **Change under test**: `2ef3f3510` on
+  `t3/verified-core-spec-audit-fixes`, the rich-text sanitizer's proof
+  bodies.
+- **What failed**: `semicolon_if_nothing_returned` (pedantic) at
+  `rich_text.rs` in `class_language`: a `proof { }` block that ended a
+  loop body.
+- **Cause**: a proof block written as the last statement of an exec loop
+  body.
+- **Bug**: none.
+- **Follow-up**: `6beb12a94` (the proof before the push it speaks of).
+- **Model**: `claude-opus-5-5`, verus-prover, Claude Code.
+
+### 2026-12-19, verusfmt check on the rich-text sanitizer's proof, slip
+
+- **Check**: `fmt-check-changed` (verusfmt `--check`), lint, check run
+  50451428623.
+- **Change under test**: `2ef3f3510`, as above.
+- **What failed**: `rich_text.rs` not in verusfmt's layout (long
+  `forall`s and `seq!` literals on one line, a broken signature).
+- **Cause**: layout kept by hand, the protocol leaving `cargo verus fmt`
+  to the coordinator; the generated HS-2 example lines were long.
+- **Bug**: none.
+- **Follow-up**: `6beb12a94`, verusfmt's diff from the run's log
+  applied.
+- **Model**: `claude-opus-5-5`, verus-prover, Claude Code.
+
+### 2026-12-19, on-demand shell tests built with the `gui` setup, slip
+
+- **Check**: the automation build of `on-ci.yml`'s `gui` setup (a type
+  check under `build.warnings = deny`), on-demand run 50453466179,
+  Linux.
+- **Change under test**: the branch `t3/verified-core-spec-audit-fixes`,
+  for shell tests against proved bodies, with `origin/master`'s
+  `kyubi-core` swapped in by the run's command.
+- **What failed**: the setup compiled the branch as pushed, before the
+  run's command swapped in master's core, and the branch's frozen
+  timeline-list stub held an unused import (`PAGE_THRESHOLD`,
+  `kyubi-core/src/timeline_list/event_panel.rs` line 28) that the denied
+  warnings refused; no test ran. The timeline filter's prover met the
+  same failure in run 50448935946.
+- **Cause**: the `gui` setup builds before the run's command runs, so a
+  swap in the command comes too late; the import was the frozen stub's.
+- **Bug**: none.
+- **Follow-up**: rerun with `setup=build`.
+- **Model**: `claude-opus-5-5`, Claude Code (the coordinating session).
+
+### 2026-12-19, on-ci focus run of the account state, wrong check
+
+- **Check**: on-demand CI job `on-ci (linux, verus)`, run 50456038309:
+  `cargo verus focus -p kyubi-core -- --verify-only-module account_state --expand-errors`
+  and three further commands.
+- **Change under test**: `6b5b85889`, account state's `after_stop` body
+  and the AS-11 run induction.
+- **What failed**: after `verification results:: 21 verified, 0 errors`,
+  "`kyubi-core` (lib) generated 2003 warnings ... warnings are denied by
+  `build.warnings` configuration", exit 101; the following commands did
+  not run (the job's shell is `bash -e`).
+- **Cause**: the run's environment sets `CARGO_BUILD_WARNINGS=deny`, and
+  the Verus driver reports lints (`unreachable_pub`, missing docs on
+  ghost enums, unnecessary qualifications) across the crate that clippy
+  does not; the command lacked the `export CARGO_BUILD_WARNINGS=warn`
+  earlier proof runs on this branch use. None of the warnings is on a
+  line the commit added.
+- **Bug**: none.
+- **Follow-up**: run 50456326686 with
+  `export CARGO_BUILD_WARNINGS=warn`.
+- **Model**: `claude-opus-5-5`, Claude Code subagent (verus-prover).
+
+### 2026-12-19, on-ci focus run of the timeline list, wrong check
+
+- **Check**: Verus focus runs of `timeline_list` and then
+  `timeline_list::event_panel`, `on-ci.yml` run 50456869792.
+- **Change under test**: `e45eef159`, the proof of the timeline list's
+  paging (TL-11, TL-19, TL-20).
+- **What failed**: `timeline_list` gave 94 verified, 0 errors; the job
+  then stopped with exit 101, "warnings are denied by `build.warnings`
+  configuration" (2011 warnings of the Verus build across `kyubi-core`,
+  `missing_docs` and `unreachable_pub` among them, none new), so the
+  second module was not run.
+- **Cause**: the command left `CARGO_BUILD_WARNINGS=deny`, which
+  `on-ci.yml` sets, and chained the commands under `bash -e`; the other
+  provers' runs of the day set it to `warn`.
+- **Bug**: none.
+- **Follow-up**: run 50457117432 with `export CARGO_BUILD_WARNINGS=warn`
+  and `|| true` after each command.
+- **Model**: `claude-opus-5-5`, Claude Code subagent (verus-prover).
+
+### 2026-12-19, on-demand account-state shell tests that named no test target, wrong check
+
+- **Check**: the account state's shell tests, on-demand run 50457177674.
+- **Change under test**: `1b971f724`, `kyubi-matrix`'s
+  `tests/account_state.rs` rewritten for AS-6 as amended, against the
+  proved body.
+- **What failed**: the command named test targets `account_state` and
+  `account_edges`, which are modules of `kyubi-matrix`'s `it` test
+  binary, not targets, so cargo ran no test and the run checked nothing.
+- **Cause**: the command, not the code.
+- **Bug**: none.
+- **Follow-up**: run 50457439177,
+  `cargo test -p kyubi-matrix --test it -- account_state:: account_edges::`:
+  27 passed.
+- **Model**: `claude-opus-5-5`, Claude Code (the coordinating session).
+
+### 2026-12-19, `check.yml` lint (verusfmt) of the settings resolver's proof, slip
+
+- **Check**: CI job, `check.yml`'s `lint` job (`just lint`, its
+  `fmt-check-changed` recipe, `verusfmt --check`), push run 50458149290,
+  job 155691306514.
+- **Change under test**: `60a87550a` on
+  `t3/verified-core-spec-audit-fixes`, the settings resolver's proof
+  (S-3, S-5, S-11).
+- **What failed**: "Input found not to be well formatted" for
+  `crates/kyubi-core/src/settings/layer.rs`, `props.rs` and `value.rs`:
+  a `||` chain of `matches!` calls, two `assert forall ... #[trigger]`
+  line breaks, one `forall` in an `ensures`, four calls over 100 columns
+  and one struct literal that fits on one line. The same run's `clippy`
+  job failed on six warnings in `key_pool.rs`, another component's; none
+  in `settings`.
+- **Cause**: the prover wrote the layout by hand (the protocol of the
+  parallel provers leaves `cargo verus fmt` to the coordinator) and did
+  not run `verusfmt --check` before the push.
+- **Bug**: none.
+- **Follow-up**: `c3a4de7a0` (layout as verusfmt gives it;
+  `verusfmt --check` on the six files then gave nothing).
+- **Model**: `claude-opus-5-5`, Claude Code subagent (verus-prover).
+
+### 2026-12-19, `kyubi-settings`' schema snapshot built alone, wrong check
+
+- **Check**: on-demand run 50458624670, `cargo test -p kyubi-settings`
+  (the settings prover's run of the crate's tests).
+- **Change under test**: the settings resolver's proof on
+  `t3/verified-core-spec-audit-fixes`.
+- **What failed**: `schema::the_generated_schemas_are_pinned`: the
+  application schema came out with its keys in another order than the
+  pinned snapshot.
+- **Cause**: the crate built alone, not the change. Run 50460501342
+  gives the same failure with master's `kyubi-settings` and `kyubi-core`
+  checked out. That a feature of a shared dependency (the JSON map's key
+  order) is turned on only by another workspace member is inferred, not
+  traced; master's workspace CI pins the snapshot.
+- **Bug**: none.
+- **Follow-up**: keep `--workspace` and narrow by test filter; the
+  landing's CI runs the test in the workspace.
+- **Model**: `claude-opus-5-5`, Claude Code (the coordinating session).
+
+### 2026-12-19, `cargo test -p kyubi-ui conflict` on CI, wrong check
+
+- **Check**: the on-demand CI job (`on-ci.yml`, Linux, setup `build`),
+  run 50459883387, building `kyubi-ui`'s tests after restoring master's
+  versions of the shells that are mid-change on the branch.
+- **Change under test**: `48a402a5b`, the rewritten
+  `crates/kyubi-ui/src/conflict_tests.rs`.
+- **What failed**: `kyubi-core` did not compile: E0533 in
+  `crates/kyubi-core/src/fmt.rs` (`Self::Winner`, a unit pattern for
+  what the branch's settings now make a struct variant). Run 50460883828
+  then failed in `kyubi-ui`: E0061, `workspace.rs` calling
+  `reconcile_focused()` without the `cx` that master's
+  `workspace/focused.rs` takes.
+- **Cause**: the CI command's restore list, not the test: master's
+  `fmt.rs` lags the branch's settings, and `workspace.rs` was left at
+  the branch's version beside master's `workspace/`. The run command now
+  restores `workspace.rs` too and patches master's `fmt.rs` (CI only)
+  for the settings role and the new `ProfileCut`.
+- **Bug**: none.
+- **Follow-up**: run 50461710421 built and ran the tests.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-19, `conflict_tests` exhaustive runs on CI, wrong check
+
+- **Check**: `one_probe_gives_the_tables_rows`,
+  `two_matches_give_the_tables_rows`,
+  `longer_lists_and_two_full_probes_give_the_tables_rows` and
+  `real_keymaps_give_what_typing_does`, unit (property-style exhaustive
+  comparison with an oracle), CI run 50461710421.
+- **Change under test**: `48a402a5b`.
+- **What failed**: the oracle and the proved body disagreed on 47944 of
+  123624, 18975 of 38176, 146452 of 218624 and 1212 of 40520 cases. The
+  named situations, the two-probe KT-17 run and the kept tests passed.
+- **Cause**: the oracle's, on rows the amendment did not touch and on
+  probes no conversion gives: (1) it reported an override of a binding
+  with the same action; (2) it made the text rows on the winning binding
+  only, where the body makes them on every binding the sequence matches;
+  (3) it let a place the keymap does not hold take part in an ambiguity;
+  (4) the generator built probes the shell never gives (one binding
+  matched twice, a place both complete and extending, the winner listed
+  as its own longer binding), on which the body's answers follow from no
+  design sentence.
+- **Bug**: none.
+- **Follow-up**: `ed439a90b` (probes kept to the shell's invariants;
+  readings (1) to (3) taken).
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-19, `kyubi-ui` paging view tests and `the_selection_follows_its_row_across_a_splice`, bug
+
+- **Check**: view tests in `crates/kyubi-ui/src/workspace/view_tests/`
+  (`paging::twelve_messages_that_fit_ask_after_their_first_layout`,
+  `paging::a_focused_row_scrolled_off_screen_is_not_counted`,
+  `the_selection_follows_its_row_across_a_splice`); on-ci run
+  50460834827, job `linux`, with master's announcer and key pool
+  restored in the run.
+- **Change under test**: 78b3b91eb, the timeline list's rows on screen
+  read from its latest layout (component 36, readings 38 to 44).
+- **What failed**: two paging tests found no rows on screen ("the
+  panel's list was laid out with its rows"); `j` from no selection over
+  five messages selected row 5 where the test expected row 1, the oldest
+  on screen.
+- **Cause**: two. `Record::on_screen` answered "never laid out" before
+  comparing revisions, so a list first laid out empty and then filled
+  was not stale, and `j` moved at once with no screen (TL-18 then picks
+  the newest row). And `timeline_batch` did not notify, so the tests'
+  batches drew no frame; production's pump notifies after it.
+- **Bug**: B49 (`j` before the first layout of a filled list).
+- **Follow-up**: 4879bf6a3 (revision compared first; a changed batch
+  notifies).
+- **Model**: Claude Opus 5.5, Claude Code (delegated shell agent).
+
+### 2026-12-19, clippy on `kyubi-ui` after the timeline's layout reading, slip
+
+- **Check**: `cargo clippy --workspace --all-targets`, clippy, on-ci run
+  50460834827, job `linux`.
+- **Change under test**: 78b3b91eb.
+- **What failed**: three warnings in new code:
+  `redundant_closure_for_method_calls` (`|ws, cx| ws.laid_out(cx)`),
+  `single_match_else` (the fan-out's seed match) and `dead_code`
+  (`FocusedUi::screen_of`, a test accessor no test used).
+- **Cause**: writing slips; nothing compiles locally.
+- **Bug**: none.
+- **Follow-up**: 4879bf6a3.
+- **Model**: Claude Opus 5.5, Claude Code (delegated shell agent).
+
+### 2026-12-19, `paging::a_second_taller_panel_with_six_messages_above_its_screen_asks_once`, wrong check
+
+- **Check**: view test, on-ci runs 50460834827 and 50462000738, job
+  `linux`.
+- **Change under test**: 78b3b91eb and 4879bf6a3.
+- **What failed**: "the zoomed panel shows more rows: 8 and 8"; the
+  second run's diagnostics gave both lists 410 px before, under and
+  after `ToggleZoom`.
+- **Cause**: the test made the second panel taller with a zoom, and the
+  shell draws no zoom: `render` walks the centre's tree whatever
+  `zoomed` says (the open L2-6 render step in `TODO.md`). The
+  two-account test also hid its panels behind a zoom and passed for
+  another reason (the fan-out's gaps), so it did not test what it said.
+- **Bug**: none new (the zoom is the open L2-6 item).
+- **Follow-up**: b545e02f3: the taller test uses `Taller` and
+  `Equalize`; the two-account test collapses both groups and restores
+  them in one edit, and checks that the collapsed lists draw no row.
+- **Model**: Claude Opus 5.5, Claude Code (delegated shell agent).
+
+### 2026-12-19, on-ci run with master's key pool restored, environment
+
+- **Check**: on-ci run 50463180828, job `linux` (`cargo clippy` and the
+  view tests).
+- **Change under test**: b545e02f3.
+- **What failed**: `kyubi-matrix` did not build:
+  `unresolved import kyubi_core::key_pool::OwnDecryption`.
+- **Cause**: the run restored master's `key_pool.rs` as the brief's
+  workaround said, but by then the branch's `kyubi-matrix` had been
+  wired to the branch's key pool (9632e752b), so the workaround itself
+  broke the build. Not kyubi's code.
+- **Bug**: none.
+- **Follow-up**: the next run built the branch as it is (run
+  50464099674).
+- **Model**: none (CI command).
+
+### 2026-12-19, `cargo clippy -p kyubi-core --all-targets` on the key pool's proof, slip
+
+- **Check**: clippy (pedantic set of the workspace), CI run 50462201674
+  (`on-ci.yml`, linux, `setup=verus`).
+- **Change under test**: 24482ea47 on
+  `t3/verified-core-spec-audit-fixes`, the proved bodies of the key-pool
+  policy's own-answer stubs.
+- **What failed**: `needless_range_loop`: "the loop variable `at` is
+  only used to index `events`" (`seen_before`) and "the loop variable
+  `i` is used to index `rows`" (`reread_targets`), each in the lib and
+  the test build.
+- **Cause**: the two loops were written as `for x in it: 0..len` with
+  indexing, which D75 allows in Verus but clippy's pedantic set refuses.
+- **Bug**: none.
+- **Follow-up**: c0fcf3e43 writes both as `while` loops; clippy 0
+  warnings and the module 182 verified, 0 errors in CI run 50462973888.
+- **Model**: `claude-opus-5-5`, Claude Code subagent (verus-prover).
+
+### 2026-12-19, kyubi-matrix live tests of the key pool's own read, wrong check
+
+- **Check**:
+  `key_pool::live_tests::a_row_first_seen_in_an_event_focused_panel_is_taken_and_asked_for`,
+  `with_the_pool_off_nothing_is_read_and_turning_it_on_reads_and_asks`
+  and `an_account_alone_is_not_read_until_another_joins_its_profile`;
+  unit tests with `MatrixMockServer`
+  (`cargo test -p kyubi-matrix --lib -- key_pool`), on-demand
+  `on-ci.yml` run 50462209915 (Linux).
+- **Change under test**: 9632e752b, the key pool's shell wired to the
+  account's own answer (KS-30, KS-32, KS-33, KS-37, KS-43 to KS-45,
+  D114), with these tests new.
+- **What failed**: the first two timed out waiting for the second
+  account to be asked ("B is asked in time: Elapsed(())"); the third
+  found the own read's answer `Some(Failed(Other))` where
+  `Some(Failed(MissingSession))` was expected.
+- **Cause**: the fixture's `m.room.encrypted` event carried a ciphertext
+  ("AwgAEnAC") and sender key ("sender-key") that are not a valid
+  vodozemac `MegolmMessage` and Curve25519 key. matrix-sdk-crypto 0.20.0
+  deserializes both before it looks the session up
+  (`types/events/room/encrypted.rs` L316–322, `machine/mod.rs` L2483),
+  so `Room::decrypt_event` gave a malformed-event UTD, `Failed(Other)`,
+  which the pool rightly never takes or asks for. The sight with no
+  permit asks only `get_encryption_info`, so it read a missing session.
+- **Bug**: none.
+- **Follow-up**: f3b44aab5 (a well-formed Megolm message from
+  matrix-sdk-ui 0.20.0's test data).
+- **Model**: Claude Opus 5.5, Claude Code (subagent).
+
+### 2026-12-19, clippy on kyubi-matrix, slip
+
+- **Check**: `cargo clippy -p kyubi-matrix --all-targets` with
+  `CARGO_BUILD_WARNINGS=warn`, clippy, on-demand `on-ci.yml` run
+  50462209915 (Linux).
+- **Change under test**: 9632e752b, the key pool's shell wired to the
+  account's own answer.
+- **What failed**: three warnings in
+  `crates/kyubi-matrix/src/key_pool.rs`: `single_match_else` on the
+  key-batch `match` in `watch_keys`, `duration_suboptimal_units` on
+  `Duration::from_millis(2 * 5_000)` in a unit test, and
+  `cloned_ref_to_slice_refs` on `[event.clone()]` in a unit test.
+- **Cause**: written without a local clippy run (D93).
+- **Bug**: none.
+- **Follow-up**: f3b44aab5.
+- **Model**: Claude Opus 5.5, Claude Code (subagent).
+
+### 2026-12-19, kyubi-ui's AN-9 tests did not build: a helper's name taken
+
+- **Check**: on-demand run 50463157539,
+  `cargo test -p kyubi-ui announce` (linux, `setup=build`).
+- **Change under test**: `4c6bebe74` on
+  `t3/verified-core-spec-audit-fixes`, the announcer's conversion to the
+  restated AN-9 and its tests.
+- **What failed**: the lib test build, 56 errors (E0061 "this function
+  takes 0 arguments but 1 argument was supplied" and E0308) at every
+  call of the new held-row helper `event(key)` in
+  `crates/kyubi-ui/src/announce_tests.rs`.
+- **Cause**: the file already had `fn event()`, the proptest strategy of
+  the announcer's heard events; the new helper of the same name was
+  written without checking the module's names, and nothing compiles on
+  the agent's machine.
+- **Bug**: none.
+- **Follow-up**: `30930bb35` (the helper is `remote(key)`); run
+  50464109940 built and passed the 18 tests.
+- **Model**: `claude-opus-5-5`, Claude Code subagent (the AN-9 shell
+  task).
+
+### 2026-12-19, `cargo clippy -p kyubi-core --all-targets` on the announcer's proof, slip
+
+- **Check**: clippy with warnings denied (`CARGO_BUILD_WARNINGS=deny`);
+  CI run 50464075943, Linux, `on-ci.yml` with `setup=verus`.
+- **Change under test**: `e3be163d4`, the first body of
+  `announce::rows::new_messages` and its helpers.
+- **What failed**: 20 warnings in
+  `crates/kyubi-core/src/announce/rows.rs`: `needless_range_loop` (a
+  `for` over `0..flags.len()` in `collect`), `manual_find`
+  (`first_anchor`), `many_single_char_names` (`step`), an unused
+  variable `n` (`step`), `len_zero` (`held.len() == 0` in `decide`), and
+  13 `semicolon_if_nothing_returned` on proof blocks that ended the arms
+  of `apply`.
+- **Cause**: forms written without the workspace's pedantic lint set in
+  mind; the Verus run verified the same code.
+- **Bug**: none.
+- **Follow-up**: `eaa3e5520` (`while` loops, renamed bindings,
+  `is_empty`, arms that end in their value); CI run 50464613237 clean.
+- **Model**: `claude-opus-5-5`, Claude Code subagent (verus-prover).
+
+### 2026-12-19, clippy's `trivially_copy_pass_by_ref` in the announcer's conversion
+
+- **Check**: on-demand run 50464109940,
+  `cargo clippy -p kyubi-ui --all-targets` (warnings shown; `check.yml`
+  denies them).
+- **Change under test**: `30930bb35` on
+  `t3/verified-core-spec-audit-fixes`.
+- **What failed**: one warning, `row_origin(state: &SendState)` in
+  `crates/kyubi-ui/src/workspace/announcer.rs`: a one-byte `Copy` enum
+  passed by reference (pedantic `trivially_copy_pass_by_ref`).
+- **Cause**: the helper was factored out of the old `carried_row`, which
+  matched on the field in place, and took a reference by habit.
+- **Bug**: none.
+- **Follow-up**: `a4aeb87cd` (by value); run 50464825887 shows no clippy
+  warning or error for `kyubi-ui`, and the 18 tests pass.
+- **Model**: `claude-opus-5-5`, Claude Code subagent (the AN-9 shell
+  task).
+
+### 2026-12-19, `conflict_tests` exhaustive runs on CI, second round, wrong check
+
+- **Check**: the same four tests, CI runs 50463953531 (`ed439a90b`),
+  50465066468 (`de2330538`) and 50466181058 (`07b82cb94`), and
+  50467188664 (`dd95c10c6`), whose remaining failures were the bug
+  alone, an expected failure that is B50's evidence. Run 50462998087 did
+  not build (master's `key_pool.rs` no longer fits the branch's
+  `kyubi-matrix`: environment of the CI command, not the test); from
+  50463953531 on the branch is built as it is, with `announce_tests.rs`
+  (another agent's, mid-change) emptied on the runner only.
+- **Change under test**: the oracle's readings of the rows the amendment
+  did not touch, and of the ambiguity's named binding.
+- **What failed**: disagreements falling from 4512/8072/31203/658 to
+  960/1200/5744/4 cases over the four runs; with the oracle reading the
+  body's way on that one point (a CI-only one-line change), every
+  synthetic run passes on 50467188664.
+- **Cause**: the oracle's readings where the design is silent, each then
+  taken from the body: an ambiguity names the first of its owner's among
+  the bindings that keep the wait where only the flag shows it,
+  otherwise the first longer binding in GPUI's order; a winning place
+  the keymap does not hold makes no ambiguity; a binding clashes with
+  the first above it at its depth of its column with another action; an
+  override is the user's winner over the first binding after it that is
+  not the user's and has another action. What remains is the
+  disagreement below (B-draft), which the oracle keeps.
+- **Bug**: B50: the coordinator read the design as the test does, and
+  KT-15 was amended (`1e7087d96`).
+- **Follow-up**: `de2330538`, `07b82cb94`, `dd95c10c6`.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-19, `a_binding_bound_before_the_winner_keeps_no_wait`, bug
+
+- **Check**: unit, named situation on a real `gpui::Keymap`, CI run
+  50466181058 (and the exhaustive runs on the same point).
+- **Change under test**: `07b82cb94`.
+- **What failed**: "proved body: the user's dead g g before the
+  component library's g": body
+  `[(Ambiguous, User, Some(Warning), Some(1), 2, Some(0))]`, expected
+  `[]`.
+- **Cause**: see B50.
+- **Bug**: B50.
+- **Follow-up**: the coordinator took the test's reading: KT-15 amended
+  in `1e7087d96` and proved in `f30217410` and `5c558ec8a`; the test
+  passes (run 50469268621).
+- **Model**: `claude-opus-5-5`, in Claude Code (test); the body is the
+  prover's.
+
+### 2026-12-19, Verus rlimit on `lemma_rt_cases_shared_subspace`, environment
+
+- **Check**: Verus on `kyubi-core`'s `room_tree` module, on-demand run
+  50467483052 (`on-ci.yml`, Linux, `setup=verus`), on
+  `t3/verified-core-spec-audit-fixes`: 167 verified, 1 error.
+- **Change under test**: the branch as it stood, with the one-time
+  audit's proofs of other components; nothing in `room_tree.rs` changed.
+- **What failed**: "resource limit (rlimit) exceeded" on the room tree's
+  value lemma `lemma_rt_cases_shared_subspace`. The same run gave 168 of
+  168 with master's `kyubi-core` checked out, and the announcer prover's
+  gate (run 50466712244) had the same one error.
+- **Cause**: the solver's context, not the lemma (so the verdict is the
+  tool's, not kyubi's; it did not pass again unchanged): changes to
+  other modules of the crate moved a lemma at the default rlimit's edge
+  over it, as the companion records for heavy lemmas.
+- **Bug**: none.
+- **Follow-up**: `dd870c25a`, `#[verifier::rlimit(20)]` on the lemma
+  with a comment saying why (verus.md allows up to 30 on one function);
+  run 50467782562 verified the module 168 of 168.
+- **Model**: `claude-opus-5-5`, in Claude Code (the coordinating
+  session); the lemma is the room tree prover's of 2026-12-17.
+
+### 2026-12-19, clippy on kyubi-matrix's tests, slip
+
+- **Check**: `cargo clippy -p kyubi-matrix --all-targets` with
+  `CARGO_BUILD_WARNINGS=warn`, clippy, on-demand `on-ci.yml` run
+  50468350860 (Linux).
+- **Change under test**: 4ad690576, the answers to the D90 review of the
+  key pool's shell, with nine new tests.
+- **What failed**: six warnings in test code: four
+  `unused_qualifications` in the thread memory test of
+  `account/threads.rs` (its `std::sync::Arc` and
+  `crate::storage::AcctId` paths, made unnecessary when the test module
+  imported both for the new forwarder test), one in `key_pool.rs`
+  (`matrix_sdk::ruma::OwnedRoomId`), and `fn_params_excessive_bools` on
+  `Scene::start_as` in `key_pool/live_tests.rs`.
+- **Cause**: written without a local clippy run (D93); the first kind
+  came from imports added to a module whose older test spelled the paths
+  out.
+- **Bug**: none.
+- **Follow-up**: 3182e3389.
+- **Model**: Claude Opus 5.5, Claude Code (subagent).
+
+### 2026-12-19, rustdoc of kyubi-matrix in `just clippy`, slip
+
+- **Check**: `just clippy` (its rustdoc step, with
+  `-D rustdoc::private-intra-doc-links`), on-demand `on-ci.yml` run
+  50472773509 (Linux, `setup=gui`), the pre-landing run of
+  `t3/verified-core-spec-audit-fixes` at 8d6496cbb.
+- **Change under test**: the branch merged with `origin/master`: the key
+  pool's shell rewrite (9632e752b) and its review answers.
+- **What failed**: "public documentation for `key_pool` links to private
+  item" three times in `crates/kyubi-matrix/src/key_pool.rs`: the module
+  docs' links to `take_seat` and `Seat::report`, and `set_enabled`'s to
+  `KeyPool::change_facts`. rustdoc stopped there, so `just test` did not
+  run.
+- **Cause**: the shell agents ran clippy alone
+  (`cargo clippy -p kyubi-matrix --all-targets`), which builds no docs;
+  only the recipe's rustdoc step denies links from public docs to
+  private items.
+- **Bug**: none.
+- **Follow-up**: the commit of this entry writes the three names as
+  plain code. Rerun with `just clippy && just test`.
+- **Model**: `claude-opus-5-5`, in Claude Code (the coordinating
+  session); the docs are the key pool shell agent's.
+
+### 2026-12-19, `kyubi-settings`' schema snapshot in the workspace, slip
+
+- **Check**: `just test` (nextest over the workspace), unit/snapshot,
+  `kyubi-settings::it` `schema::the_generated_schemas_are_pinned`,
+  on-demand `on-ci.yml` run 50473390998 (Linux, `setup=gui`), the
+  pre-landing run of `t3/verified-core-spec-audit-fixes` at 1c38b8efb:
+  1307 of 1308 passed.
+- **Change under test**: the branch before landing; the test's binary
+  gained the `Allow` setting group in 9da61713b (the settings resolver's
+  worked examples).
+- **What failed**: all four pinned schemas lacked the `allow` group and
+  its `allow.members` property, which the test binary registers beside
+  its other test settings.
+- **Cause**: 9da61713b added a setting to the `it` binary without
+  updating the snapshots. The settings work ran the crate's tests alone,
+  where the snapshot fails on key order anyway (the entry
+  "`kyubi-settings`' schema snapshot built alone" above), which hid this
+  diff behind the first one; that entry's "the crate built alone, not
+  the change" was right about the order and missed this.
+- **Bug**: none.
+- **Follow-up**: snapshots regenerated in the workspace with
+  `INSTA_UPDATE=always` (run 50474293544, the test passing there); each
+  of the four differs only by the `allow` group.
+- **Model**: `claude-opus-5-5`, in Claude Code (the coordinating
+  session); the test is the settings test agent's.
+
+### 2026-12-19, verusfmt in the landing's `fmt` job, slip
+
+- **Check**: the `fmt` job of the landing CI (`just fmt-check`, its
+  `cargo verus fmt --check --all`), job 155744440664, on 8d941d013, the
+  landing of `t3/verified-core-spec-audit-fixes` on master 27d0e05bb.
+- **Change under test**: the one-time audit's spec fixes, proofs and
+  shells.
+- **What failed**: `crates/kyubi-core/src/layout/props.rs` was not as
+  verusfmt 0.7.4 writes it: an `assert forall` header split over two
+  lines and `lemma_merged_regions`' signature over 100 columns.
+- **Cause**: the layout restore prover's 90646dced was committed
+  unformatted, and the coordinating session's `just lint` runs stopped
+  on the CRLF checkout of `view_tests.rs` before its verusfmt stage, so
+  each commit was checked file by file on the coordinator's own files
+  only, never the provers'.
+- **Bug**: none.
+- **Follow-up**: the commit of this entry formats the file with
+  verusfmt; every kyubi-core and kyubi-socks file was checked with
+  `verusfmt --check` before landing again.
+- **Model**: `claude-opus-5-5`, in Claude Code (the coordinating
+  session); the file is the layout restore prover's.
+
+### 2026-12-19, `outage::a_wake_brings_an_offline_account_back_before_its_delay` again, flake
+
+- **Check**: the same end-to-end test, the landing's `test` job
+  155745822028 on 8499cf086, the landing commit of
+  `t3/verified-core-spec-audit-fixes` on master 27d0e05bb: 1312 of 1313
+  passed.
+- **Change under test**: the one-time audit's spec fixes, proofs and
+  shells. Its key-pool answers moved the account actor's forwarders to
+  subscribe before their first report (4ad690576), which runs in the
+  actor this test drives.
+- **What failed**: "no Syncing within 20s: []" at `outage.rs:135`, the
+  same message as the entry above, seen on another branch's landing the
+  same day.
+- **Cause**: inferred, as above: the order D111 leaves open. Run
+  50475941989 on the branch passed all six outage tests, this one
+  included.
+- **Bug**: none new; the open limit of B2's remainder.
+- **Follow-up**: landed again once, as AGENTS.md allows; a second
+  failure would be treated as real. The race stays in `TODO.md`, "The
+  platform's wake hooks beyond Windows".
+- **Model**: `claude-opus-5-5`, in Claude Code (the coordinating
+  session).
+
+### 2026-12-19, `secret_clipboard::readback_tests::readback_linux`, unknown
+
+- **Check**: the read-back test of secret copies, run by name in the
+  landing's `test (ubuntu-26.04)` job 155748665697 on 64040c4c9, the
+  landing commit of `t3/verified-core-spec-audit-fixes` on master
+  27d0e05bb; the workspace's own tests had passed, 1313 of 1313.
+- **Change under test**: the one-time audit's spec fixes, proofs and
+  shells; nothing in `kyubi-ui`'s `secret_clipboard` or its dependencies
+  changed.
+- **What failed**: "the secret copied again: Os" at
+  `readback_tests.rs:117`: the second `copy` of the test, after a clear,
+  returned `ClipboardError::Os`. The first copy, its read-back and the
+  clear had passed.
+- **Cause**: not found. The error comes from the display's clipboard
+  (Xvfb with `xclip`, or the headless sway), not from kyubi's decisions;
+  no earlier failure of this test is recorded.
+- **Bug**: none known.
+- **Follow-up**: landed again once, as AGENTS.md allows for a test the
+  change cannot reach. `TODO.md`, "The secret read-back test's second
+  copy failed once on Linux", stays open until the cause is found or the
+  test is seen to pass repeatedly.
+- **Model**: `claude-opus-5-5`, in Claude Code (the coordinating
+  session).
+
 ### 2026-12-19, clippy and the test build of the workspace walk, slip
 
 - **Check**: clippy with warnings denied, `check` run 50480220170 on

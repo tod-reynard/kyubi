@@ -58,7 +58,7 @@ disallowed-methods = [
   { path = "matrix_sdk::encryption::Encryption::export_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own file export of one account (D46)" },
   { path = "matrix_sdk::encryption::Encryption::import_room_keys", reason = "only kyubi-matrix's key_export module, for the user's own file import into one account (D46)" },
   # Pooled decryption only under the core's KeyPoolPermit (D46).
-  { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module, under a KeyPoolPermit (D46)" },
+  { path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114)" },
 
   # Every upload goes out under the core's AttachmentPermit (verification.md section 17, AT-7).
   # Sanctioned site: kyubi_matrix::account::attachments::upload.

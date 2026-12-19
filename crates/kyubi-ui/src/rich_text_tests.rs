@@ -358,7 +358,11 @@ fn only_listed_attributes_survive() {
         ("language-rust", "code(rust)[x]"),
         ("language-c++", "code(c++)[x]"),
         ("language-", "code[x]"),
-        ("language-a b", "code[x]"),
+        ("language-a b", "code(a)[x]"),
+        ("language-rust hljs", "code(rust)[x]"),
+        ("hljs language-rust", "code(rust)[x]"),
+        ("language-go\tx", "code(go)[x]"),
+        ("LANGUAGE-Rust", "code(Rust)[x]"),
         ("rust", "code[x]"),
         ("language-<script>", "code[x]"),
     ] {
@@ -386,7 +390,8 @@ fn only_listed_attributes_survive() {
 }
 
 /// HS-4: no node is deeper than the limit; what is nested deeper keeps its
-/// text in its parent, in order, and every node is closed.
+/// text in its parent, in order, and every node is closed. The last level
+/// is kept for a spoiler, so other elements stop one level above it.
 #[test]
 fn nesting_stops_at_the_limit() {
     let mut input = Vec::new();
@@ -413,10 +418,33 @@ fn nesting_stops_at_the_limit() {
             | RichToken::Image { .. } => {}
         }
     }
-    assert_eq!(deepest, 32);
+    assert_eq!(deepest, 31);
     assert_eq!(depth, 0);
     assert_eq!(shown_text(&input, &rich), "x".repeat(40));
     assert!(!rich.shortened());
+}
+
+/// HS-4 and HS-9: a spoiler below the other elements' last level still
+/// opens, at the last level, and its text is drawn inside it; a spoiler
+/// deeper still is flattened into it.
+#[test]
+fn a_spoiler_keeps_the_last_level() {
+    let mut inner = element("span", &[("data-mx-spoiler", "")], vec![text("secret")]);
+    for _ in 0..40 {
+        inner = element("b", &[], inner);
+    }
+    let shown = format!("{}spoiler[secret]{}", "b[".repeat(31), "]".repeat(31));
+    assert_eq!(sanitized(&inner), shown);
+
+    let mut nested = element("span", &[("data-mx-spoiler", "")], vec![text("deep")]);
+    for _ in 0..5 {
+        nested = element("span", &[("data-mx-spoiler", "")], nested);
+    }
+    for _ in 0..40 {
+        nested = element("b", &[], nested);
+    }
+    let shown = format!("{}spoiler[deep]{}", "b[".repeat(31), "]".repeat(31));
+    assert_eq!(sanitized(&nested), shown);
 }
 
 /// HS-8: a hostile nesting costs no stack, an element left open is closed,
@@ -430,7 +458,7 @@ fn hostile_and_unbalanced_input_is_taken() {
     deep.push(text("bottom"));
     let rich = sanitize(&deep, Limits::standard(), light());
     assert_eq!(shown_text(&deep, &rich), "bottom");
-    assert_eq!(rich.tokens().len(), 32 + 1 + 32);
+    assert_eq!(rich.tokens().len(), 31 + 1 + 31);
 
     let unbalanced = vec![close(), close(), open("p"), text("a"), open("i"), text("b")];
     assert_eq!(sanitized(&unbalanced), "p[ai[b]]");

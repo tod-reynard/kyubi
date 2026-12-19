@@ -38,13 +38,19 @@ pub struct DockExtents {
 }
 
 /// LT-23: how dock `d` is drawn in a window of `win_em` by `win_lines`
-/// text units. A hidden dock is not drawn. A shown dock is drawn beside
+/// text units. While a group is zoomed no dock is drawn: zoom hides the
+/// docks until unzoom (D17), and the zoomed group fills the window
+/// wherever it is, a dock's group included, so it is not drawn in its
+/// dock's band (corrected 2026-12-19, L2-6 of the audit of 2026-12-16).
+/// Without a zoom, a hidden dock is not drawn. A shown dock is drawn beside
 /// the centre at its stored size, unless it yields. An auto-hide dock, and
 /// a shown dock that yields, is drawn exactly when the model's focus is in
 /// it, as an overlay.
 pub open spec fn dock_extent(m: LayoutModel, d: Region, win_em: nat, win_lines: nat) -> DockExtent {
     let over = m.dock_visibility[d] is AutoHide || yields(m, d, win_em, win_lines);
-    let drawn = m.dock_visibility[d] !is Hidden && (!over || m.nodes[m.focus].region == d);
+    let unzoomed = m.zoomed is None;
+    let drawn = unzoomed && m.dock_visibility[d] !is Hidden && (!over || m.nodes[m.focus].region
+        == d);
     DockExtent {
         size: if drawn {
             m.dock_size[d] as u32
@@ -80,6 +86,7 @@ impl Layout {
         let vis = self.arena.dock_visibility(d);
         let size = self.arena.dock_size(d);
         let held = self.arena.region(self.arena.focus()).same(d);
+        let unzoomed = self.arena.zoomed().is_none();
         let left: u64 = match self.arena.dock_visibility(Region::Left) {
             Visibility::Shown => u64::from(self.arena.dock_size(Region::Left)),
             _ => 0,
@@ -99,7 +106,7 @@ impl Layout {
         };
         let yielded = matches!(vis, Visibility::Shown) && too_small;
         let over = matches!(vis, Visibility::AutoHide) || yielded;
-        let drawn = !matches!(vis, Visibility::Hidden) && (!over || held);
+        let drawn = unzoomed && !matches!(vis, Visibility::Hidden) && (!over || held);
         DockExtent {
             size: if drawn {
                 size
@@ -115,7 +122,9 @@ impl Layout {
     /// stored size or visibility changes. A shown dock yields, and is then
     /// drawn as an overlay, only when the centre would otherwise get less
     /// than its minimum; an auto-hide or yielded dock is drawn exactly
-    /// when the model's focus is in it.
+    /// when the model's focus is in it. While a group is zoomed no dock is
+    /// drawn, the dock that holds the zoomed group included: the shell
+    /// draws the zoomed group alone, filling the window.
     pub fn dock_extents(&self, window_em: u32, window_lines: u32) -> (r: DockExtents)
         ensures
             r.left == dock_extent(self@.now, Region::Left, window_em as nat, window_lines as nat),
@@ -126,6 +135,12 @@ impl Layout {
                 window_em as nat,
                 window_lines as nat,
             ),
+            // LT-23 again, in literal terms: a zoom draws no dock.
+            self@.now.zoomed is Some ==> r.left == (DockExtent { size: 0, overlay: false })
+                && r.right == (DockExtent { size: 0, overlay: false }) && r.bottom == (DockExtent {
+                size: 0,
+                overlay: false,
+            }),
     {
         DockExtents {
             left: self.dock_extent_of(Region::Left, window_em, window_lines),

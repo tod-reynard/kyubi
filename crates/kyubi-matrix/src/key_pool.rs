@@ -10,49 +10,71 @@
 //! sends a key, and nothing pooled is written anywhere.
 //!
 //! Every decision is the verified key-pool policy's
-//! (`kyubi_core::key_pool`, KS-17 to KS-40). This module gathers its facts,
+//! (`kyubi_core::key_pool`, KS-17 to KS-45). This module gathers its facts,
 //! calls it and carries out its answer (D15, D18):
 //!
 //! - [`KeyPool`] holds the profile's accounts as the registry lists them,
 //!   the core's `ActorRecord` of each one's actor, which `ActorRecord::step`
 //!   keeps for every seat taken, rejected token and stop (KS-39), and whose
-//!   `state()` builds its `PoolMember` (KS-36); what reading
-//!   `key_pool.enabled` gave for each profile (`pool_enabled`, KS-34); and
-//!   the rows the pool took. It rebuilds the core's facts for every
-//!   question, since a permit does not expire.
-//! - The requesting account's actor reports each undecryptable row it
-//!   shows, and each row its own client decrypted. Its `asker` takes a row
-//!   up at its first sight only (`SeenRows::sight`, KS-30), reads why it
-//!   failed from the account's event cache (a row of another algorithm
-//!   than Megolm, or one the cache does not hold as undecryptable, is
-//!   `UtdReason::Other`), and asks `pool_eligible`. One ask of a row is a
-//!   `RowAsk` (KS-37): `RowAsk::begin` fixes the candidates it goes
-//!   through, and before each one `RowAsk::next`, given what the row holds
-//!   then, names the next or ends the ask. Each account named is asked
-//!   under its own `KeyPoolPermit`.
-//! - The decrypting account's actor answers in `decrypt_for`, the one
+//!   `state()` builds its `PoolMember` (KS-36); whether each account's
+//!   room-key stream is live; what reading `key_pool.enabled` gave for each
+//!   profile (`pool_enabled`, KS-34); and the rows the pool took, each with
+//!   the core's `OwnRecord` of what the account's own client last answered
+//!   for it (KS-44). It rebuilds the core's facts for every question, since
+//!   a permit does not expire.
+//! - Each seat subscribes the account's room-key stream before its asker is
+//!   spawned (`take_seat`); the stream is live from a subscription that
+//!   gave one until it ends.
+//! - The account's own client is read about a row of its own only under an
+//!   `OwnReadPermit` that `own_read` issues in the step that starts the
+//!   read, and only in `read_own`, which takes the permit by value and is
+//!   the second caller of `Room::decrypt_event` (D114, clippy.toml). With
+//!   no permit nothing is decrypted again: a sight is given what the client
+//!   already holds, and a row taken keeps no known answer (KS-45).
+//! - The requesting account's actor reports each row its open timelines
+//!   show, an event-focused panel's included (`Seat::report`). Its
+//!   `asker` asks `SeenRows::holds`, and for a row not held passes
+//!   `SeenRows::sight` the own client's answer (KS-30). A row taken starts
+//!   from `OwnRecord::taken()`, is read again after the take and asked of
+//!   its candidates only when `OwnRecord::answered` says so. One ask of a
+//!   row is a `RowAsk` (KS-37): `RowAsk::begin` fixes the candidates it
+//!   goes through, and before each one `RowAsk::next`, given what the row
+//!   holds then, names the next or ends the ask. Each account named is
+//!   asked under its own `KeyPoolPermit`.
+//! - The decrypting account's actor answers in `decrypt_for`, the first
 //!   caller of `Room::decrypt_event` (clippy.toml): it checks that the
 //!   permit names it, that it holds the session (`get_encryption_info`,
 //!   Q121), and only then decrypts.
-//! - `show_pooled` decides whether the requester may show the result; the
-//!   row is then marked, and the requester's open timeline re-emits it,
+//! - `show_pooled` decides whether the requester may show the result, and
+//!   `keeps_result`, asked before a result is recorded, whether it stays;
+//!   the row is then marked, and the requester's open timeline re-emits it,
 //!   standing as `row_standing` says.
-//! - When an account receives room keys, `retry_targets` names the waiting
-//!   rows to ask it for again (KS-27); when it starts or its key stream
-//!   lags, `retry_all` does (KS-31). Every read of `key_pool.enabled` goes
-//!   through `pool_switch`, and when the pool turns on, the rows
+//! - When an account receives room keys, `reread_targets` names its own
+//!   rows whose answer the keys may change (KS-43), which `key_came` makes
+//!   not known and the account's own client is read about again, and
+//!   `retry_targets` names the waiting rows of others to ask it for again
+//!   (KS-27). When its key stream lags, and whenever whether `own_read`
+//!   gives the account a permit changes, every own row is named, and on a
+//!   lag `retry_all` names the rows to ask it for (KS-31). The reads one
+//!   change starts for several accounts go out one account at a time, by
+//!   the core's `fan_out_schedule` (D11). Every read of `key_pool.enabled`
+//!   goes through `pool_switch`, and when the pool turns on, the rows
 //!   `turned_on_targets` names are asked again of all their candidates
 //!   (KS-38).
 //! - Whenever an account stops, its token is rejected or the setting
-//!   changes, `keeps_result` says which results stay (KS-32). When an
-//!   account stops, the rows `rows_kept_at_stop` names are all that stay
-//!   of the rows the pool took (KS-40).
+//!   changes, and whenever a row's record changes, `keeps_result` says
+//!   which results stay (KS-32). When an account stops, the rows
+//!   `rows_kept_at_stop` names are all that stay of the rows the pool took
+//!   (KS-40).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use futures_util::StreamExt as _;
+use futures_util::stream::BoxStream;
 use kyubi_core::key_pool as policy;
+use kyubi_core::timing::{Draw, GapBounds, fan_out_schedule};
 use matrix_sdk::Client;
 use matrix_sdk::deserialized_responses::{
     TimelineEventKind, UnableToDecryptReason, VerificationLevel, VerificationState,
@@ -62,14 +84,36 @@ use matrix_sdk::ruma::events::{
     AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
 };
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId};
+use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
+use matrix_sdk_ui::timeline::{EncryptedMessage, TimelineItem};
 use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::time::Instant;
 use tracing::Instrument as _;
 
 use crate::account::ReceiveFrom;
-use crate::account::rows::{Keys, PoolMark, RoomKey};
+use crate::account::rows::{Keys, PoolEntry, PoolMark, RoomKey};
 use crate::log_events;
 use crate::storage::AcctId;
+
+/// The least gap before an account's turn when one change starts the own
+/// reads of several accounts, in milliseconds. The core's `GapBounds` are
+/// in the unit the shell waits in, so its `FAN_OUT_MIN_GAP` of one unit
+/// would be one millisecond here; the shell sets the floor. One second,
+/// the timeline list's value, until the owner answers Q378.
+const FAN_OUT_MIN_GAP_MS: u32 = 1_000;
+
+/// The longest gap before an account's turn, in milliseconds: five
+/// seconds, the timeline list's value, until the owner answers Q378.
+const FAN_OUT_MAX_GAP_MS: u32 = 5_000;
+
+/// A room ID no account holds, which [`Inner::reads_own`] asks the core's
+/// `own_read` about: its answer does not depend on the room (KS-45), so it
+/// is a fact of the account. The permit the core issues for it is dropped
+/// at once and reads nothing; asking the core about a made-up room stands
+/// in for a core function that answers for the account alone, which the
+/// draft TODO item "Move the key pool's lag decision, its probe and the
+/// no-permit mapping into the core (D15)" asks for.
+const PROBE_ROOM: &str = "!kyubi-own-read-probe";
 
 /// The core's name for an account: the number its `acct-id` writes.
 fn core_acct(acct: AcctId) -> policy::AcctId {
@@ -97,19 +141,60 @@ fn utd_reason(reason: &UnableToDecryptReason) -> policy::UtdReason {
     }
 }
 
-/// The core's form of the verification state the decrypting account
-/// reports: `Unverified(None(_))`, whatever its link problem, is
-/// `NoDeviceInfo`.
-fn reported(state: &VerificationState) -> policy::Reported {
-    match state {
-        VerificationState::Verified => policy::Reported::Verified,
-        VerificationState::Unverified(level) => match level {
-            VerificationLevel::UnverifiedIdentity => policy::Reported::UnverifiedIdentity,
-            VerificationLevel::UnsignedDevice => policy::Reported::UnsignedDevice,
-            VerificationLevel::None(_) => policy::Reported::NoDeviceInfo,
-            VerificationLevel::VerificationViolation => policy::Reported::VerificationViolation,
-            VerificationLevel::MismatchedSender => policy::Reported::MismatchedSender,
-        },
+/// The core's form of what an event the account's own client holds or
+/// gave shows: decrypted, or why it could not decrypt it. A plain event,
+/// which no decryption of an encrypted one gives, is no answer.
+fn own_of_kind(kind: &TimelineEventKind) -> policy::OwnDecryption {
+    match kind {
+        TimelineEventKind::Decrypted(_) => policy::OwnDecryption::Decrypted,
+        TimelineEventKind::UnableToDecrypt { utd_info, .. } => {
+            policy::OwnDecryption::Failed(utd_reason(&utd_info.reason))
+        }
+        TimelineEventKind::PlainText { .. } => policy::OwnDecryption::Unknown,
+    }
+}
+
+/// A written-out word for an answer of the own client, for the log.
+fn answer_name(own: policy::OwnDecryption) -> &'static str {
+    match own {
+        policy::OwnDecryption::Decrypted => "decrypted",
+        policy::OwnDecryption::Failed(policy::UtdReason::MissingSession) => "missing_session",
+        policy::OwnDecryption::Failed(policy::UtdReason::UnknownIndex) => "unknown_index",
+        policy::OwnDecryption::Failed(policy::UtdReason::SenderNotTrusted) => "not_trusted",
+        policy::OwnDecryption::Failed(policy::UtdReason::Other) => "other",
+        policy::OwnDecryption::Unknown => "unknown",
+    }
+}
+
+/// What a row of a timeline item stands on for the core's `row_standing`,
+/// `row_pending` and `row_provenance` (KS-33): `Decrypted` for an item the
+/// account's own client does not hold as undecryptable, and for one it
+/// does, the `OwnRecord::own()` of the row the pool took, or `Unknown` for a
+/// row the pool did not take.
+pub(crate) fn item_own(
+    undecryptable: bool,
+    taken: Option<policy::OwnDecryption>,
+) -> policy::OwnDecryption {
+    if undecryptable {
+        taken.unwrap_or(policy::OwnDecryption::Unknown)
+    } else {
+        policy::OwnDecryption::Decrypted
+    }
+}
+
+/// Whose keys decrypted what a row shows: the core's `row_provenance`
+/// (KS-33), from what the account's seat holds for the event, if it has a
+/// seat and the row an event ID, and whether the account's own client holds
+/// the item as undecryptable now.
+pub(crate) fn provenance_of(
+    seat: Option<&Seat>,
+    event: Option<&EventId>,
+    undecryptable: bool,
+) -> policy::Provenance {
+    match (seat, event) {
+        (Some(seat), Some(event)) => seat.provenance(event, undecryptable),
+        // Outside a pool, or a local echo: the pool holds nothing.
+        _ => policy::row_provenance(item_own(undecryptable, None), policy::PoolResult::Nothing),
     }
 }
 
@@ -172,21 +257,33 @@ pub(crate) struct Request {
 
 /// A note to the requesting account's asker.
 pub(crate) enum Ask {
-    /// A row of an open timeline could not be decrypted: its Megolm
-    /// session, or `None` for an event of another algorithm.
+    /// A row of an open timeline could not be decrypted: its room, its
+    /// Megolm session (`None` for an event of another algorithm), its
+    /// sender, and the encrypted event the timeline item was made from.
     Seen {
         room: OwnedRoomId,
         event: OwnedEventId,
         session: Option<String>,
         sender: OwnedUserId,
+        raw: Option<Raw<OriginalSyncRoomEncryptedEvent>>,
     },
     /// A row of an open timeline is not undecryptable: the account's own
-    /// client decrypted it, or never failed to.
+    /// client decrypted it, never failed to, or shows it redacted.
     Decrypted { event: OwnedEventId },
     /// Ask again for a waiting row: every candidate, or only `only`.
     Retry {
         event: OwnedEventId,
         only: Option<AcctId>,
+    },
+    /// Read the account's own client again about these rows of its own
+    /// once `due` has come, the account's turn among several (D11), however
+    /// long the note waited to be taken; with `again`, then have the open
+    /// timelines report every undecryptable item again, since a permit can
+    /// be had again after none (KS-45).
+    Read {
+        events: Vec<OwnedEventId>,
+        due: Instant,
+        again: bool,
     },
 }
 
@@ -224,9 +321,22 @@ impl Held {
             Self::Shown { by, .. } | Self::Hidden { by } => Some(*by),
         }
     }
+
+    /// The mark the requester's timeline shows.
+    fn mark(&self) -> Option<PoolMark> {
+        match self {
+            Self::Nothing => None,
+            Self::Shown { by, room, content } => Some(PoolMark::Shown {
+                by: *by,
+                room: *room,
+                content: content.clone(),
+            }),
+            Self::Hidden { by } => Some(PoolMark::Hidden { by: *by }),
+        }
+    }
 }
 
-/// A row of a running account's timeline that the pool takes (KS-29).
+/// A row of a running account's timeline that the pool took (KS-30).
 struct Row {
     requester: AcctId,
     room: OwnedRoomId,
@@ -235,15 +345,22 @@ struct Row {
     sender: OwnedUserId,
     raw: Raw<OriginalSyncRoomEncryptedEvent>,
     held: Held,
-    /// Whether the requester's own client still holds the row as
-    /// undecryptable, as its open timeline last reported.
-    own_undecryptable: bool,
+    /// What the requester's own client last answered for the row, and the
+    /// epoch a read is tagged with (KS-44). Only the core's steps change it.
+    record: policy::OwnRecord,
 }
 
 impl Row {
     /// Whether the row waits for a key: the core's `row_pending` (KS-33).
     fn pending(&self) -> bool {
-        policy::row_pending(self.own_undecryptable, self.held.result())
+        policy::row_pending(self.record.own(), self.held.result())
+    }
+
+    /// Replaces the record with what `step` makes of it.
+    fn step(&mut self, step: impl FnOnce(policy::OwnRecord) -> policy::OwnRecord) {
+        // `taken()` only holds the place while `step` runs.
+        let record = std::mem::replace(&mut self.record, policy::OwnRecord::taken());
+        self.record = step(record);
     }
 }
 
@@ -263,6 +380,9 @@ struct Member {
     profile: String,
     order: u32,
     running: Option<Running>,
+    /// Whether the account's room-key stream is live: a subscription gave
+    /// one and it has not ended (KS-45).
+    keys_live: bool,
     /// What the pool was told of the account's actor, as the core's
     /// `ActorRecord::step` keeps it (KS-39).
     actor: policy::ActorRecord,
@@ -295,6 +415,10 @@ struct Inner {
 impl Inner {
     fn member(&self, acct: AcctId) -> Option<&Member> {
         self.members.iter().find(|m| m.acct == acct)
+    }
+
+    fn member_mut(&mut self, acct: AcctId) -> Option<&mut Member> {
+        self.members.iter_mut().find(|m| m.acct == acct)
     }
 
     fn running(&self, acct: AcctId) -> Option<&Running> {
@@ -346,6 +470,63 @@ impl Inner {
         .ok()
     }
 
+    /// The permit to read `acct`'s own client about its rows of `room`:
+    /// the core's `own_read` of facts built now and whether the account's
+    /// room-key stream is live (KS-45). `None` when the core issues none,
+    /// and for a room the core's parser refuses.
+    fn own_permit(&self, acct: AcctId, room: &RoomId) -> Option<policy::OwnReadPermit> {
+        let room = kyubi_core::ids::RoomId::parse(room.as_str()).ok()?;
+        self.own_permit_in(acct, room)
+    }
+
+    /// [`Inner::own_permit`] for a room in the core's form.
+    fn own_permit_in(
+        &self,
+        acct: AcctId,
+        room: kyubi_core::ids::RoomId,
+    ) -> Option<policy::OwnReadPermit> {
+        let keys_live = self.member(acct)?.keys_live;
+        let facts = self.facts(acct)?;
+        policy::own_read(&facts, room, keys_live)
+    }
+
+    /// Whether `acct`'s own client may be read now: whether the core's
+    /// `own_read` issues a permit, asked for [`PROBE_ROOM`].
+    fn reads_own(&self, acct: AcctId) -> bool {
+        let Ok(probe) = kyubi_core::ids::RoomId::parse(PROBE_ROOM) else {
+            return false;
+        };
+        self.own_permit_in(acct, probe).is_some()
+    }
+
+    /// The step that starts a read of `acct`'s own client about its row of
+    /// `event` (KS-44, KS-45): the permit the core issues now, the
+    /// encrypted event, and the record's epoch, all read under the one lock
+    /// `self` is behind, so that a key handled after this step moves the
+    /// record past the epoch the read is tagged with. `None` when the pool
+    /// took no such row or the core issues no permit.
+    fn begin_read(
+        &self,
+        acct: AcctId,
+        event: &EventId,
+    ) -> Option<(
+        policy::OwnReadPermit,
+        Raw<OriginalSyncRoomEncryptedEvent>,
+        u64,
+    )> {
+        let row = self.row(acct, event)?;
+        let permit = self.own_permit(acct, &row.room)?;
+        Some((permit, row.raw.clone(), row.record.epoch()))
+    }
+
+    /// Whether each registered account's own client may be read now.
+    fn read_answers(&self) -> Vec<(AcctId, bool)> {
+        self.members
+            .iter()
+            .map(|m| (m.acct, self.reads_own(m.acct)))
+            .collect()
+    }
+
     /// The registered account the core names.
     fn acct_of(&self, acct: policy::AcctId) -> Option<AcctId> {
         self.members
@@ -390,6 +571,34 @@ impl Inner {
         }
     }
 
+    /// After a change of the record of the row at `at`, or before keeping
+    /// a result: whether the core's `keeps_result` keeps what the row
+    /// holds, given the record as it is now (KS-32). A result it does not
+    /// keep is dropped at once, with its plaintext, and the requester's
+    /// timeline told. Answers whether a result was dropped.
+    fn check_result(&mut self, at: usize) -> bool {
+        let Some(row) = self.rows.get(at) else {
+            return false;
+        };
+        let Some(by) = row.held.by() else {
+            return false;
+        };
+        let own = row.record.own();
+        let keep = self
+            .facts(row.requester)
+            .is_some_and(|facts| policy::keeps_result(&facts, core_acct(by), own));
+        if keep {
+            return false;
+        }
+        let Some(row) = self.rows.get_mut(at) else {
+            return false;
+        };
+        row.held = Held::Nothing;
+        let (requester, room) = (row.requester, row.room.clone());
+        self.notify(requester, &room);
+        true
+    }
+
     /// The rows that wait (`row_pending`, KS-33) in the core's form, with
     /// the place of each in `rows`.
     fn pending(&self) -> (Vec<usize>, Vec<policy::PendingRow>) {
@@ -399,18 +608,28 @@ impl Inner {
             if !row.pending() {
                 continue;
             }
-            // A room the core's parser refuses is never pooled.
-            let Ok(room) = kyubi_core::ids::RoomId::parse(row.room.as_str()) else {
-                continue;
-            };
+            let Some(core) = core_row(row) else { continue };
             at.push(i);
-            pending.push(policy::PendingRow {
-                requester: core_acct(row.requester),
-                room,
-                session: row.session.clone(),
-            });
+            pending.push(core);
         }
         (at, pending)
+    }
+
+    /// Every row the pool took, with what the requester's own client last
+    /// answered for it, in the core's form (KS-43), with the place of each
+    /// in `rows`.
+    fn taken(&self) -> (Vec<usize>, Vec<policy::TakenRow>) {
+        let mut at = Vec::new();
+        let mut taken = Vec::new();
+        for (i, row) in self.rows.iter().enumerate() {
+            let Some(core) = core_row(row) else { continue };
+            at.push(i);
+            taken.push(policy::TakenRow {
+                row: core,
+                own: row.record.own(),
+            });
+        }
+        (at, taken)
     }
 
     /// The rows the core names by their places in `pending`, each as its
@@ -428,7 +647,7 @@ impl Inner {
     fn retry_targets(
         &self,
         received_by: AcctId,
-        keys: &[(OwnedRoomId, String)],
+        keys: &[policy::ReceivedKey],
     ) -> Vec<(AcctId, OwnedEventId)> {
         let Some(facts) = self
             .member(received_by)
@@ -436,19 +655,10 @@ impl Inner {
         else {
             return Vec::new();
         };
-        let keys: Vec<policy::ReceivedKey> = keys
-            .iter()
-            .filter_map(|(room, session)| {
-                Some(policy::ReceivedKey {
-                    room: kyubi_core::ids::RoomId::parse(room.as_str()).ok()?,
-                    session: session.clone(),
-                })
-            })
-            .collect();
         let (at, pending) = self.pending();
         self.named(
             &at,
-            policy::retry_targets(&facts, core_acct(received_by), &keys, &pending),
+            policy::retry_targets(&facts, core_acct(received_by), keys, &pending),
         )
     }
 
@@ -478,6 +688,34 @@ impl Inner {
         self.named(&at, policy::turned_on_targets(&facts, profile, &pending))
     }
 
+    /// The step that handles keys `received_by` received, or a lag of its
+    /// room-key stream (`lagged`): the rows the core's `reread_targets`
+    /// names among every row the pool took (KS-43), each of which gets the
+    /// core's `key_came`, so its answer is not known and its epoch moves on
+    /// (KS-44), and then `keeps_result`, which drops its result (KS-32).
+    /// Answers the events of the rows named, all `received_by`'s own, for
+    /// its own client to be read about again.
+    fn reread(
+        &mut self,
+        received_by: AcctId,
+        keys: &[policy::ReceivedKey],
+        lagged: bool,
+    ) -> Vec<OwnedEventId> {
+        let (at, taken) = self.taken();
+        let named = policy::reread_targets(core_acct(received_by), keys, lagged, &taken);
+        let mut events = Vec::new();
+        for k in named {
+            let Some(&i) = at.get(k) else { continue };
+            let Some(row) = self.rows.get_mut(i) else {
+                continue;
+            };
+            row.step(policy::OwnRecord::key_came);
+            events.push(row.event.clone());
+            self.check_result(i);
+        }
+        events
+    }
+
     /// Sends each target to its requester's asker.
     fn send_retries(&self, targets: Vec<(AcctId, OwnedEventId)>, only: Option<AcctId>) {
         for (requester, event) in targets {
@@ -486,6 +724,89 @@ impl Inner {
             }
         }
     }
+
+    /// Has `acct`'s asker read its own client about `events` once `due`
+    /// has come, and with `again` have its timelines report their
+    /// undecryptable items again.
+    fn send_reads(&self, acct: AcctId, events: Vec<OwnedEventId>, due: Instant, again: bool) {
+        if events.is_empty() && !again {
+            return;
+        }
+        if let Some(running) = self.running(acct) {
+            let _sent = running.asks.send(Ask::Read { events, due, again });
+        }
+    }
+
+    /// Sends the reads of the accounts a change has just given a permit
+    /// to: one account's at once, and several accounts' one account at a
+    /// time, at instants the core's `fan_out_schedule` sets apart, counted
+    /// from one start, from a fresh seed of the operating system's for
+    /// each account (D11, TM-1 to TM-4). An account no seed can be drawn
+    /// for reads nothing now: its rows keep no known answer until its next
+    /// keys or lag, and it reports nothing again.
+    fn send_opened(&self, opened: Vec<(AcctId, Vec<OwnedEventId>)>) {
+        let start = Instant::now();
+        if opened.len() < 2 {
+            for (acct, events) in opened {
+                self.send_reads(acct, events, start, true);
+            }
+            return;
+        }
+        let mut draws = Vec::new();
+        for (acct, _) in &opened {
+            if let Ok(seed) = crate::storage::keys::random_seed() {
+                draws.push(Draw {
+                    account: core_acct(*acct),
+                    seed,
+                });
+            }
+        }
+        let bounds = GapBounds {
+            min: FAN_OUT_MIN_GAP_MS,
+            max: FAN_OUT_MAX_GAP_MS,
+        };
+        let mut opened: Vec<(AcctId, Option<Vec<OwnedEventId>>)> = opened
+            .into_iter()
+            .map(|(acct, events)| (acct, Some(events)))
+            .collect();
+        // Each step's wait counts from the step before it.
+        let mut after = Duration::ZERO;
+        for step in fan_out_schedule(&draws, bounds) {
+            after = after.saturating_add(Duration::from_millis(u64::from(step.wait)));
+            let Some((acct, events)) = opened
+                .iter_mut()
+                .find(|(acct, _)| core_acct(*acct) == step.account)
+            else {
+                continue;
+            };
+            if let Some(events) = events.take() {
+                self.send_reads(*acct, events, start + after, true);
+            }
+        }
+    }
+}
+
+/// A row in the core's form; `None` for a room the core's parser refuses,
+/// which is never pooled.
+fn core_row(row: &Row) -> Option<policy::PendingRow> {
+    Some(policy::PendingRow {
+        requester: core_acct(row.requester),
+        room: kyubi_core::ids::RoomId::parse(row.room.as_str()).ok()?,
+        session: row.session.clone(),
+    })
+}
+
+/// The keys of a batch in the core's form; a room the core's parser
+/// refuses is left out.
+fn core_keys(keys: &[(OwnedRoomId, String)]) -> Vec<policy::ReceivedKey> {
+    keys.iter()
+        .filter_map(|(room, session)| {
+            Some(policy::ReceivedKey {
+                room: kyubi_core::ids::RoomId::parse(room.as_str()).ok()?,
+                session: session.clone(),
+            })
+        })
+        .collect()
 }
 
 /// The key pool of one process: every registered account, the profiles'
@@ -510,12 +831,24 @@ pub(crate) struct Seat {
     acct: AcctId,
     changed: broadcast::Sender<OwnedRoomId>,
     asks: mpsc::UnboundedSender<Ask>,
+    /// Tells the account's open timelines to report every undecryptable
+    /// item again (KS-45).
+    again: broadcast::Sender<()>,
 }
 
-/// What the actor runs for its seat: the asker and the decryption server.
+/// One batch of the account's room-key stream: the room and session of
+/// each key received, or that the stream lost batches.
+type KeyBatch = Result<Vec<(OwnedRoomId, String)>, Lagged>;
+
+/// The account's room-key stream lost batches.
+struct Lagged;
+
+/// What the actor runs for its seat: the asker, the decryption server and
+/// the watch of its room-key stream, if subscribing gave one.
 pub(crate) struct SeatTasks {
     pub(crate) asks: mpsc::UnboundedReceiver<Ask>,
     pub(crate) requests: mpsc::UnboundedReceiver<Request>,
+    keys: Option<BoxStream<'static, KeyBatch>>,
 }
 
 impl KeyPool {
@@ -534,23 +867,58 @@ impl KeyPool {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// Makes `change` to the pool's facts under its lock, and in the same
+    /// step handles, as a lag of an account's room-key stream, every change
+    /// it makes between none and a permit in the core's `own_read` for that
+    /// account (KS-43, KS-45): `reread_targets` with `lagged`, `key_came`
+    /// and `keeps_result` on every row of the account's own, at once. An
+    /// account that can be read now then reads those rows and reports its
+    /// timelines' undecryptable items again; when one change opens several
+    /// accounts, they read one account at a time (D11). A change that
+    /// leaves every account's answer as it was is no lag.
+    fn change_facts<R>(&self, change: impl FnOnce(&mut Inner) -> R) -> R {
+        let mut inner = self.lock();
+        let before = inner.read_answers();
+        let out = change(&mut inner);
+        let after = inner.read_answers();
+        let mut opened = Vec::new();
+        for (acct, now) in after {
+            let was = before
+                .iter()
+                .find(|(a, _)| *a == acct)
+                .is_some_and(|(_, was)| *was);
+            if was == now {
+                continue;
+            }
+            let events = inner.reread(acct, &[], true);
+            tracing::info!(name: log_events::KEY_POOL_LAG, permit = now, rows = events.len());
+            if now {
+                opened.push((acct, events));
+            }
+        }
+        inner.send_opened(opened);
+        out
+    }
+
     /// Registers an account of the registry: its profile (D37) and its
     /// `order`. It is not a candidate until its actor runs. Registering it
     /// again updates both.
     pub fn register(&self, acct: AcctId, profile: &str, order: u32) {
-        let mut inner = self.lock();
-        if let Some(m) = inner.members.iter_mut().find(|m| m.acct == acct) {
-            profile.clone_into(&mut m.profile);
-            m.order = order;
-        } else {
-            inner.members.push(Member {
-                acct,
-                profile: profile.to_owned(),
-                order,
-                running: None,
-                actor: policy::ActorRecord::no_actor(),
-            });
-        }
+        self.change_facts(|inner| {
+            if let Some(m) = inner.member_mut(acct) {
+                profile.clone_into(&mut m.profile);
+                m.order = order;
+            } else {
+                inner.members.push(Member {
+                    acct,
+                    profile: profile.to_owned(),
+                    order,
+                    running: None,
+                    keys_live: false,
+                    actor: policy::ActorRecord::no_actor(),
+                });
+            }
+        });
     }
 
     /// Forgets an account whose registry entry was deleted: it is no longer
@@ -559,13 +927,14 @@ impl KeyPool {
     /// its stop tells the pool first (KS-40); removal stops the actor
     /// before it deletes the entry.
     pub fn forget(&self, acct: AcctId) {
-        let mut inner = self.lock();
-        inner
-            .members
-            .retain(|m| m.acct != acct || m.running.is_some());
-        if inner.member(acct).is_none() {
-            inner.rows.retain(|r| r.requester != acct);
-        }
+        self.change_facts(|inner| {
+            inner
+                .members
+                .retain(|m| m.acct != acct || m.running.is_some());
+            if inner.member(acct).is_none() {
+                inner.rows.retain(|r| r.requester != acct);
+            }
+        });
     }
 
     /// Records what reading `key_pool.enabled` for `profile` gave, and does
@@ -573,31 +942,55 @@ impl KeyPool {
     /// (KS-38): when the pool turns off, every result the core no longer
     /// keeps is dropped at once; when it turns on, the same check runs,
     /// then the waiting rows `turned_on_targets` names are asked again of
-    /// all their candidates.
+    /// all their candidates. A turn is also a change of whether the own
+    /// clients of the profile's accounts may be read, which the pool
+    /// handles first (`KeyPool::change_facts`).
     pub fn set_enabled(&self, profile: &str, read: policy::EnabledRead) {
-        let switch = {
-            let mut inner = self.lock();
-            let before = inner
-                .enabled
-                .get(profile)
-                .copied()
-                .unwrap_or(policy::EnabledRead::Unresolved);
-            inner.enabled.insert(profile.to_owned(), read);
-            policy::pool_switch(before, read)
-        };
-        match switch {
-            policy::PoolSwitch::Unchanged => {}
-            policy::PoolSwitch::TurnedOff => {
-                tracing::info!(name: log_events::KEY_POOL_ENABLED, enabled = false);
-                self.recheck();
+        self.set_enabled_all(&[(profile, read)]);
+    }
+
+    /// [`KeyPool::set_enabled`] for several profiles read at once, as one
+    /// change: the accounts of all of them that it gives a permit read one
+    /// account at a time on one schedule (D11), where a call per profile
+    /// would start each profile's schedule from the same instant.
+    pub fn set_enabled_all(&self, reads: &[(&str, policy::EnabledRead)]) {
+        let switches: Vec<(&str, policy::PoolSwitch)> = self.change_facts(|inner| {
+            reads
+                .iter()
+                .map(|&(profile, read)| {
+                    let before = inner
+                        .enabled
+                        .get(profile)
+                        .copied()
+                        .unwrap_or(policy::EnabledRead::Unresolved);
+                    inner.enabled.insert(profile.to_owned(), read);
+                    (profile, policy::pool_switch(before, read))
+                })
+                .collect()
+        });
+        let mut changed = false;
+        let mut turned_on = Vec::new();
+        for (profile, switch) in switches {
+            match switch {
+                policy::PoolSwitch::Unchanged => {}
+                policy::PoolSwitch::TurnedOff => {
+                    tracing::info!(name: log_events::KEY_POOL_ENABLED, enabled = false);
+                    changed = true;
+                }
+                policy::PoolSwitch::TurnedOn => {
+                    tracing::info!(name: log_events::KEY_POOL_ENABLED, enabled = true);
+                    changed = true;
+                    turned_on.push(profile);
+                }
             }
-            policy::PoolSwitch::TurnedOn => {
-                tracing::info!(name: log_events::KEY_POOL_ENABLED, enabled = true);
-                self.recheck();
-                let inner = self.lock();
-                let targets = inner.turned_on_targets(profile);
-                inner.send_retries(targets, None);
-            }
+        }
+        if changed {
+            self.recheck();
+        }
+        let inner = self.lock();
+        for profile in turned_on {
+            let targets = inner.turned_on_targets(profile);
+            inner.send_retries(targets, None);
         }
     }
 
@@ -624,9 +1017,7 @@ impl KeyPool {
         let step = {
             let mut inner = self.lock();
             inner
-                .members
-                .iter_mut()
-                .find(|m| m.acct == acct)
+                .member_mut(acct)
                 .map(|m| m.step(policy::ActorEvent::TokenRejected))
         };
         if let Some(step) = step {
@@ -654,26 +1045,29 @@ impl KeyPool {
     }
 
     /// Takes a running account's actor into the pool, with the
-    /// `encryption.receive_from` its client was built with.
+    /// `encryption.receive_from` its client was built with and whether
+    /// subscribing its room-key stream gave a stream (`keys_live`).
     pub(crate) fn attach(
         &self,
         acct: AcctId,
         receive_from: ReceiveFrom,
+        keys_live: bool,
     ) -> Option<(Seat, SeatTasks)> {
         let (decrypt, requests) = mpsc::unbounded_channel();
         let (asks, asks_rx) = mpsc::unbounded_channel();
         let (changed, _) = broadcast::channel(256);
-        let step = {
-            let mut inner = self.lock();
-            let member = inner.members.iter_mut().find(|m| m.acct == acct)?;
+        let (again, _) = broadcast::channel(16);
+        let step = self.change_facts(|inner| {
+            let member = inner.member_mut(acct)?;
             member.running = Some(Running {
                 receive_from,
                 decrypt,
                 asks: asks.clone(),
                 changed: changed.clone(),
             });
-            member.step(policy::ActorEvent::SeatTaken)
-        };
+            member.keys_live = keys_live;
+            Some(member.step(policy::ActorEvent::SeatTaken))
+        })?;
         self.carry_out(acct, step);
         Some((
             Seat {
@@ -681,12 +1075,23 @@ impl KeyPool {
                 acct,
                 changed,
                 asks,
+                again,
             },
             SeatTasks {
                 asks: asks_rx,
                 requests,
+                keys: None,
             },
         ))
+    }
+
+    /// `acct`'s room-key stream ended: it is not live any more (KS-45).
+    fn keys_ended(&self, acct: AcctId) {
+        self.change_facts(|inner| {
+            if let Some(m) = inner.member_mut(acct) {
+                m.keys_live = false;
+            }
+        });
     }
 
     /// Drops every result, shown or hidden, that the core's `keeps_result`
@@ -697,61 +1102,95 @@ impl KeyPool {
         let mut inner = self.lock();
         let mut dropped = Vec::new();
         for i in 0..inner.rows.len() {
-            let Some(row) = inner.rows.get(i) else { break };
-            let Some(by) = row.held.by() else { continue };
-            let keep = inner
-                .facts(row.requester)
-                .is_some_and(|facts| policy::keeps_result(&facts, core_acct(by)));
-            if !keep && let Some(row) = inner.rows.get_mut(i) {
-                row.held = Held::Nothing;
-                dropped.push((row.requester, row.room.clone(), row.event.clone()));
+            if inner.check_result(i)
+                && let Some(row) = inner.rows.get(i)
+            {
+                dropped.push((row.requester, row.event.clone()));
             }
         }
-        for (requester, room, event) in dropped {
-            inner.notify(requester, &room);
+        for (requester, event) in dropped {
             if let Some(running) = inner.running(requester) {
                 let _sent = running.asks.send(Ask::Retry { event, only: None });
             }
         }
     }
 
-    /// How the requester's row of `event` stands, for its timeline.
-    fn mark(&self, requester: AcctId, event: &EventId) -> Option<PoolMark> {
+    /// What the pool holds for the requester's row of `event`, if it took
+    /// the row.
+    fn entry(&self, requester: AcctId, event: &EventId) -> Option<PoolEntry> {
         let inner = self.lock();
-        let row = inner
+        let row = inner.row(requester, event)?;
+        Some(PoolEntry {
+            own: row.record.own(),
+            mark: row.held.mark(),
+        })
+    }
+
+    /// The requester's own client shows the row of `event` as not
+    /// undecryptable: the record's `shown`, then `keeps_result` (KS-44,
+    /// KS-32).
+    fn shown(&self, requester: AcctId, event: &EventId) {
+        let mut inner = self.lock();
+        let Some(at) = inner
             .rows
             .iter()
-            .find(|r| r.requester == requester && r.event == event)?;
-        match &row.held {
-            Held::Nothing => None,
-            Held::Shown { by, room, content } => Some(PoolMark::Shown {
-                by: *by,
-                room: *room,
-                content: content.clone(),
-            }),
-            Held::Hidden { by } => Some(PoolMark::Hidden { by: *by }),
+            .position(|r| r.requester == requester && r.event == event)
+        else {
+            return;
+        };
+        if let Some(row) = inner.rows.get_mut(at) {
+            row.step(policy::OwnRecord::shown);
         }
+        inner.check_result(at);
+    }
+
+    /// Gives the requester's row of `event` the own client's answer `read`,
+    /// read from a start in epoch `started`: the record's `answered`, then
+    /// `keeps_result` (KS-44, KS-32). Answers whether the row is now to be
+    /// asked of its candidates from the start.
+    fn answered(
+        &self,
+        requester: AcctId,
+        event: &EventId,
+        read: policy::OwnDecryption,
+        started: u64,
+    ) -> bool {
+        let mut inner = self.lock();
+        let Some(at) = inner
+            .rows
+            .iter()
+            .position(|r| r.requester == requester && r.event == event)
+        else {
+            return false;
+        };
+        let Some(row) = inner.rows.get_mut(at) else {
+            return false;
+        };
+        let record = std::mem::replace(&mut row.record, policy::OwnRecord::taken());
+        let (record, ask) = record.answered(read, started);
+        row.record = record;
+        inner.check_result(at);
+        ask
     }
 }
 
 impl Seat {
-    /// What the pool holds for a row of this account.
-    pub(crate) fn mark(&self, event: &EventId) -> Option<PoolMark> {
-        self.pool.mark(self.acct, event)
+    /// What the pool holds for a row of this account, if it took the row.
+    pub(crate) fn entry(&self, event: &EventId) -> Option<PoolEntry> {
+        self.pool.entry(self.acct, event)
     }
 
     /// Whose keys decrypted what a row of this account shows: the core's
     /// `row_provenance` (KS-33), given whether the account's own client
-    /// holds the row as undecryptable now.
-    pub(crate) fn provenance(
-        &self,
-        event: &EventId,
-        own_undecryptable: bool,
-    ) -> policy::Provenance {
-        let result = self
-            .mark(event)
-            .map_or(policy::PoolResult::Nothing, |m| m.result());
-        policy::row_provenance(own_undecryptable, result)
+    /// holds the row's item as undecryptable now.
+    pub(crate) fn provenance(&self, event: &EventId, undecryptable: bool) -> policy::Provenance {
+        let entry = self.entry(event);
+        let result = entry
+            .as_ref()
+            .and_then(|e| e.mark.as_ref())
+            .map_or(policy::PoolResult::Nothing, PoolMark::result);
+        let own = item_own(undecryptable, entry.map(|e| e.own));
+        policy::row_provenance(own, result)
     }
 
     /// The signal an open timeline re-emits its rows on.
@@ -759,39 +1198,128 @@ impl Seat {
         self.changed.subscribe()
     }
 
-    /// Where an open timeline reports the rows it could not decrypt.
-    pub(crate) fn asks(&self) -> mpsc::UnboundedSender<Ask> {
-        self.asks.clone()
+    /// The signal an open timeline reports every undecryptable item again
+    /// on (KS-45).
+    pub(crate) fn reports(&self) -> broadcast::Receiver<()> {
+        self.again.subscribe()
+    }
+
+    /// Tells the asker how an item of an open timeline of `room` stands in
+    /// the account's own client: undecryptable, with its Megolm session if
+    /// it names one and the encrypted event it was made from, or not
+    /// (any longer). Every forwarder of an open timeline, an event-focused
+    /// panel's included, reports each item it receives.
+    pub(crate) fn report(&self, room: &RoomId, item: &TimelineItem) {
+        let Some(event) = item.as_event() else { return };
+        let Some(event_id) = event.event_id() else {
+            return;
+        };
+        let ask = match event.content().as_unable_to_decrypt() {
+            Some(encrypted) => Ask::Seen {
+                room: room.to_owned(),
+                event: event_id.to_owned(),
+                session: match encrypted {
+                    EncryptedMessage::MegolmV1AesSha2 { session_id, .. } => {
+                        Some(session_id.clone())
+                    }
+                    _ => None,
+                },
+                sender: event.sender().to_owned(),
+                // For an undecryptable item the original JSON is the
+                // encrypted event, in an event-focused timeline as in the
+                // room's own: matrix-sdk-ui 0.20.0
+                // `timeline/event_handler.rs` L1072 keeps the event's raw
+                // form, which for a failed decryption is the encrypted one
+                // (matrix-sdk-common 0.20.0 `deserialized_responses.rs`
+                // L958–968). ruma 0.18 has no checked cast from the
+                // timeline union.
+                raw: event
+                    .original_json()
+                    .map(|raw| raw.clone().cast_unchecked()),
+            },
+            None => Ask::Decrypted {
+                event: event_id.to_owned(),
+            },
+        };
+        let _sent = self.asks.send(ask);
     }
 
     /// The account's actor stopped: the pool feeds the core's record a
     /// stop and does what its step says (KS-39, KS-40). The account is no
-    /// longer a candidate, its own rows go, and the rows it decrypted for
-    /// others revert and are asked again. The actor calls it once nothing
-    /// of its own can report to the pool any more.
+    /// longer a candidate, its key stream is no longer live, its own rows
+    /// go, and the rows it decrypted for others revert and are asked again.
+    /// The actor calls it once nothing of its own can report to the pool
+    /// any more.
     pub(crate) fn leave(&self) {
-        let step = {
-            let mut inner = self.pool.lock();
-            inner
-                .members
-                .iter_mut()
-                .find(|m| m.acct == self.acct)
-                .map(|m| {
-                    m.running = None;
-                    m.step(policy::ActorEvent::Stopped)
-                })
-        };
+        let step = self.pool.change_facts(|inner| {
+            inner.member_mut(self.acct).map(|m| {
+                m.running = None;
+                m.keys_live = false;
+                m.step(policy::ActorEvent::Stopped)
+            })
+        });
         if let Some(step) = step {
             self.pool.carry_out(self.acct, step);
         }
     }
 }
 
-/// Runs the requesting side of an account's seat: takes up each
-/// undecryptable row its open timelines report at its first sight
-/// (KS-30), asks the core whether the pool takes it (KS-29), and asks the
-/// candidates as the core's `RowAsk` says (KS-37). A row the account's own
-/// client decrypts stops waiting.
+/// Waits for the pool's next request that an open timeline report every
+/// undecryptable item again: `true` when it comes (or signals were lost),
+/// `false` once the seat is gone, after which the receiver is dropped and
+/// this never answers again; without a receiver, never.
+pub(crate) async fn report_again(reports: &mut Option<broadcast::Receiver<()>>) -> bool {
+    let Some(rx) = reports.as_mut() else {
+        return std::future::pending().await;
+    };
+    match rx.recv().await {
+        Ok(()) | Err(broadcast::error::RecvError::Lagged(_)) => true,
+        Err(broadcast::error::RecvError::Closed) => {
+            *reports = None;
+            false
+        }
+    }
+}
+
+/// Takes `acct`'s seat in `pool` for its running actor: subscribes its
+/// room-key stream first, so that no row is taken before a key could reach
+/// the pool (matrix-sdk-crypto 0.20.0 `store/crypto_store_wrapper.rs`
+/// L176 and L323 drop a batch sent while nobody listens; L337–341 subscribe
+/// when called), and the seat's key stream is live exactly when that gave
+/// a stream (KS-45).
+pub(crate) async fn take_seat(
+    pool: &KeyPool,
+    acct: AcctId,
+    receive_from: ReceiveFrom,
+    client: &Client,
+) -> Option<(Seat, SeatTasks)> {
+    let keys: Option<BoxStream<'static, KeyBatch>> = client
+        .encryption()
+        .room_keys_received_stream()
+        .await
+        .map(|stream| {
+            stream
+                .map(|batch| {
+                    batch
+                        .map(|infos| {
+                            infos
+                                .into_iter()
+                                .map(|info| (info.room_id, info.session_id))
+                                .collect()
+                        })
+                        .map_err(|_lost| Lagged)
+                })
+                .boxed()
+        });
+    let (seat, mut tasks) = pool.attach(acct, receive_from, keys.is_some())?;
+    tasks.keys = keys;
+    Some((seat, tasks))
+}
+
+/// Runs the requesting side of an account's seat: decides each
+/// undecryptable row its open timelines report at its first sight with a
+/// known answer (KS-30), reads its own client again about the rows it took
+/// (KS-44), and asks the candidates as the core's `RowAsk` says (KS-37).
 pub(crate) async fn asker(seat: Seat, client: Client, mut asks: mpsc::UnboundedReceiver<Ask>) {
     let mut seen = policy::SeenRows::empty();
     while let Some(ask) = asks.recv().await {
@@ -801,69 +1329,234 @@ pub(crate) async fn asker(seat: Seat, client: Client, mut asks: mpsc::UnboundedR
                 event,
                 session,
                 sender,
+                raw,
             } => {
-                if !seen.sight(event.as_str()) {
-                    continue;
-                }
-                // An event of another algorithm names no Megolm session,
-                // and one the event cache does not hold as undecryptable
-                // has no reason the pool reads: both are `Other`.
-                let found = match &session {
-                    Some(_) => utd_of(&client, &room, &event).await,
-                    None => None,
-                };
-                let reason = found
-                    .as_ref()
-                    .map_or(policy::UtdReason::Other, |(reason, _)| utd_reason(reason));
-                let eligible = policy::pool_eligible(reason);
-                tracing::info!(name: log_events::KEY_POOL_ROW_SEEN, eligible);
-                if !eligible {
-                    continue;
-                }
-                let (Some(session), Some((_, raw))) = (session, found) else {
-                    continue;
-                };
-                seat.pool.lock().rows.push(Row {
-                    requester: seat.acct,
+                let sighting = Sighting {
                     room,
-                    event: event.clone(),
+                    event,
                     session,
                     sender,
                     raw,
-                    held: Held::Nothing,
-                    // The event cache holds it as undecryptable.
-                    own_undecryptable: true,
-                });
-                ask_row(&seat, &event, None).await;
+                };
+                sight(&seat, &client, &mut seen, sighting).await;
             }
-            Ask::Decrypted { event } => {
-                if let Some(row) = seat.pool.lock().row_mut(seat.acct, &event) {
-                    row.own_undecryptable = false;
+            Ask::Decrypted { event } => seat.pool.shown(seat.acct, &event),
+            Ask::Retry { event, only } => ask_row(&seat, &event, only).await,
+            Ask::Read { events, due, again } => {
+                if due <= Instant::now() {
+                    read_rows(&seat, &client, &events).await;
+                    if again {
+                        let _reported = seat.again.send(());
+                    }
+                } else {
+                    // The account's turn comes at `due`; the asker goes on
+                    // meanwhile, and takes the note again then.
+                    let asks = seat.asks.clone();
+                    let _turn = tokio::spawn(
+                        async move {
+                            tokio::time::sleep_until(due).await;
+                            let _sent = asks.send(Ask::Read { events, due, again });
+                        }
+                        .in_current_span(),
+                    );
                 }
             }
-            Ask::Retry { event, only } => ask_row(&seat, &event, only).await,
         }
     }
 }
 
-/// Why the account's event cache holds `event` as undecryptable, and the
-/// encrypted event itself. `None` when the cache does not hold it so, which
-/// the pool reads as no reason it takes.
-async fn utd_of(
+/// One report of an undecryptable row.
+struct Sighting {
+    room: OwnedRoomId,
+    event: OwnedEventId,
+    session: Option<String>,
+    sender: OwnedUserId,
+    raw: Option<Raw<OriginalSyncRoomEncryptedEvent>>,
+}
+
+/// One sight of an undecryptable row (KS-30, KS-44, KS-45). A row
+/// `SeenRows::holds` is never taken up again, so nothing is read for it.
+/// Otherwise `SeenRows::sight` is given the own client's answer now; a row
+/// it takes up joins the pool's rows with `OwnRecord::taken()` and is read
+/// again after the take, which alone can start its ask.
+async fn sight(seat: &Seat, client: &Client, seen: &mut policy::SeenRows, row: Sighting) {
+    if seen.holds(row.event.as_str()) {
+        return;
+    }
+    let own = match &row.session {
+        // A row that names no Megolm session is `Other`, which the pool
+        // never takes (KS-29).
+        None => policy::OwnDecryption::Failed(policy::UtdReason::Other),
+        Some(session) => sight_answer(seat, client, &row, session).await,
+    };
+    let taken = seen.sight(row.event.as_str(), own);
+    tracing::info!(name: log_events::KEY_POOL_ROW_SEEN, eligible = taken);
+    if !taken {
+        return;
+    }
+    // A row taken lacks a key, so it names a Megolm session; one whose
+    // timeline item carried no event cannot be asked for.
+    let (Some(session), Some(raw)) = (row.session, row.raw) else {
+        return;
+    };
+    {
+        let mut inner = seat.pool.lock();
+        if inner.row(seat.acct, &row.event).is_some() {
+            return;
+        }
+        inner.rows.push(Row {
+            requester: seat.acct,
+            room: row.room,
+            event: row.event.clone(),
+            session,
+            sender: row.sender,
+            raw,
+            held: Held::Nothing,
+            record: policy::OwnRecord::taken(),
+        });
+    }
+    read_rows(seat, client, std::slice::from_ref(&row.event)).await;
+}
+
+/// The own client's answer for a row at its sight (KS-30, KS-45). Under an
+/// `OwnReadPermit` issued now, the row is decrypted afresh. With none,
+/// nothing is decrypted: the answer is what the client already holds
+/// ([`held_answer`]).
+async fn sight_answer(
+    seat: &Seat,
+    client: &Client,
+    row: &Sighting,
+    session: &str,
+) -> policy::OwnDecryption {
+    let permit = seat.pool.lock().own_permit(seat.acct, &row.room);
+    let (own, permitted) = match permit {
+        Some(permit) => {
+            let own = match &row.raw {
+                Some(raw) => read_own(seat.acct, client, permit, raw.clone()).await,
+                None => policy::OwnDecryption::Unknown,
+            };
+            (own, true)
+        }
+        None => (
+            held_answer(client, &row.room, &row.event, session, &row.sender).await,
+            false,
+        ),
+    };
+    tracing::info!(
+        name: log_events::KEY_POOL_OWN_READ,
+        permit = permitted,
+        answer = answer_name(own)
+    );
+    own
+}
+
+/// What the account's client already holds for a row, read with no permit
+/// and decrypting nothing (KS-45, reading 14): the reason its event cache
+/// stored for a row it holds undecryptable, `Decrypted` for one it holds
+/// decrypted; for a row the cache does not hold (an event-focused panel's,
+/// whose events `RoomEventCache::find_event` does not read: matrix-sdk
+/// 0.20.0 `event_cache/caches/room/mod.rs` L207–218),
+/// `Failed(MissingSession)` when the client holds no session of the row's
+/// ID and `Unknown` when it holds one. `Room::get_encryption_info` reads the
+/// account's own crypto store and sends nothing (matrix-sdk 0.20.0
+/// `room/mod.rs` L2049–2057); it answers `None` for a store error too.
+async fn held_answer(
     client: &Client,
     room: &RoomId,
     event: &EventId,
-) -> Option<(UnableToDecryptReason, Raw<OriginalSyncRoomEncryptedEvent>)> {
+    session: &str,
+    sender: &UserId,
+) -> policy::OwnDecryption {
+    if let Some(kind) = cached(client, room, event).await {
+        return own_of_kind(&kind);
+    }
+    let Some(sdk_room) = client.get_room(room) else {
+        return policy::OwnDecryption::Unknown;
+    };
+    match sdk_room.get_encryption_info(session, sender).await {
+        None => policy::OwnDecryption::Failed(policy::UtdReason::MissingSession),
+        Some(_) => policy::OwnDecryption::Unknown,
+    }
+}
+
+/// How the account's event cache holds `event`; `None` when it does not
+/// hold it or cannot be read.
+async fn cached(client: &Client, room: &RoomId, event: &EventId) -> Option<TimelineEventKind> {
     let cache = client.event_cache()?;
     let (room_cache, _handles) = cache.room(room).await.ok()?;
     let found = room_cache.find_event(event).await.ok()??;
-    match found.kind {
-        TimelineEventKind::UnableToDecrypt { event, utd_info } => {
-            // The timeline type of an undecryptable event is its encrypted
-            // form: ruma has no checked cast from the timeline union.
-            Some((utd_info.reason, event.cast_unchecked()))
+    Some(found.kind)
+}
+
+/// Reads the own client again about each of the account's rows of
+/// `events` (KS-44, KS-45): under an `OwnReadPermit` issued in the step
+/// that starts the read, from the record's epoch at that start, and gives
+/// the answer to `OwnRecord::answered`. A row with no permit is not read
+/// and keeps what its record holds. A row `answered` asks for is then
+/// asked of all its candidates.
+async fn read_rows(seat: &Seat, client: &Client, events: &[OwnedEventId]) {
+    let acct = seat.acct;
+    read_rows_by(seat, events, |permit, raw| {
+        read_own(acct, client, permit, raw)
+    })
+    .await;
+}
+
+/// [`read_rows`], with the own client's read given as `read`, which a test
+/// replaces to act between the start of a read and its answer.
+async fn read_rows_by<F, R>(seat: &Seat, events: &[OwnedEventId], mut read: F)
+where
+    F: FnMut(policy::OwnReadPermit, Raw<OriginalSyncRoomEncryptedEvent>) -> R,
+    R: Future<Output = policy::OwnDecryption>,
+{
+    let mut asked = Vec::new();
+    for event in events {
+        let start = seat.pool.lock().begin_read(seat.acct, event);
+        let Some((permit, raw, started)) = start else {
+            continue;
+        };
+        let own = read(permit, raw).await;
+        tracing::info!(name: log_events::KEY_POOL_OWN_READ, permit = true, answer = answer_name(own));
+        if seat.pool.answered(seat.acct, event, own, started) {
+            asked.push(event.clone());
         }
-        TimelineEventKind::Decrypted(_) | TimelineEventKind::PlainText { .. } => None,
+    }
+    for event in asked {
+        ask_row(seat, &event, None).await;
+    }
+}
+
+/// Reads the account's own client's answer for one of its rows, now, under
+/// the permit the core issued: the permit must name this account and the
+/// account must have the room. `Room::decrypt_event` decrypts afresh
+/// (matrix-sdk 0.20.0 `room/mod.rs` L1956–1987), so a refusal for sender
+/// trust that came with a key is read here, where the event cache keeps the
+/// reason of its first attempt (Q371). An error, a store error among them
+/// (matrix-sdk-crypto 0.20.0 `machine/mod.rs` L3462–3464), is no answer.
+/// The push context is `None`; nothing is written to the account's event
+/// cache, and the plaintext of a decryption is not kept.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the requester's own read under an OwnReadPermit, the second sanctioned use of Room::decrypt_event (D114)"
+)]
+async fn read_own(
+    acct: AcctId,
+    client: &Client,
+    permit: policy::OwnReadPermit,
+    raw: Raw<OriginalSyncRoomEncryptedEvent>,
+) -> policy::OwnDecryption {
+    if permit.requester() != core_acct(acct) {
+        return policy::OwnDecryption::Unknown;
+    }
+    let Ok(room_id) = RoomId::parse(permit.room().as_str()) else {
+        return policy::OwnDecryption::Unknown;
+    };
+    let Some(room) = client.get_room(&room_id) else {
+        return policy::OwnDecryption::Unknown;
+    };
+    match room.decrypt_event(&raw, None).await {
+        Ok(event) => own_of_kind(&event.kind),
+        Err(_no_answer) => policy::OwnDecryption::Unknown,
     }
 }
 
@@ -893,7 +1586,7 @@ async fn ask_row(seat: &Seat, event: &EventId, only: Option<AcctId>) {
             let Some(row) = inner.row(seat.acct, event) else {
                 return;
             };
-            match ask.next(row.own_undecryptable, row.held.result()) {
+            match ask.next(row.record.own(), row.held.result()) {
                 policy::AskStep::Ended(end) => {
                     if end == policy::AskEnd::Exhausted {
                         tracing::info!(name: log_events::KEY_POOL_UNANSWERED, asked);
@@ -951,11 +1644,14 @@ fn prepare(
     ))
 }
 
-/// Records what `by` answered for the requester's row of `event`: a
-/// decryption is shown when the core's `show_pooled` lets the requester
-/// show it, given the `receive_from` both clients were built with, and
-/// hidden otherwise. Any other answer, and a decryption by an account or
-/// for a requester that no longer runs, records nothing.
+/// Records what `by` answered for the requester's row of `event`. A result
+/// is recorded only when the core's `keeps_result`, asked with the row's
+/// record as it is now, keeps it (KS-32); otherwise nothing is recorded and
+/// the plaintext is dropped with the answer. A decryption is shown when the
+/// core's `show_pooled` lets the requester show it, given the
+/// `receive_from` both clients were built with, and hidden otherwise. Any
+/// other answer, and a decryption by an account or for a requester that no
+/// longer runs, records nothing.
 fn settle(inner: &mut Inner, requester: AcctId, event: &EventId, by: AcctId, answer: Answer) {
     let Answer::Decrypted {
         content,
@@ -971,6 +1667,15 @@ fn settle(inner: &mut Inner, requester: AcctId, event: &EventId, by: AcctId, ans
     ) else {
         return;
     };
+    let Some(own) = inner.row(requester, event).map(|row| row.record.own()) else {
+        return;
+    };
+    let keep = inner
+        .facts(requester)
+        .is_some_and(|facts| policy::keeps_result(&facts, core_acct(by), own));
+    if !keep {
+        return;
+    }
     let shown = policy::show_pooled(core_receive_from(mine), core_receive_from(theirs), reported);
     let Some(row) = inner.row_mut(requester, event) else {
         return;
@@ -1015,7 +1720,7 @@ pub(crate) async fn server(
 /// written to either account's stores.
 #[expect(
     clippy::disallowed_methods,
-    reason = "the one sanctioned caller of Room::decrypt_event, under a KeyPoolPermit (D46)"
+    reason = "a candidate's pooled decryption under a KeyPoolPermit, the first sanctioned use of Room::decrypt_event (D46)"
 )]
 async fn decrypt_for(
     acct: AcctId,
@@ -1057,31 +1762,55 @@ async fn decrypt_for(
     }
 }
 
-/// Follows the account's room-key stream: for each batch, the core's
-/// `retry_targets` names the waiting rows of the profile's other accounts
-/// to ask this account for again (KS-27). A lagged stream lost batches, so
-/// the rows are those the core's `retry_all` names for this account
-/// (KS-31).
-pub(crate) async fn watch_keys(seat: Seat, client: Client) {
-    let Some(stream) = client.encryption().room_keys_received_stream().await else {
+/// The core's form of the verification state the decrypting account
+/// reports: `Unverified(None(_))`, whatever its link problem, is
+/// `NoDeviceInfo`.
+fn reported(state: &VerificationState) -> policy::Reported {
+    match state {
+        VerificationState::Verified => policy::Reported::Verified,
+        VerificationState::Unverified(level) => match level {
+            VerificationLevel::UnverifiedIdentity => policy::Reported::UnverifiedIdentity,
+            VerificationLevel::UnsignedDevice => policy::Reported::UnsignedDevice,
+            VerificationLevel::None(_) => policy::Reported::NoDeviceInfo,
+            VerificationLevel::VerificationViolation => policy::Reported::VerificationViolation,
+            VerificationLevel::MismatchedSender => policy::Reported::MismatchedSender,
+        },
+    }
+}
+
+/// Follows the account's room-key stream (KS-27, KS-31, KS-43). For each
+/// batch, in one step under the pool's lock: `reread_targets` names the
+/// account's own rows the keys may change, which get `key_came` and
+/// `keeps_result` and are read again under a permit; and `retry_targets`
+/// names the waiting rows of the profile's other accounts to ask this
+/// account for again. A lagged stream lost batches, so every own row is
+/// named, and the rows to ask it for are those `retry_all` names. When the
+/// stream ends it is no longer live, which is a lag if it changes whether
+/// the account's own client may be read (KS-45).
+async fn watch_keys(seat: Seat, keys: Option<BoxStream<'static, KeyBatch>>) {
+    let Some(mut stream) = keys else {
         return;
     };
-    let mut stream = std::pin::pin!(stream);
     while let Some(batch) = stream.next().await {
-        let inner = seat.pool.lock();
-        let (keys, targets) = match batch {
-            Ok(infos) => {
-                let keys: Vec<(OwnedRoomId, String)> = infos
-                    .into_iter()
-                    .map(|info| (info.room_id, info.session_id))
-                    .collect();
-                (keys.len(), inner.retry_targets(seat.acct, &keys))
-            }
-            Err(_lagged) => (0, inner.retry_all(seat.acct)),
+        let mut inner = seat.pool.lock();
+        // A batch lost to a lag is `Err(Lagged)`.
+        let (count, reads, targets) = if let Ok(keys) = batch {
+            let core = core_keys(&keys);
+            let reads = inner.reread(seat.acct, &core, false);
+            (keys.len(), reads, inner.retry_targets(seat.acct, &core))
+        } else {
+            let reads = inner.reread(seat.acct, &[], true);
+            (0, reads, inner.retry_all(seat.acct))
         };
-        tracing::info!(name: log_events::KEY_POOL_KEYS_RECEIVED, keys, retried = targets.len());
+        tracing::info!(
+            name: log_events::KEY_POOL_KEYS_RECEIVED,
+            keys = count,
+            retried = targets.len()
+        );
         inner.send_retries(targets, Some(seat.acct));
+        inner.send_reads(seat.acct, reads, Instant::now(), false);
     }
+    seat.pool.keys_ended(seat.acct);
 }
 
 /// Spawns the seat's three tasks in the current span.
@@ -1093,27 +1822,68 @@ pub(crate) fn spawn(
     keys: &Keys,
 ) -> Vec<tokio::task::JoinHandle<()>> {
     vec![
+        tokio::spawn(watch_keys(seat.clone(), tasks.keys).in_current_span()),
         tokio::spawn(asker(seat.clone(), client.clone(), tasks.asks).in_current_span()),
         tokio::spawn(server(acct, client.clone(), keys.clone(), tasks.requests).in_current_span()),
-        tokio::spawn(watch_keys(seat.clone(), client.clone()).in_current_span()),
     ]
 }
 
 #[cfg(test)]
-mod tests {
-    use matrix_sdk::ruma::serde::Raw;
-    use matrix_sdk::ruma::{OwnedEventId, owned_event_id, owned_room_id, owned_user_id};
-    use tokio::sync::mpsc::error::TryRecvError;
+impl Seat {
+    /// Asks the account's open timelines to report every undecryptable
+    /// item again, as the asker does after a read that a lag gave a permit
+    /// (KS-45).
+    pub(crate) fn report_again_now(&self) {
+        let _sent = self.again.send(());
+    }
+}
 
-    use super::{AcctId, Ask, Held, KeyPool, PooledContent, ReceiveFrom, Row, SeatTasks, policy};
+#[cfg(test)]
+pub(crate) mod live_tests;
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use futures_util::StreamExt as _;
+    use futures_util::stream::BoxStream;
+    use matrix_sdk::ruma::serde::Raw;
+    use matrix_sdk::ruma::{
+        OwnedEventId, OwnedRoomId, owned_event_id, owned_room_id, owned_user_id,
+    };
+    use tokio::sync::mpsc;
+    use tokio::sync::mpsc::error::TryRecvError;
+    use tokio::time::Instant;
+
+    use super::{
+        AcctId, Answer, Ask, Held, KeyBatch, KeyPool, Lagged, PooledContent, ReceiveFrom, Row,
+        Seat, SeatTasks, ask_row, policy, read_rows_by, watch_keys,
+    };
     use crate::account::rows::RoomKey;
+
+    /// How long one awaited step may take before the test fails.
+    const STEP: Duration = Duration::from_secs(30);
 
     /// A synthetic account.
     fn acct(n: u8) -> AcctId {
         AcctId::parse(&format!("acct-00000000-0000-4000-8000-0000000000{n:02x}")).unwrap()
     }
 
-    /// A row of `requester`, holding `held`; it waits when it holds nothing.
+    /// The record of a row whose own client, read after the take, lacks
+    /// its session.
+    fn lacking() -> policy::OwnRecord {
+        let record = policy::OwnRecord::taken();
+        let started = record.epoch();
+        record
+            .answered(
+                policy::OwnDecryption::Failed(policy::UtdReason::MissingSession),
+                started,
+            )
+            .0
+    }
+
+    /// A row of `requester`, holding `held`, whose own client lacks its
+    /// key; it waits when it holds nothing.
     fn row(requester: AcctId, event: OwnedEventId, held: Held) -> Row {
         Row {
             requester,
@@ -1123,7 +1893,16 @@ mod tests {
             sender: owned_user_id!("@sender:example.org"),
             raw: Raw::from_json_string("{}".to_owned()).unwrap(),
             held,
-            own_undecryptable: true,
+            record: lacking(),
+        }
+    }
+
+    /// A result `by` decrypted, shown.
+    fn shown_by(by: AcctId) -> Held {
+        Held::Shown {
+            by,
+            room: RoomKey(0),
+            content: PooledContent::Other,
         }
     }
 
@@ -1146,6 +1925,49 @@ mod tests {
         }
     }
 
+    type Read = (Vec<OwnedEventId>, Instant, bool);
+    type Reads = Vec<Read>;
+
+    /// The reads of the own client waiting on a seat's asker: the rows,
+    /// the instant of the account's turn, and whether the timelines then
+    /// report again.
+    fn reads(tasks: &mut SeatTasks) -> Reads {
+        let mut out = Vec::new();
+        loop {
+            match tasks.asks.try_recv() {
+                Ok(Ask::Read { events, due, again }) => out.push((events, due, again)),
+                Ok(_) => {}
+                Err(TryRecvError::Empty | TryRecvError::Disconnected) => return out,
+            }
+        }
+    }
+
+    /// The next read of the own client that reaches a seat's asker, the
+    /// other notes passed over.
+    async fn next_read(tasks: &mut SeatTasks) -> Read {
+        tokio::time::timeout(STEP, async {
+            loop {
+                match tasks.asks.recv().await {
+                    Some(Ask::Read { events, due, again }) => return (events, due, again),
+                    Some(_) => {}
+                    None => panic!("the seat's asks closed"),
+                }
+            }
+        })
+        .await
+        .expect("a read comes in time")
+    }
+
+    /// A room-key stream the test feeds.
+    fn key_stream() -> (
+        mpsc::UnboundedSender<KeyBatch>,
+        BoxStream<'static, KeyBatch>,
+    ) {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let stream = futures_util::stream::poll_fn(move |cx| rx.poll_recv(cx)).boxed();
+        (tx, stream)
+    }
+
     #[test]
     fn a_rejection_before_the_seat_is_kept_until_the_actor_stops() {
         let pool = KeyPool::new();
@@ -1153,12 +1975,16 @@ mod tests {
         pool.register(a, "p", 0);
         pool.register(b, "p", 1);
         pool.set_enabled("p", policy::EnabledRead::Value(true));
-        let (_seat_b, _tasks_b) = pool.attach(b, ReceiveFrom::CrossSignedOrLegacy).unwrap();
+        let (_seat_b, _tasks_b) = pool
+            .attach(b, ReceiveFrom::CrossSignedOrLegacy, false)
+            .unwrap();
 
         // The session task reports a rejection before the seat is taken.
         pool.token_rejected(a);
         assert!(matches!(state(&pool, a), policy::ActorState::Stopped));
-        let (seat_a, _tasks_a) = pool.attach(a, ReceiveFrom::CrossSignedOrLegacy).unwrap();
+        let (seat_a, _tasks_a) = pool
+            .attach(a, ReceiveFrom::CrossSignedOrLegacy, false)
+            .unwrap();
         assert!(matches!(state(&pool, a), policy::ActorState::TokenRejected));
         let facts = pool.lock().facts(b).unwrap();
         assert_eq!(policy::candidates(&facts).len(), 0);
@@ -1166,7 +1992,9 @@ mod tests {
         // Only a stop clears it.
         seat_a.leave();
         assert!(matches!(state(&pool, a), policy::ActorState::Stopped));
-        let (_seat_a, _tasks_a) = pool.attach(a, ReceiveFrom::CrossSignedOrLegacy).unwrap();
+        let (_seat_a, _tasks_a) = pool
+            .attach(a, ReceiveFrom::CrossSignedOrLegacy, false)
+            .unwrap();
         assert!(matches!(state(&pool, a), policy::ActorState::Running));
         let facts = pool.lock().facts(b).unwrap();
         assert_eq!(policy::candidates(&facts).len(), 1);
@@ -1179,8 +2007,12 @@ mod tests {
         pool.register(a, "p", 0);
         pool.register(b, "p", 1);
         pool.set_enabled("p", policy::EnabledRead::Value(true));
-        let (seat_a, _tasks_a) = pool.attach(a, ReceiveFrom::CrossSignedOrLegacy).unwrap();
-        let (_seat_b, mut tasks_b) = pool.attach(b, ReceiveFrom::CrossSignedOrLegacy).unwrap();
+        let (seat_a, _tasks_a) = pool
+            .attach(a, ReceiveFrom::CrossSignedOrLegacy, false)
+            .unwrap();
+        let (_seat_b, mut tasks_b) = pool
+            .attach(b, ReceiveFrom::CrossSignedOrLegacy, false)
+            .unwrap();
         {
             let mut inner = pool.lock();
             inner
@@ -1216,19 +2048,15 @@ mod tests {
         pool.register(a, "p", 0);
         pool.register(b, "p", 1);
         pool.set_enabled("p", policy::EnabledRead::Value(true));
-        let (_seat_a, _tasks_a) = pool.attach(a, ReceiveFrom::CrossSignedOrLegacy).unwrap();
-        let (_seat_b, mut tasks_b) = pool.attach(b, ReceiveFrom::CrossSignedOrLegacy).unwrap();
+        let (_seat_a, _tasks_a) = pool
+            .attach(a, ReceiveFrom::CrossSignedOrLegacy, false)
+            .unwrap();
+        let (_seat_b, mut tasks_b) = pool
+            .attach(b, ReceiveFrom::CrossSignedOrLegacy, false)
+            .unwrap();
         {
             let mut inner = pool.lock();
-            inner.rows.push(row(
-                b,
-                owned_event_id!("$b1"),
-                Held::Shown {
-                    by: a,
-                    room: RoomKey(0),
-                    content: PooledContent::Other,
-                },
-            ));
+            inner.rows.push(row(b, owned_event_id!("$b1"), shown_by(a)));
             inner
                 .rows
                 .push(row(a, owned_event_id!("$a1"), Held::Nothing));
@@ -1251,8 +2079,13 @@ mod tests {
         pool.register(a, "p", 0);
         pool.register(b, "p", 1);
         pool.register(c, "q", 0);
-        let (_seat_a, mut tasks_a) = pool.attach(a, ReceiveFrom::CrossSignedOrLegacy).unwrap();
-        let (_seat_c, mut tasks_c) = pool.attach(c, ReceiveFrom::CrossSignedOrLegacy).unwrap();
+        // No key stream: no own read can be had, so a turn is no lag.
+        let (_seat_a, mut tasks_a) = pool
+            .attach(a, ReceiveFrom::CrossSignedOrLegacy, false)
+            .unwrap();
+        let (_seat_c, mut tasks_c) = pool
+            .attach(c, ReceiveFrom::CrossSignedOrLegacy, false)
+            .unwrap();
         {
             let mut inner = pool.lock();
             inner
@@ -1276,5 +2109,435 @@ mod tests {
         // A second read of the same value does nothing.
         pool.set_enabled("p", policy::EnabledRead::Value(true));
         assert_eq!(retries(&mut tasks_a), Retries::new());
+    }
+
+    /// KS-45, the shell's lag rule: turning the pool on for a profile of
+    /// two accounts whose key streams are live gives both a permit, which
+    /// is a lag of each: every row they took loses its answer and result
+    /// at once, and their own clients are read one account at a time, the
+    /// first after a gap and the second at least the least gap, one second,
+    /// after it (D11, TM-3, Q378), each then reporting its timelines again.
+    /// A third account joining the profile is no lag: no row is read and no
+    /// result dropped.
+    #[test]
+    fn a_turn_for_two_accounts_reads_them_one_at_a_time_and_a_third_is_no_lag() {
+        let pool = KeyPool::new();
+        let (a, b, c) = (acct(1), acct(2), acct(3));
+        pool.register(a, "p", 0);
+        pool.register(b, "p", 1);
+        let (_seat_a, mut tasks_a) = pool
+            .attach(a, ReceiveFrom::CrossSignedOrLegacy, true)
+            .unwrap();
+        let (_seat_b, mut tasks_b) = pool
+            .attach(b, ReceiveFrom::CrossSignedOrLegacy, true)
+            .unwrap();
+        {
+            let mut inner = pool.lock();
+            inner.rows.push(row(a, owned_event_id!("$a1"), shown_by(b)));
+            inner
+                .rows
+                .push(row(b, owned_event_id!("$b1"), Held::Nothing));
+        }
+        assert_eq!(reads(&mut tasks_a), Reads::new(), "off: nothing read");
+
+        let start = Instant::now();
+        pool.set_enabled("p", policy::EnabledRead::Value(true));
+        {
+            let inner = pool.lock();
+            for row in &inner.rows {
+                assert_eq!(
+                    row.record.own(),
+                    policy::OwnDecryption::Unknown,
+                    "the lag leaves no answer known"
+                );
+                assert!(matches!(row.held, Held::Nothing), "and keeps no result");
+            }
+        }
+        let (read_a, read_b) = (reads(&mut tasks_a), reads(&mut tasks_b));
+        assert_eq!(read_a.len(), 1, "one read of A's rows");
+        assert_eq!(read_b.len(), 1, "one read of B's rows");
+        let (events_a, due_a, again_a) = read_a.into_iter().next().unwrap();
+        let (events_b, due_b, again_b) = read_b.into_iter().next().unwrap();
+        assert_eq!(events_a, [owned_event_id!("$a1")]);
+        assert_eq!(events_b, [owned_event_id!("$b1")]);
+        assert!(again_a && again_b, "both report their timelines again");
+        assert!(
+            due_a.max(due_b) - due_a.min(due_b) >= Duration::from_secs(1),
+            "the two accounts' reads are at least the least gap apart"
+        );
+        assert!(
+            due_a.min(due_b) >= start + Duration::from_secs(1),
+            "the first account waits a gap too"
+        );
+        assert!(
+            due_a.max(due_b) <= Instant::now() + Duration::from_secs(10),
+            "within two gaps"
+        );
+
+        // A third account joining is no lag.
+        {
+            let mut inner = pool.lock();
+            if let Some(row) = inner.rows.get_mut(0) {
+                row.record = lacking();
+                row.held = shown_by(b);
+            }
+        }
+        pool.register(c, "p", 2);
+        assert_eq!(reads(&mut tasks_a), Reads::new());
+        assert_eq!(reads(&mut tasks_b), Reads::new());
+        assert!(matches!(
+            pool.lock().rows.first().unwrap().held,
+            Held::Shown { .. }
+        ));
+    }
+
+    /// KS-45: an account alone in its profile, or whose key stream is not
+    /// live, cannot be read; the first other account registered gives it a
+    /// permit, a lag whose reads go out at once.
+    #[test]
+    fn the_first_other_account_opens_the_own_read_and_the_stream_is_needed() {
+        let pool = KeyPool::new();
+        let (a, b, c) = (acct(1), acct(2), acct(3));
+        pool.register(a, "p", 0);
+        pool.set_enabled("p", policy::EnabledRead::Value(true));
+        let (_seat_a, mut tasks_a) = pool
+            .attach(a, ReceiveFrom::CrossSignedOrLegacy, true)
+            .unwrap();
+        pool.register(c, "q", 0);
+        let (_seat_c, mut tasks_c) = pool
+            .attach(c, ReceiveFrom::CrossSignedOrLegacy, false)
+            .unwrap();
+        assert_eq!(reads(&mut tasks_a), Reads::new(), "alone: no permit");
+
+        pool.register(b, "p", 1);
+        let read = reads(&mut tasks_a);
+        assert_eq!(read.len(), 1, "B's registration gives A a permit: a lag");
+        let (events, due, again) = read.into_iter().next().unwrap();
+        assert_eq!((events, again), (Vec::new(), true));
+        assert!(due <= Instant::now(), "one account alone reads at once");
+
+        pool.register(acct(4), "q", 1);
+        assert_eq!(
+            reads(&mut tasks_c),
+            Reads::new(),
+            "no key stream: no permit, whoever joins"
+        );
+    }
+    /// Every note waiting on a seat's asker, drained.
+    fn drain(tasks: &mut SeatTasks) -> usize {
+        let mut count = 0;
+        while tasks.asks.try_recv().is_ok() {
+            count += 1;
+        }
+        count
+    }
+
+    /// A pool of A and B in one profile, on, with A's key stream live and
+    /// a row of A's that B decrypted and A shows; the notes the seats took
+    /// are drained. With A's seat.
+    fn a_shown_row_seated() -> (KeyPool, AcctId, AcctId, Seat, SeatTasks, SeatTasks) {
+        let pool = KeyPool::new();
+        let (a, b) = (acct(1), acct(2));
+        pool.register(a, "p", 0);
+        pool.register(b, "p", 1);
+        pool.set_enabled("p", policy::EnabledRead::Value(true));
+        let (seat_a, mut tasks_a) = pool
+            .attach(a, ReceiveFrom::CrossSignedOrLegacy, true)
+            .unwrap();
+        let (_seat_b, mut tasks_b) = pool
+            .attach(b, ReceiveFrom::CrossSignedOrLegacy, false)
+            .unwrap();
+        pool.lock()
+            .rows
+            .push(row(a, owned_event_id!("$a1"), shown_by(b)));
+        drain(&mut tasks_a);
+        drain(&mut tasks_b);
+        (pool, a, b, seat_a, tasks_a, tasks_b)
+    }
+
+    /// [`a_shown_row_seated`] without the seat.
+    fn a_shown_row() -> (KeyPool, AcctId, AcctId, SeatTasks, SeatTasks) {
+        let (pool, a, b, _seat_a, tasks_a, tasks_b) = a_shown_row_seated();
+        (pool, a, b, tasks_a, tasks_b)
+    }
+
+    /// The key of the rows [`row`] makes.
+    fn the_key() -> Vec<(OwnedRoomId, String)> {
+        vec![(owned_room_id!("!room:example.org"), "session".to_owned())]
+    }
+
+    /// KS-43, KS-44 (test c): a key A receives for a row while a read of
+    /// A's own client about it is under way drops the row's result at
+    /// once, and the read's answer, begun before the key, is not kept and
+    /// starts no ask.
+    #[test]
+    fn a_read_begun_before_a_key_is_not_kept() {
+        let (pool, a, _b, _tasks_a, _tasks_b) = a_shown_row();
+        let event = owned_event_id!("$a1");
+        let started = pool.lock().row(a, &event).unwrap().record.epoch();
+
+        let keys = [policy::ReceivedKey {
+            room: kyubi_core::ids::RoomId::parse("!room:example.org").unwrap(),
+            session: "session".to_owned(),
+        }];
+        let reads = pool.lock().reread(a, &keys, false);
+        assert_eq!(reads, std::slice::from_ref(&event), "the row is read again");
+        assert!(
+            matches!(pool.lock().row(a, &event).unwrap().held, Held::Nothing),
+            "the result is dropped when the key comes"
+        );
+
+        let ask = pool.answered(
+            a,
+            &event,
+            policy::OwnDecryption::Failed(policy::UtdReason::MissingSession),
+            started,
+        );
+        assert!(!ask, "a read begun before the key starts no ask");
+        assert_eq!(
+            pool.lock().row(a, &event).unwrap().record.own(),
+            policy::OwnDecryption::Unknown,
+            "and its answer is not kept"
+        );
+    }
+
+    /// KS-44, KS-32 (test d): once A's own client shows a pooled row as
+    /// not undecryptable, redacted or decrypted, the pool keeps no result
+    /// for it, so no plaintext, and the row no longer waits, so no
+    /// account is asked for it again.
+    #[test]
+    fn a_row_the_own_client_shows_keeps_no_result_and_is_not_asked_again() {
+        let (pool, a, b, mut tasks_a, _tasks_b) = a_shown_row();
+        let event = owned_event_id!("$a1");
+
+        pool.shown(a, &event);
+        let inner = pool.lock();
+        let row = inner.row(a, &event).unwrap();
+        assert!(matches!(row.held, Held::Nothing), "no plaintext is kept");
+        assert_eq!(row.record.own(), policy::OwnDecryption::Decrypted);
+        assert!(!row.pending(), "the row does not wait");
+        assert_eq!(inner.retry_all(b), Vec::new(), "B is not asked for it");
+        drop(inner);
+        assert_eq!(retries(&mut tasks_a), Retries::new());
+    }
+
+    /// KS-45 (test f): when A's room-key stream ends, A's own client may
+    /// not be read any more, which is a lag of the stream: no row of A's
+    /// keeps a result, its answer is not known, and nothing is read or
+    /// asked.
+    #[test]
+    fn an_ended_key_stream_keeps_no_result_and_asks_nothing() {
+        let (pool, a, _b, mut tasks_a, mut tasks_b) = a_shown_row();
+        let event = owned_event_id!("$a1");
+
+        pool.keys_ended(a);
+        let inner = pool.lock();
+        let row = inner.row(a, &event).unwrap();
+        assert!(matches!(row.held, Held::Nothing), "no result is kept");
+        assert_eq!(row.record.own(), policy::OwnDecryption::Unknown);
+        drop(inner);
+        assert_eq!(drain(&mut tasks_a), 0, "A reads and asks nothing");
+        assert_eq!(drain(&mut tasks_b), 0, "B is asked nothing");
+    }
+
+    /// KS-43 (review answer, K-3): a batch of A's room-key stream that holds
+    /// the key of a row A shows drops the row's result and its answer at
+    /// once, and has A's own client read about it again; so does a lag of
+    /// the stream. The watch of the stream runs as the actor runs it.
+    #[tokio::test]
+    async fn a_key_batch_drops_the_rows_result_and_has_it_read_again() {
+        let (pool, a, b, seat_a, mut tasks_a, _tasks_b) = a_shown_row_seated();
+        let event = owned_event_id!("$a1");
+        let (keys, stream) = key_stream();
+        let watch = tokio::spawn(watch_keys(seat_a, Some(stream)));
+
+        let before = Instant::now();
+        keys.send(Ok(the_key())).unwrap();
+        let (events, due, again) = next_read(&mut tasks_a).await;
+        assert_eq!(
+            events,
+            std::slice::from_ref(&event),
+            "the row is read again"
+        );
+        assert!(!again, "a key is no lag: nothing reports again");
+        assert!(due >= before && due <= Instant::now(), "read at once");
+        {
+            let inner = pool.lock();
+            let row = inner.row(a, &event).unwrap();
+            assert!(matches!(row.held, Held::Nothing), "the result goes");
+            assert_eq!(row.record.own(), policy::OwnDecryption::Unknown);
+        }
+
+        // As it stood, then a lag of the stream.
+        {
+            let mut inner = pool.lock();
+            let row = inner.row_mut(a, &event).unwrap();
+            row.record = lacking();
+            row.held = shown_by(b);
+        }
+        keys.send(Err(Lagged)).unwrap();
+        let (events, _due, again) = next_read(&mut tasks_a).await;
+        assert_eq!(
+            events,
+            std::slice::from_ref(&event),
+            "a lag reads every own row"
+        );
+        assert!(!again);
+        assert!(matches!(
+            pool.lock().row(a, &event).unwrap().held,
+            Held::Nothing
+        ));
+
+        // The stream ends: A may not be read any more.
+        drop(keys);
+        tokio::time::timeout(STEP, watch)
+            .await
+            .expect("the watch ends with its stream")
+            .unwrap();
+        assert!(pool.lock().begin_read(a, &event).is_none());
+    }
+
+    /// KS-44 (review answer, K-3): the epoch a read of A's own client is
+    /// tagged with is the record's at the step that issues its permit. A
+    /// key handled while the read is under way moves the record on, so the
+    /// read's answer, begun before the key, is not kept and starts no ask.
+    /// The read here is the test's: it handles the key, then answers that
+    /// the session is missing.
+    #[tokio::test]
+    async fn a_key_handled_while_the_own_client_is_read_leaves_the_answer_unkept() {
+        let (pool, a, _b, seat_a, _tasks_a, tasks_b) = a_shown_row_seated();
+        // B's routes are closed, so an ask, were one made, would end.
+        drop(tasks_b);
+        let event = owned_event_id!("$a1");
+        let keys = super::core_keys(&the_key());
+        read_rows_by(&seat_a, std::slice::from_ref(&event), |_permit, _raw| {
+            let reads = pool.lock().reread(a, &keys, false);
+            assert_eq!(reads, std::slice::from_ref(&event));
+            std::future::ready(policy::OwnDecryption::Failed(
+                policy::UtdReason::MissingSession,
+            ))
+        })
+        .await;
+        assert_eq!(
+            pool.lock().row(a, &event).unwrap().record.own(),
+            policy::OwnDecryption::Unknown,
+            "the answer of a read begun before the key is not kept"
+        );
+    }
+
+    /// KS-32 (review answer, K-3): a candidate's decryption that arrives
+    /// after A's own client has come to show the row, here between B's
+    /// request and its answer, is not recorded: the pool keeps no
+    /// plaintext for a row A's own client shows. The ask runs as the asker
+    /// runs it, and the test answers for B.
+    #[tokio::test]
+    async fn a_decryption_settling_after_the_own_client_shows_the_row_is_not_kept() {
+        let (pool, a, _b, seat_a, _tasks_a, mut tasks_b) = a_shown_row_seated();
+        let event = owned_event_id!("$a1");
+        pool.lock().row_mut(a, &event).unwrap().held = Held::Nothing;
+        let asked = event.clone();
+        let ask = tokio::spawn(async move { ask_row(&seat_a, &asked, None).await });
+
+        let request = tokio::time::timeout(STEP, tasks_b.requests.recv())
+            .await
+            .expect("B is asked in time")
+            .expect("B's seat is open");
+        pool.shown(a, &event);
+        let _answered = request.reply.send(Answer::Decrypted {
+            content: PooledContent::Message("pooled".to_owned()),
+            reported: policy::Reported::Verified,
+            room: RoomKey(0),
+        });
+        tokio::time::timeout(STEP, ask)
+            .await
+            .expect("the ask ends")
+            .unwrap();
+        let inner = pool.lock();
+        let row = inner.row(a, &event).unwrap();
+        assert!(matches!(row.held, Held::Nothing), "no plaintext is kept");
+        assert_eq!(row.record.own(), policy::OwnDecryption::Decrypted);
+    }
+
+    /// KS-45 (review answer): forgetting the last other account of A's
+    /// profile takes A's permit away, a lag: A's row loses its answer, and
+    /// nothing is read while A has no permit. Registering an account again
+    /// gives it back, and A's row is read at once.
+    #[test]
+    fn forgetting_the_last_profile_mate_is_a_lag_and_a_new_one_reads_again() {
+        let pool = KeyPool::new();
+        let (a, b) = (acct(1), acct(2));
+        pool.register(a, "p", 0);
+        pool.register(b, "p", 1);
+        pool.set_enabled("p", policy::EnabledRead::Value(true));
+        let (_seat_a, mut tasks_a) = pool
+            .attach(a, ReceiveFrom::CrossSignedOrLegacy, true)
+            .unwrap();
+        pool.lock()
+            .rows
+            .push(row(a, owned_event_id!("$a1"), Held::Nothing));
+        drain(&mut tasks_a);
+
+        pool.forget(b);
+        assert_eq!(
+            pool.lock().rows.first().unwrap().record.own(),
+            policy::OwnDecryption::Unknown,
+            "the lag leaves no answer known"
+        );
+        assert_eq!(reads(&mut tasks_a), Reads::new(), "no permit: nothing read");
+
+        pool.register(b, "p", 1);
+        let read = reads(&mut tasks_a);
+        assert_eq!(read.len(), 1);
+        let (events, due, again) = read.into_iter().next().unwrap();
+        assert_eq!(events, [owned_event_id!("$a1")]);
+        assert!(again, "and the timelines report again");
+        assert!(due <= Instant::now());
+    }
+
+    /// D11 (review answer): one read of the settings that turns the pool on
+    /// for two profiles at once opens four accounts' own reads on one
+    /// schedule: no two turns are less than the least gap apart, which two
+    /// schedules started in the same instant would not keep.
+    #[test]
+    fn turning_two_profiles_on_at_once_reads_all_their_accounts_on_one_schedule() {
+        let pool = KeyPool::new();
+        let accounts = [
+            (acct(1), "p"),
+            (acct(2), "p"),
+            (acct(3), "q"),
+            (acct(4), "q"),
+        ];
+        let mut tasks = Vec::new();
+        for (order, (account, profile)) in (0u32..).zip(accounts) {
+            pool.register(account, profile, order);
+        }
+        for (account, _) in accounts {
+            let (_seat, account_tasks) = pool
+                .attach(account, ReceiveFrom::CrossSignedOrLegacy, true)
+                .unwrap();
+            tasks.push(account_tasks);
+        }
+        let start = Instant::now();
+        pool.set_enabled_all(&[
+            ("p", policy::EnabledRead::Value(true)),
+            ("q", policy::EnabledRead::Value(true)),
+        ]);
+        let mut dues: Vec<Instant> = tasks
+            .iter_mut()
+            .map(|t| {
+                let read = reads(t);
+                assert_eq!(read.len(), 1, "one read of each account");
+                read.first().unwrap().1
+            })
+            .collect();
+        dues.sort_unstable();
+        assert!(dues.first().unwrap() >= &(start + Duration::from_secs(1)));
+        for pair in dues.windows(2) {
+            assert!(
+                pair[1] - pair[0] >= Duration::from_secs(1),
+                "turns at least the least gap apart"
+            );
+        }
+        assert!(dues.last().unwrap() <= &(Instant::now() + Duration::from_secs(20)));
     }
 }

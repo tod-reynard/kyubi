@@ -595,7 +595,9 @@ automation endpoint's socket bind (D19's rule, kept by D25), both in
 `kyubi-matrix/src/key_export.rs` (proposed) for the room-key export and
 import methods, which only the user's own file export and import of one
 account call, and `kyubi-matrix/src/key_pool.rs` (proposed) for
-`Room::decrypt_event`, separate entries
+`Room::decrypt_event`, by a candidate under a `KeyPoolPermit` and by the
+requesting account in its own client under an `OwnReadPermit`
+([D114](architecture.md#decision-records)), separate entries
 ([accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)).
 [implementation/rust.md, Sanctioned sites](implementation/rust.md#sanctioned-sites)
 lists the sanctioned sites of every entry group. The second of the two
@@ -963,11 +965,11 @@ Properties to prove, stated fully in [verification.md](verification.md):
 the parser never reads past a declared length or the input buffer; a
 connection is produced only for a pair present in the credential map;
 and the only commands that can produce one are CONNECT with the three
-address types above. The destination pin adds a fourth property,
-proposed here and not yet in verification.md: a per-destination slot
-never produces a connection to a host other than its pinned one.
-`tor-socksproto` is not used: it is arti's least stable layer, and the
-subset is small enough to prove.
+address types above. The destination pin adds a fourth property, SX-9 in
+verification.md since 2026-12-01: a per-destination slot never produces
+a connection to a host other than its pinned one. `tor-socksproto` is
+not used: it is arti's least stable layer, and the subset is small
+enough to prove.
 
 ### Isolation between accounts over Tor
 
@@ -1033,16 +1035,28 @@ subset is small enough to prove.
   2026-12-07). Verus can check how each delay is computed from its seed
   and bound; that the seeds are independent is the shell's job and is
   tested, not verified.
-- **No key-pool timing (D46).** The local key pool sends nothing, so it
-  needs no delay. With `encryption.backup_download` at its default
-  `once`, a pooled decryption never fetches from the decrypting
-  account's backup at the moment the user reads as another account
+- **Key-pool timing (D46, D11).** The local key pool sends nothing of
+  its own. With `encryption.backup_download` at its default `once`, a
+  pooled decryption never fetches from the decrypting account's backup
+  at the moment the user reads as another account
   ([accounts-and-crypto.md](accounts-and-crypto.md#backups-and-their-download)).
   D12's bulk-share delay (`BULK_SHARE_DELAY_MIN_SECS`,
   `BULK_SHARE_DELAY_MAX_SECS`) and the batching window that TM-8 bounded
   are withdrawn with the copy. The one request a pooled decryption can
   still queue was accepted on 2026-12-02
-([Q121](open-questions.md#for-the-user)).
+  ([Q121](open-questions.md#for-the-user)). The requesting account's own
+  read ([D114](architecture.md#decision-records), proposed;
+  [Q379](open-questions.md#for-the-user), open) can queue that account's
+  first `m.room_key_request` for a row's session. One change that lets
+  several accounts be read (the pool turned on, a profile mate
+  registered) starts their reads one account at a time, on the core's
+  `fan_out_schedule` with gaps of one to five seconds
+  ([Q378](open-questions.md#for-the-user)), counted from one start.
+  Reads that keys or a lag start for one account go at once. A request
+  queued this way leaves at the account's next sync request, which the
+  account's own sync loop times, not the pool (inferred from matrix-sdk
+  0.20.0 `sliding_sync/mod.rs` L612–650 and L712–722, read on
+  2026-12-19).
 
 ### DNS
 
@@ -1884,10 +1898,36 @@ invite always publishes the link between the two user IDs in room state,
 and the invite dialog says so when the invitee is another local account.
 Cross-verification stays off until the user opts in for the pair. Row 39
 is withdrawn (D46). The local key pool adds no row: it decrypts inside
-the other account's client and sends nothing of its own. The one
-own-device key request it can make come earlier, which the decrypting
-account's client sends for that session anyway, is part of row 1
-([Q121](open-questions.md#for-the-user), accepted 2026-12-02). The
+the other account's client and sends nothing of its own. Two own-device
+key requests it can make come earlier are part of row 1:
+
+- the decrypting account's, which that account's client sends for the
+  session anyway ([Q121](open-questions.md#for-the-user), accepted
+  2026-12-02);
+- the requesting account's, when its own read of a row
+  ([D114](architecture.md#decision-records), proposed;
+  [Q379](open-questions.md#for-the-user), open) fails for want of the
+  key and that account's client had stored no request for the session.
+  The SDK stores one only when one was made, which needs a verified own
+  device at that moment, so this is the account's first request for the
+  session when its decryption at sync could not make one
+  (matrix-sdk-crypto 0.20.0 `machine/mod.rs` L2513–2527,
+  `gossiping/machine.rs` L797–818). The request goes to the account's
+  own homeserver and names the room and the session in clear.
+
+Both can be queued in one instant for one session: the asker asks a
+candidate straight after the requester's own read, and a candidate that
+holds the session only from a later message index queues its own request
+when it fails. The two requests name the same session and leave at the
+next sync request of each account, which each account's sync loop times
+(inferred, as in the key-pool timing note under
+[Isolation between accounts over Tor](#isolation-between-accounts-over-tor)).
+A homeserver that holds both accounts links the two requests by the
+session ID however far apart they leave; an observer of the traffic
+alone sees each account's sync requests, whose times the sync loops set.
+A stagger between the read and the ask would hold up the pooled answer
+without making the two harder to link for either, so none is added.
+Whether the own read and its request are accepted at all is Q379. The
 backup downloads of `encryption.backup_download` (the whole backup once
 after recovery and, with `once-and-per-message`, one fetch for each
 undecryptable row of the account's own) are part of row 1.
@@ -3202,8 +3242,10 @@ Config files never contain tokens or keys.
     isolated root's `automation` directory.
   - Not built yet: applying the ACL to `<config>`, `<data>` and
     `<cache>`, and the startup check. Whether a set of facts is
-    acceptable is to be a `kyubi-core` predicate, like the Unix mode
-    check.
+    acceptable is a `kyubi-core` predicate, `acl_acceptable`, since
+    2026-11-30
+    ([verification.md §20](verification.md#20-storage-decisions), ST-1
+    and ST-2), which nothing calls yet.
 
 ### Secrets in memory
 

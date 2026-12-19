@@ -1026,7 +1026,9 @@ impl Workspace {
         // What reading `key_pool.enabled` gave for each profile with an
         // account here goes to the key pool (D46), which asks the core's
         // `pool_enabled` (KS-34); turning it off drops the pooled results
-        // at once.
+        // at once. Every profile's read goes in one call, so that the
+        // accounts one change of the settings opens read their own clients
+        // one at a time on one schedule (D11).
         let pool = cx
             .try_global::<AccountsGlobal>()
             .map(|g| g.0.key_pool().clone());
@@ -1035,19 +1037,21 @@ impl Workspace {
                 self.accounts.iter().map(|a| a.profile.as_str()).collect();
             profiles.sort_unstable();
             profiles.dedup();
+            let mut reads = Vec::with_capacity(profiles.len());
             for profile in profiles {
                 let read = settings
                     .0
                     .stack(&kyubi_settings::store::Context::Window { profile })
                     .and_then(|stack| stack.group::<kyubi_settings::groups::KeyPool>());
                 if let Ok(group) = read {
-                    pool.set_enabled(profile, EnabledRead::Value(group.enabled));
+                    reads.push((profile, EnabledRead::Value(group.enabled)));
                 } else {
-                    pool.set_enabled(profile, EnabledRead::Failed);
+                    reads.push((profile, EnabledRead::Failed));
                     self.status =
                         Some("key_pool.enabled could not be read from the settings".into());
                 }
             }
+            pool.set_enabled_all(&reads);
         }
         // A setting may have held an avatar back (`privacy.media`).
         self.avatars.ask_again(None);
@@ -2936,7 +2940,7 @@ impl Render for Workspace {
         self.reconcile_new_tabs(window, cx);
         self.reconcile_lists(cx);
         self.reconcile_threads(window, cx);
-        self.reconcile_focused(cx);
+        self.reconcile_focused();
         self.reconcile_members(window, cx);
         self.reconcile_verification();
         self.reconcile_browsers();
@@ -4062,14 +4066,13 @@ impl Workspace {
             // browses once the batch is applied (RL-16).
             let spaces_batch = nav_tab::spaces_batch(&event);
             // New messages at a loaded timeline's end, which
-            // the core's announcer hears (`announcer.rs`).
+            // the core's announcer hears (`announcer.rs`), read
+            // against the rows the mirror holds before the batch.
             let synced = matches!(
                 event,
                 kyubi_matrix::account::actor::AccountEvent::State(AccountState::Syncing)
             );
-            let heard = announcer::added_rows(&event, |room| {
-                account.timelines.get(&room).map(eyeball_im::Vector::len)
-            });
+            let heard = announcer::added_rows(&event, &account.timelines);
             // What a gate reads changed, so what the rows show
             // may have too.
             let gates = matches!(

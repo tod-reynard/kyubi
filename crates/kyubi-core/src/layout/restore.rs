@@ -28,7 +28,7 @@ use super::util::{get, vec_copy};
 use super::util::{keep, lemma_keep_step};
 #[cfg(verus_only)]
 use super::*;
-use super::{ContextKey, Layout, ProfileRef, Region};
+use super::{ContextKey, Layout, ProfileRef, Region, Visibility};
 use vstd::prelude::*;
 
 verus! {
@@ -186,8 +186,8 @@ pub open spec fn tabs_from(nodes: Seq<NodeSpec>, i: int) -> int
     }
 }
 
-/// The focus a merge falls back to: the first tab group of its centre's
-/// node table.
+/// The focus a merge falls back to when nothing of the session's focus
+/// history can hold it: the first tab group of its centre's node table.
 pub open spec fn fallback_focus(centre: RegionSpec) -> NodeRef {
     NodeRef { region: Region::Centre, index: tabs_from(centre.nodes, 0) as usize }
 }
@@ -201,16 +201,65 @@ pub open spec fn merged_mru(d: LayoutSpec, mask: (bool, bool, bool, bool)) -> Se
     }
 }
 
+/// Group `n` can hold the focus of the merge that keeps the regions `mask`
+/// names (WF-15): it is in the centre, or in a dock that the description
+/// its region is taken from does not hide. Shown and auto-hide docks can
+/// hold focus; a hidden dock cannot.
+pub open spec fn merge_can_focus(
+    d: LayoutSpec,
+    f: LayoutSpec,
+    mask: (bool, bool, bool, bool),
+    n: NodeRef,
+) -> bool {
+    n.region is Centre || (if kept(mask, n.region) {
+        region_desc(d, n.region)
+    } else {
+        region_desc(f, n.region)
+    }).visibility !is Hidden
+}
+
+/// [`merge_can_focus`] as a predicate.
+pub open spec fn merge_can_focus_pred(
+    d: LayoutSpec,
+    f: LayoutSpec,
+    mask: (bool, bool, bool, bool),
+) -> spec_fn(NodeRef) -> bool {
+    |n: NodeRef| merge_can_focus(d, f, mask, n)
+}
+
+/// The index of the first entry of `s` at or after `i` that `pred`
+/// accepts, or the length of `s` when there is none.
+pub open spec fn first_accepted(s: Seq<NodeRef>, pred: spec_fn(NodeRef) -> bool, i: int) -> int
+    decreases s.len() - i,
+{
+    if i < 0 || i >= s.len() {
+        s.len() as int
+    } else if pred(s[i]) {
+        i
+    } else {
+        first_accepted(s, pred, i + 1)
+    }
+}
+
 /// LT-37: the description that has the session `d`'s regions that `mask`
 /// names and the fallback `f`'s other regions.
 ///
 /// A thread or preview mark that would cross from one description's tables
 /// into the
 /// other's is cleared. The links are the session's links with both ends in
-/// regions the mask names. Focus is the session's if its region is named;
-/// else the first entry of the session's focus history in a named region;
-/// else the first tab group of the centre's table. The focus history is
-/// the session's without the entries in regions that were replaced.
+/// regions the mask names. Focus is the session's if its region is named,
+/// with the session's focus history without the entries in regions that
+/// were replaced.
+///
+/// Else focus falls back to the first entry of that remaining history
+/// that can hold focus ([`merge_can_focus`]: not in a hidden dock), which
+/// moves to the front of the history while the other entries keep their
+/// order; and when no remaining entry can hold focus, to the first tab
+/// group of the centre's table, put in front of the remaining history
+/// (corrected 2026-12-19, L2-5 of the audit of 2026-12-16: before, focus
+/// fell to the first remaining entry even in a hidden dock, which is never
+/// well formed, so one hidden dock in the history cost the session its
+/// links, history and marks).
 ///
 /// With `plain`, the merge has no links and no focus history, focus is the
 /// first tab group of the centre's table, and every thread or preview mark
@@ -224,6 +273,8 @@ pub open spec fn merged(
 ) -> LayoutSpec {
     let centre = merged_region(d, f, mask, plain, Region::Centre);
     let mru = merged_mru(d, mask);
+    let held = kept(mask, d.focus.region);
+    let k = first_accepted(mru, merge_can_focus_pred(d, f, mask), 0);
     LayoutSpec {
         centre,
         left: merged_region(d, f, mask, plain, Region::Left),
@@ -236,17 +287,21 @@ pub open spec fn merged(
         },
         focus: if plain {
             fallback_focus(centre)
-        } else if kept(mask, d.focus.region) {
+        } else if held {
             d.focus
-        } else if mru.len() > 0 {
-            mru[0]
+        } else if k < mru.len() {
+            mru[k]
         } else {
             fallback_focus(centre)
         },
         mru: if plain || mru.len() == 0 {
             None
-        } else {
+        } else if held {
             Some(mru)
+        } else if k < mru.len() {
+            Some(seq![mru[k]] + mru.remove(k))
+        } else {
+            Some(seq![fallback_focus(centre)] + mru)
         },
     }
 }
@@ -641,6 +696,68 @@ fn link_in_mask(l: LinkDesc, mask: (bool, bool, bool, bool)) -> (b: bool)
     }
 }
 
+/// Whether group `n` can hold the focus of the merge of `d` and `f` that
+/// keeps the regions `mask` names: it is in the centre, or in a dock that
+/// the description its region is taken from does not hide.
+fn can_hold_focus(d: &LayoutDesc, f: &LayoutDesc, mask: (bool, bool, bool, bool), n: NodeRef) -> (b:
+    bool)
+    ensures
+        b == merge_can_focus(d@, f@, mask, n),
+{
+    let vis = match n.region {
+        Region::Centre => Visibility::Shown,
+        Region::Left => if mask.1 {
+            d.left.visibility
+        } else {
+            f.left.visibility
+        },
+        Region::Right => if mask.2 {
+            d.right.visibility
+        } else {
+            f.right.visibility
+        },
+        Region::Bottom => if mask.3 {
+            d.bottom.visibility
+        } else {
+            f.bottom.visibility
+        },
+    };
+    !matches!(vis, Visibility::Hidden)
+}
+
+/// The index of the first entry of `mru` that can hold the focus of the
+/// merge of `d` and `f` that keeps the regions `mask` names, or the length
+/// of `mru` when there is none.
+fn first_can_hold(
+    mru: &Vec<NodeRef>,
+    d: &LayoutDesc,
+    f: &LayoutDesc,
+    mask: (bool, bool, bool, bool),
+) -> (k: usize)
+    ensures
+        k == first_accepted(mru@, merge_can_focus_pred(d@, f@, mask), 0),
+{
+    let ghost pred = merge_can_focus_pred(d@, f@, mask);
+    let mut i: usize = 0;
+    while i < mru.len()
+        invariant
+            i <= mru@.len(),
+            pred == merge_can_focus_pred(d@, f@, mask),
+            first_accepted(mru@, pred, 0) == first_accepted(mru@, pred, i as int),
+        decreases mru@.len() - i,
+    {
+        let entry = get(mru, i);
+        proof {
+            assert(pred(entry) == merge_can_focus(d@, f@, mask, entry));
+        }
+        if can_hold_focus(d, f, mask, entry) {
+            return i;
+        }
+        i += 1;
+    }
+    i
+}
+
 /// LT-37: the merge of the session `d` and the fallback `f`.
 #[expect(clippy::many_single_char_names, reason = "the names are those of the specification, `merged`")]
 pub(super) fn merge(
@@ -748,18 +865,34 @@ pub(super) fn merge(
             assert(mru@ == merged_mru(d@, mask));
         }
     }
+    let held = in_mask(mask, d.focus.region);
+    let k = first_can_hold(&mru, d, f, mask);
+    let ghost h = mru@;
     let focus = if plain {
         fallback
-    } else if in_mask(mask, d.focus.region) {
+    } else if held {
         d.focus
-    } else if mru.is_empty() {
-        fallback
+    } else if k < mru.len() {
+        get(&mru, k)
     } else {
-        get(&mru, 0)
+        fallback
     };
     let history = if plain || mru.is_empty() {
         None
+    } else if held {
+        Some(mru)
+    } else if k < mru.len() {
+        let x = mru.remove(k);
+        mru.insert(0, x);
+        proof {
+            assert(mru@ =~= seq![h[k as int]] + h.remove(k as int));
+        }
+        Some(mru)
     } else {
+        mru.insert(0, fallback);
+        proof {
+            assert(mru@ =~= seq![fallback] + h);
+        }
         Some(mru)
     };
     let out = LayoutDesc { centre, left, right, bottom, links, focus, mru: history };
@@ -1078,8 +1211,9 @@ impl Layout {
     /// end in a replaced region is dropped, and so are the focus-history
     /// entries in it and a thread or preview mark that names a panel of
     /// it; focus
-    /// falls back to the first remaining entry, else to the first tab
-    /// group of the centre's table. When what is left is still not well
+    /// falls back to the first remaining entry that is not in a hidden
+    /// dock, else to the first tab group of the centre's table, and the
+    /// focus history begins with it. When what is left is still not well
     /// formed, the session's links, focus and focus history and the thread
     /// marks that leave their region are dropped too.
     ///
