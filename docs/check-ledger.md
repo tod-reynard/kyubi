@@ -1562,8 +1562,8 @@ Backfilled on 2026-12-19 (issue 2).
   property (proptest-state-machine), on CI: `on-ci` runs 50482034286 and
   50483450340 (stale frame), 50486196524 (focus, seeds 1, 8 and 9), and
   the mutation runs 50527467287 and 50528681723 at 48 cases from seed 1
-  (focus); later at 200 cases, 50530802693 (paint order, seed 2) and
-  50535500216 (focus, seed 1).
+  (focus); later at 200 cases, 50530802693 (paint order, seed 2),
+  50535500216 and 50537484100 (focus, seed 1).
 - **Change under test**: `t3/workspace-random-walk-test`, the walk
   itself, over the workspace as it stood on master.
 - **What failed**: "stale frame": after `OpenAccountManager` from the
@@ -1575,11 +1575,13 @@ Backfilled on 2026-12-19 (issue 2).
   the open palette and `secondary-w`, and after `navigator::FocusFilter`
   with the navigator closed; "paint order" for a new-tab row's marker in
   the right dock.
-- **Cause**: six bugs in the shell, none described before.
-- **Bug**: B66, B67, B68, B70, B71, B72.
+- **Cause**: seven bugs in the shell, none described before.
+- **Bug**: B66, B67, B68, B70, B71, B72, and B73, still open.
 - **Follow-up**: fixed on the branch, each with a regression test that
   fails without its fix (`on-ci` runs 50525933318 for B66 to B68,
-  50530284156 for B70, 50531798067 for B71).
+  50530284156 for B70, 50531798067 for B71, 50537479470 for B72); B73 is
+  open, `TODO.md`, "Keys left with an element not drawn after a zoom and
+  a corner press".
 - **Model**: the code at fault predates the walk; its authors are not
   recorded here.
 

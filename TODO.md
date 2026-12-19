@@ -5597,9 +5597,25 @@ What M6 built is under Done. What is left of the rules in
       - The walk works around B69 (`pointer_rests`); remove the
         workaround when the next item is done.
       - Optional: a scheduled run with other seeds and more cases.
-        The first wider runs (200 cases, seeds 1 to 4) found B71, B72 and
+        The first wider runs (200 cases, seeds 1 to 4) found B71, B72,
+        B73 (open, its own item) and
         two faults of the walk's own (the check-ledger entry "the
         workspace walk at 200 cases").
+
+- [ ] Keys left with an element not drawn after a zoom and a corner
+      press (B73 in [bug-ledger.md](docs/bug-ledger.md), 2026-12-19).
+      The workspace walk at 200 cases from seed 1 (`on-ci` run
+      50537484100) ended with focus on an element no frame draws after,
+      with the `kyubi` preset on Linux: `workspace::FocusDock`, the keys
+      `space l f`, `space o a`, `tab_group::ToggleZoom`, a press at the
+      window's top-left corner, and `ctrl-c`. Its shrunk input, which
+      replays on the same tree: preset `kyubi`, dispatcher seed 0,
+      `Action(973)`, `Binding(24631)`, `Binding(6455)`, `Action(50406)`,
+      `Press(0, 0)`, `Binding(12244)`. Intended outcome: the element
+      found and the cause fixed, with a regression test in
+      `walk_tests.rs` in the form of the others there. Done when the
+      test fails without the fix and the walk passes at 200 cases from
+      seed 1.
 
 - [ ] A hover style stays drawn after the pointer leaves (B69 in
       [bug-ledger.md](docs/bug-ledger.md), 2026-12-19). `gpui-pre`
