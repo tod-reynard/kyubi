@@ -138,6 +138,9 @@ blake3 = { version = "1.8.7", default-features = false, features = ["std"] }
 # Errors, logging, directories.
 anyhow = "1.0.105"
 proptest = "1.12.0"
+# The workspace walk (kyubi-ui, family W of docs/bug-ledger.md): random
+# sequences of steps run as a state machine. A dev-dependency only.
+proptest-state-machine = "0.9.0"
 # Snapshot tests (docs/testing-and-automation.md, 6. Snapshot tests): a
 # dev-dependency only, run through `cargo insta test` in `just test`.
 insta = { version = "1.49.0", features = ["json", "yaml"] }
