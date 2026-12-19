@@ -33041,8 +33041,23 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   an order open that the shell may meet: the supervisor task that
   `SyncService::start` spawns could set `Error` before `start` sets
   `Running`, leaving a service that shows `Running` with no loop, on
-  which a later `start()` does nothing. CI on the second frozen spec:
-  not yet run at that commit; the commit after it records them.
+  which a later `start()` does nothing. CI on the second frozen spec,
+  5d7babbcb: its own runs were cancelled by the next push, the shell's
+  commit f325f689d, whose `kyubi-core` tree is the same, so its runs
+  stand for it. Verus (run 50405541018, `kyubi-core` with
+  `--no-cheating`): it type-checked and passed the well-formedness
+  checks, and gave 4457 verified and 18 errors, all expected: the six
+  stubs of this module that their contracts refuse (`failures`,
+  `after_report`, `after_response`, whose contract refuses it for
+  `Running` only, `after_wake`, `restart_due`, `responded`), ten of its
+  eleven lemmas, and component 18's `after_sync` and
+  `after_sync_response`. `Restarts::new` and
+  `lemma_sy3_only_running_resets_the_count` verified as written, as did
+  the new lemma of AS-5 in `edges` and every proof of AS-1 to AS-16
+  outside the two bodies. The check run of the same push (run
+  50405540931) passed `kyubi-core`'s clippy and failed on two warnings
+  in the shell's `kyubi-matrix` test `tests/sync_restart.rs`, which is
+  not part of the spec.
 
 ### 2026-12-18, Account state (a sync response, D107), not verified
 
@@ -33157,3 +33172,92 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: no lemma statement of AS-1 to AS-15 had to change for the
   new step; their docs now say "four steps" where they said three, and
   `lemma_as15_the_three_steps_are_as_they_were` keeps its name.
+
+### 2026-12-18, Sync restarts and account state (AS-5, AS-16), verified
+
+- **Component and properties**:
+  [45. Sync restarts](verification.md#45-sync-restarts), SY-1 to SY-10,
+  and [18. Account state](verification.md#18-account-state), AS-5 as
+  amended and AS-16, against the frozen spec of cf5156d64 and 5d7babbcb.
+  Attempted and proved: SY-1 to SY-10, AS-5 and AS-16, with every lemma
+  of both frozen commits. Not proved: none of the attempted properties;
+  what §45 and §18 list under "Not proved" stays so.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specifier: `claude-opus-5-5`, the two entries
+  before this one. Prover: `claude-opus-5-5`, as the verus-prover, in a
+  Claude Code subagent of the T3 Code thread that writes the shell's
+  side, in that thread's worktree and branch; the harness ran the
+  session with a reasoning-effort setting of 15. No escalation to the
+  specifier, no switch of model, and the advisor tool was not called.
+
+- **Size**: counted by a script over the file, without blank and comment
+  lines: lines of specification functions as spec; lemmas, contracts,
+  invariants and proof blocks as proof; everything else, the types and
+  constants included, as exec. `sync_restart.rs`: 217 exec lines, 52 of
+  specification and 229 of proof, where the frozen file had 126, 52 and
+  139; the prover's part is 91 exec lines and 90 of proof, about one of
+  proof to one of exec. `account_state.rs`: 148 exec lines where the
+  frozen file had 133 (the two bodies); its specification and proof
+  lines are unchanged, as are `edges.rs`'s.
+
+- **Effort**: one session from 23:14 UTC to about 23:55 UTC. Nothing
+  compiled on the machine (D93). The proof was committed at 23:24 UTC
+  (e13846b1c) and went through on its first run: `check-verus` run
+  50409947275 on the pushed branch,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  4484 verified and 0 errors (the frozen spec had 4457 verified and 18
+  errors). No failed run. The step, building `kyubi-core` under Verus
+  and verifying it, took from 23:33:24 to 23:35:52 UTC on the runner;
+  the `verus-times` output was not read. The check run of the same push
+  (run 50409947136, clippy and the erasure build of the changed crates)
+  passed. Locally, `just lint` ran the API scan: 393 files, 0 findings.
+
+- **Exec bugs a failed proof exposed**: none. No run failed.
+
+- **Second statements**: as the two entries before this one list them;
+  the prover changed none, and every one is proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan is the two
+  entries before this one's, left as it is.
+
+- **Second check**: `kyubi-matrix`'s `tests/sync_restart.rs`,
+  `tests/account_state.rs` and `tests/account_edges.rs`, written from
+  D107 by the shell's author. Against the stubs they failed (on-ci run
+  50408233790); against these bodies: on-ci run 50412290682 (Linux,
+  `cargo nextest run` of the `outage`, `sync_restart`, `account_state`
+  and `account_edges` tests), 38 run, 38 passed.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor's, in the entries before this one.
+  The prover found nothing in the spec to escalate.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: what §45 and §18 list under "Not proved".
+
+- **Notes**: the window's top is computed by a private exec helper,
+  `doubled`, that starts at the lesser of `first_ms` and `cap_ms` and
+  doubles until the count is reached or the top is none or the cap, so
+  at most 32 rounds whatever the count; a private lemma,
+  `lemma_doubled_stays`, says the top stays once none or the cap, and
+  rests on the recurrence of
+  `lemma_sy2_the_window_doubles_up_to_the_cap`, whose proof needs only
+  `vstd`'s `lemma_pow2_unfold` and two `nonlinear_arith` steps. The
+  delays go through `timing::delay_in` (TM-9), whose lemmas give the
+  window clauses; `restart_due` leans on AS-2's and AS-7's lemmas for
+  its clauses over the closed `spec_syncs_or_sends` and
+  `spec_sync_phase`. `after_sync` now keeps `Offline` and `Error` on
+  `Running` and `WaitingForTor` on every report, and
+  `after_sync_response` moves `Starting`, `Syncing`, `Offline` and
+  `Error` to `Syncing`; the lemmas of AS-5, AS-16 and the wider machine
+  verified with their empty bodies, as in the specifier's runs.

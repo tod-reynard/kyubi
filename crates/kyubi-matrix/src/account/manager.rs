@@ -995,6 +995,7 @@ async fn start_restored(
         notify: Some(shared.notify.profile(&entry.profile)),
         facts_timer: Some(facts_timer),
         own_users: Some(shared.own_users.profile(&entry.profile)),
+        restart_bounds: None,
     };
     if actor::start_prepared(pending, state.clone(), client, writer, options)
         .await
@@ -1119,6 +1120,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         notify: Some(notify.profile(&login.profile)),
         facts_timer: Some(facts_timer),
         own_users: Some(own_users.profile(&login.profile)),
+        restart_bounds: None,
     };
     let (handle, events) = match actor::start_with(acct, client, writer, options).await {
         Ok(started) => started,

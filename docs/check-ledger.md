@@ -269,3 +269,45 @@ this ledger existed.
 - **Follow-up**: the same frozen spec, amended before its audit:
   `failures` takes `self`.
 - **Model**: `claude-opus-5-5`, as the verus-specifier, in Claude Code.
+
+### 2026-12-18, clippy on `kyubi-matrix`'s tests, slip
+
+- **Check**: `cargo clippy --workspace --all-targets` with warnings
+  denied, clippy; CI run 50405540931 (`check.yml`) on the push of the
+  shell of sync restarts.
+- **Change under test**: commit f325f689d on
+  `t3/fix-sync-restart-after-error`, the actor's restart of an account's
+  sync (D107, bug B2) and its tests.
+- **What failed**: two lints in `kyubi-matrix`'s
+  `tests/sync_restart.rs`: `clippy::panic` in two helpers that read a
+  restart plan, and `clippy::disallowed_methods` on
+  `tokio::net::TcpStream::connect` ("no sockets outside kyubi-net (D6)")
+  in a hand-written loopback link that cut the account's network.
+- **Cause**: the test was written without a local clippy run (D93), and
+  the link opened a socket in a crate where only `kyubi-net` may.
+- **Bug**: none.
+- **Follow-up**: the helpers return an `Option` read with `expect`; the
+  network tests moved to `kyubi-e2e`'s `tests/outage.rs`, on the harness
+  relay of `kyubi-e2e-peer`, whose one socket is already a sanctioned
+  site, given a switch that cuts the network (`Relay::cut`).
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-18, `kyubi-matrix`'s account-state tests before the proof, slip
+
+- **Check**: `cargo nextest run --workspace --locked --no-fail-fast`
+  filtered to the `outage`, `sync_restart`, `account_state` and
+  `account_edges` modules, nextest; CI run 50408233790 (`on-ci.yml`,
+  Linux).
+- **Change under test**: commit 650bb8483 on
+  `t3/fix-sync-restart-after-error`, the outage tests on the harness
+  relay, over the frozen spec of sync restarts.
+- **What failed**: the tests of AS-5, AS-16 and the restart rules, among
+  them `account_edges::as15_only_the_user_starts_an_account` and
+  `account_state::as16_a_response_brings_sync_back`.
+- **Cause**: the run was started while `kyubi-core::sync_restart` and
+  `after_sync_response` still had the frozen spec's stub bodies; the
+  tests were right and the bodies were not yet written.
+- **Bug**: none.
+- **Follow-up**: the same filter passed, 38 of 38, on run 50412290682
+  after the proof (e13846b1c).
+- **Model**: `claude-opus-5-5`, in Claude Code.

@@ -62,10 +62,15 @@ Then these fields, writing "none" rather than leaving one out:
   kyubi restarts.
 - **Since**: the first sync service (M2).
 - **Would have caught it first**: an end-to-end test that drops an
-  account's network and restores it. It does not exist; the outage item
-  in `TODO.md` asks for it.
-- **Fixed by**: open; the `TODO.md` item "Accounts come back after a
-  lost network or a sleep".
+  account's network and restores it; since the fix, `kyubi-e2e`'s
+  `tests/outage.rs`.
+- **Fixed by**: the landing of the branch
+  `t3/fix-sync-restart-after-error`, 2026-12-18
+  ([D107](architecture.md#decision-records)): the actor starts its sync
+  service again after a growing delay of its own, verified in
+  `kyubi-core::sync_restart`, and a lost network shows as `Offline`.
+  Left: the platform's resume and network-change hooks, an open
+  `TODO.md` item.
 
 ### B3. 2026-12-18, a timeline row's hover background lags
 
@@ -87,3 +92,24 @@ Then these fields, writing "none" rather than leaving one out:
   (2026-12-18, landing "Polish the timeline, composer and tabs"); the
   live check stays open in the `TODO.md` item on the timeline's hover
   lag.
+
+### B4. 2026-12-19, a refused redirect shows as a lost network
+
+- **Found by**: the shell-reviewer's review of the sync-restart change
+  (D90), by reading the code against reqwest 0.13.5 and `kyubi-net`'s
+  redirect policy; not reproduced.
+- **Where**: `kyubi-matrix::account::actor::state`, `transport_failed`,
+  unverified shell.
+- **What goes wrong**: every `HttpError::Reqwest` counted as a failed
+  transport, so a sync whose redirect the egress policy refused, or
+  whose response body failed to read, showed the account `Offline`
+  although the server had answered. The restarts were the same; only the
+  state and its gate phase were wrong.
+- **Since**: the sync-restart change on the branch
+  `t3/fix-sync-restart-after-error`, before it landed.
+- **Would have caught it first**: a test of the conversion with a
+  refused redirect. None exists; a reqwest error cannot be built by
+  hand, and the outage tests cover only a cut connection and an answer.
+- **Fixed by**: the same branch, before landing: only a reqwest error of
+  kind `Request` (connecting among them) or a timeout counts as a lost
+  network.

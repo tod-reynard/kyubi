@@ -333,11 +333,42 @@ account restores and shows its stored rooms without the network
 ([Q71](open-questions.md#settled-by-a-test-or-prototype), [D73][dr],
 proposed). `SyncService`'s offline mode, which brings every account back
 within about a second and so defeats [D11][dr]'s independent delays, is
-not used ([Q72](open-questions.md#settled-by-a-test-or-prototype));
-nothing yet takes an account from `Offline` or `Error` back to `Syncing`
-(TODO.md, timed delays). A restore that fails for another reason than an
-unsupported server ends `Stopped`
-([Q227](open-questions.md#for-the-user)).
+not used ([Q72](open-questions.md#settled-by-a-test-or-prototype)). A
+restore that fails for another reason than an unsupported server ends
+`Stopped` ([Q227](open-questions.md#for-the-user)).
+
+*Built, 2026-12-18 ([D107][dr], proposed; bug B2):* an account whose
+sync stopped on an error starts it again. matrix-sdk-ui's `SyncService`
+ends its loop on any error and leaves the start to its caller; the
+actor's command loop asks the core
+([verification.md §45](verification.md#45-sync-restarts), SY-1 to SY-10)
+at each report of the service, and a failure arms one restart after a
+delay drawn from the account's own seed, in a window that doubles from
+1–2 s to 30–60 s with each failure since the room list last ran
+([Q364](open-questions.md#for-the-user) asks about the numbers and about
+ever stopping). When the delay ends, the service starts again if the
+account is `Syncing`, `Offline` or `Error`, and never when it is signed
+out, paused, stopped, unsupported or waiting for its Tor bridge; the
+same `SyncService` on the same `Client` starts, so no route changes
+([D6][dr]). A failure whose cause is a failed transport (no HTTP answer:
+reqwest could not send the request, its connection closed first, or it
+timed out) shows as `Offline`, any other as `Error`, among them a
+redirect the egress policy refused and a body that failed to read. A TLS
+certificate that fails verification is a connection that could not be
+made, so it too shows as `Offline`. The service's own `Running`, which
+`start()` sets before any request, leaves `Offline` and `Error` as they
+are; the first sync response brings the account to `Syncing` (AS-5,
+AS-16), and with it the facts refresh (GT-13) and a poll's return. A
+wake (`Command::Wake`) arms a restart within 0–5 s; the platform hooks
+that would send one on resume from sleep and on a network change are not
+built ([TODO.md](../TODO.md), "The platform tells an account to try its
+sync again"). Tested by `kyubi-matrix`'s `sync_restart` module (the
+core's rules) and `kyubi-e2e`'s `outage` module: an account's network is
+cut and restored at the harness relay, and it shows `Offline` and syncs
+again in the same actor; a refused sync shows `Error` and comes back; a
+wake comes back before its delay; a signed-out account sends no sync
+again; and after a long outage the next one starts again from the
+shortest delay.
 
 ### Adding an account
 
