@@ -29,9 +29,9 @@ on_accent = "#FFFFFF"
 focus_ring = "#0A246A"
 selection = "#C7D8EE"
 
-[users]
+[hashed]
 # Tuned for classic grey chrome (`#B8B5AD` / `#D4D0C8`), >= 4.77:1 on all surfaces.
-user_colors = [
+hashed_colors = [
   "#781D1D", #   0° carmine rose
   "#752105", #  15° vermilion coral
   "#663300", #  30° terracotta

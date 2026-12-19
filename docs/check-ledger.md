@@ -229,4 +229,26 @@ this ledger existed.
 - **Follow-up**: the test presses `secondary-shift-1` and
   `secondary-shift-2`; the whole `kyubi-ui` suite ran before landing
   again.
+
+### 2026-12-18, `cargo nextest` build of `kyubi-ui`, slip
+
+- **Check**: the compiler, in two on-demand test runs of the hashed
+  palette's change on `ci/hashed-palette`: run 50403329990 at 65a8b3298,
+  and run 50404584891 at 82a2d4c0f (and the pushes' `ci` and
+  `a11y-linux` runs of the same commits).
+- **Change under test**: one hashed palette for people, rooms and spaces
+  (D106), which gave the space rail's avatar a debug selector and added
+  the view test `fallback_avatars_take_the_hashed_colour_of_their_seed`.
+- **What failed**: first E0596 in `render_space_rail`
+  (`workspace/navigator_view.rs`): the selector named the space by
+  `timeline_context`, which takes `&mut self`, inside a function that
+  holds `&self`. Then, with that fixed, E0596 and E0501 in the view
+  test: a closure that called `timeline_context` borrowed the workspace
+  mutably while another read its tokens.
+- **Cause**: two slips over one fact: `timeline_context` interns, so it
+  takes `&mut self`.
+- **Bug**: none.
+- **Follow-up**: the rail's selector names the space by its place in the
+  strip (`navigator-{p}-space-{at}`); the test takes the two keys before
+  it reads the tokens.
 - **Model**: Claude Opus 5.5 in Claude Code.

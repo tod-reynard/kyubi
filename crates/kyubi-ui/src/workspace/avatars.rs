@@ -207,13 +207,14 @@ impl Workspace {
                 frame,
                 initials(name),
                 size,
-                self.tokens.user(face.seed),
+                self.tokens.hashed(face.seed),
                 self.tokens.background,
             ),
         }
     }
 
-    /// The avatar of a room or a space: its image, or its initials.
+    /// The avatar of a room or a space: its image, or its initials on its
+    /// hashed colour, as a person's (D106).
     pub(super) fn room_avatar(
         &self,
         account: usize,
@@ -229,8 +230,8 @@ impl Workspace {
                 frame,
                 initials(name),
                 size,
-                self.tokens.surface_raised,
-                self.tokens.link,
+                self.tokens.hashed(face.seed),
+                self.tokens.background,
             ),
         }
     }

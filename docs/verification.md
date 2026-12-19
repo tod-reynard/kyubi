@@ -17262,7 +17262,7 @@ it with the account.
 the active theme's `user_colors` list", by the nearest entry "using
 integer distance", so that most senders keep "the same or an adjacent
 hue when a user switches themes or adds one swatch"
-([User colours](ui-and-keyboard.md#user-colours), proposed). The
+([Hashed colours](ui-and-keyboard.md#hashed-colours), proposed). The
 [design specification](design/README.md#computed-wcag-22-contrast-ratios)
 (from Suzuri, D91) gives each theme 24 colours for it. The choice is
 `kyubi-core::theme::user_colour`, specified and frozen on 2026-12-16
@@ -17271,7 +17271,12 @@ hue when a user switches themes or adds one swatch"
 of 2026-12-16 covered it with component 41 and found no WRONG.
 **Verified**: UC-1 to UC-6 were proved the same day, on the statements
 as frozen (ledger entry "Room tree and user colours, verified"). The
-theme's `Tokens::user` calls it since the same day.
+theme's `Tokens::user` calls it since the same day. Since 2026-12-18
+([D106](architecture.md#decision-records)) the theme's list is
+`hashed_colors`, the call is `Tokens::hashed`, and the same choice
+colours the fallback avatars of rooms and spaces, by a seed the actor
+makes from the room ID as it makes a sender's from the Matrix ID; no
+statement of UC-1 to UC-6 changes, and the component keeps its name.
 
 *Sketch (as frozen):*
 
@@ -17320,7 +17325,7 @@ two entries of one hue give every sender to the first.
 account's actor, the same way each time, that it is below 360, and that
 the ID and any wider hash of it go no further; that seeds spread evenly
 over the 360 degrees; that the colours can be told apart or read on
-their background: `contrast_findings` does not check `user_colors`
+their background: `contrast_findings` does not check `hashed_colors`
 (finding RT-4 of the audit of 2026-12-16, whose item stays open in
 [TODO.md](../TODO.md)). In the proposal's high-contrast dark theme a
 colour gets 14 to 16 degrees and not exactly 15 (computed outside Verus,

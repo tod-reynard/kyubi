@@ -369,8 +369,11 @@ impl Workspace {
         let spaces: Vec<AnyElement> = self.accounts.get(account).map_or_else(Vec::new, |m| {
             m.strip
                 .iter()
-                .map(|s| {
-                    let face = self.room_avatar(account, s.space, s.face, &s.name, 26.);
+                .enumerate()
+                .map(|(at, s)| {
+                    let face = self
+                        .room_avatar(account, s.space, s.face, &s.name, 26.)
+                        .debug_selector(|| format!("navigator-{p}-space-{at}"));
                     let mark = self.space_mark(account, s.space);
                     self.render_space_tab(p, Tab::Space(s.space), &s.name, face, mark)
                 })

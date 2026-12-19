@@ -3560,7 +3560,7 @@ kyubi's themes follow R7's three formats.
 | State | `accent`, `on_accent` (text on `accent` and `highlight_badge`; D91), `focus_ring`, `selection`, `hover`, `danger`, `warning`, `success` |
 | Matrix | `mention_highlight`, `unread_badge`, `highlight_badge`, `own_message`, `spoiler`, `shield_warning`, `shield_error` |
 | Accounts | `account_1` … `account_8`: accent colours for identity markers |
-| Users | `user_colors`: ordered list of sender accent colours for display names and fallback avatars ([User colours](#user-colours)) |
+| Hashed | `hashed_colors`: ordered list of colours picked by a seed, for senders' display names and the fallback avatars of people, rooms and spaces ([Hashed colours](#hashed-colours); `user_colors` until 2026-12-18, D106) |
 | Hints | `hint_label_background`, `hint_label_text` |
 
 Built-in themes: `kyubi-light`, `kyubi-dark`,
@@ -3579,9 +3579,9 @@ sRGB linearization, so it needs no floating point. It is specified since
 [verification.md](verification.md#37-theme-contrast), and a test runs it
 over the two built-in themes since 2026-12-16: the only pairs it finds
 are those of `text_disabled`, which WCAG asks nothing of and the design
-keeps faint. The same test file holds every `user_colors` entry to 4.5:1
-on each background a message can have. Which pairs of tokens it holds to
-which ratio, where the sentence above leaves that open, is
+keeps faint. The same test file holds every `hashed_colors` entry to
+4.5:1 on each background a message can have. Which pairs of tokens it
+holds to which ratio, where the sentence above leaves that open, is
 [Q177](open-questions.md#for-the-user).
 
 ### High contrast
@@ -3676,8 +3676,9 @@ label stays in the accessible names and the snapshot.
 *Built (2026-12-16).* Accounts, spaces, senders and members are drawn
 with their avatars. People are round, rooms and spaces rounded squares,
 and accounts squares rounded a little more. Where there is no image the
-name's initials stand in its place, a person's on their
-[user colour](#user-colours).
+name's initials stand in its place, on the person's, room's or space's
+[hashed colour](#hashed-colours) (rooms and spaces since 2026-12-18,
+D106).
 
 - **Where it comes from.** The view knows an avatar by an interned key.
   Drawing one that is not here asks the actor of the account that shows
@@ -3706,17 +3707,27 @@ name's initials stand in its place, a person's on their
 - **Nothing is said of it** in a snapshot or an accessible label. The
   log has `account.avatar` with the outcome alone.
 
-### User colours
+### Hashed colours
 
-*Built (2026-12-16)* as below: the seed is a whole degree from a
-`blake3` digest of the Matrix ID (`kyubi_matrix::account::avatars`), and
-the core's `kyubi_core::theme::user_colour` picks the palette entry
-whose hue is nearest. Not built: the rule for high-contrast themes,
-which do not exist yet. Each Matrix sender gets a deterministic colour
-chosen from the active theme's `user_colors` list and used for both
-their display name and their fallback avatar (initials when no avatar is
-set or `privacy.media.autoload` holds it back) in the timeline and
-member list.
+<a id="user-colours"></a>*Built (2026-12-16)* as below: the seed is a
+whole degree from a `blake3` digest of the Matrix ID
+(`kyubi_matrix::account::avatars`), and the core's
+`kyubi_core::theme::user_colour` picks the palette entry whose hue is
+nearest. Not built: the rule for high-contrast themes, which do not
+exist yet. Each Matrix sender gets a deterministic colour chosen from
+the active theme's `hashed_colors` list and used for both their display
+name and their fallback avatar (initials when no avatar is set or
+`privacy.media.autoload` holds it back) in the timeline and member list.
+
+Since 2026-12-18 ([D106](architecture.md#decision-records)) the list is
+`hashed_colors`, named for what it is, where it was `user_colors`, and
+the same choice colours the fallback avatars of rooms and spaces, by a
+seed made the same way from the room ID, in the navigator, the space
+rail and a room's panel. The profile switcher
+([Q347](open-questions.md#for-the-user), not built) is to take its
+colour from it too. Nothing reads theme files yet; the loader, when it
+comes, reads a file that still says `[users].user_colors` with a
+diagnostic naming the new key (open in `TODO.md`, Design language).
 
 - **Stable input without leaking MXIDs to views.** Hash the sender's
   MXID (`@localpart:server`), not their mutable display name, so a
@@ -3731,7 +3742,7 @@ member list.
 - **Mapping to the nearest colour in the theme's list.** Convert the
   hash deterministically to a target point on the colour wheel (a hue
   angle in `[0, 360)` or target RGB/chroma point) and pick the
-  **nearest** entry in the theme's `user_colors` list in
+  **nearest** entry in the theme's `hashed_colors` list in
   `kyubi-core::theme` using integer distance (circular hue distance or
   weighted integer RGB distance, matching `theme.rs`'s no-float Verus
   convention). Unlike `hash % len`, nearest-colour mapping keeps most
@@ -3741,12 +3752,12 @@ member list.
   clustered colours; themes should spread hues evenly, and an optional
   `modulo` mode can be offered if uniform bucket counts are preferred
   over cross-theme stability.
-- **Contrast and accessibility.** Every colour in `user_colors` is
+- **Contrast and accessibility.** Every colour in `hashed_colors` is
   checked by a test, with the core's `meets` (BC-1), for 4.5:1 text
   contrast against each background a message can have (WCAG 2.2 SC
   1.4.3). Fallback avatar initials are drawn in `background`. Under
   high-contrast themes, sender names fall back to `text` unless every
-  entry meets 7:1. Keep `user_colors` distinct from `account_1` …
+  entry meets 7:1. Keep `hashed_colors` distinct from `account_1` …
   `account_8` where possible so own-account markers remain obvious;
   colour is never the only identity cue (WCAG 2.2 SC 1.4.1).
 
