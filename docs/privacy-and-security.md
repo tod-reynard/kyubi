@@ -965,11 +965,11 @@ Properties to prove, stated fully in [verification.md](verification.md):
 the parser never reads past a declared length or the input buffer; a
 connection is produced only for a pair present in the credential map;
 and the only commands that can produce one are CONNECT with the three
-address types above. The destination pin adds a fourth property,
-proposed here and not yet in verification.md: a per-destination slot
-never produces a connection to a host other than its pinned one.
-`tor-socksproto` is not used: it is arti's least stable layer, and the
-subset is small enough to prove.
+address types above. The destination pin adds a fourth property, SX-9 in
+verification.md since 2026-12-01: a per-destination slot never produces
+a connection to a host other than its pinned one. `tor-socksproto` is
+not used: it is arti's least stable layer, and the subset is small
+enough to prove.
 
 ### Isolation between accounts over Tor
 
@@ -3242,8 +3242,10 @@ Config files never contain tokens or keys.
     isolated root's `automation` directory.
   - Not built yet: applying the ACL to `<config>`, `<data>` and
     `<cache>`, and the startup check. Whether a set of facts is
-    acceptable is to be a `kyubi-core` predicate, like the Unix mode
-    check.
+    acceptable is a `kyubi-core` predicate, `acl_acceptable`, since
+    2026-11-30
+    ([verification.md §20](verification.md#20-storage-decisions), ST-1
+    and ST-2), which nothing calls yet.
 
 ### Secrets in memory
 

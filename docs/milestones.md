@@ -547,12 +547,13 @@ Each deliverable stands as follows.
   departs from the design. Open, under *Verified core* in
   [TODO.md](../TODO.md): "Every other verified component" (the smaller
   decisions), "Specifications that say the wrong thing, from the
-  one-time audit", "Fable's second look at the high-stakes specs of the
-  one-time audit", each audit batch's item, the items for the
-  verus-specifier and verus-prover, and the shell tasks that call
-  verified decisions ("Matrix links in the shell", "Timed delays in the
-  shell", "Hint mode in the shell", "Callers for the components verified
-  without one").
+  one-time audit", "Specifications that Fable's second look found weak"
+  (the second look, 2026-12-19:
+  [audits/2026-12-19-fable-second-look.md](audits/2026-12-19-fable-second-look.md)),
+  each audit batch's item, the items for the verus-specifier and
+  verus-prover, and the shell tasks that call verified decisions
+  ("Matrix links in the shell", "Timed delays in the shell", "Hint mode
+  in the shell", "Callers for the components verified without one").
 - **The release-artifact check: done.** Built on 2026-12-03
   (`512a6dc19`), it passes in CI (`release-check.yml` runs 47748442497
   and 48941235629) and passed locally on 2026-12-14 (TODO.md Done, "The

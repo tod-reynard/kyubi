@@ -1121,6 +1121,25 @@ document in brackets at the end of an entry is the one that raised it.
   differ, with root as the one exception or with none?
   [privacy-and-security.md, verification.md]
 
+  *Widened 2026-12-19* by Fable's second look
+  ([HS-20](audits/2026-12-19-fable-second-look/HS-20.md), HS20-4): the
+  Windows check has the same gap and two of its own. ST-1 reads neither
+  the directory's owner nor its entries' flags, so a directory another
+  user owns passes with a correct DACL, and one whose three entries are
+  not inheritable passes though the files made in it take the process's
+  default DACL. And a directory's DACL does not keep others out of the
+  files in it: Windows grants "Bypass traverse checking" to Everyone and
+  Users by default, so a file inside that carries its own entry for
+  Users (moved in on the same volume, or made before the ACL was set)
+  can be opened by its path
+  (<https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-10/security/threat-protection/security-policy-settings/bypass-traverse-checking>,
+  read 2026-12-19). On Unix a `0700` directory does stop traversal, so
+  the two checks are not counterparts. Should the Windows check also
+  read the owner, require inheritable entries, and look at the files and
+  subdirectories it is about to open? Nothing calls ST-1 and ST-2 yet,
+  and a root kyubi set up itself is sound, since `set_owner_only`
+  applies inheritance to what is already there.
+
 - **Q160. Which media loads without a click outside a joined room, and
   from other servers?**
   [privacy-and-security.md](privacy-and-security.md#matrix-leak-controls)
@@ -1786,6 +1805,27 @@ document in brackets at the end of an entry is the one that raised it.
   cancel it by itself when the account is added? [verification.md,
   accounts-and-crypto.md]
 
+  *Widened 2026-12-19* by Fable's second look
+  ([HS-25](audits/2026-12-19-fable-second-look/HS-25.md), HS25-1): (1)
+  and (3) rest on a premise that matrix-sdk-crypto 0.20.0 does not keep.
+  It cancels a request that is neither done nor cancelled with
+  `m.timeout` ten minutes after it was made or received, and sends the
+  cancellation into the room, so "no action at all" still sends. It also
+  answers the other side's `accept` and `key` events at once, and
+  finishes a SAS on the other side's `mac` or `done`, signing the other
+  user's master key and uploading the signature, with no command. So a
+  flow with user X confirmed on A, then X's account added to kyubi and
+  the flow confirmed on X's other client, completes an interactive
+  verification between two of the user's accounts and uploads the
+  signature KV-9 allows only for a pair in `accounts.cross_verify`. The
+  choices left: accept the timeout and the completion of what was
+  already confirmed, and say so; have the core answer "cancel now" for a
+  flow whose party has become `OwnAccount`, which reading 7 rules out
+  today; or keep such a request away from the SDK's machine, which kyubi
+  cannot do once the event is processed. verification.md §25's "Kyubi
+  cancels nothing by itself" and "the SDK answers no request and moves
+  no flow on without a command" do not hold of the SDK as pinned.
+
 - **Q260. The size and the format of a re-encoded image: are the
   rounding, the unread bound and the meaning of "has alpha" as wanted?**
   Steps 5 and 6 of the image pipeline
@@ -1846,6 +1886,18 @@ document in brackets at the end of an entry is the one that raised it.
   second ask is sent. Confirm. (5) No other character is refused: a
   control character, a line break between letters, a right-to-left
   override. Should any be? [verification.md, privacy-and-security.md]
+
+  *Widened 2026-12-19* by Fable's second look
+  ([HS-5](audits/2026-12-19-fable-second-look/HS-5.md), HS5-1): (6) A
+  flagged name names the first entry it holds, and the avoid list puts
+  the two public strings (the localpart, the server name) before the two
+  private ones (the host name, the OS user name). A name that holds both
+  a localpart and the host name it is part of (`sams-thinkpad` for
+  `@sam` on the computer `sams-thinkpad`) is flagged for the user name
+  alone, and the confirmation then sends the computer's name, which the
+  warning never named. This is (4) with one ask and an unchanged list.
+  Should the warning name every entry the name holds, and the
+  confirmation cover only what it named?
 
 - **Q268. What bounds `privacy.clipboard.secret_clear_secs`?** The
   design gives it as "seconds, bounded, default 45" without the bound.
@@ -1925,8 +1977,8 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q265. Are the two notification settings read right?** The answer to
   Q136 is specified
   ([verification.md §10](verification.md#10-notification-decision),
-  NT-21 to NT-24, 2026-12-12; not proved yet). Readings made with it:
-  (1) a notification that names two accounts shows the text of an
+  NT-21 to NT-24, specified and proved 2026-12-12). Readings made with
+  it: (1) a notification that names two accounts shows the text of an
   encrypted room, and the room's name, only where both accounts'
   settings allow it, the same cut Q136 still asks about for the content
   level. (2) The room is named at every content level, `generic`
@@ -1938,6 +1990,19 @@ document in brackets at the end of an entry is the one that raised it.
   room does. (6) With nothing to read, the defaults apply: an encrypted
   room's text is shown at `full`, and the room is not named.
   [verification.md, accounts-and-crypto.md]
+
+  *Widened 2026-12-19* by Fable's second look
+  ([HS-10](audits/2026-12-19-fable-second-look/HS-10.md), HS10-5): (7)
+  matrix-sdk holds two names for a room: its `m.room.name` and a
+  computed display name, which for a direct room without a name is the
+  other member's display name and for a room with only an alias is the
+  alias. If `room_name` is the computed name, a `generic` notification
+  with `notifications.show_room` on names the sender, which `generic`
+  exists to leave out, and a title can hold a room alias. Is `room_name`
+  the `m.room.name` alone, so that a direct room is never named, or the
+  name the room list shows? The window passes `""` today, so nothing
+  rests on either reading; NT-22 should settle it before the actor
+  reports a name.
 
 - **Q266. Should a room ID with a domain end at a space in logs too?**
   The answer to Q114 ends the span of an opaque room or event ID at the
@@ -2645,6 +2710,18 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, specifications that say the wrong thing]
 
+  *Widened 2026-12-19* by Fable's second look
+  ([HS-2-3-6](audits/2026-12-19-fable-second-look/HS-2-3-6.md), HS2-4
+  and HS2-3): (e) covers more than the policy file: a session layer or a
+  `--set` may set a setting stored on the homeserver too, since only the
+  file scopes refuse it; no such setting has a session flag today. (h)
+  An `m.space.parent` event counts when its sender's level in the parent
+  space's power levels is enough to send `m.space.child`, whether or not
+  the sender is still a member of that space, while the Matrix
+  specification notes that a sender who left "can mean" the event is no
+  longer valid. Such a hop is unpinned, so the space's layer can only
+  tighten. Should the sender's membership be a fact of the hop?
+
 - **Q333. Layout and navigator: cases the design does not settle.** From
   the audit of 2026-12-16 ([L1](audits/2026-12-16-core-specs/L1.md),
   [L2](audits/2026-12-16-core-specs/L2.md),
@@ -2699,6 +2776,20 @@ document in brackets at the end of an entry is the one that raised it.
 
   [TODO.md, attachment review, what the audit found]
 
+  *Widened 2026-12-19* by Fable's second look
+  ([HS-17](audits/2026-12-19-fable-second-look/HS-17.md), HS17-2): (a)
+  reaches files that act without being opened. A file whose bytes are
+  not clean UTF-8 (one stray byte in a comment) sniffs as no type, so an
+  offered `.bashrc`, `.profile` or `.zshenv` is saved under that name,
+  and run at the next login or shell if saved into the home directory.
+  `desktop.ini` is kept the same way, and Explorer reads it when it
+  shows the folder, so an icon path naming another machine discloses
+  what `.url` and `.library-ms` are listed for (inventory row 27; only
+  in a folder with the read-only or system attribute, not tested).
+  Appending `.bin` to every name of a type without an entry covers both;
+  adding extensions to the list does not. The rule may need to be over
+  the type rather than over a list of endings.
+
 - **Q336. Accounts, removal and verification.** From the audit of
   2026-12-16 ([V](audits/2026-12-16-core-specs/V.md),
   [D](audits/2026-12-16-core-specs/D.md),
@@ -2721,6 +2812,22 @@ document in brackets at the end of an entry is the one that raised it.
   device? (D-8) (i) Does it delete the account's log file? (D-10)
 
   [verification.md §3, §18, §20 and §25]
+
+  *Widened 2026-12-19* by Fable's second look
+  ([HS-20](audits/2026-12-19-fable-second-look/HS-20.md), HS20-1 and
+  HS20-5): (g)'s mechanism is live with the fixture store. A development
+  build given a root that holds real accounts, with a harness file put
+  there by hand, chooses the fixture store, finds no state key in it,
+  sets the real registry aside and opens the endpoint over an empty
+  account list (bug B65; `TODO.md`, "A harness file in a root with real
+  accounts sets their registry aside"). (h) reaches more than a
+  dehydrated device: matrix-sdk 0.20.0's `is_last_device` counts every
+  device in the user's list, verified or not, used or long abandoned, so
+  another device that never received this device's keys stops the
+  warning while history is lost as on a last device. Should the fact be
+  "another verified device that is not dehydrated exists", which the
+  shell can read from the same list? That changes the shell's read and
+  the field's meaning, not the core's rule.
 
 - **Q337. Network decisions with nothing to say yet.** From the audit of
   2026-12-16 ([N](audits/2026-12-16-core-specs/N.md)). Nothing calls
@@ -2747,6 +2854,15 @@ document in brackets at the end of an entry is the one that raised it.
   release. Is that wanted for mentions too? (P-3)
 
   [TODO.md, review what the M6 F7 run wrote]
+
+  *Widened 2026-12-19* by Fable's second look
+  ([HS-10](audits/2026-12-19-fable-second-look/HS-10.md), HS10-8): (a)
+  is worse in a merge, where the latest account's text replaces the text
+  already shown. When A decrypted the event and showed `Ana: hi` and B
+  could not, B's `body = ""` at `full` turns the merged notification
+  into `Ana: `. An answer should cover the merge, whose text is "the
+  event's own account's" on the assumption that every account holds the
+  same text (the reading beside Q265 (3)).
 
 - **Q339. Composer and timeline.** From the audit of 2026-12-16
   ([C](audits/2026-12-16-core-specs/C.md),
@@ -2783,6 +2899,13 @@ document in brackets at the end of an entry is the one that raised it.
   `laptop.local`? (K-5)
 
   [TODO.md, smaller findings of the one-time audit]
+
+  *Widened 2026-12-19* by Fable's second look
+  ([HS-5](audits/2026-12-19-fable-second-look/HS-5.md), HS5-6): (f) has
+  the same hole for the server name. Its entry is the server name with
+  its port, so for `@sam:hs.example:8448` a name holding `hs.example` is
+  not flagged, and likewise a bracketed IPv6 literal. Check the server
+  name without its port too?
 
 - **Q341. Shared subspaces and "show this room" in the navigator.** In
   one tab a room shows under every unfolded space that holds it, as D38
@@ -3651,6 +3774,230 @@ document in brackets at the end of an entry is the one that raised it.
   of `extending` that still hold the flag, which the shell can compute
   as GPUI does, and have KT-15 read those instead. [verification.md §15;
   ui-and-keyboard.md, Conflict detection]
+
+- **Q382. Typed device names: the name sent at login, and other
+  accounts' strings.** (Raised 2026-12-19 by Fable's second look,
+  [HS-5](audits/2026-12-19-fable-second-look/HS-5.md), HS5-3 and HS5-4;
+  [verification.md §5](verification.md#5-device-name-generator).) (a) A
+  login sends `privacy.device_name` through
+  `.initial_device_display_name(name)` "only when the user typed a name,
+  or picked one from the verified generator, after the spec's warning"
+  (accounts-and-crypto.md, Login method), while §5 has only
+  `rename_step` ask `typed_permit`. Should the login's name ask it too?
+  If so: what is the avoid list before an SSO login, when no user ID is
+  known yet; what counts as the confirmation of a stored name that is
+  flagged; is a stored name the user never saw the warning for (a
+  hand-written or copied settings file) sent at all; and does a set
+  value also name dehydrated devices? Nothing sends a stored name yet.
+  (b) The avoid list holds one account's strings. A name typed for
+  `@sam:a.example` that holds the localpart of the user's other account
+  `@fox99:b.example` (`fox99-laptop`) is not flagged, and a
+  `privacy.device_name` set at application scope gives every account the
+  same uncommon name, which links accounts on one server. Should the
+  list hold every own account's localpart and server name (the
+  profile's, or every profile's), and should a name set above account
+  scope be refused or warned about? [verification.md,
+  privacy-and-security.md]
+
+- **Q383. Read receipts and typing notices: two accounts in one step, an
+  overlay, and what a permit marks read.** (Raised 2026-12-19 by Fable's
+  second look, [HS-9](audits/2026-12-19-fable-second-look/HS-9.md),
+  HS9-1, HS9-3 and HS9-4;
+  [verification.md §9](verification.md#9-sending-account-checks).) (a)
+  When focus goes from account X's composer to a panel of account Y, one
+  step ends X's typing notice and hands Y a read permit, so X's
+  `PUT /typing` and Y's receipt leave within milliseconds of each other.
+  D11 wants no two accounts acting together; the focus rules want X's
+  notice to end when its composer loses focus. End X's notice at once,
+  let it lapse (matrix-sdk's notice times out after 4 s), or end it
+  after a jittered wait? (b) A read receipt needs only the focused panel
+  at its tail and the window active. With the media viewer, a dialog or
+  the palette open over the panel, which leaves the workspace's focus as
+  it is, or with the user away from an active window, every new message
+  is marked read. Should an open overlay that covers the panel, or a
+  user idle for some time, hold back automatic read receipts? Either
+  needs a new fact in `FocusFacts`. (c) A read permit names a context
+  and a kind, not a row: one is handed out for a panel that shows no row
+  yet, and the actor marks the SDK's latest event, which can be newer
+  than the row the window showed. Should a read permit name the newest
+  row the window showed, none be handed out for a panel without rows,
+  and the actor mark that row and no later one? [verification.md,
+  ui-and-keyboard.md]
+
+- **Q384. Notifications: user IDs across a series of titles, a backlog
+  after a restarted sync, and "do not disturb" over a sleep.** (Raised
+  2026-12-19 by Fable's second look,
+  [HS-10](audits/2026-12-19-fable-second-look/HS-10.md), HS10-2, HS10-6
+  and HS10-7;
+  [verification.md §10](verification.md#10-notification-decision).) (a)
+  D96 gives a notification that several accounts share their labels, so
+  that no record handed to the OS says which user IDs are one person's.
+  A `Show` for A, titled with A's user ID, is then replaced under the
+  same tag by the merged record titled `Account 1, Account 2`, and every
+  notification of one account names its user ID, so the series still
+  tells the OS which IDs one person holds; on Linux both records stay up
+  (M-2). Is that accepted, or does D96's aim need more than labels on
+  the merged record? (That the shell, not the core, chooses labels over
+  IDs is in `TODO.md`.) (b) Since D107 an account's sync starts again
+  after an error or a sleep, while the notification session lives as
+  long as the actor and stays open, so the first response after a
+  night's sleep notifies every flagged event in it, with its text at
+  `full`. Does a restarted sync begin a new session for NT-10 and NT-16,
+  are the events of its first response held back, or does the backlog
+  notify? (c) A timed "do not disturb" is counted on GPUI's executor
+  clock, a `std::time::Instant`, which on Linux and macOS may not count
+  time asleep (from memory of the standard library's documentation; not
+  checked). Sixty minutes set at 14:00 with a sleep from 14:10 to 18:00
+  would then hold until 18:50, where configuration.md's example ends on
+  the wall clock ("until 15:00"). Which clock? [verification.md,
+  accounts-and-crypto.md, configuration.md]
+
+- **Q385. An event that came encrypted, in a room that reads as not
+  encrypted.** (Raised 2026-12-19 by Fable's second look,
+  [HS-10](audits/2026-12-19-fable-second-look/HS-10.md), HS10-4, and
+  [HS-13](audits/2026-12-19-fable-second-look/HS-13.md), HS13-3.)
+  matrix-sdk-base 0.20.0 decrypts every `m.room.encrypted` timeline
+  event whatever the room's state, and reads a room as `NotEncrypted`
+  once its `m.room.encryption` was asked for and none came. A homeserver
+  that leaves the state event out, or a member who sends an encrypted
+  event into a room that is not encrypted, gives such an event. (a) With
+  `notifications.show_encrypted_text = false` its decrypted text still
+  reaches the OS at `full`, since `EventFacts.encrypted` is the room's
+  state (M-6's single-account form; not reached until the shell reads
+  the setting, M-8). (b) With URL previews on, a URL in its decrypted
+  text would go to the homeserver's `/preview_url`, where
+  privacy-and-security.md says a preview in an encrypted room is "never
+  requested, whatever the setting says"; nothing calls
+  `preview_requested` yet. Do these rules hold back every event that
+  came encrypted, or only the events of a room known to be encrypted?
+  The first needs one more fact in each decision's input.
+  [verification.md, privacy-and-security.md]
+
+- **Q386. Does `network.direct.ipv4_only` reach what the operating
+  system and the browser fetch?** (Raised 2026-12-19 by Fable's second
+  look, [HS-13](audits/2026-12-19-fable-second-look/HS-13.md), HS13-2;
+  [verification.md §13](verification.md#13-network-decisions), EG-15.)
+  Under `direct` with the setting on, the revocation permit is `Ok` with
+  the family `Ipv4`, but the platform verifier's CRL, OCSP and issuer
+  fetches are made by the operating system's own stack, which can leave
+  over IPv6 from the real address, naming the homeserver's certificate
+  (inventory row 8); and a confirmed link goes to the browser, which
+  follows the operating system's routing. D43's reason is an IPv4-only
+  VPN. Should the revocation permit be refused under the setting, so
+  that the client uses the bundled roots as under `proxy`, and should a
+  link warn or become copy-only? If yes, EG-15's "the family changes no
+  allow or deny answer" changes; if no, "Not proved" should say that the
+  setting does not cover fetches the operating system makes.
+  [verification.md, privacy-and-security.md]
+
+- **Q387. May the user confirm a finding in an image kyubi processed?**
+  (Raised 2026-12-19 by Fable's second look,
+  [HS-17](audits/2026-12-19-fable-second-look/HS-17.md), HS17-3;
+  [verification.md §17](verification.md#17-attachment-decisions), AT-6
+  and AT-10.) Step 8 of the image pipeline reads "Issue the send permit
+  only if that inventory is empty", while privacy-and-security.md's Core
+  and shell issues it when the re-parsed inventory is clean "or the user
+  explicitly confirmed an item that is not". AT-6 judges a re-encoded or
+  stripped image like the user's own file, so a finding in kyubi's own
+  output can be confirmed and sent, though it means the strip did not do
+  what it claims. Refuse such an item, or ask as for any other? The
+  permit would need a fact saying whether the item is kyubi's output.
+  Not reachable for a re-encode today; for a strip only where the keep
+  lists and the re-parse disagree. [verification.md,
+  privacy-and-security.md]
+
+- **Q388. Is a fixture automation session judged over the run, or at
+  each request?** (Raised 2026-12-19 by Fable's second look,
+  [HS-19](audits/2026-12-19-fable-second-look/HS-19.md), HS19-2;
+  [verification.md §19](verification.md#19-data-root-and-the-automation-gate),
+  AG-5 and AG-6.) A session "counts as a *fixture* automation session
+  only when every account in it is on the harness homeserver"
+  (testing-and-automation.md), and a session is the run. `may_reveal`
+  reads the accounts held at the request, so a session that held an
+  account outside the allowlist counts as a fixture session again once
+  that account is removed, while the log ring still holds the records
+  logged while it ran (`logs --show` prints them) and the latest
+  notification's text stays. An account whose login or restore is in
+  flight is not counted yet either. Should a session that ever held such
+  an account answer `NotFixtureSession` for the rest of the run?
+  [verification.md, testing-and-automation.md]
+
+- **Q389. Storage: a registry that does not open under a key that is
+  there, and what a finished removal deletes.** (Raised 2026-12-19 by
+  Fable's second look,
+  [HS-20](audits/2026-12-19-fable-second-look/HS-20.md), HS20-2 and
+  HS20-3; [verification.md §20](verification.md#20-storage-decisions).)
+  (a) privacy-and-security.md, with D32: "A file that does not open
+  under the key is treated as unreadable: the registry is kept untouched
+  beside a fresh one"; accounts-and-crypto.md: "a registry that does not
+  open under its own key stops startup instead of being replaced". ST-8
+  and the shell follow the second. Which stands? The auditor would keep
+  the stop and correct the first sentence, since a fresh registry would
+  turn any wrong key into an empty account list (HS20-1, Q336 (g)).
+  Either way the rule is the core's, with an input for "it did not
+  open". (b) Since D110 a finished removal also deletes every rejected
+  copy of the session layout, after the registry entry is gone and
+  outside the plan; a copy that cannot be deleted stays, and nothing
+  reports it. Is clearing the copies a step of the plan, before the
+  registry entry? And does "everything kyubi holds for the account"
+  reach named layouts under `<config>/layouts/`, which name the
+  account's `acct-id` and room IDs in plain text?
+  [privacy-and-security.md, accounts-and-crypto.md, verification.md]
+
+- **Q390. Screen capture: a broken settings file, and a failed call.**
+  (Raised 2026-12-19 by Fable's second look,
+  [HS-23-24](audits/2026-12-19-fable-second-look/HS-23-24.md), HS23-2
+  and HS23-3;
+  [verification.md §23](verification.md#23-screen-capture-exclusion).)
+  (a) "A failed read keeps the window hidden" (privacy-and-security.md),
+  but configuration.md drops a layer whose file has a syntax error (at
+  startup its scope is empty) or a key whose value fails, and the layers
+  below show through. With `privacy.screen_capture.exclude = false` in
+  the application file and `true` in a profile file that does not parse,
+  the window is open to capture and to Recall, and only a settings
+  diagnostic says anything. Is a layer that could not be read a failed
+  read for this setting? (b) When `SetWindowDisplayAffinity` fails, or
+  GPUI gives no Win32 handle, the window stays open to capture behind a
+  status-line notice that the next notice replaces, and nothing tries
+  again. A notice that stays, another try, or no message content drawn
+  until the call succeeds? [verification.md, privacy-and-security.md,
+  configuration.md]
+
+- **Q391. Pending invites: dropping a failed one, a retry that shares
+  again, and the cause.** (Raised 2026-12-19 by Fable's second look,
+  [HS-23-24](audits/2026-12-19-fable-second-look/HS-23-24.md), HS24-1
+  and HS24-2;
+  [verification.md §24](verification.md#24-pending-invites).) A failed
+  invite moves only by the user's two choices, to retry with the history
+  share or to invite without it, and nothing drops it. (a) Is there a
+  third action that drops a failed invite and sends nothing? (b) When
+  the share went through and the server refused the invite (the invitee
+  banned or already a member, `M_INVITE_BLOCKED`, the inviter without
+  the power level), a retry uploads the bundle and sends it to the
+  invitee's devices again before the same refusal, each time (egress
+  rows 32 to 35). Does a retry share again when the share is known to
+  have gone through? (c) An invite request that timed out after the
+  server took it reads as "not sent", though it went out. Is an outcome
+  that is not known a third value of `ok`? (d) The design shows the
+  failure "with its cause"; the actor keeps `is_ok()` and drops the
+  error, so a network failure and a refusal look the same. Should a
+  class of cause (transport, a Matrix error code, the crypto store),
+  which carries no identifier, be a field of `Outcome` and
+  `ReportFailed`? The section's "Built" paragraph says the notice does
+  not say which. [verification.md, accounts-and-crypto.md]
+
+- **Q392. May a cross-verification's key query leave when its comparison
+  cannot succeed?** (Raised 2026-12-19 by Fable's second look,
+  [HS-25](audits/2026-12-19-fable-second-look/HS-25.md), HS25-4;
+  [verification.md §25](verification.md#25-verification-actions), KV-9
+  to KV-12.) `cross_query_permit` reads the setting alone, so A's key
+  query for B leaves, telling A's homeserver that A asks for B, also
+  when B's client holds no master key, which `cross_sign_permit` then
+  refuses with `NoKey`; each retry is another query. B's held key is
+  local and can be read before anything is sent. Should the query permit
+  need it, and whatever Q336 (a) adds (B having verified its own
+  identity)? Nothing cross-verifies yet. [verification.md,
+  accounts-and-crypto.md]
 
 ## Settled by a test or prototype
 
