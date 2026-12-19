@@ -882,7 +882,7 @@ impl Workspace {
     }
 
     /// The session's `log.filter` as the store resolves it, or why not.
-    fn resolved_log_filter(cx: &gpui::App) -> Result<String, String> {
+    pub(super) fn resolved_log_filter(cx: &gpui::App) -> Result<String, String> {
         let settings = cx
             .try_global::<SettingsGlobal>()
             .ok_or_else(|| "no settings store in this window".to_owned())?;
@@ -1464,6 +1464,15 @@ pub(super) fn copy_text(records: &[Record], show: &[String]) -> (String, Vec<Str
         .cloned()
         .collect();
     (text, valued)
+}
+
+#[cfg(test)]
+impl LogUi {
+    /// The panels this keeps state for, by what it keeps, for the
+    /// workspace walk's check that each names a live panel.
+    pub(super) fn panel_keys(&self) -> Vec<(&'static str, Vec<u64>)> {
+        vec![("LogUi.panels", self.panels.keys().copied().collect())]
+    }
 }
 
 #[cfg(test)]

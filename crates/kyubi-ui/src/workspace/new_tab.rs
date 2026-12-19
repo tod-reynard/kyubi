@@ -455,8 +455,17 @@ impl Workspace {
                     .when(is_selected, |d| d.bg(t.selection))
                     .when(!is_selected, |d| d.hover(|d| d.bg(t.hover)))
                     .child(div().w(px(40.)).text_color(t.text_muted).child(kind))
-                    .child(div().flex_1().text_color(t.text).child(name))
-                    .children(marker)
+                    // The name gives way in a narrow panel, so the marker
+                    // stays inside its row (B71).
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(t.text)
+                            .child(name),
+                    )
+                    .children(marker.map(gpui::Styled::flex_none))
                     .into_any_element()
             })
             .collect();
@@ -512,5 +521,14 @@ impl Workspace {
                     .children(empty),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+impl NewTabs {
+    /// The panels this keeps state for, by what it keeps, for the
+    /// workspace walk's check that each names a live panel.
+    pub(super) fn panel_keys(&self) -> Vec<(&'static str, Vec<u64>)> {
+        vec![("NewTabs.ui", self.ui.keys().copied().collect())]
     }
 }

@@ -61,7 +61,7 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys and pointer moves over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace | 12: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62 | no: planned as layer 5's workspace machine in [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests) and never built; `TODO.md`, "A random walk of the workspace" |
+| W. Workspace walk | random sequences of actions, keys and pointer moves over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace | 19: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 23: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 3: B2, B4, B39 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 1: B1 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
@@ -76,7 +76,7 @@ found is answered under I or V, which would have come before it.
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 1: B49 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 1: B58 | no |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
-| Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background | 1: B56 | no; part of `TODO.md`, "A random walk of the workspace" |
+| Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background | 2: B56, B71 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace") |
 
 ## Entries
 
@@ -1738,3 +1738,195 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: open; `TODO.md` "A harness file in a root with real
   accounts sets their registry aside", and its core part in
   "Specifications that Fable's second look found weak".
+
+### B66. 2026-12-19, a panel that takes focus as it opens is drawn without the keys the window names
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  by its stale-frame check, on its first runs (`on-ci` run 50482034286);
+  see the check ledger's entry "the workspace walk's first findings".
+- **Where**: `kyubi-ui::workspace::select` (`read_frame_keys`),
+  unverified shell.
+- **What goes wrong**: `render` reads the key of each bound element (the
+  window bar's palette field, the status line's hints, a rail marker's,
+  a row button's) through its panel's focus handle, and GPUI answers
+  from the last frame drawn. A panel that opens and takes focus, such as
+  the account manager from the start panel, has a handle that frame
+  lacked, so the frame that shows it draws the window bar and the status
+  line without their keys, and they stay missing until something else
+  draws.
+- **Since**: `52037da69` ("Give selected elements a named Select action,
+  bound ones their shortcut").
+- **Would have caught it first**: the workspace walk, judged by "the
+  frame drawn equals the frame a forced full redraw draws": random
+  actions, with a forced redraw compared after each. It knows nothing of
+  key hints. It exists since this entry's commit.
+- **Regression test**:
+  `walk_tests::a_panel_opened_names_its_keys_in_the_frame_that_shows_it`,
+  which fails without the fix (`on-ci` run 50525933318).
+- **Fixed by**: this entry's commit: after each frame, `render`'s
+  deferred step reads the keys again from the frame just drawn and asks
+  for one more frame where they differ.
+
+### B67. 2026-12-19, a press in a new-tab panel takes the keys from its filter
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  by "the focused element is drawn and takes keys" (`on-ci` run
+  50486196524, seed 1).
+- **Where**: `kyubi-ui::workspace` (the panel body's press handling),
+  unverified shell.
+- **What goes wrong**: a panel's body tracks its own focus handle, and
+  GPUI ends a press that no focusable child took by focusing that
+  handle. In a new-tab panel the keys belong to the filter (D112), so a
+  press on the panel away from the filter left the keys with an element
+  that takes no typing; a timeline whose member sidebar was active kept
+  the sidebar marked active while the keys went to the list, so the next
+  focus sync sent them back to the sidebar.
+- **Since**: not traced to one commit; it shows wherever a panel's keys
+  belong to an element other than its own, the member sidebar and the
+  new-tab filter (`d2db74ee0`).
+- **Would have caught it first**: the workspace walk, judged by "focus
+  that rests on a panel's own handle is where the panel's focus rule
+  puts it", over random presses. It exists since this entry's commit.
+- **Regression test**:
+  `walk_tests::a_press_in_a_new_tab_panel_leaves_the_keys_with_its_filter`,
+  which fails without the fix (`on-ci` run 50525933318).
+- **Fixed by**: this entry's commit: after a press that leaves focus on
+  the panel's own element, the panel's sidebar is no longer active and
+  the keys go where `focus_target` puts them.
+
+### B68. 2026-12-19, hint mode started while it runs leaves the keys nowhere when it ends
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  by "the focused element is drawn" (`on-ci` run 50486196524, seed 9).
+- **Where**: `kyubi-ui::workspace::hints` (`start_hints`), unverified
+  shell.
+- **What goes wrong**: `hint::Start` (or `StartSplit`,
+  `link::SetTarget`, `link::ToggleFilter`) run while hint mode runs,
+  from the palette or `kyubi-ctl do`, recorded hint mode's own element
+  as where focus goes back. A key that ended hint mode then focused that
+  element, which is no longer drawn, and every later key went nowhere
+  until a press.
+- **Since**: `2b2d4c7d0` ("Add hint mode: label drawn targets and run
+  the typed one").
+- **Would have caught it first**: the workspace walk, judged by "the
+  focused element is in the frame drawn", over random actions and keys.
+  It exists since this entry's commit.
+- **Regression test**:
+  `walk_tests::hint_mode_started_twice_goes_back_where_it_began`, which
+  fails without the fix (`on-ci` run 50525933318).
+- **Fixed by**: this entry's commit: a start while hint mode runs keeps
+  the first start's way back.
+
+### B69. 2026-12-19, a hover style stays drawn after the pointer leaves an element that came under it
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  by its stale-frame check (`on-ci` run 50525926742, seeds 8 and 12).
+- **Where**: `gpui-pre` 0.3.14, `elements/div.rs` (`Interactivity`'s
+  hover listener), a dependency; seen in kyubi's navigator rows and the
+  window bar's palette field.
+- **What goes wrong**: an element's hover style is painted by where the
+  pointer is when the frame is drawn, but repainted only when a pointer
+  move finds the element's hover changed from what earlier moves saw. An
+  element that comes under a resting pointer (a list that reorders or
+  loses an account's rows, a press with no move before it) is drawn
+  hovered while the moves saw it not hovered; when the pointer then
+  leaves, no repaint comes, and the highlight stays until something else
+  draws.
+- **Since**: the pinned `gpui-pre` (D2); not traced upstream.
+- **Would have caught it first**: the workspace walk, judged by "the
+  frame drawn equals the frame a forced full redraw draws", with
+  background events that move content under a resting pointer. It exists
+  since this entry's commit.
+- **Regression test**: none: the bug is upstream, and the walk works
+  around it (a resting pointer reports where it is after each step that
+  did not move it) until it is fixed.
+- **Fixed by**: open; `TODO.md`, "A hover style stays drawn after the
+  pointer leaves".
+
+### B70. 2026-12-19, a press outside the palette leaves it open and the keys with nothing drawn
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  by "the focused element is drawn", with 48 cases from seed 1 (`on-ci`
+  runs 50527467287 and 50528681723, both mutation runs, whose mutants it
+  does not touch).
+- **Where**: `kyubi-ui::palette` (its press handling) and
+  `kyubi-ui::workspace` (`sync_focus`), unverified shell.
+- **What goes wrong**: the palette took no press outside it, so a press
+  on a panel focused that panel and left the palette open, holding no
+  keys. While the palette is open, `sync_focus` gives focus to no panel,
+  so an edit that closed the pressed panel (`secondary-w`) left the keys
+  with the closed panel's element, which no frame draws, until a press.
+- **Since**: `f8e3d6f4b` ("Add the M1 shell: the GPUI workspace,
+  palette, which-key and kyubi-ctl").
+- **Would have caught it first**: the workspace walk, judged by "the
+  focused element is in the frame drawn", over random keys and presses.
+  It exists since this entry's commit.
+- **Regression test**:
+  `walk_tests::a_press_outside_the_palette_closes_it`.
+- **Fixed by**: this entry's commit: a press outside the palette closes
+  it, as `escape` does, and then acts where it fell.
+
+### B71. 2026-12-19, a new-tab row's account marker hangs out of its row in a narrow dock
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  by its paint-order check, with 200 cases from seed 2 (`on-ci` run
+  50530802693, a mutation run whose mutant it does not touch).
+- **Where**: `kyubi-ui::workspace::new_tab` (the rows' layout),
+  unverified shell.
+- **What goes wrong**: a row lays out its kind, the room's name and the
+  account marker in a line, and the name took its full width. In a panel
+  as narrow as the right dock the row could not hold them, and the
+  marker hung past the row's right edge, its border drawn across the
+  edge of the row's selection fill.
+- **Since**: `27efb3186` ("Add the new-tab panel: secondary-t and the
+  splits open it").
+- **Would have caught it first**: the paint-order check ("nothing is
+  painted over an element but its descendants and overlays") over random
+  layout moves, as the walk runs it. It exists since this entry's
+  commit.
+- **Regression test**:
+  `walk_tests::a_new_tab_row_keeps_its_marker_in_a_narrow_dock`.
+- **Fixed by**: this entry's commit: the name gives way and is cut
+  short, as the palette's entries are, and the marker keeps its width.
+
+### B72. 2026-12-19, the navigator's filter takes the keys from a panel where it is not drawn
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  by "the focused element is drawn", with 200 cases from seed 1 (`on-ci`
+  run 50535500216).
+- **Where**: `kyubi-ui::workspace::navigator` (`focus_nav_filter`),
+  unverified shell.
+- **What goes wrong**: `navigator::FocusFilter` runs from anywhere (the
+  palette, `kyubi-ctl do`) and focused the navigator's filter field
+  whenever one had been made, also when the navigator was closed or
+  another panel had focus. The field is drawn only with its navigator,
+  so the keys went into a field no frame drew, until a press.
+- **Since**: `180f62839` ("Give the app the Suzuri look, its navigator
+  and avatars").
+- **Would have caught it first**: the workspace walk, judged by "the
+  focused element is in the frame drawn", over random actions after
+  layout edits. It exists since this entry's commit.
+- **Regression test**:
+  `walk_tests::the_navigator_filter_takes_focus_only_from_the_navigator`.
+- **Fixed by**: this entry's commit: the action acts only when the
+  navigator has focus, as `log::FocusFilter` waits for its log.
+
+### B73. 2026-12-19, the keys left with an element not drawn after a zoom, a press in the corner and `secondary-c`
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  by "the focused element is drawn", with 200 cases from seed 1 (`on-ci`
+  run 50537484100).
+- **Where**: not traced; `kyubi-ui`, unverified shell.
+- **What goes wrong**: with the `kyubi` preset, after
+  `workspace::FocusDock`, the keys `space l f` and `space o a` (the
+  account manager), `tab_group::ToggleZoom`, a press at the window's
+  top-left corner and `ctrl-c` on Linux, the focused element is not in
+  the frame drawn. The shrunk walk keeps all six steps; which element
+  holds focus, and why, is not yet known.
+- **Since**: not traced.
+- **Would have caught it first**: the workspace walk, judged by "the
+  focused element is in the frame drawn". It exists since this entry's
+  commit.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md`, "Keys left with an element not drawn
+  after a zoom and a corner press".

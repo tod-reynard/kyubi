@@ -615,6 +615,7 @@ impl Render for Palette {
             .accessibility_id("kyubi.palette")
             .key_context("Palette mode=commands")
             .absolute()
+            .child(crate::paint::overlay_mark())
             .top(px(44.))
             .left(px(120.))
             .right(px(120.))
@@ -630,6 +631,11 @@ impl Render for Palette {
             .rounded(RADIUS_OVERLAY)
             .shadow_lg()
             .occlude()
+            // A press outside closes the palette, as `escape` does, and then
+            // acts where it fell. Left open, the palette would hold the keys
+            // of a panel the press focused, and the workspace gives focus to
+            // no panel while it is open (B70).
+            .on_mouse_down_out(cx.listener(|this, _, w, cx| this.close(w, cx)))
             .on_action(
                 cx.listener(|this, _: &actions::palette::SelectNext, _, cx| this.step(true, cx)),
             )

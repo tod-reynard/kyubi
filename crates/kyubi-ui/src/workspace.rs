@@ -139,6 +139,8 @@ pub use verification::{FlowSnap, VerificationSnap};
 mod verification_tests;
 #[cfg(test)]
 mod view_tests;
+#[cfg(test)]
+mod walk_tests;
 
 pub use account_manager::manager_actions as account_manager_actions;
 pub use account_manager::rename_actions as device_rename_actions;
@@ -1617,14 +1619,70 @@ impl Workspace {
         if let Some(account) = self.panel_account(panel) {
             self.log.account_focus = Some(account);
         }
-        // A new-tab panel's keys go to its filter (D112).
+        let handle = self.focus_target(panel, cx);
+        window.focus(&handle, cx);
+    }
+
+    /// After a press in `panel`. GPUI ends a press that no focusable child
+    /// took by focusing the panel's own element (it `track_focus`es the
+    /// handle). The press chose the panel's content, so a member sidebar
+    /// is no longer active, and the keys go where the panel's rule puts
+    /// them: a new-tab panel's filter, not the element, which takes no
+    /// typing (B67).
+    fn after_press(&mut self, panel: PanelId, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(own) = self.focus_handles.get(&panel.raw()).cloned() else {
+            return;
+        };
+        if self.layout.focused_panel() != panel || !own.is_focused(window) {
+            return;
+        }
+        self.activate_sidebar(panel.raw(), false);
+        let target = self.focus_target(panel, cx);
+        if target != own {
+            window.focus(&target, cx);
+        }
+        cx.notify();
+    }
+
+    /// Where `panel`'s keys go when it takes focus: its active sidebar, a
+    /// new-tab panel's filter (D112), or else the panel's own handle.
+    fn focus_target(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) -> FocusHandle {
         let sidebar = self.active_sidebar(panel.raw()).cloned();
-        let handle = match (sidebar, self.new_tabs.filter_handle(panel.raw(), cx)) {
+        match (sidebar, self.new_tabs.filter_handle(panel.raw(), cx)) {
             (Some(sidebar), _) => sidebar,
             (None, Some(filter)) => filter,
             (None, None) => self.handle_for(panel, cx),
-        };
-        window.focus(&handle, cx);
+        }
+    }
+
+    /// Every piece of state the workspace keeps by `PanelId`, named by what
+    /// it is, for the workspace walk's check that each names a live panel.
+    #[cfg(test)]
+    fn panel_state(&self) -> Vec<(&'static str, Vec<u64>)> {
+        let mut all = vec![
+            (
+                "focus_handles",
+                self.focus_handles.keys().copied().collect(),
+            ),
+            ("composers", self.composers.keys().copied().collect()),
+            ("timeline_ui", self.timeline_ui.keys().copied().collect()),
+            ("editors", self.editors.keys().copied().collect()),
+        ];
+        all.extend(self.new_tabs.panel_keys());
+        all.extend(self.lists.panel_keys());
+        all.extend(self.threads.panel_keys());
+        all.extend(self.members.panel_keys());
+        all.extend(self.receipts.panel_keys());
+        all.extend(self.pins.panel_keys());
+        all.extend(self.reports.panel_keys());
+        all.extend(self.invites.panel_keys());
+        all.extend(self.poll_dialogs.panel_keys());
+        all.extend(self.review_dialogs.panel_keys());
+        all.extend(self.manager.panel_keys());
+        all.extend(self.adding.panel_keys());
+        all.extend(self.removal.panel_keys());
+        all.extend(self.log.panel_keys());
+        all
     }
 
     /// [`Self::sync_focus`] after something in `panel` ended by itself, such
@@ -2413,6 +2471,7 @@ impl Workspace {
                     if this.layout.focused_panel() != panel {
                         this.activate_panel(panel.raw(), w, cx);
                     }
+                    cx.defer_in(w, move |this, w, cx| this.after_press(panel, w, cx));
                 }))
                 .on_action(cx.listener(move |this, a: &composer::Send, w, cx| {
                     this.enter_from(panel, a.secondary, w, cx);
@@ -3949,134 +4008,141 @@ async fn drain_events(
     mut events: kyubi_matrix::account::actor::Events,
 ) {
     while let Some(event) = events.recv().await {
-        let applied = this.update(cx, |this, cx| {
-            // A space browser's hierarchy belongs to the browser,
-            // not to the account's mirror.
-            let event = match event {
-                kyubi_matrix::account::actor::AccountEvent::Hierarchy { browser, update } => {
-                    this.apply_hierarchy(index, browser, update);
-                    None
-                }
-                kyubi_matrix::account::actor::AccountEvent::Threads(event) => {
-                    this.threads.apply(index, event);
-                    None
-                }
-                kyubi_matrix::account::actor::AccountEvent::Avatar { avatar, image } => {
-                    this.avatar_loaded(index, avatar, &image);
-                    None
-                }
-                kyubi_matrix::account::actor::AccountEvent::Pins(event) => {
-                    this.pins.apply(index, event);
-                    None
-                }
-                kyubi_matrix::account::actor::AccountEvent::Members(event) => {
-                    this.members_event(index, event, cx);
-                    None
-                }
-                kyubi_matrix::account::actor::AccountEvent::Focused(event) => {
-                    this.focused.apply(index, event);
-                    None
-                }
-                kyubi_matrix::account::actor::AccountEvent::Notification(facts) => {
-                    this.notified(index, &facts, cx);
-                    None
-                }
-                kyubi_matrix::account::actor::AccountEvent::TorRequired => {
-                    this.status = Some(TOR_REQUIRED.into());
-                    None
-                }
-                // A failed invite waits for the user's choice in its
-                // room's timelines (`invites.rs`).
-                kyubi_matrix::account::actor::AccountEvent::InviteFailed { invite, room } => {
-                    this.invite_failed(index, invite, room, cx);
-                    None
-                }
-                // The account's verifications and its device,
-                // recovery and backup states belong to its
-                // verification panel (`verification.rs`).
-                event @ (kyubi_matrix::account::actor::AccountEvent::Verification { .. }
-                | kyubi_matrix::account::actor::AccountEvent::Recovery(_)
-                | kyubi_matrix::account::actor::AccountEvent::Backup(_)
-                | kyubi_matrix::account::actor::AccountEvent::Device(_)) => {
-                    this.verification_event(index, event, cx);
-                    None
-                }
-                event => Some(event),
-            };
-            if let (Some(event), Some(account)) = (event, this.accounts.get_mut(index)) {
-                let acct = account.acct.to_string();
-                this.features.before_event(
-                    index,
-                    &acct,
-                    &account.handle,
-                    account.state,
-                    &event,
-                    cx,
-                );
-                // The kinds of a batch of changes to the account's
-                // spaces: the core says which tab the navigator
-                // browses once the batch is applied (RL-16).
-                let spaces_batch = nav_tab::spaces_batch(&event);
-                // New messages at a loaded timeline's end, which
-                // the core's announcer hears (`announcer.rs`), read
-                // against the rows the mirror holds before the batch.
-                let synced = matches!(
-                    event,
-                    kyubi_matrix::account::actor::AccountEvent::State(AccountState::Syncing)
-                );
-                let heard = announcer::added_rows(&event, &account.timelines);
-                // What a gate reads changed, so what the rows show
-                // may have too.
-                let gates = matches!(
-                    event,
-                    kyubi_matrix::account::actor::AccountEvent::ServerFacts(_)
-                        | kyubi_matrix::account::actor::AccountEvent::RoomFacts { .. }
-                        | kyubi_matrix::account::actor::AccountEvent::RoomSettings { .. }
-                );
-                // A timeline's batch goes to the mirror through the
-                // core's calls, and then to the panels' lists.
-                let timeline = match event {
-                    kyubi_matrix::account::actor::AccountEvent::Timeline {
-                        room,
-                        diffs,
-                        carried,
-                    } => Some((room, account.apply_timeline(room, diffs, &carried))),
-                    event => {
-                        account.apply(event);
-                        None
-                    }
-                };
-                for (account, room) in this.features.take_rebuilt() {
-                    this.lists.rebuilt(account, room);
-                }
-                this.settle_reveal(cx);
-                // What failed while the account was away may load now.
-                if synced {
-                    this.avatars.ask_again(Some(index));
-                    // A restored panel that waits for this account is
-                    // asked about again (D110).
-                    this.account_synced(index, cx);
-                }
-                if let Some(batch) = spaces_batch {
-                    this.spaces_changed(index, &batch);
-                }
-                if let Some((room, batch)) = timeline {
-                    this.timeline_batch(index, room, &batch, cx);
-                }
-                if gates {
-                    this.rows_shown_changed(index, cx);
-                    this.threads_resolved(index, cx);
-                }
-                if let Some((room, rows)) = heard {
-                    this.heard_rows(index, room, &rows, cx);
-                }
-            }
-            this.data_revision += 1;
-            cx.notify();
-        });
+        let applied = this.update(cx, |this, cx| this.account_event(index, event, cx));
         if applied.is_err() {
             break;
         }
+    }
+}
+
+impl Workspace {
+    /// Applies one event of the account at `index` to its mirror and the
+    /// views that show it: the body of the account's drain, which the
+    /// workspace walk calls directly.
+    fn account_event(
+        &mut self,
+        index: usize,
+        event: kyubi_matrix::account::actor::AccountEvent,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let this = self;
+        // A space browser's hierarchy belongs to the browser,
+        // not to the account's mirror.
+        let event = match event {
+            kyubi_matrix::account::actor::AccountEvent::Hierarchy { browser, update } => {
+                this.apply_hierarchy(index, browser, update);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Threads(event) => {
+                this.threads.apply(index, event);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Avatar { avatar, image } => {
+                this.avatar_loaded(index, avatar, &image);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Pins(event) => {
+                this.pins.apply(index, event);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Members(event) => {
+                this.members_event(index, event, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Focused(event) => {
+                this.focused.apply(index, event);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::Notification(facts) => {
+                this.notified(index, &facts, cx);
+                None
+            }
+            kyubi_matrix::account::actor::AccountEvent::TorRequired => {
+                this.status = Some(TOR_REQUIRED.into());
+                None
+            }
+            // A failed invite waits for the user's choice in its
+            // room's timelines (`invites.rs`).
+            kyubi_matrix::account::actor::AccountEvent::InviteFailed { invite, room } => {
+                this.invite_failed(index, invite, room, cx);
+                None
+            }
+            // The account's verifications and its device,
+            // recovery and backup states belong to its
+            // verification panel (`verification.rs`).
+            event @ (kyubi_matrix::account::actor::AccountEvent::Verification { .. }
+            | kyubi_matrix::account::actor::AccountEvent::Recovery(_)
+            | kyubi_matrix::account::actor::AccountEvent::Backup(_)
+            | kyubi_matrix::account::actor::AccountEvent::Device(_)) => {
+                this.verification_event(index, event, cx);
+                None
+            }
+            event => Some(event),
+        };
+        if let (Some(event), Some(account)) = (event, this.accounts.get_mut(index)) {
+            let acct = account.acct.to_string();
+            this.features
+                .before_event(index, &acct, &account.handle, account.state, &event, cx);
+            // The kinds of a batch of changes to the account's
+            // spaces: the core says which tab the navigator
+            // browses once the batch is applied (RL-16).
+            let spaces_batch = nav_tab::spaces_batch(&event);
+            // New messages at a loaded timeline's end, which
+            // the core's announcer hears (`announcer.rs`), read
+            // against the rows the mirror holds before the batch.
+            let synced = matches!(
+                event,
+                kyubi_matrix::account::actor::AccountEvent::State(AccountState::Syncing)
+            );
+            let heard = announcer::added_rows(&event, &account.timelines);
+            // What a gate reads changed, so what the rows show
+            // may have too.
+            let gates = matches!(
+                event,
+                kyubi_matrix::account::actor::AccountEvent::ServerFacts(_)
+                    | kyubi_matrix::account::actor::AccountEvent::RoomFacts { .. }
+                    | kyubi_matrix::account::actor::AccountEvent::RoomSettings { .. }
+            );
+            // A timeline's batch goes to the mirror through the
+            // core's calls, and then to the panels' lists.
+            let timeline = match event {
+                kyubi_matrix::account::actor::AccountEvent::Timeline {
+                    room,
+                    diffs,
+                    carried,
+                } => Some((room, account.apply_timeline(room, diffs, &carried))),
+                event => {
+                    account.apply(event);
+                    None
+                }
+            };
+            for (account, room) in this.features.take_rebuilt() {
+                this.lists.rebuilt(account, room);
+            }
+            this.settle_reveal(cx);
+            // What failed while the account was away may load now.
+            if synced {
+                this.avatars.ask_again(Some(index));
+                // A restored panel that waits for this account is
+                // asked about again (D110).
+                this.account_synced(index, cx);
+            }
+            if let Some(batch) = spaces_batch {
+                this.spaces_changed(index, &batch);
+            }
+            if let Some((room, batch)) = timeline {
+                this.timeline_batch(index, room, &batch, cx);
+            }
+            if gates {
+                this.rows_shown_changed(index, cx);
+                this.threads_resolved(index, cx);
+            }
+            if let Some((room, rows)) = heard {
+                this.heard_rows(index, room, &rows, cx);
+            }
+        }
+        this.data_revision += 1;
+        cx.notify();
     }
 }
 

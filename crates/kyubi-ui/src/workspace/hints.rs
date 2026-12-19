@@ -263,7 +263,13 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let back = window.focused(cx);
+        // Started again while it runs, hint mode goes back where the first
+        // start came from, not to its own element, which an end stops
+        // drawing (B68).
+        let back = match self.hints.active.as_ref() {
+            Some(running) => running.back.clone(),
+            None => window.focused(cx),
+        };
         let remaining = (0..labels.len()).collect();
         self.hints.active = Some(Active {
             mode,
@@ -398,6 +404,7 @@ impl Workspace {
                         .aria_label(format!("hint {text}"))
                         .accessibility_id(format!("kyubi.hint.{text}"))
                         .absolute()
+                        .child(crate::paint::overlay_mark())
                         .left(bounds.origin.x)
                         .top(bounds.origin.y)
                         .px(gpui::px(4.))
