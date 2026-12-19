@@ -301,3 +301,23 @@ Then these fields, writing "none" rather than leaving one out:
   `a_restored_new_tab_is_a_new_tab_of_its_own`.
 - **Fixed by**: the merge commit: `load_plan` gives a new-tab panel
   `new_tab_facts()`.
+
+### B16. 2026-12-19, on macOS a key hint is spelled with GPUI's symbols
+
+- **Found by**: the nightly macOS CI (check ledger, 2026-12-19,
+  `the_start_panel_names_the_presets_own_keys` on macOS).
+- **Where**: `kyubi-ui::a11y::shortcut`, unverified shell.
+- **What goes wrong**: on macOS every binding the UI names (the start
+  panel's keys, the status line's hints, a button's key and every
+  `aria_keyshortcuts`) came out as GPUI's key caps rather than as the
+  key map writes it: `ctrl-h` as `^H`, `secondary-t` as `⌘T`, `up` as
+  `↑`. The start panel showed `^H J K L`, and the accessibility tree
+  disagreed with the automation endpoint's action list, which said
+  `ctrl-h`. On Windows and Linux a `cmd` (`win`, `super`) binding came
+  out as `⊞W` or `❖W` the same way.
+- **Since**: `a25f2c716`, which gave bound elements their shortcut.
+- **Would have caught it first**: a unit test of the spelling for every
+  OS, which needs no macOS machine. It exists now,
+  `a11y::tests::keys_are_written_as_the_key_map_writes_them`.
+- **Fixed by**: the commit of this entry: `shortcut` spells each
+  keystroke with `KeybindingKeystroke::unparse`.
