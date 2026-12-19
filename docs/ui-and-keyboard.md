@@ -2449,16 +2449,15 @@ and beside the rest:
 
 *The digit chords and `secondary-p`, built 2026-12-18*
 ([D104, D105](architecture.md#decision-records)). What the digits count
-and where they hold follow Q344's reading until it is answered in full
-([Q344](open-questions.md#for-the-user)): the space tabs and the room
-rows as drawn, in the navigator browsing the focused panel's account
-(from a panel of another account it browses that one first), and every
-chord in text too. A room chord is refused while the browsed tab's rooms
-are not here, as just after a switch of account or space, and when no
-navigator is open; it does not wait for them. A shifted digit chord is
-bound twice, as written and with the character a US layout types for the
-shifted digit (`alt-!` for `alt-shift-1`), because GPUI reports the
-shifted character in place of `shift` and the digit on Linux and macOS
+([Q344](open-questions.md#for-the-user), answered 2026-12-18): the space
+tabs the navigator's strip shows and the room rows it lists, as drawn,
+whichever account the focused panel is of; every chord holds in text
+too. A room chord is refused while the browsed tab's rooms are not here,
+as just after a switch of account or space, and when no navigator is
+open; it does not wait for them. A shifted digit chord is bound twice,
+as written and with the character a US layout types for the shifted
+digit (`alt-!` for `alt-shift-1`), because GPUI reports the shifted
+character in place of `shift` and the digit on Linux and macOS
 ([gpui.md, Shifted digits](implementation/gpui.md#shifted-digits)). On
 another layout there, only Windows matches the written form. macOS keeps
 `cmd-shift-3` to `-5` for screenshots, so the third to fifth group have

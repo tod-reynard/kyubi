@@ -15,7 +15,7 @@
 //! The shell passes, for each row the navigator draws from the top, whether it
 //! is a space, calls [`nth_room`] and opens the row it answers as the
 //! navigator's preview (D99). Space rows are not counted
-//! ([Q344](../../../docs/open-questions.md#for-the-user)'s interim reading).
+//! ([Q344](../../../docs/open-questions.md#for-the-user), answered 2026-12-18).
 use vstd::prelude::*;
 
 verus! {

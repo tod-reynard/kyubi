@@ -308,7 +308,7 @@ pub mod navigator {
 
     /// Show the browsed account's space tab at place `tab`, from 1, as the
     /// strip draws them, the tab of rooms outside any space first (D104,
-    /// Q344). From a panel of another account, browse that account first.
+    /// Q344). The focused panel's account does not change which.
     #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = navigator)]
     pub struct ShowNthTab {
@@ -318,8 +318,8 @@ pub mod navigator {
 
     /// Open the room at place `room`, from 1, among the rooms the room tree
     /// draws (subspace rows not counted), as the navigator's preview, and
-    /// focus it (D99, D104, Q344). From a panel of another account, browse
-    /// that account first; the room opens once its rooms are here.
+    /// focus it (D99, D104, Q344). The focused panel's account does not
+    /// change which; refused while the browsed tab's rooms are not here.
     #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = navigator)]
     pub struct OpenNthRoom {

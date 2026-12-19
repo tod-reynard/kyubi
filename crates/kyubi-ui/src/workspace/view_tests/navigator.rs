@@ -358,7 +358,8 @@ fn focused_group(
 /// `alt-shift` and a digit brings that tab of the focused group forward;
 /// and `secondary-shift` and a digit focuses that group of the centre, the
 /// shifted chords also as a US layout types them. From a panel of another
-/// account they act in the navigator browsing that account (Q344).
+/// account they act on what the navigator shows, and do not browse that
+/// account (Q344).
 #[gpui::test]
 fn the_digit_chords_choose_a_space_a_room_a_tab_and_a_group(cx: &mut TestAppContext) {
     use kyubi_core::layout::{Axis, Region, Side};
@@ -461,15 +462,22 @@ fn the_digit_chords_choose_a_space_a_room_a_tab_and_a_group(cx: &mut TestAppCont
     cx.run_until_parked();
     assert_eq!(Some(focus(&workspace, cx)), groups.get(1).copied());
 
-    // From a panel of the second account, the space chord browses it.
+    // From a panel of the second account, the space chord acts on the
+    // navigator as it is: it still browses the first account.
     workspace.update_in(cx, |ws, window, cx| {
         ws.open_room(1, RoomKey(1), OpenKind::Target, window, cx);
     });
     cx.run_until_parked();
     assert_eq!(focused(&workspace, cx), PanelKind::Timeline(1, RoomKey(1)));
-    cx.simulate_keystrokes("secondary-1");
+    cx.simulate_keystrokes("secondary-2");
     cx.run_until_parked();
-    assert_eq!(browsed(&workspace, cx), (1, Tab::Outside));
+    assert_eq!(browsed(&workspace, cx), (0, Tab::Space(RoomKey(10))));
+    // And the room chord opens the first account's room there.
+    fill(&workspace, cx);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("alt-2");
+    cx.run_until_parked();
+    assert_eq!(focused(&workspace, cx), PanelKind::Timeline(0, RoomKey(21)));
 }
 
 /// With no navigator open, the room chord is refused and opens nothing
