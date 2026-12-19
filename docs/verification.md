@@ -114,7 +114,7 @@ attempt, successful or not, is recorded in
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
-| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-56 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means the arrangement a save keeps, with every preview and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, its readings for the owner in [Q307](open-questions.md#for-the-user); the shell does not ask it yet); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified and verified on 2026-12-17) |
+| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-56 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means what is on screen, previews kept as previews and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, amended for [D110](architecture.md#decision-records) and specified again on 2026-12-18, not yet proved; the shell does not ask it yet); a checked loader drops, by `close`'s rules, the panels whose account is not at home in the window's profile and those the shell cannot show, loads the rest and counts what it dropped (LT-50, LT-51, amended the same day, not yet proved); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified and verified on 2026-12-17) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-42 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)); under `once-and-per-message` a row of the account's own that lacks a key fetches it from the backup at its first sight in a run and at no later one, one fetch of a session at a time, none after the backup returned its key, and after a fetch that found nothing only at the first sight of another row of the session (KS-42, specified and proved on 2026-12-13; its readings are [Q308](open-questions.md#for-the-user); the shell does not ask it yet) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
@@ -1646,6 +1646,10 @@ Q24).
   `reading_order`, centre first. It sets `next_panel` to one more than
   the largest `PanelId` present, which establishes WF-9 and WF-17.
   Presets go through the same constructor.
+  *Amended on 2026-12-18 for [D110](architecture.md#decision-records)*:
+  a restored layout keeps the preview marks its description gives; "no
+  panel marked `Preview`" is withdrawn. LT-12 as it stands is below, "A
+  save keeps what is on screen".
 
 **Workspace properties** (D17). LT-13 to LT-19 state the seven rules D17
 gives, and are decided; LT-20 to LT-37 are proposed. Each rule a
@@ -1996,6 +2000,12 @@ The properties:
   except that when `m`'s focused panel has `per_room` and its key is not
   in the result, the panel is in the result's first centre group in
   `reading_order`, replacing a start panel there.
+  *Amended 2026-12-18 for [D110](architecture.md#decision-records)*
+  (below, "A save keeps what is on screen"): a description gives preview
+  marks as well as thread marks, the loaders load them as previews,
+  `restore_session` clears and reports a preview mark that leaves its
+  region as it does a thread mark, `prune` never refuses with
+  `Exhausted`, and `shape_only` keeps each mark while its opener stays.
 
 **Keyboard edits** (added 2026-11-29 for M1). The default keymap's
 `TabGroup` table names five edits that the list above implies but does
@@ -2235,6 +2245,10 @@ checked ones ([TODO.md](../TODO.md)).
   the workspace `restore_session` gives, from the session or from the
   fallback, and not about a region it did not use. Nothing is dropped or
   repaired for the profile.
+  *Superseded on 2026-12-18 by [D110](architecture.md#decision-records)*
+  (the owner's answer to [Q267](open-questions.md#for-the-user)): a
+  checked loader drops such a panel and loads the rest; LT-50 as it
+  stands is below, "A save keeps what is on screen".
 - LT-51. Within its profile (added 2026-12-12; it supersedes LT-45's
   conclusion; proved the same day). A workspace is *within its profile*
   when it is confined (LT-45) to its own. A workspace of one start panel
@@ -2337,6 +2351,8 @@ was silent, for the owner to confirm
   refused whole. Dropping the panels instead, as `prune` drops the
   unavailable ones, or counting their region as rejected in
   `restore_session`, is a rule the answer does not give.
+  *Withdrawn on 2026-12-18:* the owner answered that such panels are
+  dropped and the rest restored (D110).
 - **A loader asks about what it makes, after its own refusals.** A panel
   that `prune` removes, a region of a session that was replaced and a
   fallback that was not used are not asked about, and a description that
@@ -2756,6 +2772,9 @@ arrangement" is stated as a relation, not as equality of IDs.
   preview mark is saved as it is, less its zoom. `saved(w, s)` is the
   rule, and it gives one arrangement
   (`lemma_lt53_the_saved_arrangement_is_one`).
+  *Superseded on 2026-12-18 by [D110](architecture.md#decision-records)*:
+  a save leaves no preview out; LT-53 as it stands is below, "A save
+  keeps what is on screen".
 - LT-54. The description. `describe()` returns `Exhausted` exactly when
   the panel counter is spent, and otherwise a description `d` with
   `describes(w, d)`: `d` is well formed (`desc_wf`), so `from_nested`
@@ -2774,7 +2793,9 @@ arrangement" is stated as a relation, not as equality of IDs.
   past its panels (`lemma_lt54_a_description_loads_to_what_was_saved`).
   The description is determined up to the order of its node and panel
   tables, the order of its links, and the centre's `size` and
-  `visibility`, which no loader reads.
+  `visibility`, which no loader reads. *Amended 2026-12-18 (D110):* the
+  description holds the preview marks, and what `from_nested` makes of
+  it has them.
 - LT-55. The shape-only form. The shape-only form of a save
   ([Persistence](ui-and-keyboard.md#persistence), named layouts) is the
   description of the workspace `shape_only` makes (LT-37):
@@ -2806,7 +2827,9 @@ answer's cases are `r is Ok <==> next_panel < u64::MAX` beside
 **Three rules said again, and a reader for a fourth** (added 2026-12-14;
 ledger entry "Workspace and layout tree (what a save keeps, said
 again)"; verified 2026-12-14, the ledger's entry of that name marked
-verified). The second independent mutation pass
+verified;
+*the first three withdrawn on 2026-12-18 with the rule they restate*,
+D110, and their lemmas removed). The second independent mutation pass
 ([D84](architecture.md#decision-records)) found four rules of LT-53 and
 LT-54 that one spec function alone stated, so that a wrong reading of
 that function was false of no frozen statement, and one such reading
@@ -2880,7 +2903,9 @@ description cannot hold the zoom, a preview mark, the histories or the
 workspace's IDs, and LT-53 says of each that it is not saved.
 
 Readings made where the design is silent, for the owner to confirm
-([Q307](open-questions.md#for-the-user)):
+([Q307](open-questions.md#for-the-user); *answered 2026-12-18:* the
+first three fall away with D110, and the rest stand where no preview is
+involved):
 
 - **A preview is left out as `close` closes it.** "Previews are left out
   of every save" does not say what becomes of a group whose only panel
@@ -2909,6 +2934,257 @@ Readings made where the design is silent, for the owner to confirm
   the preview of a room keeps its place with a start panel, as a centre
   group that held only a room does, where a save with contexts removes
   it.
+
+**A save keeps what is on screen, and a load drops what it cannot hold**
+(added 2026-12-18 for [D110](architecture.md#decision-records), the
+owner's answers to [Q267, Q307 and Q343](open-questions.md#for-the-user)
+of that day; ledger entry "Workspace and layout tree (a restored window
+shows what was on screen)"; specified and frozen, not proved). The
+window's layout is to be saved after every edit and restored at start
+([Persistence](ui-and-keyboard.md#persistence)). The owner wants a
+restored window to show what was on screen: every preview comes back as
+a preview of the same navigation panel, so the next preview from it
+still replaces it. A panel whose account is not at home in the window's
+profile (removed, or moved to another profile, since the save), or whose
+room its account no longer has, is dropped as `close` drops a panel, and
+the rest of the layout is restored, never refused. A panel of a view
+kind the shell does not know is not dropped: Persistence keeps it as an
+"unavailable view" placeholder that keeps its spec. These contracts
+change, as committed (amended 2026-12-18 after the audit, see below):
+
+```rust
+pub struct PanelDesc { pub facts: PanelFacts, pub group: usize,
+                       pub thread_of: Option<PanelRef>, pub preview_of: Option<PanelRef> }
+pub struct Dropped { pub panels: usize, pub other_profile: usize }
+pub struct SessionReport { /* case, rejected, dropped_links, dropped_history,
+                              focus_dropped, cleared_marks as before */ pub dropped: Dropped }
+
+impl Layout {
+    pub fn describe(&self) -> (r: Result<LayoutDesc, EditError>);   // now with previews
+    pub fn from_nested_within(d: &LayoutDesc, start: ContextKey, profile: ProfileRef,
+        homes: &[AccountHome], unavailable: &[PanelRef]) -> (r: Result<(Layout, Dropped), LoadError>);
+    pub fn prune_within(d: &LayoutDesc, unavailable: &Vec<PanelRef>, start: ContextKey,
+        profile: ProfileRef, homes: &[AccountHome]) -> (r: Result<(Layout, Dropped), LoadError>);
+    pub fn apply_layout_within(&self, d: &LayoutDesc, homes: &[AccountHome],
+        unavailable: &[PanelRef]) -> (r: Result<(Layout, Dropped), LoadError>);
+    pub fn restore_session_within(d: &LayoutDesc, fallback: &LayoutDesc, start: ContextKey,
+        profile: ProfileRef, homes: &[AccountHome], unavailable: &[PanelRef])
+        -> (r: (Layout, SessionReport));                              // never refuses
+}
+```
+
+`ProfileLoadError` is removed: no loader refuses for the profile, and
+each checked loader answers `LoadError` alone.
+
+- LT-12, amended. A description's panel gives at most one mark:
+  `thread_of`, the timeline whose thread panel it is, or `preview_of`,
+  the navigation panel whose preview it is (`mark_of`). A panel that
+  gives both, or a `preview_of` out of range, is `BadIndex`
+  (`panel_refs_ok`). The arrangement a description means has its preview
+  marks as given, and `desc_wf` holds them to WF-12 as a live
+  arrangement is held: the opener is a navigation panel of the
+  description, and it has one preview at most. Since a loader checks
+  only well-formedness, a preview loads in whatever place the
+  description gives it; the next `open` of kind `Preview` replaces it
+  there only where LT-20 allows. A restored layout starts with no zoom
+  and empty histories, as before, and with the marks its description
+  gives, previews among them.
+- LT-37, amended. `restore_session`'s merge takes a preview mark by the
+  rule it has for a thread mark (`merged_mark`): kept when the merge
+  keeps both ends' tables together, and in a plain merge only inside one
+  region, so a preview in the centre of a navigation panel in a dock
+  loads as an ordinary tab in a plain merge. Each panel whose thread or
+  preview mark the merge clears is named once in `cleared_marks`
+  (`marks_cleared`, `mark_cleared`). `restore_session` reports `dropped`
+  as zero. `prune` loads exactly the well-formed descriptions
+  (`r is Ok <==> desc_wf`), so it never answers `Exhausted`: a
+  description that loads leaves the counter below its end, and the
+  centre needs one start panel at most. `shape_only` keeps each mark of
+  a panel that stays while the panel that opened it stays
+  (`marks_stay`).
+- LT-50, as it stands (it supersedes the text of 2026-12-12). A checked
+  loader is its loader followed by the drops of what that made
+  (`dropped_on_load`). The loader's own refusals come first and are the
+  only refusals, except `apply_layout_within`'s `Exhausted` below. The
+  workspace the loader made then loses each panel that is not a start
+  panel and is bound to an account not at home in the window's profile,
+  or is named by the shell (`load_drops`), each once and lowest
+  `PanelId` first (`drop_list`), as `close` closes a panel
+  (`drops_in_order`, which was a save's rule for previews until this
+  date): a group left empty is removed and its weight goes to its
+  sibling, a dock left empty has no tree and is hidden, the centre's
+  last panel is replaced by a start panel (D29), the links of a dropped
+  panel or a removed group are repaired (LT-18), a mark that named a
+  dropped panel is cleared, focus leaves a removed group as LT-4 says,
+  and the focus history follows each step (`history_step`). Then, since
+  `close`'s own statement leaves the docks' visibility and the zoom free
+  when a group goes, the load sets them (`after_drops`, added after the
+  audit): there is no zoom (LT-12), and each dock is hidden when the
+  drops emptied it, shown when it was loaded hidden and focus fell into
+  it (WF-15), and otherwise as it was loaded (`visibility_after_drops`).
+  Nothing is recorded in the closed-panel list, the jump list or undo:
+  the result is a fresh workspace (`fresh`). `Dropped` counts the panels
+  that went and, among them, those whose account is not at home. Which
+  panels the shell names: `from_nested_within` and `apply_layout_within`
+  take entries of the description (`named_in`), an entry that names no
+  panel naming nothing; `prune_within` names none beyond what `prune`
+  takes, so each of its drops is of another profile;
+  `restore_session_within` takes entries of the session, which name
+  panels only in the regions loaded from it (`session_named`,
+  `restored_desc`, `session_region`), and asks the profile of every
+  panel, from the session or the fallback. `apply_layout_within` asks of
+  the focused panel it carries over too, and answers `Exhausted` exactly
+  when every panel of the new centre is dropped and the counter is spent
+  (`apply_spent`), which needs a description of `u64::MAX - 1` panels;
+  no other checked loader can need a start panel the counter cannot
+  give.
+- LT-51, unchanged in its words: a workspace a checked loader gives is
+  within its profile, now because the drops leave no panel that is not
+  admitted.
+- LT-53, as it stands (it supersedes the text of 2026-12-13). A save
+  keeps the current arrangement as it is, less its zoom (`saved(w, s)`
+  is `s == unzoomed(w.now)`): the trees with their weights, tab order,
+  active tabs and collapsed groups, the docks' sizes and visibility,
+  every panel's facts, the links, every thread mark and preview mark,
+  focus and the focus history. The closed-panel list, the jump list and
+  the undo and redo stacks are not part of an arrangement. A save makes
+  no panel (`kept_facts`).
+- LT-54, unchanged but for the marks: `describe()` returns `Exhausted`
+  exactly when the panel counter is spent, and otherwise a description
+  `d` with `describes(w, d)`. What `from_nested` makes of it is the
+  workspace's arrangement less its zoom, under new IDs, previews and
+  thread panels with their marks
+  (`lemma_lt54_a_description_loads_to_what_was_saved`).
+- LT-55, unchanged in its words; with `shape_only`'s `marks_stay`, the
+  shape-only form holds a mark only where a panel that stays was opened
+  by a panel that stays.
+
+Each changed property is stated twice
+([D77](architecture.md#decision-records)):
+
+- LT-12's marks, in the loaded panel's own record:
+  `lemma_lt12_marks_are_kept` (it was `lemma_lt12_thread_marks_are_kept`
+  and named thread marks alone) says that each panel's mark is the one
+  its entry gives, of either kind;
+  `lemma_lt12_restored_workspace_starts_clean` no longer says that no
+  panel is marked `Preview`. In values: `lemma_lt54_marks_in_values`, on
+  the example of `lemma_lt54_renumbering_in_values` with its first
+  centre panel the preview of the dock's panel (`example_marked`): the
+  mark is read as a `Preview` mark of the dock's panel, and that
+  description is not the same arrangement up to a renumbering as the one
+  without the mark, or with a thread mark in its place.
+- LT-53, in the description's own entries, in `describe_props.rs`, none
+  of whose conclusions names `saved`, `unzoomed`,
+  `same_up_to_renumbering` or `describes`' clause on the links:
+  `lemma_lt53_every_panel_is_described_with_its_mark` (every panel has
+  an entry in its region's table with its facts and a mark of the same
+  kind naming an entry with its opener's facts, `entry_describes`),
+  `lemma_lt53_every_entry_is_a_panel` (the other direction),
+  `lemma_lt53_the_docks_a_save_keeps` (stated again for the new rule:
+  each dock's tree, visibility and size as they are), and
+  `lemma_lt53_focus_stays_on_the_focused_panel` (the described focus is
+  a group whose active entry describes the focused panel, a focused
+  preview included, D99). `describe` also states `kept_facts` of every
+  entry in its `ensures`.
+- LT-37: `restore_session` keeps `reported`, which names every cleared
+  mark; `prune`'s `r is Ok <==> desc_wf` beside its cases.
+- LT-50: each checked loader states, beside `dropped_on_load`, in the
+  description's own entries, that no panel an entry of `unavailable`
+  names is there unless it is a start panel, and that a description
+  whose every panel is admitted, with nothing named, loads as the loader
+  alone loads it and drops nothing (for `prune_within`,
+  `pruned_admitted`; for `apply_layout_within`, from a workspace within
+  its profile); `restore_session_within` states also that a well-formed
+  session is `AsWritten`.
+  `lemma_lt50_a_load_drops_exactly_what_it_should` says in sets what
+  stays and what joins, that each survivor keeps its facts, group,
+  region and mark while its opener stays, that the links are those of
+  what stays, that there is no zoom, the visibility of each dock in
+  three literal cases (emptied by the drops: hidden; holding focus:
+  shown if it was loaded hidden, else as loaded; any other: as loaded),
+  and that from a workspace without zoom nothing dropped means nothing
+  changed; `lemma_lt50_an_emptied_centre_gets_a_start_panel` says the
+  centre whose every panel is dropped is one group holding one start
+  panel.
+- LT-51: each checked loader states `arrangement_admitted` and
+  `spec_confined` of what it gives, and
+  `lemma_lt51_a_load_that_drops_is_within_its_profile` derives both from
+  `dropped_on_load` alone.
+
+The lemmas of LT-53 that stated the withdrawn rule are removed:
+`lemma_lt53_what_a_save_leaves_out`,
+`lemma_lt53_the_saved_arrangement_is_one` (a save is now an equality),
+`lemma_lt53_previews_leave_and_start_panels_stay`,
+`lemma_lt53_every_kept_panel_is_described`,
+`lemma_lt53_an_emptied_dock_is_described_hidden` and
+`lemma_lt53_the_start_panel_stands_where_the_highest_preview_stood`. The
+lemmas of LT-50 of 2026-12-12 (`desc_admitted`, `pruned_admitted` and
+the three `lemma_lt50_*_is_admitted_*`) still hold and are kept.
+
+**When the shell asks** (D110). For the session, after an edit and at
+exit, `describe()` on the workspace as it is in that turn. At start,
+`restore_session_within`, run only once the registry has been read and
+every running account the file names has answered whether it still holds
+the rooms the file names for it; it takes the registry's rows read in
+the same turn, the window's profile, and as `unavailable` each session
+entry whose room its account has answered it no longer has. An account
+that is paused, locked or not yet synced is not gone: it cannot say that
+a room is gone, so none of its panels is named, and they load while the
+account is at home. An account removed from the registry, or moved to
+another profile, is not at home, and the core drops its panels from the
+rows alone. The shell makes no save before the restore has run, so the
+layout a window starts with never overwrites the file. A panel of a view
+kind the shell does not know is not named either: it stays as an
+"unavailable view" placeholder
+([Persistence](ui-and-keyboard.md#persistence)). It logs the report's
+counts and case, never a context. A named layout is applied through
+`apply_layout_within` and a preset through `prune_within`, the same way.
+Walked by hand: a session saved with a preview of room R from the room
+list, and R's account moved to another profile since: R's preview is
+dropped, the room list (all accounts) stays, the group R was alone in is
+removed and its weight goes to its sibling, and the report says one
+panel dropped, one of another profile. The same session with the account
+still at home: R comes back as the room list's preview, and the next `p`
+in the room list replaces it.
+
+Readings made where the design or the answers are silent, for the owner
+to confirm (to be put to the owner by number, see the report):
+
+- **One mark a panel.** A description entry with both marks is
+  `BadIndex`, not `NotWellFormed`: it is refused as an entry that cannot
+  be read, before the arrangement is checked.
+- **A preview's place is not checked.** A loader holds a preview mark to
+  WF-12 only, as a live arrangement is held; a preview saved in a place
+  `open` would not put one loads there.
+- **A merge treats a preview mark as a thread mark.** In a plain merge a
+  preview whose navigation panel is in another region, the usual case,
+  loads as an ordinary tab, and its panel is named in `cleared_marks`.
+- **Drops are `close`'s, not `prune`'s.** A dropped panel's weight goes
+  to its sibling, as D110's "as `close` drops a panel" reads, where
+  `prune` re-normalizes a split over its children for a preset.
+- **Lowest `PanelId` first**, as a save once left previews out: the
+  order shows in weights and in where focus lands.
+- **A dropped panel is not in the closed-panel list.** Reopening it
+  would bring back a panel of an account not at home.
+- **After the drops, no zoom, and the docks as loaded** (added after the
+  audit). LT-12's "starts with no zoom" holds after drops too, and each
+  dock keeps its loaded visibility except that one the drops emptied is
+  hidden and a hidden one focus fell into is shown, the rule a save had
+  for left-out previews until this date.
+- **An entry of `unavailable` in a region the fallback replaced names
+  nothing**, and the fallback's own panels are asked only for the
+  profile. The shell names entries of the file it read.
+- **A dropped panel does not make the session rejected.** The case stays
+  as `restore_session` gave it; whether a session with drops is kept as
+  `windows.enc.rejected-N` is the shell's to decide from `dropped`.
+- **The counts are counts.** `Dropped` names no panel, so the shell can
+  log it; a panel dropped for both reasons counts once, as of another
+  profile.
+- **`prune` is never `Exhausted`.** Stated now because the drops after
+  it rely on it; the counter of a description that loads is below its
+  end.
+- **The shape-only form keeps marks while both ends stay.** A preview is
+  a room and leaves; a start panel's preview mark stays.
 
 *Unchecked sketch* of one edit's contract:
 
@@ -2964,7 +3240,10 @@ writes the description's tables into the nested file form and reads them
 back without changing what they say, and writes for each `ContextKey`
 the context it interned; that it calls `shape_only` before `describe`
 for a shape-only save and for no other; and that the file reaches the
-disk.
+disk. For D110: that the shell names as `unavailable` exactly the
+entries it cannot show, and the session's entries rather than the
+fallback's; that it reads the registry's rows in the turn of the load;
+and that a panel restored as a preview is drawn as one.
 
 **Effort.** 1,400 to 2,100 exec lines; 4,800 to 9,500 proof lines; 9 to
 14 weeks (raised on 2026-11-29 from 1,000 to 1,500, 3,500 to 7,000 and 7

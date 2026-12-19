@@ -86,8 +86,11 @@ pub struct PanelDesc {
     /// table.
     pub group: usize,
     /// The timeline whose replaceable thread panel this is, if it is one.
-    /// Previews are never saved, so a description has no preview marks.
     pub thread_of: Option<PanelRef>,
+    /// The navigation panel whose preview this is, if it is one (D110): a
+    /// save keeps a preview as a preview. A panel gives at most one of
+    /// `thread_of` and `preview_of`.
+    pub preview_of: Option<PanelRef>,
 }
 
 /// One region of a described workspace: the centre or a dock.
@@ -385,19 +388,34 @@ pub open spec fn panel_of(d: LayoutSpec, p: PanelRef) -> PanelId {
     panel_id(panel_base(d, p.region) + p.index)
 }
 
+/// The facts of the entry a panel reference names.
+pub open spec fn entry_facts(d: LayoutSpec, r: PanelRef) -> PanelFacts {
+    region_desc(d, r.region).panels[r.index as int].facts
+}
+
 /// The `NodeId` a description's node reference means.
 pub open spec fn node_of(d: LayoutSpec, n: NodeRef) -> NodeId {
     node_id(node_base(d, n.region) + n.index)
+}
+
+/// The mark a description's panel gives: its thread mark, else its
+/// preview mark, else none. A description that gives both is refused
+/// ([`panel_refs_ok`]), so the order only matters for one that is.
+pub open spec fn mark_of(d: LayoutSpec, p: PanelDesc) -> Option<(PanelId, OpenedAs)> {
+    match p.thread_of {
+        Some(t) => Some((panel_of(d, t), OpenedAs::Thread)),
+        None => match p.preview_of {
+            Some(n) => Some((panel_of(d, n), OpenedAs::Preview)),
+            None => None,
+        },
+    }
 }
 
 /// The record a description's panel means, in region `r`.
 pub open spec fn panel_model(d: LayoutSpec, r: Region, p: PanelDesc) -> PanelInfoModel {
     PanelInfoModel {
         facts: p.facts,
-        opened_by: match p.thread_of {
-            Some(t) => Some((panel_of(d, t), OpenedAs::Thread)),
-            None => None,
-        },
+        opened_by: mark_of(d, p),
         group: node_id(node_base(d, r) + p.group),
     }
 }
@@ -449,8 +467,8 @@ pub open spec fn desc_has_link(d: LayoutSpec, l: Link) -> bool {
 
 /// LT-12: the arrangement a description means. Its nodes are the nodes of
 /// the four tables, numbered in table order at generation zero; its panels
-/// likewise. It has no zoom and no preview marks; thread marks are as
-/// given.
+/// likewise. It has no zoom; thread marks and preview marks are as given
+/// (D110).
 pub open spec fn described(d: LayoutSpec) -> LayoutModel {
     LayoutModel {
         nodes: IMap::new(
@@ -498,9 +516,13 @@ pub open spec fn node_ref_ok(d: LayoutSpec, n: NodeRef) -> bool {
     n.index < region_desc(d, n.region).nodes.len()
 }
 
-/// The indices of a panel are in range.
+/// The indices of a panel are in range, and it gives at most one mark: a
+/// panel is a thread panel or a preview, never both (D110).
 pub open spec fn panel_refs_ok(d: LayoutSpec, p: PanelDesc, nodes: int) -> bool {
-    p.group < nodes && (p.thread_of is Some ==> panel_ref_ok(d, p.thread_of.unwrap()))
+    &&& p.group < nodes
+    &&& (p.thread_of is Some ==> panel_ref_ok(d, p.thread_of.unwrap()))
+    &&& (p.preview_of is Some ==> panel_ref_ok(d, p.preview_of.unwrap()))
+    &&& !(p.thread_of is Some && p.preview_of is Some)
 }
 
 /// The root of region `r`, if it has one, names a node of its table.
@@ -557,8 +579,9 @@ pub open spec fn mru_refs_ok(d: LayoutSpec) -> bool {
         0 <= i < d.mru.unwrap().len() ==> node_ref_ok(d, #[trigger] d.mru.unwrap()[i])
 }
 
-/// LT-12: every index in the description is in range, the centre has a
-/// root, and the tables are small enough to number.
+/// LT-12: every index in the description is in range, no panel gives two
+/// marks, the centre has a root, and the tables are small enough to
+/// number.
 pub open spec fn refs_ok(d: LayoutSpec) -> bool {
     &&& sizes_ok(d)
     &&& d.centre.root is Some

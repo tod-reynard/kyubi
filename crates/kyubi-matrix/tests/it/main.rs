@@ -75,6 +75,8 @@ mod reporting;
 mod restore;
 #[path = "../room_list.rs"]
 mod room_list;
+#[path = "../saved_find.rs"]
+mod saved_find;
 #[path = "../send.rs"]
 mod send;
 #[path = "../send_as.rs"]
@@ -103,3 +105,5 @@ mod typed_name;
 mod uri_differential;
 #[path = "../verify_direct_room.rs"]
 mod verify_direct_room;
+#[path = "../window_layouts.rs"]
+mod window_layouts;

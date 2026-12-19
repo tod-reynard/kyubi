@@ -50,8 +50,10 @@ pub open spec fn any_kept(mask: (bool, bool, bool, bool)) -> bool {
     mask.0 || mask.1 || mask.2 || mask.3
 }
 
-/// A merge keeps the thread mark of a panel of region `own` that names a
-/// timeline of region `to`. A plain merge keeps only the marks that stay
+/// A merge keeps the mark of a panel of region `own` that names a panel of
+/// region `to`: a thread mark that names a timeline, or since D110 a
+/// preview mark that names a navigation panel. A plain merge keeps only
+/// the marks that stay
 /// inside one region. Any other merge keeps a mark when both regions come
 /// from the same description, since an index into a swapped table names
 /// another panel.
@@ -68,8 +70,39 @@ pub open spec fn mark_kept(
     }
 }
 
-/// A panel of region `own` as a merge takes it: with its thread mark only
-/// when the merge keeps that mark ([`mark_kept`]).
+/// A mark of a panel of region `own`, the panel it names, as a merge takes
+/// it: kept only when the merge keeps it ([`mark_kept`]).
+pub open spec fn merged_mark(
+    m: Option<PanelRef>,
+    own: Region,
+    mask: (bool, bool, bool, bool),
+    plain: bool,
+) -> Option<PanelRef> {
+    match m {
+        Some(t) => if mark_kept(t.region, own, mask, plain) {
+            Some(t)
+        } else {
+            None
+        },
+        None => None,
+    }
+}
+
+/// A merge clears mark `m` of a panel of region `own`: the panel has the
+/// mark and the merge does not keep it.
+pub open spec fn mark_cleared(
+    m: Option<PanelRef>,
+    own: Region,
+    mask: (bool, bool, bool, bool),
+    plain: bool,
+) -> bool {
+    m is Some && !mark_kept(m.unwrap().region, own, mask, plain)
+}
+
+/// A panel of region `own` as a merge takes it: with its thread mark and
+/// its preview mark each only when the merge keeps that mark
+/// ([`mark_kept`]). A preview whose mark is cleared is loaded as an
+/// ordinary tab.
 pub open spec fn merged_panel(
     p: PanelDesc,
     own: Region,
@@ -79,14 +112,8 @@ pub open spec fn merged_panel(
     PanelDesc {
         facts: p.facts,
         group: p.group,
-        thread_of: match p.thread_of {
-            Some(t) => if mark_kept(t.region, own, mask, plain) {
-                Some(t)
-            } else {
-                None
-            },
-            None => None,
-        },
+        thread_of: merged_mark(p.thread_of, own, mask, plain),
+        preview_of: merged_mark(p.preview_of, own, mask, plain),
     }
 }
 
@@ -177,7 +204,8 @@ pub open spec fn merged_mru(d: LayoutSpec, mask: (bool, bool, bool, bool)) -> Se
 /// LT-37: the description that has the session `d`'s regions that `mask`
 /// names and the fallback `f`'s other regions.
 ///
-/// A thread mark that would cross from one description's tables into the
+/// A thread or preview mark that would cross from one description's tables
+/// into the
 /// other's is cleared. The links are the session's links with both ends in
 /// regions the mask names. Focus is the session's if its region is named;
 /// else the first entry of the session's focus history in a named region;
@@ -185,8 +213,9 @@ pub open spec fn merged_mru(d: LayoutSpec, mask: (bool, bool, bool, bool)) -> Se
 /// the session's without the entries in regions that were replaced.
 ///
 /// With `plain`, the merge has no links and no focus history, focus is the
-/// first tab group of the centre's table, and every thread mark that
-/// leaves its own region is cleared, so that no region refers to another.
+/// first tab group of the centre's table, and every thread or preview mark
+/// that leaves its own region is cleared, so that no region refers to
+/// another.
 pub open spec fn merged(
     d: LayoutSpec,
     f: LayoutSpec,
@@ -311,7 +340,7 @@ pub open spec fn node_stays(mask: (bool, bool, bool, bool), plain: bool) -> spec
 }
 
 /// The panels of `panels`, the panel table of region `own`, whose thread
-/// mark a merge clears.
+/// mark or preview mark a merge clears, each once.
 pub open spec fn marks_cleared(
     panels: Seq<PanelDesc>,
     own: Region,
@@ -324,19 +353,21 @@ pub open spec fn marks_cleared(
         Seq::empty()
     } else {
         let rest = marks_cleared(panels.drop_last(), own, mask, plain);
-        match panels.last().thread_of {
-            Some(t) => if mark_kept(t.region, own, mask, plain) {
-                rest
-            } else {
-                rest.push(PanelRef { region: own, index: (panels.len() - 1) as usize })
-            },
-            None => rest,
+        if mark_cleared(panels.last().thread_of, own, mask, plain) || mark_cleared(
+            panels.last().preview_of,
+            own,
+            mask,
+            plain,
+        ) {
+            rest.push(PanelRef { region: own, index: (panels.len() - 1) as usize })
+        } else {
+            rest
         }
     }
 }
 
-/// The panels of the session's region `r` whose thread mark a merge
-/// clears: none when the region is not the session's.
+/// The panels of the session's region `r` whose thread or preview mark a
+/// merge clears: none when the region is not the session's.
 pub open spec fn region_cleared(
     d: LayoutSpec,
     r: Region,
@@ -350,8 +381,8 @@ pub open spec fn region_cleared(
     }
 }
 
-/// The panels of the session's kept regions whose thread mark a merge
-/// clears, region by region: centre, left, right, bottom.
+/// The panels of the session's kept regions whose thread or preview mark a
+/// merge clears, region by region: centre, left, right, bottom.
 pub open spec fn session_cleared(d: LayoutSpec, mask: (bool, bool, bool, bool), plain: bool) -> Seq<
     PanelRef,
 > {
@@ -369,9 +400,10 @@ pub open spec fn session_cleared(d: LayoutSpec, mask: (bool, bool, bool, bool), 
 ///
 /// A session loaded as written lost nothing. For a merge, the report lists
 /// the links with an end in a replaced region, the focus-history entries in
-/// replaced regions, whether focus was in one, and the thread marks that
-/// named a panel of one. For a plain merge it lists every link, every
-/// focus-history entry and every thread mark that left its region, and
+/// replaced regions, whether focus was in one, and the panels whose thread
+/// or preview mark named a panel of one. For a plain merge it lists every
+/// link, every focus-history entry and every such mark that left its
+/// region, and
 /// focus. When nothing of the session was kept, it lists every link and
 /// every focus-history entry, and focus.
 pub open spec fn reported(rep: SessionReport, d: LayoutSpec, f: LayoutSpec) -> bool {
@@ -407,8 +439,8 @@ pub enum SessionCase {
     /// those regions; every other region is the fallback's.
     Merged,
     /// As `Merged`, without the session's links, focus and focus history
-    /// and without the thread marks that leave their region: with them the
-    /// workspace was not well formed.
+    /// and without the thread and preview marks that leave their region:
+    /// with them the workspace was not well formed.
     Plain,
     /// No region of the session passed its check: the workspace is the
     /// fallback's, as written.
@@ -416,6 +448,19 @@ pub enum SessionCase {
     /// No region passed and the fallback is not well formed either: the
     /// workspace is a single start panel.
     Start,
+}
+
+/// How many panels a checked loader dropped (LT-50, D110): each panel
+/// whose account is not at home in the window's profile, and each panel
+/// the shell named as one it cannot show. Counts only, so that the shell
+/// can log what happened without naming a context.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Dropped {
+    /// Every panel dropped, for either reason.
+    pub panels: usize,
+    /// The panels among them whose account is not at home in the window's
+    /// profile. The rest were dropped only because the shell named them.
+    pub other_profile: usize,
 }
 
 /// What `restore_session` did to the session (LT-37): which workspace it
@@ -437,9 +482,12 @@ pub struct SessionReport {
     /// Whether the session's focused group was dropped, so that focus fell
     /// back to another group.
     pub focus_dropped: bool,
-    /// The panels of the session's kept regions whose thread mark was
-    /// cleared.
+    /// The panels of the session's kept regions whose thread mark or
+    /// preview mark was cleared.
     pub cleared_marks: Vec<PanelRef>,
+    /// The panels `restore_session_within` dropped after the load (LT-50,
+    /// D110): none for `restore_session`, which asks nothing.
+    pub dropped: Dropped,
 }
 
 /// Whether `mask` names region `r`.
@@ -540,7 +588,9 @@ fn copy_region(x: &RegionDesc, own: Region, mask: (bool, bool, bool, bool), plai
             },
             None => None,
         };
-        panels.push(PanelDesc { facts: p.facts, group: p.group, thread_of });
+        // A stub (D71): the verus-prover writes how a merge takes a
+        // preview mark. It drops every one, which `merged_panel` refuses.
+        panels.push(PanelDesc { facts: p.facts, group: p.group, thread_of, preview_of: None });
         k += 1;
     }
     let out = RegionDesc { nodes, root: x.root, panels, size: x.size, visibility: x.visibility };
@@ -973,6 +1023,7 @@ fn report(
         dropped_history: dropped_history(d, mask, plain),
         focus_dropped: plain || !in_mask(mask, d.focus.region),
         cleared_marks: cleared,
+        dropped: Dropped { panels: 0, other_profile: 0 },
     }
 }
 
@@ -987,7 +1038,8 @@ impl Layout {
     /// Each region that passes is loaded as written, and each region that
     /// fails is replaced by the same region of `fallback`. A link with an
     /// end in a replaced region is dropped, and so are the focus-history
-    /// entries in it and a thread mark that names a panel of it; focus
+    /// entries in it and a thread or preview mark that names a panel of
+    /// it; focus
     /// falls back to the first remaining entry, else to the first tab
     /// group of the centre's table. When what is left is still not well
     /// formed, the session's links, focus and focus history and the thread
@@ -997,12 +1049,12 @@ impl Layout {
     /// and failing that a single start panel.
     ///
     /// The report names the case, the rejected regions with the reason each
-    /// check gave, and every link, focus-history entry and thread mark of
-    /// the session that was dropped. No repair is made without it.
+    /// check gave, and every link, focus-history entry and mark of the
+    /// session that was dropped. No repair is made without it.
     ///
     /// The workspace is of profile `profile` (LT-48). No panel is asked
-    /// about: [`Layout::restore_session_within`] is this loader behind the
-    /// profile check (LT-50).
+    /// about and none is dropped: [`Layout::restore_session_within`] is
+    /// this loader followed by the drops of LT-50.
     pub fn restore_session(
         d: &LayoutDesc,
         fallback: &LayoutDesc,
@@ -1013,6 +1065,7 @@ impl Layout {
             session_restored(r.0@, r.1.case, r.1.rejected@, d@, fallback@, start),
             reported(r.1, d@, fallback@),
             r.0@.profile == profile,
+            r.1.dropped == (Dropped { panels: 0, other_profile: 0 }),
     {
         hide(merged);
         hide(desc_wf);
@@ -1032,6 +1085,7 @@ impl Layout {
                 dropped_history: Vec::new(),
                 focus_dropped: false,
                 cleared_marks: Vec::new(),
+                dropped: Dropped { panels: 0, other_profile: 0 },
             };
             return (fresh_layout(arena, next, start, profile), rep);
         }
@@ -1091,16 +1145,18 @@ proof fn lemma_marks_step(
     requires
         0 <= i < panels.len(),
     ensures
-        marks_cleared(panels.take(i + 1), own, mask, plain) == (match panels[i].thread_of {
-            Some(t) => if mark_kept(t.region, own, mask, plain) {
-                marks_cleared(panels.take(i), own, mask, plain)
-            } else {
-                marks_cleared(panels.take(i), own, mask, plain).push(
-                    PanelRef { region: own, index: i as usize },
-                )
-            },
-            None => marks_cleared(panels.take(i), own, mask, plain),
-        }),
+        marks_cleared(panels.take(i + 1), own, mask, plain) == if mark_cleared(
+            panels[i].thread_of,
+            own,
+            mask,
+            plain,
+        ) || mark_cleared(panels[i].preview_of, own, mask, plain) {
+            marks_cleared(panels.take(i), own, mask, plain).push(
+                PanelRef { region: own, index: i as usize },
+            )
+        } else {
+            marks_cleared(panels.take(i), own, mask, plain)
+        },
 {
     assert(panels.take(i + 1).drop_last() =~= panels.take(i));
 }

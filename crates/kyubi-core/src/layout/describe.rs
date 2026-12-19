@@ -8,41 +8,37 @@
 //! (D15), and the shell only writes the description down.
 //!
 //! The rule has two halves. [`saved`] is the arrangement a save keeps
-//! (LT-53): the workspace's own, with every preview left out as `close`
-//! closes a panel, lowest `PanelId` first, and without its zoom.
+//! (LT-53): since D110 (2026-12-18) the workspace's own as it is, previews
+//! as previews of the same navigation panels, without its zoom.
 //! [`describes`] says that a description means that arrangement up to a
 //! renumbering of its nodes and panels (LT-54): a description numbers them
 //! by their place in its tables, so no ID of the workspace is in it, and
 //! [`same_up_to_renumbering`] is the relation that takes the place of
 //! equality. The shape-only form of a save is the description of
 //! `shape_only`'s workspace (LT-55).
+// The writers below are what `describe`'s body calls, and that body is the
+// verus-prover's to write (D71): until it is, they are not called.
+#![expect(
+    dead_code,
+    reason = "describe's body, which calls the writers, is the verus-prover's to write (D71)"
+)]
 use super::arena::Arena;
 #[cfg(verus_only)]
 use super::desc::*;
 use super::desc::{LayoutDesc, LinkDesc, NodeDesc, NodeRef, PanelDesc, PanelRef, RegionDesc};
 #[cfg(verus_only)]
 use super::load::loaded;
-use super::model::LayoutModel;
 #[cfg(verus_only)]
 use super::model::*;
 #[cfg(verus_only)]
-use super::ops::*;
-#[cfg(verus_only)]
-use super::repair::*;
-#[cfg(verus_only)]
-use super::reshape::*;
+use super::repair::lemma_links_ok;
 #[cfg(verus_only)]
 use super::shape::{shape_post, shaped_out};
-use super::trace::CloseTrace;
-#[cfg(verus_only)]
-use super::trace::*;
 #[cfg(verus_only)]
 use super::util::*;
 #[cfg(verus_only)]
 use super::*;
-use super::{
-    ContextKey, EditError, Layout, Link, NodeId, OpenedAs, PanelId, PanelRole, Region, Visibility,
-};
+use super::{EditError, Layout, Link, NodeId, OpenedAs, PanelId, Region, Visibility};
 use vstd::prelude::*;
 
 verus! {
@@ -55,148 +51,20 @@ pub open spec fn is_preview_mark(o: Option<(PanelId, OpenedAs)>) -> bool {
     }
 }
 
-/// LT-53: a save leaves panel `p` out: it is a preview. A start panel is
-/// never left out; one that carries a preview mark is saved without it.
-pub open spec fn left_out(m: LayoutModel, p: PanelId) -> bool {
-    is_preview_mark(m.info[p].opened_by) && m.info[p].facts.role !is Start
-}
-
-/// No panel of `m` carries a preview mark.
-pub open spec fn no_previews(m: LayoutModel) -> bool {
-    forall|p: PanelId| #[trigger] m.info.contains_key(p) ==> !is_preview_mark(m.info[p].opened_by)
-}
-
-/// Every panel of the centre is left out, so a save puts a start panel in
-/// their place (D29).
-pub open spec fn centre_left_out(m: LayoutModel) -> bool {
-    forall|p: PanelId| #[trigger]
-        m.info.contains_key(p) && m.panel_region(p) is Centre ==> left_out(m, p)
-}
-
-/// Region `r` holds no panel that a save leaves out.
-pub open spec fn region_kept(m: LayoutModel, r: Region) -> bool {
-    forall|p: PanelId| #[trigger]
-        m.info.contains_key(p) && m.panel_region(p) == r ==> !left_out(m, p)
-}
-
-/// LT-53: `victims` are the panels a save of `m` leaves out, each once,
-/// lowest `PanelId` first.
-pub open spec fn leaves_out(m: LayoutModel, victims: Seq<PanelId>) -> bool {
-    &&& forall|p: PanelId|
-        #![trigger victims.contains(p)]
-        #![trigger m.info.contains_key(p)]
-        victims.contains(p) <==> m.info.contains_key(p) && left_out(m, p)
-    &&& forall|i: int, j: int|
-        0 <= i < j < victims.len() ==> (#[trigger] victims[i]).spec_raw() < (
-        #[trigger] victims[j]).spec_raw()
-}
-
-/// The focus history after a close took `c` to `c2` (LT-8): the group
-/// that then has focus, followed by the earlier entries that are still
-/// tab groups, in their order.
-pub open spec fn history_after(c: LayoutModel, c2: LayoutModel) -> Seq<NodeId> {
-    seq![c2.focus] + keep(c.mru, live_other(c2.nodes, c2.focus))
-}
-
-/// Step `i` of trace `t` leaves the focus history as [`history_after`]
-/// says. `close`'s own statement (LT-4) is silent on the history when a
-/// group goes, and where focus lands next is read from it.
-pub open spec fn history_step(t: CloseTrace, i: int) -> bool {
-    t.mids[i + 1].mru == history_after(t.mids[i], t.mids[i + 1])
-}
-
-/// LT-53: trace `t` leaves each of `victims` out, in order, from the
-/// arrangement `m` to `m2`: each is closed by `close`'s rules (LT-4), so a
-/// group left empty is removed and its weight goes to its sibling, a dock
-/// left empty has no tree, the centre's last panel is replaced by a start
-/// panel, the links are repaired (LT-18) and focus leaves a removed group
-/// as LT-4 says. The focus history follows each step.
-pub open spec fn saves_in_order(
-    t: CloseTrace,
-    m: LayoutModel,
-    m2: LayoutModel,
-    victims: Seq<PanelId>,
-    next: nat,
-    next2: nat,
-    key: ContextKey,
-) -> bool {
-    &&& closes_in_order(t, m, m2, victims, next, next2, key)
-    &&& forall|i: int| 0 <= i < victims.len() ==> #[trigger] history_step(t, i)
-}
-
-/// LT-53: the mark panel `q` is saved with. A thread mark is kept while
-/// its timeline is saved too; a save holds no preview mark, and a start
-/// panel a save makes has none.
-pub open spec fn saved_mark(m: LayoutModel, m2: LayoutModel, q: PanelId) -> Option<
-    (PanelId, OpenedAs),
-> {
-    if m.info.contains_key(q) {
-        match m.info[q].opened_by {
-            Some((o, OpenedAs::Thread)) => if m2.info.contains_key(o) {
-                Some((o, OpenedAs::Thread))
-            } else {
-                None
-            },
-            _ => None,
-        }
-    } else {
-        None
-    }
-}
-
-/// LT-53: the visibility dock `r` is saved with: its own, except that a
-/// dock the left-out panels emptied is hidden, and a hidden dock that
-/// focus fell into is shown (WF-15).
-pub open spec fn saved_visibility(m: LayoutModel, m2: LayoutModel, r: Region) -> Visibility {
-    if m.roots.contains_key(r) && !m2.roots.contains_key(r) {
-        Visibility::Hidden
-    } else if m2.nodes[m2.focus].region == r && m.dock_visibility[r] is Hidden {
-        Visibility::Shown
-    } else {
-        m.dock_visibility[r]
-    }
-}
-
-/// LT-53: what a save keeps of `m`, when `m2` is `m` with its previews
-/// left out: `m2`'s trees, panels, links, focus and focus history, `m`'s
-/// dock sizes, each panel's mark as [`saved_mark`] gives it and each
-/// dock's visibility as [`saved_visibility`] gives it, and no zoom.
-pub open spec fn saved_from(m: LayoutModel, m2: LayoutModel) -> LayoutModel {
-    LayoutModel {
-        info: IMap::new(
-            |q: PanelId| m2.info.contains_key(q),
-            |q: PanelId| PanelInfoModel { opened_by: saved_mark(m, m2, q), ..m2.info[q] },
-        ),
-        dock_size: IMap::new(|r: Region| r !is Centre, |r: Region| m.dock_size[r]),
-        dock_visibility: IMap::new(
-            |r: Region| r !is Centre,
-            |r: Region| saved_visibility(m, m2, r),
-        ),
-        zoomed: None,
-        ..m2
-    }
-}
-
 /// LT-53: `s` is the arrangement a save of workspace `w` keeps: the
-/// current one with every preview left out, lowest `PanelId` first, and
-/// without its zoom. The closed-panel list, the jump list and the undo
-/// and redo stacks are not part of it.
+/// current one as it is, without its zoom. Every preview is saved as the
+/// preview of the same navigation panel and every thread panel as the
+/// thread panel of the same timeline, so a restored window shows what was
+/// on screen (D110). The closed-panel list, the jump list and the undo
+/// and redo stacks are not part of it. Until 2026-12-18 a save left every
+/// preview out as `close` closes a panel; the owner's answers to Q307 and
+/// Q343 withdrew that rule.
 pub open spec fn saved(w: WorkspaceModel, s: LayoutModel) -> bool {
-    exists|t: CloseTrace, victims: Seq<PanelId>, m2: LayoutModel, next2: nat|
-        #![trigger saves_in_order(t, w.now, m2, victims, w.next_panel, next2, w.start)]
-        leaves_out(w.now, victims) && saves_in_order(
-            t,
-            w.now,
-            m2,
-            victims,
-            w.next_panel,
-            next2,
-            w.start,
-        ) && s == saved_from(w.now, m2)
+    s == unzoomed(w.now)
 }
 
 /// An arrangement with no zoom, its docks' sizes and visibility as they
-/// are: what a save keeps of a workspace that has no preview.
+/// are: what a save keeps (LT-53).
 pub open spec fn unzoomed(m: LayoutModel) -> LayoutModel {
     LayoutModel {
         dock_size: IMap::new(|r: Region| r !is Centre, |r: Region| m.dock_size[r]),
@@ -334,12 +202,10 @@ pub open spec fn describes(w: WorkspaceModel, d: LayoutSpec) -> bool {
 }
 
 /// LT-53, in terms of one panel entry of a description: its facts are
-/// those of a panel of the workspace that is not left out, or those of
-/// the start panel a save makes when every panel of the centre is.
+/// those of a panel of the workspace. A save makes no panel: no entry
+/// holds a start panel that the workspace does not have.
 pub open spec fn kept_facts(w: WorkspaceModel, f: PanelFacts) -> bool {
-    ||| exists|p: PanelId| #[trigger]
-        w.now.info.contains_key(p) && !left_out(w.now, p) && w.now.info[p].facts == f
-    ||| (f == start_facts(w.start) && centre_left_out(w.now))
+    exists|p: PanelId| #[trigger] w.now.info.contains_key(p) && w.now.info[p].facts == f
 }
 
 impl Layout {
@@ -348,10 +214,11 @@ impl Layout {
     /// arrangement, up to a renumbering of its nodes and panels. It holds
     /// the trees with their weights, tab order, active tabs and collapsed
     /// groups, the docks' sizes and visibility, each panel's facts, the
-    /// links, the thread marks, focus and the focus history. Every preview
-    /// is left out as `close` closes a panel, lowest `PanelId` first, and
-    /// the zoom, the closed-panel list, the jump list and the undo history
-    /// are not in it. This workspace is not changed.
+    /// links, every thread mark and preview mark, focus and the focus
+    /// history. A preview is saved as the preview of the same navigation
+    /// panel, so after a restore the next preview from that panel still
+    /// replaces it (D110). The zoom, the closed-panel list, the jump list
+    /// and the undo history are not in it. This workspace is not changed.
     ///
     /// The shape-only form of a save is `self.shape_only()?.describe()`
     /// (LT-55).
@@ -364,295 +231,21 @@ impl Layout {
             r is Ok <==> self@.next_panel < u64::MAX,
             r matches Err(e) ==> e is Exhausted,
             r matches Ok(d) ==> describes(self@, d@),
-            r matches Ok(d) ==> (no_previews(self@.now) ==> same_up_to_renumbering(
-                unzoomed(self@.now),
-                described(d@),
-            )),
+            // LT-53 in the description's own entries: every entry is a
+            // panel of the workspace.
             r matches Ok(d) ==> forall|x: Region, i: int|
                 0 <= i < region_desc(d@, x).panels.len() ==> kept_facts(
                     self@,
                     (#[trigger] region_desc(d@, x).panels[i]).facts,
                 ),
     {
-        proof {
-            use_type_invariant(self);
-        }
-        if self.next_panel == u64::MAX {
-            return Err(EditError::Exhausted);
-        }
-        let ghost w = self@;
-        let ghost m = self@.now;
-        let victims = previews(&self.arena);
-        let mut a = self.arena.dup();
-        let _traced = close_victims(
-            &mut a,
-            victims.as_slice(),
-            self.next_panel,
-            self.start,
-            Ghost(m),
-        );
-        let ghost np = _traced@.0;
-        let ghost tr = _traced@.1;
-        let ghost c = a@;
-        save_marks(&mut a, &self.arena);
-        save_docks(&mut a, &self.arena);
-        let ghost s = a@;
-        proof {
-            self.arena.lemma_dock_domains();
-            assert(s.info =~= saved_from(m, c).info);
-            assert(s.dock_size =~= saved_from(m, c).dock_size);
-            assert(s.dock_visibility =~= saved_from(m, c).dock_visibility);
-            assert(s == saved_from(m, c));
-            assert(leaves_out(w.now, victims@) && saves_in_order(
-                tr,
-                w.now,
-                c,
-                victims@,
-                w.next_panel,
-                np as nat,
-                w.start,
-            ) && s == saved_from(w.now, c));
-            assert(saved(w, s));
-            lemma_lt53_what_a_save_leaves_out(w, s);
-        }
-        let t = build_tables(&a);
-        let centre = write_region(&a, &t, Region::Centre);
-        let left = write_region(&a, &t, Region::Left);
-        let right = write_region(&a, &t, Region::Right);
-        let bottom = write_region(&a, &t, Region::Bottom);
-        let links = write_links(&a, &t);
-        let focus = node_ref_at(&a, &t, a.focus());
-        let mru = write_mru(&a, &t);
-        let d = LayoutDesc { centre, left, right, bottom, links, focus, mru: Some(mru) };
-        proof {
-            assert(s.info.dom() =~= c.info.dom());
-            assert(tr.nexts[0] == w.next_panel && (victims@.len() == 0 ==> tr.nexts[0] == np));
-            lemma_saved_counts(w, c, s, a, t, victims@, np as nat);
-            assert(d@ == desc_spec(t, s, d@.links));
-            lemma_written(t, s, d@.links);
-            let k = renum(t, s);
-            lemma_renumber_wf(s, k);
-            assert(renumbers(s, k) && described(d@) == renumber(s, k));
-            assert(same_up_to_renumbering(s, described(d@)));
-            assert(saved(w, s) && same_up_to_renumbering(s, described(d@)));
-            assert(describes(w, d@));
-            lemma_described_facts_kept(w, d@);
-        }
-        Ok(d)
+        // A stub (D71): the verus-prover writes the body, which writes
+        // this workspace's own tables. It refuses every save, which the
+        // contract refuses while the panel counter is not spent. It reads
+        // its argument so that the build without Verus has none unused.
+        let _ = self;
+        Err(EditError::Exhausted)
     }
-}
-
-/// What the writers need of a save's arrangement holds: its tables number
-/// at most `u32::MAX` nodes and fewer than `u64::MAX` panels, and each
-/// node, dock and mark fits the description.
-proof fn lemma_saved_counts(
-    w: WorkspaceModel,
-    c: LayoutModel,
-    s: LayoutModel,
-    a: Arena,
-    t: Tables,
-    victims: Seq<PanelId>,
-    np: nat,
-)
-    requires
-        w.wf(),
-        w.next_panel < u64::MAX,
-        a.repr_ok(),
-        a@ == s,
-        s.wf(),
-        s.zoomed is None,
-        forall|q: PanelId| #[trigger]
-            s.info.contains_key(q) ==> !is_preview_mark(s.info[q].opened_by),
-        s.info.dom() == c.info.dom(),
-        c.panels_below(np),
-        leaves_out(w.now, victims),
-        kept_upto(w.now, c, victims, victims.len() as int, w.next_panel, np, w.start),
-        victims.len() == 0 ==> np == w.next_panel,
-        tables_ok(t, s),
-        forall|i: int|
-            0 <= i < t.nodes_of(Region::Centre).len() ==> node_fits(
-                s,
-                #[trigger] t.nodes_of(Region::Centre)[i],
-            ),
-        forall|i: int|
-            0 <= i < t.nodes_of(Region::Left).len() ==> node_fits(
-                s,
-                #[trigger] t.nodes_of(Region::Left)[i],
-            ),
-        forall|i: int|
-            0 <= i < t.nodes_of(Region::Right).len() ==> node_fits(
-                s,
-                #[trigger] t.nodes_of(Region::Right)[i],
-            ),
-        forall|i: int|
-            0 <= i < t.nodes_of(Region::Bottom).len() ==> node_fits(
-                s,
-                #[trigger] t.nodes_of(Region::Bottom)[i],
-            ),
-        s.dock_size[Region::Left] <= u32::MAX,
-        s.dock_size[Region::Right] <= u32::MAX,
-        s.dock_size[Region::Bottom] <= u32::MAX,
-    ensures
-        write_ok(t, s),
-{
-    let m = w.now;
-    a.lemma_dock_domains();
-    lemma_all_nodes_ok(t, s);
-    a.lemma_live_count(all_nodes(t));
-    lemma_all_panels_ok(t, s);
-    let ps = all_panels(t);
-    assert forall|i: int| 0 <= i < ps.len() implies ((#[trigger] ps[i]).spec_raw() as int) < np by {
-        assert(c.info.contains_key(ps[i]));
-    }
-    if victims.len() > 0 {
-        let h = victims[0];
-        assert(victims.contains(h));
-        assert(m.info.contains_key(h));
-        assert(victims.take(victims.len() as int) =~= victims);
-        assert(!c.info.contains_key(h));
-        assert(!ps.contains(h)) by {
-            if ps.contains(h) {
-                let i = choose|i: int| 0 <= i < ps.len() && ps[i] == h;
-                assert(s.info.contains_key(ps[i]));
-            }
-        }
-        lemma_raws_fit(ps, np as int, Some(h));
-    } else {
-        lemma_raws_fit(ps, np as int, None);
-    }
-    assert forall|n: NodeId| #[trigger] s.nodes.contains_key(n) implies node_fits(s, n) by {
-        lemma_nidx(t, s, n);
-        let r = s.nodes[n].region;
-        let i = nidx(t, s, n);
-        match r {
-            Region::Centre => assert(node_fits(s, t.nodes_of(Region::Centre)[i])),
-            Region::Left => assert(node_fits(s, t.nodes_of(Region::Left)[i])),
-            Region::Right => assert(node_fits(s, t.nodes_of(Region::Right)[i])),
-            Region::Bottom => assert(node_fits(s, t.nodes_of(Region::Bottom)[i])),
-        }
-    }
-    assert forall|r: Region| r !is Centre implies #[trigger] s.dock_size[r] <= u32::MAX by {}
-}
-
-/// LT-53, by what leaves and what stays. The saved arrangement is well
-/// formed and has no zoom. Exactly the previews leave. Every panel that
-/// stays keeps its facts and its group, and its thread mark while its
-/// timeline stays; no panel is saved with a preview mark. A panel joins
-/// only as the start panel that takes the place of a centre whose every
-/// panel left. No dock's size changes, and a region that holds no preview
-/// keeps every node as it was. A workspace without a preview mark is
-/// saved as it is, less its zoom.
-pub proof fn lemma_lt53_what_a_save_leaves_out(w: WorkspaceModel, s: LayoutModel)
-    requires
-        w.wf(),
-        saved(w, s),
-    ensures
-        s.wf(),
-        s.zoomed is None,
-        forall|p: PanelId| #[trigger]
-            w.now.info.contains_key(p) ==> (s.info.contains_key(p) <==> !left_out(w.now, p)),
-        forall|q: PanelId| #[trigger]
-            s.info.contains_key(q) && w.now.info.contains_key(q) ==> s.info[q].facts
-                == w.now.info[q].facts && s.info[q].group == w.now.info[q].group
-                && s.info[q].opened_by == saved_mark(w.now, s, q),
-        forall|q: PanelId| #[trigger]
-            s.info.contains_key(q) ==> !is_preview_mark(s.info[q].opened_by),
-        forall|q: PanelId| #[trigger]
-            s.info.contains_key(q) && !w.now.info.contains_key(q) ==> s.info[q].facts
-                == start_facts(w.start) && s.info[q].opened_by is None && centre_left_out(w.now),
-        forall|r: Region| r !is Centre ==> #[trigger] s.dock_size[r] == w.now.dock_size[r],
-        forall|n: NodeId| #[trigger]
-            w.now.nodes.contains_key(n) && region_kept(w.now, w.now.nodes[n].region)
-                ==> s.nodes.contains_key(n) && s.nodes[n] == w.now.nodes[n],
-        no_previews(w.now) ==> s == unzoomed(w.now),
-{
-    let m = w.now;
-    let (t, victims, m2, next2) = choose|
-        t: CloseTrace,
-        victims: Seq<PanelId>,
-        m2: LayoutModel,
-        next2: nat,
-    |
-        #![trigger saves_in_order(t, w.now, m2, victims, w.next_panel, next2, w.start)]
-        leaves_out(w.now, victims) && saves_in_order(
-            t,
-            w.now,
-            m2,
-            victims,
-            w.next_panel,
-            next2,
-            w.start,
-        ) && s == saved_from(w.now, m2);
-    let n = victims.len() as int;
-    lemma_kept_trace(t, m, m2, victims, w.next_panel, next2, w.start, n);
-    assert(victims.take(n) =~= victims);
-    lemma_saved_from_wf(m, m2);
-    assert forall|q: PanelId| #[trigger] s.info.contains_key(q) implies !is_preview_mark(
-        s.info[q].opened_by,
-    ) by {}
-    assert forall|p: PanelId| #[trigger] w.now.info.contains_key(p) implies (s.info.contains_key(p)
-        <==> !left_out(w.now, p)) by {
-        if left_out(m, p) {
-            assert(victims.contains(p));
-        }
-    }
-    if no_previews(m) {
-        if n > 0 {
-            assert(victims.contains(victims[0]));
-            assert(is_preview_mark(m.info[victims[0]].opened_by));
-        }
-        assert(t.mids[0] == m2);
-        lemma_saved_from_itself(m);
-    }
-}
-
-/// LT-53: a workspace is saved as one arrangement. The rule leaves
-/// nothing to choose: not the order the previews leave in, nor where
-/// focus lands, nor a weight.
-pub proof fn lemma_lt53_the_saved_arrangement_is_one(
-    w: WorkspaceModel,
-    s1: LayoutModel,
-    s2: LayoutModel,
-)
-    requires
-        w.wf(),
-        saved(w, s1),
-        saved(w, s2),
-    ensures
-        s1 == s2,
-{
-    let (t1, v1, a1, n1) = choose|t: CloseTrace, victims: Seq<PanelId>, m2: LayoutModel, next2: nat|
-
-        #![trigger saves_in_order(t, w.now, m2, victims, w.next_panel, next2, w.start)]
-        leaves_out(w.now, victims) && saves_in_order(
-            t,
-            w.now,
-            m2,
-            victims,
-            w.next_panel,
-            next2,
-            w.start,
-        ) && s1 == saved_from(w.now, m2);
-    let (t2, v2, a2, n2) = choose|t: CloseTrace, victims: Seq<PanelId>, m2: LayoutModel, next2: nat|
-
-        #![trigger saves_in_order(t, w.now, m2, victims, w.next_panel, next2, w.start)]
-        leaves_out(w.now, victims) && saves_in_order(
-            t,
-            w.now,
-            m2,
-            victims,
-            w.next_panel,
-            next2,
-            w.start,
-        ) && s2 == saved_from(w.now, m2);
-    assert forall|x: PanelId| v1.contains(x) <==> v2.contains(x) by {
-        assert(v1.contains(x) <==> w.now.info.contains_key(x) && left_out(w.now, x));
-        assert(v2.contains(x) <==> w.now.info.contains_key(x) && left_out(w.now, x));
-    }
-    lemma_ascending_one(v1, v2);
-    let n = v1.len() as int;
-    lemma_traces_agree(t1, t2, w.now, a1, a2, v1, w.next_panel, n1, n2, w.start, n);
-    lemma_saved_from_agree(w.now, a1, a2);
 }
 
 /// LT-54: a renumbering keeps an arrangement well formed, and goes back:
@@ -698,7 +291,7 @@ pub open spec fn example_left(n: PanelFacts) -> RegionSpec {
             },
         ],
         root: Some(0usize),
-        panels: seq![PanelDesc { facts: n, group: 0, thread_of: None }],
+        panels: seq![PanelDesc { facts: n, group: 0, thread_of: None, preview_of: None }],
         size: 20,
         visibility: Visibility::Shown,
     }
@@ -757,9 +350,9 @@ pub open spec fn example(
             ],
             root: Some(0usize),
             panels: seq![
-                PanelDesc { facts: x, group: 1, thread_of: None },
-                PanelDesc { facts: y, group: 2, thread_of: None },
-                PanelDesc { facts: z, group: 2, thread_of: None },
+                PanelDesc { facts: x, group: 1, thread_of: None, preview_of: None },
+                PanelDesc { facts: y, group: 2, thread_of: None, preview_of: None },
+                PanelDesc { facts: z, group: 2, thread_of: None, preview_of: None },
             ],
             size: 0,
             visibility: Visibility::Shown,
@@ -822,9 +415,9 @@ pub open spec fn example_reordered(
             ],
             root: Some(2usize),
             panels: seq![
-                PanelDesc { facts: z, group: 0, thread_of: None },
-                PanelDesc { facts: x, group: 1, thread_of: None },
-                PanelDesc { facts: y, group: 0, thread_of: None },
+                PanelDesc { facts: z, group: 0, thread_of: None, preview_of: None },
+                PanelDesc { facts: x, group: 1, thread_of: None, preview_of: None },
+                PanelDesc { facts: y, group: 0, thread_of: None, preview_of: None },
             ],
             size: 0,
             visibility: Visibility::Shown,
@@ -889,10 +482,68 @@ pub proof fn lemma_lt54_renumbering_in_values(
     lemma_ex_variants(x, y, z, n);
 }
 
+/// The workspace of [`example`] (weights 3000 and 7000, the dock's target
+/// link set) with the panel of facts `x` marked as opened by the left
+/// dock's panel, as `kind` says: its preview, or its thread panel.
+pub open spec fn example_marked(
+    x: PanelFacts,
+    y: PanelFacts,
+    z: PanelFacts,
+    n: PanelFacts,
+    kind: OpenedAs,
+) -> LayoutSpec {
+    let e = example(x, y, z, n, 3000, 7000, false, true, false);
+    let by = PanelRef { region: Region::Left, index: 0 };
+    let p = PanelDesc {
+        facts: x,
+        group: 1,
+        thread_of: if kind is Thread {
+            Some(by)
+        } else {
+            None
+        },
+        preview_of: if kind is Preview {
+            Some(by)
+        } else {
+            None
+        },
+    };
+    LayoutSpec { centre: RegionSpec { panels: e.centre.panels.update(0, p), ..e.centre }, ..e }
+}
+
+/// LT-53, LT-54, in values (D110): a mark is part of what a save keeps.
+/// The example whose first centre panel is the preview of the dock's panel
+/// means that mark. It is not the same arrangement, up to a renumbering,
+/// as the example without the mark, nor as the example with a thread mark
+/// in its place: a save that drops a preview's mark, or turns it into
+/// another, does not describe the workspace.
+pub proof fn lemma_lt54_marks_in_values(x: PanelFacts, y: PanelFacts, z: PanelFacts, n: PanelFacts)
+    requires
+        x != y,
+        x != z,
+        x != n,
+        y != z,
+        y != n,
+        z != n,
+    ensures
+        described(example_marked(x, y, z, n, OpenedAs::Preview)).info[panel_id(0)].opened_by
+            == Some((panel_id(3), OpenedAs::Preview)),
+        !same_up_to_renumbering(
+            described(example(x, y, z, n, 3000, 7000, false, true, false)),
+            described(example_marked(x, y, z, n, OpenedAs::Preview)),
+        ),
+        !same_up_to_renumbering(
+            described(example_marked(x, y, z, n, OpenedAs::Preview)),
+            described(example_marked(x, y, z, n, OpenedAs::Thread)),
+        ),
+{
+}
+
 /// LT-54, for the caller: what `from_nested` makes of a workspace's
-/// description is the arrangement a save keeps, up to a renumbering of
-/// its nodes and panels, with no zoom, no preview mark and the panel
-/// counter one past its panels (LT-12).
+/// description is the workspace's arrangement without its zoom, up to a
+/// renumbering of its nodes and panels: each preview is the preview of the
+/// same navigation panel, each thread panel the thread panel of the same
+/// timeline (D110), and the panel counter is one past its panels (LT-12).
 pub proof fn lemma_lt54_a_description_loads_to_what_was_saved(
     w: WorkspaceModel,
     d: LayoutSpec,
@@ -904,10 +555,8 @@ pub proof fn lemma_lt54_a_description_loads_to_what_was_saved(
         describes(w, d),
         loaded(l, d, start),
     ensures
-        exists|s: LayoutModel| #[trigger] saved(w, s) && same_up_to_renumbering(s, l.now),
+        same_up_to_renumbering(unzoomed(w.now), l.now),
         l.now.zoomed is None,
-        forall|q: PanelId| #[trigger]
-            l.now.info.contains_key(q) ==> !is_preview_mark(l.now.info[q].opened_by),
         l.next_panel == panel_count(d),
 {
 }
@@ -941,639 +590,6 @@ pub proof fn lemma_lt55_a_shape_only_description_names_no_room(
                         && w.now.info[p].facts == f
             },
 {
-    lemma_described_facts_kept(l, d);
-    assert forall|x: Region, i: int| 0 <= i < region_desc(d, x).panels.len() implies !shaped_out(
-        (#[trigger] region_desc(d, x).panels[i]).facts,
-    ) && {
-        let f = region_desc(d, x).panels[i].facts;
-        ||| f == start_facts(w.start)
-        ||| exists|p: PanelId| #[trigger]
-            w.now.info.contains_key(p) && !shaped_out(w.now.info[p].facts) && w.now.info[p].facts
-                == f
-    } by {
-        let f = region_desc(d, x).panels[i].facts;
-        assert(kept_facts(l, f));
-        if f != start_facts(l.start) || !centre_left_out(l.now) {
-            let p = choose|p: PanelId| #[trigger]
-                l.now.info.contains_key(p) && !left_out(l.now, p) && l.now.info[p].facts == f;
-            if w.now.info.contains_key(p) {
-                assert(!shaped_out(w.now.info[p].facts));
-                assert(w.now.info[p].facts == f);
-            } else {
-                assert(f == start_facts(w.start));
-            }
-        }
-    }
-}
-
-/// What the first `k` steps of a save's trace keep, from the arrangement
-/// `m` to `c`, with the panel counter gone from `next0` to `nextk`.
-/// Exactly the first `k` victims left; every panel that stays keeps its
-/// facts, its group and its group's region; a panel that joined is a start
-/// panel made when every panel of the centre was left out; a region that
-/// holds no preview keeps every node; at most one start panel was made, and
-/// one that was made is still there.
-pub(super) open spec fn kept_upto(
-    m: LayoutModel,
-    c: LayoutModel,
-    victims: Seq<PanelId>,
-    k: int,
-    next0: nat,
-    nextk: nat,
-    key: ContextKey,
-) -> bool {
-    &&& forall|p: PanelId| #[trigger]
-        m.info.contains_key(p) ==> (c.info.contains_key(p) <==> !victims.take(k).contains(p))
-    &&& forall|q: PanelId| #[trigger]
-        c.info.contains_key(q) && m.info.contains_key(q) ==> c.info[q].facts == m.info[q].facts
-            && c.info[q].group == m.info[q].group && c.nodes[c.info[q].group].region
-            == m.nodes[m.info[q].group].region
-    &&& forall|q: PanelId| #[trigger]
-        c.info.contains_key(q) && !m.info.contains_key(q) ==> c.info[q].facts == start_facts(key)
-            && next0 <= q.spec_raw() < nextk && centre_left_out(m)
-    &&& forall|n: NodeId| #[trigger]
-        m.nodes.contains_key(n) && region_kept(m, m.nodes[n].region) ==> c.nodes.contains_key(n)
-            && c.nodes[n] == m.nodes[n]
-    &&& next0 <= nextk <= next0 + 1
-    &&& nextk == next0 + 1 ==> exists|q: PanelId| #[trigger]
-        c.info.contains_key(q) && !m.info.contains_key(q)
-}
-
-/// A panel of a centre whose root is the tab group `g` is one of `g`'s.
-pub(super) proof fn lemma_centre_root_holds(c: LayoutModel, g: NodeId, x: PanelId)
-    requires
-        c.wf(),
-        c.is_group(g),
-        c.nodes[g].parent is None,
-        c.nodes[g].region is Centre,
-        c.info.contains_key(x),
-        c.panel_region(x) is Centre,
-    ensures
-        c.info[x].group == g,
-        c.tabs(g).contains(x),
-{
-    c.lemma_panel(x);
-    c.lemma_root_group_alone(g, c.info[x].group);
-}
-
-/// One step of a save's trace keeps [`kept_upto`].
-proof fn lemma_kept_step(
-    m: LayoutModel,
-    c: LayoutModel,
-    c2: LayoutModel,
-    victims: Seq<PanelId>,
-    k: int,
-    next0: nat,
-    nextk: nat,
-    key: ContextKey,
-    start: Option<PanelId>,
-)
-    requires
-        m.wf(),
-        m.panels_below(next0),
-        leaves_out(m, victims),
-        0 <= k < victims.len(),
-        kept_upto(m, c, victims, k, next0, nextk, key),
-        c.wf(),
-        c.info.contains_key(victims[k]),
-        close_post(c, c2, victims[k], nextk, key, start),
-        close_frame(c, c2, victims[k]),
-    ensures
-        kept_upto(m, c2, victims, k + 1, next0, nextk + made(start), key),
-{
-    let p = victims[k];
-    let g = c.info[p].group;
-    let r = c.nodes[g].region;
-    assert(victims.contains(p));
-    assert(m.info.contains_key(p) && left_out(m, p));
-    assert(victims.take(k + 1) =~= victims.take(k).push(p));
-    c.lemma_panel(p);
-    assert(r == m.nodes[m.info[p].group].region);
-    assert(!region_kept(m, r)) by {
-        assert(m.panel_region(p) == r);
-    }
-    if start is Some {
-        let s = start.unwrap();
-        assert(!m.info.contains_key(s)) by {
-            if m.info.contains_key(s) {
-                assert((s.spec_raw() as nat) < next0);
-            }
-        }
-        // Only the first start panel can be made: one made before is a
-        // start panel of the centre, so `p` would not be the centre's last.
-        if nextk == next0 + 1 {
-            let q0 = choose|q: PanelId| #[trigger]
-                c.info.contains_key(q) && !m.info.contains_key(q);
-            c.lemma_panel(q0);
-            assert(c.info[q0].facts.role is Start);
-            lemma_centre_root_holds(c, g, q0);
-            assert(c.tabs(g).len() == 1);
-            assert(c.tabs(g).contains(p)) by {
-                c.lemma_panel(p);
-            }
-            assert(q0 == p);
-            assert(false);
-        }
-        assert(centre_left_out(m)) by {
-            assert forall|x: PanelId| #[trigger]
-                m.info.contains_key(x) && m.panel_region(x) is Centre implies left_out(m, x) by {
-                if !victims.take(k).contains(x) {
-                    assert(c.info.contains_key(x));
-                    lemma_centre_root_holds(c, g, x);
-                    assert(c.tabs(g).len() == 1);
-                    assert(c.tabs(g).contains(p)) by {
-                        c.lemma_panel(p);
-                    }
-                    assert(x == p);
-                } else {
-                    let i = choose|i: int| 0 <= i < k && victims.take(k)[i] == x;
-                    assert(victims[i] == x);
-                    assert(victims.contains(x));
-                }
-            }
-        }
-    }
-    assert forall|q: PanelId| #[trigger] m.info.contains_key(q) implies (c2.info.contains_key(q)
-        <==> !victims.take(k + 1).contains(q)) by {
-        lemma_push_contains(victims.take(k), p);
-    }
-    assert forall|q: PanelId| #[trigger]
-        c2.info.contains_key(q) && m.info.contains_key(q) implies c2.info[q].facts
-        == m.info[q].facts && c2.info[q].group == m.info[q].group
-        && c2.nodes[c2.info[q].group].region == m.nodes[m.info[q].group].region by {
-        assert(c.info.contains_key(q));
-        c.lemma_panel(q);
-        let gq = c.info[q].group;
-        if gq == g {
-            if empties_group(c, p) {
-                c.lemma_tab(g, 0);
-                assert(c.tabs(g).contains(q));
-                assert(c.tabs(g).contains(p)) by {
-                    c.lemma_panel(p);
-                }
-                assert(q == p);
-            }
-        } else {
-            assert(c.is_group(gq));
-        }
-    }
-    assert forall|n: NodeId| #[trigger]
-        m.nodes.contains_key(n) && region_kept(m, m.nodes[n].region) implies c2.nodes.contains_key(
-        n,
-    ) && c2.nodes[n] == m.nodes[n] by {
-        assert(c.nodes.contains_key(n) && c.nodes[n] == m.nodes[n]);
-        assert(c.nodes[n].region != r);
-    }
-    if start is None && nextk == next0 + 1 {
-        let q0 = choose|q: PanelId| #[trigger] c.info.contains_key(q) && !m.info.contains_key(q);
-        assert(c2.info.contains_key(q0));
-    }
-    if start is Some {
-        assert(c2.info.contains_key(start.unwrap()));
-    }
-}
-
-/// The first `k` steps of a save's trace keep [`kept_upto`].
-pub(super) proof fn lemma_kept_trace(
-    t: CloseTrace,
-    m: LayoutModel,
-    m2: LayoutModel,
-    victims: Seq<PanelId>,
-    next: nat,
-    next2: nat,
-    key: ContextKey,
-    k: int,
-)
-    requires
-        m.wf(),
-        m.panels_below(next),
-        leaves_out(m, victims),
-        closes_in_order(t, m, m2, victims, next, next2, key),
-        0 <= k <= victims.len(),
-    ensures
-        kept_upto(m, t.mids[k], victims, k, next, t.nexts[k], key),
-    decreases k,
-{
-    if k == 0 {
-        assert(victims.take(0) =~= Seq::<PanelId>::empty());
-    } else {
-        lemma_kept_trace(t, m, m2, victims, next, next2, key, k - 1);
-        assert(close_step(t, victims, key, k - 1));
-        lemma_kept_step(
-            m,
-            t.mids[k - 1],
-            t.mids[k],
-            victims,
-            k - 1,
-            next,
-            t.nexts[k - 1],
-            key,
-            t.starts[k - 1],
-        );
-    }
-}
-
-/// What a save keeps is well formed, when `m2` comes from `m` by closes
-/// that keep the facts of every panel that stays.
-proof fn lemma_saved_from_wf(m: LayoutModel, m2: LayoutModel)
-    requires
-        m.wf(),
-        m2.wf(),
-        forall|q: PanelId| #[trigger]
-            m2.info.contains_key(q) && m.info.contains_key(q) ==> m2.info[q].facts
-                == m.info[q].facts,
-    ensures
-        saved_from(m, m2).wf(),
-{
-    let s = saved_from(m, m2);
-    reveal(LayoutModel::tree_wf);
-    reveal(LayoutModel::panels_core);
-    reveal(LayoutModel::marks_unique);
-    reveal(LayoutModel::marks_wf);
-    reveal(LayoutModel::links_wf);
-    assert forall|n: NodeId| #[trigger] s.nodes.contains_key(n) implies s.node_wf(n) by {
-        assert(m2.node_wf(n));
-        if s.nodes[n].kind is TabGroup {
-            let t = s.tabs(n);
-            assert forall|i: int| 0 <= i < t.len() implies s.info.contains_key(#[trigger] t[i])
-                && s.info[t[i]].group == n by {
-                assert(m2.info.contains_key(t[i]));
-            }
-        }
-        if s.nodes[n].kind is Split {
-            let ch = s.children(n);
-            let i0 = choose|i: int| 0 <= i < ch.len() && !m2.is_collapsed(#[trigger] ch[i]);
-            assert(!s.is_collapsed(ch[i0]));
-        }
-    }
-    assert(s.tree_wf());
-    assert forall|p: PanelId| #[trigger] s.info.contains_key(p) implies s.panel_core(p) by {
-        assert(m2.panel_core(p));
-    }
-    assert(s.panels_core());
-    assert forall|p1: PanelId, p2: PanelId|
-        #![trigger s.info[p1], s.info[p2]]
-        s.info.contains_key(p1) && s.info.contains_key(p2) && s.info[p1].opened_by is Some
-            && s.info[p1].opened_by == s.info[p2].opened_by implies p1 == p2 by {
-        assert(m.info.contains_key(p1) && m.info.contains_key(p2));
-        assert(m.info[p1].opened_by == m.info[p2].opened_by);
-        assert(m.info[p1] == m.info[p1] && m.info[p2] == m.info[p2]);
-    }
-    assert(s.marks_unique());
-    assert(m2.core());
-    assert(s.docks_wf()) by {
-        assert(m.docks_wf());
-    }
-    assert(s.core());
-    assert forall|p: PanelId| #[trigger] s.info.contains_key(p) implies s.mark_ok(p) by {
-        if s.info[p].opened_by is Some {
-            assert(m.info.contains_key(p));
-            assert(m.mark_ok(p));
-            let o = s.info[p].opened_by.unwrap().0;
-            assert(m2.info.contains_key(o));
-            assert(m.info.contains_key(o));
-        }
-    }
-    assert(s.marks_wf());
-    assert forall|l: Link| #[trigger] s.links.contains(l) implies s.link_ok(l) by {
-        assert(m2.link_ok(l));
-    }
-    assert(s.links_wf());
-    let f = m2.focus;
-    let rf = m2.nodes[f].region;
-    m2.lemma_region_root(f);
-    if rf !is Centre {
-        assert(s.dock_visibility[rf] !is Hidden);
-    }
-    assert(s.focus_wf());
-}
-
-/// A workspace with no preview mark is saved as it is, less its zoom.
-proof fn lemma_saved_from_itself(m: LayoutModel)
-    requires
-        m.wf(),
-        no_previews(m),
-    ensures
-        saved_from(m, m) == unzoomed(m),
-{
-    reveal(LayoutModel::marks_wf);
-    let s = saved_from(m, m);
-    let u = unzoomed(m);
-    assert forall|q: PanelId| #[trigger] m.info.contains_key(q) implies s.info[q] == m.info[q] by {
-        assert(m.mark_ok(q));
-        assert(!is_preview_mark(m.info[q].opened_by));
-    }
-    assert(s.info =~= m.info);
-    assert forall|r: Region| r !is Centre implies #[trigger] saved_visibility(m, m, r)
-        == m.dock_visibility[r] by {}
-    assert(s.dock_visibility =~= u.dock_visibility);
-    assert(s.dock_size =~= u.dock_size);
-}
-
-/// Two sequences of panels in ascending `PanelId` order that hold the same
-/// panels are one sequence.
-proof fn lemma_ascending_one(v1: Seq<PanelId>, v2: Seq<PanelId>)
-    requires
-        forall|i: int, j: int|
-            0 <= i < j < v1.len() ==> (#[trigger] v1[i]).spec_raw() < (#[trigger] v1[j]).spec_raw(),
-        forall|i: int, j: int|
-            0 <= i < j < v2.len() ==> (#[trigger] v2[i]).spec_raw() < (#[trigger] v2[j]).spec_raw(),
-        forall|x: PanelId| v1.contains(x) <==> v2.contains(x),
-    ensures
-        v1 == v2,
-    decreases v1.len(),
-{
-    if v1.len() == 0 {
-        if v2.len() > 0 {
-            assert(v2.contains(v2[0]));
-        }
-        assert(v1 =~= v2);
-    } else {
-        assert(v1.contains(v1[0]));
-        let j = choose|j: int| 0 <= j < v2.len() && v2[j] == v1[0];
-        assert(v2.contains(v2[0]));
-        let i = choose|i: int| 0 <= i < v1.len() && v1[i] == v2[0];
-        if j > 0 {
-            assert(v2[0].spec_raw() < v2[j].spec_raw());
-            if i > 0 {
-                assert(v1[0].spec_raw() < v1[i].spec_raw());
-            }
-            assert(false);
-        }
-        let r1 = v1.drop_first();
-        let r2 = v2.drop_first();
-        assert forall|x: PanelId| r1.contains(x) <==> r2.contains(x) by {
-            if r1.contains(x) {
-                let a = choose|a: int| 0 <= a < r1.len() && r1[a] == x;
-                assert(v1[a + 1] == x);
-                assert(v1.contains(x));
-                let b = choose|b: int| 0 <= b < v2.len() && v2[b] == x;
-                if b == 0 {
-                    assert(v1[0].spec_raw() < v1[a + 1].spec_raw());
-                    assert(false);
-                }
-                assert(r2[b - 1] == x);
-            }
-            if r2.contains(x) {
-                let a = choose|a: int| 0 <= a < r2.len() && r2[a] == x;
-                assert(v2[a + 1] == x);
-                assert(v2.contains(x));
-                let b = choose|b: int| 0 <= b < v1.len() && v1[b] == x;
-                if b == 0 {
-                    assert(v2[0].spec_raw() < v2[a + 1].spec_raw());
-                    assert(false);
-                }
-                assert(r1[b - 1] == x);
-            }
-        }
-        assert forall|a: int, b: int| 0 <= a < b < r1.len() implies (#[trigger] r1[a]).spec_raw()
-            < (#[trigger] r1[b]).spec_raw() by {
-            assert(v1[a + 1] == r1[a] && v1[b + 1] == r1[b]);
-        }
-        assert forall|a: int, b: int| 0 <= a < b < r2.len() implies (#[trigger] r2[a]).spec_raw()
-            < (#[trigger] r2[b]).spec_raw() by {
-            assert(v2[a + 1] == r2[a] && v2[b + 1] == r2[b]);
-        }
-        lemma_ascending_one(r1, r2);
-        assert forall|a: int| 0 <= a < v1.len() implies v1[a] == v2[a] by {
-            if a > 0 {
-                assert(v1[a] == r1[a - 1]);
-                assert(v2[a] == r2[a - 1]);
-            }
-        }
-        assert(v1 =~= v2);
-    }
-}
-
-/// Two arrangements agree on all that a save reads of a close's result:
-/// the trees, the roots, the panels with their facts and groups, the
-/// links, focus and the focus history. Marks, zoom and the docks may
-/// differ, since `close`'s contract does not fix them.
-spec fn agree(a: LayoutModel, b: LayoutModel) -> bool {
-    &&& a.nodes == b.nodes
-    &&& a.roots == b.roots
-    &&& a.info.dom() == b.info.dom()
-    &&& forall|q: PanelId| #[trigger]
-        a.info.contains_key(q) ==> a.info[q].facts == b.info[q].facts && a.info[q].group
-            == b.info[q].group
-    &&& a.links == b.links
-    &&& a.focus == b.focus
-    &&& a.mru == b.mru
-}
-
-/// Two arrangements with one set of trees have one set of roots.
-proof fn lemma_roots_from_nodes(a: LayoutModel, b: LayoutModel)
-    requires
-        a.core(),
-        b.core(),
-        a.nodes == b.nodes,
-    ensures
-        a.roots == b.roots,
-{
-    a.lemma_roots();
-    b.lemma_roots();
-    assert forall|r: Region| a.roots.contains_key(r) implies b.roots.contains_key(r) && b.roots[r]
-        == a.roots[r] by {
-        b.lemma_node(a.roots[r]);
-    }
-    assert forall|r: Region| b.roots.contains_key(r) implies a.roots.contains_key(r) by {
-        a.lemma_node(b.roots[r]);
-    }
-    assert(a.roots =~= b.roots);
-}
-
-/// Repair reads of the arrangement only its trees and its panels' facts
-/// and groups.
-proof fn lemma_repaired_agree(
-    a: LayoutModel,
-    b: LayoutModel,
-    links: ISet<Link>,
-    removed: Option<NodeId>,
-    replacement: Option<NodeId>,
-    drop_thread: bool,
-)
-    requires
-        a.nodes == b.nodes,
-        a.info.dom() == b.info.dom(),
-        forall|q: PanelId| #[trigger]
-            a.info.contains_key(q) ==> a.info[q].facts == b.info[q].facts && a.info[q].group
-                == b.info[q].group,
-    ensures
-        repaired_links(a, links, removed, replacement, drop_thread) == repaired_links(
-            b,
-            links,
-            removed,
-            replacement,
-            drop_thread,
-        ),
-{
-    assert forall|l: Link|
-        #![trigger repaired_link(a, l, removed, replacement, drop_thread)]
-        #![trigger repaired_link(b, l, removed, replacement, drop_thread)]
-        repaired_link(a, l, removed, replacement, drop_thread) == repaired_link(
-            b,
-            l,
-            removed,
-            replacement,
-            drop_thread,
-        ) by {
-        match l {
-            Link::Target { from, to } => {
-                assert(a.info.contains_key(from) == b.info.contains_key(from));
-            },
-            Link::Filter { from, to } => {
-                assert(a.info.contains_key(from) == b.info.contains_key(from));
-                assert(a.info.contains_key(to) == b.info.contains_key(to));
-            },
-        }
-    }
-    assert(repaired_links(a, links, removed, replacement, drop_thread) =~= repaired_links(
-        b,
-        links,
-        removed,
-        replacement,
-        drop_thread,
-    ));
-}
-
-/// Two closes of one panel from two arrangements that agree make the same
-/// start panel, and arrangements that agree, when each pins the focus
-/// history as a save does.
-proof fn lemma_step_agree(
-    c1: LayoutModel,
-    d1: LayoutModel,
-    c2: LayoutModel,
-    d2: LayoutModel,
-    p: PanelId,
-    next: nat,
-    key: ContextKey,
-    s1: Option<PanelId>,
-    s2: Option<PanelId>,
-)
-    requires
-        c1.wf(),
-        c2.wf(),
-        d1.wf(),
-        d2.wf(),
-        agree(c1, c2),
-        c1.info.contains_key(p),
-        close_post(c1, d1, p, next, key, s1),
-        close_frame(c1, d1, p),
-        d1.mru == history_after(c1, d1),
-        close_post(c2, d2, p, next, key, s2),
-        close_frame(c2, d2, p),
-        d2.mru == history_after(c2, d2),
-    ensures
-        s1 == s2,
-        agree(d1, d2),
-{
-    let g = c1.info[p].group;
-    assert(c2.info[p].group == g);
-    c1.lemma_panel(p);
-    assert(c1.tabs(g) == c2.tabs(g));
-    assert(last_centre_panel(c1, p) == last_centre_panel(c2, p));
-    assert(empties_group(c1, p) == empties_group(c2, p));
-    if s1 is Some {
-        assert(s1.unwrap().spec_raw() == s2.unwrap().spec_raw());
-        assert(s1 == s2);
-    }
-    assert(d1.info.dom() =~= d2.info.dom());
-    assert forall|q: PanelId| #[trigger] d1.info.contains_key(q) implies d1.info[q].facts
-        == d2.info[q].facts && d1.info[q].group == d2.info[q].group by {
-        if c1.info.contains_key(q) {
-            assert(c2.info.contains_key(q));
-            assert(d2.info.contains_key(q));
-        }
-    }
-    if empties_group(c1, p) {
-        lemma_removal_agree(c1, c2, g);
-        assert(d1.nodes == d2.nodes);
-    } else {
-        let n1 = d1.nodes[g];
-        let n2 = d2.nodes[g];
-        assert(n1.kind == n2.kind);
-        assert(n1 == n2);
-        assert(d1.nodes =~= d2.nodes);
-    }
-    lemma_roots_from_nodes(d1, d2);
-    if empties_group(c1, p) {
-        assert(repair_target(c1, d1, g) == repair_target(c2, d2, g));
-        lemma_repaired_agree(d1, d2, c1.links, Some(g), repair_target(c1, d1, g), true);
-        assert(focus_after_removal(c1, d1, g) == focus_after_removal(c2, d2, g));
-    } else {
-        lemma_repaired_agree(d1, d2, c1.links, None, None, true);
-    }
-}
-
-/// Two traces of one save agree at every step.
-proof fn lemma_traces_agree(
-    t1: CloseTrace,
-    t2: CloseTrace,
-    m: LayoutModel,
-    a1: LayoutModel,
-    a2: LayoutModel,
-    victims: Seq<PanelId>,
-    next: nat,
-    n1: nat,
-    n2: nat,
-    key: ContextKey,
-    k: int,
-)
-    requires
-        m.wf(),
-        saves_in_order(t1, m, a1, victims, next, n1, key),
-        saves_in_order(t2, m, a2, victims, next, n2, key),
-        0 <= k <= victims.len(),
-    ensures
-        agree(t1.mids[k], t2.mids[k]),
-        t1.nexts[k] == t2.nexts[k],
-        t1.mids[k].wf(),
-        t2.mids[k].wf(),
-    decreases k,
-{
-    let n = victims.len() as int;
-    if k < n {
-        assert(close_step(t1, victims, key, k));
-        assert(close_step(t2, victims, key, k));
-    }
-    if k == 0 {
-        assert(agree(m, m));
-    } else {
-        lemma_traces_agree(t1, t2, m, a1, a2, victims, next, n1, n2, key, k - 1);
-        assert(close_step(t1, victims, key, k - 1));
-        assert(close_step(t2, victims, key, k - 1));
-        assert(history_step(t1, k - 1));
-        assert(history_step(t2, k - 1));
-        lemma_step_agree(
-            t1.mids[k - 1],
-            t1.mids[k],
-            t2.mids[k - 1],
-            t2.mids[k],
-            victims[k - 1],
-            t1.nexts[k - 1],
-            key,
-            t1.starts[k - 1],
-            t2.starts[k - 1],
-        );
-    }
-}
-
-/// What a save keeps is the same of two arrangements that agree.
-proof fn lemma_saved_from_agree(m: LayoutModel, a: LayoutModel, b: LayoutModel)
-    requires
-        agree(a, b),
-    ensures
-        saved_from(m, a) == saved_from(m, b),
-{
-    let s1 = saved_from(m, a);
-    let s2 = saved_from(m, b);
-    assert forall|q: PanelId| #[trigger] s1.info.contains_key(q) implies s1.info[q]
-        == s2.info[q] by {
-        assert(saved_mark(m, a, q) == saved_mark(m, b, q));
-    }
-    assert(s1.info =~= s2.info);
-    assert(s1.dock_visibility =~= s2.dock_visibility);
-    assert(s1.dock_size =~= s2.dock_size);
 }
 
 /// What the renumbered arrangement holds for a node of the old one.
@@ -2015,134 +1031,6 @@ proof fn lemma_renumber_back(e: LayoutModel, k: Renumbering)
     assert(e2 == e);
 }
 
-/// LT-53, LT-54: every panel entry of a workspace's description holds the
-/// facts of a panel a save keeps.
-proof fn lemma_described_facts_kept(w: WorkspaceModel, d: LayoutSpec)
-    requires
-        w.wf(),
-        describes(w, d),
-    ensures
-        forall|x: Region, i: int|
-            0 <= i < region_desc(d, x).panels.len() ==> kept_facts(
-                w,
-                (#[trigger] region_desc(d, x).panels[i]).facts,
-            ),
-{
-    let s = choose|s: LayoutModel| #[trigger]
-        saved(w, s) && same_up_to_renumbering(s, described(d));
-    let k = choose|k: Renumbering| #[trigger] renumbers(s, k) && described(d) == renumber(s, k);
-    lemma_lt53_what_a_save_leaves_out(w, s);
-    assert forall|x: Region, i: int| 0 <= i < region_desc(d, x).panels.len() implies kept_facts(
-        w,
-        (#[trigger] region_desc(d, x).panels[i]).facts,
-    ) by {
-        let j = panel_base(d, x) + i;
-        let f = region_desc(d, x).panels[i].facts;
-        assert(panel_region_of(d, j) == x);
-        let q = panel_id(j);
-        assert(q.spec_raw() == j);
-        let e = described(d);
-        assert(e.info.contains_key(q));
-        assert(e.info[q].facts == f);
-        let p = (k.panel_back)(q);
-        assert(s.info.contains_key(p));
-        assert(s.info[p].facts == f);
-        if w.now.info.contains_key(p) {
-            assert(w.now.info.contains_key(p) && !left_out(w.now, p) && w.now.info[p].facts == f);
-        }
-    }
-}
-
-/// `anc_at` reads only the trees.
-proof fn lemma_anc_at_agree(a: LayoutModel, b: LayoutModel, n: NodeId, lvl: nat)
-    requires
-        a.nodes == b.nodes,
-    ensures
-        anc_at(a, n, lvl) == anc_at(b, n, lvl),
-    decreases a.nodes[n].depth,
-{
-    if a.nodes[n].depth > lvl && a.nodes[n].parent is Some
-        && a.nodes[a.nodes[n].parent.unwrap()].depth < a.nodes[n].depth {
-        lemma_anc_at_agree(a, b, a.nodes[n].parent.unwrap(), lvl);
-    }
-}
-
-/// The trees after a group is removed depend only on the trees before.
-proof fn lemma_removal_agree(a: LayoutModel, b: LayoutModel, g: NodeId)
-    requires
-        a.nodes == b.nodes,
-    ensures
-        nodes_after_removal(a, g) == nodes_after_removal(b, g),
-{
-    reveal(nodes_after_removal);
-    match a.nodes[g].parent {
-        None => {},
-        Some(s) => {
-            let i = a.children(s).index_of(g);
-            if a.children(s).len() >= 3 {
-                assert(rest_collapsed(a, s, i) == rest_collapsed(b, s, i)) by {
-                    if rest_collapsed(a, s, i) {
-                        assert forall|x: int|
-                            0 <= x < b.children(s).len() && x != i implies b.is_collapsed(
-                            #[trigger] b.children(s)[x],
-                        ) by {
-                            assert(a.is_collapsed(a.children(s)[x]));
-                        }
-                    }
-                    if rest_collapsed(b, s, i) {
-                        assert forall|x: int|
-                            0 <= x < a.children(s).len() && x != i implies a.is_collapsed(
-                            #[trigger] a.children(s)[x],
-                        ) by {
-                            assert(b.is_collapsed(b.children(s)[x]));
-                        }
-                    }
-                }
-            } else {
-                let c = a.children(s)[heir_index(i)];
-                let j = slot_of(a, s);
-                assert(slot_of(b, s) == j);
-                assert forall|n: NodeId| #[trigger]
-                    promoted_node(a, s, c, j, n) == promoted_node(b, s, c, j, n) by {
-                    lemma_anc_at_agree(a, b, n, a.nodes[c].depth);
-                }
-                assert(nodes_after_removal(a, g) =~= nodes_after_removal(b, g));
-            }
-        },
-    }
-}
-
-// ---------------------------------------------------------------------
-// The body of `describe`: the previews, lowest `PanelId` first.
-// ---------------------------------------------------------------------
-/// Panels in ascending `PanelId` order.
-spec fn ascending(v: Seq<PanelId>) -> bool {
-    forall|i: int, j: int|
-        0 <= i < j < v.len() ==> (#[trigger] v[i]).spec_raw() < (#[trigger] v[j]).spec_raw()
-}
-
-/// A sequence in ascending order stays so with a greater panel at its end.
-proof fn lemma_ascending_push(v: Seq<PanelId>, x: PanelId)
-    requires
-        ascending(v),
-        v.len() > 0 ==> v.last().spec_raw() < x.spec_raw(),
-    ensures
-        ascending(v.push(x)),
-{
-    let w = v.push(x);
-    assert forall|i: int, j: int| 0 <= i < j < w.len() implies (#[trigger] w[i]).spec_raw() < (
-    #[trigger] w[j]).spec_raw() by {
-        assert(w[i] == v[i]);
-        if j == v.len() {
-            if i < v.len() - 1 {
-                assert(v[i].spec_raw() < v[v.len() - 1].spec_raw());
-            }
-        } else {
-            assert(w[j] == v[j]);
-        }
-    }
-}
-
 /// A sequence without duplicates keeps none with a new element at its end.
 proof fn lemma_push_no_dup<T>(s: Seq<T>, x: T)
     requires
@@ -2181,512 +1069,6 @@ proof fn lemma_not_before<T>(s: Seq<T>, i: int)
     if s.take(i).contains(s[i]) {
         let j = choose|j: int| 0 <= j < i && s.take(i)[j] == s[i];
         assert(s[j] == s[i]);
-    }
-}
-
-/// `v` with `p` in its place in ascending order.
-fn insert_ascending(v: &[PanelId], p: PanelId) -> (r: Vec<PanelId>)
-    requires
-        ascending(v@),
-        !v@.contains(p),
-    ensures
-        ascending(r@),
-        forall|cur: PanelId| r@.contains(cur) <==> v@.contains(cur) || cur == p,
-{
-    let mut r: Vec<PanelId> = Vec::new();
-    let mut placed = false;
-    let mut i: usize = 0;
-    while i < v.len()
-        invariant
-            i <= v@.len(),
-            ascending(v@),
-            !v@.contains(p),
-            ascending(r@),
-            forall|cur: PanelId|
-                r@.contains(cur) <==> v@.take(i as int).contains(cur) || (placed && cur == p),
-            i < v@.len() && r@.len() > 0 ==> r@.last().spec_raw() < v@[i as int].spec_raw(),
-            !placed && r@.len() > 0 ==> r@.last().spec_raw() < p.spec_raw(),
-        decreases v@.len() - i,
-    {
-        let cur = v[i];
-        proof {
-            assert(v@.take(i as int + 1) =~= v@.take(i as int).push(cur));
-            lemma_push_contains(v@.take(i as int), cur);
-            assert(v@.contains(cur));
-        }
-        if !placed && p.raw() < cur.raw() {
-            proof {
-                lemma_ascending_push(r@, p);
-                lemma_push_contains(r@, p);
-            }
-            r.push(p);
-            placed = true;
-        }
-        proof {
-            lemma_ascending_push(r@, cur);
-            lemma_push_contains(r@, cur);
-            if !placed {
-                assert(cur != p);
-                assert(cur.spec_raw() != p.spec_raw());
-            }
-            if i + 1 < v@.len() {
-                assert(v@[i as int].spec_raw() < v@[i + 1].spec_raw());
-            }
-        }
-        r.push(cur);
-        i += 1;
-    }
-    if !placed {
-        proof {
-            lemma_ascending_push(r@, p);
-            lemma_push_contains(r@, p);
-        }
-        r.push(p);
-    }
-    proof {
-        assert(v@.take(v@.len() as int) =~= v@);
-    }
-    r
-}
-
-/// The panels a save of `a` leaves out, lowest `PanelId` first (LT-53).
-fn previews(a: &Arena) -> (r: Vec<PanelId>)
-    requires
-        a.repr_ok(),
-    ensures
-        leaves_out(a@, r@),
-{
-    let ids = a.panel_ids();
-    let mut out: Vec<PanelId> = Vec::new();
-    let mut i: usize = 0;
-    while i < ids.len()
-        invariant
-            i <= ids@.len(),
-            a.repr_ok(),
-            ids@.no_duplicates(),
-            forall|p: PanelId| ids@.contains(p) <==> a@.info.contains_key(p),
-            ascending(out@),
-            forall|p: PanelId|
-                out@.contains(p) <==> ids@.take(i as int).contains(p) && left_out(a@, p),
-        decreases ids@.len() - i,
-    {
-        let p = ids[i];
-        proof {
-            lemma_not_before(ids@, i as int);
-        }
-        let mark = a.panel_mark(p);
-        let facts = a.panel_facts(p);
-        let lo = match mark {
-            Some((_, OpenedAs::Preview)) => !matches!(facts.role, PanelRole::Start),
-            _ => false,
-        };
-        if lo {
-            proof {
-                assert(!out@.contains(p));
-            }
-            out = insert_ascending(out.as_slice(), p);
-        }
-        i += 1;
-    }
-    proof {
-        assert(ids@.take(ids@.len() as int) =~= ids@);
-    }
-    out
-}
-
-// ---------------------------------------------------------------------
-// The body of `describe`: closing the previews.
-// ---------------------------------------------------------------------
-/// The focus history plays no part in the core, the marks or the links.
-proof fn lemma_mru_free(c: LayoutModel, mru: Seq<NodeId>)
-    requires
-        c.wf(),
-    ensures
-        (LayoutModel { mru, ..c }).core(),
-        (LayoutModel { mru, ..c }).marks_wf(),
-        (LayoutModel { mru, ..c }).links_wf(),
-{
-    reveal(LayoutModel::tree_wf);
-    reveal(LayoutModel::panels_core);
-    reveal(LayoutModel::marks_unique);
-    reveal(LayoutModel::marks_wf);
-    reveal(LayoutModel::links_wf);
-    let x = LayoutModel { mru, ..c };
-    assert forall|n: NodeId| #[trigger] x.nodes.contains_key(n) implies x.node_wf(n) by {
-        assert(c.node_wf(n));
-    }
-    assert forall|p: PanelId| #[trigger] x.info.contains_key(p) implies x.panel_core(p) by {
-        assert(c.panel_core(p));
-    }
-    assert forall|p: PanelId| #[trigger] x.info.contains_key(p) implies x.mark_ok(p) by {
-        assert(c.mark_ok(p));
-    }
-    assert forall|l: Link| #[trigger] x.links.contains(l) implies x.link_ok(l) by {
-        assert(c.link_ok(l));
-    }
-}
-
-/// A close whose focus history is then pinned as a save pins it is still
-/// a close by `close`'s rules (LT-4), with the history a save takes.
-proof fn lemma_repinned(
-    c: LayoutModel,
-    c2: LayoutModel,
-    c3: LayoutModel,
-    p: PanelId,
-    next: nat,
-    key: ContextKey,
-    start: Option<PanelId>,
-)
-    requires
-        c.wf(),
-        c2.wf(),
-        c.info.contains_key(p),
-        close_post(c, c2, p, next, key, start),
-        close_frame(c, c2, p),
-        c3 == ({
-            let x = LayoutModel { mru: c.mru, ..c2 };
-            LayoutModel {
-                focus: c2.focus,
-                zoomed: zoom_after(x, c2.focus),
-                mru: mru_after(x, c2.focus),
-                dock_visibility: shown_for(x, c2.focus),
-                ..x
-            }
-        }),
-    ensures
-        close_post(c, c3, p, next, key, start),
-        close_frame(c, c3, p),
-        c3.mru == history_after(c, c3),
-{
-    let f = c2.focus;
-    let x = LayoutModel { mru: c.mru, ..c2 };
-    assert(shown_for(x, f) == c2.dock_visibility);
-    assert(zoom_after(x, f) == c2.zoomed);
-    assert(c3 == LayoutModel { mru: c3.mru, ..c2 });
-    let g = c.info[p].group;
-    c.lemma_panel(p);
-    if empties_group(c, p) {
-        lemma_repaired_agree(c3, c2, c.links, Some(g), repair_target(c, c2, g), true);
-        assert(repair_target(c, c3, g) == repair_target(c, c2, g));
-        assert(focus_after_removal(c, c3, g) == focus_after_removal(c, c2, g));
-    } else {
-        lemma_repaired_agree(c3, c2, c.links, None, None, true);
-        let pred = live_other(c2.nodes, f);
-        assert(f == c.focus);
-        assert(c.mru[0] == f);
-        assert forall|i: int| 1 <= i < c.mru.len() implies pred(#[trigger] c.mru[i]) by {
-            assert(c.is_group(c.mru[i]));
-            assert(c.mru[i] != c.mru[0]);
-            if c.mru[i] != g {
-                assert(c2.is_group(c.mru[i]));
-            }
-        }
-        lemma_keep_drop_first(c.mru, pred);
-        assert(c3.mru =~= c.mru);
-    }
-}
-
-/// A close of the next victim is not refused: it is a panel of the
-/// arrangement, not a start panel, and the centre's last panel only while
-/// no start panel has been made, when the counter is not spent.
-proof fn lemma_close_cannot_fail(
-    m: LayoutModel,
-    c: LayoutModel,
-    victims: Seq<PanelId>,
-    k: int,
-    next0: nat,
-    nextk: nat,
-    key: ContextKey,
-    e: EditError,
-)
-    requires
-        m.wf(),
-        leaves_out(m, victims),
-        0 <= k < victims.len(),
-        kept_upto(m, c, victims, k, next0, nextk, key),
-        c.wf(),
-        c.info.contains_key(victims[k]),
-        next0 < u64::MAX,
-        close_err(c, victims[k], nextk, e),
-    ensures
-        false,
-{
-    let p = victims[k];
-    assert(victims.contains(p));
-    assert(m.info.contains_key(p) && left_out(m, p));
-    assert(c.info[p].facts == m.info[p].facts);
-    if e is Exhausted {
-        assert(nextk == next0 + 1);
-        let g = c.info[p].group;
-        let q0 = choose|q: PanelId| #[trigger] c.info.contains_key(q) && !m.info.contains_key(q);
-        c.lemma_panel(q0);
-        c.lemma_panel(p);
-        assert(c.info[q0].facts.role is Start);
-        lemma_centre_root_holds(c, g, q0);
-        assert(c.tabs(g).len() == 1);
-        assert(c.tabs(g).contains(p));
-        assert(q0 == p);
-    }
-}
-
-/// Closes each of `victims` in order, by `close`'s rules, and pins the
-/// focus history after each as a save does (LT-53). Returns the panel
-/// counter afterwards and the trace of the closes.
-fn close_victims(
-    a: &mut Arena,
-    victims: &[PanelId],
-    next: u64,
-    key: ContextKey,
-    Ghost(m): Ghost<LayoutModel>,
-) -> (r: Ghost<(nat, CloseTrace)>)
-    requires
-        old(a).repr_ok(),
-        old(a)@ == m,
-        m.wf(),
-        m.panels_below(next as nat),
-        next < u64::MAX,
-        leaves_out(m, victims@),
-    ensures
-        final(a).repr_ok(),
-        final(a)@.wf(),
-        final(a)@.dock_size == m.dock_size,
-        final(a)@.panels_below(r@.0),
-        saves_in_order(r@.1, m, final(a)@, victims@, next as nat, r@.0, key),
-        kept_upto(m, final(a)@, victims@, victims@.len() as int, next as nat, r@.0, key),
-{
-    let mut np = next;
-    let ghost mut t = CloseTrace { mids: seq![m], starts: Seq::empty(), nexts: seq![next as nat] };
-    let mut i: usize = 0;
-    proof {
-        assert(victims@.take(0) =~= Seq::<PanelId>::empty());
-    }
-    while i < victims.len()
-        invariant
-            i <= victims@.len(),
-            m.wf(),
-            m.panels_below(next as nat),
-            next < u64::MAX,
-            leaves_out(m, victims@),
-            a.repr_ok(),
-            a@.wf(),
-            a@.panels_below(np as nat),
-            a@.dock_size == m.dock_size,
-            trace_upto(t, m, a@, victims@, i as int, next as nat, np as nat, key),
-            forall|j: int| 0 <= j < i ==> #[trigger] history_step(t, j),
-            kept_upto(m, a@, victims@, i as int, next as nat, np as nat, key),
-        decreases victims@.len() - i,
-    {
-        let p = victims[i];
-        let ghost c = a@;
-        proof {
-            assert(victims@.contains(p));
-            assert(!victims@.take(i as int).contains(p)) by {
-                if victims@.take(i as int).contains(p) {
-                    let j = choose|j: int| 0 <= j < i && victims@.take(i as int)[j] == p;
-                    assert(victims@[j] == p);
-                    assert(victims@[j].spec_raw() < victims@[i as int].spec_raw());
-                }
-            }
-            assert(c.info.contains_key(p));
-        }
-        let prev = a.mru();
-        let res = a.close_op(p, np, key);
-        proof {
-            if res is Err {
-                lemma_close_cannot_fail(
-                    m,
-                    c,
-                    victims@,
-                    i as int,
-                    next as nat,
-                    np as nat,
-                    key,
-                    res->Err_0,
-                );
-            }
-        }
-        if let Ok(out) = res {
-            let ghost c2 = a@;
-            proof {
-                lemma_mru_free(c2, prev@);
-            }
-            a.set_mru(prev);
-            let f = a.focus();
-            a.focus_set(f);
-            let ghost c3 = a@;
-            proof {
-                lemma_repinned(c, c2, c3, p, np as nat, key, out.start);
-                lemma_kept_step(
-                    m,
-                    c,
-                    c3,
-                    victims@,
-                    i as int,
-                    next as nat,
-                    np as nat,
-                    key,
-                    out.start,
-                );
-                let t2 = CloseTrace {
-                    mids: t.mids.push(c3),
-                    starts: t.starts.push(out.start),
-                    nexts: t.nexts.push(np as nat + made(out.start)),
-                };
-                assert forall|j: int| 0 <= j < i + 1 implies #[trigger] close_step(
-                    t2,
-                    victims@,
-                    key,
-                    j,
-                ) by {
-                    if j < i {
-                        assert(close_step(t, victims@, key, j));
-                    }
-                }
-                assert forall|j: int| 0 <= j < i + 1 implies #[trigger] history_step(t2, j) by {
-                    if j < i {
-                        assert(history_step(t, j));
-                    }
-                }
-                t = t2;
-            }
-            if out.start.is_some() {
-                np += 1;
-            }
-        }
-        i += 1;
-    }
-    Ghost((np as nat, t))
-}
-
-/// Writes each panel's mark as a save keeps it (LT-53): a thread mark of
-/// `o`, the arrangement the save began from, while its timeline is still
-/// here, and no other.
-fn save_marks(a: &mut Arena, o: &Arena)
-    requires
-        old(a).repr_ok(),
-        o.repr_ok(),
-    ensures
-        final(a).repr_ok(),
-        final(a)@ == (LayoutModel {
-            info: IMap::new(
-                |q: PanelId| old(a)@.info.contains_key(q),
-                |q: PanelId|
-                    PanelInfoModel { opened_by: saved_mark(o@, old(a)@, q), ..old(a)@.info[q] },
-            ),
-            ..old(a)@
-        }),
-{
-    let ghost m2 = a@;
-    let ids = a.panel_ids();
-    let mut i: usize = 0;
-    while i < ids.len()
-        invariant
-            i <= ids@.len(),
-            a.repr_ok(),
-            o.repr_ok(),
-            ids@.no_duplicates(),
-            forall|p: PanelId| ids@.contains(p) <==> m2.info.contains_key(p),
-            a@ == (LayoutModel { info: a@.info, ..m2 }),
-            a@.info.dom() == m2.info.dom(),
-            forall|q: PanelId| #[trigger]
-                m2.info.contains_key(q) ==> a@.info[q] == (if ids@.take(i as int).contains(q) {
-                    PanelInfoModel { opened_by: saved_mark(o@, m2, q), ..m2.info[q] }
-                } else {
-                    m2.info[q]
-                }),
-        decreases ids@.len() - i,
-    {
-        let q = ids[i];
-        proof {
-            lemma_not_before(ids@, i as int);
-        }
-        let mark = if o.has_panel(q) {
-            match o.panel_mark(q) {
-                Some((timeline, OpenedAs::Thread)) => if a.has_panel(timeline) {
-                    Some((timeline, OpenedAs::Thread))
-                } else {
-                    None
-                },
-                _ => None,
-            }
-        } else {
-            None
-        };
-        proof {
-            assert(mark == saved_mark(o@, m2, q));
-        }
-        a.table_set_mark(q, mark);
-        proof {
-            assert(a@.info.dom() =~= m2.info.dom());
-        }
-        i += 1;
-    }
-    proof {
-        assert(ids@.take(ids@.len() as int) =~= ids@);
-        assert(a@.info =~= IMap::new(
-            |q: PanelId| m2.info.contains_key(q),
-            |q: PanelId| PanelInfoModel { opened_by: saved_mark(o@, m2, q), ..m2.info[q] },
-        ));
-    }
-}
-
-/// The visibility dock `r` is saved with (LT-53, [`saved_visibility`]).
-fn saved_vis(a: &Arena, o: &Arena, r: Region, fr: Region) -> (v: Visibility)
-    requires
-        r !is Centre,
-        fr == a@.nodes[a@.focus].region,
-    ensures
-        v == saved_visibility(o@, a@, r),
-{
-    if o.root(r).is_some() && a.root(r).is_none() {
-        Visibility::Hidden
-    } else {
-        let own = o.dock_visibility(r);
-        if fr.same(r) {
-            match own {
-                Visibility::Hidden => Visibility::Shown,
-                _ => own,
-            }
-        } else {
-            own
-        }
-    }
-}
-
-/// Writes each dock's visibility as a save keeps it, and clears the zoom
-/// (LT-53).
-fn save_docks(a: &mut Arena, o: &Arena)
-    requires
-        old(a).repr_ok(),
-        old(a)@.nodes.contains_key(old(a)@.focus),
-    ensures
-        final(a).repr_ok(),
-        final(a)@ == (LayoutModel {
-            dock_visibility: IMap::new(
-                |r: Region| r !is Centre,
-                |r: Region| saved_visibility(o@, old(a)@, r),
-            ),
-            zoomed: None,
-            ..old(a)@
-        }),
-{
-    let ghost m2 = a@;
-    proof {
-        (*a).lemma_dock_domains();
-    }
-    let fr = a.region(a.focus());
-    let vl = saved_vis(a, o, Region::Left, fr);
-    let vr = saved_vis(a, o, Region::Right, fr);
-    let vb = saved_vis(a, o, Region::Bottom, fr);
-    a.set_dock_visibility(Region::Left, vl);
-    a.set_dock_visibility(Region::Right, vr);
-    a.set_dock_visibility(Region::Bottom, vb);
-    a.set_zoomed(None);
-    proof {
-        assert(a@.dock_visibility =~= IMap::new(
-            |r: Region| r !is Centre,
-            |r: Region| saved_visibility(o@, m2, r),
-        ));
     }
 }
 
@@ -3101,6 +1483,10 @@ spec fn panel_spec(t: Tables, s: LayoutModel, p: PanelId) -> PanelDesc {
             Some((o, OpenedAs::Thread)) => Some(pref(t, s, o)),
             _ => None,
         },
+        preview_of: match s.info[p].opened_by {
+            Some((o, OpenedAs::Preview)) => Some(pref(t, s, o)),
+            _ => None,
+        },
     }
 }
 
@@ -3252,7 +1638,9 @@ fn write_panel(a: &Arena, t: &Tables, p: PanelId) -> (out: PanelDesc)
         Some((timeline, OpenedAs::Thread)) => Some(panel_ref_at(a, t, timeline)),
         _ => None,
     };
-    PanelDesc { facts, group, thread_of }
+    // A stub (D71): the verus-prover writes how a preview mark is written.
+    // It writes none, which `panel_spec` refuses for a preview.
+    PanelDesc { facts, group, thread_of, preview_of: None }
 }
 
 fn write_region(a: &Arena, t: &Tables, r: Region) -> (out: RegionDesc)
@@ -3863,8 +2251,6 @@ spec fn write_ok(t: Tables, s: LayoutModel) -> bool {
     &&& forall|r: Region| #[trigger] s.dock_visibility.contains_key(r) <==> r !is Centre
     &&& forall|r: Region| r !is Centre ==> #[trigger] s.dock_size[r] <= u32::MAX
     &&& s.zoomed is None
-    &&& forall|q: PanelId| #[trigger]
-        s.info.contains_key(q) ==> !is_preview_mark(s.info[q].opened_by)
 }
 
 /// The description's tables are the writers' tables, so it numbers as they
@@ -3974,7 +2360,6 @@ proof fn lemma_panel_model(t: Tables, s: LayoutModel, links: Seq<LinkDesc>, p: P
     lemma_nidx(t, s, s.info[p].group);
     reveal(LayoutModel::marks_wf);
     assert(s.mark_ok(p));
-    assert(!is_preview_mark(s.info[p].opened_by));
     if let Some((o, kind)) = s.info[p].opened_by {
         lemma_pidx(t, s, o);
         assert(region_desc(d, s.panel_region(o)) == region_spec(t, s, s.panel_region(o)));

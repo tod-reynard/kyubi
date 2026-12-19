@@ -20,6 +20,8 @@ use super::model::*;
 #[cfg(verus_only)]
 use super::ops::*;
 #[cfg(verus_only)]
+use super::repair::live_other;
+#[cfg(verus_only)]
 use super::reshape::*;
 #[cfg(verus_only)]
 use super::util::*;
@@ -114,6 +116,41 @@ pub open spec fn closes_in_order(
     key: ContextKey,
 ) -> bool {
     trace_upto(t, m, m2, victims, victims.len() as int, next, next2, key) && m2.wf()
+}
+
+/// The focus history after a close took `c` to `c2` (LT-8): the group
+/// that then has focus, followed by the earlier entries that are still
+/// tab groups, in their order.
+pub open spec fn history_after(c: LayoutModel, c2: LayoutModel) -> Seq<NodeId> {
+    seq![c2.focus] + keep(c.mru, live_other(c2.nodes, c2.focus))
+}
+
+/// Step `i` of trace `t` leaves the focus history as [`history_after`]
+/// says. `close`'s own statement (LT-4) is silent on the history when a
+/// group goes, and where focus lands next is read from it.
+pub open spec fn history_step(t: CloseTrace, i: int) -> bool {
+    t.mids[i + 1].mru == history_after(t.mids[i], t.mids[i + 1])
+}
+
+/// LT-50 (D110): trace `t` drops each of `victims`, in order, from the
+/// arrangement `m` to `m2`, as `close` closes a panel (LT-4): a group left
+/// empty is removed and its weight goes to its sibling, a dock left empty
+/// has no tree and is hidden, the centre's last panel is replaced by a
+/// start panel, the links are repaired (LT-18), a mark that named a
+/// dropped panel is cleared (WF-12), and focus leaves a removed group as
+/// LT-4 says. The focus history follows each step ([`history_step`]).
+/// Until 2026-12-18 this was a save's rule for previews (LT-53).
+pub open spec fn drops_in_order(
+    t: CloseTrace,
+    m: LayoutModel,
+    m2: LayoutModel,
+    victims: Seq<PanelId>,
+    next: nat,
+    next2: nat,
+    key: ContextKey,
+) -> bool {
+    &&& closes_in_order(t, m, m2, victims, next, next2, key)
+    &&& forall|i: int| 0 <= i < victims.len() ==> #[trigger] history_step(t, i)
 }
 
 /// LT-4: the closed-list entries the first `k` steps of trace `t` record,

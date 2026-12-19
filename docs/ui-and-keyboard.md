@@ -408,8 +408,10 @@ panel like any other ([Focus rules](#focus-rules)).
 scroll the preview half a page down and up without focusing it. A `p` on
 a room that is already open only reveals that panel
 ([Where an open lands](#where-an-open-lands), rule 1). Previews are
-never saved: a layout written while one is open leaves it out
-([Persistence](#persistence)).
+saved as previews, with their mark
+([D110](architecture.md#decision-records),
+[Persistence](#persistence)); until 2026-12-18 a saved layout left them
+out.
 
 ### Threads beside their timeline
 
@@ -1041,15 +1043,17 @@ nested, not an arena, so files are readable:
   is not registered, for example because its feature module is compiled
   out or disabled, loads as an "unavailable view" placeholder that keeps
   the spec. Re-enabling the module restores the panel. A spec that names
-  an `acct-id` not in the registry, or a room its account has left,
-  loads as an "unavailable context" placeholder. It is never rebound to
-  another account
-  ([Panel chrome and empty states](#panel-chrome-and-empty-states)).
-- **What is not saved.** Previews are left out of every save. Zoom, the
-  closed-panel list, the jump list and the undo history live only for
-  the session. A thread panel's `Thread` mark is saved as an
-  `"opened_by"` path to its timeline, so after a restart the next `t`
-  still replaces it.
+  an `acct-id` not in the registry or not at home in the window's
+  profile, or a room its account no longer has, is dropped as `close`
+  drops a panel, and the rest loads
+  ([D110](architecture.md#decision-records), Q267). It is never rebound
+  to another account.
+- **What is not saved.** Zoom, the closed-panel list, the jump list and
+  the undo history live only for the session. Everything on screen is
+  saved, previews included (D110). A thread panel's `Thread` mark is
+  saved as an `"opened_by"` path to its timeline, and a preview's mark
+  as a `"preview_of"` path to its navigation panel, so after a restart
+  the next `t`, or the next preview, still replaces it.
 - **Per-window session.** Each window's layout, `mru` and profile name
   are saved, debounced, after every edit and at exit. At startup each
   window reopens with its last layout
@@ -1088,6 +1092,125 @@ nested, not an arena, so files are readable:
   stored with the account's encrypted data, one per context
   ([The composer](#the-composer);
   [privacy-and-security.md](privacy-and-security.md#at-rest)).
+
+*Built, 2026-12-18, the per-window session (D110), reworked the same day
+after its shell review (D90), and again on 2026-12-19 after the
+re-review.* The file form is `kyubi-ui`'s `workspace::session_file`.
+Which panel is shown, kept, waits or is dropped, and when saving is on,
+are plain functions in `workspace::session_plan`, tested on their own
+until they move into the core ([TODO.md](../TODO.md), "Saved window
+layouts"). The sealed file, its rejected copies, its one writer and the
+actor commands that turn room and thread keys into Matrix IDs and back
+are in `kyubi-matrix` (`storage::windows`, `account::layouts`,
+`account::saved`). Where it differs from the above:
+
+- **The form.** The top level is `{ "version": 1, "windows": [ … ] }`,
+  one entry per window (one window today). A window entry holds the
+  example's `regions`, `links`, `focus` and `mru`, and `"profile"`, the
+  profile's name, left out for the default profile. A panel holds
+  `"view"` (its snapshot name), `"role"` (`start`, `navigation`,
+  `timeline` or `other`), `"account"` (an `acct-id`), `"room"`,
+  `"thread"` (the root's event ID), and its mark as `"opened_by"` or
+  `"preview_of"`. The role lets a build that lacks the view still load
+  the panel with the role its marks and links need; a file without it
+  takes the role from the marks and links that name the panel. A
+  navigation panel's account set is not written: the built navigator
+  spans every account, and `"accounts": "all"` is not read. The fields
+  this build does not read of every panel it restores, whether made as
+  it is, kept as a placeholder or shown again after its account
+  answered, and every window after the first, are written back
+  unchanged. Fields it does not read above panel level (of a window
+  entry, a region, a group of tabs, a split or a split's child) are not
+  kept: a save writes those entries from what this build knows.
+- **What the core is asked, and when.** The registry's rows are listed
+  before any account's keys are read, so a keyring that waits for the
+  user does not hold the restore back; each account's user ID and its
+  real state come after its keys are read. Once the rows are listed, in
+  the same turn and before the user can edit, the file's first window
+  goes through `normalize_weights` and then `restore_session_within`,
+  the checked loader, with the window's profile, the registry's homes
+  and the list of panels the core drops: those whose `acct-id` is not in
+  the registry. Every room and thread panel of an account that is here
+  loads as a placeholder with its view's role and its account, holding
+  its file entry. Then each account with such a panel is asked, through
+  its own actor alone, which of those rooms and threads it still has
+  (D11), and each answer is taken on its own as it comes. An actor
+  answers only once its room list is complete in this run: the room list
+  service running, and the store holding at least the server's count of
+  every room (matrix-sdk-ui 0.20.0 keeps the list's own loading state
+  private). A store that held rooms before the run may reach the count
+  sooner; the rooms a saved layout names were in it then. Until then it
+  holds the question, and every question held is answered once, at that
+  moment, so a room a sync has not listed yet is never called gone. An
+  answer that names fewer rooms than were asked leaves the rest waiting;
+  it never closes them. Placeholders of the same room, view and account,
+  as a room split in two panels, share one context and one entry, and
+  are shown or closed together. A panel whose room the account has is
+  shown under the same panel and context: the shell moves the
+  placeholder's context to the view's table and asks the actor for what
+  it shows, and the core is not called, so focus, the layout's revision
+  and undo are unchanged. A panel whose room the account no longer has
+  (not joined, invited or knocked, or the ID does not parse) is closed
+  through the core's `close`, which records it in the closed-panel list
+  and undo as any close does ([TODO.md](../TODO.md), "Saved window
+  layouts", for a drop that records nothing); focus moves only if it was
+  on that panel. Each save asks `describe`. The core cannot give a panel
+  another context, so a room the user opens while its placeholder waits
+  gets a context of its own, and once the answer comes two panels show
+  the room. Every lookup of a room's context gives the lowest key a
+  panel shows, so a later open of the room focuses one of them and makes
+  nothing.
+- **Kept as written.** A panel whose view this build does not have, a
+  room or thread panel whose account has not answered, and a panel this
+  build cannot open again from the file show an "unavailable view"
+  placeholder. It keeps the file's entry, and every save writes it back
+  unchanged, with its marks, so the panel returns once the view exists
+  or the account answers. It names its account, if that account is here,
+  so the account's removal or move to another profile closes it as it
+  closes the account's other panels. A panel shown again is saved with
+  the IDs it was restored from, so a save after a restore, the one at
+  quit included, never writes a room panel with less than it was read
+  with. An account that drops the question (paused, locked, stopped) is
+  asked again when it next syncs; one that is offline holds it, and its
+  panels wait, until a sync completes its room list. A waiting panel
+  closed and brought back (reopened, or by a jump) after its account
+  answered is asked about again.
+- **Threads.** A thread panel or thread list whose account has the room
+  while the threads feature is off for it waits, and is shown when the
+  feature comes on for that account.
+- **When it is saved.** No save is made before the file is read, so the
+  layout a window starts with never overwrites it. After an edit the
+  save waits one second for the next edit. The window also saves when it
+  closes (its close button or Alt+F4) and at quit, with the names
+  already known, since GPUI gives quit handlers 200 ms; a panel opened
+  in this run whose room was never named is saved without it and kept as
+  a placeholder at the next start. Every write goes through the account
+  manager's one writer, in the order asked: a write that a later one has
+  replaced before it runs is skipped, so an older layout never lands
+  after a newer one. A set-aside and the save after it are queued in the
+  same turn, so no save, the one at quit included, lands before the
+  set-aside; if the set-aside fails, the writer refuses every later
+  write and saving stops for the run.
+- **No restore and no saving.** When the registry could not be listed or
+  was set aside at start, when the accounts were already listed once in
+  this run (a second listing gives no answer), or the file could not be
+  read for a reason other than its seal (an I/O error, which may pass),
+  the window is neither restored nor saved in this run, and the log says
+  why (`LAYOUT_SAVE_SKIPPED`).
+- **Not rebuilt.** Space browsers, single-event panels and source panels
+  are saved by view and account only and come back as placeholders
+  ([TODO.md](../TODO.md), "Saved window layouts").
+- **Rejected files.** The file is set aside as `windows.enc.rejected-N`,
+  numbered after the highest copy there, the three newest kept, when it
+  does not open (`unreadable`), does not parse (`unparsed`), or loads
+  with a panel dropped or a region replaced (`not_as_written`). A file
+  whose panels are only kept, closed by an account's answer, or dropped
+  because their account is no longer in the registry, is not set aside:
+  a removed account's panels have nothing to keep, and a copy would
+  bring its room IDs back. The log names the reason, never the file's
+  contents. When an account's removal finishes, every rejected copy is
+  deleted, since a copy may name its rooms; `windows.enc` loses the
+  account's panels with the next save.
 
 ### Reconcile into GPUI entities
 

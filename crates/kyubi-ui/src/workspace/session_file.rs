@@ -1,0 +1,968 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The file form of the windows' saved layouts, the plaintext of
+//! `<data>/session/windows.enc` (D110;
+//! [ui-and-keyboard.md, Persistence](../../../../docs/ui-and-keyboard.md#persistence)),
+//! and its converters to and from the core's [`LayoutDesc`].
+//!
+//! The form is nested, not an arena, so a file is readable once opened: a
+//! region holds its tree, a split its children with their weights, a tab
+//! group its panels. A panel is named by its view's name and its context,
+//! by `acct-id` and by Matrix ID, which exist only inside the sealed file.
+//! Marks, links, focus and the focus history name panels and nodes by path:
+//! the region, the child indices from its root, and a panel's tab index.
+//!
+//! Parsing is total: bytes that are not a file of this form are an error,
+//! never a panic, and the error carries no part of the input. Converting a
+//! parsed file into a description is total too: a path that names nothing
+//! becomes an index the core's loader refuses, and every decision about
+//! what is well formed, and what a load keeps or drops, is the core's
+//! `restore_session_within` (D15). The source is included by the
+//! `session_file` fuzz target, so it depends on `kyubi-core`, `serde` and
+//! `serde_json` alone.
+//!
+//! A panel's entry keeps what this build does not read: its unknown fields
+//! are kept with it ([`Extra`]) and written back, and each entry names its
+//! role, so that a view this build does not have still carries the marks
+//! and links that name it. The windows after the first are kept as they
+//! were read ([`parse_first`], [`write_windows`]).
+
+use std::collections::HashMap;
+
+use kyubi_core::layout::{
+    Axis, ContextKey, LayoutDesc, LinkDesc, NodeDesc, NodeRef, PanelAccounts, PanelDesc,
+    PanelFacts, PanelRef, PanelRole, Region, RegionDesc, Visibility, normalize_weights,
+};
+use serde::{Deserialize, Serialize};
+
+/// The form's version; a file of another is not read.
+pub(crate) const VERSION: u32 = 1;
+
+/// The windows' saved layouts: one entry per window, in the order the
+/// windows were opened.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct WindowsFile {
+    /// [`VERSION`].
+    pub(crate) version: u32,
+    /// The windows.
+    pub(crate) windows: Vec<WindowFile>,
+}
+
+/// One window's layout.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct WindowFile {
+    /// The window's profile, by name; none for the default profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) profile: Option<String>,
+    /// Its four regions.
+    pub(crate) regions: RegionsFile,
+    /// Its links.
+    #[serde(default)]
+    pub(crate) links: LinksFile,
+    /// The focused node.
+    pub(crate) focus: NodePath,
+    /// The focus history, most recent first; none for the loader's
+    /// default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) mru: Option<Vec<NodePath>>,
+}
+
+/// The four regions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct RegionsFile {
+    /// The centre.
+    pub(crate) centre: RegionFile,
+    /// The left dock.
+    pub(crate) left: RegionFile,
+    /// The right dock.
+    pub(crate) right: RegionFile,
+    /// The bottom dock.
+    pub(crate) bottom: RegionFile,
+}
+
+/// One region: a dock's visibility and size, and its tree; a dock with no
+/// tree is empty.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct RegionFile {
+    /// Whether it is drawn.
+    pub(crate) visibility: VisibilityFile,
+    /// Its size, in em for a side dock and in lines for the bottom one.
+    pub(crate) size: u32,
+    /// Its tree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) root: Option<NodeFile>,
+}
+
+/// A region's visibility.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum VisibilityFile {
+    /// Drawn.
+    Shown,
+    /// Not drawn.
+    Hidden,
+    /// Drawn while focused.
+    AutoHide,
+}
+
+/// A node of a tree.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum NodeFile {
+    /// A split.
+    Split(SplitFile),
+    /// A tab group.
+    Tabs(TabsFile),
+}
+
+/// A split and its children.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SplitFile {
+    /// Its axis.
+    pub(crate) axis: AxisFile,
+    /// Its children, each with its weight.
+    pub(crate) children: Vec<ChildFile>,
+}
+
+/// A split's axis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum AxisFile {
+    /// Children side by side.
+    Horizontal,
+    /// Children one above the other.
+    Vertical,
+}
+
+/// One child of a split.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ChildFile {
+    /// Its weight.
+    pub(crate) weight: u32,
+    /// The child.
+    pub(crate) node: NodeFile,
+}
+
+/// A tab group and its panels.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct TabsFile {
+    /// The active tab's index.
+    pub(crate) active: usize,
+    /// Whether the group is collapsed to its tab bar.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) collapsed: bool,
+    /// Its panels, in tab order.
+    pub(crate) panels: Vec<PanelFile>,
+}
+
+/// A panel: its view, its role, its context, and its mark.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct PanelFile {
+    /// The view's name, as snapshots name it.
+    pub(crate) view: String,
+    /// The role the core gives its view; what a build that does not have
+    /// the view loads it with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) role: Option<RoleFile>,
+    /// The account its context names, by `acct-id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) account: Option<String>,
+    /// The room its context names, by room ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) room: Option<Id>,
+    /// The thread its context names, by its root's event ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) thread: Option<Id>,
+    /// For a thread panel, the timeline it was opened from, which the next
+    /// thread opened there replaces it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) opened_by: Option<PanelPath>,
+    /// For a preview, the navigation panel whose preview it is (D110).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) preview_of: Option<PanelPath>,
+    /// The fields this build does not read, written back as they were.
+    #[serde(flatten)]
+    pub(crate) rest: Extra,
+}
+
+/// A panel's role, as the file names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RoleFile {
+    /// The centre's start panel.
+    Start,
+    /// A view that lists things to open.
+    Navigation,
+    /// A room or thread timeline.
+    Timeline,
+    /// Any other view.
+    Other,
+}
+
+impl RoleFile {
+    /// The file's name for `role`.
+    #[must_use]
+    pub(crate) fn of(role: PanelRole) -> Self {
+        match role {
+            PanelRole::Start => Self::Start,
+            PanelRole::Navigation => Self::Navigation,
+            PanelRole::Timeline => Self::Timeline,
+            PanelRole::Other => Self::Other,
+        }
+    }
+
+    /// The role it names.
+    #[must_use]
+    pub(crate) fn role(self) -> PanelRole {
+        match self {
+            Self::Start => PanelRole::Start,
+            Self::Navigation => PanelRole::Navigation,
+            Self::Timeline => PanelRole::Timeline,
+            Self::Other => PanelRole::Other,
+        }
+    }
+}
+
+/// The fields of an entry this build does not read, kept so that a save
+/// writes them back. They may name a context, so `Debug` prints their
+/// number only.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct Extra(pub(crate) serde_json::Map<String, serde_json::Value>);
+
+impl std::fmt::Debug for Extra {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Extra({} fields)", self.0.len())
+    }
+}
+
+/// A room ID or event ID, which only the sealed file holds. Its `Debug`
+/// prints none.
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct Id(pub(crate) String);
+
+impl std::fmt::Debug for Id {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Id(..)")
+    }
+}
+
+/// A region, by name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RegionName {
+    /// The centre.
+    Centre,
+    /// The left dock.
+    Left,
+    /// The right dock.
+    Right,
+    /// The bottom dock.
+    Bottom,
+}
+
+/// A node, by its region and the child indices from the region's root:
+/// `["centre", []]` is the centre's root.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct NodePath(pub(crate) RegionName, pub(crate) Vec<usize>);
+
+/// A panel, by its region, the child indices to its tab group and its tab
+/// index: `["left", [1], 0]`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub(crate) struct PanelPath(
+    pub(crate) RegionName,
+    pub(crate) Vec<usize>,
+    pub(crate) usize,
+);
+
+/// A window's links.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct LinksFile {
+    /// Filter links.
+    #[serde(default)]
+    pub(crate) filters: Vec<FilterFile>,
+    /// Target links; none means every navigation panel uses the default.
+    #[serde(default)]
+    pub(crate) targets: Vec<TargetFile>,
+}
+
+/// A navigation panel whose selection filters another panel.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct FilterFile {
+    /// The driving navigation panel.
+    pub(crate) driver: PanelPath,
+    /// The filtered panel.
+    pub(crate) driven: PanelPath,
+}
+
+/// A panel whose opens land in a tab group.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct TargetFile {
+    /// The navigation panel or timeline.
+    pub(crate) from: PanelPath,
+    /// The node its opens land in.
+    pub(crate) to: NodePath,
+}
+
+/// The file did not parse. It names no part of the input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ParseError {
+    /// It is not JSON of this form.
+    Form,
+    /// It is of another version.
+    Version,
+}
+
+impl std::fmt::Display for ParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Form => "the saved layouts are not of the expected form",
+            Self::Version => "the saved layouts are of another version",
+        })
+    }
+}
+
+impl std::error::Error for ParseError {}
+
+/// A description that does not make a file: a node or panel index out of
+/// range, or a node reached twice. `Layout::describe` never gives one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ShapeError;
+
+/// Parses the plaintext of the file, every window read: the tests' form;
+/// a start reads the first window alone ([`parse_first`]).
+///
+/// # Errors
+///
+/// [`ParseError::Form`] for bytes that are not a file of this form,
+/// [`ParseError::Version`] for one of another version.
+#[cfg(test)]
+pub(crate) fn parse(bytes: &[u8]) -> Result<WindowsFile, ParseError> {
+    let file: WindowsFile = serde_json::from_slice(bytes).map_err(|_json| ParseError::Form)?;
+    if file.version != VERSION {
+        return Err(ParseError::Version);
+    }
+    Ok(file)
+}
+
+/// Writes the file's plaintext, every window from its form: the tests'
+/// form; a save writes with [`write_windows`].
+///
+/// # Errors
+///
+/// [`ParseError::Form`] if serialization fails, which it does not for this
+/// form.
+#[cfg(test)]
+pub(crate) fn write(file: &WindowsFile) -> Result<Vec<u8>, ParseError> {
+    serde_json::to_vec(file).map_err(|_json| ParseError::Form)
+}
+
+/// The file with its windows left unread: what a start reads first.
+#[derive(Deserialize)]
+struct RawWindows {
+    version: u32,
+    windows: Vec<serde_json::Value>,
+}
+
+/// The windows after the first, as they were read: kept, and written back
+/// unchanged by every save of the first.
+pub(crate) type OtherWindows = Vec<serde_json::Value>;
+
+/// Parses the plaintext's first window, and keeps the others as they are.
+/// `Ok(None)` for a file of no window.
+///
+/// # Errors
+///
+/// [`ParseError::Form`] for bytes that are not a file of this form, or a
+/// first window that is not; [`ParseError::Version`] for a file of another
+/// version.
+pub(crate) fn parse_first(bytes: &[u8]) -> Result<Option<(WindowFile, OtherWindows)>, ParseError> {
+    let raw: RawWindows = serde_json::from_slice(bytes).map_err(|_json| ParseError::Form)?;
+    if raw.version != VERSION {
+        return Err(ParseError::Version);
+    }
+    let mut windows = raw.windows.into_iter();
+    let Some(first) = windows.next() else {
+        return Ok(None);
+    };
+    let first: WindowFile = serde_json::from_value(first).map_err(|_json| ParseError::Form)?;
+    Ok(Some((first, windows.collect())))
+}
+
+/// Writes the plaintext of a file whose first window is `first`, followed
+/// by `others` as they were read.
+///
+/// # Errors
+///
+/// [`ParseError::Form`] if serialization fails, which it does not for this
+/// form.
+pub(crate) fn write_windows(
+    first: &WindowFile,
+    others: &[serde_json::Value],
+) -> Result<Vec<u8>, ParseError> {
+    let first = serde_json::to_value(first).map_err(|_json| ParseError::Form)?;
+    let windows: Vec<&serde_json::Value> = std::iter::once(&first).chain(others).collect();
+    serde_json::to_vec(&serde_json::json!({ "version": VERSION, "windows": windows }))
+        .map_err(|_json| ParseError::Form)
+}
+
+/// How a window's panels and their contexts are named. The shell
+/// implements it; the converters only walk the shapes.
+pub(crate) trait Contexts {
+    /// What the file says of a panel with `facts`: its view, account, room
+    /// and thread. Its marks are left for the converter to fill in.
+    fn name(&mut self, facts: &PanelFacts) -> PanelFile;
+
+    /// The facts of the panel the file names, or the facts of one the core
+    /// is to drop, when its account is not here (D110): the converter then
+    /// lists it as unavailable. `used_as` is the role the window's marks
+    /// and links need the panel to have ([`roles_by_use`]), for a view
+    /// whose own role is not known.
+    fn facts(&mut self, panel: &PanelFile, used_as: Option<PanelRole>) -> Loaded;
+}
+
+/// What the shell makes of a panel of the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Loaded {
+    /// A panel of this window, with its facts.
+    Shown(PanelFacts),
+    /// A panel the core is to drop, with the facts it loads with until
+    /// then ([`unavailable_facts`]).
+    Unavailable(PanelFacts),
+}
+
+/// The facts given to a panel listed as unavailable, which the core's
+/// loader drops: context 0, which no view interns, and no account, with
+/// the role and `per_room` of its view, so that a mark or a link that names
+/// it holds until the drop (`desc_wf`), and the drop repairs it as `close`
+/// would.
+#[must_use]
+pub(crate) fn unavailable_facts(role: PanelRole, per_room: bool) -> PanelFacts {
+    PanelFacts {
+        context: ContextKey::new(0),
+        role,
+        accounts: PanelAccounts::NoAccount,
+        per_room,
+    }
+}
+
+/// The role each panel of `w` that a mark or a link names must have for
+/// the mark or link to hold, by its path: the panel a preview was opened
+/// from is a navigation panel, the one a thread panel was opened from a
+/// timeline, a filter's driver a navigation panel, and a target link's
+/// source a navigation panel unless something else needs it to be a
+/// timeline. What a build that does not have a view, and whose file did
+/// not name its role, loads it with.
+#[must_use]
+pub(crate) fn roles_by_use(w: &WindowFile) -> HashMap<PanelPath, PanelRole> {
+    let mut used: HashMap<PanelPath, PanelRole> = HashMap::new();
+    let mut need = |path: &PanelPath, role: PanelRole| {
+        used.entry(path.clone()).or_insert(role);
+    };
+    for region in [
+        &w.regions.centre,
+        &w.regions.left,
+        &w.regions.right,
+        &w.regions.bottom,
+    ] {
+        if let Some(root) = &region.root {
+            marks_in(root, &mut need);
+        }
+    }
+    for filter in &w.links.filters {
+        need(&filter.driver, PanelRole::Navigation);
+    }
+    for target in &w.links.targets {
+        need(&target.from, PanelRole::Navigation);
+    }
+    used
+}
+
+/// Calls `need` with the opener of every mark under `node`.
+fn marks_in(node: &NodeFile, need: &mut impl FnMut(&PanelPath, PanelRole)) {
+    match node {
+        NodeFile::Split(split) => {
+            for child in &split.children {
+                marks_in(&child.node, need);
+            }
+        }
+        NodeFile::Tabs(tabs) => {
+            for panel in &tabs.panels {
+                if let Some(opener) = &panel.opened_by {
+                    need(opener, PanelRole::Timeline);
+                }
+                if let Some(opener) = &panel.preview_of {
+                    need(opener, PanelRole::Navigation);
+                }
+            }
+        }
+    }
+}
+
+const REGIONS: [Region; 4] = [Region::Centre, Region::Left, Region::Right, Region::Bottom];
+
+fn region_name(r: Region) -> RegionName {
+    match r {
+        Region::Centre => RegionName::Centre,
+        Region::Left => RegionName::Left,
+        Region::Right => RegionName::Right,
+        Region::Bottom => RegionName::Bottom,
+    }
+}
+
+fn region_of(r: RegionName) -> Region {
+    match r {
+        RegionName::Centre => Region::Centre,
+        RegionName::Left => Region::Left,
+        RegionName::Right => Region::Right,
+        RegionName::Bottom => Region::Bottom,
+    }
+}
+
+fn visibility_file(v: Visibility) -> VisibilityFile {
+    match v {
+        Visibility::Shown => VisibilityFile::Shown,
+        Visibility::Hidden => VisibilityFile::Hidden,
+        Visibility::AutoHide => VisibilityFile::AutoHide,
+    }
+}
+
+fn visibility_of(v: VisibilityFile) -> Visibility {
+    match v {
+        VisibilityFile::Shown => Visibility::Shown,
+        VisibilityFile::Hidden => Visibility::Hidden,
+        VisibilityFile::AutoHide => Visibility::AutoHide,
+    }
+}
+
+fn region_desc(d: &LayoutDesc, r: Region) -> &RegionDesc {
+    match r {
+        Region::Centre => &d.centre,
+        Region::Left => &d.left,
+        Region::Right => &d.right,
+        Region::Bottom => &d.bottom,
+    }
+}
+
+/// Where each node and panel of a description sits in the nested form.
+#[derive(Default)]
+struct Paths {
+    nodes: HashMap<(RegionName, usize), Vec<usize>>,
+    panels: HashMap<(RegionName, usize), (Vec<usize>, usize)>,
+}
+
+impl Paths {
+    fn node(&self, n: NodeRef) -> Result<NodePath, ShapeError> {
+        let r = region_name(n.region);
+        let path = self.nodes.get(&(r, n.index)).ok_or(ShapeError)?;
+        Ok(NodePath(r, path.clone()))
+    }
+
+    fn panel(&self, p: PanelRef) -> Result<PanelPath, ShapeError> {
+        let r = region_name(p.region);
+        let (path, tab) = self.panels.get(&(r, p.index)).ok_or(ShapeError)?;
+        Ok(PanelPath(r, path.clone(), *tab))
+    }
+}
+
+/// Writes a description as a window of the file, with `profile` its
+/// profile's name. Each panel is named by `contexts`; its marks are
+/// written as paths.
+///
+/// # Errors
+///
+/// [`ShapeError`] for a description whose indices do not make a tree.
+pub(crate) fn to_file(
+    d: &LayoutDesc,
+    profile: Option<String>,
+    contexts: &mut dyn Contexts,
+) -> Result<WindowFile, ShapeError> {
+    let mut paths = Paths::default();
+    // The paths first: a mark may name a panel of a later region.
+    for r in REGIONS {
+        let rd = region_desc(d, r);
+        if let Some(root) = rd.root {
+            let mut seen = vec![false; rd.nodes.len()];
+            locate(rd, region_name(r), root, Vec::new(), &mut seen, &mut paths)?;
+        }
+    }
+    let mut regions = Vec::with_capacity(4);
+    for r in REGIONS {
+        let rd = region_desc(d, r);
+        let root = match rd.root {
+            Some(root) => Some(nest(rd, root, 0, &paths, contexts)?),
+            None => None,
+        };
+        regions.push(RegionFile {
+            visibility: visibility_file(rd.visibility),
+            size: rd.size,
+            root,
+        });
+    }
+    let mut regions = regions.into_iter();
+    let mut next = || regions.next().ok_or(ShapeError);
+    let regions = RegionsFile {
+        centre: next()?,
+        left: next()?,
+        right: next()?,
+        bottom: next()?,
+    };
+    let mut links = LinksFile::default();
+    for link in &d.links {
+        match *link {
+            LinkDesc::Filter { from, to } => links.filters.push(FilterFile {
+                driver: paths.panel(from)?,
+                driven: paths.panel(to)?,
+            }),
+            LinkDesc::Target { from, to } => links.targets.push(TargetFile {
+                from: paths.panel(from)?,
+                to: paths.node(to)?,
+            }),
+        }
+    }
+    let mru = match &d.mru {
+        Some(mru) => Some(
+            mru.iter()
+                .map(|n| paths.node(*n))
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
+        None => None,
+    };
+    Ok(WindowFile {
+        profile,
+        regions,
+        links,
+        focus: paths.node(d.focus)?,
+        mru,
+    })
+}
+
+/// Records the path of node `n` of `rd` and of everything under it.
+fn locate(
+    rd: &RegionDesc,
+    r: RegionName,
+    n: usize,
+    path: Vec<usize>,
+    seen: &mut [bool],
+    paths: &mut Paths,
+) -> Result<(), ShapeError> {
+    let visited = seen.get_mut(n).ok_or(ShapeError)?;
+    if *visited {
+        return Err(ShapeError);
+    }
+    *visited = true;
+    match rd.nodes.get(n).ok_or(ShapeError)? {
+        NodeDesc::Split { children, .. } => {
+            for (i, child) in children.iter().enumerate() {
+                let mut under = path.clone();
+                under.push(i);
+                locate(rd, r, *child, under, seen, paths)?;
+            }
+        }
+        NodeDesc::Tabs { panels, .. } => {
+            for (tab, panel) in panels.iter().enumerate() {
+                if *panel >= rd.panels.len() {
+                    return Err(ShapeError);
+                }
+                paths.panels.insert((r, *panel), (path.clone(), tab));
+            }
+        }
+    }
+    paths.nodes.insert((r, n), path);
+    Ok(())
+}
+
+/// The nested form of node `n` of `rd`, which [`locate`] walked already.
+fn nest(
+    rd: &RegionDesc,
+    n: usize,
+    depth: usize,
+    paths: &Paths,
+    contexts: &mut dyn Contexts,
+) -> Result<NodeFile, ShapeError> {
+    if depth > rd.nodes.len() {
+        return Err(ShapeError);
+    }
+    match rd.nodes.get(n).ok_or(ShapeError)? {
+        NodeDesc::Split {
+            axis,
+            children,
+            weights,
+            ..
+        } => {
+            if children.len() != weights.len() {
+                return Err(ShapeError);
+            }
+            let children = children
+                .iter()
+                .zip(weights)
+                .map(|(child, weight)| {
+                    Ok(ChildFile {
+                        weight: *weight,
+                        node: nest(rd, *child, depth + 1, paths, contexts)?,
+                    })
+                })
+                .collect::<Result<Vec<_>, ShapeError>>()?;
+            Ok(NodeFile::Split(SplitFile {
+                axis: match axis {
+                    Axis::Horizontal => AxisFile::Horizontal,
+                    Axis::Vertical => AxisFile::Vertical,
+                },
+                children,
+            }))
+        }
+        NodeDesc::Tabs {
+            panels,
+            active,
+            collapsed,
+            ..
+        } => {
+            let panels = panels
+                .iter()
+                .map(|p| {
+                    let panel = rd.panels.get(*p).ok_or(ShapeError)?;
+                    let mut named = contexts.name(&panel.facts);
+                    named.role = Some(RoleFile::of(panel.facts.role));
+                    named.opened_by = panel.thread_of.map(|t| paths.panel(t)).transpose()?;
+                    named.preview_of = panel.preview_of.map(|v| paths.panel(v)).transpose()?;
+                    Ok(named)
+                })
+                .collect::<Result<Vec<_>, ShapeError>>()?;
+            Ok(NodeFile::Tabs(TabsFile {
+                active: *active,
+                collapsed: *collapsed,
+                panels,
+            }))
+        }
+    }
+}
+
+/// A window of the file as a description for the core's loader, and the
+/// panels of it that cannot be shown here, which the loader drops. Total:
+/// a path that names no node or panel becomes an index past the end of its
+/// region's table, which the loader refuses; nothing is repaired here.
+pub(crate) fn to_desc(w: &WindowFile, contexts: &mut dyn Contexts) -> (LayoutDesc, Vec<PanelRef>) {
+    let mut tables = Tables::default();
+    let used = roles_by_use(w);
+    let regions = [
+        (RegionName::Centre, &w.regions.centre),
+        (RegionName::Left, &w.regions.left),
+        (RegionName::Right, &w.regions.right),
+        (RegionName::Bottom, &w.regions.bottom),
+    ];
+    let mut built: Vec<RegionDesc> = Vec::with_capacity(4);
+    let mut marks: Vec<(RegionName, usize, &PanelFile)> = Vec::new();
+    let mut unavailable = Vec::new();
+    for (r, file) in regions {
+        let mut rd = RegionDesc {
+            nodes: Vec::new(),
+            root: None,
+            panels: Vec::new(),
+            size: file.size,
+            visibility: visibility_of(file.visibility),
+        };
+        if let Some(root) = &file.root {
+            let mut walk = Walk {
+                region: r,
+                rd: &mut rd,
+                tables: &mut tables,
+                marks: &mut marks,
+                unavailable: &mut unavailable,
+                contexts: &mut *contexts,
+                used: &used,
+            };
+            rd_root(&mut walk, root);
+        }
+        built.push(rd);
+    }
+    // The marks name panels of any region, so they are set once every
+    // region's table is built.
+    for (r, index, panel) in marks {
+        let at = match r {
+            RegionName::Centre => 0,
+            RegionName::Left => 1,
+            RegionName::Right => 2,
+            RegionName::Bottom => 3,
+        };
+        if let Some(desc) = built.get_mut(at).and_then(|rd| rd.panels.get_mut(index)) {
+            desc.thread_of = panel.opened_by.as_ref().map(|p| tables.panel(p));
+            desc.preview_of = panel.preview_of.as_ref().map(|p| tables.panel(p));
+        }
+    }
+    let links = w
+        .links
+        .filters
+        .iter()
+        .map(|f| LinkDesc::Filter {
+            from: tables.panel(&f.driver),
+            to: tables.panel(&f.driven),
+        })
+        .chain(w.links.targets.iter().map(|t| LinkDesc::Target {
+            from: tables.panel(&t.from),
+            to: tables.node(&t.to),
+        }))
+        .collect();
+    let mru = w
+        .mru
+        .as_ref()
+        .map(|mru| mru.iter().map(|n| tables.node(n)).collect());
+    let focus = tables.node(&w.focus);
+    let mut built = built.into_iter();
+    let mut next = || {
+        built.next().unwrap_or_else(|| RegionDesc {
+            nodes: Vec::new(),
+            root: None,
+            panels: Vec::new(),
+            size: 0,
+            visibility: Visibility::Hidden,
+        })
+    };
+    let desc = LayoutDesc {
+        centre: next(),
+        left: next(),
+        right: next(),
+        bottom: next(),
+        links,
+        focus,
+        mru,
+    };
+    (desc, unavailable)
+}
+
+/// The table indices of the nodes and panels of the file, by path.
+#[derive(Default)]
+struct Tables {
+    nodes: HashMap<(RegionName, Vec<usize>), usize>,
+    panels: HashMap<(RegionName, Vec<usize>, usize), usize>,
+}
+
+impl Tables {
+    fn node(&self, n: &NodePath) -> NodeRef {
+        NodeRef {
+            region: region_of(n.0),
+            index: self
+                .nodes
+                .get(&(n.0, n.1.clone()))
+                .copied()
+                .unwrap_or(usize::MAX),
+        }
+    }
+
+    fn panel(&self, p: &PanelPath) -> PanelRef {
+        PanelRef {
+            region: region_of(p.0),
+            index: self
+                .panels
+                .get(&(p.0, p.1.clone(), p.2))
+                .copied()
+                .unwrap_or(usize::MAX),
+        }
+    }
+}
+
+/// One region's walk from file to description.
+struct Walk<'a, 'f> {
+    region: RegionName,
+    rd: &'a mut RegionDesc,
+    tables: &'a mut Tables,
+    marks: &'a mut Vec<(RegionName, usize, &'f PanelFile)>,
+    unavailable: &'a mut Vec<PanelRef>,
+    contexts: &'a mut dyn Contexts,
+    used: &'a HashMap<PanelPath, PanelRole>,
+}
+
+fn rd_root<'f>(walk: &mut Walk<'_, 'f>, root: &'f NodeFile) {
+    let index = node(walk, root, None, 0, &mut Vec::new());
+    walk.rd.root = Some(index);
+}
+
+/// Adds `n` and everything under it to the region's tables, parent
+/// first, and answers its index. `path` is its path, and is the same
+/// again on return.
+fn node<'f>(
+    walk: &mut Walk<'_, 'f>,
+    n: &'f NodeFile,
+    parent: Option<usize>,
+    depth: usize,
+    path: &mut Vec<usize>,
+) -> usize {
+    let index = walk.rd.nodes.len();
+    // A depth past what a `u8` holds is past the core's limit too, and
+    // refused there.
+    let depth8 = u8::try_from(depth).unwrap_or(u8::MAX);
+    walk.tables.nodes.insert((walk.region, path.clone()), index);
+    match n {
+        NodeFile::Split(split) => {
+            walk.rd.nodes.push(NodeDesc::Split {
+                parent,
+                depth: depth8,
+                axis: match split.axis {
+                    AxisFile::Horizontal => Axis::Horizontal,
+                    AxisFile::Vertical => Axis::Vertical,
+                },
+                children: Vec::new(),
+                weights: Vec::new(),
+            });
+            let mut children = Vec::with_capacity(split.children.len());
+            let mut weights = Vec::with_capacity(split.children.len());
+            for (i, child) in split.children.iter().enumerate() {
+                path.push(i);
+                children.push(node(walk, &child.node, Some(index), depth + 1, path));
+                path.pop();
+                weights.push(child.weight);
+            }
+            if let Some(NodeDesc::Split {
+                children: c,
+                weights: w,
+                ..
+            }) = walk.rd.nodes.get_mut(index)
+            {
+                *c = children;
+                // A hand-edited file may write any positive weights; the core
+                // scales them to its total, and a file kyubi wrote is unchanged.
+                *w = normalize_weights(&weights).unwrap_or(weights);
+            }
+        }
+        NodeFile::Tabs(tabs) => {
+            let mut panels = Vec::with_capacity(tabs.panels.len());
+            for (tab, panel) in tabs.panels.iter().enumerate() {
+                let at = walk.rd.panels.len();
+                let used_as = walk
+                    .used
+                    .get(&PanelPath(walk.region, path.clone(), tab))
+                    .copied();
+                let facts = match walk.contexts.facts(panel, used_as) {
+                    Loaded::Shown(facts) => facts,
+                    Loaded::Unavailable(facts) => {
+                        walk.unavailable.push(PanelRef {
+                            region: region_of(walk.region),
+                            index: at,
+                        });
+                        facts
+                    }
+                };
+                walk.rd.panels.push(PanelDesc {
+                    facts,
+                    group: index,
+                    thread_of: None,
+                    preview_of: None,
+                });
+                walk.tables
+                    .panels
+                    .insert((walk.region, path.clone(), tab), at);
+                walk.marks.push((walk.region, at, panel));
+                panels.push(at);
+            }
+            walk.rd.nodes.push(NodeDesc::Tabs {
+                parent,
+                depth: depth8,
+                panels,
+                active: tabs.active,
+                collapsed: tabs.collapsed,
+            });
+        }
+    }
+    index
+}

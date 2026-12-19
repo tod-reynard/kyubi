@@ -88,12 +88,12 @@ impl fmt::Debug for crate::layout::BackgroundPlan {
     }
 }
 
-impl fmt::Debug for crate::layout::ProfileLoadError {
+impl fmt::Debug for crate::layout::Dropped {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::OtherProfile => f.write_str("OtherProfile"),
-            Self::Load(e) => f.debug_tuple("Load").field(e).finish(),
-        }
+        f.debug_struct("Dropped")
+            .field("panels", &self.panels)
+            .field("other_profile", &self.other_profile)
+            .finish()
     }
 }
 
@@ -1046,6 +1046,7 @@ impl fmt::Debug for crate::layout::PanelDesc {
             .field("facts", &self.facts)
             .field("group", &self.group)
             .field("thread_of", &self.thread_of)
+            .field("preview_of", &self.preview_of)
             .finish()
     }
 }
@@ -1114,6 +1115,7 @@ impl fmt::Debug for crate::layout::SessionReport {
             .field("dropped_history", &self.dropped_history)
             .field("focus_dropped", &self.focus_dropped)
             .field("cleared_marks", &self.cleared_marks)
+            .field("dropped", &self.dropped)
             .finish()
     }
 }

@@ -35,10 +35,10 @@
 //! forms, which Q267 (4) asks whether to make private to the crate.
 
 use kyubi_core::layout::{
-    AccountHome, AcctRef, Axis, ContextKey, DOCK_MIN_EM, DOCK_MIN_LINES, EditError, Layout,
-    LayoutDesc, NodeDesc, NodeId, NodeRef, NodeView, OpenKind, PanelAccounts, PanelDesc,
-    PanelFacts, PanelId, PanelRef, PanelRole, ProfileError, ProfileLoadError, ProfileRef, Region,
-    RegionDesc, SessionCase, Side, Visibility, admits,
+    AccountHome, AcctRef, Axis, ContextKey, DOCK_MIN_EM, DOCK_MIN_LINES, Dropped, EditError,
+    Layout, LayoutDesc, NodeDesc, NodeId, NodeRef, NodeView, OpenKind, PanelAccounts, PanelDesc,
+    PanelFacts, PanelId, PanelRef, PanelRole, ProfileError, ProfileRef, Region, RegionDesc,
+    SessionCase, Side, Visibility, admits,
 };
 
 const START: u64 = 1;
@@ -688,6 +688,7 @@ fn one_group(panels: &[PanelFacts], size: u32) -> RegionDesc {
                 facts: *facts,
                 group: 0,
                 thread_of: None,
+                preview_of: None,
             })
             .collect(),
         size,
@@ -771,15 +772,21 @@ fn lt50_a_loader_of_admitted_panels_is_the_plain_loader() {
         let d = admitted(second);
         let fallback = described(&[timeline(510, Some(A2))], &[navigator(511, Some(0))]);
 
-        let checked = Layout::from_nested_within(&d, start, mine, &rows).expect("it loads");
+        let (checked, dropped) =
+            Layout::from_nested_within(&d, start, mine, &rows, &[]).expect("it loads");
+        assert_eq!(
+            dropped,
+            Dropped {
+                panels: 0,
+                other_profile: 0
+            }
+        );
         let plain = Layout::from_nested(&d, start, mine).expect("it loads");
         assert_eq!(whole(&checked), whole(&plain), "{second:?}");
         assert_eq!(checked.profile(), mine);
         assert_eq!(
-            Layout::from_nested_within(&broken(admitted(second)), start, mine, &rows).err(),
-            Layout::from_nested(&broken(admitted(second)), start, mine)
-                .err()
-                .map(ProfileLoadError::Load),
+            Layout::from_nested_within(&broken(admitted(second)), start, mine, &rows, &[]).err(),
+            Layout::from_nested(&broken(admitted(second)), start, mine).err(),
         );
 
         for unavailable in [
@@ -799,7 +806,7 @@ fn lt50_a_loader_of_admitted_panels_is_the_plain_loader() {
                 },
             ],
         ] {
-            let checked =
+            let (checked, _) =
                 Layout::prune_within(&d, &unavailable, start, mine, &rows).expect("it loads");
             let plain = Layout::prune(&d, &unavailable, start, mine).expect("it loads");
             assert_eq!(whole(&checked), whole(&plain), "{unavailable:?}");
@@ -812,8 +819,7 @@ fn lt50_a_loader_of_admitted_panels_is_the_plain_loader() {
             broken(admitted(second)),
         ] {
             let (checked, checked_report) =
-                Layout::restore_session_within(&session, &fallback, start, mine, &rows)
-                    .expect("an admitted session restores");
+                Layout::restore_session_within(&session, &fallback, start, mine, &rows, &[]);
             let (plain, plain_report) = Layout::restore_session(&session, &fallback, start, mine);
             assert_eq!(whole(&checked), whole(&plain));
             assert_eq!(format!("{checked_report:?}"), format!("{plain_report:?}"));
@@ -821,7 +827,9 @@ fn lt50_a_loader_of_admitted_panels_is_the_plain_loader() {
         }
 
         let (window, _, _) = base();
-        let checked = window.apply_layout_within(&d, &rows).expect("it applies");
+        let (checked, _) = window
+            .apply_layout_within(&d, &rows, &[])
+            .expect("it applies");
         let plain = window.apply_layout(&d).expect("it applies");
         assert_eq!(whole(&checked), whole(&plain));
         assert_eq!(checked.profile(), mine);
@@ -834,12 +842,9 @@ fn lt50_a_loader_of_admitted_panels_is_the_plain_loader() {
         );
         assert_eq!(
             window
-                .apply_layout_within(&broken(admitted(second)), &rows)
+                .apply_layout_within(&broken(admitted(second)), &rows, &[])
                 .err(),
-            window
-                .apply_layout(&broken(admitted(second)))
-                .err()
-                .map(ProfileLoadError::Load),
+            window.apply_layout(&broken(admitted(second))).err(),
         );
     }
 }
@@ -871,7 +876,8 @@ fn lt50_no_loader_gives_a_window_another_profiles_panel() {
         for place in places {
             // The admitted twin loads as the plain loader loads it.
             let twin = place(Some(A2));
-            let checked = Layout::from_nested_within(&twin, start, mine, &rows).expect("loads");
+            let (checked, _) =
+                Layout::from_nested_within(&twin, start, mine, &rows, &[]).expect("loads");
             let plain = Layout::from_nested(&twin, start, mine).expect("loads");
             assert_eq!(whole(&checked), whole(&plain));
 
@@ -890,19 +896,17 @@ fn lt50_no_loader_gives_a_window_another_profiles_panel() {
                 !strangers(&plain, P).is_empty(),
                 "the plain loader keeps it"
             );
-            if let Ok(layout) = Layout::from_nested_within(&d, start, mine, &rows) {
+            if let Ok((layout, _)) = Layout::from_nested_within(&d, start, mine, &rows, &[]) {
                 fine(&layout);
             }
-            if let Ok(layout) = Layout::prune_within(&d, &Vec::new(), start, mine, &rows) {
+            if let Ok((layout, _)) = Layout::prune_within(&d, &Vec::new(), start, mine, &rows) {
                 fine(&layout);
             }
-            if let Ok((layout, _)) =
-                Layout::restore_session_within(&d, &fallback_with(None), start, mine, &rows)
-            {
-                fine(&layout);
-            }
+            let (layout, _) =
+                Layout::restore_session_within(&d, &fallback_with(None), start, mine, &rows, &[]);
+            fine(&layout);
             let (window, _, _) = base();
-            if let Ok(layout) = window.apply_layout_within(&d, &rows) {
+            if let Ok((layout, _)) = window.apply_layout_within(&d, &rows, &[]) {
                 fine(&layout);
             }
         }
@@ -914,7 +918,7 @@ fn lt50_no_loader_gives_a_window_another_profiles_panel() {
         let plain = Layout::prune(&centre_tab(Some(foreign)), &pruned, start, mine)
             .expect("the plain loader prunes it");
         assert_eq!(strangers(&plain, P), Vec::new(), "the panel is pruned");
-        if let Ok(layout) =
+        if let Ok((layout, _)) =
             Layout::prune_within(&centre_tab(Some(foreign)), &pruned, start, mine, &rows)
         {
             fine(&layout);
@@ -931,11 +935,9 @@ fn lt50_no_loader_gives_a_window_another_profiles_panel() {
             "the session's dock is replaced: {report:?}"
         );
         assert_eq!(strangers(&plain, P), Vec::new(), "with the fallback's dock");
-        if let Ok((layout, _)) =
-            Layout::restore_session_within(&session, &fallback, start, mine, &rows)
-        {
-            fine(&layout);
-        }
+        let (layout, _) =
+            Layout::restore_session_within(&session, &fallback, start, mine, &rows, &[]);
+        fine(&layout);
         // In a fallback that is not used, and one that is.
         for (session, used) in [
             (admitted(Some(A2)), false),
@@ -949,15 +951,15 @@ fn lt50_no_loader_gives_a_window_another_profiles_panel() {
                 "the fallback is used: {report:?}"
             );
             assert_eq!(matches!(report.case, SessionCase::AsWritten), !used);
-            if let Ok((layout, _)) = Layout::restore_session_within(
+            let (layout, _) = Layout::restore_session_within(
                 &session,
                 &fallback_with(Some(foreign)),
                 start,
                 mine,
                 &rows,
-            ) {
-                fine(&layout);
-            }
+                &[],
+            );
+            fine(&layout);
         }
         // As the focused panel `apply_layout` carries over.
         let (window, panels) = window_with(&[Some(A1), Some(foreign)], 620);
@@ -969,12 +971,12 @@ fn lt50_no_loader_gives_a_window_another_profiles_panel() {
             !strangers(&plain, P).is_empty(),
             "the panel is carried over"
         );
-        if let Ok(layout) = window.apply_layout_within(&admitted(None), &rows) {
+        if let Ok((layout, _)) = window.apply_layout_within(&admitted(None), &rows, &[]) {
             fine(&layout);
         }
         let (window, _) = window_with(&[Some(A1), Some(A2)], 620);
-        let checked = window
-            .apply_layout_within(&admitted(None), &rows)
+        let (checked, _) = window
+            .apply_layout_within(&admitted(None), &rows, &[])
             .expect("the admitted twin applies");
         let plain = window.apply_layout(&admitted(None)).expect("it applies");
         assert_eq!(whole(&checked), whole(&plain));
@@ -989,4 +991,71 @@ fn centre_tab(choice: Option<u32>) -> LayoutDesc {
         &[timeline(600, Some(A1)), timeline(601, choice)],
         &[navigator(602, None)],
     )
+}
+
+/// LT-50: each checked loader drops the panels the shell names as ones it
+/// cannot show, those alone, and counts them; a dock left empty is no
+/// longer shown; an entry past its region's table names nothing. The
+/// shell names such panels when it restores a saved window (D110).
+#[test]
+fn lt50_each_checked_loader_drops_what_the_shell_cannot_show() {
+    let rows = homes();
+    let start = ContextKey::new(START);
+    let mine = ProfileRef::new(P);
+    let fallback = described(&[timeline(510, Some(A2))], &[navigator(511, Some(0))]);
+    let at = |region, index| PanelRef { region, index };
+    let contexts = |layout: &Layout| -> Vec<u64> {
+        let mut all: Vec<u64> = picture(layout)
+            .into_iter()
+            .map(|(_, facts)| facts.context.raw())
+            .collect();
+        all.sort_unstable();
+        all
+    };
+    for (unavailable, kept) in [
+        (vec![at(Region::Centre, 1)], vec![500, 502, 503]),
+        (
+            vec![at(Region::Left, 0), at(Region::Centre, 0)],
+            vec![501, 502],
+        ),
+        (vec![at(Region::Centre, 9)], vec![500, 501, 502, 503]),
+    ] {
+        let d = admitted(Some(A1));
+        let gone: Vec<u64> = [500, 501, 502, 503]
+            .into_iter()
+            .filter(|c| !kept.contains(c))
+            .collect();
+        let dropped = Dropped {
+            panels: gone.len(),
+            other_profile: 0,
+        };
+
+        let (layout, counted) =
+            Layout::from_nested_within(&d, start, mine, &rows, &unavailable).expect("it loads");
+        assert_eq!(contexts(&layout), kept, "{unavailable:?}");
+        assert_eq!(counted, dropped);
+        assert_eq!(layout.profile(), mine);
+        let desc = layout.describe().expect("it describes");
+        assert_eq!(
+            desc.left.root.is_some(),
+            kept.contains(&503),
+            "the dock has a tree while it has a panel"
+        );
+
+        let (layout, report) =
+            Layout::restore_session_within(&d, &fallback, start, mine, &rows, &unavailable);
+        assert_eq!(report.case, SessionCase::AsWritten);
+        assert_eq!(contexts(&layout), kept, "{unavailable:?}");
+        assert_eq!(report.dropped, dropped);
+        assert_eq!(report.rejected, Vec::new());
+
+        let (window, _, _) = base();
+        let (layout, counted) = window
+            .apply_layout_within(&d, &rows, &unavailable)
+            .expect("it applies");
+        let now = contexts(&layout);
+        assert!(kept.iter().all(|c| now.contains(c)), "{now:?}");
+        assert!(gone.iter().all(|c| !now.contains(c)), "{now:?}");
+        assert_eq!(counted, dropped);
+    }
 }

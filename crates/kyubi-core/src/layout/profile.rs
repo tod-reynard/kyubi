@@ -28,9 +28,11 @@
 //! (LT-49). The checked loaders ([`Layout::from_nested_within`],
 //! [`Layout::prune_within`], [`Layout::apply_layout_within`] and
 //! [`Layout::restore_session_within`]) are the loaders followed by the
-//! check of what they made: they give no workspace, with
-//! [`ProfileLoadError::OtherProfile`], when the workspace the loader makes
-//! holds a panel that is not admitted (LT-50).
+//! drops of what they made: since D110 (2026-12-18) each panel whose
+//! account is not at home, and each panel the shell names as one it cannot
+//! show, is dropped as `close` closes a panel, and the rest loads
+//! (LT-50). Until then a loader gave no workspace when it made one panel
+//! of another profile.
 //!
 //! The lemmas of LT-45, LT-49 and LT-51 say what that buys over a run: a
 //! checked edit names no account its workspace did not name before, apart
@@ -44,7 +46,8 @@
 //! depends on them. They hold of a workspace that is edited through the
 //! checked forms: the unchecked edits and loaders are still public
 //! (TODO.md, "The owner's answers to Q145 and Q195 in the core and the
-//! shell").
+//! shell"). The lemmas of LT-50 since D110 say what a load that drops
+//! keeps.
 #[cfg(verus_only)]
 use super::account::*;
 #[cfg(verus_only)]
@@ -64,7 +67,13 @@ use super::open::*;
 #[cfg(verus_only)]
 use super::ops::*;
 #[cfg(verus_only)]
+use super::repair::marks_stay;
+#[cfg(verus_only)]
 use super::restore::*;
+#[cfg(verus_only)]
+use super::shape::links_survive;
+#[cfg(verus_only)]
+use super::trace::{CloseTrace, drops_in_order};
 #[cfg(verus_only)]
 use super::tree::*;
 #[cfg(verus_only)]
@@ -72,8 +81,8 @@ use super::util::*;
 #[cfg(verus_only)]
 use super::*;
 use super::{
-    AcctRef, Axis, ContextKey, EditError, Layout, LayoutDesc, LoadError, NodeId, OpenKind,
-    PanelAccounts, PanelFacts, PanelId, PanelRef, SessionReport, Side,
+    AcctRef, Axis, ContextKey, Dropped, EditError, Layout, LayoutDesc, LoadError, NodeId, OpenKind,
+    PanelAccounts, PanelFacts, PanelId, PanelRef, SessionCase, SessionReport, Side,
 };
 use vstd::prelude::*;
 
@@ -184,12 +193,213 @@ pub open spec fn is_other_profile<T>(r: Result<T, ProfileError>) -> bool {
     }
 }
 
-/// LT-50. The answer of a checked loader is the profile's refusal.
-pub open spec fn load_is_other_profile<T>(r: Result<T, ProfileLoadError>) -> bool {
-    match r {
-        Err(ProfileLoadError::OtherProfile) => true,
+/// LT-50 (D110): a load drops panel `q` of the arrangement `m` it made:
+/// `q` is not a start panel, and its account is not at home in `window`,
+/// or the shell named it as one it cannot show (`named`).
+pub open spec fn load_drops(
+    m: LayoutModel,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+    named: spec_fn(PanelId) -> bool,
+    q: PanelId,
+) -> bool {
+    &&& m.info.contains_key(q)
+    &&& m.info[q].facts.role !is Start
+    &&& (!spec_admits(homes, window, m.info[q].facts.accounts) || named(q))
+}
+
+/// LT-50: `victims` are the panels a load drops from `m`, each once,
+/// lowest `PanelId` first.
+pub open spec fn drop_list(
+    m: LayoutModel,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+    named: spec_fn(PanelId) -> bool,
+    victims: Seq<PanelId>,
+) -> bool {
+    &&& forall|q: PanelId|
+        #![trigger victims.contains(q)]
+        #![trigger m.info.contains_key(q)]
+        victims.contains(q) <==> load_drops(m, homes, window, named, q)
+    &&& forall|i: int, j: int|
+        0 <= i < j < victims.len() ==> (#[trigger] victims[i]).spec_raw() < (
+        #[trigger] victims[j]).spec_raw()
+}
+
+/// LT-50: how many of `victims` are bound to an account that is not at
+/// home in `window`.
+pub open spec fn other_profile_count(
+    m: LayoutModel,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+    victims: Seq<PanelId>,
+) -> nat {
+    victims.filter(|q: PanelId| !spec_admits(homes, window, m.info[q].facts.accounts)).len()
+}
+
+/// LT-50: a load drops every panel of the centre of `m`, so a start panel
+/// takes the place of the last (D29). A centre that holds a start panel
+/// keeps it.
+pub open spec fn drops_the_centre(
+    m: LayoutModel,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+    named: spec_fn(PanelId) -> bool,
+) -> bool {
+    forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && m.panel_region(q) is Centre ==> load_drops(
+            m,
+            homes,
+            window,
+            named,
+            q,
+        )
+}
+
+/// LT-50 (D110), LT-12, WF-15: the visibility dock `r` has after a load
+/// took the arrangement `m` to `m2` by dropping panels: hidden when the
+/// drops emptied it, shown when it was hidden and focus fell into it, and
+/// otherwise as it was loaded. `close`'s own statement (LT-4) leaves the
+/// docks' visibility free when a group goes; a load leaves none of it to
+/// chance.
+pub open spec fn visibility_after_drops(m: LayoutModel, m2: LayoutModel, r: Region) -> Visibility {
+    if m.roots.contains_key(r) && !m2.roots.contains_key(r) {
+        Visibility::Hidden
+    } else if m2.nodes[m2.focus].region == r && m.dock_visibility[r] is Hidden {
+        Visibility::Shown
+    } else {
+        m.dock_visibility[r]
+    }
+}
+
+/// LT-50 (D110), LT-12: what a load shows when the drops took its
+/// arrangement `m` to `m2` by `close`'s rules: `m2`, with each dock's
+/// visibility as [`visibility_after_drops`] gives it and no zoom.
+pub open spec fn after_drops(m: LayoutModel, m2: LayoutModel) -> LayoutModel {
+    LayoutModel {
+        dock_visibility: IMap::new(
+            |r: Region| r !is Centre,
+            |r: Region| visibility_after_drops(m, m2, r),
+        ),
+        zoomed: None,
+        ..m2
+    }
+}
+
+/// LT-50 (D110): what a checked loader gives, `l2`, when the loader it
+/// checks gave `l`. The panels a load drops ([`load_drops`]) leave, lowest
+/// `PanelId` first, as `close` closes a panel ([`drops_in_order`]): a
+/// group left empty is removed and its weight goes to its sibling, a dock
+/// left empty has no tree and is hidden, the centre's last panel is
+/// replaced by a start panel, the links that named a dropped panel or a
+/// removed group are repaired, a mark that named a dropped panel is
+/// cleared, and focus and the focus history leave a removed group as LT-4
+/// says. Then each dock's visibility is set as [`after_drops`] says and
+/// there is no zoom (LT-12). Nothing is recorded in the closed-panel list
+/// or anywhere else: the histories stay empty. `dropped` counts the panels
+/// that left, and among them those whose account is not at home.
+pub open spec fn dropped_on_load(
+    l: WorkspaceModel,
+    l2: WorkspaceModel,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+    named: spec_fn(PanelId) -> bool,
+    dropped: Dropped,
+) -> bool {
+    &&& exists|t: CloseTrace, victims: Seq<PanelId>, m2: LayoutModel|
+        #![trigger drops_in_order(t, l.now, m2, victims, l.next_panel, l2.next_panel, l.start)]
+        {
+            &&& drop_list(l.now, homes, window, named, victims)
+            &&& drops_in_order(t, l.now, m2, victims, l.next_panel, l2.next_panel, l.start)
+            &&& l2.now == after_drops(l.now, m2)
+            &&& dropped.panels == victims.len()
+            &&& dropped.other_profile == other_profile_count(l.now, homes, window, victims)
+        }
+    &&& fresh(l2, l.start)
+    &&& l2.profile == l.profile
+}
+
+/// LT-50: the panels of the arrangement loaded from description `d` that
+/// the entries of `unavailable` name. An entry that names no panel of `d`
+/// names nothing.
+pub open spec fn named_in(d: LayoutSpec, unavailable: Seq<PanelRef>) -> spec_fn(PanelId) -> bool {
+    |q: PanelId|
+        exists|i: int|
+            0 <= i < unavailable.len() && panel_ref_ok(d, #[trigger] unavailable[i]) && panel_of(
+                d,
+                unavailable[i],
+            ) == q
+}
+
+/// No panel, as a predicate: `prune_within` names none beyond `prune`'s.
+pub open spec fn named_none() -> spec_fn(PanelId) -> bool {
+    |q: PanelId| false
+}
+
+/// LT-50: the description `restore_session` loaded in `case`: the session,
+/// a merge of it with the fallback, or the fallback. Its tables number the
+/// restored workspace's panels. A start panel alone has none.
+pub open spec fn restored_desc(d: LayoutSpec, f: LayoutSpec, case: SessionCase) -> LayoutSpec {
+    match case {
+        SessionCase::AsWritten => d,
+        SessionCase::Merged => merged(d, f, passing(d, f), false),
+        SessionCase::Plain => merged(d, f, passing(d, f), true),
+        _ => f,
+    }
+}
+
+/// LT-50: region `r` of the restored workspace was loaded from the session
+/// `d` in `case`, with the session's panel table.
+pub open spec fn session_region(
+    d: LayoutSpec,
+    f: LayoutSpec,
+    case: SessionCase,
+    r: Region,
+) -> bool {
+    match case {
+        SessionCase::AsWritten => true,
+        SessionCase::Merged => kept(passing(d, f), r),
+        SessionCase::Plain => kept(passing(d, f), r),
         _ => false,
     }
+}
+
+/// LT-50: the panels of the workspace `restore_session` gave in `case`
+/// that the entries of `unavailable`, which name panels of the session
+/// `d`, name. An entry names a panel only in a region loaded from the
+/// session; an entry in a region the fallback replaced, or one that names
+/// no panel of the session, names nothing.
+pub open spec fn session_named(
+    d: LayoutSpec,
+    f: LayoutSpec,
+    case: SessionCase,
+    unavailable: Seq<PanelRef>,
+) -> spec_fn(PanelId) -> bool {
+    |q: PanelId|
+        exists|i: int|
+            0 <= i < unavailable.len() && panel_ref_ok(d, #[trigger] unavailable[i])
+                && session_region(d, f, case, unavailable[i].region) && panel_of(
+                restored_desc(d, f, case),
+                unavailable[i],
+            ) == q
+}
+
+/// LT-50: applying `d` to workspace `w` needs a start panel that the panel
+/// counter cannot give: the workspace `apply_layout` makes has its counter
+/// spent, and the load drops every panel of its centre.
+pub open spec fn apply_spent(
+    w: WorkspaceModel,
+    d: LayoutSpec,
+    homes: Seq<AccountHome>,
+    named: spec_fn(PanelId) -> bool,
+) -> bool {
+    exists|l0: WorkspaceModel| #[trigger]
+        applied(w, l0, d) && l0.next_panel >= u64::MAX && drops_the_centre(
+            l0.now,
+            homes,
+            w.profile,
+            named,
+        )
 }
 
 /// What `open(from, facts, kind)` leaves when it succeeds and returns `p`,
@@ -363,16 +573,6 @@ pub enum ProfileError {
     OtherProfile,
     /// The edit itself was refused, for the reason given.
     Edit(EditError),
-}
-
-/// Why a loader behind the profile check gave no workspace.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ProfileLoadError {
-    /// The workspace the loader makes holds a panel bound to an account
-    /// that is not at home in the workspace's profile (D79).
-    OtherProfile,
-    /// The loader itself refused, for the reason given.
-    Load(LoadError),
 }
 
 /// Whether account `a` is at home in profile `window`.
@@ -704,368 +904,259 @@ impl Layout {
     }
 
     /// The workspace a description means, of profile `profile`, as
-    /// [`Layout::from_nested`] makes it, unless it holds a panel bound to
-    /// an account of another profile.
+    /// [`Layout::from_nested`] makes it, without the panels it cannot hold.
     ///
-    /// LT-50: the loader's own refusals come first. A description that
-    /// loads is then refused with `OtherProfile` exactly when one of its
-    /// panels is not admitted in `profile` ([`admits`]); otherwise the
-    /// result is `from_nested`'s, and it holds only accounts at home in
-    /// `profile`.
+    /// LT-50 (D110): the loader's own refusals come first, and are the
+    /// only ones. The workspace `from_nested` makes then loses each panel
+    /// whose account is not at home in `profile` ([`admits`]) and each
+    /// panel an entry of `unavailable` names, as `close` closes a panel,
+    /// lowest `PanelId` first ([`dropped_on_load`]); a start panel is never
+    /// dropped. The rest loads, and what is given holds only accounts at
+    /// home in `profile`. [`Dropped`] counts what went.
     ///
     /// # Errors
     ///
-    /// `Load` with `from_nested`'s reason when the description does not
-    /// load; `OtherProfile` when it loads and one of its panels is bound
-    /// to an account that is not at home in `profile`.
+    /// `from_nested`'s reason when the description does not load. A panel
+    /// of another profile never refuses the description.
     pub fn from_nested_within(
         d: &LayoutDesc,
         start: ContextKey,
         profile: ProfileRef,
         homes: &[AccountHome],
-    ) -> (r: Result<Layout, ProfileLoadError>)
+        unavailable: &[PanelRef],
+    ) -> (r: Result<(Layout, Dropped), LoadError>)
         ensures
-            match r {
-                Ok(l) => {
-                    &&& desc_wf(d@)
-                    &&& loaded(l@, d@, start)
-                    &&& l@.profile == profile
-                    &&& arrangement_admitted(l@.now, homes@, profile)
-                },
-                Err(ProfileLoadError::Load(e)) => {
-                    &&& !desc_wf(d@)
-                    &&& (e is BadIndex <==> !refs_ok(d@))
-                    &&& e !is Exhausted
-                },
-                Err(ProfileLoadError::OtherProfile) => {
-                    &&& desc_wf(d@)
-                    &&& !arrangement_admitted(described(d@), homes@, profile)
-                },
-            },
-            // LT-50, over the description's own tables.
-            r is Ok <==> desc_wf(d@) && desc_admitted(d@, homes@, profile),
+            r is Ok <==> desc_wf(d@),
+            r matches Err(e) ==> (e is BadIndex <==> !refs_ok(d@)) && e !is Exhausted,
+            r matches Ok((l, dropped)) ==> exists|l0: WorkspaceModel| #[trigger]
+                loaded(l0, d@, start) && l0.profile == profile && dropped_on_load(
+                    l0,
+                    l@,
+                    homes@,
+                    profile,
+                    named_in(d@, unavailable@),
+                    dropped,
+                ),
             // LT-51. What it gives holds only its profile's accounts.
-            r matches Ok(l) ==> spec_confined(l@, homes@, profile),
+            r matches Ok((l, dropped)) ==> l@.profile == profile && arrangement_admitted(
+                l@.now,
+                homes@,
+                profile,
+            ) && spec_confined(l@, homes@, profile),
+            // LT-50, over the description's own entries: no panel that
+            // `unavailable` names is there, and a description whose every
+            // panel is admitted loses nothing when nothing is named.
+            r matches Ok((l, dropped)) ==> forall|i: int|
+                0 <= i < unavailable@.len() && panel_ref_ok(d@, #[trigger] unavailable@[i])
+                    && entry_facts(d@, unavailable@[i]).role !is Start
+                    ==> !l@.now.info.contains_key(panel_of(d@, unavailable@[i])),
+            r matches Ok((l, dropped)) ==> (desc_admitted(d@, homes@, profile) && unavailable@.len()
+                == 0 ==> loaded(l@, d@, start) && dropped == (Dropped {
+                panels: 0,
+                other_profile: 0,
+            })),
     {
-        match Layout::from_nested(d, start, profile) {
-            Err(e) => Err(ProfileLoadError::Load(e)),
-            Ok(l) => {
-                proof {
-                    lemma_lt50_a_description_is_admitted_as_its_tables_are(
-                        d@,
-                        l@.now,
-                        homes@,
-                        profile,
-                    );
-                    lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are(
-                        l@,
-                        start,
-                        homes@,
-                        profile,
-                        arbitrary(),
-                    );
-                }
-                if l.all_panels_admitted(homes, profile) {
-                    Ok(l)
-                } else {
-                    Err(ProfileLoadError::OtherProfile)
-                }
-            },
-        }
+        // A stub (D71): the verus-prover writes the body. It refuses every
+        // description, which the contract refuses for one that loads. It
+        // reads its arguments so that the build without Verus has none
+        // unused.
+        let _ = (d, start, profile, homes, unavailable);
+        Err(LoadError::BadIndex)
     }
 
     /// The workspace a preset means without the panels whose view is
     /// unavailable, of profile `profile`, as [`Layout::prune`] makes it,
-    /// unless it holds a panel bound to an account of another profile.
+    /// without the panels of accounts not at home in `profile`.
     ///
-    /// LT-50: the loader's own refusals come first. A description that
-    /// `prune` loads is then refused with `OtherProfile` exactly when a
-    /// panel that stays is not admitted in `profile` ([`admits`]): a panel
-    /// that `unavailable` prunes is not asked about. Otherwise the result
-    /// is `prune`'s, and it holds only accounts at home in `profile`.
+    /// LT-50 (D110): `prune`'s own refusals come first, and are the only
+    /// ones. The workspace `prune` makes then loses each panel whose
+    /// account is not at home in `profile` ([`admits`]), as `close` closes
+    /// a panel, lowest `PanelId` first ([`dropped_on_load`]); the panels
+    /// `unavailable` names went already, by `prune`'s own rule. The rest
+    /// loads, and what is given holds only accounts at home in `profile`.
     ///
     /// # Errors
     ///
-    /// `Load` with `prune`'s reason when `prune` refuses; `OtherProfile`
-    /// when it would not and a panel that stays is bound to an account
-    /// that is not at home in `profile`.
+    /// `prune`'s reason when `prune` refuses. A panel of another profile
+    /// never refuses the preset.
     pub fn prune_within(
         d: &LayoutDesc,
         unavailable: &Vec<PanelRef>,
         start: ContextKey,
         profile: ProfileRef,
         homes: &[AccountHome],
-    ) -> (r: Result<Layout, ProfileLoadError>)
+    ) -> (r: Result<(Layout, Dropped), LoadError>)
         ensures
-            match r {
-                Ok(l) => {
-                    &&& desc_wf(d@)
-                    &&& pruned(l@, d@, unavailable@, start)
-                    &&& l@.profile == profile
-                    &&& arrangement_admitted(l@.now, homes@, profile)
-                },
-                Err(ProfileLoadError::Load(e)) => {
-                    &&& (e is BadIndex <==> !refs_ok(d@))
-                    &&& (e is NotWellFormed ==> !desc_wf(d@))
-                    &&& (e is Exhausted ==> desc_wf(d@))
-                },
-                Err(ProfileLoadError::OtherProfile) => {
-                    &&& desc_wf(d@)
-                    &&& exists|l: WorkspaceModel| #[trigger]
-                        pruned(l, d@, unavailable@, start) && !arrangement_admitted(
-                            l.now,
-                            homes@,
-                            profile,
-                        )
-                },
-            },
-            // LT-50, over the description's own tables.
-            r is Ok ==> pruned_admitted(d@, unavailable@, homes@, profile),
-            load_is_other_profile(r) ==> !pruned_admitted(d@, unavailable@, homes@, profile),
+            r is Ok <==> desc_wf(d@),
+            r matches Err(e) ==> (e is BadIndex <==> !refs_ok(d@)) && e !is Exhausted,
+            r matches Ok((l, dropped)) ==> exists|l0: WorkspaceModel| #[trigger]
+                pruned(l0, d@, unavailable@, start) && l0.profile == profile && dropped_on_load(
+                    l0,
+                    l@,
+                    homes@,
+                    profile,
+                    named_none(),
+                    dropped,
+                ),
             // LT-51.
-            r matches Ok(l) ==> spec_confined(l@, homes@, profile),
+            r matches Ok((l, dropped)) ==> l@.profile == profile && arrangement_admitted(
+                l@.now,
+                homes@,
+                profile,
+            ) && spec_confined(l@, homes@, profile),
+            // LT-50, over the description's own tables: every panel it
+            // drops is of another profile, and a preset whose every panel
+            // that stays is admitted loses nothing more than `prune` takes.
+            r matches Ok((l, dropped)) ==> dropped.other_profile == dropped.panels,
+            r matches Ok((l, dropped)) ==> (pruned_admitted(d@, unavailable@, homes@, profile) ==> (
+            pruned(l@, d@, unavailable@, start) && dropped == (Dropped {
+                panels: 0,
+                other_profile: 0,
+            }))),
     {
-        match Layout::prune(d, unavailable, start, profile) {
-            Err(e) => Err(ProfileLoadError::Load(e)),
-            Ok(l) => {
-                proof {
-                    lemma_lt50_a_pruned_workspace_is_admitted_as_what_stays(
-                        l@,
-                        d@,
-                        unavailable@,
-                        start,
-                        homes@,
-                        profile,
-                    );
-                    lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are(
-                        l@,
-                        start,
-                        homes@,
-                        profile,
-                        arbitrary(),
-                    );
-                }
-                if l.all_panels_admitted(homes, profile) {
-                    Ok(l)
-                } else {
-                    Err(ProfileLoadError::OtherProfile)
-                }
-            },
-        }
+        // A stub (D71): the verus-prover writes the body. It refuses every
+        // preset, which the contract refuses for one that loads. It reads
+        // its arguments so that the build without Verus has none unused.
+        let _ = (d, unavailable, start, profile, homes);
+        Err(LoadError::BadIndex)
     }
 
     /// The workspace that replaces this one when layout `d` is applied, as
-    /// [`Layout::apply_layout`] makes it, unless it holds a panel bound to
-    /// an account of another profile than this workspace's. The new
-    /// workspace has this one's profile. This workspace is not changed.
+    /// [`Layout::apply_layout`] makes it, without the panels it cannot
+    /// hold. The new workspace has this one's profile. This workspace is
+    /// not changed.
     ///
-    /// LT-50: the loader's own refusals come first. A description that
-    /// loads is then refused with `OtherProfile` exactly when the
-    /// workspace `apply_layout` makes holds a panel that is not admitted
-    /// in this workspace's profile ([`admits`]): a panel of the
-    /// description, or the focused panel carried over. Otherwise the
-    /// result is `apply_layout`'s.
+    /// LT-50 (D110): the loader's own refusals come first. The workspace
+    /// `apply_layout` makes then loses each panel whose account is not at
+    /// home in this workspace's profile ([`admits`]), the focused panel it
+    /// carried over among them, and each panel of the description that an
+    /// entry of `unavailable` names, as `close` closes a panel, lowest
+    /// `PanelId` first ([`dropped_on_load`]). The rest loads.
     ///
     /// # Errors
     ///
-    /// `Load` with `apply_layout`'s reason when the description does not
-    /// load; `OtherProfile` when it loads and the new workspace would hold
-    /// a panel bound to an account that is not at home in this workspace's
-    /// profile.
-    pub fn apply_layout_within(&self, d: &LayoutDesc, homes: &[AccountHome]) -> (r: Result<
-        Layout,
-        ProfileLoadError,
-    >)
+    /// `apply_layout`'s reason when the description does not load;
+    /// `Exhausted` when every panel of the new centre is dropped and the
+    /// panel counter cannot give the start panel that takes their place,
+    /// which needs a description of `u64::MAX - 1` panels.
+    pub fn apply_layout_within(
+        &self,
+        d: &LayoutDesc,
+        homes: &[AccountHome],
+        unavailable: &[PanelRef],
+    ) -> (r: Result<(Layout, Dropped), LoadError>)
         ensures
-            match r {
-                Ok(l) => {
-                    &&& desc_wf(d@)
-                    &&& applied(self@, l@, d@)
-                    &&& l@.profile == self@.profile
-                    &&& arrangement_admitted(l@.now, homes@, self@.profile)
-                },
-                Err(ProfileLoadError::Load(e)) => {
-                    &&& !desc_wf(d@)
-                    &&& (e is BadIndex <==> !refs_ok(d@))
-                    &&& e !is Exhausted
-                },
-                Err(ProfileLoadError::OtherProfile) => {
-                    &&& desc_wf(d@)
-                    &&& exists|l: WorkspaceModel| #[trigger]
-                        applied(self@, l, d@) && !arrangement_admitted(l.now, homes@, self@.profile)
-                },
-            },
-            // LT-50, over the description's own tables: its panels are
-            // all asked about, and for a workspace that holds only its
-            // profile's accounts nothing else is.
-            r is Ok ==> desc_admitted(d@, homes@, self@.profile),
-            spec_confined(self@, homes@, self@.profile) ==> (r is Ok <==> desc_wf(d@)
-                && desc_admitted(d@, homes@, self@.profile)),
+            r is Ok <==> desc_wf(d@) && !apply_spent(self@, d@, homes@, named_in(d@, unavailable@)),
+            r matches Err(e) ==> (e is BadIndex <==> !refs_ok(d@)) && (e is NotWellFormed
+                ==> !desc_wf(d@)) && (e is Exhausted ==> desc_wf(d@)),
+            r matches Ok((l, dropped)) ==> exists|l0: WorkspaceModel| #[trigger]
+                applied(self@, l0, d@) && l0.profile == self@.profile && dropped_on_load(
+                    l0,
+                    l@,
+                    homes@,
+                    self@.profile,
+                    named_in(d@, unavailable@),
+                    dropped,
+                ),
             // LT-51.
-            r matches Ok(l) ==> spec_confined(l@, homes@, self@.profile),
-    {
-        proof {
-            use_type_invariant(self);
-            lemma_focused_panel_is_live(self@.now);
-            lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are(
-                self@,
-                self@.start,
+            r matches Ok((l, dropped)) ==> l@.profile == self@.profile && arrangement_admitted(
+                l@.now,
                 homes@,
                 self@.profile,
-                arbitrary(),
-            );
-        }
-        match self.apply_layout(d) {
-            Err(e) => Err(ProfileLoadError::Load(e)),
-            Ok(l) => {
-                proof {
-                    lemma_lt50_an_applied_layout_is_admitted_as_its_parts(
-                        self@,
-                        l@,
-                        d@,
-                        homes@,
-                        self@.profile,
-                    );
-                    lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are(
-                        l@,
-                        self@.start,
-                        homes@,
-                        self@.profile,
-                        arbitrary(),
-                    );
-                }
-                if l.all_panels_admitted(homes, self.profile) {
-                    Ok(l)
-                } else {
-                    Err(ProfileLoadError::OtherProfile)
-                }
-            },
-        }
+            ) && spec_confined(l@, homes@, self@.profile),
+            // LT-50, over the description's own entries: no panel that
+            // `unavailable` names is there, and for a workspace that holds
+            // only its profile's accounts a description whose every panel
+            // is admitted loses nothing when nothing is named.
+            r matches Ok((l, dropped)) ==> forall|i: int|
+                0 <= i < unavailable@.len() && panel_ref_ok(d@, #[trigger] unavailable@[i])
+                    && entry_facts(d@, unavailable@[i]).role !is Start
+                    ==> !l@.now.info.contains_key(panel_of(d@, unavailable@[i])),
+            r matches Ok((l, dropped)) ==> (spec_confined(self@, homes@, self@.profile)
+                && desc_admitted(d@, homes@, self@.profile) && unavailable@.len() == 0 ==> applied(
+                self@,
+                l@,
+                d@,
+            ) && dropped == (Dropped { panels: 0, other_profile: 0 })),
+    {
+        // A stub (D71): the verus-prover writes the body. It refuses every
+        // layout, which the contract refuses for one that loads. It reads
+        // its arguments so that the build without Verus has none unused.
+        let _ = (self, d, homes, unavailable);
+        Err(LoadError::BadIndex)
     }
 
     /// The workspace of a session file, of profile `profile`, and what was
-    /// done to it, as [`Layout::restore_session`] gives them, unless the
-    /// workspace holds a panel bound to an account of another profile.
+    /// done to it: [`Layout::restore_session`], then the panels it cannot
+    /// hold dropped. It never refuses.
     ///
-    /// LT-50: `restore_session` gives a workspace whatever the file says.
-    /// That workspace is refused with `OtherProfile` exactly when one of
-    /// its panels is not admitted in `profile` ([`admits`]), whether the
-    /// panel came from the session or from the fallback; no region is
-    /// repaired for it and nothing is reported. A panel of a region that
-    /// `restore_session` did not use is not asked about.
-    ///
-    /// # Errors
-    ///
-    /// `OtherProfile` when the workspace `restore_session` gives holds a
-    /// panel bound to an account that is not at home in `profile`. It
-    /// never answers `Load`.
+    /// LT-50 (D110): `restore_session` gives a workspace whatever the file
+    /// says, and the report of what it repaired. That workspace then loses
+    /// each panel whose account is not at home in `profile` ([`admits`]),
+    /// whether it came from the session or from the fallback, and each
+    /// panel of a region loaded from the session that an entry of
+    /// `unavailable` names, as `close` closes a panel, lowest `PanelId`
+    /// first ([`dropped_on_load`]). An entry in a region that was replaced
+    /// names nothing. The rest is restored, previews as previews, and what
+    /// is given holds only accounts at home in `profile`. The report is
+    /// `restore_session`'s, with `dropped` counting what went.
     pub fn restore_session_within(
         d: &LayoutDesc,
         fallback: &LayoutDesc,
         start: ContextKey,
         profile: ProfileRef,
         homes: &[AccountHome],
-    ) -> (r: Result<(Layout, SessionReport), ProfileLoadError>)
+        unavailable: &[PanelRef],
+    ) -> (r: (Layout, SessionReport))
         ensures
-            match r {
-                Ok(x) => {
-                    &&& session_restored(x.0@, x.1.case, x.1.rejected@, d@, fallback@, start)
-                    &&& reported(x.1, d@, fallback@)
-                    &&& x.0@.profile == profile
-                    &&& arrangement_admitted(x.0@.now, homes@, profile)
-                },
-                Err(ProfileLoadError::Load(_)) => false,
-                Err(ProfileLoadError::OtherProfile) => exists|
-                    l: WorkspaceModel,
-                    case: SessionCase,
-                    rejected: Seq<(Region, LoadError)>,
-                | #[trigger]
-                    session_restored(l, case, rejected, d@, fallback@, start)
-                        && !arrangement_admitted(l.now, homes@, profile),
-            },
-            // LT-50, over the two descriptions' own tables: when every
-            // panel of both is admitted, nothing is refused.
-            desc_admitted(d@, homes@, profile) && desc_admitted(fallback@, homes@, profile)
-                ==> r is Ok,
-            // A session that is well formed is refused for its own panels
-            // alone.
-            desc_wf(d@) ==> (r is Ok <==> desc_admitted(d@, homes@, profile)),
+            reported(r.1, d@, fallback@),
+            exists|l0: WorkspaceModel| #[trigger]
+                session_restored(l0, r.1.case, r.1.rejected@, d@, fallback@, start) && l0.profile
+                    == profile && dropped_on_load(
+                    l0,
+                    r.0@,
+                    homes@,
+                    profile,
+                    session_named(d@, fallback@, r.1.case, unavailable@),
+                    r.1.dropped,
+                ),
             // LT-51.
-            r matches Ok(x) ==> spec_confined(x.0@, homes@, profile),
-    {
-        let (l, rep) = Layout::restore_session(d, fallback, start, profile);
-        proof {
-            lemma_restored_is_admitted_as_its_descriptions(
-                l@,
-                rep.case,
-                rep.rejected@,
+            r.0@.profile == profile,
+            arrangement_admitted(r.0@.now, homes@, profile),
+            spec_confined(r.0@, homes@, profile),
+            // LT-50, over the session's own entries: a session that is well
+            // formed is restored as written but for the drops, and no panel
+            // of it that `unavailable` names is there; one whose every
+            // panel is admitted loses nothing when nothing is named.
+            desc_wf(d@) ==> r.1.case is AsWritten,
+            desc_wf(d@) ==> forall|i: int|
+                0 <= i < unavailable@.len() && panel_ref_ok(d@, #[trigger] unavailable@[i])
+                    && entry_facts(d@, unavailable@[i]).role !is Start
+                    ==> !r.0@.now.info.contains_key(panel_of(d@, unavailable@[i])),
+            desc_wf(d@) && desc_admitted(d@, homes@, profile) && unavailable@.len() == 0 ==> loaded(
+                r.0@,
                 d@,
-                fallback@,
                 start,
-                homes@,
-                profile,
-            );
-            lemma_lt51_a_fresh_workspace_is_confined_as_its_panels_are(
-                l@,
-                start,
-                homes@,
-                profile,
-                arbitrary(),
-            );
-        }
-        if l.all_panels_admitted(homes, profile) {
-            Ok((l, rep))
-        } else {
-            Err(ProfileLoadError::OtherProfile)
-        }
-    }
-
-    /// Whether every panel of the workspace's arrangement is admitted in a
-    /// window of profile `profile` (LT-50).
-    fn all_panels_admitted(&self, homes: &[AccountHome], profile: ProfileRef) -> (r: bool)
-        ensures
-            r == arrangement_admitted(self@.now, homes@, profile),
+            ) && r.1.dropped == (Dropped { panels: 0, other_profile: 0 }),
+            r.1.dropped.other_profile <= r.1.dropped.panels,
     {
-        proof {
-            use_type_invariant(self);
-        }
-        let ids = self.arena.panel_ids();
-        let mut i: usize = 0;
-        while i < ids.len()
-            invariant
-                i <= ids@.len(),
-                self.arena.repr_ok(),
-                self@.now == self.arena@,
-                forall|p: PanelId| ids@.contains(p) <==> self@.now.info.contains_key(p),
-                forall|k: int|
-                    0 <= k < i ==> spec_admits(
-                        homes@,
-                        profile,
-                        self@.now.info[#[trigger] ids@[k]].facts.accounts,
-                    ),
-            decreases ids@.len() - i,
-        {
-            proof {
-                assert(ids@.contains(ids@[i as int]));
-            }
-            let facts = self.arena.panel_facts(ids[i]);
-            if !admits(homes, profile, facts.accounts) {
-                return false;
-            }
-            i += 1;
-        }
-        proof {
-            assert forall|q: PanelId| #[trigger] self@.now.info.contains_key(q) implies spec_admits(
-                homes@,
-                profile,
-                self@.now.info[q].facts.accounts,
-            ) by {
-                assert(ids@.contains(q));
-                let k = choose|k: int| 0 <= k < ids@.len() && ids@[k] == q;
-                assert(spec_admits(homes@, profile, self@.now.info[ids@[k]].facts.accounts));
-            }
-        }
-        true
+        // A stub (D71): the verus-prover writes the body. It gives a start
+        // panel and a report of nothing kept, which the contract refuses
+        // for a session that is well formed. It reads its arguments so that
+        // the build without Verus has none unused.
+        let _ = (d, fallback, homes, unavailable);
+        (
+            Layout::single(start, profile),
+            SessionReport {
+                case: SessionCase::Start,
+                rejected: Vec::new(),
+                dropped_links: Vec::new(),
+                dropped_history: Vec::new(),
+                focus_dropped: true,
+                cleared_marks: Vec::new(),
+                dropped: Dropped { panels: 0, other_profile: 0 },
+            },
+        )
     }
 }
 
@@ -2153,6 +2244,111 @@ proof fn lemma_keep_prefix_len<T>(s: Seq<T>, pred: spec_fn(T) -> bool, k: int)
         lemma_keep_prefix_len(t, pred, k);
         assert(t.take(k) =~= s.take(k));
     }
+}
+
+/// LT-50 (D110), in terms of sets: a load that drops keeps exactly the
+/// panels it does not drop ([`load_drops`]), each with its facts, its
+/// group and its group's region, and with its mark while the panel that
+/// opened it stays. Any panel that joins is a start panel, made only when
+/// every panel of the centre was dropped. No dock's size changes, and the
+/// links are those of the panels and groups that stay. There is no zoom
+/// (LT-12). A dock the drops emptied is hidden, a dock that holds focus
+/// is shown if it was loaded hidden, and every other dock is as it was
+/// loaded (WF-15). A load that drops nothing from a workspace without
+/// zoom changes nothing.
+pub proof fn lemma_lt50_a_load_drops_exactly_what_it_should(
+    l: WorkspaceModel,
+    l2: WorkspaceModel,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+    named: spec_fn(PanelId) -> bool,
+    dropped: Dropped,
+)
+    requires
+        l.wf(),
+        fresh(l, l.start),
+        l.now.zoomed is None,
+        dropped_on_load(l, l2, homes, window, named, dropped),
+    ensures
+        forall|q: PanelId| #[trigger]
+            l.now.info.contains_key(q) ==> (l2.now.info.contains_key(q) <==> !load_drops(
+                l.now,
+                homes,
+                window,
+                named,
+                q,
+            )),
+        forall|q: PanelId| #[trigger]
+            l2.now.info.contains_key(q) && !l.now.info.contains_key(q) ==> l2.now.info[q].facts
+                == start_facts(l.start) && drops_the_centre(l.now, homes, window, named),
+        survivors_stay(l.now, l2.now),
+        marks_stay(l.now, l2.now),
+        l2.now.dock_size == l.now.dock_size,
+        links_survive(l.now, l2.now),
+        l2.now.zoomed is None,
+        forall|r: Region|
+            #![trigger l2.now.dock_visibility[r]]
+            r !is Centre && l.now.roots.contains_key(r) && !l2.now.roots.contains_key(r)
+                ==> l2.now.dock_visibility[r] is Hidden,
+        forall|r: Region|
+            #![trigger l2.now.dock_visibility[r]]
+            r !is Centre && l2.now.nodes[l2.now.focus].region == r ==> l2.now.dock_visibility[r]
+                == (if l.now.dock_visibility[r] is Hidden {
+                Visibility::Shown
+            } else {
+                l.now.dock_visibility[r]
+            }),
+        forall|r: Region|
+            #![trigger l2.now.dock_visibility[r]]
+            r !is Centre && (l2.now.roots.contains_key(r) || !l.now.roots.contains_key(r))
+                && l2.now.nodes[l2.now.focus].region != r ==> l2.now.dock_visibility[r]
+                == l.now.dock_visibility[r],
+        dropped.panels == 0 <==> l2 == l,
+{
+}
+
+/// LT-50 (D110), D29: a load that drops every panel of the centre leaves
+/// the centre one tab group, its root, that holds one start panel.
+pub proof fn lemma_lt50_an_emptied_centre_gets_a_start_panel(
+    l: WorkspaceModel,
+    l2: WorkspaceModel,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+    named: spec_fn(PanelId) -> bool,
+    dropped: Dropped,
+)
+    requires
+        l.wf(),
+        fresh(l, l.start),
+        dropped_on_load(l, l2, homes, window, named, dropped),
+        drops_the_centre(l.now, homes, window, named),
+    ensures
+        l2.now.roots.contains_key(Region::Centre),
+        l2.now.is_group(l2.now.roots[Region::Centre]),
+        exists|s: PanelId| #[trigger]
+            l2.now.info.contains_key(s) && l2.now.tabs(l2.now.roots[Region::Centre]) == seq![s]
+                && l2.now.info[s].facts == start_facts(l.start),
+{
+}
+
+/// LT-50 (D110), LT-51: what a load that drops gives holds only accounts at
+/// home in `window`, whatever the workspace it started from held.
+pub proof fn lemma_lt51_a_load_that_drops_is_within_its_profile(
+    l: WorkspaceModel,
+    l2: WorkspaceModel,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+    named: spec_fn(PanelId) -> bool,
+    dropped: Dropped,
+)
+    requires
+        l.wf(),
+        fresh(l, l.start),
+        dropped_on_load(l, l2, homes, window, named, dropped),
+    ensures
+        arrangement_admitted(l2.now, homes, window),
+        spec_confined(l2, homes, window),
+{
 }
 
 } // verus!

@@ -414,7 +414,7 @@ impl Workspace {
         let focused = self.layout.focused_panel();
         let closed = self.layout.close_account(AcctRef::new(raw)).is_ok();
         if closed {
-            self.revision += 1;
+            self.layout_changed(cx);
         }
         // The user may be typing elsewhere meanwhile.
         if self.layout.focused_panel() != focused {
@@ -455,7 +455,7 @@ impl Workspace {
                     if let Ok(raw) = u32::try_from(index + 1)
                         && self.layout.close_account(AcctRef::new(raw)).is_ok()
                     {
-                        self.revision += 1;
+                        self.layout_changed(cx);
                     }
                     if self.layout.focused_panel() == focused {
                         self.sync_focus_from(panel, window, cx);

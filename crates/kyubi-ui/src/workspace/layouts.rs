@@ -114,6 +114,7 @@ fn panel(kind: ViewKind, group: usize) -> PanelDesc {
         facts: kind.facts(),
         group,
         thread_of: None,
+        preview_of: None,
     }
 }
 
@@ -197,7 +198,12 @@ impl Workspace {
     /// state the shell keeps by panel number is dropped, except that the
     /// focused timeline's composer and selection go to the panel the core
     /// carried it into, so its draft survives.
-    fn replace_layout(&mut self, layout: Layout, window: &mut Window, cx: &mut Context<'_, Self>) {
+    pub(super) fn replace_layout(
+        &mut self,
+        layout: Layout,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let old = self.layout.focused_panel();
         let carried = match self.panel_kind(old) {
             PanelKind::Timeline(..) => self.layout.facts(old).map(|facts| {
@@ -222,7 +228,7 @@ impl Workspace {
                 self.timeline_ui.insert(now.raw(), ui);
             }
         }
-        self.revision += 1;
+        self.layout_changed(cx);
         self.status = None;
         self.notice = None;
         self.reconcile_composers(window, cx);

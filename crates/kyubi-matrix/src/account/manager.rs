@@ -15,8 +15,9 @@
 //! and [`Manager::delete`] carries out a removal's storage steps
 //! ([`super::removal`]).
 //!
-//! At application start [`Manager::restore`] lists the registry's accounts
-//! and starts each where the core says
+//! At application start [`Manager::restore_listing`] lists the registry's
+//! accounts, before any key is read, then reads their keys and starts
+//! each where the core says
 //! ([accounts-and-crypto.md](../../../docs/accounts-and-crypto.md#restoring-at-startup)):
 //! `at_restore` gives each its first state (AS-9), and one
 //! `startup_schedule` call over one OS seed for each account that starts
@@ -40,11 +41,13 @@ use matrix_sdk::ruma::UserId;
 use matrix_sdk::ruma::api::error::ErrorKind;
 use tokio::sync::{mpsc, oneshot};
 use tracing::Instrument as _;
+use zeroize::Zeroizing;
 
 use super::actor::{
     self, AccountEvent, AccountState, ActorHandle, FactsTimer, Pending, SessionWriter, StartError,
     StateCell, Waited,
 };
+use super::layouts::{Op, WindowsWriter};
 use super::notify::ProfileInterners;
 use super::own_users::OwnUsers;
 use super::removal::{RemovalPlaces, step_name, ticket_acct};
@@ -359,6 +362,66 @@ impl std::fmt::Debug for Restored {
     }
 }
 
+/// An account of the registry as the restore lists it first, from its
+/// registry entry alone, before any of its keys is read, in the registry's
+/// `order` ([`Manager::restore_listing_with`]).
+pub struct Listed {
+    /// The account's `acct-id`.
+    pub acct: AcctId,
+    /// Its handle, as [`Restored::handle`].
+    pub handle: ActorHandle,
+    /// Its events, as [`Restored::events`]: the first is the state the core
+    /// gives it once its keys were read.
+    pub events: mpsc::UnboundedReceiver<AccountEvent>,
+    /// The state the core gives its entry if its keys are read (AS-9):
+    /// paused for an entry that is not enabled, starting for one that is.
+    /// The state it takes is its first event.
+    pub state: AccountState,
+    /// The homeserver it is on, as the registry holds it.
+    pub homeserver: String,
+    /// Its label and order.
+    pub added: Added,
+    /// The profile it belongs to.
+    pub profile: String,
+    /// Its network policy, as the registry records it.
+    pub network: NetworkPolicy,
+}
+
+impl std::fmt::Debug for Listed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Listed")
+            .field("acct", &self.acct)
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What reading a listed account's keys gave.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeysRead {
+    /// The account's `acct-id`.
+    pub acct: AcctId,
+    /// As [`Restored::user_id`].
+    pub user_id: Option<String>,
+    /// As [`Restored::state`].
+    pub state: AccountState,
+    /// As [`Restored::wait`].
+    pub wait: Option<u32>,
+}
+
+/// A restore's two answers: the registry's accounts, before any key is
+/// read, and then what reading their keys gave. Neither is sent when the
+/// registry cannot be read, or on a second restore: the channels close,
+/// so that no caller takes that for an empty registry.
+pub struct Listing {
+    /// The accounts, before any key is read.
+    pub rows: oneshot::Receiver<Vec<Listed>>,
+    /// What reading their keys gave, once every key was read.
+    pub read: oneshot::Receiver<Vec<KeysRead>>,
+}
+
+pub use super::layouts::WindowsRead;
+
 /// Where a restore's seeds come from: the OS random source in the app,
 /// [`crate::storage::keys::random_seed`]; a test gives its own. Each
 /// starting account takes two in the registry's order: its start delay's,
@@ -376,6 +439,8 @@ pub struct Manager {
     removals: Mutex<Removals>,
     /// What the restore at start is given, until it runs: it runs once.
     restore: Mutex<Option<RestoreInputs>>,
+    /// The one writer of the windows' saved layouts (D110).
+    windows: Arc<WindowsWriter>,
 }
 
 /// What every login the manager runs is given.
@@ -433,6 +498,7 @@ impl Manager {
             config,
             removals: Mutex::new(Removals::idle()),
             restore: Mutex::new(None),
+            windows: Arc::default(),
             shared: Shared {
                 store,
                 data,
@@ -566,37 +632,78 @@ impl Manager {
     }
 
     /// Restores the registry's accounts, once per process, with the OS
-    /// random source's seeds; see [`Self::restore_with`].
-    pub fn restore(&self) -> oneshot::Receiver<Vec<Restored>> {
-        self.restore_with(Box::new(crate::storage::keys::random_seed))
+    /// random source's seeds; see [`Self::restore_listing_with`].
+    pub fn restore_listing(&self) -> Listing {
+        self.restore_listing_with(Box::new(crate::storage::keys::random_seed))
+    }
+
+    /// Restores the registry's accounts as [`Self::restore_listing_with`]
+    /// does, and answers the list once every key was read: each account
+    /// with what reading its keys gave.
+    pub fn restore_with(&self, seeds: Seeds) -> oneshot::Receiver<Vec<Restored>> {
+        let Listing { rows, read } = self.restore_listing_with(seeds);
+        let (tx, rx) = oneshot::channel();
+        self.runtime.spawn(async move {
+            // No answer is no listing: the channel closes unanswered.
+            let (Ok(rows), Ok(read)) = (rows.await, read.await) else {
+                return;
+            };
+            let restored = rows
+                .into_iter()
+                .map(|row| {
+                    let keys = read.iter().find(|r| r.acct == row.acct);
+                    Restored {
+                        acct: row.acct,
+                        user_id: keys.and_then(|k| k.user_id.clone()),
+                        handle: row.handle,
+                        events: row.events,
+                        state: keys.map_or(row.state, |k| k.state),
+                        wait: keys.and_then(|k| k.wait),
+                        homeserver: row.homeserver,
+                        added: row.added,
+                        profile: row.profile,
+                        network: row.network,
+                    }
+                })
+                .collect();
+            let _answered = tx.send(restored);
+        });
+        rx
     }
 
     /// Restores the registry's accounts (accounts-and-crypto.md, Restoring
-    /// at startup): lists every entry in `order`, each in the state the core
-    /// gives it (AS-9), the keys read only for an enabled entry, and answers
-    /// the list. Every account the core put in `Starting` gets two seeds from
-    /// `seeds`, one for its start delay and one for its server-facts timer,
-    /// and one `startup_schedule` call over the first ones gives each its
-    /// delay (D11). Each account then waits its delay, counted from the
-    /// schedule's start, before anything of it is built: its connect gate is
-    /// asked (AS-11), its client built from the store's `/versions` answer,
-    /// so without the network too (Q71), its session restored and its actor
-    /// started. A second call, or one before [`Self::with_restore`], lists
-    /// nothing.
-    pub fn restore_with(&self, seeds: Seeds) -> oneshot::Receiver<Vec<Restored>> {
-        let (tx, rx) = oneshot::channel();
+    /// at startup): lists every entry in `order` from the registry alone,
+    /// with its handle and events, before any key is read, so that what
+    /// needs only the accounts' places (a window's saved layout, D110)
+    /// waits on no secret store; then reads the keys of each enabled entry,
+    /// gives each account the state the core gives it (AS-9), as its first
+    /// event too, and answers what the reads gave. Every account the core
+    /// put in `Starting` gets two seeds from `seeds`, one for its start
+    /// delay and one for its server-facts timer, and one
+    /// `startup_schedule` call over the first ones gives each its delay
+    /// (D11). Each account then waits its delay, counted from the
+    /// schedule's start, before anything of it is built: its connect gate
+    /// is asked (AS-11), its client built from the store's `/versions`
+    /// answer, so without the network too (Q71), its session restored and
+    /// its actor started. A registry that cannot be read, a second call and
+    /// a call before [`Self::with_restore`] give no answer at all: both
+    /// channels close, so that no caller takes that for an empty registry.
+    pub fn restore_listing_with(&self, seeds: Seeds) -> Listing {
+        let (rows_tx, rows) = oneshot::channel();
+        let (read_tx, read) = oneshot::channel();
         let inputs = self
             .restore
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
-        let Some(inputs) = inputs else {
-            let _answered = tx.send(Vec::new());
-            return rx;
-        };
-        let shared = self.shared.clone();
-        self.runtime.spawn(restore_all(shared, inputs, seeds, tx));
-        rx
+        if let Some(inputs) = inputs {
+            let shared = self.shared.clone();
+            self.runtime
+                .spawn(restore_all(shared, inputs, seeds, rows_tx, read_tx));
+        } else {
+            tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "no_inputs");
+        }
+        Listing { rows, read }
     }
 
     /// Names `<config>`, whose `accounts/<acct-id>/` a removal's
@@ -617,6 +724,57 @@ impl Manager {
             .registry()
             .ok()
             .map(|r| r.accounts.iter().map(|e| e.order).collect())
+    }
+
+    /// Reads the windows' saved layouts, `<data>/session/windows.enc`
+    /// (D110), on a blocking thread. A file that does not open under the
+    /// state key is set aside as `windows.enc.rejected-<n>` before the
+    /// answer, so the next save does not overwrite the only copy; one that
+    /// could not be read, or a registry that was not read as it is on disk,
+    /// turns restoring and saving off for the run
+    /// ([ui-and-keyboard.md, Persistence](../../../../docs/ui-and-keyboard.md#persistence)).
+    pub fn load_window_layouts(&self) -> oneshot::Receiver<WindowsRead> {
+        let (tx, rx) = oneshot::channel();
+        let book = Arc::clone(&self.shared.book);
+        let windows = Arc::clone(&self.windows);
+        drop(self.runtime.spawn_blocking(move || {
+            let _answered = tx.send(windows.read(&book));
+        }));
+        rx
+    }
+
+    /// Seals `plaintext` under the state key and writes it as the windows'
+    /// saved layouts, after every operation queued before it; answers
+    /// whether it was written. Of consecutive writes only the latest is
+    /// carried out, and none after a set-aside that failed. The plaintext
+    /// is zeroed once sealed.
+    pub fn save_window_layouts(&self, plaintext: Vec<u8>) -> oneshot::Receiver<bool> {
+        let (done, rx) = oneshot::channel();
+        self.windows_op(Op::Write {
+            plaintext: Zeroizing::new(plaintext),
+            done,
+        });
+        rx
+    }
+
+    /// Sets the windows' saved layouts aside, as a load whose report was
+    /// not "as written" has it done before the first save: `reason` is a
+    /// written-out word for the log. It lands before every write asked
+    /// after it. Answers whether the file is out of the way (also when
+    /// there was none).
+    pub fn set_window_layouts_aside(&self, reason: &'static str) -> oneshot::Receiver<bool> {
+        let (done, rx) = oneshot::channel();
+        self.windows_op(Op::SetAside { reason, done });
+        rx
+    }
+
+    /// Queues `op` for the windows' one writer and has it carried out on a
+    /// blocking thread, in order with the others.
+    fn windows_op(&self, op: Op) {
+        self.windows.push(op);
+        let book = Arc::clone(&self.shared.book);
+        let windows = Arc::clone(&self.windows);
+        drop(self.runtime.spawn_blocking(move || windows.drain(&book)));
     }
 
     fn removals(&self) -> MutexGuard<'_, Removals> {
@@ -683,6 +841,9 @@ impl Manager {
         if matches!(next, RemovalNext::Finished) {
             self.shared.key_pool.forget(acct);
             self.shared.own_users.forget(acct);
+            // A set-aside copy of the windows' layouts may name the account
+            // and its rooms; the next save writes the file without them.
+            self.windows_op(Op::ClearRejected);
         }
         next
     }
@@ -779,32 +940,29 @@ async fn restore_all(
     shared: Shared,
     inputs: RestoreInputs,
     mut seeds: Seeds,
-    tx: oneshot::Sender<Vec<Restored>>,
+    rows_tx: oneshot::Sender<Vec<Listed>>,
+    read_tx: oneshot::Sender<Vec<KeysRead>>,
 ) {
-    let mut entries = shared.book.registry().unwrap_or_default().accounts;
+    // A registry that cannot be read is not an empty one: no answer is
+    // sent, and the window restores no layout and saves none (D110).
+    let Ok(registry) = shared.book.registry() else {
+        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "registry");
+        return;
+    };
+    let mut entries = registry.accounts;
     entries.sort_by_key(|entry| entry.order);
-    let mut listed: Vec<Restored> = Vec::new();
-    let mut starts: HashMap<AcctId, Start> = HashMap::new();
-    let mut draws: Vec<Draw> = Vec::new();
+    // The accounts are listed from the registry alone, before any key is
+    // read: a secret store that waits (a locked keyring) holds back only
+    // what needs the keys.
+    let mut rows: Vec<Listed> = Vec::new();
+    let mut prepared: Vec<(RegistryEntry, Pending)> = Vec::new();
     for entry in entries {
-        // A paused account's keys are not read (AS-9).
-        let keys = if entry.enabled {
-            read_keys(&shared, entry.acct).await
-        } else {
-            None
-        };
         let (handle, pending, events) = actor::prepare(entry.acct);
-        let state = StateCell::restored(pending.events(), entry.enabled, keys.is_some());
-        let first = state.get();
-        listed.push(Restored {
+        rows.push(Listed {
             acct: entry.acct,
-            user_id: keys
-                .as_ref()
-                .map(|(_key, session)| session_user(session).to_string()),
             handle,
             events,
-            state: first,
-            wait: None,
+            state: kyubi_core::account_state::at_restore(entry.enabled, true),
             homeserver: entry.homeserver.clone(),
             added: Added {
                 label: entry.label.clone(),
@@ -812,6 +970,31 @@ async fn restore_all(
             },
             profile: entry.profile.clone(),
             network: entry.network.clone(),
+        });
+        prepared.push((entry, pending));
+    }
+    if rows_tx.send(rows).is_err() {
+        tracing::warn!(name: log_events::ACCOUNT_RESTORE_FAILED, step = "listing");
+    }
+    let mut read: Vec<KeysRead> = Vec::new();
+    let mut starts: HashMap<AcctId, Start> = HashMap::new();
+    let mut draws: Vec<Draw> = Vec::new();
+    for (entry, pending) in prepared {
+        // A paused account's keys are not read (AS-9).
+        let keys = if entry.enabled {
+            read_keys(&shared, entry.acct).await
+        } else {
+            None
+        };
+        let state = StateCell::restored(pending.events(), entry.enabled, keys.is_some());
+        let first = state.get();
+        read.push(KeysRead {
+            acct: entry.acct,
+            user_id: keys
+                .as_ref()
+                .map(|(_key, session)| session_user(session).to_string()),
+            state: first,
+            wait: None,
         });
         // Before any client is built: a request's log records hold its URL
         // (privacy-and-security.md, Logs and the verified redactor).
@@ -863,16 +1046,16 @@ async fn restore_all(
     let begun = tokio::time::Instant::now();
     for step in &steps {
         let acct = AcctId::from_u128(step.account.raw());
-        if let Some(restored) = listed.iter_mut().find(|r| r.acct == acct) {
-            restored.wait = Some(step.wait);
+        if let Some(keys) = read.iter_mut().find(|r| r.acct == acct) {
+            keys.wait = Some(step.wait);
         }
     }
     tracing::info!(
         name: log_events::ACCOUNT_RESTORE_LISTED,
-        accounts = listed.len(),
+        accounts = read.len(),
         starting = steps.len()
     );
-    let _answered = tx.send(listed);
+    let _answered = read_tx.send(read);
     for step in steps {
         let acct = AcctId::from_u128(step.account.raw());
         let Some(start) = starts.remove(&acct) else {

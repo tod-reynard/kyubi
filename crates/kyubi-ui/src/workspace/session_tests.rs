@@ -1,0 +1,1812 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Tests of the saved layout (D110): the file form round-trips every view
+//! kind, previews, thread marks, links and the fields it does not read; a
+//! description goes to the file and back unchanged; a path that names
+//! nothing becomes an index the core refuses; the parser takes any bytes
+//! without a panic; and a window restores what another showed: the panels
+//! whose account is gone dropped by the core, every room panel waiting for
+//! its own account's answer, shown or closed as it comes without moving
+//! focus, and saved again with what it was restored from. Placeholders of
+//! one room share a key, a short answer leaves the rest waiting, threads
+//! wait for the threads feature, every panel keeps the fields this build
+//! does not read, and a file read through the manager is restored, set
+//! aside or not, and saved at an edit, at close and at quit. Every
+//! identifier is synthetic.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use gpui::{Entity, TestAppContext, VisualTestContext};
+use kyubi_core::egress::NetworkPolicy;
+use kyubi_core::gate::{GateReason, Resolution, ServerTier};
+use kyubi_core::layout::{
+    LinkDesc, NodeDesc, NodeRef, OpenKind, PanelDesc, PanelFacts, PanelRef, PanelRole, Region,
+    SessionCase, WEIGHT_TOTAL,
+};
+use kyubi_core::network::Environment;
+use kyubi_feature_api::ModuleId;
+use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
+use kyubi_matrix::account::facts::ServerFactsData;
+use kyubi_matrix::account::manager::{Manager, WindowsRead};
+use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::saved::{Found, Names, SavedCommand, SavedId};
+use kyubi_matrix::account::threads::ThreadKey;
+use kyubi_matrix::storage::{AccountBook, AcctId, FileStore, SecretStore};
+use proptest::prelude::*;
+
+use super::layouts::Preset;
+use super::session::{FindAsk, FoundCounts, Restored};
+use super::session_file::{
+    self, AxisFile, ChildFile, Contexts, Extra, FilterFile, Id, LinksFile, Loaded, NodeFile,
+    NodePath, PanelFile, PanelPath, ParseError, RegionFile, RegionName, RegionsFile, SplitFile,
+    TabsFile, TargetFile, VisibilityFile, WindowFile, WindowsFile, unavailable_facts,
+};
+use super::session_plan::{Held, Saving};
+use super::view_tests::workspace_of;
+use super::{PanelKind, Workspace};
+use crate::accounts::AccountsGlobal;
+use crate::views::ViewKind;
+
+/// Names and resolves the single-context views alone, as a window with
+/// no account does; any other view is listed for the core to drop, with
+/// the role its marks need.
+struct Views;
+
+impl Contexts for Views {
+    fn name(&mut self, facts: &PanelFacts) -> PanelFile {
+        PanelFile {
+            view: ViewKind::from_key(facts.context)
+                .map_or("unknown", ViewKind::name)
+                .to_owned(),
+            ..PanelFile::default()
+        }
+    }
+
+    fn facts(&mut self, panel: &PanelFile, used_as: Option<PanelRole>) -> Loaded {
+        ViewKind::from_name(&panel.view).map_or_else(
+            || {
+                Loaded::Unavailable(unavailable_facts(
+                    used_as.unwrap_or(PanelRole::Other),
+                    false,
+                ))
+            },
+            |kind| Loaded::Shown(kind.facts()),
+        )
+    }
+}
+
+fn panel(view: &str) -> PanelFile {
+    PanelFile {
+        view: view.to_owned(),
+        ..PanelFile::default()
+    }
+}
+
+fn with_room(view: &str, account: &str, room: &str) -> PanelFile {
+    PanelFile {
+        account: Some(account.to_owned()),
+        room: Some(Id(room.to_owned())),
+        ..panel(view)
+    }
+}
+
+fn tabs(panels: Vec<PanelFile>) -> NodeFile {
+    NodeFile::Tabs(TabsFile {
+        active: 0,
+        collapsed: false,
+        panels,
+    })
+}
+
+fn hidden() -> RegionFile {
+    RegionFile {
+        visibility: VisibilityFile::Hidden,
+        size: 30,
+        root: None,
+    }
+}
+
+const ACCT: &str = "acct-00000000-0000-4000-8000-000000000001";
+
+/// A window with every view kind, a preview, a thread mark, both kinds of
+/// link, a split, a collapsed group, a hidden dock and a focus history.
+/// The start panel is alone in its group, as the core requires (WF-10).
+fn every_kind() -> WindowFile {
+    let centre = NodeFile::Split(SplitFile {
+        axis: AxisFile::Horizontal,
+        children: vec![
+            ChildFile {
+                weight: 2000,
+                node: tabs(vec![panel("start")]),
+            },
+            ChildFile {
+                weight: 4000,
+                node: tabs(vec![
+                    with_room("timeline", ACCT, "!a:hs.test"),
+                    PanelFile {
+                        preview_of: Some(PanelPath(RegionName::Left, vec![], 0)),
+                        ..with_room("timeline", ACCT, "!b:hs.test")
+                    },
+                ]),
+            },
+            ChildFile {
+                weight: 4000,
+                node: NodeFile::Tabs(TabsFile {
+                    active: 1,
+                    collapsed: true,
+                    panels: vec![
+                        PanelFile {
+                            thread: Some(Id("$root:hs.test".to_owned())),
+                            opened_by: Some(PanelPath(RegionName::Centre, vec![1], 0)),
+                            ..with_room("thread", ACCT, "!a:hs.test")
+                        },
+                        with_room("thread_list", ACCT, "!a:hs.test"),
+                        with_room("members", ACCT, "!a:hs.test"),
+                    ],
+                }),
+            },
+        ],
+    });
+    let account = |view: &str| PanelFile {
+        account: Some(ACCT.to_owned()),
+        ..panel(view)
+    };
+    WindowFile {
+        profile: Some("work".to_owned()),
+        regions: RegionsFile {
+            centre: RegionFile {
+                visibility: VisibilityFile::Shown,
+                size: 0,
+                root: Some(centre),
+            },
+            left: RegionFile {
+                visibility: VisibilityFile::Shown,
+                size: 18,
+                root: Some(tabs(vec![panel("navigator")])),
+            },
+            right: RegionFile {
+                visibility: VisibilityFile::AutoHide,
+                size: 30,
+                root: Some(tabs(vec![
+                    panel("account_manager"),
+                    panel("settings"),
+                    account("settings"),
+                    account("verification"),
+                    panel("log"),
+                    panel("features"),
+                ])),
+            },
+            bottom: RegionFile {
+                visibility: VisibilityFile::Hidden,
+                size: 12,
+                root: Some(tabs(vec![
+                    panel("space_browser"),
+                    account("event"),
+                    account("source"),
+                ])),
+            },
+        },
+        links: LinksFile {
+            filters: vec![FilterFile {
+                driver: PanelPath(RegionName::Left, vec![], 0),
+                driven: PanelPath(RegionName::Centre, vec![2], 1),
+            }],
+            targets: vec![TargetFile {
+                from: PanelPath(RegionName::Left, vec![], 0),
+                to: NodePath(RegionName::Centre, vec![1]),
+            }],
+        },
+        focus: NodePath(RegionName::Centre, vec![0]),
+        mru: Some(vec![
+            NodePath(RegionName::Centre, vec![0]),
+            NodePath(RegionName::Left, vec![]),
+        ]),
+    }
+}
+
+/// Every view kind, the marks, the links and the focus history are
+/// written and read back as they were; the form is nested and names its
+/// marks by path; the plaintext holds the IDs, which `Debug` never shows.
+#[test]
+fn every_view_kind_round_trips_through_the_file() {
+    let file = WindowsFile {
+        version: session_file::VERSION,
+        windows: vec![every_kind()],
+    };
+    let bytes = session_file::write(&file).expect("written");
+    let text = String::from_utf8(bytes.clone()).expect("utf-8");
+    for key in [
+        "\"split\"",
+        "\"tabs\"",
+        "\"preview_of\":[\"left\",[],0]",
+        "\"opened_by\":[\"centre\",[1],0]",
+        "\"collapsed\":true",
+        "\"auto_hide\"",
+        "\"!a:hs.test\"",
+    ] {
+        assert!(text.contains(key), "{key} in the file");
+    }
+    assert_eq!(session_file::parse(&bytes), Ok(file.clone()));
+    assert!(
+        !format!("{file:?}").contains("hs.test"),
+        "Debug shows no ID"
+    );
+}
+
+/// A panel's fields this build does not read are written back as they
+/// were, and so are the windows after the first; `Debug` shows neither.
+#[test]
+fn what_this_build_does_not_read_is_written_back() {
+    let bytes = br#"{"version":1,"windows":[
+        {"regions":{
+            "centre":{"visibility":"shown","size":0,"root":{"tabs":{"active":0,"panels":[
+                {"view":"poll_board","role":"navigation","board":"!p:hs.test","columns":[1,2]}
+            ]}}},
+            "left":{"visibility":"hidden","size":20},
+            "right":{"visibility":"hidden","size":20},
+            "bottom":{"visibility":"hidden","size":12}},
+         "focus":["centre",[]]},
+        {"later":"!second:hs.test"}
+    ]}"#;
+    let (first, others) = session_file::parse_first(bytes)
+        .expect("parsed")
+        .expect("a window");
+    let Some(NodeFile::Tabs(group)) = &first.regions.centre.root else {
+        panic!("a group");
+    };
+    let poll = &group.panels[0];
+    assert_eq!(poll.rest.0.len(), 2);
+    assert!(!format!("{poll:?}").contains("hs.test"));
+    let written = session_file::write_windows(&first, &others).expect("written");
+    let value: serde_json::Value = serde_json::from_slice(&written).expect("json");
+    let entry = &value["windows"][0]["regions"]["centre"]["root"]["tabs"]["panels"][0];
+    assert_eq!(entry["board"], "!p:hs.test");
+    assert_eq!(entry["columns"], serde_json::json!([1, 2]));
+    assert_eq!(entry["role"], "navigation");
+    assert_eq!(
+        value["windows"][1],
+        serde_json::json!({"later": "!second:hs.test"})
+    );
+    assert_eq!(
+        session_file::parse_first(br#"{"version":1,"windows":[]}"#),
+        Ok(None)
+    );
+}
+
+/// A file of another version, or bytes that are not the form, are refused
+/// with an error that names no part of them.
+#[test]
+fn the_parser_refuses_what_is_not_the_form() {
+    assert_eq!(
+        session_file::parse(br#"{"version":2,"windows":[]}"#),
+        Err(ParseError::Version)
+    );
+    assert_eq!(
+        session_file::parse_first(br#"{"version":2,"windows":[]}"#),
+        Err(ParseError::Version)
+    );
+    for bad in [
+        &b""[..],
+        b"{",
+        b"[]",
+        b"{\"version\":1}",
+        b"{\"version\":1,\"windows\":[{\"regions\":{}}]}",
+        b"\xff\xfe",
+    ] {
+        assert_eq!(session_file::parse(bad), Err(ParseError::Form));
+        assert_eq!(session_file::parse_first(bad), Err(ParseError::Form));
+    }
+    let secret = br#"{"version":"!secret:hs.test","windows":[]}"#;
+    let err = session_file::parse(secret).expect_err("refused");
+    assert!(!err.to_string().contains("secret"));
+    assert!(!format!("{err:?}").contains("secret"));
+}
+
+/// A description goes to the file and back unchanged: both presets, and
+/// one with a preview mark, a thread mark and both kinds of link.
+#[test]
+fn a_description_goes_to_the_file_and_back() {
+    let mut marked = Preset::TwoChats.desc();
+    marked.centre.panels = vec![
+        PanelDesc {
+            facts: ViewKind::Start.facts(),
+            group: 1,
+            thread_of: None,
+            preview_of: None,
+        },
+        PanelDesc {
+            facts: ViewKind::Log.facts(),
+            group: 1,
+            thread_of: None,
+            preview_of: Some(PanelRef {
+                region: Region::Left,
+                index: 0,
+            }),
+        },
+        PanelDesc {
+            facts: ViewKind::Features.facts(),
+            group: 2,
+            thread_of: Some(PanelRef {
+                region: Region::Centre,
+                index: 0,
+            }),
+            preview_of: None,
+        },
+    ];
+    marked.centre.nodes[1] = NodeDesc::Tabs {
+        parent: Some(0),
+        depth: 1,
+        panels: vec![0, 1],
+        active: 1,
+        collapsed: false,
+    };
+    marked.centre.nodes[2] = NodeDesc::Tabs {
+        parent: Some(0),
+        depth: 1,
+        panels: vec![2],
+        active: 0,
+        collapsed: true,
+    };
+    marked.links = vec![
+        LinkDesc::Target {
+            from: PanelRef {
+                region: Region::Left,
+                index: 0,
+            },
+            to: NodeRef {
+                region: Region::Centre,
+                index: 2,
+            },
+        },
+        LinkDesc::Filter {
+            from: PanelRef {
+                region: Region::Left,
+                index: 0,
+            },
+            to: PanelRef {
+                region: Region::Centre,
+                index: 2,
+            },
+        },
+    ];
+    marked.mru = Some(vec![
+        NodeRef {
+            region: Region::Left,
+            index: 0,
+        },
+        NodeRef {
+            region: Region::Centre,
+            index: 1,
+        },
+    ]);
+    for desc in [Preset::Classic.desc(), Preset::TwoChats.desc(), marked] {
+        let written = session_file::to_file(&desc, None, &mut Views).expect("a tree");
+        let (back, unavailable) = session_file::to_desc(&written, &mut Views);
+        assert_eq!(unavailable, Vec::<PanelRef>::new());
+        let again = session_file::to_file(&back, None, &mut Views).expect("a tree");
+        assert_eq!(written, again);
+    }
+}
+
+/// A path that names nothing becomes an index past its region's table,
+/// which the core's loader refuses; nothing is repaired here.
+#[test]
+fn a_path_that_names_nothing_is_left_to_the_core() {
+    let mut window = every_kind();
+    window.focus = NodePath(RegionName::Centre, vec![7, 7]);
+    window.links.filters[0].driven = PanelPath(RegionName::Right, vec![], 99);
+    let (desc, _) = session_file::to_desc(&window, &mut Views);
+    assert_eq!(desc.focus.index, usize::MAX);
+    assert!(
+        matches!(desc.links.first(), Some(LinkDesc::Filter { to, .. }) if to.index == usize::MAX)
+    );
+}
+
+/// A panel the shell cannot show is listed as unavailable, in place, with
+/// the role its marks and links need, so the description stays well formed
+/// and the core takes the session as written and drops exactly those
+/// panels, rather than replacing their region.
+#[test]
+fn an_unavailable_panel_keeps_the_role_its_marks_need() {
+    let window = every_kind();
+    let (desc, unavailable) = session_file::to_desc(&window, &mut Views);
+    let name = |r: Region| match r {
+        Region::Centre => "centre",
+        Region::Left => "left",
+        Region::Right => "right",
+        Region::Bottom => "bottom",
+    };
+    let names: Vec<(&str, usize)> = unavailable
+        .iter()
+        .map(|p| (name(p.region), p.index))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("centre", 1),
+            ("centre", 2),
+            ("centre", 3),
+            ("centre", 4),
+            ("centre", 5),
+            ("right", 3),
+            ("bottom", 0),
+            ("bottom", 1),
+            ("bottom", 2),
+        ]
+    );
+    assert_eq!(desc.centre.panels[0].facts, ViewKind::Start.facts());
+    // The timeline a thread panel was opened from is a timeline.
+    assert!(matches!(
+        desc.centre.panels[1].facts.role,
+        PanelRole::Timeline
+    ));
+    assert!(desc.centre.panels[2].preview_of.is_some());
+    assert!(desc.centre.panels[3].thread_of.is_some());
+    let (_, report) = kyubi_core::layout::Layout::restore_session_within(
+        &desc,
+        &Preset::Classic.desc(),
+        ViewKind::Start.key(),
+        kyubi_core::layout::ProfileRef::new(0),
+        &[],
+        &unavailable,
+    );
+    assert_eq!(report.case, SessionCase::AsWritten);
+    assert_eq!(report.dropped.panels, unavailable.len());
+}
+
+fn region_name() -> impl Strategy<Value = RegionName> {
+    prop_oneof![
+        Just(RegionName::Centre),
+        Just(RegionName::Left),
+        Just(RegionName::Right),
+        Just(RegionName::Bottom),
+    ]
+}
+
+fn panel_path() -> impl Strategy<Value = PanelPath> {
+    (
+        region_name(),
+        prop::collection::vec(0usize..3, 0..3),
+        0usize..3,
+    )
+        .prop_map(|(r, path, tab)| PanelPath(r, path, tab))
+}
+
+fn node_path() -> impl Strategy<Value = NodePath> {
+    (region_name(), prop::collection::vec(0usize..3, 0..3)).prop_map(|(r, path)| NodePath(r, path))
+}
+
+fn panel_file() -> impl Strategy<Value = PanelFile> {
+    (
+        prop_oneof![
+            Just("start"),
+            Just("navigator"),
+            Just("log"),
+            Just("timeline"),
+            Just("nonsense")
+        ],
+        proptest::option::of(Just(ACCT.to_owned())),
+        proptest::option::of("[!a-z:.]{0,12}".prop_map(Id)),
+        proptest::option::of(panel_path()),
+        proptest::option::of(panel_path()),
+        proptest::option::of("[a-z]{1,6}"),
+    )
+        .prop_map(|(view, account, room, opened_by, preview_of, extra)| {
+            let mut rest = Extra::default();
+            if let Some(key) = extra {
+                rest.0
+                    .insert(format!("x_{key}"), serde_json::Value::from(key));
+            }
+            PanelFile {
+                view: view.to_owned(),
+                role: None,
+                account,
+                room,
+                thread: None,
+                opened_by,
+                preview_of,
+                rest,
+            }
+        })
+}
+
+fn node_file() -> impl Strategy<Value = NodeFile> {
+    let leaf = (
+        prop::collection::vec(panel_file(), 0..3),
+        0usize..3,
+        any::<bool>(),
+    )
+        .prop_map(|(panels, active, collapsed)| {
+            NodeFile::Tabs(TabsFile {
+                active,
+                collapsed,
+                panels,
+            })
+        });
+    leaf.prop_recursive(4, 24, 3, |inner| {
+        (
+            prop_oneof![Just(AxisFile::Horizontal), Just(AxisFile::Vertical)],
+            prop::collection::vec((0u32..12_000, inner), 0..4),
+        )
+            .prop_map(|(axis, children)| {
+                NodeFile::Split(SplitFile {
+                    axis,
+                    children: children
+                        .into_iter()
+                        .map(|(weight, node)| ChildFile { weight, node })
+                        .collect(),
+                })
+            })
+    })
+}
+
+fn region_file() -> impl Strategy<Value = RegionFile> {
+    (
+        prop_oneof![
+            Just(VisibilityFile::Shown),
+            Just(VisibilityFile::Hidden),
+            Just(VisibilityFile::AutoHide)
+        ],
+        0u32..200,
+        proptest::option::of(node_file()),
+    )
+        .prop_map(|(visibility, size, root)| RegionFile {
+            visibility,
+            size,
+            root,
+        })
+}
+
+fn window_file() -> impl Strategy<Value = WindowFile> {
+    (
+        (region_file(), region_file(), region_file(), region_file()),
+        prop::collection::vec((panel_path(), panel_path()), 0..3),
+        prop::collection::vec((panel_path(), node_path()), 0..3),
+        node_path(),
+        proptest::option::of(prop::collection::vec(node_path(), 0..4)),
+    )
+        .prop_map(
+            |((centre, left, right, bottom), filters, targets, focus, mru)| WindowFile {
+                profile: None,
+                regions: RegionsFile {
+                    centre,
+                    left,
+                    right,
+                    bottom,
+                },
+                links: LinksFile {
+                    filters: filters
+                        .into_iter()
+                        .map(|(driver, driven)| FilterFile { driver, driven })
+                        .collect(),
+                    targets: targets
+                        .into_iter()
+                        .map(|(from, to)| TargetFile { from, to })
+                        .collect(),
+                },
+                focus,
+                mru,
+            },
+        )
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// Any file reads back as written, its unknown fields with it, and
+    /// whatever it holds, the description it makes is taken by the core's
+    /// loader without a panic.
+    #[test]
+    fn any_file_round_trips_and_loads(window in window_file()) {
+        let file = WindowsFile { version: session_file::VERSION, windows: vec![window] };
+        let bytes = session_file::write(&file).expect("written");
+        prop_assert_eq!(session_file::parse(&bytes), Ok(file.clone()));
+        let (desc, unavailable) = session_file::to_desc(&file.windows[0], &mut Views);
+        let _loaded = kyubi_core::layout::Layout::restore_session_within(
+            &desc,
+            &Preset::Classic.desc(),
+            ViewKind::Start.key(),
+            kyubi_core::layout::ProfileRef::new(0),
+            &[],
+            &unavailable,
+        );
+    }
+
+    /// Any bytes, and any valid file cut short, are parsed without a panic.
+    #[test]
+    fn any_bytes_parse_without_a_panic(
+        bytes in prop::collection::vec(any::<u8>(), 0..256),
+        cut in 0usize..400,
+    ) {
+        let _parsed = session_file::parse(&bytes);
+        let _first = session_file::parse_first(&bytes);
+        let whole = session_file::write(&WindowsFile {
+            version: session_file::VERSION,
+            windows: vec![every_kind()],
+        })
+        .expect("written");
+        let _cut = session_file::parse(whole.get(..cut.min(whole.len())).unwrap_or_default());
+    }
+}
+
+/// A fake actor that answers nothing.
+struct Quiet(AcctId);
+
+impl AccountHandle for Quiet {
+    fn acct(&self) -> AcctId {
+        self.0
+    }
+
+    fn command(&self, _command: Command) -> Result<(), ActorGone> {
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+fn quiet(acct: AcctId) -> Arc<dyn AccountHandle> {
+    Arc::new(Quiet(acct))
+}
+
+/// A fake actor that answers a restore's question from the rooms it has,
+/// by ID and key, and counts the questions.
+struct Answering {
+    acct: AcctId,
+    has: Vec<(&'static str, RoomKey)>,
+    asked: AtomicUsize,
+}
+
+impl AccountHandle for Answering {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        if let Command::Saved(SavedCommand::Find {
+            rooms,
+            threads,
+            done,
+        }) = command
+        {
+            self.asked.fetch_add(1, Ordering::Relaxed);
+            let rooms = rooms
+                .iter()
+                .map(|id| {
+                    self.has
+                        .iter()
+                        .find(|(have, _)| *have == id.as_str())
+                        .map(|(_, key)| *key)
+                })
+                .collect();
+            let threads = threads.iter().map(|_| None).collect();
+            let _answered = done.send(Found { rooms, threads });
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// The panels of a workspace, by view name and whether each is a
+/// preview, sorted.
+fn shown(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<(&'static str, bool)> {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let mut shown: Vec<_> = ws
+            .layout
+            .panels()
+            .into_iter()
+            .map(|p| (ws.panel_view_name(p), ws.layout.is_preview(p)))
+            .collect();
+        shown.sort_unstable();
+        shown
+    })
+}
+
+/// What each panel of a workspace shows, in panel order.
+fn kinds(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<PanelKind> {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.layout
+            .panels()
+            .into_iter()
+            .map(|p| ws.panel_kind(p))
+            .collect()
+    })
+}
+
+/// How many panels of `kinds` are placeholders.
+fn placeholders(kinds: &[PanelKind]) -> usize {
+    kinds
+        .iter()
+        .filter(|k| matches!(k, PanelKind::Kept(_)))
+        .count()
+}
+
+/// A window with a timeline of the first account's room, a preview of
+/// the second's, the first account's settings and the second's
+/// verification panel; the first room is named `!a:hs.test` and the
+/// second `!b:hs.test` by their actors. Answers its saved window.
+fn saved_window(
+    cx: &mut TestAppContext,
+    a: AcctId,
+    b: AcctId,
+) -> (WindowFile, Vec<(&'static str, bool)>) {
+    let (workspace, cx) = workspace_of(cx, vec![quiet(a), quiet(b)]);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+        ws.preview_room(1, RoomKey(1), false, window, cx);
+        let from = ws.layout.focused_panel();
+        let settings = ws.settings_facts(0).expect("facts");
+        ws.edit(window, cx, |l| l.open(from, settings, OpenKind::Target));
+        let from = ws.layout.focused_panel();
+        let verification = ws.verification_facts(1).expect("facts");
+        ws.edit(window, cx, |l| l.open(from, verification, OpenKind::Target));
+        ws.session.named(
+            0,
+            &[RoomKey(1)],
+            &[],
+            Names {
+                rooms: vec![Some(SavedId::new("!a:hs.test".to_owned()))],
+                threads: Vec::new(),
+            },
+        );
+        ws.session.named(
+            1,
+            &[RoomKey(1)],
+            &[],
+            Names {
+                rooms: vec![Some(SavedId::new("!b:hs.test".to_owned()))],
+                threads: Vec::new(),
+            },
+        );
+    });
+    cx.run_until_parked();
+    let before = shown(&workspace, cx);
+    let (file, panels, unnamed) = cx
+        .update(|_, cx| workspace.read(cx).session_file())
+        .expect("a save");
+    assert_eq!((panels, unnamed), (before.len(), 0));
+    let window = file.windows.into_iter().next().expect("one window");
+    (window, before)
+}
+
+/// Account `account`'s question in `ws`, with the answer that it has the
+/// rooms of `has` and no other.
+fn answer(ws: &Workspace, account: usize, has: &[(&str, RoomKey)]) -> (FindAsk, Found) {
+    let ask = ws
+        .find_asks()
+        .into_iter()
+        .find(|a| a.account == account)
+        .expect("asked");
+    let rooms = ask
+        .rooms
+        .iter()
+        .map(|id| {
+            has.iter()
+                .find(|(have, _)| *have == id.as_str())
+                .map(|(_, key)| *key)
+        })
+        .collect();
+    let threads = ask.threads.iter().map(|_| None).collect();
+    (ask, Found { rooms, threads })
+}
+
+/// The room IDs a window file names, sorted.
+fn room_ids(w: &WindowFile) -> Vec<String> {
+    let mut ids = Vec::new();
+    for region in [
+        &w.regions.centre,
+        &w.regions.left,
+        &w.regions.right,
+        &w.regions.bottom,
+    ] {
+        let mut stack: Vec<&NodeFile> = region.root.iter().collect();
+        while let Some(node) = stack.pop() {
+            match node {
+                NodeFile::Split(split) => stack.extend(split.children.iter().map(|c| &c.node)),
+                NodeFile::Tabs(tabs) => ids.extend(
+                    tabs.panels
+                        .iter()
+                        .filter_map(|p| p.room.as_ref().map(|r| r.0.clone())),
+                ),
+            }
+        }
+    }
+    ids.sort();
+    ids
+}
+
+/// A window restores what another showed: every room panel waits for its
+/// own account, each account's answer shows its panels under the same
+/// panels, with nothing asked of the core and focus where it was, and the
+/// preview is still a preview of the navigator, each through its own
+/// account found by `acct-id`, whatever place the account has now.
+#[gpui::test]
+fn a_restored_window_shows_what_was_on_screen(cx: &mut TestAppContext) {
+    let (a, b) = (AcctId::new_random(), AcctId::new_random());
+    let (window, before) = saved_window(cx, a, b);
+    // The accounts come back in the other order.
+    let (workspace, cx) = workspace_of(cx, vec![quiet(b), quiet(a)]);
+    let restored = workspace.update_in(cx, |ws, window_, cx| {
+        ws.restore_window(&window, window_, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(restored.case, SessionCase::AsWritten);
+    assert!(restored.as_written());
+    assert_eq!((restored.unavailable, restored.dropped_panels), (0, 0));
+    assert_eq!(restored.waiting, 2);
+    assert_eq!(placeholders(&kinds(&workspace, cx)), 2);
+
+    // The second account here, the saved first, answers alone.
+    let (focus, panels, revision) = workspace.update(cx, |ws, _| {
+        (ws.layout.focus(), ws.layout.panels(), ws.revision)
+    });
+    let counts = workspace.update_in(cx, |ws, window_, cx| {
+        let (ask, found) = answer(ws, 1, &[("!a:hs.test", RoomKey(7))]);
+        ws.account_found(&ask, &found, window_, cx)
+    });
+    assert_eq!((counts.revived, counts.closed), (1, 0));
+    let after = workspace.update(cx, |ws, _| {
+        (ws.layout.focus(), ws.layout.panels(), ws.revision)
+    });
+    assert_eq!(after, (focus, panels, revision), "nothing moved");
+    let now = kinds(&workspace, cx);
+    assert!(now.contains(&PanelKind::Timeline(1, RoomKey(7))));
+    assert!(now.contains(&PanelKind::Settings(Some(1))));
+    assert!(now.contains(&PanelKind::Verification(0)));
+    // The other account has not answered: its preview still waits.
+    assert_eq!(placeholders(&now), 1);
+
+    let counts = workspace.update_in(cx, |ws, window_, cx| {
+        let (ask, found) = answer(ws, 0, &[("!b:hs.test", RoomKey(8))]);
+        ws.account_found(&ask, &found, window_, cx)
+    });
+    assert_eq!(counts.revived, 1);
+    cx.run_until_parked();
+    assert!(kinds(&workspace, cx).contains(&PanelKind::Timeline(0, RoomKey(8))));
+    assert_eq!(shown(&workspace, cx), before);
+}
+
+/// A save after a restore keeps every room ID, before any account
+/// answered (the placeholders are written back as read) and after (the
+/// panels shown again are named by what they were restored from), so a
+/// quit after a restore never strips a panel of its room.
+#[gpui::test]
+fn a_save_after_a_restore_keeps_the_room_ids(cx: &mut TestAppContext) {
+    let (a, b) = (AcctId::new_random(), AcctId::new_random());
+    let (window, _) = saved_window(cx, a, b);
+    let ids = room_ids(&window);
+    assert_eq!(ids, ["!a:hs.test", "!b:hs.test"]);
+    let (workspace, cx) = workspace_of(cx, vec![quiet(a), quiet(b)]);
+    workspace.update_in(cx, |ws, window_, cx| {
+        let _restored = ws.restore_window(&window, window_, cx);
+    });
+    let (waiting, _, _) = cx
+        .update(|_, cx| workspace.read(cx).session_file())
+        .expect("a save");
+    assert_eq!(room_ids(&waiting.windows[0]), ids);
+    assert_eq!(waiting.windows[0], window, "written back as it was read");
+
+    workspace.update_in(cx, |ws, window_, cx| {
+        let (ask, found) = answer(ws, 0, &[("!a:hs.test", RoomKey(5))]);
+        let _counts = ws.account_found(&ask, &found, window_, cx);
+        let (ask, found) = answer(ws, 1, &[("!b:hs.test", RoomKey(6))]);
+        let _counts = ws.account_found(&ask, &found, window_, cx);
+    });
+    assert_eq!(placeholders(&kinds(&workspace, cx)), 0);
+    let (file, _, unnamed) = cx
+        .update(|_, cx| workspace.read(cx).session_file())
+        .expect("a save");
+    assert_eq!(unnamed, 0);
+    assert_eq!(room_ids(&file.windows[0]), ids);
+}
+
+/// The panels of an account no longer here are dropped by the core's
+/// loader, and that alone leaves the file as written; a room its account answers it no longer has closes its panel
+/// when the answer comes; the rest of the layout stays (D110, Q267).
+#[gpui::test]
+fn a_panel_whose_account_or_room_is_gone_is_dropped(cx: &mut TestAppContext) {
+    let (a, b) = (AcctId::new_random(), AcctId::new_random());
+    let (window, before) = saved_window(cx, a, b);
+    // Only the second account is here.
+    let (workspace, cx) = workspace_of(cx, vec![quiet(b)]);
+    let restored = workspace.update_in(cx, |ws, window_, cx| {
+        ws.restore_window(&window, window_, cx)
+    });
+    cx.run_until_parked();
+    // The first account's timeline and settings.
+    assert_eq!(restored.unavailable, 2);
+    assert_eq!(restored.dropped_panels, 2);
+    assert_eq!(restored.case, SessionCase::AsWritten);
+    // Only the account's absence dropped them: the file is as written.
+    assert!(restored.as_written());
+    // It answers that it has left its room.
+    let counts = workspace.update_in(cx, |ws, window_, cx| {
+        let (ask, found) = answer(ws, 0, &[]);
+        ws.account_found(&ask, &found, window_, cx)
+    });
+    assert_eq!((counts.revived, counts.closed), (0, 1));
+    let after = shown(&workspace, cx);
+    assert!(before.iter().any(|(view, _)| *view == "timeline"));
+    assert!(
+        after
+            .iter()
+            .all(|(view, _)| !["timeline", "settings", "unavailable"].contains(view)),
+        "{after:?}"
+    );
+    assert!(after.contains(&("verification", false)));
+    assert!(after.contains(&("navigator", false)));
+}
+
+/// What a restore cannot show yet is kept as it was written, never
+/// dropped: a view this build does not have, with the role its links
+/// need, a room of an account that did not answer, and a panel this build
+/// cannot open again from the file. Only an account missing from the
+/// registry is dropped by the loader; a room its account answers it does
+/// not have closes when the answer comes. A kept panel is written back as
+/// it was read, and the links that name it hold.
+#[gpui::test]
+fn what_cannot_be_shown_yet_is_kept_as_written(cx: &mut TestAppContext) {
+    let (here, quiet_one) = (AcctId::new_random(), AcctId::new_random());
+    let (workspace, cx) = workspace_of(cx, vec![quiet(here), quiet(quiet_one)]);
+    let gone = "acct-00000000-0000-4000-8000-00000000dead";
+    let (here_id, quiet_id) = (here.to_string(), quiet_one.to_string());
+    let poll = PanelFile {
+        view: "poll_board".to_owned(),
+        account: Some(here_id.clone()),
+        room: Some(Id("!p:hs.test".to_owned())),
+        ..PanelFile::default()
+    };
+    let window = WindowFile {
+        profile: None,
+        regions: RegionsFile {
+            centre: RegionFile {
+                visibility: VisibilityFile::Shown,
+                size: 0,
+                root: Some(NodeFile::Split(SplitFile {
+                    axis: AxisFile::Horizontal,
+                    children: vec![
+                        ChildFile {
+                            weight: 2000,
+                            node: tabs(vec![panel("start")]),
+                        },
+                        ChildFile {
+                            weight: 5000,
+                            node: tabs(vec![
+                                poll.clone(),
+                                with_room("timeline", &quiet_id, "!q:hs.test"),
+                                with_room("timeline", &here_id, "!left:hs.test"),
+                                with_room("timeline", gone, "!a:hs.test"),
+                                with_room("timeline", &here_id, "!kept:hs.test"),
+                                PanelFile {
+                                    account: Some(here_id.clone()),
+                                    ..panel("source")
+                                },
+                            ]),
+                        },
+                        ChildFile {
+                            weight: 5000,
+                            node: tabs(vec![panel("log")]),
+                        },
+                    ],
+                })),
+            },
+            left: RegionFile {
+                visibility: VisibilityFile::Shown,
+                size: 18,
+                root: Some(tabs(vec![panel("navigator")])),
+            },
+            right: hidden(),
+            bottom: hidden(),
+        },
+        // The unknown view is the source of a target link: it loads as a
+        // navigation panel, so the link holds.
+        links: LinksFile {
+            filters: vec![FilterFile {
+                driver: PanelPath(RegionName::Left, vec![], 0),
+                driven: PanelPath(RegionName::Centre, vec![1], 0),
+            }],
+            targets: vec![TargetFile {
+                from: PanelPath(RegionName::Centre, vec![1], 0),
+                to: NodePath(RegionName::Centre, vec![2]),
+            }],
+        },
+        focus: NodePath(RegionName::Centre, vec![0]),
+        mru: None,
+    };
+    let restored = workspace.update_in(cx, |ws, window_, cx| {
+        ws.restore_window(&window, window_, cx)
+    });
+    // The account not in the registry; no region replaced, the links kept.
+    assert_eq!(restored.case, SessionCase::AsWritten);
+    assert_eq!((restored.rejected, restored.unavailable), (0, 1));
+    assert_eq!(restored.dropped_panels, 1);
+    assert_eq!((restored.waiting, restored.kept), (3, 2));
+    assert_eq!(workspace.update(cx, |ws, _| ws.layout.links().len()), 2);
+
+    // The first account answers: one room left, one kept.
+    let counts = workspace.update_in(cx, |ws, window_, cx| {
+        let (ask, found) = answer(ws, 0, &[("!kept:hs.test", RoomKey(4))]);
+        ws.account_found(&ask, &found, window_, cx)
+    });
+    assert_eq!((counts.revived, counts.closed), (1, 1));
+    let now = kinds(&workspace, cx);
+    assert!(now.contains(&PanelKind::Timeline(0, RoomKey(4))));
+    let reasons: Vec<Held> = workspace.update(cx, |ws, _| {
+        let mut held: Vec<(u64, Held)> = now
+            .iter()
+            .filter_map(|k| match k {
+                PanelKind::Kept(context) => ws.session.kept.get(context).map(|k| (*context, k.why)),
+                _ => None,
+            })
+            .collect();
+        held.sort_by_key(|(context, _)| *context);
+        held.into_iter().map(|(_, why)| why).collect()
+    });
+    assert_eq!(
+        reasons,
+        [Held::UnknownView, Held::Waiting, Held::NotRebuilt]
+    );
+    let written = workspace.update(cx, |ws, _| {
+        let facts = ws
+            .layout
+            .panels()
+            .into_iter()
+            .filter_map(|p| ws.layout.facts(p))
+            .find(|f| {
+                ws.session
+                    .kept
+                    .get(&f.context.raw())
+                    .is_some_and(|k| k.why == Held::UnknownView)
+            })
+            .expect("the unknown view");
+        assert!(matches!(facts.role, PanelRole::Navigation));
+        ws.name_panel(&facts)
+    });
+    assert_eq!(written, poll);
+    assert_eq!(workspace.update(cx, |ws, _| ws.layout.links().len()), 2);
+}
+
+/// Each account is asked on its own and its answer taken as it comes: an
+/// account that answers has its panels shown while another that never
+/// answers keeps its own waiting; an account with nothing left to ask is
+/// not asked again when it syncs.
+#[gpui::test]
+fn each_account_answers_on_its_own(cx: &mut TestAppContext) {
+    let (a, b) = (AcctId::new_random(), AcctId::new_random());
+    let (window, _) = saved_window(cx, a, b);
+    let answering = Arc::new(Answering {
+        acct: a,
+        has: vec![("!a:hs.test", RoomKey(3))],
+        asked: AtomicUsize::new(0),
+    });
+    let handle: Arc<dyn AccountHandle> = Arc::<Answering>::clone(&answering);
+    let (workspace, cx) = workspace_of(cx, vec![handle, quiet(b)]);
+    workspace.update_in(cx, |ws, window_, cx| {
+        let _restored = ws.restore_window(&window, window_, cx);
+        ws.ask_finds(None, cx);
+    });
+    cx.run_until_parked();
+    let now = kinds(&workspace, cx);
+    assert!(now.contains(&PanelKind::Timeline(0, RoomKey(3))));
+    assert_eq!(placeholders(&now), 1, "the quiet account's preview waits");
+    assert_eq!(answering.asked.load(Ordering::Relaxed), 1);
+    workspace.update(cx, |ws, cx| ws.account_synced(0, cx));
+    cx.run_until_parked();
+    assert_eq!(answering.asked.load(Ordering::Relaxed), 1);
+}
+
+/// Nothing is saved before the saved layout is read, so the layout a
+/// window starts with never overwrites it.
+#[gpui::test]
+fn no_save_waits_before_the_restore(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace_of(cx, vec![quiet(AcctId::new_random())]);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+        assert_eq!(ws.session.saving, Saving::Waiting);
+        assert!(ws.session.timer.is_none());
+        assert!(ws.save_now(cx).is_none());
+    });
+}
+
+/// Accounts that were not listed, or a registry not read as it is on
+/// disk, mean no restore and no saving in this run; so does a file that
+/// could not be read. A file that is not there starts saving.
+#[gpui::test]
+fn no_listing_means_no_saving(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace_of(cx, vec![quiet(AcctId::new_random())]);
+    for (read, wanted) in [
+        (None, Saving::Off),
+        (Some(WindowsRead::NoRegistry), Saving::Off),
+        (Some(WindowsRead::Failed), Saving::Off),
+        (Some(WindowsRead::None), Saving::On),
+    ] {
+        let state = workspace.update_in(cx, |ws, window, cx| {
+            ws.session.saving = Saving::Waiting;
+            assert!(ws.layout_read(read, window, cx).is_none());
+            ws.session.saving
+        });
+        assert_eq!(state, wanted);
+    }
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.session.saving = Saving::Off;
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+        assert!(ws.session.timer.is_none(), "no save waits");
+    });
+}
+
+/// The core's weights survive the file: a split written with the
+/// workspace's total reads back with it.
+#[test]
+fn weights_are_written_as_the_core_keeps_them() {
+    let d = Preset::TwoChats.desc();
+    let written = session_file::to_file(&d, None, &mut Views).expect("a tree");
+    let Some(NodeFile::Split(split)) = &written.regions.centre.root else {
+        panic!("a split");
+    };
+    let total: u32 = split.children.iter().map(|c| c.weight).sum();
+    assert_eq!(total, WEIGHT_TOTAL);
+    assert!(matches!(split.axis, AxisFile::Horizontal));
+
+    // A hand-edited one-third split is scaled to the core's total.
+    let mut edited = written.clone();
+    if let Some(NodeFile::Split(split)) = &mut edited.regions.centre.root {
+        for (child, weight) in split.children.iter_mut().zip([1, 2]) {
+            child.weight = weight;
+        }
+    }
+    let (back, _) = session_file::to_desc(&edited, &mut Views);
+    let weights = back.centre.nodes.iter().find_map(|n| match n {
+        NodeDesc::Split { weights, .. } => Some(weights.clone()),
+        NodeDesc::Tabs { .. } => None,
+    });
+    let weights = weights.expect("a split");
+    assert_eq!(weights.iter().sum::<u32>(), WEIGHT_TOTAL);
+    assert!(weights[0] < weights[1]);
+}
+
+/// A window of a start group and, beside it in the centre, one group of
+/// tabs for each of `groups`, with the navigator in the left dock.
+fn window_of(groups: Vec<Vec<PanelFile>>) -> WindowFile {
+    let mut children = vec![ChildFile {
+        weight: 2000,
+        node: tabs(vec![panel("start")]),
+    }];
+    children.extend(groups.into_iter().map(|g| ChildFile {
+        weight: 5000,
+        node: tabs(g),
+    }));
+    WindowFile {
+        profile: None,
+        regions: RegionsFile {
+            centre: RegionFile {
+                visibility: VisibilityFile::Shown,
+                size: 0,
+                root: Some(NodeFile::Split(SplitFile {
+                    axis: AxisFile::Horizontal,
+                    children,
+                })),
+            },
+            left: RegionFile {
+                visibility: VisibilityFile::Shown,
+                size: 18,
+                root: Some(tabs(vec![panel("navigator")])),
+            },
+            right: hidden(),
+            bottom: hidden(),
+        },
+        links: LinksFile::default(),
+        focus: NodePath(RegionName::Centre, vec![1]),
+        mru: None,
+    }
+}
+
+/// The bytes of a file holding `window` alone.
+fn file_bytes(window: &WindowFile) -> Vec<u8> {
+    session_file::write(&WindowsFile {
+        version: session_file::VERSION,
+        windows: vec![window.clone()],
+    })
+    .expect("written")
+}
+
+/// The context key of each panel of a workspace, in panel order.
+fn contexts(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<u64> {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.layout
+            .panels()
+            .into_iter()
+            .filter_map(|p| ws.layout.facts(p).map(|f| f.context.raw()))
+            .collect()
+    })
+}
+
+/// How many panels of a workspace show `kind`.
+fn showing(workspace: &Entity<Workspace>, cx: &mut VisualTestContext, kind: PanelKind) -> usize {
+    kinds(workspace, cx).iter().filter(|k| **k == kind).count()
+}
+
+/// The panels of every region of `w`, in no set order.
+fn file_panels(w: &WindowFile) -> Vec<PanelFile> {
+    let mut panels = Vec::new();
+    for region in [
+        &w.regions.centre,
+        &w.regions.left,
+        &w.regions.right,
+        &w.regions.bottom,
+    ] {
+        let mut stack: Vec<&NodeFile> = region.root.iter().collect();
+        while let Some(node) = stack.pop() {
+            match node {
+                NodeFile::Split(split) => stack.extend(split.children.iter().map(|c| &c.node)),
+                NodeFile::Tabs(tabs) => panels.extend(tabs.panels.iter().cloned()),
+            }
+        }
+    }
+    panels
+}
+
+/// The fields a later build wrote that this one does not read.
+fn extra(key: &str) -> Extra {
+    let mut map = serde_json::Map::new();
+    map.insert(key.to_owned(), serde_json::Value::Bool(true));
+    Extra(map)
+}
+
+/// A panel dropped only because its account is not in the registry is no
+/// change to the file: nothing is set aside, so the removed account's
+/// room IDs are in no copy. A panel dropped because its account lives in
+/// another profile is a change, and the file is set aside before the
+/// first save (with no manager here the set-aside fails, and saving
+/// stops, which is how the test sees it was asked).
+#[gpui::test]
+fn a_removed_accounts_panels_set_nothing_aside(cx: &mut TestAppContext) {
+    let (a, b) = (AcctId::new_random(), AcctId::new_random());
+    let (window, _) = saved_window(cx, a, b);
+    let bytes = file_bytes(&window);
+    {
+        let (workspace, cx) = workspace_of(cx, vec![quiet(b)]);
+        let (restored, saving) = workspace.update_in(cx, |ws, window_, cx| {
+            let restored =
+                ws.layout_read(Some(WindowsRead::Read(bytes.clone().into())), window_, cx);
+            (restored, ws.session.saving)
+        });
+        let restored = restored.expect("restored");
+        assert_eq!((restored.unavailable, restored.dropped_panels), (2, 2));
+        assert!(restored.as_written());
+        assert_eq!(saving, Saving::On, "nothing was set aside");
+    }
+    let (workspace, cx) = workspace_of(cx, vec![quiet(a), quiet(b)]);
+    let (restored, saving) = workspace.update_in(cx, |ws, window_, cx| {
+        ws.accounts[1].profile = "work".to_owned();
+        let restored = ws.layout_read(Some(WindowsRead::Read(bytes.into())), window_, cx);
+        (restored, ws.session.saving)
+    });
+    let restored = restored.expect("restored");
+    assert_eq!(restored.unavailable, 0);
+    assert_eq!(restored.dropped_panels, 2, "the second account's panels");
+    assert!(!restored.as_written());
+    assert_eq!(saving, Saving::Off, "a set-aside was asked");
+}
+
+/// Two panels of one room, a split, wait under one key, are shown together
+/// by the answer, and an open of the room focuses one of them; an answer
+/// that the room is gone closes both.
+#[gpui::test]
+fn a_room_split_in_two_waits_under_one_key(cx: &mut TestAppContext) {
+    let a = AcctId::new_random();
+    let id = a.to_string();
+    let window = window_of(vec![
+        vec![with_room("timeline", &id, "!r:hs.test")],
+        vec![with_room("timeline", &id, "!r:hs.test")],
+    ]);
+    {
+        let (workspace, cx) = workspace_of(cx, vec![quiet(a)]);
+        let restored = workspace.update_in(cx, |ws, window_, cx| {
+            ws.restore_window(&window, window_, cx)
+        });
+        assert_eq!(restored.waiting, 1, "one entry for the two panels");
+        let shown = contexts(&workspace, cx);
+        let kept: Vec<u64> = workspace.update(cx, |ws, _| {
+            shown
+                .iter()
+                .copied()
+                .filter(|c| ws.session.kept.contains_key(c))
+                .collect()
+        });
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0], kept[1], "one key");
+        let counts = workspace.update_in(cx, |ws, window_, cx| {
+            let (ask, found) = answer(ws, 0, &[("!r:hs.test", RoomKey(5))]);
+            assert_eq!(ask.rooms.len(), 1, "the room is asked about once");
+            ws.account_found(&ask, &found, window_, cx)
+        });
+        assert_eq!(counts.revived, 2);
+        assert_eq!(
+            showing(&workspace, cx, PanelKind::Timeline(0, RoomKey(5))),
+            2
+        );
+        let before = workspace.update(cx, |ws, _| ws.layout.panels());
+        workspace.update_in(cx, |ws, window_, cx| {
+            ws.open_room(0, RoomKey(5), OpenKind::Target, window_, cx);
+        });
+        let after = workspace.update(cx, |ws, _| ws.layout.panels());
+        assert_eq!(before, after, "focused, not made again");
+        let (file, _, unnamed) = cx
+            .update(|_, cx| workspace.read(cx).session_file())
+            .expect("a save");
+        assert_eq!(unnamed, 0);
+        assert_eq!(room_ids(&file.windows[0]), ["!r:hs.test", "!r:hs.test"]);
+    }
+    let (workspace, cx) = workspace_of(cx, vec![quiet(a)]);
+    let _restored = workspace.update_in(cx, |ws, window_, cx| {
+        ws.restore_window(&window, window_, cx)
+    });
+    let counts = workspace.update_in(cx, |ws, window_, cx| {
+        let (ask, found) = answer(ws, 0, &[]);
+        ws.account_found(&ask, &found, window_, cx)
+    });
+    assert_eq!((counts.revived, counts.closed), (0, 2));
+    assert_eq!(placeholders(&kinds(&workspace, cx)), 0);
+}
+
+/// A room the user opens while its restored panel waits is opened as it
+/// would be, under a key of its own; once the answer shows the restored
+/// panel, both panels show the room, and the next open of it focuses one
+/// of them and makes nothing (the core has no way to give a panel another
+/// key: TODO.md, "Saved window layouts").
+#[gpui::test]
+fn a_room_opened_while_its_panel_waits_is_not_made_a_third_time(cx: &mut TestAppContext) {
+    let a = AcctId::new_random();
+    let window = window_of(vec![vec![with_room(
+        "timeline",
+        &a.to_string(),
+        "!r:hs.test",
+    )]]);
+    let (workspace, cx) = workspace_of(cx, vec![quiet(a)]);
+    let _restored = workspace.update_in(cx, |ws, window_, cx| {
+        ws.restore_window(&window, window_, cx)
+    });
+    workspace.update_in(cx, |ws, window_, cx| {
+        ws.open_room(0, RoomKey(5), OpenKind::Target, window_, cx);
+    });
+    assert_eq!(
+        showing(&workspace, cx, PanelKind::Timeline(0, RoomKey(5))),
+        1
+    );
+    let counts = workspace.update_in(cx, |ws, window_, cx| {
+        let (ask, found) = answer(ws, 0, &[("!r:hs.test", RoomKey(5))]);
+        ws.account_found(&ask, &found, window_, cx)
+    });
+    assert_eq!(counts.revived, 1);
+    assert_eq!(
+        showing(&workspace, cx, PanelKind::Timeline(0, RoomKey(5))),
+        2
+    );
+    let before = workspace.update(cx, |ws, _| ws.layout.panels());
+    workspace.update_in(cx, |ws, window_, cx| {
+        ws.open_room(0, RoomKey(5), OpenKind::Target, window_, cx);
+    });
+    let after = workspace.update(cx, |ws, _| ws.layout.panels());
+    assert_eq!(before, after, "focused, not made again");
+    // Every lookup of the room gives the one key a panel shows first.
+    let (first, second) = workspace.update(cx, |ws, _| {
+        (
+            ws.interned_context(0, RoomKey(5)),
+            ws.interned_context(0, RoomKey(5)),
+        )
+    });
+    assert_eq!(first, second);
+    assert!(first.is_some_and(|c| contexts(&workspace, cx).contains(&c)));
+}
+
+/// An answer that leaves rooms out says nothing of them: their panels wait
+/// on, and are neither shown nor closed; the account is asked about them
+/// again.
+#[gpui::test]
+fn a_short_answer_leaves_the_rest_waiting(cx: &mut TestAppContext) {
+    let a = AcctId::new_random();
+    let id = a.to_string();
+    let window = window_of(vec![
+        vec![with_room("timeline", &id, "!x:hs.test")],
+        vec![with_room("timeline", &id, "!y:hs.test")],
+    ]);
+    let (workspace, cx) = workspace_of(cx, vec![quiet(a)]);
+    let _restored = workspace.update_in(cx, |ws, window_, cx| {
+        ws.restore_window(&window, window_, cx)
+    });
+    let counts = workspace.update_in(cx, |ws, window_, cx| {
+        let (ask, _) = answer(ws, 0, &[]);
+        assert_eq!(ask.rooms.len(), 2);
+        let empty = Found {
+            rooms: Vec::new(),
+            threads: Vec::new(),
+        };
+        let none = ws.account_found(&ask, &empty, window_, cx);
+        let short = Found {
+            rooms: vec![Some(RoomKey(3))],
+            threads: Vec::new(),
+        };
+        let some = ws.account_found(&ask, &short, window_, cx);
+        (none, some)
+    });
+    assert_eq!(counts.0, FoundCounts::default());
+    assert_eq!((counts.1.revived, counts.1.closed), (1, 0));
+    let now = kinds(&workspace, cx);
+    assert!(now.contains(&PanelKind::Timeline(0, RoomKey(3))));
+    assert_eq!(placeholders(&now), 1);
+    let asks = workspace.update(cx, |ws, _| ws.find_asks());
+    assert_eq!(asks.len(), 1);
+    assert_eq!(asks[0].rooms, [SavedId::new("!y:hs.test".to_owned())]);
+}
+
+/// The fields a later build wrote are written back for every panel: one
+/// made as it is, one shown again after its account answered, and one
+/// still waiting.
+#[gpui::test]
+fn every_panel_keeps_what_this_build_does_not_read(cx: &mut TestAppContext) {
+    let a = AcctId::new_random();
+    let id = a.to_string();
+    let window = window_of(vec![vec![
+        PanelFile {
+            rest: extra("shown_again"),
+            ..with_room("timeline", &id, "!r:hs.test")
+        },
+        PanelFile {
+            rest: extra("waiting"),
+            ..with_room("timeline", &id, "!w:hs.test")
+        },
+        PanelFile {
+            rest: extra("made"),
+            ..panel("log")
+        },
+    ]]);
+    let (workspace, cx) = workspace_of(cx, vec![quiet(a)]);
+    let _restored = workspace.update_in(cx, |ws, window_, cx| {
+        ws.restore_window(&window, window_, cx)
+    });
+    let counts = workspace.update_in(cx, |ws, window_, cx| {
+        let ask = ws.find_asks().into_iter().next().expect("asked");
+        // The account answers for its first room only.
+        let found = Found {
+            rooms: vec![Some(RoomKey(2))],
+            threads: Vec::new(),
+        };
+        assert_eq!(ask.rooms[0].as_str(), "!r:hs.test");
+        ws.account_found(&ask, &found, window_, cx)
+    });
+    assert_eq!(counts.revived, 1);
+    let (file, _, _) = cx
+        .update(|_, cx| workspace.read(cx).session_file())
+        .expect("a save");
+    let panels = file_panels(&file.windows[0]);
+    for (view, room, key) in [
+        ("timeline", Some("!r:hs.test"), "shown_again"),
+        ("timeline", Some("!w:hs.test"), "waiting"),
+        ("log", None, "made"),
+    ] {
+        let written = panels
+            .iter()
+            .find(|p| p.view == view && p.room.as_ref().map(|r| r.0.as_str()) == room)
+            .expect("written");
+        assert_eq!(written.rest, extra(key), "{view}");
+    }
+    let start = panels.iter().find(|p| p.view == "start").expect("start");
+    assert_eq!(start.rest, Extra::default());
+}
+
+/// Two accounts with a panel on the same room ID are each answered for
+/// their own panel alone.
+#[gpui::test]
+fn two_accounts_on_one_room_are_answered_apart(cx: &mut TestAppContext) {
+    let (a, b) = (AcctId::new_random(), AcctId::new_random());
+    let window = window_of(vec![
+        vec![with_room("timeline", &a.to_string(), "!same:hs.test")],
+        vec![with_room("timeline", &b.to_string(), "!same:hs.test")],
+    ]);
+    let (workspace, cx) = workspace_of(cx, vec![quiet(a), quiet(b)]);
+    let restored = workspace.update_in(cx, |ws, window_, cx| {
+        ws.restore_window(&window, window_, cx)
+    });
+    assert_eq!(restored.waiting, 2, "one entry for each account");
+    let counts = workspace.update_in(cx, |ws, window_, cx| {
+        let (ask, found) = answer(ws, 0, &[("!same:hs.test", RoomKey(4))]);
+        ws.account_found(&ask, &found, window_, cx)
+    });
+    assert_eq!((counts.revived, counts.closed), (1, 0));
+    let now = kinds(&workspace, cx);
+    assert!(now.contains(&PanelKind::Timeline(0, RoomKey(4))));
+    assert!(!now.contains(&PanelKind::Timeline(1, RoomKey(4))));
+    assert_eq!(placeholders(&now), 1, "the second account's panel waits");
+    let counts = workspace.update_in(cx, |ws, window_, cx| {
+        let (ask, found) = answer(ws, 1, &[]);
+        ws.account_found(&ask, &found, window_, cx)
+    });
+    assert_eq!((counts.revived, counts.closed), (0, 1));
+    let now = kinds(&workspace, cx);
+    assert!(now.contains(&PanelKind::Timeline(0, RoomKey(4))));
+    assert_eq!(placeholders(&now), 0);
+}
+
+/// A thread panel and a thread list wait while threads are off for their
+/// account, though the account has the room and the thread, and are shown
+/// as the thread and the list once threads are on; a save names the
+/// thread by its room and root.
+#[gpui::test]
+fn thread_panels_wait_for_threads(cx: &mut TestAppContext) {
+    let a = AcctId::new_random();
+    let id = a.to_string();
+    let window = window_of(vec![
+        vec![PanelFile {
+            thread: Some(Id("$root".to_owned())),
+            ..with_room("thread", &id, "!t:hs.test")
+        }],
+        vec![with_room("thread_list", &id, "!t:hs.test")],
+    ]);
+    let (workspace, cx) = workspace_of(cx, vec![quiet(a)]);
+    let restored = workspace.update_in(cx, |ws, window_, cx| {
+        ws.restore_window(&window, window_, cx)
+    });
+    assert_eq!(restored.waiting, 2);
+    let counts = workspace.update_in(cx, |ws, window_, cx| {
+        let ask = ws.find_asks().into_iter().next().expect("asked");
+        assert_eq!(ask.rooms.len(), 1);
+        assert_eq!(ask.threads.len(), 1);
+        let found = Found {
+            rooms: vec![Some(RoomKey(2))],
+            threads: vec![Some((RoomKey(2), ThreadKey(9)))],
+        };
+        ws.account_found(&ask, &found, window_, cx)
+    });
+    assert_eq!((counts.revived, counts.closed, counts.waiting), (0, 0, 2));
+    assert_eq!(placeholders(&kinds(&workspace, cx)), 2);
+
+    // The features resolved again with threads still off show nothing.
+    workspace.update(cx, |ws, cx| ws.threads_resolved(0, cx));
+    assert_eq!(placeholders(&kinds(&workspace, cx)), 2);
+
+    workspace.update(cx, |ws, cx| {
+        let on = Resolution {
+            active: true,
+            tier: ServerTier::Spec,
+            reason: GateReason::Active(ServerTier::Spec),
+        };
+        ws.features.set_account_resolutions(
+            0,
+            ServerFactsData::none(NetworkPolicy::Direct),
+            vec![(ModuleId::new("threads"), on)],
+        );
+        ws.threads_resolved(0, cx);
+    });
+    cx.run_until_parked();
+    let now = kinds(&workspace, cx);
+    assert_eq!(placeholders(&now), 0);
+    assert!(now.contains(&PanelKind::Thread(0, RoomKey(2), ThreadKey(9))));
+    assert!(now.contains(&PanelKind::ThreadList(0, RoomKey(2))));
+    let (file, _, unnamed) = cx
+        .update(|_, cx| workspace.read(cx).session_file())
+        .expect("a save");
+    assert_eq!(unnamed, 0);
+    let panels = file_panels(&file.windows[0]);
+    let thread = panels.iter().find(|p| p.view == "thread").expect("thread");
+    assert_eq!(thread.room, Some(Id("!t:hs.test".to_owned())));
+    assert_eq!(thread.thread, Some(Id("$root".to_owned())));
+}
+
+/// A waiting panel closed before its account answers, and reopened after,
+/// is asked about again and shown.
+#[gpui::test]
+fn a_waiting_panel_reopened_after_the_answer_is_asked_again(cx: &mut TestAppContext) {
+    let a = AcctId::new_random();
+    let window = window_of(vec![
+        vec![with_room("timeline", &a.to_string(), "!r:hs.test")],
+        vec![panel("log")],
+    ]);
+    let answering = Arc::new(Answering {
+        acct: a,
+        has: vec![("!r:hs.test", RoomKey(3))],
+        asked: AtomicUsize::new(0),
+    });
+    let handle: Arc<dyn AccountHandle> = Arc::<Answering>::clone(&answering);
+    let (workspace, cx) = workspace_of(cx, vec![handle]);
+    workspace.update_in(cx, |ws, window_, cx| {
+        let _restored = ws.restore_window(&window, window_, cx);
+        let placeholder = ws
+            .layout
+            .panels()
+            .into_iter()
+            .find(|p| matches!(ws.panel_kind(*p), PanelKind::Kept(_)))
+            .expect("the placeholder");
+        ws.edit(window_, cx, |l| l.close(placeholder));
+        ws.ask_finds(None, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(answering.asked.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        showing(&workspace, cx, PanelKind::Timeline(0, RoomKey(3))),
+        0
+    );
+
+    workspace.update_in(cx, Workspace::reopen_closed);
+    cx.run_until_parked();
+    assert_eq!(answering.asked.load(Ordering::Relaxed), 2);
+    let now = kinds(&workspace, cx);
+    assert!(now.contains(&PanelKind::Timeline(0, RoomKey(3))));
+    assert_eq!(placeholders(&now), 0);
+}
+
+/// A temporary directory with an account manager over it, removed on
+/// drop.
+struct Temp(std::path::PathBuf);
+
+impl Temp {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("kyubi-ui-layouts-{}", AcctId::new_random()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        Self(dir)
+    }
+
+    fn manager(&self, runtime: &tokio::runtime::Runtime) -> Arc<Manager> {
+        let data = self.0.join("data");
+        let store = FileStore::new(&self.0.join("secrets")).expect("store");
+        let book = AccountBook::open(&store, &data).expect("book");
+        Arc::new(Manager::new(
+            runtime.handle().clone(),
+            Arc::new(store) as Arc<dyn SecretStore>,
+            data,
+            self.0.join("cache"),
+            self.0.join("config"),
+            Vec::new(),
+            Environment::Plain,
+            Arc::new(book),
+        ))
+    }
+
+    /// The set-aside copies of the file.
+    fn rejected(&self) -> usize {
+        std::fs::read_dir(self.0.join("data").join("session")).map_or(0, |dir| {
+            dir.filter_map(Result::ok)
+                .filter(|e| {
+                    e.file_name()
+                        .to_string_lossy()
+                        .starts_with("windows.enc.rejected-")
+                })
+                .count()
+        })
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _removed = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The first window of the file the manager reads now.
+fn read_back(runtime: &tokio::runtime::Runtime, manager: &Manager) -> Option<WindowFile> {
+    match runtime.block_on(manager.load_window_layouts()).ok()? {
+        WindowsRead::Read(bytes) => session_file::parse_first(&bytes)
+            .ok()
+            .flatten()
+            .map(|(w, _)| w),
+        _ => None,
+    }
+}
+
+/// Runs the window's tasks until `done`, for at most five seconds.
+fn wait_for(cx: &mut VisualTestContext, mut done: impl FnMut() -> bool) {
+    for _ in 0..500 {
+        cx.run_until_parked();
+        if done() {
+            return;
+        }
+        std::thread::park_timeout(std::time::Duration::from_millis(10));
+    }
+    panic!("timed out");
+}
+
+/// The file read at start, end to end through the manager: a file that
+/// loads as written is restored and asks its accounts, and nothing is set
+/// aside, though a removed account's panels were dropped; one that does
+/// not is set aside once, and the layout saved after it; closing the
+/// window saves, and so does quitting.
+#[gpui::test]
+fn a_read_file_is_restored_set_aside_and_saved(cx: &mut TestAppContext) {
+    let (a, b) = (AcctId::new_random(), AcctId::new_random());
+    let (window, _) = saved_window(cx, a, b);
+    let bytes = file_bytes(&window);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let temp = Temp::new();
+    let manager = temp.manager(&runtime);
+    assert_eq!(
+        runtime.block_on(manager.save_window_layouts(bytes.clone())),
+        Ok(true)
+    );
+    let global = Arc::clone(&manager);
+    cx.update(|cx| cx.set_global(AccountsGlobal(global)));
+
+    // Only the first account is here, and it has its room.
+    {
+        let answering = Arc::new(Answering {
+            acct: a,
+            has: vec![("!a:hs.test", RoomKey(3))],
+            asked: AtomicUsize::new(0),
+        });
+        let handle: Arc<dyn AccountHandle> = Arc::<Answering>::clone(&answering);
+        let (workspace, cx) = workspace_of(cx, vec![handle]);
+        let restored = workspace.update_in(cx, |ws, window_, cx| {
+            ws.layout_read(Some(WindowsRead::Read(bytes.clone().into())), window_, cx)
+        });
+        assert!(restored.is_some_and(Restored::as_written));
+        cx.run_until_parked();
+        assert_eq!(answering.asked.load(Ordering::Relaxed), 1);
+        assert!(kinds(&workspace, cx).contains(&PanelKind::Timeline(0, RoomKey(3))));
+        // A save now lands after anything asked before it.
+        let written = workspace
+            .update(cx, |ws, cx| ws.save_now(cx))
+            .expect("a save");
+        assert_eq!(runtime.block_on(written), Ok(true));
+        assert_eq!(temp.rejected(), 0, "nothing set aside");
+        let saved = read_back(&runtime, &manager).expect("saved");
+        assert_eq!(room_ids(&saved), ["!a:hs.test"]);
+        workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+    }
+
+    // Both are here, the second in another profile: its panels are
+    // dropped, the file set aside and the layout saved.
+    assert_eq!(
+        runtime.block_on(manager.save_window_layouts(bytes.clone())),
+        Ok(true)
+    );
+    let (workspace, cx) = workspace_of(cx, vec![quiet(a), quiet(b)]);
+    let restored = workspace.update_in(cx, |ws, window_, cx| {
+        ws.accounts[1].profile = "work".to_owned();
+        ws.layout_read(Some(WindowsRead::Read(bytes.into())), window_, cx)
+    });
+    assert!(restored.is_some_and(|r| !r.as_written()));
+    wait_for(cx, || {
+        temp.rejected() == 1
+            && read_back(&runtime, &manager).is_some_and(|w| room_ids(&w) == ["!a:hs.test"])
+    });
+    assert_eq!(workspace.update(cx, |ws, _| ws.session.saving), Saving::On);
+
+    // An edit, then the window closed by its frame: the edit is saved.
+    let verification = |w: &WindowFile| file_panels(w).iter().any(|p| p.view == "verification");
+    assert!(read_back(&runtime, &manager).is_some_and(|w| !verification(&w)));
+    workspace.update_in(cx, |ws, window_, cx| {
+        let from = ws.layout.focused_panel();
+        let facts = ws.verification_facts(0).expect("facts");
+        ws.edit(window_, cx, |l| l.open(from, facts, OpenKind::Target));
+    });
+    assert!(cx.simulate_close());
+    wait_for(cx, || {
+        read_back(&runtime, &manager).is_some_and(|w| verification(&w))
+    });
+
+    // At quit the layout as it is then is saved, and waited for.
+    let quit = workspace.update(cx, |ws, cx| {
+        let shown = ws
+            .layout
+            .panels()
+            .into_iter()
+            .find(|p| matches!(ws.panel_kind(*p), PanelKind::Verification(0)))
+            .expect("the verification panel");
+        let _start = ws.layout.close(shown).expect("closed");
+        ws.save_at_quit(cx)
+    });
+    runtime.block_on(quit);
+    let saved = read_back(&runtime, &manager).expect("saved");
+    assert!(!verification(&saved));
+    workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+}

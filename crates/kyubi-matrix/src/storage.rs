@@ -15,7 +15,9 @@
 //! - [`book`]: the state key and the registry opened at startup, written
 //!   when an account is added;
 //! - [`session`]: the serialized session, in the keyring or, when it does
-//!   not fit, in `<data>/accounts/<acct-id>/session.enc`.
+//!   not fit, in `<data>/accounts/<acct-id>/session.enc`;
+//! - [`windows`]: the windows' saved layouts, `<data>/session/windows.enc`
+//!   (D110).
 //!
 //! Nothing here chooses which store to use, whether to create a key that is
 //! missing, or what an account's label is: the caller passes those in, and
@@ -28,6 +30,7 @@ pub mod registry;
 pub mod sealed;
 pub mod secrets;
 pub mod session;
+pub mod windows;
 
 pub use book::{AccountBook, Added, BookError};
 pub use keys::{StateKey, StoreKey};

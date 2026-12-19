@@ -18,9 +18,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use kyubi_core::storage::StateKeyAction;
+use zeroize::Zeroizing;
 
 use super::keys::StateKey;
 use super::registry::{NetworkPolicy, REGISTRY_FILE, Registry, RegistryEntry, RegistryError};
+use super::sealed::SealError;
 use super::secrets::{AcctId, SecretStore, StoreError};
 
 /// The prefix of a default label; the number after it is the core's.
@@ -213,6 +215,50 @@ impl AccountBook {
             .map_err(BookError::Registry)?;
         *registry = next;
         Ok(())
+    }
+}
+
+impl AccountBook {
+    /// Reads the windows' saved layouts, opened under the state key
+    /// (`super::windows`). Blocking: call it from `spawn_blocking`.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be read or does not open under the key.
+    pub fn read_windows(&self) -> Result<Option<Zeroizing<Vec<u8>>>, SealError> {
+        super::windows::read(&self.data, self.key.as_bytes())
+    }
+
+    /// Writes the windows' saved layouts, sealed under the state key.
+    /// Blocking: call it from `spawn_blocking`.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be sealed or written; the file there stays.
+    pub fn write_windows(&self, plaintext: &[u8]) -> Result<(), SealError> {
+        super::windows::write(&self.data, self.key.as_bytes(), plaintext)
+    }
+
+    /// Sets the windows' saved layouts aside as `windows.enc.rejected-<n>`
+    /// (`super::windows::set_aside`). Blocking: call it from
+    /// `spawn_blocking`.
+    ///
+    /// # Errors
+    ///
+    /// When the rename fails.
+    pub fn set_windows_aside(&self) -> std::io::Result<Option<PathBuf>> {
+        super::windows::set_aside(&self.data)
+    }
+
+    /// Deletes the set-aside copies of the windows' saved layouts
+    /// (`super::windows::clear_rejected`). Blocking: call it from
+    /// `spawn_blocking`.
+    ///
+    /// # Errors
+    ///
+    /// When the directory cannot be listed or a copy cannot be deleted.
+    pub fn clear_windows_rejected(&self) -> std::io::Result<usize> {
+        super::windows::clear_rejected(&self.data)
     }
 }
 
