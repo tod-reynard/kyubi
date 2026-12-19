@@ -507,7 +507,6 @@ impl Layout {
     /// that loads leaves the panel counter below its end, and the centre
     /// needs at most one start panel (stated 2026-12-18 with LT-50's drops,
     /// which rely on it).
-    #[expect(clippy::collapsible_if, reason = "Verus does not support `if let` chains")]
     pub fn prune(
         d: &LayoutDesc,
         unavailable: &Vec<PanelRef>,
@@ -520,6 +519,67 @@ impl Layout {
                 == profile,
             r matches Err(e) ==> (e is BadIndex <==> !refs_ok(d@)) && (e is NotWellFormed
                 ==> !desc_wf(d@)) && (e is Exhausted ==> desc_wf(d@)),
+    {
+        match Layout::prune_parts(d, unavailable, start) {
+            Err(e) => Err(e),
+            Ok((arena, next_panel)) => Ok(
+                Layout {
+                    arena,
+                    closed: Vec::new(),
+                    jumps: Vec::new(),
+                    jump_at: 0,
+                    undo: Vec::new(),
+                    redo: Vec::new(),
+                    next_panel,
+                    resize_run: None,
+                    start,
+                    profile,
+                    _retired: Ghost(ISet::empty()),
+                },
+            ),
+        }
+    }
+
+    /// The arrangement and the panel counter of the workspace `prune`
+    /// gives (LT-37). It has no zoom, and a counter at its end means a
+    /// start panel was made in the centre: what `prune_within`'s drops
+    /// rely on (LT-50).
+    #[expect(clippy::collapsible_if, reason = "Verus does not support `if let` chains")]
+    pub(super) fn prune_parts(d: &LayoutDesc, unavailable: &Vec<PanelRef>, start: ContextKey) -> (r:
+        Result<(Arena, u64), LoadError>)
+        ensures
+            r is Ok <==> desc_wf(d@),
+            r matches Err(e) ==> (e is BadIndex <==> !refs_ok(d@)) && (e is NotWellFormed
+                ==> !desc_wf(d@)) && (e is Exhausted ==> desc_wf(d@)),
+            r matches Ok((a, next)) ==> {
+                &&& desc_wf(d@)
+                &&& a.repr_ok()
+                &&& a@.wf()
+                &&& a@.panels_below(next as nat)
+                &&& a@.zoomed is None
+                &&& exists|base: LayoutModel| #[trigger]
+                    loaded_now(base, d@) && prune_post(
+                        base,
+                        a@,
+                        d@,
+                        unavailable@,
+                        panel_count(d@) as nat,
+                        next as nat,
+                        start,
+                    ) && pruned_in_steps(
+                        base,
+                        a@,
+                        d@,
+                        unavailable@,
+                        panel_count(d@) as nat,
+                        next as nat,
+                        start,
+                    )
+                &&& next >= u64::MAX ==> exists|s: PanelId| #[trigger]
+                    a@.info.contains_key(s) && a@.info[s].facts.role is Start && a@.panel_region(
+                        s,
+                    ) is Centre
+            },
     {
         let (mut arena, next) = match Arena::load(d) {
             Err(e) => {
@@ -535,6 +595,7 @@ impl Layout {
                 k <= unavailable@.len(),
                 arena@ == base,
                 arena.repr_ok(),
+                next < u64::MAX,
                 refs_ok(d@),
                 base.info == described(d@).info,
                 victims@.no_duplicates(),
@@ -654,22 +715,16 @@ impl Layout {
                         ) && victims@.no_duplicates());
                     }
                     assert(loaded_now(base, d@));
+                    assert(base.zoomed is None);
+                    if next_panel >= u64::MAX {
+                        let s = choose|s: PanelId| #[trigger]
+                            arena@.info.contains_key(s) && !base.info.contains_key(s)
+                                && arena@.info[s].facts == start_facts(start)
+                                && arena@.panel_region(s) is Centre;
+                        assert(arena@.info[s].facts.role is Start);
+                    }
                 }
-                Ok(
-                    Layout {
-                        arena,
-                        closed: Vec::new(),
-                        jumps: Vec::new(),
-                        jump_at: 0,
-                        undo: Vec::new(),
-                        redo: Vec::new(),
-                        next_panel,
-                        resize_run: None,
-                        start,
-                        profile,
-                        _retired: Ghost(ISet::empty()),
-                    },
-                )
+                Ok((arena, next_panel))
             },
         }
     }

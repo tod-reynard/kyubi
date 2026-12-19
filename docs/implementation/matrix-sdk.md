@@ -349,9 +349,18 @@ make kyubi stand out among SDK clients; privacy wins there
   `privacy.timing.startup_delay_max_secs` (default 30); the actor only
   waits. Then: keyring, `build_client`, `restore_session` once, privacy
   defaults, `SyncService` and `RoomListService`. A newly added account
-  starts at once. Built 2026-12-07 (`Manager::restore`): the keyring is
+  starts at once. Built 2026-12-07 (`Manager::restore`, since 2026-12-19
+  `Manager::restore_listing`, which hands over the registry rows before
+  any key is read so a saved layout restores at once): the keyring is
   read when the window opens, before the delays, and each account's
   handle takes commands from then on, served once its actor runs.
+- **Room list completeness.** In matrix-sdk-ui 0.20.0
+  `RoomListService::sliding_sync()` is test-only and the list's own
+  loading state is private, so kyubi judges a room list complete for a
+  saved layout's restore by the service running and the store holding
+  the server's count of rooms (D110,
+  [Persistence](../ui-and-keyboard.md#persistence), checked against the
+  locked source 2026-12-19).
 - **Offline.** `SyncService`'s offline mode brings every account back
   within about a second, which D11 treats as a linkage signal, so kyubi
   does not use it ([Q72][qt], answered 2026-12-07). Restarting an actor

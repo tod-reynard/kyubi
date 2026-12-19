@@ -29,6 +29,7 @@ mod desc;
 mod describe;
 mod describe_props;
 mod drop;
+mod drops;
 mod edit;
 mod extents;
 mod focus;

@@ -3056,6 +3056,12 @@ fn push_panels(table: &mut Vec<PanelEntry>, d: &LayoutDesc, r: Region) -> (ok: b
         }
         let opened_by = match desc.thread_of {
             Some(t) => {
+                if desc.preview_of.is_some() {
+                    proof {
+                        assert(!panel_refs_ok(d@, reg@.panels[i as int], nodes as int));
+                    }
+                    return false;
+                }
                 let Some(of) = panel_ref(d, t) else {
                     proof {
                         assert(!panel_refs_ok(d@, reg@.panels[i as int], nodes as int));
@@ -3064,7 +3070,18 @@ fn push_panels(table: &mut Vec<PanelEntry>, d: &LayoutDesc, r: Region) -> (ok: b
                 };
                 Some((of, OpenedAs::Thread))
             },
-            None => None,
+            None => match desc.preview_of {
+                Some(n) => {
+                    let Some(of) = panel_ref(d, n) else {
+                        proof {
+                            assert(!panel_refs_ok(d@, reg@.panels[i as int], nodes as int));
+                        }
+                        return false;
+                    };
+                    Some((of, OpenedAs::Preview))
+                },
+                None => None,
+            },
         };
         let entry = PanelEntry {
             id: panel_at(pb + i as u64),

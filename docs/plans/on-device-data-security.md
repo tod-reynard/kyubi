@@ -651,10 +651,12 @@ cryptographic lock):
    biometric/TPM prompt on `LockScreen`.
 2. Re-open `PassphraseStore` / `SecretStore` and `AccountBook`; verify
    `accounts.enc` opens.
-3. Restore accounts via the existing `Manager::restore` path with D11
-   per-account startup jitter (never fanning out simultaneously).
+3. Restore accounts via the existing `Manager::restore_listing` path
+   with D11 per-account startup jitter (never fanning out
+   simultaneously).
 4. Reconcile workspace panels from the in-memory layout structure (or
-   sealed `session/windows.enc`, once wired) and emit `app.unlocked`.
+   sealed `session/windows.enc`, wired 2026-12-19 by D110) and emit
+   `app.unlocked`.
 
 ### 3.4 Triggers and OS integration
 
