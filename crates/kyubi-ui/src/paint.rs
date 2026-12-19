@@ -240,7 +240,9 @@ mod checks {
     /// fill drawn before them while the fill reaches outside the border's
     /// own element: a container's border over a descendant that overhangs
     /// it (B56). The fill must lie under the band across its width and for
-    /// [`RUN`] pixels along it. A border inside one of `overlays` (in pixels, at `scale`)
+    /// [`RUN`] pixels along it, and show there: an opaque fill painted
+    /// between them over the place hides it, as a dialog's background hides
+    /// what lies under the dialog. A border inside one of `overlays` (in pixels, at `scale`)
     /// is not judged against a fill outside that overlay.
     pub(crate) fn crossings(
         quads: &[Quad],
@@ -252,6 +254,18 @@ mod checks {
             .iter()
             .enumerate()
             .filter_map(|(i, q)| fill(q).map(|f| (i, f)))
+            .collect();
+        // Fills nothing shows through, which hide what was painted before
+        // them.
+        let opaque: Vec<(usize, Rect)> = fills
+            .iter()
+            .copied()
+            .filter(|(i, _)| {
+                quads[*i]
+                    .background
+                    .as_solid()
+                    .is_some_and(|c| c.is_opaque())
+            })
             .collect();
         let mut found = Vec::new();
         for (j, q) in quads.iter().enumerate() {
@@ -270,7 +284,11 @@ mod checks {
                     continue;
                 }
                 for &(band, across) in &bands {
-                    if covers(band, across, f, scale) {
+                    let hidden = || {
+                        let at = band.meet(f);
+                        opaque.iter().any(|&(k, o)| i < k && k < j && at.within(o))
+                    };
+                    if covers(band, across, f, scale) && !hidden() {
                         found.push(Crossing {
                             under: (i, f),
                             over: (j, own, band),
@@ -503,6 +521,24 @@ mod checks {
                 "{:?}",
                 crossings(&quads, &[], 2.)
             );
+        }
+
+        /// A border inside a dialog over a mark that lies under the dialog
+        /// crosses nothing: the dialog's opaque background, painted between
+        /// them, hides the mark there.
+        #[test]
+        fn a_border_over_a_hidden_fill_is_no_crossing() {
+            let chip = rect(100., 90., 50., 20.);
+            let dialog = rect(0., 50., 400., 200.);
+            let divider = rect(0., 95., 400., 3.);
+            let quads = [
+                quad(chip, true, 0.),
+                quad(dialog, true, 0.),
+                quad(divider, false, 2.),
+            ];
+            assert!(crossings(&quads, &[], 1.).is_empty());
+            let unhidden = [quad(chip, true, 0.), quad(divider, false, 2.)];
+            assert_eq!(crossings(&unhidden, &[], 1.).len(), 1);
         }
 
         /// An overlay's border over two panels crosses their fills, unless

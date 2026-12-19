@@ -53,7 +53,7 @@ use gpui::{
     Action, Entity, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput,
     TestAppContext, TestDispatcher, VisualTestContext, point, px,
 };
-use kyubi_core::layout::PanelId;
+use kyubi_core::layout::{AcctRef, PanelId};
 use kyubi_matrix::account::actor::{
     AccountEvent, AccountHandle, AccountState, ActorGone, Command, Tab,
 };
@@ -458,6 +458,10 @@ impl Running {
         let reload: Rc<dyn FilterReload> = Rc::<Reloader>::clone(&reloader);
         app_cx.update(|cx| {
             gpui_component::init(cx);
+            // Animations run on the wall clock and on animation frames, which
+            // the test platform does not tick: a scrollbar fading in would
+            // differ between two frames. Reduced motion settles them at once.
+            cx.set_reduce_motion(true);
             crate::keymap::bind_preset(cx, preset);
             cx.set_global(FilterReloadGlobal(reload));
             cx.set_global(ClipboardGlobal(plain));
@@ -541,7 +545,13 @@ impl Running {
     }
 
     /// Applies `event` inside an update of the workspace.
-    fn happen(&mut self, event: &Event, ws: &mut Workspace, cx: &mut gpui::Context<'_, Workspace>) {
+    fn happen(
+        &mut self,
+        event: &Event,
+        ws: &mut Workspace,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<'_, Workspace>,
+    ) {
         match *event {
             Event::Record => {
                 self.next_row += 1;
@@ -607,7 +617,17 @@ impl Running {
                 }
                 ws.account_event(a, AccountEvent::State(state), cx);
             }
-            Event::Remove(a) => ws.account_removed(a, cx),
+            Event::Remove(a) => {
+                // As a removal's end does (`removal_ended`): the account is
+                // forgotten, its panels close and focus follows.
+                ws.account_removed(a, cx);
+                if let Ok(raw) = u32::try_from(a + 1)
+                    && ws.layout.close_account(AcctRef::new(raw)).is_ok()
+                {
+                    ws.layout_changed(cx);
+                }
+                ws.sync_focus(window, cx);
+            }
             Event::Fail(Dependency::Reload) => self.faults.reload.set(true),
             Event::Fail(Dependency::Clipboard) => self.faults.clipboard.set(true),
             Event::Fail(Dependency::SecretClipboard) => self.faults.secret.set(true),
@@ -618,7 +638,7 @@ impl Running {
     fn background(&mut self, event: &Event) {
         let workspace = self.workspace.clone();
         let mut cx = self.cx.clone();
-        workspace.update(&mut cx, |ws, cx| self.happen(event, ws, cx));
+        workspace.update_in(&mut cx, |ws, window, cx| self.happen(event, ws, window, cx));
         self.cx.run_until_parked();
     }
 
@@ -675,7 +695,7 @@ impl Running {
                 let event = event.clone();
                 let mut cx = self.cx.clone();
                 cx.update(|window, app| {
-                    workspace.update(app, |ws, cx| self.happen(&event, ws, cx));
+                    workspace.update(app, |ws, cx| self.happen(&event, ws, window, cx));
                     let down = MouseDownEvent {
                         button: MouseButton::Left,
                         position: at,
@@ -698,7 +718,7 @@ impl Running {
                 let event = event.clone();
                 let mut cx = self.cx.clone();
                 cx.update(|window, app| {
-                    workspace.update(app, |ws, cx| self.happen(&event, ws, cx));
+                    workspace.update(app, |ws, cx| self.happen(&event, ws, window, cx));
                     let os = app.platform_info().os;
                     let keystroke = Keystroke::parse_with_os(key, os).expect("a racing key parses");
                     let _taken = window.dispatch_keystroke(keystroke, app);
@@ -1072,7 +1092,12 @@ fn kind_fits(what: &str, kind: PanelKind) -> bool {
         "editors" => matches!(kind, PanelKind::Settings(_)),
         "NewTabs.ui" => kind == PanelKind::View(ViewKind::NewTab),
         "LogUi.panels" => kind == PanelKind::View(ViewKind::Log),
-        "MembersUi.panels" | "MembersUi.filters" => matches!(kind, PanelKind::Members(..)),
+        // A timeline's member sidebar keeps its list's state as a members
+        // panel does.
+        "MembersUi.panels" | "MembersUi.filters" => {
+            matches!(kind, PanelKind::Members(..) | PanelKind::Timeline(..))
+        }
+        "MembersUi.sidebars" => matches!(kind, PanelKind::Timeline(..)),
         "ThreadsUi.composers" | "ThreadsUi.shown" => matches!(kind, PanelKind::Thread(..)),
         _ => true,
     }
