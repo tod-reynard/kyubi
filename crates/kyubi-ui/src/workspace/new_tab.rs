@@ -85,9 +85,7 @@ impl NewTabs {
     /// Drops every filter kept by panel number, for a newly loaded
     /// workspace that reuses the numbers (`Workspace::forget_panels`). The
     /// context keys stay known.
-    pub(super) fn forget_panels(&mut self) {
-        self.ui.clear();
-    }
+    pub(super) fn forget_panels(&mut self) {}
 }
 
 impl Workspace {
@@ -134,7 +132,8 @@ impl Workspace {
             .filter(|p| self.panel_kind(*p) == PanelKind::View(ViewKind::NewTab))
             .collect();
         let live: Vec<u64> = panels.iter().map(PanelId::raw).collect();
-        self.new_tabs.ui.retain(|raw, _| live.contains(raw));
+        let all: Vec<u64> = self.layout.panels().iter().map(PanelId::raw).collect();
+        self.new_tabs.ui.retain(|raw, _| all.contains(raw));
         for panel in live {
             if self.new_tabs.ui.contains_key(&panel) {
                 continue;
