@@ -3084,7 +3084,12 @@ document in brackets at the end of an entry is the one that raised it.
   `Error` to `Syncing` (AS-16) and so reads the server facts again
   (GT-13), once a cycle, now at the growing intervals. Is the reset at
   the second response right, and is a facts refresh once a cycle right
-  there? Also: an unasked `Terminated` (the service ended its syncs by
+  there? The other side, from the shell's review, 2026-12-19: a server
+  that answers twice after each start (the list reaches `Running`) and
+  fails the third request resets the count every cycle, so the account
+  restarts every 1–2 s, and reads the server facts each time, for as
+  long as it does. Should a reset wait for the list to run for some
+  time? Also: an unasked `Terminated` (the service ended its syncs by
   itself, with no error) is not counted as a failure, so the account is
   `Stopped` and never restarted until the user acts. Should a
   `Terminated` that no stop of the actor's asked for count as a failure

@@ -32,6 +32,7 @@ use crate::account_state::{AccountState, SyncReport};
 #[cfg(verus_only)]
 use crate::account_state::{spec_sync_phase, spec_syncs_or_sends};
 use crate::notify::ListState;
+use crate::timing::delay_in;
 #[cfg(verus_only)]
 use crate::timing::spec_delay_in;
 #[cfg(verus_only)]
@@ -186,7 +187,6 @@ impl Restarts {
         ensures
             restarts.spec_failures() == 0,
     {
-        // A stub (D71): the verus-prover writes the body.
         Restarts { failures: 0 }
     }
 
@@ -199,11 +199,7 @@ impl Restarts {
         ensures
             n == self.spec_failures(),
     {
-        // A stub (D71): the verus-prover writes the body. It answers none,
-        // which the contract refuses for a count above none. It reads the
-        // field so that the build without Verus has it read.
-        let _ = self.failures;
-        0
+        self.failures
     }
 }
 
@@ -261,11 +257,24 @@ pub fn after_report(
         spec_failed(report) && restarts.spec_failures() == u32::MAX ==> r.0.spec_failures()
             == u32::MAX,
 {
-    // A stub (D71): the verus-prover writes the body. It keeps everything,
-    // which the contract refuses for a failure. It reads its arguments so
-    // that the build without Verus has none unused.
-    let _ = (report, seed, bounds);
-    (restarts, RestartPlan::Keep)
+    match report {
+        SyncReport::Error | SyncReport::Offline => {
+            let ms = failure_delay(restarts.failures, seed, bounds);
+            proof {
+                let lo = spec_bottom(restarts.failures as nat, bounds);
+                let hi = spec_top(restarts.failures as nat, bounds);
+                if let Some(s) = seed {
+                    crate::timing::lemma_tm1_delay_is_within_its_bounds(s, lo, hi);
+                    crate::timing::lemma_tm9_delay_is_the_seed_modulo_the_span(s, lo, hi);
+                }
+            }
+            (Restarts { failures: restarts.failures.saturating_add(1) }, RestartPlan::After { ms })
+        },
+        SyncReport::Idle | SyncReport::Running | SyncReport::Terminated => (
+            restarts,
+            RestartPlan::Keep,
+        ),
+    }
 }
 
 /// Decides the count after the account's room list reported `list`. The
@@ -288,10 +297,14 @@ pub fn after_response(restarts: Restarts, list: ListState) -> (r: Restarts)
         list == ListState::Running ==> r.spec_failures() == 0,
         list != ListState::Running ==> r == restarts,
 {
-    // A stub (D71): the verus-prover writes the body. It changes nothing,
-    // which the contract refuses for `Running` and a count above none.
-    let _ = list;
-    restarts
+    match list {
+        ListState::Running => Restarts { failures: 0 },
+        ListState::Init
+        | ListState::SettingUp
+        | ListState::Recovering
+        | ListState::Error
+        | ListState::Terminated => restarts,
+    }
 }
 
 /// Decides what a wake does to the account's restart timer: a resume from
@@ -316,11 +329,11 @@ pub fn after_wake(restarts: Restarts, seed: Option<u64>, bounds: RestartBounds) 
             + 1),
         seed is None ==> r.1->ms == bounds.wake_ms,
 {
-    // A stub (D71): the verus-prover writes the body. It keeps the timer,
-    // which the contract refuses. It reads its arguments so that the build
-    // without Verus has none unused.
-    let _ = (seed, bounds);
-    (restarts, RestartPlan::Keep)
+    let ms = match seed {
+        Some(s) => delay_in(s, 0, bounds.wake_ms),
+        None => bounds.wake_ms,
+    };
+    (restarts, RestartPlan::After { ms })
 }
 
 /// Decides whether an account is started again when its restart timer
@@ -345,10 +358,11 @@ pub fn restart_due(state: AccountState) -> (due: bool)
         // SY-5. A restart never starts an account that does not sync or send.
         due ==> spec_syncs_or_sends(state),
 {
-    // A stub (D71): the verus-prover writes the body. It is never due,
-    // which the contract refuses for the three states.
-    let _ = state;
-    false
+    proof {
+        crate::account_state::lemma_as2_never_syncs_or_sends(state, false);
+        crate::account_state::lemma_as7_phase(state);
+    }
+    matches!(state, AccountState::Syncing | AccountState::Offline | AccountState::Error)
 }
 
 /// Decides whether a state of the account's room list shows that a sync
@@ -367,10 +381,93 @@ pub fn responded(list: ListState) -> (r: bool)
         !r <==> list == ListState::Init || list == ListState::Error || list
             == ListState::Terminated,
 {
-    // A stub (D71): the verus-prover writes the body. It sees no response,
-    // which the contract refuses for the three states.
-    let _ = list;
-    false
+    matches!(list, ListState::SettingUp | ListState::Recovering | ListState::Running)
+}
+
+/// SY-2. The top of a failure's window before the floor (`spec_doubled`):
+/// the first top or the cap, doubled once a failure until it is none or the
+/// cap, where it stays. So the loop runs at most 32 times whatever the
+/// count.
+fn doubled(failures: u32, bounds: RestartBounds) -> (d: u32)
+    ensures
+        d == spec_doubled(failures as nat, bounds),
+{
+    proof {
+        lemma_sy2_the_window_doubles_up_to_the_cap(0, bounds);
+    }
+    let cap = bounds.cap_ms;
+    let mut d = if bounds.first_ms <= cap {
+        bounds.first_ms
+    } else {
+        cap
+    };
+    let mut i: u32 = 0;
+    while i < failures && 0 < d && d < cap
+        invariant
+            i <= failures,
+            cap == bounds.cap_ms,
+            d == spec_doubled(i as nat, bounds),
+        decreases failures - i,
+    {
+        proof {
+            lemma_sy2_the_window_doubles_up_to_the_cap(i as nat, bounds);
+        }
+        d =
+        if d <= cap / 2 {
+            2 * d
+        } else {
+            cap
+        };
+        i += 1;
+    }
+    proof {
+        lemma_doubled_at_most_the_cap(i as nat, bounds);
+        if i < failures {
+            lemma_doubled_stays(i as nat, failures as nat, bounds);
+        }
+    }
+    d
+}
+
+/// SY-2, SY-10. The delay before the restart a failure arms
+/// (`spec_failure_delay`).
+fn failure_delay(failures: u32, seed: Option<u64>, bounds: RestartBounds) -> (ms: u32)
+    ensures
+        ms == spec_failure_delay(failures as nat, seed, bounds),
+{
+    let d = doubled(failures, bounds);
+    let top = if d < RESTART_TOP_FLOOR_MS {
+        RESTART_TOP_FLOOR_MS
+    } else {
+        d
+    };
+    let bottom = top / 2;
+    match seed {
+        Some(s) => delay_in(s, bottom, top),
+        None => top,
+    }
+}
+
+/// SY-2. The top before the floor is never above the cap.
+proof fn lemma_doubled_at_most_the_cap(failures: nat, bounds: RestartBounds)
+    ensures
+        spec_doubled(failures, bounds) <= bounds.cap_ms,
+{
+}
+
+/// SY-2. Once the top before the floor is none or the cap, it stays there.
+proof fn lemma_doubled_stays(i: nat, j: nat, bounds: RestartBounds)
+    requires
+        i <= j,
+        spec_doubled(i, bounds) == 0 || spec_doubled(i, bounds) == bounds.cap_ms,
+    ensures
+        spec_doubled(j, bounds) == spec_doubled(i, bounds),
+    decreases j - i,
+{
+    if i < j {
+        lemma_doubled_stays(i, (j - 1) as nat, bounds);
+        lemma_sy2_the_window_doubles_up_to_the_cap((j - 1) as nat, bounds);
+    }
 }
 
 /// SY-2, SY-10. The window doubles up to the cap: before the floor, the
@@ -401,6 +498,19 @@ pub proof fn lemma_sy2_the_window_doubles_up_to_the_cap(failures: nat, bounds: R
         spec_bottom(failures, bounds) <= spec_top(failures, bounds),
         bounds.cap_ms >= 2 ==> spec_top(failures, bounds) <= bounds.cap_ms,
 {
+    let f = bounds.first_ms as nat;
+    let p = pow2(failures);
+    let q = pow2((failures + 1) as nat);
+    vstd::arithmetic::power2::lemma2_to64();
+    vstd::arithmetic::power2::lemma_pow2_unfold((failures + 1) as nat);
+    assert(f * pow2(0) == f) by (nonlinear_arith)
+        requires
+            pow2(0) == 1,
+    ;
+    assert(f * q == 2 * (f * p)) by (nonlinear_arith)
+        requires
+            q == 2 * p,
+    ;
 }
 
 /// SY-2. The window never shrinks as failures are counted.
@@ -411,6 +521,17 @@ pub proof fn lemma_sy2_the_window_never_shrinks(n: nat, m: nat, bounds: RestartB
         spec_top(n, bounds) <= spec_top(m, bounds),
         spec_bottom(n, bounds) <= spec_bottom(m, bounds),
 {
+    let f = bounds.first_ms as nat;
+    let pn = pow2(n);
+    let pm = pow2(m);
+    if n < m {
+        vstd::arithmetic::power2::lemma_pow2_strictly_increases(n, m);
+    }
+    assert(f * pn <= f * pm) by (nonlinear_arith)
+        requires
+            pn <= pm,
+            f >= 0,
+    ;
 }
 
 /// SY-2. The window reaches the cap: from the 32nd counted failure on, the
@@ -428,6 +549,17 @@ pub proof fn lemma_sy2_the_window_reaches_the_cap(failures: nat, bounds: Restart
             2
         }),
 {
+    let f = bounds.first_ms as nat;
+    let p = pow2(failures);
+    vstd::arithmetic::power2::lemma2_to64();
+    if failures > 32 {
+        vstd::arithmetic::power2::lemma_pow2_strictly_increases(32, failures);
+    }
+    assert(f * p >= p) by (nonlinear_arith)
+        requires
+            f >= 1,
+            p >= 0,
+    ;
 }
 
 /// SY-2. Every delay of a window is some seed's: the seed `delay - bottom`
@@ -444,6 +576,11 @@ pub proof fn lemma_sy2_every_delay_of_the_window_is_some_seeds(
         spec_failure_delay(failures, Some((delay - spec_bottom(failures, bounds)) as u64), bounds)
             == delay,
 {
+    crate::timing::lemma_tm9_every_delay_within_the_bounds_is_reached(
+        spec_bottom(failures, bounds),
+        spec_top(failures, bounds),
+        delay,
+    );
 }
 
 /// SY-2, SY-4. Without a seed a restart is never sooner than with one.
@@ -455,6 +592,12 @@ pub proof fn lemma_sy2_without_a_seed_never_sooner(failures: nat, seed: u64, bou
         spec_wake_delay(Some(seed), bounds) <= spec_wake_delay(None, bounds),
         spec_wake_delay(None, bounds) == bounds.wake_ms,
 {
+    crate::timing::lemma_tm1_delay_is_within_its_bounds(
+        seed,
+        spec_bottom(failures, bounds),
+        spec_top(failures, bounds),
+    );
+    crate::timing::lemma_tm1_delay_is_within_its_bounds(seed, 0, bounds.wake_ms);
 }
 
 /// SY-4. Every wake delay from none to `wake_ms` is some seed's.
@@ -464,6 +607,7 @@ pub proof fn lemma_sy4_every_wake_delay_is_some_seeds(bounds: RestartBounds, del
     ensures
         spec_wake_delay(Some(delay as u64), bounds) == delay,
 {
+    crate::timing::lemma_tm9_every_delay_within_the_bounds_is_reached(0, bounds.wake_ms, delay);
 }
 
 /// SY-7. D107's windows, in values: 1 to 2 s for the first failure, 2 to 4,
@@ -481,6 +625,13 @@ pub proof fn lemma_sy7_the_windows_of_d106()
                 RESTART_BOUNDS,
             ) == 60_000,
 {
+    vstd::arithmetic::power2::lemma2_to64();
+    assert forall|n: nat| n >= 5 implies spec_bottom(n, RESTART_BOUNDS) == 30_000
+        && #[trigger] spec_top(n, RESTART_BOUNDS) == 60_000 by {
+        if n > 5 {
+            vstd::arithmetic::power2::lemma_pow2_strictly_increases(5, n);
+        }
+    }
 }
 
 /// SY-7. With D107's bounds a failure's restart is never at once and never
@@ -490,6 +641,17 @@ pub proof fn lemma_sy7_a_restart_of_d106_is_never_at_once(failures: nat, seed: O
         1_000 <= spec_failure_delay(failures, seed, RESTART_BOUNDS) <= 60_000,
         spec_wake_delay(seed, RESTART_BOUNDS) <= 5_000,
 {
+    lemma_sy7_the_windows_of_d106();
+    lemma_sy2_the_window_never_shrinks(0, failures, RESTART_BOUNDS);
+    lemma_sy2_the_window_doubles_up_to_the_cap(failures, RESTART_BOUNDS);
+    if let Some(s) = seed {
+        crate::timing::lemma_tm1_delay_is_within_its_bounds(
+            s,
+            spec_bottom(failures, RESTART_BOUNDS),
+            spec_top(failures, RESTART_BOUNDS),
+        );
+        crate::timing::lemma_tm1_delay_is_within_its_bounds(s, 0, RESTART_BOUNDS.wake_ms);
+    }
 }
 
 /// SY-10. Whatever the bounds, a failure's restart is never at once: its
@@ -510,6 +672,15 @@ pub proof fn lemma_sy10_a_failure_never_restarts_at_once(
         spec_bottom(failures, RestartBounds { first_ms: 0, cap_ms: 0, wake_ms: 0 }) == 1,
         spec_top(failures, RestartBounds { first_ms: 0, cap_ms: 0, wake_ms: 0 }) == 2,
 {
+    lemma_doubled_at_most_the_cap(failures, bounds);
+    lemma_doubled_at_most_the_cap(failures, RestartBounds { first_ms: 0, cap_ms: 0, wake_ms: 0 });
+    if let Some(s) = seed {
+        crate::timing::lemma_tm1_delay_is_within_its_bounds(
+            s,
+            spec_bottom(failures, bounds),
+            spec_top(failures, bounds),
+        );
+    }
 }
 
 /// SY-3. Only `Running` resets the count: of the room list's states, the
@@ -545,6 +716,12 @@ pub proof fn lemma_sy8_near_seeds_come_back_apart(
             bounds,
         ),
 {
+    crate::timing::lemma_tm9_near_seeds_get_different_delays(
+        a,
+        b,
+        spec_bottom(failures, bounds),
+        spec_top(failures, bounds),
+    );
 }
 
 } // verus!

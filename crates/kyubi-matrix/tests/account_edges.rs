@@ -11,8 +11,8 @@
 
 use kyubi_core::account_state::{
     AccountState, BridgeReport, SignInAgain, SyncReport, after_bridge, after_pause, after_resume,
-    after_server_check, after_sign_in, after_stop, after_sync, after_unknown_token, after_unlock,
-    at_restore, sign_in_again,
+    after_server_check, after_sign_in, after_stop, after_sync, after_sync_response,
+    after_unknown_token, after_unlock, at_restore, sign_in_again,
 };
 use kyubi_core::egress::NetworkPolicy;
 
@@ -66,6 +66,7 @@ fn signed_out(state: AccountState) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Edge {
     Sync(SyncReport),
+    Response,
     Token(bool),
     Stop,
     Unlocked,
@@ -79,6 +80,7 @@ enum Edge {
 fn step(state: AccountState, edge: Edge) -> AccountState {
     match edge {
         Edge::Sync(report) => after_sync(state, report),
+        Edge::Response => after_sync_response(state),
         Edge::Token(soft_logout) => after_unknown_token(state, soft_logout),
         Edge::Stop => after_stop(state),
         Edge::Unlocked => after_unlock(state),
@@ -94,6 +96,7 @@ fn step(state: AccountState, edge: Edge) -> AccountState {
 fn edges(policies: &[NetworkPolicy]) -> Vec<Edge> {
     let mut all: Vec<Edge> = REPORTS.into_iter().map(Edge::Sync).collect();
     all.extend([
+        Edge::Response,
         Edge::Token(true),
         Edge::Token(false),
         Edge::Stop,
@@ -340,6 +343,19 @@ fn as15_only_the_user_starts_an_account() {
                         matches!(edge, Edge::Resume(_) | Edge::Token(_) | Edge::Stop),
                         "{path:?} from {start:?}"
                     );
+                }
+                // D107: only a sync response ends an outage, and a Tor
+                // account waiting for its bridge hears neither a report nor
+                // a response.
+                if matches!(state, AccountState::Offline | AccountState::Error)
+                    && next == AccountState::Syncing
+                {
+                    assert_eq!(edge, Edge::Response, "{path:?} from {start:?}");
+                }
+                if state == AccountState::WaitingForTor
+                    && matches!(edge, Edge::Sync(_) | Edge::Response)
+                {
+                    assert_eq!(next, state, "{path:?} from {start:?}");
                 }
             },
         );

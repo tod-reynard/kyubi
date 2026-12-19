@@ -28,6 +28,12 @@ pub const ACCOUNT_SPAN: &str = "account";
 pub const ACCOUNT_STARTED: &str = "account.started";
 /// The account's state changed.
 pub const ACCOUNT_STATE_CHANGED: &str = "account.state_changed";
+/// The core armed a start of the account's sync after `ms` milliseconds;
+/// `failures` counts the failures since the last sync response (D107).
+pub const ACCOUNT_SYNC_RESTART_ARMED: &str = "account.sync_restart_armed";
+/// The account's sync was started again; `state` is the account's state
+/// when it was (D107).
+pub const ACCOUNT_SYNC_RESTARTED: &str = "account.sync_restarted";
 /// A refreshed session was written.
 pub const ACCOUNT_SESSION_PERSISTED: &str = "account.session_persisted";
 /// A room's timeline was opened.
@@ -251,6 +257,16 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_STATE_CHANGED,
+        level: "info",
+        fields: &[("state", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_SYNC_RESTART_ARMED,
+        level: "info",
+        fields: &[("ms", "number"), ("failures", "number")],
+    },
+    EventDecl {
+        name: ACCOUNT_SYNC_RESTARTED,
         level: "info",
         fields: &[("state", "string")],
     },
