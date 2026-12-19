@@ -506,9 +506,21 @@ pub open spec fn open_post(
             &&& forall|q: PanelId| #[trigger]
                 m.info.contains_key(q) ==> m.info[q].facts.context != facts.context
             &&& plan_lands(m, from, plan)
+            &&& room_for(m, plan)
             &&& open_create_post(m, m2, from, facts, kind, plan, p, next)
             &&& allowed_region(m, from, m2.nodes[m2.info[p].group].region)
         },
+    }
+}
+
+/// L1-7: a plan that makes a new group beside group `g` along `axis` is
+/// one that `split`'s rules allow ([`split_fits`]), since a new group is
+/// made by them (LT-3): an open succeeds there only where the split fits.
+/// Every other plan needs no room in the splits.
+pub open spec fn room_for(m: LayoutModel, plan: OpenPlan) -> bool {
+    match plan {
+        OpenPlan::Beside(g, axis, _) => split_fits(m, g, axis),
+        _ => true,
     }
 }
 
@@ -533,8 +545,10 @@ pub open spec fn open_err(
         &&& if next == u64::MAX {
             e is Exhausted
         } else {
-            open_plan(m, from, facts, kind) is Beside && (e is TooSmall || e is DepthLimit
-                || e is Full)
+            match open_plan(m, from, facts, kind) {
+                OpenPlan::Beside(g, axis, _) => beside_err(m, g, axis, e),
+                _ => false,
+            }
         }
     }
 }
@@ -630,7 +644,10 @@ pub open spec fn thread_tab_err(
         &&& if next == u64::MAX {
             e is Exhausted
         } else {
-            thread_tab_plan(m, from) is Beside && (e is TooSmall || e is DepthLimit || e is Full)
+            match thread_tab_plan(m, from) {
+                OpenPlan::Beside(g, axis, _) => beside_err(m, g, axis, e),
+                _ => false,
+            }
         }
     }
 }
@@ -2593,8 +2610,10 @@ impl Layout {
     /// `StartPanel` when `facts` are a start panel's, `NotNavigation` for a
     /// `Preview` open from a panel that is not a navigation panel or a
     /// `Thread` open from one that is not a timeline, `Exhausted` when the
-    /// panel counter is spent, and `TooSmall`, `DepthLimit` or `Full` when
-    /// the new group cannot be made. The workspace is unchanged (LT-2).
+    /// panel counter is spent, and, when the open makes a new group,
+    /// `TooSmall` or `DepthLimit` exactly when `split`'s rules refuse it
+    /// and `Full` only when they allow it (`beside_err`). Nothing else
+    /// refuses an open. The workspace is unchanged (LT-2).
     pub fn open(&mut self, from: PanelId, facts: PanelFacts, kind: OpenKind) -> (r: Result<
         PanelId,
         EditError,
@@ -2621,6 +2640,28 @@ impl Layout {
                     e,
                 ),
             },
+            // L1-7, in literal terms: an open that makes a new group is
+            // judged by `split`'s rules. Beside a region's root group only a
+            // full arena refuses it, and beside a group whose parent split
+            // lies along the axis with room for a child, a weight below
+            // twice the minimum refuses it as too small.
+            ({
+                let m = old(self)@.now;
+                m.info.contains_key(from) && facts.role !is Start && !(kind is Preview
+                    && m.info[from].facts.role !is Navigation) && !(kind is Thread
+                    && m.info[from].facts.role !is Timeline) && found(m, facts.context) is None
+                    && old(self)@.next_panel < u64::MAX ==> (open_plan(
+                    m,
+                    from,
+                    facts,
+                    kind,
+                ) matches OpenPlan::Beside(g, axis, _) ==> ((m.nodes[g].parent is None ==> (r is Ok
+                    || r == Err::<PanelId, EditError>(EditError::Full))) && (
+                m.nodes[g].parent matches Some(s) ==> ((m.nodes[s].kind->axis == axis && m.children(
+                    s,
+                ).len() < MAX_CHILDREN && (m.weights(s)[m.children(s).index_of(g)] as int) < 2 * (
+                MIN_WEIGHT as int)) ==> r == Err::<PanelId, EditError>(EditError::TooSmall)))))
+            }),
     {
         proof {
             use_type_invariant(&*self);
@@ -2670,10 +2711,11 @@ impl Layout {
     ///
     /// `Stale` when `from` is not a panel of the workspace (LT-10),
     /// `StartPanel` when `facts` are a start panel's, `NotNavigation` when
-    /// `from` is not a timeline, `Exhausted` when the panel counter is
-    /// spent, and `TooSmall`, `DepthLimit` or `Full` when a docked
-    /// timeline's thread needs a new group that cannot be made. The
-    /// workspace is unchanged (LT-2).
+    /// `from` is not a timeline, and `Exhausted` when the panel counter is
+    /// spent. It is never refused for room: a thread tab lands in a group
+    /// that is there, the timeline's own, its thread place or the default
+    /// target, which for a docked timeline is a centre group, so it makes
+    /// no group. The workspace is unchanged (LT-2).
     pub fn open_thread_tab(&mut self, from: PanelId, facts: PanelFacts) -> (r: Result<
         PanelId,
         EditError,
@@ -2703,6 +2745,9 @@ impl Layout {
                     e,
                 ),
             },
+            // L1-7, in literal terms: a thread tab makes no group, so no
+            // want of room refuses it.
+            r matches Err(e) ==> !(e is TooSmall) && !(e is DepthLimit) && !(e is Full),
     {
         proof {
             use_type_invariant(&*self);

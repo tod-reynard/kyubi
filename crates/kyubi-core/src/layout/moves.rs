@@ -256,8 +256,12 @@ pub open spec fn split_out_post(m: LayoutModel, m2: LayoutModel, p: PanelId, h: 
     &&& m2.dock_visibility == show_dock(m.dock_visibility, r)
 }
 
-/// Why `split_out` was refused.
-pub open spec fn split_out_err(m: LayoutModel, p: PanelId, e: EditError) -> bool {
+/// Why `split_out(p, axis, _)` was refused: a stale panel, a start panel,
+/// a panel alone in its group, and else what [`beside_err`] says of a new
+/// group beside `p`'s group along `axis`, by `split`'s rules (LT-26, L1-7).
+/// `p`'s group keeps its other panels, so its weight and depth are those
+/// of the arrangement as it is.
+pub open spec fn split_out_err(m: LayoutModel, p: PanelId, axis: Axis, e: EditError) -> bool {
     if !m.info.contains_key(p) {
         e is Stale
     } else if m.info[p].facts.role is Start {
@@ -265,7 +269,7 @@ pub open spec fn split_out_err(m: LayoutModel, p: PanelId, e: EditError) -> bool
     } else if m.tabs(m.info[p].group).len() == 1 {
         e is Alone
     } else {
-        e is TooSmall || e is DepthLimit || e is Full
+        beside_err(m, m.info[p].group, axis, e)
     }
 }
 
@@ -546,8 +550,8 @@ impl Arena {
                     h,
                     axis,
                     side,
-                ),
-                Err(e) => split_out_err(old(self)@, p, e),
+                ) && split_fits(old(self)@, old(self)@.info[p].group, axis),
+                Err(e) => split_out_err(old(self)@, p, axis, e),
             },
     {
         let ghost m = self@;

@@ -38499,3 +38499,166 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `spec_first_owned` stays as a frozen specification function that
   nothing reads; its exec `first_owned` and `lemma_first_owned` were
   retired, as the coordinator allowed.
+
+### 2026-12-19, Workspace and layout tree (the edits' refusals, pass A of the audit's layout item), not verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  "The edits' refusals": LT-3, LT-5, LT-6, LT-7, LT-16, LT-21, LT-22,
+  LT-26, LT-32, LT-33, LT-36 and LT-37 tightened, LT-36 and LT-43
+  amended in place. Findings L1-1, L1-2 (what D99 left), L1-5, L1-6,
+  L1-7, L1-17, L2-3 and L2-7 of the
+  [one-time audit](audits/2026-12-16-core-specs/L1.md): each contract
+  named states success and each refusal as "exactly when", `Full` only
+  where `split_fits` allows the group, and a call with nothing to do
+  pushes no undo entry. L2-2 (`prune`) and `activate` were settled by
+  D110 and D99 and are unchanged. Specified and frozen in this entry's
+  commit; not yet audited (D89), not yet proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-5`, as the
+  verus-specifier, Claude Code subagent of the coordinating session (the
+  system turns gave a reasoning-effort setting of 15), in the
+  coordinator's worktree and branch. No switch of model; the advisor
+  tool was not called. The audit and the proof: not yet.
+
+- **Size**: `layout/edit.rs` +293 -63 (new `pushed_unless_same`,
+  `swap_err`, `collapse_refused`, `close_group_refused`,
+  `close_group_err`; contracts of `split_out`, `move_panel`, `swap`,
+  `swap_next`, `resize`, `collapse`, `restore`, `equalize`,
+  `set_dock_visibility`, `rotate`, `flip_axis`, `close_group`,
+  `close_other_tabs`, `close_others`, `toggle_dock_focus`),
+  `layout/account.rs` +24 -4 (`centre_bound_to`, `close_account`),
+  `layout/open.rs` +54 -9 (`room_for`, `open_err`, `thread_tab_err`,
+  `open`, `open_thread_tab`), `layout/shape.rs` +33 -3 (`lists_centre`,
+  `emptied_by_shape`, `shape_spent`, `shape_only`), `layout/restore.rs`
+  +73 -1 (`region_check`, `load_reason`, `rejection`, `rejection_list`,
+  `region_rank`, `session_restored`, `region_checks`,
+  `restore_session`), `layout/moves.rs` +9 -5 (`split_out_err`,
+  `split_out_op`), `layout/relocate.rs` +12 (`beside_fits`),
+  `layout/keyboard.rs` +13 -4 (`toward_post`, `resize_toward`). No exec
+  body changed; no signature changed but `split_out_err`'s, which takes
+  the axis.
+
+- **Effort**: one session, from about 11:09 UTC (the transcript's first
+  entry) to the freezing commit. Nothing compiled on the machine (D93);
+  only `verusfmt --check` and `just lint` ran here. Proof: not yet.
+
+- **Exec bugs a failed proof exposed**: none yet. No body was found
+  against the design. The bodies of `resize`, `resize_toward`,
+  `restore`, `equalize`, `set_dock_visibility`, `collapse`,
+  `close_other_tabs` and `close_others` push unconditionally and fail
+  the L1-17 clauses as frozen: the prover makes them push only when the
+  arrangement changed.
+
+- **Second statements**: literal `ensures` beside each contract, listed
+  in verification.md under "The edits' refusals": `swap` (two groups
+  under one split are swapped), `swap_next` (a refused group is its
+  region's root), `resize` (`child == 0` never refused; a zero delta
+  leaves the workspace as it was), `resize_toward` (a zero step across a
+  split leaves it as it was), `collapse` (a root refused; a group with a
+  split sibling not; a collapsed group keeps `undo` and `redo`),
+  `restore`, `equalize`, `set_dock_visibility` (the no-op cases leave
+  the workspace as it was), `rotate` and `flip_axis` (a group that is
+  not its region's root is never refused), `toggle_dock_focus` (focus
+  outside the centre, or a left dock with a tree, never refused),
+  `close_account` (a counter below its end, or a centre panel naming no
+  single account, never refused), `close_group` (a dock group or a group
+  with a parent never refused), `close_other_tabs` and `close_others` (a
+  live group never refused; a one-tab group, or a root for
+  `close_others`, leaves the workspace as it was), `split_out`, `move`
+  and `open` (beside a root only `Full`; beside a group under a split
+  along the axis with room, a weight below `2 * MIN_WEIGHT` gives
+  `TooSmall`), `open_thread_tab` (no room error), `shape_only` (a centre
+  without per-room panels is always shaped), `restore_session` (the list
+  ordered by region, no reason `Exhausted`, an out-of-range centre first
+  with `BadIndex`).
+
+- **Trivial bodies**: a body that always refuses (the stub's refusal,
+  with the workspace unchanged) fails, for each edit, the `Err` branch's
+  condition on a call that names live things: `swap_err` (and the
+  one-split clause), `swap_next`'s `parent is None`, `resize`'s
+  `child + 1 >= len` (and the `child == 0` clause), `collapse_refused`,
+  `rotate` and `flip_axis`'s `parent is None`, `toggle_dock_focus`'s
+  centre-and-no-dock test, `centre_bound_to` with the counter spent,
+  `close_group_err`, `group_err` for `close_other_tabs` and
+  `close_others`, `beside_err` for `split_out`, `move` and `open`,
+  `open_thread_tab`'s no-room clause with `thread_tab_err`'s `false` for
+  a tab plan, `shape_spent` for `shape_only`. A body that changes
+  nothing and answers `Ok` fails the existing `Ok` postconditions, which
+  name a changed arrangement. A body that pushes on a no-op fails the
+  L1-17 literal clauses. `restore_session` with a free rejection list
+  fails `rejection_list` and the ordering clause.
+
+- **Mutants**: planned for the independent mutation pass (D84); none
+  run. Misreadings, applied to the spec function and the body together:
+  (1) `swap` judges `b` before `a` (a stale `b` with a non-group `a`
+  answers `Stale`): rejected by `swap_err`; (2) `swap` of two groups of
+  different regions answers `Alone`: rejected by `swap_err`; (3)
+  `swap_next` refuses a group with siblings only in other splits:
+  rejected by its literal clause; (4) `resize` refuses `child` equal to
+  the last index instead of past it: rejected by `OutOfRange`'s
+  condition; (5) `collapse` refuses when any sibling is collapsed rather
+  than every one, or counts a split sibling as collapsed: rejected by
+  `collapse_refused` and the split-sibling clause; (6) `rotate` and
+  `flip_axis` answer `NoSplit` for a group whose parent is a split of
+  one axis: rejected by `parent is None`; (7) `toggle_dock_focus`
+  answers `NoDock` from a dock: rejected by its literal clause; (8)
+  `close_account` refuses when the centre holds a panel of `All`:
+  rejected by `centre_bound_to` and its literal clause; (9)
+  `close_group` of a centre root without the start panel and with
+  counter left answers `LastPanel`: rejected by `close_group_err`; (10)
+  `close_others` refuses a root: rejected by `group_err` alone; (11)
+  `split_out`, `move` and `open` beside a root answer `TooSmall`:
+  rejected by `beside_err` and the root clauses; (12) a thread tab from
+  a docked timeline makes a group beside the centre: rejected by
+  `thread_tab_post` and the no-room clause; (13) `shape_only` counts
+  emptied dock groups as needing start panels: rejected by
+  `shape_spent`; (14) the rejection reason taken from the whole
+  session's load: rejected by `rejection_list` where a later region's
+  check differs; (15) the rejection list in the order checks failed
+  repeated per pass: rejected by the ordering clause; (16) a no-op call
+  pushes and clears `redo`: rejected by `pushed_unless_same` and the
+  L1-17 clauses. Slips, in the bodies alone: (a) `swap`'s region test
+  inverted; (b) `resize`'s bound check `child >= len` for
+  `child + 1 >= len`; (c) `collapse`'s sibling loop skips the last
+  child; (d) `close_group`'s start-panel test on the wrong group; (e)
+  `close_account`'s counter test `<` for `<=`; (f) `split_out` checks
+  the fit on the axis not taken; (g) `move` judges the fit before `p`
+  leaves; (h) `region_checks` pushes the centre's reason under `Left`;
+  (i) `shape_only` stops counting at the first emptied group; (j)
+  `restore` commits without comparing; each rejected by the contract it
+  breaks.
+
+- **Second check**: the row "Workspace and layout tree" of
+  [Property tests in the shell](verification.md#property-tests-in-the-shell)
+  exists for random edit sequences and some hand-drawn `open` answers,
+  but checks no refusal condition and no no-op undo case: partial. A
+  `TODO.md` item, "Hand-drawn refusals of the layout edits", asks for it
+  by neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the specifier checked each contract against
+  ui-and-keyboard.md (Edit operations, Undo, Persistence), LT-3 to LT-43
+  and the audit's findings, and checked by hand that an always-refusing
+  and a do-nothing body fail each changed contract (above). L1-17 is
+  decided by the Undo rule's words, so no Q-number is asked. LT-43's
+  text, which allowed room errors from a docked timeline, contradicted
+  `default_target` (a panel outside the centre always gets a centre
+  group): amended in place. `restore.rs` (D110's file) was changed only
+  for L2-7's reasons. The D89 audit is owed before the proof; the
+  auditor's model, findings and answers go here when it runs.
+  `shape_only` has no shell caller (the describe path calls it only in
+  properties).
+
+- **Left for pass B**: places and frames (L1-3, L1-8, L1-9, L1-12,
+  L2-1), marks kept (L1-10, L1-11, L2-10), L1-13 and L1-14.

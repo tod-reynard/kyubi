@@ -29,7 +29,7 @@ use super::reshape::*;
 #[cfg(verus_only)]
 use super::trace::*;
 #[cfg(verus_only)]
-use super::tree::{beside_err, placed_beside};
+use super::tree::{beside_err, placed_beside, split_fits};
 #[cfg(verus_only)]
 use super::util::keep;
 #[cfg(verus_only)]
@@ -141,6 +141,71 @@ pub open spec fn one_if(start: Option<PanelId>) -> nat {
     }
 }
 
+/// The workspace after an edit of a kind that pushes (LT-36) when the call
+/// may have nothing to do (L1-17). A call that leaves the arrangement as it
+/// was changes no tree, no panel, no dock's visibility and no link, so it
+/// pushes nothing, keeps the redo stack and leaves the whole workspace as
+/// it was; any other is [`pushed`].
+pub open spec fn pushed_unless_same(w: WorkspaceModel, now: LayoutModel) -> WorkspaceModel {
+    if now == w.now {
+        w
+    } else {
+        pushed(w, now, 0, Seq::empty())
+    }
+}
+
+/// Why `swap(a, b)` was refused (LT-6, LT-10): first what `a` is, then
+/// what `b` is, then `Alone` for one group named twice, and `OtherRegion`
+/// for two groups of different regions. Nothing else refuses a swap.
+pub open spec fn swap_err(m: LayoutModel, a: NodeId, b: NodeId, e: EditError) -> bool {
+    if !m.is_group(a) {
+        group_err(m, a, e)
+    } else if !m.is_group(b) {
+        group_err(m, b, e)
+    } else if a == b {
+        e is Alone
+    } else {
+        e is OtherRegion && m.nodes[a].region != m.nodes[b].region
+    }
+}
+
+/// LT-22: `collapse(g)` is refused with `LastExpanded`: `g` is its
+/// region's only group, or every other child of its parent split is a
+/// collapsed tab group, so that the split would keep no child that is not
+/// a collapsed group (WF-14). A split among the other children is drawn,
+/// and so is an expanded tab group.
+pub open spec fn collapse_refused(m: LayoutModel, g: NodeId) -> bool {
+    let s = m.nodes[g].parent.unwrap();
+    m.nodes[g].parent is None || forall|i: int|
+        0 <= i < m.children(s).len() && (#[trigger] m.children(s)[i]) != g ==> m.is_group(
+            m.children(s)[i],
+        ) && m.nodes[m.children(s)[i]].kind->collapsed
+}
+
+/// `close_group(g)` is refused for a live tab group `g` (LT-4, LT-33): `g`
+/// is the centre's only group, so that closing its panels empties the
+/// centre, and either it holds the start panel, which `close` refuses to
+/// close, or the panel counter cannot give the start panel that would take
+/// their place.
+pub open spec fn close_group_refused(m: LayoutModel, g: NodeId, next: nat) -> bool {
+    m.roots[Region::Centre] == g && (start_of(m, g) is Some || next == u64::MAX)
+}
+
+/// Why `close_group(g)` was refused (LT-4, LT-10, LT-33): `Stale` or
+/// `NotTabGroup` when `g` is not a live tab group, `LastPanel` when it is
+/// the centre's only group and holds the start panel, and `Exhausted` when
+/// it is the centre's only group, holds no start panel and the panel
+/// counter is spent. Nothing else refuses it.
+pub open spec fn close_group_err(m: LayoutModel, g: NodeId, next: nat, e: EditError) -> bool {
+    if !m.is_group(g) {
+        group_err(m, g, e)
+    } else if m.roots[Region::Centre] == g && start_of(m, g) is Some {
+        e is LastPanel
+    } else {
+        e is Exhausted && m.roots[Region::Centre] == g && next == u64::MAX
+    }
+}
+
 impl Layout {
     /// Puts a new tab group holding a new panel with `facts` before or
     /// after `group` along `axis`, in `group`'s region, and focuses it
@@ -208,7 +273,9 @@ impl Layout {
     /// `Stale` when `p` is not a panel of the workspace (LT-10),
     /// `StartPanel` when `p` is a start panel, `Alone` when `p` is its
     /// group's only panel, and `TooSmall`, `DepthLimit` or `Full` as for
-    /// [`Layout::split`]. The workspace is unchanged (LT-2).
+    /// [`Layout::split`] beside `p`'s group: `TooSmall` and `DepthLimit`
+    /// exactly when `split`'s rules refuse that group, `Full` only when they
+    /// allow it. The workspace is unchanged (LT-2).
     pub fn split_out(&mut self, p: PanelId, axis: Axis, side: Side) -> (r: Result<
         NodeId,
         EditError,
@@ -221,9 +288,27 @@ impl Layout {
                     p,
                     h,
                 ) && placed_beside(final(self)@.now, old(self)@.now.info[p].group, h, axis, side)
+                    && split_fits(old(self)@.now, old(self)@.now.info[p].group, axis)
                     && final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty()),
-                Err(e) => final(self)@ == old(self)@ && split_out_err(old(self)@.now, p, e),
+                Err(e) => final(self)@ == old(self)@ && split_out_err(old(self)@.now, p, axis, e),
             },
+            // L1-7, in literal terms: beside a region's root group only a
+            // full arena refuses the new group, and beside a group whose
+            // parent split lies along `axis` with room for a child, a
+            // weight below twice the minimum refuses it as too small.
+            ({
+                let m = old(self)@.now;
+                let g = m.info[p].group;
+                (m.info.contains_key(p) && m.info[p].facts.role !is Start && m.tabs(g).len() > 1)
+                    ==> ((m.nodes[g].parent is None ==> (r is Ok || r == Err::<NodeId, EditError>(
+                    EditError::Full,
+                ))) && (m.nodes[g].parent matches Some(s) ==> ((m.nodes[s].kind->axis == axis
+                    && m.children(s).len() < MAX_CHILDREN && (m.weights(s)[m.children(s).index_of(
+                    g,
+                )] as int) < 2 * (MIN_WEIGHT as int)) ==> r == Err::<NodeId, EditError>(
+                    EditError::TooSmall,
+                ))))
+            }),
     {
         proof {
             use_type_invariant(&*self);
@@ -403,7 +488,11 @@ impl Layout {
                         Seq::empty(),
                     ) && exists|plan: Plan|
                         #![trigger plan_meets(old(self)@.now, p, dest, plan)]
-                        plan_meets(old(self)@.now, p, dest, plan) && !(plan is Noop) && move_post(
+                        plan_meets(old(self)@.now, p, dest, plan) && !(plan is Noop) && beside_fits(
+                            old(self)@.now,
+                            p,
+                            plan,
+                        ) && move_post(
                             old(self)@.now,
                             final(self)@.now,
                             p,
@@ -421,6 +510,22 @@ impl Layout {
                     e,
                 ),
             },
+            // L1-2, in literal terms: a panel that shares its group, moved
+            // beside a group whose parent split lies along the direction's
+            // axis with room for a child, is refused as too small when that
+            // group's weight is below twice the minimum; it does not move.
+            ({
+                let m = old(self)@.now;
+                (m.info.contains_key(p) && m.info[p].facts.role !is Start && m.tabs(
+                    m.info[p].group,
+                ).len() >= 2) ==> (dest matches Dest::Beside(g, dir) ==> (m.is_group(g) ==> (
+                m.nodes[g].parent matches Some(s) ==> ((m.nodes[s].kind->axis == dir_axis(dir).0
+                    && m.children(s).len() < MAX_CHILDREN && (m.weights(s)[m.children(s).index_of(
+                    g,
+                )] as int) < 2 * (MIN_WEIGHT as int)) ==> r == Err::<Option<PanelId>, EditError>(
+                    EditError::TooSmall,
+                )))))
+            }),
     {
         proof {
             use_type_invariant(&*self);
@@ -450,9 +555,9 @@ impl Layout {
     /// # Errors
     ///
     /// `Stale` or `NotTabGroup` when either is not a live tab group
-    /// (LT-10), `Alone` when they are the same group, and `OtherRegion`
-    /// when they are in different regions. The workspace is unchanged
-    /// (LT-2).
+    /// (LT-10), `a` judged first, `Alone` when they are the same group, and
+    /// `OtherRegion` when they are in different regions. Nothing else
+    /// refuses a swap. The workspace is unchanged (LT-2).
     pub fn swap(&mut self, a: NodeId, b: NodeId) -> (r: Result<(), EditError>)
         ensures
             match r {
@@ -463,8 +568,15 @@ impl Layout {
                     &&& final(self)@.now == (LayoutModel { nodes: swap_nodes(m, a, b), ..m })
                     &&& final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty())
                 },
-                Err(e) => final(self)@ == old(self)@,
+                Err(e) => final(self)@ == old(self)@ && swap_err(old(self)@.now, a, b, e),
             },
+            // L1-6, in literal terms: two tab groups that are children of
+            // one split are always swapped.
+            old(self)@.now.is_group(a) && old(self)@.now.is_group(b) && a != b && old(
+                self,
+            )@.now.nodes[a].parent is Some && old(self)@.now.nodes[a].parent == old(
+                self,
+            )@.now.nodes[b].parent ==> r is Ok,
     {
         proof {
             use_type_invariant(&*self);
@@ -485,8 +597,8 @@ impl Layout {
     /// # Errors
     ///
     /// `Stale` or `NotTabGroup` when `g` is not a live tab group (LT-10),
-    /// and `Alone` when `g` is its region's only group. The workspace is
-    /// unchanged (LT-2).
+    /// and `Alone` exactly when `g` is its region's only group, which is
+    /// then the region's root. The workspace is unchanged (LT-2).
     pub fn swap_next(&mut self, g: NodeId) -> (r: Result<(), EditError>)
         ensures
             match r {
@@ -502,11 +614,16 @@ impl Layout {
                     &&& final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty())
                 },
                 Err(e) => final(self)@ == old(self)@ && if old(self)@.now.is_group(g) {
-                    e is Alone
+                    e is Alone && old(self)@.now.nodes[g].parent is None
                 } else {
                     group_err(old(self)@.now, g, e)
                 },
             },
+            // L1-6, in literal terms: a group refused as alone is the root
+            // of its region's tree.
+            r is Err && old(self)@.now.is_group(g) ==> old(self)@.now.roots[old(
+                self,
+            )@.now.nodes[g].region] == g,
     {
         proof {
             use_type_invariant(&*self);
@@ -525,13 +642,16 @@ impl Layout {
     /// `child` (a negative `delta` moves it the other way), clamped so that
     /// both keep the minimum weight (LT-7). Only that split's weights
     /// change, and their sum does not. Consecutive resizes of one split
-    /// share one undo entry (LT-36).
+    /// share one undo entry (LT-36). A resize that the clamp leaves with
+    /// nothing to move changes nothing: no undo entry, the redo stack kept
+    /// (L1-17).
     ///
     /// # Errors
     ///
     /// `Stale` when `split` is not a live node (LT-10), `NotSplit` when it
-    /// is a tab group, and `OutOfRange` when `child + 1` is not a child of
-    /// it. The workspace is unchanged (LT-2).
+    /// is a tab group, and `OutOfRange` exactly when `child + 1` is not a
+    /// child of it. A clamped `delta` is never refused. The workspace is
+    /// unchanged (LT-2).
     pub fn resize(&mut self, split: NodeId, child: usize, delta: i64) -> (r: Result<(), EditError>)
         ensures
             match r {
@@ -560,7 +680,11 @@ impl Layout {
                         ),
                         ..m
                     })
-                    &&& final(self)@ == resized(old(self)@, final(self)@.now, split)
+                    &&& final(self)@ == (if final(self)@.now == m {
+                        old(self)@
+                    } else {
+                        resized(old(self)@, final(self)@.now, split)
+                    })
                 },
                 Err(e) => final(self)@ == old(self)@ && if !old(self)@.now.nodes.contains_key(
                     split,
@@ -569,9 +693,15 @@ impl Layout {
                 } else if !old(self)@.now.is_split(split) {
                     e is NotSplit
                 } else {
-                    e is OutOfRange
+                    e is OutOfRange && child + 1 >= old(self)@.now.weights(split).len()
                 },
             },
+            // L1-6, in literal terms: every split has two children or more,
+            // so its first boundary is always there to move.
+            old(self)@.now.is_split(split) && child == 0 ==> r is Ok,
+            // L1-17, in literal terms: a resize by nothing pushes nothing
+            // and keeps the redo stack.
+            r is Ok && delta == 0 ==> final(self)@ == old(self)@,
     {
         proof {
             use_type_invariant(&*self);
@@ -774,26 +904,57 @@ impl Layout {
     /// flag changes in the trees; when it was focused, focus moves to
     /// another expanded group of its region.
     ///
+    /// A group that is collapsed already changes no tree, so nothing is
+    /// pushed onto the undo stack and the redo stack is kept (L1-17): when
+    /// it is not focused nothing changes, and when it is, only focus moves,
+    /// as a focus move does.
+    ///
     /// # Errors
     ///
     /// `Stale` or `NotTabGroup` when `group` is not a live tab group
-    /// (LT-10), and `LastExpanded` when it is its region's only group or
-    /// its parent split would keep no child that is not a collapsed group.
-    /// The workspace is unchanged (LT-2).
+    /// (LT-10), and `LastExpanded` exactly when it is its region's only
+    /// group or every other child of its parent split is a collapsed tab
+    /// group (`collapse_refused`). The workspace is unchanged (LT-2).
     pub fn collapse(&mut self, group: NodeId) -> (r: Result<(), EditError>)
         ensures
             match r {
-                Ok(()) => old(self)@.now.is_group(group) && collapse_post(
-                    old(self)@.now,
-                    final(self)@.now,
-                    group,
-                ) && final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty()),
+                Ok(()) => {
+                    let m = old(self)@.now;
+                    &&& m.is_group(group)
+                    &&& !collapse_refused(m, group)
+                    &&& collapse_post(m, final(self)@.now, group)
+                    &&& final(self)@ == (if final(self)@.now == m {
+                        old(self)@
+                    } else if m.nodes[group].kind->collapsed {
+                        replaced(old(self)@, final(self)@.now)
+                    } else {
+                        pushed(old(self)@, final(self)@.now, 0, Seq::empty())
+                    })
+                },
                 Err(e) => final(self)@ == old(self)@ && if old(self)@.now.is_group(group) {
-                    e is LastExpanded
+                    e is LastExpanded && collapse_refused(old(self)@.now, group)
                 } else {
                     group_err(old(self)@.now, group, e)
                 },
             },
+            // L1-6, in literal terms: the root of a region's tree is
+            // refused, and a group beside a split is never refused, since
+            // the split is drawn.
+            old(self)@.now.is_group(group) && old(self)@.now.roots[old(
+                self,
+            )@.now.nodes[group].region] == group ==> r == Err::<(), EditError>(
+                EditError::LastExpanded,
+            ),
+            forall|c: NodeId|
+                old(self)@.now.is_group(group) && old(self)@.now.nodes[group].parent is Some
+                    && #[trigger] old(self)@.now.children(
+                    old(self)@.now.nodes[group].parent.unwrap(),
+                ).contains(c) && c != group && old(self)@.now.is_split(c) ==> r is Ok,
+            // L1-17, in literal terms: collapsing a collapsed group pushes
+            // nothing and keeps the redo stack.
+            r is Ok && old(self)@.now.nodes[group].kind->collapsed ==> final(self)@.undo == old(
+                self,
+            )@.undo && final(self)@.redo == old(self)@.redo,
     {
         proof {
             use_type_invariant(&*self);
@@ -809,6 +970,8 @@ impl Layout {
     }
 
     /// Expands tab group `group` (LT-22). Only its collapsed flag changes.
+    /// A group that is expanded already changes nothing: no undo entry,
+    /// the redo stack kept (L1-17).
     ///
     /// # Errors
     ///
@@ -824,9 +987,12 @@ impl Layout {
                         with_collapsed(old(self)@.now, group, false),
                     ),
                     ..old(self)@.now
-                }) && final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty()),
+                }) && final(self)@ == pushed_unless_same(old(self)@, final(self)@.now),
                 Err(e) => final(self)@ == old(self)@ && group_err(old(self)@.now, group, e),
             },
+            // L1-17, in literal terms: restoring an expanded group leaves
+            // the workspace as it was.
+            r is Ok && !old(self)@.now.nodes[group].kind->collapsed ==> final(self)@ == old(self)@,
     {
         proof {
             use_type_invariant(&*self);
@@ -842,7 +1008,8 @@ impl Layout {
     }
 
     /// Gives every split of region `r` equal weights (LT-15). Nothing
-    /// outside the region changes.
+    /// outside the region changes. A region whose weights are equal
+    /// already changes nothing: no undo entry, the redo stack kept (L1-17).
     ///
     /// # Errors
     ///
@@ -855,11 +1022,16 @@ impl Layout {
                     old(self)@.now,
                     final(self)@.now,
                     r,
-                ) && final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty()),
+                ) && final(self)@ == pushed_unless_same(old(self)@, final(self)@.now),
                 Err(e) => final(self)@ == old(self)@ && e is EmptyDock && !old(
                     self,
                 )@.now.roots.contains_key(r),
             },
+            // L1-17, in literal terms: a region whose tree is one tab group
+            // has no split to equalize, and the workspace stays as it was.
+            res is Ok && old(self)@.now.is_group(old(self)@.now.roots[r]) ==> final(self)@ == old(
+                self,
+            )@,
     {
         proof {
             use_type_invariant(&*self);
@@ -880,7 +1052,7 @@ impl Layout {
     /// # Errors
     ///
     /// `Stale` or `NotTabGroup` when `group` is not a live tab group
-    /// (LT-10), and `NoSplit` when it is its region's root. The workspace
+    /// (LT-10), and `NoSplit` exactly when it is its region's root. The workspace
     /// is unchanged (LT-2).
     pub fn rotate(&mut self, group: NodeId, forward: bool) -> (r: Result<(), EditError>)
         ensures
@@ -905,11 +1077,16 @@ impl Layout {
                     &&& final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty())
                 },
                 Err(e) => final(self)@ == old(self)@ && if old(self)@.now.is_group(group) {
-                    e is NoSplit
+                    e is NoSplit && old(self)@.now.nodes[group].parent is None
                 } else {
                     group_err(old(self)@.now, group, e)
                 },
             },
+            // L1-6, in literal terms: a group that is not its region's root
+            // has a parent split, and the edit is not refused.
+            old(self)@.now.is_group(group) && old(self)@.now.roots[old(
+                self,
+            )@.now.nodes[group].region] != group ==> r is Ok,
     {
         proof {
             use_type_invariant(&*self);
@@ -930,7 +1107,7 @@ impl Layout {
     /// # Errors
     ///
     /// `Stale` or `NotTabGroup` when `group` is not a live tab group
-    /// (LT-10), and `NoSplit` when it is its region's root. The workspace
+    /// (LT-10), and `NoSplit` exactly when it is its region's root. The workspace
     /// is unchanged (LT-2).
     pub fn flip_axis(&mut self, group: NodeId) -> (r: Result<(), EditError>)
         ensures
@@ -958,11 +1135,16 @@ impl Layout {
                     &&& final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty())
                 },
                 Err(e) => final(self)@ == old(self)@ && if old(self)@.now.is_group(group) {
-                    e is NoSplit
+                    e is NoSplit && old(self)@.now.nodes[group].parent is None
                 } else {
                     group_err(old(self)@.now, group, e)
                 },
             },
+            // L1-6, in literal terms: a group that is not its region's root
+            // has a parent split, and the edit is not refused.
+            old(self)@.now.is_group(group) && old(self)@.now.roots[old(
+                self,
+            )@.now.nodes[group].region] != group ==> r is Ok,
     {
         proof {
             use_type_invariant(&*self);
@@ -991,14 +1173,18 @@ impl Layout {
     ///
     /// `Stale` or `NotTabGroup` when `group` is not a live tab group
     /// (LT-10), `LastPanel` when `group` holds the start panel and is the
-    /// centre's only group, and `Exhausted` when a start panel is needed
-    /// and the panel counter is spent. The workspace is unchanged (LT-2).
+    /// centre's only group, and `Exhausted` when it is the centre's only
+    /// group, so that a start panel is needed, and the panel counter is
+    /// spent (`close_group_err`). Nothing else refuses it: a group of a
+    /// dock, or one beside another group, always closes. The workspace is
+    /// unchanged (LT-2).
     pub fn close_group(&mut self, group: NodeId) -> (r: Result<Option<PanelId>, EditError>)
         ensures
             match r {
                 Ok(start) => {
                     let m = old(self)@.now;
                     &&& m.is_group(group)
+                    &&& !close_group_refused(m, group, old(self)@.next_panel)
                     &&& final(self)@ == pushed_many(
                         old(self)@,
                         final(self)@.now,
@@ -1033,9 +1219,19 @@ impl Layout {
                             old(self)@.start,
                         )
                 },
-                Err(e) => final(self)@ == old(self)@ && (!old(self)@.now.is_group(group)
-                    ==> group_err(old(self)@.now, group, e)),
+                Err(e) => final(self)@ == old(self)@ && close_group_err(
+                    old(self)@.now,
+                    group,
+                    old(self)@.next_panel,
+                    e,
+                ),
             },
+            // L1-5, in literal terms: a group of a dock always closes, and
+            // so does a group that has a parent split.
+            old(self)@.now.is_group(group) && old(self)@.now.nodes[group].region !is Centre
+                ==> r is Ok,
+            old(self)@.now.is_group(group) && old(self)@.now.nodes[group].parent is Some
+                ==> r is Ok,
     {
         proof {
             use_type_invariant(&*self);
@@ -1055,24 +1251,31 @@ impl Layout {
     ///
     /// The closed list gains the tabs before the active one, each recorded
     /// with tab index 0, then the tabs after it, each with tab index 1:
-    /// the index each has when its turn comes. Focus does not move.
+    /// the index each has when its turn comes. Focus does not move. A group
+    /// with one tab has nothing to close, and nothing changes: no undo
+    /// entry, the redo stack kept (L1-17).
     ///
     /// # Errors
     ///
-    /// `Stale` or `NotTabGroup` when `group` is not a live tab group
-    /// (LT-10). The workspace is unchanged (LT-2).
+    /// `Stale` or `NotTabGroup` exactly when `group` is not a live tab group
+    /// (LT-10); a live group is never refused, since it stays and keeps its
+    /// active tab. The workspace is unchanged (LT-2).
     pub fn close_other_tabs(&mut self, group: NodeId) -> (r: Result<(), EditError>)
         ensures
             match r {
                 Ok(()) => {
                     let m = old(self)@.now;
                     &&& m.is_group(group)
-                    &&& final(self)@ == pushed_many(
-                        old(self)@,
-                        final(self)@.now,
-                        final(self)@.next_panel,
-                        other_tabs_entries(m, group),
-                    )
+                    &&& final(self)@ == (if final(self)@.now == m {
+                        old(self)@
+                    } else {
+                        pushed_many(
+                            old(self)@,
+                            final(self)@.now,
+                            final(self)@.next_panel,
+                            other_tabs_entries(m, group),
+                        )
+                    })
                     &&& closed_set_post(
                         m,
                         final(self)@.now,
@@ -1100,9 +1303,13 @@ impl Layout {
                             old(self)@.start,
                         )
                 },
-                Err(e) => final(self)@ == old(self)@ && (!old(self)@.now.is_group(group)
-                    ==> group_err(old(self)@.now, group, e)),
+                Err(e) => final(self)@ == old(self)@ && group_err(old(self)@.now, group, e),
             },
+            // L1-5, in literal terms: a live tab group is never refused.
+            old(self)@.now.is_group(group) ==> r is Ok,
+            // L1-17, in literal terms: a group with one tab is left as it
+            // was, and so is the rest of the workspace.
+            r is Ok && old(self)@.now.tabs(group).len() == 1 ==> final(self)@ == old(self)@,
     {
         proof {
             use_type_invariant(&*self);
@@ -1139,12 +1346,15 @@ impl Layout {
     /// order, each as [`Layout::close_group`] closes it, so the closed list
     /// gains their panels group by group and tab by tab, each recorded with
     /// its group and tab index 0. Focus that was in the region lands on
-    /// `group`; focus elsewhere does not move. No start panel is made.
+    /// `group`; focus elsewhere does not move. No start panel is made. A
+    /// region with no other group has nothing to close, and nothing
+    /// changes: no undo entry, the redo stack kept (L1-17).
     ///
     /// # Errors
     ///
-    /// `Stale` or `NotTabGroup` when `group` is not a live tab group
-    /// (LT-10). The workspace is unchanged (LT-2).
+    /// `Stale` or `NotTabGroup` exactly when `group` is not a live tab group
+    /// (LT-10); a live group is never refused, since it stays and holds a
+    /// panel of the region. The workspace is unchanged (LT-2).
     pub fn close_others(&mut self, group: NodeId) -> (r: Result<(), EditError>)
         ensures
             match r {
@@ -1154,12 +1364,16 @@ impl Layout {
                     let reg = m.nodes[group].region;
                     &&& m.is_group(group)
                     &&& exists|s: Seq<NodeId>| #[trigger]
-                        is_reading_order(m, reg, s) && final(self)@ == pushed_many(
-                            old(self)@,
-                            m2,
-                            old(self)@.next_panel,
-                            groups_entries(m, keep(s, not_node(group))),
-                        ) && groups_closed_in_order(
+                        is_reading_order(m, reg, s) && final(self)@ == (if m2 == m {
+                            old(self)@
+                        } else {
+                            pushed_many(
+                                old(self)@,
+                                m2,
+                                old(self)@.next_panel,
+                                groups_entries(m, keep(s, not_node(group))),
+                            )
+                        }) && groups_closed_in_order(
                             m,
                             m2,
                             keep(s, not_node(group)),
@@ -1179,9 +1393,14 @@ impl Layout {
                     &&& same_outside(m, m2, reg)
                     &&& m2.dock_size == m.dock_size
                 },
-                Err(e) => final(self)@ == old(self)@ && (!old(self)@.now.is_group(group)
-                    ==> group_err(old(self)@.now, group, e)),
+                Err(e) => final(self)@ == old(self)@ && group_err(old(self)@.now, group, e),
             },
+            // L1-5, in literal terms: a live tab group is never refused.
+            old(self)@.now.is_group(group) ==> r is Ok,
+            // L1-17, in literal terms: the root of its region has no other
+            // group to close, and the workspace stays as it was.
+            r is Ok && old(self)@.now.roots[old(self)@.now.nodes[group].region] == group
+                ==> final(self)@ == old(self)@,
     {
         proof {
             use_type_invariant(&*self);
@@ -1407,8 +1626,8 @@ impl Layout {
     ///
     /// # Errors
     ///
-    /// `NoDock` when focus is in the centre and no dock has a tree. The
-    /// workspace is unchanged (LT-2).
+    /// `NoDock` exactly when focus is in the centre and no dock has a tree.
+    /// The workspace is unchanged (LT-2).
     pub fn toggle_dock_focus(&mut self) -> (r: Result<(), EditError>)
         ensures
             match r {
@@ -1417,8 +1636,15 @@ impl Layout {
                     final(self)@.now,
                     final(self)@.now.focus,
                 ) && final(self)@ == replaced(old(self)@, final(self)@.now),
-                Err(e) => final(self)@ == old(self)@ && e is NoDock,
+                Err(e) => final(self)@ == old(self)@ && e is NoDock && old(self)@.now.nodes[old(
+                    self,
+                )@.now.focus].region is Centre && first_dock(old(self)@.now) is None,
             },
+            // L1-6, in literal terms: from a dock, focus always goes back to
+            // the centre, and with a tree in the left dock there is always a
+            // dock to go to.
+            old(self)@.now.nodes[old(self)@.now.focus].region !is Centre ==> r is Ok,
+            old(self)@.now.roots.contains_key(Region::Left) ==> r is Ok,
     {
         proof {
             use_type_invariant(&*self);
@@ -1436,7 +1662,8 @@ impl Layout {
     /// Sets dock `d`'s visibility (LT-23). Nothing else changes, except
     /// that hiding the dock that holds focus moves focus to the centre's
     /// most recent group in the focus history, else its first in reading
-    /// order.
+    /// order. Setting the visibility a dock has already changes nothing: no
+    /// undo entry, the redo stack kept (L1-17).
     ///
     /// # Errors
     ///
@@ -1457,10 +1684,13 @@ impl Layout {
                     } else {
                         final(self)@.now == m1
                     }
-                    &&& final(self)@ == pushed(old(self)@, final(self)@.now, 0, Seq::empty())
+                    &&& final(self)@ == pushed_unless_same(old(self)@, final(self)@.now)
                 },
                 Err(e) => final(self)@ == old(self)@ && e is NoDock && d is Centre,
             },
+            // L1-17, in literal terms: a dock set to the visibility it has
+            // leaves the workspace as it was.
+            r is Ok && old(self)@.now.dock_visibility[d] == v ==> final(self)@ == old(self)@,
     {
         proof {
             use_type_invariant(&*self);

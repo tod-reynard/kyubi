@@ -212,6 +212,18 @@ pub open spec fn move_err(m: LayoutModel, p: PanelId, dest: Dest, next: nat, e: 
     }
 }
 
+/// LT-5 (L1-2): a plan that gives `p` a group of its own beside another is
+/// one that `split`'s rules allow on the splits as they are once `p` has
+/// left ([`without_vacated`]). Where they do not, [`move_err`] refuses the
+/// move as too small or too deep, so a move succeeds beside a group only
+/// where the split fits. Every other plan needs no room in the splits.
+pub open spec fn beside_fits(m: LayoutModel, p: PanelId, plan: Plan) -> bool {
+    match plan {
+        Plan::Beside(g2, axis, _) => split_fits(without_vacated(m, p), g2, axis),
+        _ => true,
+    }
+}
+
 /// The moved panel `p` is where the plan put it (LT-5, LT-14): at the tab
 /// index the plan names in the group it names, where it takes the place of
 /// a start panel; alone in a new group on the named side of the group the

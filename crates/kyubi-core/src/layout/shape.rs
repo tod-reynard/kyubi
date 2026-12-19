@@ -169,6 +169,29 @@ pub open spec fn shape_post(
     &&& links_survive(m, m2)
 }
 
+/// `s` lists the tab groups of the centre, each once.
+pub open spec fn lists_centre(m: LayoutModel, s: Seq<NodeId>) -> bool {
+    &&& s.no_duplicates()
+    &&& forall|g: NodeId| #[trigger] s.contains(g) <==> m.is_group(g) && m.nodes[g].region is Centre
+}
+
+/// LT-37 (L2-3): the tab groups whose every panel a shape-only save drops.
+/// A centre group among them is left empty and gets one start panel.
+pub open spec fn emptied_by_shape(m: LayoutModel) -> spec_fn(NodeId) -> bool {
+    |g: NodeId|
+        forall|i: int|
+            0 <= i < m.tabs(g).len() ==> shaped_out(m.info[#[trigger] m.tabs(g)[i]].facts)
+}
+
+/// LT-37 (L2-3): `shape_only` cannot be carried out: the centre groups it
+/// leaves empty need more start panels than the panel counter can give.
+/// Each takes the next number, so with `k` of them the counter at `next`
+/// must reach `next + k`, which no panel counter passes `u64::MAX` to do.
+pub open spec fn shape_spent(m: LayoutModel, next: nat) -> bool {
+    exists|s: Seq<NodeId>| #[trigger]
+        lists_centre(m, s) && next + keep(s, emptied_by_shape(m)).len() > u64::MAX
+}
+
 /// One step of `shape_only` keeps [`links_survive`]: an edit that removes
 /// panels and at most one group, and repairs the links.
 pub(crate) proof fn lemma_links_survive_step(
@@ -905,8 +928,9 @@ impl Layout {
     ///
     /// # Errors
     ///
-    /// `Exhausted` when a start panel is needed and the panel counter is
-    /// spent.
+    /// `Exhausted` exactly when the centre groups left empty need more
+    /// start panels than the panel counter can give (`shape_spent`).
+    /// Nothing else refuses it.
     pub fn shape_only(&self) -> (r: Result<Layout, EditError>)
         ensures
             match r {
@@ -925,8 +949,14 @@ impl Layout {
                     &&& fresh(l@, self@.start)
                     &&& l@.profile == self@.profile
                 },
-                Err(e) => e is Exhausted,
+                Err(e) => e is Exhausted && shape_spent(self@.now, self@.next_panel),
             },
+            // L2-3, in literal terms: a centre that shows no room, thread
+            // or space needs no start panel, and the shape-only form is
+            // always made.
+            (forall|q: PanelId| #[trigger]
+                self@.now.info.contains_key(q) && self@.now.panel_region(q) is Centre
+                    ==> !self@.now.info[q].facts.per_room) ==> r is Ok,
     {
         proof {
             use_type_invariant(self);

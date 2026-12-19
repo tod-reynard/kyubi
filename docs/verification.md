@@ -2041,6 +2041,10 @@ The properties:
   links pushes the old `now` onto `undo` and empties `redo`; consecutive
   `resize` steps of one split replace the top entry instead of pushing.
   Focus moves, `activate` and `toggle_zoom` push nothing.
+  *Amended on 2026-12-19 (the edits' refusals, below):* a call of an
+  edit that pushes, which leaves the arrangement as it was, changes no
+  tree, panel, visibility or link and so pushes nothing and keeps
+  `redo`.
 - LT-37. Loaders. `normalize_weights(ws)` returns weights that sum to
   `WEIGHT_TOTAL`, are each within one unit of the exact share (largest
   remainder), and are returned unchanged when `ws` already sums to
@@ -2127,7 +2131,11 @@ source's own group and so `open(.., Thread)` never lands there:
   elsewhere loses its mark), and every link afterwards was a link
   before: none is made. It returns `Stale`, `StartPanel`,
   `NotNavigation` (when `from` is not a timeline) or `Exhausted` and
-  changes nothing; from a docked timeline it may also return `TooSmall`,
+  changes nothing. *Amended on 2026-12-19 (the edits' refusals, below):*
+  it is never refused for room. From a docked timeline it lands in the
+  group the timeline's target link names or in the default target, which
+  for a panel outside the centre is always a centre group, so it never
+  makes a group; the text before said it might return `TooSmall`,
   `DepthLimit` or `Full`, as `open` does.
 
 **Profiles** (added 2026-12-07 for
@@ -3473,6 +3481,128 @@ Each changed property is stated twice
   `lemma_lt23_a_zoom_hides_a_shown_dock_in_values` is the audit's input
   (left dock shown at 28 em, a centre group zoomed, a window of 200 by
   60: not drawn; the same workspace unzoomed: 28 em beside the centre).
+
+**The edits' refusals** (added 2026-12-19; ledger entry "Workspace and
+layout tree (the edits' refusals, pass A of the audit's layout item)";
+frozen, not yet audited, not yet proved). The
+[one-time audit](audits/2026-12-16-core-specs/L1.md) found contracts
+that an always-refusing or do-nothing body meets (L1-1, L1-2, L1-5,
+L1-6, L1-7, [L2-3 and L2-7](audits/2026-12-16-core-specs/L2.md)) and an
+undo rule the design leaves open for a call with nothing to do (L1-17).
+Each contract below now states success and each refusal as "exactly
+when", or, for `Full`, which the model cannot decide, when it may be
+answered: only where `split`'s rules (`split_fits`) would allow the new
+group, as for `split` and `move_group`. Where to place things, the
+frames and the marks are pass B of the same `TODO.md` item.
+
+- LT-6, `swap(a, b)`: refused with `group_err` of `a`, then of `b`, then
+  `Alone` when `a == b`, then `OtherRegion` when their regions differ
+  (`swap_err`); nothing else refuses it. `swap_next(g)`: `Alone` exactly
+  when `g` is its region's root. `resize(split, child, delta)`:
+  `OutOfRange` exactly when `child + 1` is not a child index of `split`;
+  a clamped delta is never refused. `activate` was settled by
+  [D99](architecture.md#decision-records).
+- LT-22 and LT-33, `collapse`, `flip_axis`, `rotate`: `collapse(g)` is
+  refused with `LastExpanded` exactly when `g` has no parent or every
+  other child of its parent split is a collapsed tab group
+  (`collapse_refused`); `flip_axis(g)` and `rotate(g)` with `NoSplit`
+  exactly when `g` is its region's root.
+- LT-21, `toggle_dock_focus`: `NoDock` exactly when focus is in the
+  centre and no dock has a tree.
+- LT-32, `close_account(a)`: `Exhausted` exactly when every panel of the
+  centre names `a` alone and the panel counter is spent
+  (`centre_bound_to`); nothing else refuses it.
+- LT-5, `move(p, Beside(g, dir))`: success also needs the split to fit
+  on the tree as it is once `p` has left (`beside_fits`), which LT-5's
+  text said and the contract did not
+  ([L1-2](audits/2026-12-16-core-specs/L1.md); D99 settled the rest).
+- LT-26, `split_out(p, axis, side)`: success needs `split_fits` of `p`'s
+  group, and a refusal is `split_out_err`, whose last case is now
+  `beside_err` of that group, so `TooSmall` and `DepthLimit` come
+  exactly when `split` would give them.
+- LT-33, `close_group(g)`: refused exactly when `g` is the centre's root
+  and holds the start panel (`LastPanel`) or the counter is spent
+  (`Exhausted`) (`close_group_refused`, `close_group_err`).
+  `close_other_tabs(g)` and `close_others(g)` are refused only when `g`
+  is no live tab group (`group_err`).
+- LT-3, LT-16 and LT-43, `open` and `open_thread_tab`: an open that
+  makes a group beside `g` succeeds only where `split_fits` (`room_for`)
+  and is refused by `beside_err`, no longer by any of the three room
+  errors at will. A thread tab is never refused for room (LT-43 amended
+  above).
+- LT-37, `shape_only`: `Exhausted` only when the centre groups whose
+  every panel the shape-only form drops need more start panels than the
+  counter can give (`shape_spent`). `prune` was settled by D110 (L2-2).
+  `restore_session` (L2-7): the rejection list is `rejection_list`, each
+  failed region once, centre, left, right, bottom, with the error the
+  strict loader gives on that region's check: `BadIndex` when an index
+  is out of range and else `NotWellFormed`, never `Exhausted`.
+- LT-36 (L1-17), amended above: `resize`, `resize_toward`, `restore`,
+  `equalize`, `set_dock_visibility`, `collapse`, `close_other_tabs` and
+  `close_others` leave the whole workspace as it was when the
+  arrangement is unchanged (`pushed_unless_same`, or the same test
+  written out). `collapse` of a collapsed group that holds focus moves
+  focus as a focus move does: `now` is replaced, nothing is pushed.
+
+Readings chosen where the design is silent, for the owner to confirm:
+
+- **One undo rule for a call with nothing to do.** ui-and-keyboard.md's
+  Undo rule pushes for "an edit that changes a tree, the panel set, a
+  dock's visibility or the links"; a call that changes none of them is
+  read as not such an edit. The link edits and `pin_preview` already
+  read it so; no Q-number is asked, as the rule's words decide it.
+- **`swap` judges `a` before `b`**, as `merge` and `move_group` judge
+  their first argument first.
+- **"Its region's only group" is the region's root.** A region whose
+  tree is one tab group has it as the root (WF-3); `swap_next`'s
+  `Alone`, `collapse`'s second refusal and the axis edits' `NoSplit` are
+  stated by `parent is None`.
+- **`collapse` is refused for a split's last expanded child** whatever
+  the other children's splits hold: a split among the siblings is drawn,
+  so it keeps the parent drawn (WF-14 counts drawn children).
+- **`close_group` of a centre root that holds the start panel is
+  `LastPanel`**, as `close` of that panel is, before the counter is
+  asked.
+- **A thread tab makes no group** (LT-43 amended above).
+- **`shape_only` counts start panels by centre groups.** Each centre
+  group it empties gets one start panel; a dock group it empties is
+  removed and needs none.
+- **The rejection reason is the region's own check's.** The reason named
+  for a region is what the strict loader returns on that region's check
+  (`region_check`), not on the whole session.
+
+Each changed property is stated twice
+([D77](architecture.md#decision-records)), in literal `ensures` of the
+edit beside the spec function its contract names:
+
+- `swap`: two tab groups that are children of one split are swapped.
+  `swap_next`: a refused group is its region's root.
+- `resize`: `child == 0` of a split is never refused; a `delta` of zero
+  leaves the workspace as it was. `resize_toward`: a step of zero across
+  a split leaves it as it was.
+- `collapse`: a region's root is refused; a group with a split among its
+  siblings is not; a collapsed group leaves `undo` and `redo` as they
+  were. `restore` of an expanded group, `equalize` of a region whose
+  root is a tab group, and `set_dock_visibility` to the dock's present
+  value leave the workspace as it was.
+- `flip_axis`, `rotate`: a tab group that is not its region's root is
+  never refused.
+- `toggle_dock_focus`: focus outside the centre, or a left dock with a
+  tree, is never refused.
+- `close_account`: a counter below its end, or a centre panel that does
+  not name one account alone, is never refused.
+- `close_group`: a dock group, or a group with a parent, is never
+  refused. `close_other_tabs` and `close_others`: a live tab group is
+  never refused; a group of one tab, or a region's root for
+  `close_others`, leaves the workspace as it was.
+- `move`, `split_out` and `open`: beside a region's root only `Full`
+  refuses; beside a group whose parent split lies along the axis with
+  room for a child, a weight below `2 * MIN_WEIGHT` gives `TooSmall`.
+  `open_thread_tab`: no refusal is `TooSmall`, `DepthLimit` or `Full`.
+- `shape_only`: a centre with no per-room panel is always shaped.
+- `restore_session`: the rejection list is ordered by region and names
+  none twice, no reason is `Exhausted`, and a centre whose check has an
+  index out of range heads the list with `BadIndex`.
 
 **Not proved.** That the GPUI reconciliation renders the workspace
 faithfully; pixel rounding when integer units become pixels, and how

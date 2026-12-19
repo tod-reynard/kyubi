@@ -1063,7 +1063,23 @@ What M6 built is under Done. What is left of the rules in
   panels' marks (part of L1-10). Since D102, the same day, the contract
   of `move_group` states its place, its frame and every refusal but
   `Full` (L1-4), and is proved; the weights round the group it makes
-  stay open, as L1-9 has it for every edit that makes one.
+  stay open, as L1-9 has it for every edit that makes one. Since
+  2026-12-19 the refusals (the first bullet, L2-7 and L1-17) are frozen
+  (ledger entry "Workspace and layout tree (the edits' refusals, pass A
+  of the audit's layout item)"); they await their D89 audit and their
+  proof. The second and third bullets, L1-13 and L1-14 stay open.
+
+- [ ] Hand-drawn refusals of the layout edits, in `kyubi-ui`'s layout
+      property tests, written by neither Verus role (D77): for each edit
+      the TODO item above names, a workspace from
+      [Edit operations](docs/ui-and-keyboard.md#edit-operations) that
+      the edit must carry out and one it must refuse, with the expected
+      error taken from the design and LT-3 to LT-43, not from the
+      specification functions; and, for LT-36's no-op rule, a call with
+      nothing to do (a resize by zero, a restore of an expanded group, a
+      collapse of a collapsed one, a visibility set to its value) after
+      which `undo` and `redo` are as they were. Done when the tests run
+      in CI's test job against the proved edits.
 
 - [ ] The rule for held keys, in the core. Which repeats run and which
       are dropped ([Held keys](docs/ui-and-keyboard.md#held-keys)) is
