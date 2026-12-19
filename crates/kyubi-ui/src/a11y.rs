@@ -14,7 +14,7 @@
 //! no click handler; [`select_handler`] makes it dispatch a named action
 //! instead (D25).
 
-use gpui::{Action, App, FocusHandle, SharedString, Window};
+use gpui::{Action, App, FocusHandle, KeybindingKeystroke, OperatingSystem, SharedString, Window};
 
 use crate::actions::ActivatePanel;
 
@@ -35,28 +35,20 @@ pub fn shortcut(
     cx: &App,
 ) -> Option<SharedString> {
     let binding = window.highest_precedence_binding_for_action_in(action, focus)?;
-    let os = cx.platform_info().os;
-    let strokes: Vec<String> = binding
-        .keystrokes()
-        .iter()
-        .map(|k| key_text(&k.display(os).to_string()))
-        .collect();
-    Some(strokes.join(" ").into())
+    Some(keys_text(binding.keystrokes(), cx.platform_info().os).into())
 }
 
-/// A keystroke as the key map and the documentation write it: GPUI shows a
-/// letter as its key cap does (`ctrl-W`), where kyubi writes `ctrl-w`.
-pub fn key_text(shown: &str) -> String {
-    let (held, key) = match shown.rsplit_once('-') {
-        Some((held, key)) if !key.is_empty() => (Some(held), key),
-        _ => (None, shown),
-    };
-    let key = if key.chars().count() == 1 {
-        key.to_lowercase()
-    } else {
-        key.to_owned()
-    };
-    held.map_or_else(|| key.clone(), |held| format!("{held}-{key}"))
+/// Keystrokes as the key map and the documentation write them, `ctrl-w v`,
+/// on every OS. Not GPUI's `display`, which writes a letter as its key cap
+/// does (`ctrl-W`) and, on macOS, a modifier or a named key as its symbol
+/// (`^H`, `⌘T`, `↑`): the start panel named `^H J K L` there while the
+/// automation endpoint's action list said `ctrl-h` (bug B16).
+fn keys_text(strokes: &[KeybindingKeystroke], os: OperatingSystem) -> String {
+    strokes
+        .iter()
+        .map(|k| k.unparse(os))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The accessibility Click handler of an element with a selected state: it
@@ -92,21 +84,40 @@ pub fn click_handler(
 
 #[cfg(test)]
 mod tests {
-    use super::key_text;
+    use gpui::{KeybindingKeystroke, Keystroke, OperatingSystem};
 
-    /// Keys are written as the key map writes them.
+    use super::keys_text;
+
+    /// Keys are written as the key map writes them, whatever the OS: a
+    /// letter in lower case, a modifier and a named key by name.
     #[test]
-    fn a_letters_key_is_lower_case() {
-        for (shown, written) in [
-            ("ctrl-W", "ctrl-w"),
-            ("V", "v"),
-            ("shift-S", "shift-s"),
-            ("enter", "enter"),
-            ("ctrl--", "ctrl--"),
-            ("-", "-"),
-            ("]", "]"),
+    fn keys_are_written_as_the_key_map_writes_them() {
+        let os_list = [
+            OperatingSystem::Mac,
+            OperatingSystem::Windows,
+            OperatingSystem::Linux,
+        ];
+        for (keys, written) in [
+            (&["ctrl-w", "v"][..], "ctrl-w v"),
+            (&["ctrl-h"][..], "ctrl-h"),
+            (&["shift-s"][..], "shift-s"),
+            (&["alt-up"][..], "alt-up"),
+            (&["enter"][..], "enter"),
+            (&["ctrl--"][..], "ctrl--"),
+            (&["]"][..], "]"),
         ] {
-            assert_eq!(key_text(shown), written);
+            let strokes: Vec<KeybindingKeystroke> = keys
+                .iter()
+                .map(|&k| {
+                    KeybindingKeystroke::from_keystroke(Keystroke::parse(k).expect("a keystroke"))
+                })
+                .collect();
+            for os in os_list {
+                assert_eq!(keys_text(&strokes, os), written, "{os:?}");
+            }
         }
+        let command = Keystroke::parse("cmd-t").expect("a keystroke");
+        let command = [KeybindingKeystroke::from_keystroke(command)];
+        assert_eq!(keys_text(&command, OperatingSystem::Mac), "cmd-t");
     }
 }
