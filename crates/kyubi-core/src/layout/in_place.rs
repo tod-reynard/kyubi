@@ -13,6 +13,7 @@
 //! takes it.
 #[cfg(verus_only)]
 use super::account::*;
+use super::arena::Arena;
 #[cfg(verus_only)]
 use super::edit::*;
 #[cfg(verus_only)]
@@ -21,15 +22,19 @@ use super::links::*;
 use super::local::*;
 #[cfg(verus_only)]
 use super::model::*;
+use super::moves::is_start;
 #[cfg(verus_only)]
 use super::moves::*;
 #[cfg(verus_only)]
 use super::open::*;
 #[cfg(verus_only)]
 use super::repair::*;
+use super::util::get;
+#[cfg(verus_only)]
+use super::util::*;
 #[cfg(verus_only)]
 use super::*;
-use super::{EditError, Layout, PanelFacts, PanelId};
+use super::{ClosedPanel, EditError, Layout, Link, PanelFacts, PanelId, PanelRole};
 use vstd::prelude::*;
 
 verus! {
@@ -196,6 +201,104 @@ pub proof fn lemma_lt57_in_place_in_values(
             &&& m2.dock_size == m.dock_size
         }),
 {
+    let g = m.info[p].group;
+    let i = m.tabs(g).index_of(p);
+    let w = swapped(m, p, n, facts);
+    let s = taken_over(m, p, n, facts);
+    let t = placed_in(m, p, n, facts);
+    lemma_placed_in(m, p, n, facts);
+    // The panel records: those of `s`, whose facts and groups are `w`'s.
+    assert(t.info == s.info);
+    assert(s.info.dom() =~= m.info.dom().remove(p).insert(n));
+    assert(m2.info.dom() =~= m.info.dom().remove(p).insert(n));
+    assert(m2.info.contains_key(n));
+    assert(s.info[n].facts == facts && s.info[n].group == g);
+    assert forall|q: PanelId| #[trigger]
+        m.info.contains_key(q) && q != p implies m2.info.contains_key(q) && m2.info[q].facts
+        == m.info[q].facts && m2.info[q].group == m.info[q].group by {
+        assert(q != n);
+        assert(s.info.contains_key(q));
+        assert(s.info[q].facts == w.info[q].facts && s.info[q].group == w.info[q].group);
+    }
+    // The tabs: `p`'s tab holds `n`, the active one; no other tab is `p`.
+    assert forall|j: int| 0 <= j < m.tabs(g).len() implies #[trigger] m2.tabs(g)[j] == (if m.tabs(
+        g,
+    )[j] == p {
+        n
+    } else {
+        m.tabs(g)[j]
+    }) by {
+        if j != i {
+            assert(m.tabs(g)[j] != m.tabs(g)[i]);
+        }
+    }
+    assert(m2.nodes.dom() =~= m.nodes.dom());
+    assert(t.mru == seq![g] + keep(s.mru, live_other(t.nodes, g)));
+    assert(m2.mru[0] == g);
+}
+
+/// What [`placed_in`] is, told by its parts: `p`'s group `g` holds `n` at
+/// `p`'s tab index `i`, as its active tab, and is focused; the panel
+/// records are those of [`taken_over`]. The panel `p` stands once in `g`.
+proof fn lemma_placed_in(m: LayoutModel, p: PanelId, n: PanelId, facts: PanelFacts)
+    requires
+        m.wf(),
+        m.info.contains_key(p),
+    ensures
+        ({
+            let g = m.info[p].group;
+            let i = m.tabs(g).index_of(p);
+            let s = taken_over(m, p, n, facts);
+            let t = placed_in(m, p, n, facts);
+            &&& m.is_group(g)
+            &&& 0 <= i < m.tabs(g).len()
+            &&& m.tabs(g)[i] == p
+            &&& m.tabs(g).no_duplicates()
+            &&& t.nodes == m.nodes.insert(
+                g,
+                NodeModel {
+                    kind: KindModel::TabGroup {
+                        panels: m.tabs(g).update(i, n),
+                        active: i as nat,
+                        collapsed: m.nodes[g].kind->collapsed,
+                    },
+                    ..m.nodes[g]
+                },
+            )
+            &&& t.is_group(g)
+            &&& t.tabs(g) == m.tabs(g).update(i, n)
+            &&& t.tabs(g).len() == m.tabs(g).len()
+            &&& t.tabs(g)[i] == n
+            &&& t.nodes[g].kind->active == i
+            &&& t.nodes[g].region == m.nodes[g].region
+            &&& t.info == s.info
+            &&& t.links == s.links
+            &&& t.roots == m.roots
+            &&& t.dock_size == m.dock_size
+            &&& t.focus == g
+            &&& t.zoomed == (if m.zoomed == Some(g) {
+                Some(g)
+            } else {
+                None
+            })
+        }),
+{
+    let g = m.info[p].group;
+    let i = m.tabs(g).index_of(p);
+    let t = placed_in(m, p, n, facts);
+    m.lemma_panel(p);
+    assert(m.tabs(g).contains(p));
+    assert(t.nodes =~= m.nodes.insert(
+        g,
+        NodeModel {
+            kind: KindModel::TabGroup {
+                panels: m.tabs(g).update(i, n),
+                active: i as nat,
+                collapsed: m.nodes[g].kind->collapsed,
+            },
+            ..m.nodes[g]
+        },
+    ));
 }
 
 /// LT-57 against LT-19: D17's first rule does not apply. When another live
@@ -226,6 +329,7 @@ pub proof fn lemma_lt57_an_open_context_is_opened_again(
         m2.info[n].facts.context == m2.info[q].facts.context,
         m2.focus == m.info[p].group,
 {
+    lemma_lt57_in_place_in_values(m, m2, p, n, facts, next);
 }
 
 /// LT-57 against LT-31: for a panel that is not the start panel, where no
@@ -265,6 +369,44 @@ pub proof fn lemma_lt57_send_as_but_focused(
         m2r.focus == m.focus,
         m2o.focus == m.info[p].group,
 {
+    let g = m.info[p].group;
+    let w = swapped(m, p, n, facts);
+    let t = placed_in(m, p, n, facts);
+    lemma_placed_in(m, p, n, facts);
+    assert(replaced_post(m, m2r, p, n, facts, next));
+    assert(taken_over(m, p, n, facts) == w);
+    // The panel records: both keep `w`'s facts and groups and its sound
+    // marks, and both are well formed, so neither keeps a mark that is not
+    // sound in `w`.
+    reveal(LayoutModel::marks_wf);
+    assert forall|x: PanelId| #[trigger] m2o.info.contains_key(x) implies m2r.info.contains_key(x)
+        && m2o.info[x] == m2r.info[x] by {
+        assert(w.info.contains_key(x));
+        if !w.mark_ok(x) {
+            assert(m2o.mark_ok(x));
+            assert(m2r.mark_ok(x));
+            if m2o.info[x].opened_by is Some {
+                let q = m2o.info[x].opened_by.unwrap().0;
+                assert(m2o.info.contains_key(q));
+                assert(w.info.contains_key(q));
+                assert(m2o.info[q].facts == w.info[q].facts);
+            }
+            if m2r.info[x].opened_by is Some {
+                let q = m2r.info[x].opened_by.unwrap().0;
+                assert(m2r.info.contains_key(q));
+                assert(w.info.contains_key(q));
+                assert(m2r.info[q].facts == w.info[q].facts);
+            }
+        }
+    }
+    assert(m2o.info =~= m2r.info);
+    // The links: both repair `w`'s, judged in arrangements with the same
+    // panel records and the same tab groups.
+    assert forall|x: NodeId| m2o.is_group(x) == m2r.is_group(x) by {}
+    assert forall|l: Link|
+        repaired_link(m2o, l, None, None, false) == repaired_link(m2r, l, None, None, false) by {}
+    assert(m2o.links =~= m2r.links);
+    assert(m2o.nodes.dom() =~= m2r.nodes.dom());
 }
 
 /// LT-57 against LT-3 and WF-10: in place of the start panel, the result
@@ -298,6 +440,261 @@ pub proof fn lemma_lt57_a_start_panel_goes_as_insert_takes_it(
         m2o.info.dom() == m2i.info.dom(),
         forall|q: PanelId| #[trigger] m2o.info.contains_key(q) ==> m2o.info[q] == m2i.info[q],
 {
+    let g = m.info[s].group;
+    let to = taken_over(m, s, n, facts);
+    let t = placed_in(m, s, n, facts);
+    let r = refocus(m2i, g);
+    lemma_placed_in(m, s, n, facts);
+    m.lemma_panel(s);
+    // The start panel is its group's single panel (WF-10), so `insert`
+    // into that group replaces it.
+    assert(m.tabs(g).len() == 1);
+    assert(m.tabs(g).index_of(s) == 0);
+    assert(replaces_start(m, g));
+    assert(m.nodes[g].kind->active == 0);
+    assert(m.tabs(g).update(0, n) =~= seq![n]);
+    // The trees: `g` holds `n` alone, as its active tab, in both.
+    assert(m2i.nodes[g] == t.nodes[g]);
+    assert(m2o.nodes =~= m2i.nodes);
+    // The panel records. No mark names the start panel, which is neither a
+    // navigation panel nor a timeline (WF-12), so every other panel keeps
+    // its record, its mark sound.
+    reveal(LayoutModel::marks_wf);
+    assert forall|x: PanelId| #[trigger] m2o.info.contains_key(x) implies m2i.info.contains_key(x)
+        && m2o.info[x] == m2i.info[x] by {
+        if x != n {
+            assert(m.info.contains_key(x) && x != s);
+            assert(m.mark_ok(x));
+            if m.info[x].opened_by is Some {
+                let q = m.info[x].opened_by.unwrap().0;
+                assert(m.info.contains_key(q));
+                assert(q != s);
+                assert(q != n);
+                assert(to.info.contains_key(q));
+                assert(to.info[q].facts == m.info[q].facts);
+            }
+            assert(to.info[x] == m.info[x]);
+            assert(t.mark_ok(x));
+            assert(m2i.info.contains_key(x));
+        }
+    }
+    assert(m2o.info =~= m2i.info);
+    // The links: both repair `m`'s, in the same arrangement.
+    lemma_repair_same(m2i, m2o, m.links, None, None, false);
+    assert(m2o.links == m2i.links);
+    // Focus: both move it to `g` from the same zoom, history and docks.
+    assert(m2o.zoomed == r.zoomed);
+    assert(m2o.mru == r.mru);
+    assert(m2o.dock_visibility == r.dock_visibility);
+    assert(m2o.focus == r.focus);
+    assert(m2o == r);
+    assert forall|l: Link| #[trigger] m2o.links.contains(l) implies m.links.contains(l) && !touches(
+        l,
+        s,
+    ) by {
+        let l0 = choose|l0: Link|
+            m.links.contains(l0) && #[trigger] repaired_link(m2o, l0, None, None, false) == Some(l);
+        assert(l0 == l);
+        assert(m2o.link_ok(l));
+        assert(!m2o.info.contains_key(s));
+    }
+}
+
+/// Whether a view opens in place of a panel of this role: one of role
+/// `Other`, as a new-tab panel is, or the start panel (LT-57).
+fn opens_in_place_role(role: PanelRole) -> (r: bool)
+    ensures
+        r == (role is Other || role is Start),
+{
+    is_start(role) || matches!(role, PanelRole::Other)
+}
+
+impl Arena {
+    /// `open_in_place`: a new panel in `p`'s place, as its group's active
+    /// tab, and that group focused (LT-57).
+    #[expect(
+        clippy::many_single_char_names,
+        reason = "the names are those of the property's statement in docs/verification.md"
+    )]
+    pub(crate) fn open_in_place_op(&mut self, p: PanelId, facts: PanelFacts, next_panel: u64) -> (r:
+        Result<PanelId, EditError>)
+        requires
+            old(self).repr_ok(),
+            old(self)@.wf(),
+            old(self)@.panels_below(next_panel as nat),
+        ensures
+            final(self).aged(*old(self)),
+            match r {
+                Ok(n) => {
+                    &&& final(self).repr_ok()
+                    &&& final(self)@.wf()
+                    &&& old(self)@.info.contains_key(p)
+                    &&& opens_in_place(old(self)@, p)
+                    &&& facts.role !is Start
+                    &&& open_in_place_post(old(self)@, final(self)@, p, n, facts, next_panel as nat)
+                    &&& next_panel < u64::MAX
+                    &&& final(self)@.panels_below(next_panel as nat + 1)
+                },
+                Err(e) => open_in_place_err(old(self)@, p, facts, next_panel as nat, e),
+            },
+    {
+        let ghost m = self@;
+        if !self.has_panel(p) {
+            return Err(EditError::Stale);
+        }
+        let pf = self.panel_facts(p);
+        if !opens_in_place_role(pf.role) {
+            return Err(EditError::NotInPlace);
+        }
+        if is_start(facts.role) {
+            return Err(EditError::StartPanel);
+        }
+        if next_panel == u64::MAX {
+            return Err(EditError::Exhausted);
+        }
+        let start = is_start(pf.role);
+        let n = PanelId { raw: next_panel };
+        let pm = self.panel_mark(p);
+        let ls = self.links();
+        proof {
+            lemma_placed_in(m, p, n, facts);
+            // No mark names `p`: a mark names a navigation panel or a
+            // timeline (WF-12), and `p` is neither.
+            reveal(LayoutModel::marks_wf);
+            assert forall|x: PanelId| #[trigger] m.info.contains_key(x) implies swap_opener(
+                m.info[x].opened_by,
+                p,
+                n,
+            ) == m.info[x].opened_by by {
+                assert(m.mark_ok(x));
+            }
+        }
+        let (g, i) = self.replace_panel(p, n, facts);
+        let ghost m1 = self@;
+        let ghost w = swapped(m, p, n, facts);
+        let ghost s = taken_over(m, p, n, facts);
+        proof {
+            assert(m.tabs(g).index_of(p) == i as int);
+            assert(m1.nodes == w.nodes);
+        }
+        if !start {
+            // `n` takes `p`'s own mark.
+            self.table_set_mark(n, pm);
+            // Every link end that named `p` names `n`.
+            let mut out: Vec<Link> = Vec::new();
+            let mut k: usize = 0;
+            while k < ls.len()
+                invariant
+                    k <= ls@.len(),
+                    out@.len() == k,
+                    forall|y: int| 0 <= y < k ==> #[trigger] out@[y] == swap_link(ls@[y], p, n),
+                decreases ls@.len() - k,
+            {
+                let l = match get(&ls, k) {
+                    Link::Target { from, to } => Link::Target {
+                        from: if from.same(p) {
+                            n
+                        } else {
+                            from
+                        },
+                        to,
+                    },
+                    Link::Filter { from, to } => Link::Filter {
+                        from: if from.same(p) {
+                            n
+                        } else {
+                            from
+                        },
+                        to: if to.same(p) {
+                            n
+                        } else {
+                            to
+                        },
+                    },
+                };
+                out.push(l);
+                k += 1;
+            }
+            self.set_links(out);
+            proof {
+                let m2 = self@;
+                assert forall|l: Link| seq_set(out@).contains(l) <==> w.links.contains(l) by {
+                    if out@.contains(l) {
+                        let y = choose|y: int| 0 <= y < out@.len() && out@[y] == l;
+                        assert(ls@.contains(ls@[y]));
+                        assert(swap_link(ls@[y], p, n) == l);
+                    }
+                    if w.links.contains(l) {
+                        let l0 = choose|l0: Link|
+                            m.links.contains(l0) && #[trigger] swap_link(l0, p, n) == l;
+                        assert(ls@.contains(l0));
+                        let y = choose|y: int| 0 <= y < ls@.len() && ls@[y] == l0;
+                        assert(out@[y] == l);
+                    }
+                }
+                assert(m2.links =~= w.links);
+                assert forall|x: PanelId| #[trigger] w.info.contains_key(x) implies m2.info[x]
+                    == w.info[x] by {
+                    if x != n {
+                        assert(m.info.contains_key(x));
+                    }
+                }
+                assert forall|x: PanelId| m2.info.contains_key(x) <==> w.info.contains_key(x) by {}
+                assert(m2.info =~= w.info);
+                assert(m2 == w);
+                lemma_swapped_core(m, m1, p, n, facts);
+            }
+        }
+        let ghost m2 = self@;
+        proof {
+            if start {
+                // The start panel goes as `insert` takes it: the tree edit
+                // alone, with no mark and the links as they were.
+                assert forall|x: PanelId| #[trigger] s.info.contains_key(x) implies m1.info[x]
+                    == s.info[x] by {
+                    if x != n {
+                        assert(m.info.contains_key(x));
+                    }
+                }
+                assert forall|x: PanelId| m1.info.contains_key(x) <==> s.info.contains_key(x) by {}
+                assert(m1.info =~= s.info);
+                assert(m1 == s);
+            }
+            assert(m2 == s);
+            assert(m2.core());
+            assert(m2.is_group(g));
+        }
+        self.activate(g, i);
+        let ghost m3 = self@;
+        proof {
+            let pl = LayoutModel {
+                nodes: with_kind(s, g, with_active(s, g, m.tabs(g).index_of(p) as nat)),
+                ..s
+            };
+            assert(m3.nodes =~= pl.nodes);
+            assert(m3 == pl);
+        }
+        self.finish(g, None, None, false);
+        proof {
+            let m4 = self@;
+            let t = placed_in(m, p, n, facts);
+            assert(t.info == m3.info);
+            assert forall|x: PanelId| #[trigger]
+                t.info.contains_key(x) && t.mark_ok(x) implies m4.info[x].opened_by
+                == t.info[x].opened_by by {
+                assert(m3.mark_ok(x));
+                reveal(marks_finished);
+            }
+            assert forall|x: PanelId| #[trigger] m4.info.contains_key(x) implies (
+            x.spec_raw() as nat) < next_panel as nat + 1 by {
+                assert(m3.info.dom().contains(x));
+                if x != n {
+                    assert(m.info.contains_key(x));
+                }
+            }
+        }
+        Ok(n)
+    }
 }
 
 impl Layout {
@@ -364,11 +761,28 @@ impl Layout {
                 ),
             },
     {
-        // A stub (D71): the verus-prover writes the body. It refuses every
-        // call, which the contract refuses. It reads its arguments so that
-        // the build without Verus has none unused.
-        let _ = (&*self, panel, facts);
-        Err(EditError::Stale)
+        proof {
+            use_type_invariant(&*self);
+        }
+        let mut a = self.arena.dup();
+        let np = self.next_panel;
+        match a.open_in_place_op(panel, facts, np) {
+            Err(e) => Err(e),
+            Ok(n) => {
+                // The replaced panel is not recorded among the closed panels.
+                let closed: Vec<ClosedPanel> = Vec::new();
+                proof {
+                    assert(closed@ =~= Seq::<ClosedPanel>::empty());
+                }
+                self.commit(a, np + 1, true, true, None, &closed);
+                proof {
+                    let w = old(self)@;
+                    assert(closed_all(w.closed, Seq::<ClosedPanel>::empty()) == w.closed);
+                    assert(push_bounded(w.undo, w.now).last() == w.now);
+                }
+                Ok(n)
+            },
+        }
     }
 }
 

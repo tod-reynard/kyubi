@@ -282,7 +282,11 @@ fn a_second_panel_on_a_room_keeps_the_first_one_s_place(cx: &mut TestAppContext)
     draw(cx);
     assert!(!list(cx).is_following_tail(), "scrolled back");
 
+    // The split shows a new-tab panel (D105), whose first entry is the
+    // room; choosing it makes the second panel (D112).
     cx.dispatch_action(crate::actions::SplitRight);
+    draw(cx);
+    cx.dispatch_action(crate::actions::palette::Confirm);
     draw(cx);
     assert_eq!(
         room_panels(&workspace, cx).len(),

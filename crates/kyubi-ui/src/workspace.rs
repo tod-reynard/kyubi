@@ -96,6 +96,7 @@ mod members;
 mod nav_tab;
 mod navigator;
 mod navigator_view;
+mod new_tab;
 mod notifier;
 pub use notifier::end_if_over as end_dnd_if_over;
 mod pins;
@@ -305,6 +306,8 @@ pub struct Workspace {
     frame_keys: select::FrameKeys,
     /// The feature modules' gate state for each account.
     features: FeatureState,
+    /// The new-tab panels' context keys and filters (`new_tab.rs`).
+    new_tabs: new_tab::NewTabs,
     /// Each space browser's state, by its context key (`space_browser.rs`).
     browsers: HashMap<u64, BrowserUi>,
     /// What is kept of each space browser that closed, by its context key
@@ -444,6 +447,7 @@ impl Workspace {
             data_revision: 0,
             frame_keys: select::FrameKeys::default(),
             features: FeatureState::default(),
+            new_tabs: new_tab::NewTabs::default(),
             browsers: HashMap::new(),
             closed_browsers: HashMap::new(),
             drag: drag::DragUi::default(),
@@ -1339,6 +1343,9 @@ impl Workspace {
         if let Some(kind) = self.verification.kind(raw) {
             return kind;
         }
+        if self.new_tabs.is_new_tab(raw) {
+            return PanelKind::View(ViewKind::NewTab);
+        }
         if context == ViewKind::Settings.key() {
             return PanelKind::Settings(None);
         }
@@ -1595,6 +1602,9 @@ impl Workspace {
     fn sync_focus(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let live: Vec<u64> = self.layout.panels().iter().map(PanelId::raw).collect();
         self.focus_handles.retain(|raw, _| live.contains(raw));
+        // A new-tab panel that an edit made or brought back (undo, redo,
+        // `ReopenClosed`, a layout) gets its filter before focus is given.
+        self.reconcile_new_tabs(window, cx);
         if self.palette.is_some() {
             return;
         }
@@ -1603,9 +1613,12 @@ impl Workspace {
         if let Some(account) = self.panel_account(panel) {
             self.log.account_focus = Some(account);
         }
-        let handle = match self.active_sidebar(panel.raw()) {
-            Some(sidebar) => sidebar.clone(),
-            None => self.handle_for(panel, cx),
+        // A new-tab panel's keys go to its filter (D112).
+        let sidebar = self.active_sidebar(panel.raw()).cloned();
+        let handle = match (sidebar, self.new_tabs.filter_handle(panel.raw(), cx)) {
+            (Some(sidebar), _) => sidebar,
+            (None, Some(filter)) => filter,
+            (None, None) => self.handle_for(panel, cx),
         };
         window.focus(&handle, cx);
     }
@@ -1698,12 +1711,11 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A split puts a new-tab panel in the new group (D105, D112), where
+    /// choosing the room the focused panel shows makes a second view of it.
     fn split(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<'_, Self>) {
         let group = self.layout.focus();
-        let panel = self.layout.focused_panel();
-        let Some(facts) = self.layout.facts(panel) else {
-            return;
-        };
+        let facts = self.new_tab_facts();
         self.sidebar_edit(SidebarEdit::Split(group), window, cx, |l| {
             l.split(group, axis, Side::After, facts)
         });
@@ -2135,6 +2147,7 @@ impl Workspace {
             PanelKind::View(ViewKind::AccountManager) => Some(ModelSnap::AccountManager(
                 self.manager_snap(panel.raw(), cx),
             )),
+            PanelKind::View(ViewKind::NewTab) => self.new_tab_model(panel, cx),
             PanelKind::View(ViewKind::Features) => Some(ModelSnap::Features {
                 rows: self
                     .live_accounts()
@@ -2433,6 +2446,7 @@ impl Workspace {
                 PanelKind::View(ViewKind::AccountManager) => {
                     body.child(self.render_account_manager(panel))
                 }
+                PanelKind::View(ViewKind::NewTab) => body.child(self.render_new_tab(panel, cx)),
                 PanelKind::View(ViewKind::Features) if !self.live_accounts().is_empty() => {
                     body.child(self.render_features(panel, cx))
                 }
@@ -2882,6 +2896,7 @@ impl Render for Workspace {
         self.settle_drag(cx);
         self.reconcile_navigator(window, cx);
         self.reconcile_composers(window, cx);
+        self.reconcile_new_tabs(window, cx);
         self.reconcile_lists(cx);
         self.reconcile_threads(window, cx);
         self.reconcile_focused(cx);
@@ -3114,6 +3129,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &actions::OpenNavigator, w, cx| {
                 this.open_view(ViewKind::Navigator, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::NewTab, w, cx| {
+                this.open_new_tab(w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::OpenAccountManager, w, cx| {
                 this.open_account_manager(w, cx);

@@ -4033,12 +4033,16 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   `.close`, `.attach` and `.send`, the selected row's `.reply`,
   `.react`, `.open_thread` and `.source` under its `.row.<k>`, a
   reaction `.row.<k>.reaction.<n>`, and the member sidebar `.members`
-  with the members view's suffixes. The composer's and the settings
-  value field's IDs sit on the input itself, not on a group around it,
-  so `SetValue` reaches the control that holds them. The value leaves
-  the process, so no Matrix identifier, `acct-id` or message text ever
-  appears in it. A change to the scheme is a change to the tests that
-  select on it.
+  with the members view's suffixes. A new-tab panel (D112, 2026-12-18)
+  has its filter `kyubi.panel.new_tab.<p>.filter`, its list `.entries`,
+  and each entry `.item.room.<n>.<k>`, with `<n>` the account's position
+  and `<k>` the room's key, or `.item.view.<view>`; its snapshot
+  (automation protocol 30) lists the same, with the filter's text and
+  the selected entry. The composer's and the settings value field's IDs
+  sit on the input itself, not on a group around it, so `SetValue`
+  reaches the control that holds them. The value leaves the process, so
+  no Matrix identifier, `acct-id` or message text ever appears in it. A
+  change to the scheme is a change to the tests that select on it.
 - **One accessibility action for every user-facing action.** Each
   palette entry and menu item is an option or menu item with a `Click`
   action that dispatches the same GPUI action as its key; each panel has

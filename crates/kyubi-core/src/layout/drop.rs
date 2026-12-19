@@ -1118,6 +1118,11 @@ pub proof fn lemma_dp5_a_group_of_one_is_dragged_as_its_panel(
 /// pointer was on, and last when the pointer was after the last tab; and
 /// the other tabs are in the order they were in. Moving a tab to the right
 /// in its own group is the case an index gets wrong by one.
+///
+/// In a solver of its own (rule 5 of the proof rules in verification.md):
+/// on 2026-12-19 it ran out of the default rlimit once LT-57 (D112) was
+/// merged beside the restored window, with no line of it changed.
+#[verifier::spinoff_prover]
 pub proof fn lemma_dp7_a_tab_lands_before_the_one_it_was_dropped_on(
     m: LayoutModel,
     m2: LayoutModel,

@@ -72,6 +72,7 @@ fn start_leads(
     ];
     [
         (one(&actions::palette::Open), "run a command"),
+        (one(&actions::NewTab), "open a room or a view here"),
         (one(&actions::OpenNavigator), "go to the rooms"),
         (one(&actions::OpenAccountManager), "open the accounts"),
         (one(&actions::SplitRight), "split to the right"),

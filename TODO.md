@@ -681,26 +681,15 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       n-th room" of verification.md's *Property tests in the shell*
       names it.
 
-- [ ] The new-tab panel (`secondary-t`,
-      [D104](docs/architecture.md#decision-records)). A preview panel in
-      the focused group listing everything that opens in a tab (the
-      profile's rooms and threads, settings, the account manager, the
-      log and the other views), with a filter, opening what is chosen in
-      its place, so the window can be used without the navigator's
-      sidebar. It overlaps the start panel (recent contexts, not drawn
-      yet) and the proposed quick switcher (`switcher::Open`, not built;
-      in the keybinding item under Planned features). Settled on
-      2026-12-18 as D112 (proposed): a view of its own beside the start
-      panel, sharing its list with the start panel's recent contexts and
-      with the switcher, and opening what is chosen in its place through
-      a new core edit, `open_in_place` (LT-57). Both split keys open it
-      in the new group, in place of a second view of the room
-      ([Q348](docs/open-questions.md#for-the-user), D105); the core's
-      `split` already takes the new panel's facts from the shell, so
-      only the shell's split changes. Done when `secondary-t`, its
-      action and palette entry open it, a view test opens a room and the
-      settings from it, and its snapshot lists what it offers without
-      Matrix identifiers (D25).
+- [ ] What the new-tab panel does not list yet
+      ([D112](docs/architecture.md#decision-records)). Built 2026-12-18
+      (Done, "The new-tab panel"): rooms and the views no panel shows.
+      Left: threads, once the threads work gives the window a list of a
+      room's threads to offer; the start panel's recent contexts as the
+      list's first section, once the start panel draws them; and the
+      quick switcher (`switcher::Open`) sharing the same entries. Done
+      when a view test opens a thread from a new-tab panel and the start
+      panel and the switcher list what the new-tab panel lists.
 
 - [ ] A profile switcher in the title bar
       ([Q347](docs/open-questions.md#for-the-user),
@@ -1180,7 +1169,7 @@ What M6 built is under Done. What is left of the rules in
       the start panel, beside a panel of the same room, in a zoomed and
       an unzoomed group, and each refusal; and random runs of the
       shell's edits with `open_in_place` among them. The spec was frozen
-      on 2026-12-18 and is not proved yet. Done when the tests exist,
+      on 2026-12-18 and proved the same day. Done when the tests exist,
       with expected values written from D112 and ui-and-keyboard.md's
       row for the edit, and pass on the proved body.
 
@@ -3750,15 +3739,31 @@ What M6 built is under Done. What is left of the rules in
       workspace with `ProfileRef::new(0)` today
       (`workspace.rs`), and is to make each with its window's profile;
       its calls of `open`, `insert`, `split`, `replace_context`,
-      `open_thread_tab` and the loaders go through the checked forms
+      `open_thread_tab`, `open_in_place` (since 2026-12-18, LT-57) and
+      the loaders go through the checked forms
       with the registry's rows, after which the plain forms become
       private to the crate, since until then the core does not enforce
-      that a panel's account enters only through a check; and
+      that a panel's account enters only through a check; the new-tab
+      panel then lists only the rooms of accounts at home in the
+      window's profile (D112, `offers` in `workspace/new_tab.rs`; found
+      by the shell review of 2026-12-19); and
       ui-and-keyboard.md still binds `space m w`
       (`workspace::MoveToWindow`) and `ctrl-w shift-t`, and lists
       dragging a tab out of the window, with no edit behind them since
       D79. Then the tests of the item after next, and the owner's word
       on the readings ([Q267](docs/open-questions.md#for-the-user)).
+
+      For the verus-specifier, then the verus-prover (found by the
+      second audit of LT-57, 2026-12-18, ledger entry "Workspace and
+      layout tree (open in place, D112)"): the checked forms' success
+      arms do not say that a start panel's facts are refused.
+      `open_in_place_within`'s `Ok` arm states `open_in_place_contract`
+      and admission, neither of which says `facts.role !is Start`, and
+      there is no clause on when the result is `Ok`, so a body that made
+      a start panel would meet it; the plain `open_in_place` states it.
+      `insert_within` and the other checked forms have the same shape.
+      Done when each checked form's contract says when it succeeds, as
+      its plain form does, and the proofs hold.
 
 - [ ] A test of hint rows that does not come from the specification
       (KT-19, [D77](docs/architecture.md#decision-records)), by neither
@@ -8760,6 +8765,34 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       retired.
 
 ## Done
+
+- [x] The new-tab panel (`secondary-t`, 2026-12-18,
+      [D104, D105, D112](docs/architecture.md#decision-records)). A view
+      of its own (`ViewKind::NewTab`, role `Other`), not the start
+      panel: `workspace::NewTab` (`secondary-t` in the kyubi preset, the
+      palette, the start panel's leads, `kyubi-ctl do`) adds one after a
+      centre group's active tab, or where an open from a dock panel
+      lands; both split keys of every preset put one in the new group.
+      It lists every live account's rooms and the views no panel shows,
+      filtered by the core's rank, and opens the choice in its place
+      through `open_in_place` (LT-57: specified, audited twice, proved,
+      4458 verified and 0 errors in check-verus run 50413849431).
+      Snapshot `PanelModel::NewTab` (automation protocol 30), with rooms
+      by account position and key. Reviewed by the shell-reviewer (D90;
+      bugs B12 to B14, fixed). A saved new-tab panel is restored as one,
+      with a context of its own (B15,
+      `a_restored_new_tab_is_a_new_tab_of_its_own`). Tests:
+      `view_tests::new_tab` (a room and the settings opened in place, a
+      split's new tab making a second view, the selected entry opening
+      under its own account with that account alone asked, a reopened
+      new tab's filter focused),
+      `secondary_t_opens_a_new_tab_in_the_kyubi_preset` and the protocol
+      schema (protocol 30), in on-ci run 50422464826 (432 passed); the
+      accessibility tier, on-ci run 50422469309 (3 passed); check run
+      50422453577 and check-verus run 50422453583 passed. Left: threads
+      and recent contexts (the item "What the new-tab panel does not
+      list yet"), the property tests of `open_in_place` and the mutation
+      pass (D84).
 
 - [x] Kani on the code no proof covers (the owner, 2026-12-18; done
       2026-12-19; [D105, D109](docs/architecture.md#decision-records),

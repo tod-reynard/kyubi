@@ -137,7 +137,7 @@ fn focus(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> PanelId {
 #[gpui::test]
 fn activate_panel_brings_a_panel_of_another_group_forward(cx: &mut TestAppContext) {
     let (workspace, cx) = workspace(cx);
-    // A timeline to split: the core refuses to split a start panel.
+    // A timeline to split, beside which the split opens a new tab.
     workspace.update_in(cx, |ws, window, cx| {
         ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
     });
@@ -146,7 +146,7 @@ fn activate_panel_brings_a_panel_of_another_group_forward(cx: &mut TestAppContex
     cx.dispatch_action(actions::SplitRight);
     cx.run_until_parked();
     let second = focus(&workspace, cx);
-    assert_ne!(first, second, "the split focuses its copy");
+    assert_ne!(first, second, "the split focuses its new tab");
 
     cx.dispatch_action(ActivatePanel { panel: first.raw() });
     cx.run_until_parked();
@@ -266,7 +266,7 @@ fn centre_split(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> (S
 #[gpui::test]
 fn resize_split_moves_the_divider_it_names(cx: &mut TestAppContext) {
     let (workspace, cx) = workspace(cx);
-    // A timeline to split: the core refuses to split a start panel.
+    // A timeline to split, beside which the split opens a new tab.
     workspace.update_in(cx, |ws, window, cx| {
         ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
     });

@@ -701,6 +701,23 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             }
             panel.child(grid)
         }
+        PanelModel::NewTab {
+            filter,
+            entries,
+            selected,
+        } => {
+            let mut list = Node::new("listbox", "new tab");
+            for (i, entry) in entries.iter().enumerate() {
+                list = list.child(
+                    Node::new("option", entry.name.clone())
+                        .flag("selected", *selected == Some(i))
+                        .attr("view", entry.view.clone())
+                        .attr_opt("account", entry.account.clone())
+                        .attr_opt("room", entry.room.clone()),
+                );
+            }
+            panel.attr_opt("filter", filter.clone()).child(list)
+        }
         PanelModel::Source {
             account,
             account_label: _,

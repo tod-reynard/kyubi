@@ -3366,10 +3366,12 @@ D104 and D105 are silent; the owner has not confirmed it.
   panel, so the two never list different things.
 - **What it lists.** Every room of every account of the window's
   profile, each with its account's marker, then the views that open in a
-  tab: the navigator, settings, the account manager, the log and the
-  features view. The filter orders them by `kyubi_core::keys::rank` over
-  the case-folded names, as the palette does. Threads join the list with
-  the threads work ([TODO.md](../TODO.md)).
+  tab while no panel shows them: the navigator, settings, the account
+  manager, the log and the features view, since a second one of a view
+  is no use and the sidebar keeps one navigator (component 43). The
+  filter orders them by `kyubi_core::keys::rank` over the case-folded
+  names, as the palette does. Threads join the list with the threads
+  work ([TODO.md](../TODO.md)).
 - **What is chosen opens in its place.** The chosen view takes the
   new-tab panel's place, in its group at its tab index, as one edit the
   core decides (`open_in_place`, LT-57 in
@@ -3377,15 +3379,21 @@ D104 and D105 are silent; the owner has not confirmed it.
   among the closed panels, and D17's first rule does not apply: choosing
   a room another panel shows makes a second view of it. That keeps the
   one deliberate duplicate the split keys made before D105: split, then
-  choose the room.
+  choose the room. The core makes it only in place of a panel whose role
+  is `Other` or `Start`, never of a navigation panel or a timeline, and
+  through its profile check (LT-49) when the shell interns profiles.
 - **"Preview" read as "opened in passing".** D104 calls it a preview
   panel. The core's preview mark names the navigation panel that opened
   a panel, and none opens a new-tab panel, so it carries no mark: it is
   a preview in that what it opens replaces it.
-- **`secondary-t` adds one** after the focused group's active tab
-  (`workspace::NewTab`); in a group that shows the start panel it takes
-  the start panel's place. The split keys of every preset put one in the
-  new group (D105).
+- **`secondary-t` adds one** (`workspace::NewTab`) after the focused
+  group's active tab when that group is in the centre; in a group that
+  shows the start panel it takes the start panel's place. From a dock it
+  goes where an open from the focused panel lands (D17), in the centre
+  unless a target link names a dock, so that what it opens stays out of
+  the docks unless sent there (LT-16; the audit of LT-57, 2026-12-18). A
+  split of a dock group is a place made on purpose there. The split keys
+  of every preset put one in the new group (D105).
 
 Reason: the start panel's invariant and its keys argue for two views of
 one list. Opening in place without the first rule is what a place made
