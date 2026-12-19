@@ -23,6 +23,8 @@ mod keyring;
 mod leak;
 #[path = "../mock.rs"]
 mod mock;
+#[path = "../outage.rs"]
+mod outage;
 #[path = "../pins.rs"]
 mod pins;
 #[path = "../polls.rs"]

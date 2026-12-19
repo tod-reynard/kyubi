@@ -3134,12 +3134,12 @@ matrix-sdk-ui 0.20.0's `SyncService` ends its loop on any error, sets
 (`sync_service.rs`, its module docs and the supervisor task's loop, read
 2026-12-18 in the locked registry source); kyubi started it once. The
 account's actor now starts the same `SyncService` again, at times
-`kyubi-core` decides (verification.md §45,
-[Verified components](verification.md#verified-components)):
+`kyubi-core` decides
+([verification.md §45](verification.md#45-sync-restarts)):
 
 - Each report of `Error` (or of the unused `Offline`) arms one restart
   after a delay drawn from a window that doubles with each failure since
-  the account's last sync response, from 1–2 s up to 30–60 s, and stays
+  the account's room list last ran, from 1–2 s up to 30–60 s, and stays
   there. An account never stops trying while its server accepts its
   token ([Q364](open-questions.md#for-the-user)).
 - The delay comes from a seed drawn from the operating system for that
@@ -3151,15 +3151,19 @@ account's actor now starts the same `SyncService` again, at times
   or unsupported account, and a Tor account waiting for its bridge, is
   never started by it. A restart starts the account's own `SyncService`
   on its own `Client`: it builds no client and changes no route (D6).
-- A sync response resets the count. A wake (resume from sleep, a network
-  change) arms a restart within 0–5 s; the platform hooks that would
-  report one are a `TODO.md` item.
+- The room list's `Running`, stored at the second response after a
+  start, resets the count; the first response does not, so a sync that
+  fails right after it still backs off (the audit's A2, 2026-12-18). A
+  wake (resume from sleep, a network change) arms a restart within 0–5
+  s; the platform hooks that would report one are a `TODO.md` item.
 - The service's `Running`, which `start()` sets before any request is
   sent, no longer moves an account from `Offline` or `Error` to
   `Syncing`: a sync response does (the room list leaving `Init`, `Error`
   and `Terminated`). So `Syncing`, the facts refresh of GT-13 and a
   poll's return (`sync_returned`) follow a sync that works, not each
-  attempt. A start from `Starting` still shows `Syncing` at once.
+  attempt. A start from `Starting` still shows `Syncing` at once. No
+  sync report moves a Tor account waiting for its bridge; only its
+  bridge does (the audit's A1).
 - The shell reports an `Error` whose cause is a failed transport (no
   HTTP response: matrix-sdk's `HttpError::Reqwest`, which its own retry
   logic calls `RetryKind::NetworkFailure`) as `Offline`. That is the

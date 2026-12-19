@@ -1,0 +1,428 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! T0, an account through an outage (D107, bug B2): a running account
+//! actor on a client built by kyubi's own constructor, against
+//! `MatrixMockServer`, reached through the harness relay
+//! (`kyubi_e2e_peer::relay::Relay`), which can cut the network. The
+//! account's network is dropped and restored, and the account syncs again
+//! in the same actor, on the same client and service, without a restart of
+//! kyubi: the done condition of the `TODO.md` items "Accounts come back
+//! after a lost network or a sleep" and "A network outage is shown as an
+//! error" (`Offline`, then `Syncing`).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use kyubi_core::account_state::AccountState;
+use kyubi_core::egress::Stage;
+use kyubi_core::network::Environment;
+use kyubi_e2e_peer::relay::Relay;
+use kyubi_matrix::account::actor::{
+    self, AccountEvent, AccountHandle as _, ActorHandle, Command, Options, RestartBounds,
+    SessionWriter,
+};
+use kyubi_matrix::account::{
+    AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, Threading, Versions, build_client,
+    url_parts,
+};
+use kyubi_matrix::storage::{AcctId, FileStore, NetworkPolicy, SecretStore, StoreKey};
+use matrix_sdk::authentication::matrix::MatrixSession;
+use matrix_sdk::ruma::{owned_device_id, user_id};
+use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk::{SessionMeta, SessionTokens};
+use serde_json::json;
+use tokio::sync::{mpsc, oneshot};
+
+/// A directory removed when the test ends.
+struct TempRoot(std::path::PathBuf);
+
+impl Drop for TempRoot {
+    fn drop(&mut self) {
+        let _removed = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// An account's actor whose homeserver is reached through a relay.
+struct Account {
+    handle: ActorHandle,
+    events: mpsc::UnboundedReceiver<AccountEvent>,
+    _root: TempRoot,
+}
+
+impl Account {
+    /// Alice's account, restored on a client built by kyubi's constructor
+    /// for `homeserver`, with the restart bounds given.
+    async fn start(homeserver: &str, bounds: RestartBounds) -> Self {
+        let mut raw = [0u8; 8];
+        getrandom::fill(&mut raw).expect("randomness");
+        let root = TempRoot(
+            std::env::temp_dir().join(format!("kyubi-t0-outage-{:016x}", u64::from_le_bytes(raw))),
+        );
+        let acct = AcctId::new_random();
+        let store: Arc<dyn SecretStore> =
+            Arc::new(FileStore::new(&root.0.join("secrets")).expect("fixture store"));
+        let key = Arc::new(StoreKey::create(store.as_ref(), acct).expect("store key"));
+        let dirs = AccountDirs::new(&root.0.join("data"), &root.0.join("cache"), acct);
+        let client = build_client(&ClientSpec {
+            homeserver,
+            network: &NetworkPolicy::Direct,
+            stage: Stage::Account,
+            env: Environment::Plain,
+            harness: &[url_parts(homeserver, "harness").expect("harness URL")],
+            dirs: &dirs,
+            store_key: &key,
+            socks: None,
+            tor: None,
+            ipv4_only: false,
+            require_tor: false,
+            detect_environment: true,
+            backup_download: BackupDownload::Once,
+            receive_from: ReceiveFrom::CrossSignedOrLegacy,
+            threading: Threading::Off,
+            versions: Versions::Discover,
+        })
+        .await
+        .expect("build");
+        client
+            .restore_session(MatrixSession {
+                meta: SessionMeta {
+                    user_id: user_id!("@alice:hs.test").to_owned(),
+                    device_id: owned_device_id!("ALICEDEV"),
+                },
+                tokens: SessionTokens {
+                    access_token: "A0".to_owned(),
+                    refresh_token: None,
+                },
+            })
+            .await
+            .expect("restore");
+        let writer = SessionWriter {
+            store,
+            data: root.0.join("data"),
+            acct,
+            key,
+        };
+        let options = Options {
+            restart_bounds: Some(bounds),
+            ..Options::default()
+        };
+        let (handle, events) = actor::start_with(acct, client, writer, options)
+            .await
+            .expect("the actor starts");
+        Self {
+            handle,
+            events,
+            _root: root,
+        }
+    }
+
+    /// The states the account publishes until `want`, which must come
+    /// within `limit`.
+    async fn until(&mut self, want: AccountState, limit: Duration) -> Vec<AccountState> {
+        let mut seen = Vec::new();
+        let waited = tokio::time::timeout(limit, async {
+            while let Some(event) = self.events.recv().await {
+                if let AccountEvent::State(state) = event {
+                    seen.push(state);
+                    if state == want {
+                        return;
+                    }
+                }
+            }
+        })
+        .await;
+        assert!(
+            waited.is_ok() && seen.last() == Some(&want),
+            "no {want:?} within {limit:?}: {seen:?}"
+        );
+        seen
+    }
+
+    /// The states the account publishes within `span`.
+    async fn during(&mut self, span: Duration) -> Vec<AccountState> {
+        let mut seen = Vec::new();
+        let _ended = tokio::time::timeout(span, async {
+            while let Some(event) = self.events.recv().await {
+                if let AccountEvent::State(state) = event {
+                    seen.push(state);
+                }
+            }
+        })
+        .await;
+        seen
+    }
+
+    async fn stop(self) {
+        let (done, stopped) = oneshot::channel();
+        self.handle
+            .command(Command::Stop { done })
+            .expect("the actor runs");
+        tokio::time::timeout(Duration::from_secs(30), stopped)
+            .await
+            .expect("the stop within the time")
+            .expect("the actor stopped");
+    }
+}
+
+/// The mock server with `/versions`, and a relay in front of it.
+async fn server() -> (MatrixMockServer, Relay) {
+    let server = MatrixMockServer::new().await;
+    server
+        .mock_versions()
+        .with_simplified_sliding_sync()
+        .ok()
+        .mount()
+        .await;
+    let relay = Relay::start(*server.server().address())
+        .await
+        .expect("the relay starts");
+    (server, relay)
+}
+
+/// An empty sliding-sync answer.
+fn synced() -> serde_json::Value {
+    json!({ "pos": "0" })
+}
+
+/// How many sliding-sync requests reached the server.
+async fn syncs(server: &MatrixMockServer) -> usize {
+    server
+        .server()
+        .received_requests()
+        .await
+        .expect("wiremock records requests")
+        .iter()
+        .filter(|request| request.url.path().ends_with("simplified_msc3575/sync"))
+        .count()
+}
+
+/// Short bounds, so that the test's restarts come within a second.
+const QUICK: RestartBounds = RestartBounds {
+    first_ms: 100,
+    cap_ms: 400,
+    wake_ms: 50,
+};
+
+/// B2, D107: the account's network is dropped and restored. It shows
+/// `Offline` (a failed transport, no answer), stays so while its restarts
+/// fail, and syncs again once the network is back, in the same actor; the
+/// first response brings it back to `Syncing`.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_syncs_again_after_its_network_comes_back() {
+    let (server, relay) = server().await;
+    server.mock_sliding_sync().ok_json(synced()).mount().await;
+    let mut account = Account::start(relay.url(), QUICK).await;
+    let _first = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+
+    relay.cut(true);
+    let _lost = account
+        .until(AccountState::Offline, Duration::from_secs(60))
+        .await;
+    // Several restarts fail while the network is down (100–400 ms apart):
+    // the account stays offline, and the service's own `Running` at each
+    // start does not show it syncing.
+    let down = account.during(Duration::from_secs(3)).await;
+    assert!(
+        down.iter().all(|state| *state == AccountState::Offline),
+        "while the network is down: {down:?}"
+    );
+
+    let before = syncs(&server).await;
+    relay.cut(false);
+    let back = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+    let (synced, before_it) = back.split_last().expect("at least the one awaited");
+    assert_eq!(*synced, AccountState::Syncing);
+    assert!(
+        before_it
+            .iter()
+            .all(|state| *state == AccountState::Offline),
+        "back from offline: {back:?}"
+    );
+    assert!(
+        syncs(&server).await > before,
+        "sync requests reach the server again"
+    );
+    account.stop().await;
+}
+
+/// D107: an error that is no lost network, a sync the server refuses,
+/// shows `Error`, and the account syncs again once the server answers.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_syncs_again_after_its_server_refused_a_sync() {
+    let (server, relay) = server().await;
+    let working = server
+        .mock_sliding_sync()
+        .ok_json(synced())
+        .mount_as_scoped()
+        .await;
+    let mut account = Account::start(relay.url(), QUICK).await;
+    let _first = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+
+    drop(working);
+    let refusing = server
+        .mock_sliding_sync()
+        .respond_with_code_and_json(
+            400,
+            json!({ "errcode": "M_BAD_JSON", "error": "refused by the test" }),
+        )
+        .mount_as_scoped()
+        .await;
+    let failed = account
+        .until(AccountState::Error, Duration::from_secs(60))
+        .await;
+    assert!(
+        !failed.contains(&AccountState::Offline),
+        "a server's answer is no lost network: {failed:?}"
+    );
+
+    drop(refusing);
+    server.mock_sliding_sync().ok_json(synced()).mount().await;
+    let _back = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+    account.stop().await;
+}
+
+/// D107: a wake brings an offline account back within its short delay,
+/// long before the delay its failure armed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wake_brings_an_offline_account_back_before_its_delay() {
+    let (server, relay) = server().await;
+    server.mock_sliding_sync().ok_json(synced()).mount().await;
+    let slow = RestartBounds {
+        first_ms: 120_000,
+        cap_ms: 120_000,
+        wake_ms: 50,
+    };
+    let mut account = Account::start(relay.url(), slow).await;
+    let _first = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+
+    relay.cut(true);
+    let _lost = account
+        .until(AccountState::Offline, Duration::from_secs(60))
+        .await;
+    relay.cut(false);
+    // The failure's restart is a minute away at least; the wake's comes
+    // within 50 ms.
+    account
+        .handle
+        .command(Command::Wake)
+        .expect("the actor runs");
+    let _back = account
+        .until(AccountState::Syncing, Duration::from_secs(20))
+        .await;
+    account.stop().await;
+}
+
+/// D107: a signed-out account is never started again. The server rejects
+/// the account's token during a sync; the failure arms a restart, but once
+/// the account is signed out no timer sends another sync (the shell reads
+/// `restart_due` when its timer ends, stale input (a) of verification.md
+/// §45).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_signed_out_account_is_not_started_again() {
+    let (server, relay) = server().await;
+    let working = server
+        .mock_sliding_sync()
+        .ok_json(synced())
+        .mount_as_scoped()
+        .await;
+    let mut account = Account::start(relay.url(), QUICK).await;
+    let _first = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+
+    drop(working);
+    server
+        .mock_sliding_sync()
+        .respond_with_code_and_json(
+            401,
+            json!({
+                "errcode": "M_UNKNOWN_TOKEN",
+                "error": "rejected by the test",
+                "soft_logout": false,
+            }),
+        )
+        .mount()
+        .await;
+    let _rejected = account
+        .until(AccountState::SignedOut, Duration::from_secs(30))
+        .await;
+    // A restart the failure armed before the rejection was heard may still
+    // send one request; after that, nothing.
+    let _settled = account.during(Duration::from_secs(1)).await;
+    let before = syncs(&server).await;
+    // Several of QUICK's windows (at most 400 ms each).
+    let later = account.during(Duration::from_secs(3)).await;
+    assert_eq!(
+        syncs(&server).await,
+        before,
+        "a signed-out account sends no sync"
+    );
+    assert!(
+        later.iter().all(|state| *state == AccountState::SignedOut),
+        "it stays signed out: {later:?}"
+    );
+    account.stop().await;
+}
+
+/// D107, SY-3: once the account's room list runs again, its count of
+/// failures starts over, so the next outage begins with the shortest delay
+/// and not where the last one ended.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recovered_account_starts_its_delays_over() {
+    let (server, relay) = server().await;
+    server.mock_sliding_sync().ok_json(synced()).mount().await;
+    // Windows of 50–100 ms, doubling to 1.5–3 s at the sixth failure.
+    let growing = RestartBounds {
+        first_ms: 100,
+        cap_ms: 3_000,
+        wake_ms: 50,
+    };
+    let mut account = Account::start(relay.url(), growing).await;
+    let _first = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+
+    // A long outage: within 4 s at least five restarts fail (their delays
+    // are at most 100 + 200 + 400 + 800 + 1600 ms), so without a reset the
+    // next failure would wait at least 1.5 s.
+    relay.cut(true);
+    let _lost = account
+        .until(AccountState::Offline, Duration::from_secs(60))
+        .await;
+    let _down = account.during(Duration::from_secs(4)).await;
+    relay.cut(false);
+    let _back = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+    // The room list's `Running` comes with its second response, at once
+    // from the mock server.
+    let _running = account.during(Duration::from_millis(500)).await;
+
+    // A short outage: its first failure waits 50–100 ms.
+    relay.cut(true);
+    let _lost_again = account
+        .until(AccountState::Offline, Duration::from_secs(60))
+        .await;
+    let restored = tokio::time::Instant::now();
+    relay.cut(false);
+    let _back_again = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+    let took = restored.elapsed();
+    assert!(
+        took < Duration::from_millis(1_200),
+        "back after {took:?}, as from a count that did not start over"
+    );
+    account.stop().await;
+}

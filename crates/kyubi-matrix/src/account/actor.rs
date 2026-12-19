@@ -89,11 +89,14 @@ use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
 
 mod gate;
+mod restart;
 mod session;
 mod state;
 
 use gate::GateInputs;
 pub use gate::{FactsTimer, SERVER_FACTS_PERIOD};
+pub use kyubi_core::sync_restart::RestartBounds;
+use restart::{Restart, SyncSignal};
 use session::SessionTask;
 pub use state::{AccountState, StateCell, Stepped, state_name};
 
@@ -579,6 +582,12 @@ pub enum Command {
         /// Answered when the actor has stopped.
         done: oneshot::Sender<()>,
     },
+    /// The machine resumed from sleep or its network changed: an account
+    /// whose sync stopped tries again within a short delay of its own
+    /// (D107, `kyubi_core::sync_restart::after_wake`). What sends it from
+    /// the platform is a `TODO.md` item ("Accounts come back after a lost
+    /// network or a sleep, the platform's hooks").
+    Wake,
 }
 
 /// What an actor is started with beside its client.
@@ -607,6 +616,10 @@ pub struct Options {
     /// with (KV-13 to KV-16); none, and the account knows no other account,
     /// as before the list existed.
     pub own_users: Option<ProfileUsers>,
+    /// The bounds of the delays before the account's sync starts again
+    /// after an error (D107); none, and the core's
+    /// `kyubi_core::sync_restart::RESTART_BOUNDS`. Only a test passes others.
+    pub restart_bounds: Option<RestartBounds>,
 }
 
 /// How a [`Command::Paginate`] ended.
@@ -1135,20 +1148,52 @@ pub async fn start_prepared(
     let mut tasks: Vec<JoinHandle<()>> = Vec::new();
     // Sync state. A return to running after an error or going offline asks
     // the actor to read the server facts again (features-and-mscs.md, When
-    // the gate is re-evaluated).
+    // the gate is re-evaluated). Each report then goes to the command loop,
+    // which asks the core whether and when the service starts again (D107,
+    // `restart`).
     let mut states = sync.state();
     let sync_state = state.clone();
     let (recovered, recovered_rx) = mpsc::unbounded_channel();
+    let (signals, signals_rx) = mpsc::unbounded_channel();
+    let sync_recovered = recovered.clone();
+    let sync_signals = signals.clone();
     tasks.push(tokio::spawn(
         async move {
             while let Some(reported) = states.next().await {
                 // The state after the report, and whether the step asks for
                 // the facts again, are the core's (AS-5, GT-13).
-                let stepped = sync_state.sync_reported(state::report_of(&reported));
+                let report = state::report_of(&reported);
+                let stepped = sync_state.sync_reported(report);
                 if stepped.refresh_facts {
-                    let _asked = recovered.send(());
+                    let _asked = sync_recovered.send(());
                 }
-                if !stepped.heard {
+                if !stepped.heard || sync_signals.send(SyncSignal::Report(report)).is_err() {
+                    break;
+                }
+            }
+        }
+        .instrument(span.clone()),
+    ));
+    // The room list's state: one stored after a sync response says that sync
+    // works (AS-16), and every one goes to the command loop, whose core resets
+    // its count of failures on it (D107). After an error only a response
+    // brings the account back to `Syncing`, and with it the facts refresh.
+    let mut list_states = sync.room_list_service().state();
+    let list_state_cell = state.clone();
+    tasks.push(tokio::spawn(
+        async move {
+            while let Some(reported) = list_states.next().await {
+                let list = notify::list_state(&reported);
+                if kyubi_core::sync_restart::responded(list) {
+                    let stepped = list_state_cell.responded();
+                    if stepped.refresh_facts {
+                        let _asked = recovered.send(());
+                    }
+                    if !stepped.heard {
+                        break;
+                    }
+                }
+                if signals.send(SyncSignal::List(list)).is_err() {
                     break;
                 }
             }
@@ -1366,6 +1411,7 @@ pub async fn start_prepared(
             tasks,
             session_task,
             state,
+            restart: Restart::new(options.restart_bounds, signals_rx),
             tabs,
             commands: commands_rx,
             incoming,
@@ -1442,6 +1488,8 @@ struct Actor {
     /// The account's state, shared with the sync task and the session
     /// task.
     state: StateCell,
+    /// When the account's sync starts again after an error (D107).
+    restart: Restart,
     /// The account's seat in the key pool, if it is in one.
     seat: Option<Seat>,
     tabs: mpsc::UnboundedSender<Tab>,
@@ -1631,6 +1679,15 @@ async fn serve(mut actor: Actor) {
             }
             () = gate::facts_due(&mut actor.gate.timer) => {
                 actor.refresh_server_facts().await;
+                continue;
+            }
+            Some(signal) = actor.restart.signals.recv() => {
+                actor.restart.take(signal);
+                continue;
+            }
+            () = restart::due(&mut actor.restart.timer) => {
+                actor.restart.timer = None;
+                actor.restart_if_due().await;
                 continue;
             }
             command = actor.commands.recv() => command,
@@ -2147,6 +2204,7 @@ async fn serve(mut actor: Actor) {
                 stopped = Some(done);
                 break;
             }
+            Command::Wake => actor.restart.wake(),
             Command::Shutdown => break,
         }
     }

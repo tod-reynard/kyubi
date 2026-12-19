@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Tests of `kyubi_core::account_state` (component 18 of verification.md,
-//! AS-1 to AS-8), kept here because the verified core holds no tests
+//! AS-1 to AS-8 and AS-16), kept here because the verified core holds no tests
 //! ([verification.md, Property tests in the shell](../../../docs/verification.md#property-tests-in-the-shell)),
 //! and of the actor's [`StateCell`], which carries the core's answers out.
 //! The tables are written from accounts-and-crypto.md's prose and from
 //! section 18's properties, apart from the specification.
 
 use kyubi_core::account_state::{
-    AccountState, SyncReport, after_stop, after_sync, after_unknown_token, at_start, sync_phase,
+    AccountState, SyncReport, after_stop, after_sync, after_sync_response, after_unknown_token,
+    at_start, sync_phase,
 };
 use kyubi_core::gate::{SyncPhase, refresh_due};
 use kyubi_matrix::account::actor::{AccountEvent, StateCell, state_name};
@@ -58,6 +59,7 @@ fn signed_out(state: AccountState) -> bool {
 #[derive(Clone, Copy, Debug)]
 enum Event {
     Sync(SyncReport),
+    Response,
     Token(bool),
     Stop,
 }
@@ -65,6 +67,7 @@ enum Event {
 fn step(state: AccountState, event: Event) -> AccountState {
     match event {
         Event::Sync(report) => after_sync(state, report),
+        Event::Response => after_sync_response(state),
         Event::Token(soft_logout) => after_unknown_token(state, soft_logout),
         Event::Stop => after_stop(state),
     }
@@ -72,7 +75,12 @@ fn step(state: AccountState, event: Event) -> AccountState {
 
 fn events() -> Vec<Event> {
     let mut all: Vec<Event> = REPORTS.into_iter().map(Event::Sync).collect();
-    all.extend([Event::Token(true), Event::Token(false), Event::Stop]);
+    all.extend([
+        Event::Response,
+        Event::Token(true),
+        Event::Token(false),
+        Event::Stop,
+    ]);
     all
 }
 
@@ -116,17 +124,25 @@ fn a_hard_sign_out_stays_hard() {
     }
 }
 
-/// AS-5: a sync report moves an account that syncs or sends to the state
-/// the report names, an idle service changes nothing, and every other
-/// state stays under every report.
+/// AS-5 (as D107 changed it on 2026-12-18): a sync report moves an account
+/// that syncs or sends to the state the report names, an idle service
+/// changes nothing, the service's `Running` does not bring an account back
+/// from `Offline` or `Error` (`start()` sets it before any request), a Tor
+/// account waiting for its bridge hears no report, and every other state
+/// stays under every report.
 #[test]
 fn a_sync_report_moves_only_a_live_account() {
     for current in STATES {
         for report in REPORTS {
             let next = after_sync(current, report);
-            if live(current) {
+            if live(current) && current != AccountState::WaitingForTor {
                 let want = match report {
                     SyncReport::Idle => current,
+                    SyncReport::Running
+                        if matches!(current, AccountState::Offline | AccountState::Error) =>
+                    {
+                        current
+                    }
                     SyncReport::Running => AccountState::Syncing,
                     SyncReport::Offline => AccountState::Offline,
                     SyncReport::Error => AccountState::Error,
@@ -187,7 +203,50 @@ fn no_run_restarts_an_account() {
             frontier = next;
         }
     }
-    assert_eq!(runs, 11 * (8 + 64 + 512 + 4096));
+    assert_eq!(runs, 11 * (9 + 81 + 729 + 6561));
+}
+
+/// AS-16 (D107): a sync response brings an account that is starting,
+/// syncing, offline or in error to `Syncing`, and leaves every other state,
+/// a Tor account waiting for its bridge among them, as it is.
+#[test]
+fn as16_a_response_brings_sync_back() {
+    for current in STATES {
+        let want = match current {
+            AccountState::Starting
+            | AccountState::Syncing
+            | AccountState::Offline
+            | AccountState::Error => AccountState::Syncing,
+            _ => current,
+        };
+        assert_eq!(after_sync_response(current), want, "{current:?}");
+    }
+}
+
+/// D107: after an error, only a response brings the account back: a run of
+/// sync reports from `Offline` or `Error` never reaches `Syncing`, so the
+/// facts refresh (GT-13) and a poll's return wait for a sync that works.
+#[test]
+fn only_a_response_ends_an_outage() {
+    for start in [AccountState::Offline, AccountState::Error] {
+        let mut frontier = vec![start];
+        for _ in 0..3 {
+            let mut next = Vec::new();
+            for state in frontier {
+                for report in REPORTS {
+                    let after = after_sync(state, report);
+                    assert_ne!(after, AccountState::Syncing, "{state:?} {report:?}");
+                    next.push(after);
+                }
+            }
+            frontier = next;
+        }
+        assert_eq!(after_sync_response(start), AccountState::Syncing);
+        assert!(refresh_due(
+            sync_phase(start),
+            sync_phase(after_sync_response(start))
+        ));
+    }
 }
 
 /// AS-8: the actor starts in `Starting`, and no run of events from there
@@ -359,11 +418,41 @@ fn a_step_reports_a_recovery_and_a_gone_receiver() {
     let cell = StateCell::starting(tx);
     assert!(!cell.sync_reported(SyncReport::Running).refresh_facts);
     assert!(!cell.sync_reported(SyncReport::Offline).refresh_facts);
-    let recovered = cell.sync_reported(SyncReport::Running);
+    // The service's `Running` after a restart is no recovery (D107).
+    let restarted = cell.sync_reported(SyncReport::Running);
+    assert!(!restarted.refresh_facts && restarted.heard);
+    assert_eq!(restarted.next, AccountState::Offline);
+    let recovered = cell.responded();
     assert!(recovered.refresh_facts && recovered.heard);
     assert!(!cell.sync_reported(SyncReport::Error).refresh_facts);
-    assert!(cell.sync_reported(SyncReport::Running).refresh_facts);
+    assert!(cell.responded().refresh_facts);
     drop(rx);
     assert!(!cell.sync_reported(SyncReport::Offline).heard);
     assert_eq!(cell.get(), AccountState::Offline);
+}
+
+/// The cell tells a response that changes nothing to no one: the room list
+/// reports every response, and `Syncing` is published once.
+#[test]
+fn a_response_is_published_only_when_it_changes_the_state() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let cell = StateCell::starting(tx);
+    assert_eq!(cell.responded().next, AccountState::Syncing);
+    assert_eq!(cell.responded().next, AccountState::Syncing);
+    assert_eq!(
+        cell.sync_reported(SyncReport::Error).next,
+        AccountState::Error
+    );
+    assert_eq!(cell.responded().next, AccountState::Syncing);
+    let quiet = cell.responded();
+    assert!(quiet.heard && !quiet.refresh_facts);
+    assert_eq!(
+        drain(&mut rx),
+        [
+            AccountState::Starting,
+            AccountState::Syncing,
+            AccountState::Error,
+            AccountState::Syncing,
+        ]
+    );
 }

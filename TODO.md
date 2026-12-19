@@ -1241,43 +1241,25 @@ What M6 built is under Done. What is left of the rules in
       only for findings that were shown, and a partly read item is
       reported as partly read.
 
-- [ ] A network outage is shown as an error (audit batches
-      [V](docs/audits/2026-12-16-core-specs/V.md), V-4, and
-      [P](docs/audits/2026-12-16-core-specs/P.md), P-1). matrix-sdk-ui
-      enters `Offline` only with its offline mode, which kyubi does not
-      use (D73), so a lost network reaches the core as `Error`. The
-      account then never shows "offline", and `sync_returned` can never
-      be true, so a poll's failed back-fill would not be asked for again
-      once "Timed delays in the shell" wires it. Intended outcome: the
-      shell tells a network failure from another error, or offline mode
-      is used; D73 changes by a new record. Done when a test that drops
-      the network and restores it sees `Offline`, `Syncing` and a
-      return.
-
-- [ ] Accounts come back after a lost network or a sleep (the owner,
-      2026-12-18: kyubi does not recover from either). Read in the
-      source on 2026-12-18: the actor calls `SyncService::start` once
-      (`crates/kyubi-matrix/src/account/actor.rs`) and builds it without
-      offline mode, and in matrix-sdk-ui 0.20.0 any sync error sets
-      `State::Error` and ends the service's loop, which the caller must
-      start again (`src/sync_service.rs`, its module docs); kyubi only
-      watches the state, so after one error the account stays in `Error`
-      for good. `kyubi-platform` has no hook for resume from sleep or a
-      network change. Intended outcome: a core decision, with its
-      delays, on when an account in `Error` starts its sync again (and
-      when it gives up and asks), the shell restarting it, a restart on
-      resume and on a network change where the platform tells us, and
-      nothing of this crossing a Tor account's route (D6). Goes with the
-      outage item above (offline mode or telling a network failure
-      apart, D73). Done when the harness drops an account's network and
-      restores it and the account syncs again without a restart of
-      kyubi. For the platform hooks (the audit of verification.md §45,
-      2026-12-18): a wake restarts only a service that stopped, so a
-      service still showing `Running` on a long poll that died with the
-      network waits for that poll's own error; a hook that reports a
-      wake may also need to end such a poll, and a wake reaches every
-      account at once, so each account's restart takes its own delay
-      (D11, SY-4).
+- [ ] The platform tells an account to try its sync again on resume and
+      on a network change
+      ([D107](docs/architecture.md#decision-records), bug B2's
+      remainder). The actor takes `Command::Wake`, which arms a restart
+      within 0–5 s of a stopped service (SY-4), and nothing sends it:
+      `kyubi-platform` has no hook for resume from sleep or a network
+      change. Intended outcome: `kyubi-platform`, through the `windows`
+      crate on Windows (and the matching notifications elsewhere), tells
+      the account manager of a resume and of a network change, and the
+      manager sends each account `Command::Wake`; the hook only triggers
+      an early retry and changes no route (D6). From the audit of
+      verification.md §45, 2026-12-18: a wake restarts only a service
+      that stopped, so a service still showing `Running` on a long poll
+      that died with the network waits for that poll's own error; a hook
+      that reports a wake may also need to end such a poll, and a wake
+      reaches every account at once, so each account's restart takes its
+      own delay (D11, SY-4). Done when a test sends the platform's
+      resume and network-change events and an offline account syncs
+      before its armed delay.
 
 - [ ] The layout in the shell, what the audit found (audit batches
       [L1](docs/audits/2026-12-16-core-specs/L1.md) and
@@ -1550,18 +1532,17 @@ What M6 built is under Done. What is left of the rules in
     first step after its wait), which only CI runs. Left: several paused
     accounts resumed at once, which waits on pause and resume;
   - **for the verus-specifier**: when an account starts again after its
-    sync stopped on an error or went offline, or after its restore
-    failed for another reason than an unsupported server
-    ([Q72](docs/open-questions.md#settled-by-a-test-or-prototype),
-    answered 2026-12-07: not by `SyncService`'s offline mode;
-    [Q227](docs/open-questions.md#for-the-user)). Inputs: the accounts
-    whose state is `Offline`, `Error` or `Stopped` by a failed start,
-    what failed, and a seed for each; wanted property: each tries again
-    only after its own delay from one schedule (TM-1 to TM-4), never two
-    in the same instant, and an account that does not sync or send for
-    another reason (signed out, paused, locked) never does. Until then
-    nothing restarts such an account, and a failed restore ends
-    `Stopped` (`after_stop`);
+    restore failed for another reason than an unsupported server
+    ([Q227](docs/open-questions.md#for-the-user)). A sync that stopped
+    on an error or went offline starts again since 2026-12-18
+    ([D107](docs/architecture.md#decision-records),
+    `kyubi_core::sync_restart`), each account after a delay of its own
+    rather than from one schedule. Inputs: the accounts `Stopped` by a
+    failed start, what failed, and a seed for each; wanted property:
+    each tries again only after its own delay, and an account that does
+    not sync or send for another reason (signed out, paused, locked)
+    never does. Until then a failed restore ends `Stopped`
+    (`after_stop`);
   - explicit multi-account actions ("leave with all my accounts", the
     two halves of a mutual cross-verification) and several accounts'
     pending settings-sync uploads go through one `fan_out_schedule` call
@@ -7337,10 +7318,13 @@ What is left:
       where `HelperCommand::beside_executable` looks and which nothing
       tests yet; `build_client`, which waits for a `tor` account's gate
       with no bound of its own, so only the caller's timeout ends a wait
-      on a helper that never becomes ready; and the `tor` tier in Linux
-      CI. Done when a `tor` account added through the app survives a
-      helper restart on a new port, with each gate opening after its own
-      delay.
+      on a helper that never becomes ready; a bridge report to a running
+      actor, after which a `tor` account whose sync service stopped
+      while it waited for Tor must have that service started by the
+      actor, as no restart timer does (verification.md §45, stale input
+      (d), D107); and the `tor` tier in Linux CI. Done when a `tor`
+      account added through the app survives a helper restart on a new
+      port, with each gate opening after its own delay.
 
 - [ ] IPv4-only `direct` clients, what is left
       ([D43](docs/architecture.md#decision-records)): a change to
@@ -8858,6 +8842,38 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       through a debug selector and finds every avatar of one depth at
       one x and a child's one 14 px step right of its subspace's: passed
       on CI, run 50388672923, with the navigator's other view tests.
+
+- [x] Accounts come back after a lost network or a sleep, and a network
+      outage is shown as an error (2026-12-18, bug B2;
+      [D107](docs/architecture.md#decision-records), proposed;
+      [verification.md §45](docs/verification.md#45-sync-restarts);
+      audit batches [V](docs/audits/2026-12-16-core-specs/V.md), V-4,
+      and [P](docs/audits/2026-12-16-core-specs/P.md), P-1). Reviewed by
+      the shell-reviewer (D90); its finding B4 is fixed. The actor
+      starts the same `SyncService` again after a delay from
+      `kyubi_core::sync_restart` (SY-1 to SY-10, verified 2026-12-18
+      with AS-5 as amended and AS-16): a window from 1–2 s that doubles
+      per failure to 30–60 s, drawn from a seed of the account's own,
+      never giving up ([Q364](docs/open-questions.md#for-the-user) asks
+      whether it should); a wake (`Command::Wake`) arms one within 0–5
+      s. An `Error` whose cause is a failed transport (a reqwest error
+      before any answer: the request not sent, its connection closed
+      first, or a timeout) is reported as `Offline`; only a sync
+      response, not the service's `Running`, brings the account back to
+      `Syncing`; offline mode stays unused (D73). A restart reuses the
+      account's one client and route (D6). Evidence: `kyubi-e2e`'s
+      `tests/outage.rs` cuts an account's network at the harness relay
+      and restores it, and sees `Offline`, failed restarts that leave it
+      offline, and `Syncing` in the same actor; a refused sync shows
+      `Error` and comes back; a wake comes back before its delay; a
+      signed-out account sends no sync again; after a long outage the
+      next one starts from the shortest delay. `kyubi-matrix`'s
+      `sync_restart`, `account_state` and `account_edges` modules test
+      the rules from D107's prose; all 40 passed on CI run 50417835498
+      (on-ci, Linux, 2026-12-19), and Verus verified `kyubi-core` with 0
+      errors on run 50409947275. Left in other items: the platform's
+      hooks (above) and the restore that failed for another reason
+      ("Timed delays in the shell").
 
 - [x] The navigator's sidebar (2026-12-17,
       [D94](docs/architecture.md#decision-records),

@@ -344,18 +344,21 @@ pub fn after_sync(current: AccountState, report: SyncReport) -> (next: AccountSt
         spec_signed_out(next) ==> next == current,
 {
     match current {
-        AccountState::Starting
-        | AccountState::WaitingForTor
-        | AccountState::Syncing
-        | AccountState::Offline
-        | AccountState::Error => match report {
+        AccountState::Starting | AccountState::Syncing => match report {
             SyncReport::Idle => current,
             SyncReport::Running => AccountState::Syncing,
             SyncReport::Offline => AccountState::Offline,
             SyncReport::Error => AccountState::Error,
             SyncReport::Terminated => AccountState::Stopped,
         },
+        AccountState::Offline | AccountState::Error => match report {
+            SyncReport::Idle | SyncReport::Running => current,
+            SyncReport::Offline => AccountState::Offline,
+            SyncReport::Error => AccountState::Error,
+            SyncReport::Terminated => AccountState::Stopped,
+        },
         AccountState::Locked
+        | AccountState::WaitingForTor
         | AccountState::Paused
         | AccountState::Unsupported
         | AccountState::SoftLoggedOut
@@ -392,9 +395,19 @@ pub fn after_sync_response(current: AccountState) -> (next: AccountState)
         // AS-4. Signed out stays.
         spec_signed_out(current) ==> next == current,
 {
-    // A stub (D71): the verus-prover writes the body. It changes nothing,
-    // which the contract refuses for `Starting`, `Offline` and `Error`.
-    current
+    match current {
+        AccountState::Starting
+        | AccountState::Syncing
+        | AccountState::Offline
+        | AccountState::Error => AccountState::Syncing,
+        AccountState::Locked
+        | AccountState::WaitingForTor
+        | AccountState::Paused
+        | AccountState::Unsupported
+        | AccountState::SoftLoggedOut
+        | AccountState::SignedOut
+        | AccountState::Stopped => current,
+    }
 }
 
 /// Decides the state of an account whose actor was shut down.

@@ -89,6 +89,8 @@ mod space_parent;
 mod spaces;
 #[path = "../storage.rs"]
 mod storage;
+#[path = "../sync_restart.rs"]
+mod sync_restart;
 #[path = "../threads.rs"]
 mod threads;
 #[path = "../timeline.rs"]

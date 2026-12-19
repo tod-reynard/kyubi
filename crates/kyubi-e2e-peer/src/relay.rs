@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! A loopback HTTP/1.1 relay in front of the harness homeserver that can
-//! refuse media uploads: fault injection for the T1a tests
+//! refuse media uploads or cut the network: fault injection for the T0 and
+//! T1a tests
 //! ([testing-and-automation.md](../../docs/testing-and-automation.md#10-fault-injection)).
 //!
 //! A test points an account at the relay's URL, with that URL as the
@@ -12,6 +13,11 @@
 //! permanent and does not retry, and forwards nothing of it. The MSC4268
 //! scenario uses it to make the history share's bundle upload fail before
 //! the invite request, so the invite is not sent.
+//!
+//! While [`Relay::cut`] is on, the relay closes every connection it relays
+//! and closes each new one as soon as it accepts it, so the client's
+//! requests fail without an HTTP answer, as on a lost network; turned off,
+//! it relays again on the same address. The outage tests use it (D107).
 //!
 //! The relay reads request heads to find uploads and copies everything
 //! else as it comes: it expects HTTP/1.1 requests with a `content-length`
@@ -26,7 +32,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, watch};
 use tokio::task::JoinHandle;
 
 /// The answer to a refused upload.
@@ -38,6 +44,7 @@ pub struct Relay {
     url: String,
     refuse: Arc<AtomicBool>,
     refused: Arc<AtomicUsize>,
+    cut: watch::Sender<bool>,
     task: JoinHandle<()>,
 }
 
@@ -60,13 +67,19 @@ impl Relay {
         let refuse = Arc::new(AtomicBool::new(false));
         let refused = Arc::new(AtomicUsize::new(0));
         let (flag, count) = (Arc::clone(&refuse), Arc::clone(&refused));
+        let (cut, watching) = watch::channel(false);
         let task = tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {
+                if *watching.borrow() {
+                    drop(socket);
+                    continue;
+                }
                 tokio::spawn(relay(
                     socket,
                     upstream,
                     Arc::clone(&flag),
                     Arc::clone(&count),
+                    watching.clone(),
                 ));
             }
         });
@@ -74,6 +87,7 @@ impl Relay {
             url,
             refuse,
             refused,
+            cut,
             task,
         })
     }
@@ -94,6 +108,12 @@ impl Relay {
     pub fn refused(&self) -> usize {
         self.refused.load(Ordering::SeqCst)
     }
+
+    /// Cuts the network or restores it: while it is cut, every relayed
+    /// connection is closed and every new one is closed once accepted.
+    pub fn cut(&self, on: bool) {
+        let _was = self.cut.send_replace(on);
+    }
 }
 
 /// The one socket the relay opens: to the harness homeserver on loopback.
@@ -105,19 +125,37 @@ async fn connect(upstream: SocketAddr) -> std::io::Result<TcpStream> {
     TcpStream::connect(upstream).await
 }
 
+/// Relays one connection until either side closes it or the network is
+/// cut, which closes both.
 async fn relay(
     client: TcpStream,
     upstream: SocketAddr,
     refuse: Arc<AtomicBool>,
     refused: Arc<AtomicUsize>,
+    mut cut: watch::Receiver<bool>,
 ) {
     let Ok(server) = connect(upstream).await else {
         return;
     };
-    let (mut from_client, to_client) = client.into_split();
-    let (from_server, mut to_server) = server.into_split();
+    let (from_client, to_client) = client.into_split();
+    let (from_server, to_server) = server.into_split();
     let to_client = Arc::new(Mutex::new(to_client));
     let back = tokio::spawn(copy_back(from_server, Arc::clone(&to_client)));
+    tokio::select! {
+        () = forward(from_client, to_server, &to_client, &refuse, &refused) => {}
+        _cut = cut.wait_for(|cut| *cut) => {}
+    }
+    back.abort();
+}
+
+/// Forwards the client's requests, answering a refused upload itself.
+async fn forward(
+    mut from_client: OwnedReadHalf,
+    mut to_server: OwnedWriteHalf,
+    to_client: &Mutex<OwnedWriteHalf>,
+    refuse: &AtomicBool,
+    refused: &AtomicUsize,
+) {
     let mut buf: Vec<u8> = Vec::new();
     loop {
         let Some(head_end) = read_head(&mut from_client, &mut buf).await else {
@@ -140,7 +178,6 @@ async fn relay(
         let total = head_end + 4 + length;
         while buf.len() < total {
             if read_more(&mut from_client, &mut buf).await.is_none() {
-                back.abort();
                 return;
             }
         }
@@ -169,7 +206,6 @@ async fn relay(
             break;
         }
     }
-    back.abort();
 }
 
 /// Reads until `buf` holds a whole request head and returns where it ends;

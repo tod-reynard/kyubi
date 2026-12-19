@@ -8,8 +8,9 @@
 //! The actor holds one state, in a [`StateCell`] its tasks share, and
 //! changes it only by one of the core's steps
 //! (`kyubi_core::account_state`): `after_sync` for a report of the sync
-//! service, `after_unknown_token` for a rejected access token and
-//! `after_stop` at shutdown. A restored account's cell starts where
+//! service, `after_sync_response` when a sync response arrived (AS-16),
+//! `after_unknown_token` for a rejected access token and `after_stop` at
+//! shutdown. A restored account's cell starts where
 //! `at_restore` says, and takes `after_bridge` and `after_server_check`
 //! (AS-9, AS-11, AS-13) as the restore learns of them. A step reads the state, asks the core, keeps
 //! the answer and publishes it, all under one lock. So the steps of the
@@ -26,10 +27,12 @@ use std::sync::{Arc, Mutex};
 pub use kyubi_core::account_state::AccountState;
 use kyubi_core::account_state::{
     BridgeReport, SyncReport, after_bridge, after_server_check, after_stop, after_sync,
-    after_unknown_token, at_restore, at_start, sync_phase,
+    after_sync_response, after_unknown_token, at_restore, at_start, sync_phase,
 };
 use kyubi_core::gate::refresh_due;
-use matrix_sdk_ui::sync_service::State as SyncState;
+use matrix_sdk::HttpError;
+use matrix_sdk_ui::sync_service::{Error as SyncError, State as SyncState};
+use matrix_sdk_ui::{encryption_sync_service, room_list_service};
 use tokio::sync::mpsc;
 
 use super::AccountEvent;
@@ -55,15 +58,52 @@ pub fn state_name(state: AccountState) -> &'static str {
 }
 
 /// The sync service's state as the core's step reads it: the variant of
-/// the same name, without the error an `Error` carries.
+/// the same name, without the error an `Error` carries, except that an
+/// `Error` whose cause is a failed transport is `Offline` (D107; the
+/// service's own offline mode is not used, D73).
 pub(super) fn report_of(state: &SyncState) -> SyncReport {
     match state {
         SyncState::Idle => SyncReport::Idle,
         SyncState::Running => SyncReport::Running,
         SyncState::Offline => SyncReport::Offline,
+        SyncState::Error(error) if transport_failed(error) => SyncReport::Offline,
         SyncState::Error(_) => SyncReport::Error,
         SyncState::Terminated => SyncReport::Terminated,
     }
+}
+
+/// Whether a sync ended because a request got no answer (D107): its cause
+/// is matrix-sdk's `HttpError::Reqwest`, which the SDK's own retry logic
+/// calls a network failure (`RetryKind::NetworkFailure`, matrix-sdk 0.20.0
+/// `error.rs`, read 2026-12-18), of a kind that comes before any answer.
+/// Any other cause, an answer of the server among them, is not.
+fn transport_failed(error: &SyncError) -> bool {
+    match error {
+        SyncError::RoomList(room_list_service::Error::SlidingSync(sdk))
+        | SyncError::EncryptionSync(encryption_sync_service::Error::SlidingSync(sdk)) => {
+            matches!(sdk, matrix_sdk::Error::Http(http) if http_transport_failed(http))
+        }
+        _ => false,
+    }
+}
+
+/// [`transport_failed`] for the SDK's HTTP error, through its cached form.
+fn http_transport_failed(error: &HttpError) -> bool {
+    match error {
+        HttpError::Reqwest(error) => no_answer(error),
+        HttpError::Cached(inner) => http_transport_failed(inner),
+        _ => false,
+    }
+}
+
+/// Whether reqwest failed before the server answered: a request that could
+/// not be sent or whose connection closed first (`is_request`, connecting
+/// among them) or that timed out (reqwest 0.13.5 `error.rs`, read
+/// 2026-12-19). A redirect the egress policy refused, a body that failed to
+/// read or decode, and a builder error all follow an answer or come before
+/// any network, so they are not a lost network.
+fn no_answer(error: &matrix_sdk::reqwest::Error) -> bool {
+    error.is_request() || error.is_timeout()
 }
 
 /// What one step of the account's state did.
@@ -127,6 +167,30 @@ impl StateCell {
     /// The sync service reported its state.
     pub fn sync_reported(&self, report: SyncReport) -> Stepped {
         self.step(|current| after_sync(current, report))
+    }
+
+    /// A sync response arrived (AS-16). A step that leaves the state as it
+    /// was publishes nothing and logs nothing: the room list reports each
+    /// response, and `Syncing` is told once.
+    pub fn responded(&self) -> Stepped {
+        let mut state = self.state.lock().unwrap();
+        let last = *state;
+        let next = after_sync_response(last);
+        if next == last {
+            return Stepped {
+                next,
+                refresh_facts: false,
+                heard: !self.events.is_closed(),
+            };
+        }
+        *state = next;
+        tracing::info!(name: log_events::ACCOUNT_STATE_CHANGED, state = state_name(next));
+        let heard = self.events.send(AccountEvent::State(next)).is_ok();
+        Stepped {
+            next,
+            refresh_facts: refresh_due(sync_phase(last), sync_phase(next)),
+            heard,
+        }
     }
 
     /// The homeserver rejected the access token, with its `soft_logout`
