@@ -473,22 +473,10 @@ impl Workspace {
             .is_some_and(|m| m.tab_rooms_for == Some(self.nav.tab))
     }
 
-    /// The digit chords act in the navigator browsing the focused panel's
-    /// account (Q344's reading until it is answered): from a panel of
-    /// another account, the navigator browses that one first.
-    fn follow_focused_account(&mut self, cx: &mut Context<'_, Self>) {
-        let focused = self.layout.focused_panel();
-        if let Some(account) = self.panel_account(focused)
-            && account != self.nav.account
-        {
-            self.browse_account(account, cx);
-        }
-    }
-
     /// `navigator::ShowNthTab`: shows the space tab at place `nth`, from 1,
-    /// of the strip the core's `nav_tabs` lists (RL-10).
+    /// of the strip the core's `nav_tabs` lists (RL-10), in the account the
+    /// navigator browses, whichever account the focused panel is of (Q344).
     pub(super) fn show_nth_tab(&mut self, nth: usize, cx: &mut Context<'_, Self>) {
-        self.follow_focused_account(cx);
         let tab = nth
             .checked_sub(1)
             .and_then(|at| self.nav_tabs().get(at).copied());
@@ -507,10 +495,11 @@ impl Workspace {
     /// `navigator::OpenNthRoom`: opens the room at place `nth`, from 1, of
     /// the rooms the navigator draws, as its preview, and focuses it (D99),
     /// as `navigator::Open` opens the selected one. Which row that is,
-    /// subspace rows not counted, is the core's `nth_room`. It is refused
-    /// with no navigator open, and while the browsed tab's rooms are not
-    /// here yet: it does not wait for them, so that nothing opens or takes
-    /// focus after the user has moved on (Q344).
+    /// subspace rows not counted, is the core's `nth_room`, among the rows
+    /// the navigator lists now, whichever account the focused panel is of
+    /// (Q344). It is refused with no navigator open, and while the browsed
+    /// tab's rooms are not here yet: it does not wait for them, so that
+    /// nothing opens or takes focus after the user has moved on.
     pub(super) fn open_nth_room(
         &mut self,
         nth: usize,
@@ -522,7 +511,6 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.follow_focused_account(cx);
         if !self.nav_rows_here() {
             self.status = Some("Refused: the navigator's rooms are not here yet".into());
             cx.notify();

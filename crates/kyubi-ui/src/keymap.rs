@@ -876,8 +876,7 @@ fn kyubi_rows() -> Vec<Row> {
 
 /// D104's digit chords (with D105's `alt-shift` for tabs), each the first to
 /// the ninth: a space tab, a room of the shown space, a tab of the focused
-/// group and a group of the centre. They hold in text too, as Q344's reading
-/// has it until it is answered.
+/// group and a group of the centre. They hold in text too (Q344).
 ///
 /// A chord with `shift` and a digit is bound twice: as written, and with
 /// the character a US layout types for the shifted digit. On Windows GPUI
