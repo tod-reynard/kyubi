@@ -193,7 +193,8 @@ fn selection(
 /// A timeline's selection is drawn only while its list holds the keys: with
 /// the keys in its composer, or in another panel, the row keeps its
 /// selection but is not drawn as selected; back in the list it is drawn
-/// where it was.
+/// where it was. `j` from no selection takes the oldest row on screen
+/// (TL-18), the first of the three.
 #[gpui::test]
 fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext) {
     use gpui::Focusable as _;
@@ -203,7 +204,7 @@ fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext)
     draw(cx);
     assert_eq!(
         selection(&workspace, cx, panel),
-        (Some(3), true),
+        (Some(1), true),
         "in the list"
     );
 
@@ -215,7 +216,7 @@ fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext)
     draw(cx);
     assert_eq!(
         selection(&workspace, cx, panel),
-        (Some(3), false),
+        (Some(1), false),
         "in the composer"
     );
 
@@ -224,7 +225,7 @@ fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext)
     draw(cx);
     assert_eq!(
         selection(&workspace, cx, panel),
-        (Some(3), true),
+        (Some(1), true),
         "back in the list"
     );
 
@@ -234,7 +235,7 @@ fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext)
     assert_ne!(focused, panel, "the navigator has the keys");
     assert_eq!(
         selection(&workspace, cx, panel),
-        (Some(3), false),
+        (Some(1), false),
         "in another panel"
     );
 
@@ -242,7 +243,7 @@ fn the_selection_shows_only_while_the_list_has_the_keys(cx: &mut TestAppContext)
     draw(cx);
     assert_eq!(
         selection(&workspace, cx, panel),
-        (Some(3), true),
+        (Some(1), true),
         "back again"
     );
 }

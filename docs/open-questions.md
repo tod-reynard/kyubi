@@ -37,7 +37,7 @@ document in brackets at the end of an entry is the one that raised it.
   *Answered by the user, 2026-11-29:* install them. Installed on
   2026-11-29: Rust 1.100.0 through rustup with rustfmt and clippy; the
   Verus release 0.2026.11.22.1ce6a59 (zip checked against the SHA-256 in
-  [verification.md](verification.md)) under `%LOCALAPPDATA%erus`, on
+  [verification.md](verification.md)) under `%LOCALAPPDATA% erus`, on
   the user PATH, with a minimal proof verified; cargo-deny 0.22.2,
   cargo-nextest 0.9.152, cargo-vet 0.10.3 and verusfmt 0.7.4 as prebuilt
   binaries through cargo-binstall (from Scoop); and the Visual Studio
@@ -1415,6 +1415,15 @@ document in brackets at the end of an entry is the one that raised it.
   account that waits for Tor, so the state can read `Offline` while the
   bridge is down; only the `tor` policy waits, not `tor-external`. Is
   that the wanted display? [accounts-and-crypto.md, verification.md]
+
+  Since 2026-12-18 the first half of (4) is overtaken: no sync report
+  moves `WaitingForTor` (AS-5), so the state no longer reads `Offline`
+  while the bridge is down; its second half, `tor-external` not waiting,
+  stands. (5) The bridge's `Down` moves only an account that syncs or
+  sends, so a paused, locked, stopped or unsupported `tor` account does
+  not read "waiting for Tor", where Restart step 1 of
+  privacy-and-security.md marks "every Tor account". Should those show
+  it? (added 2026-12-19, from the audit of AS-11's frozen spec)
 
 - **Q193. Are the readings of account removal right, and what does a
   start make of a removal the process died in?**
@@ -3153,6 +3162,496 @@ document in brackets at the end of an entry is the one that raised it.
   spec reads each as written here; a different answer changes LV-2,
   LV-7, LV-8, LV-11 or LV-14. [verification.md, 46; plans/log-viewer.md]
 
+- **Q366. How does a profile's keymap count against the user's file?**
+  ui-and-keyboard.md lets a profile carry `profiles/<name>/keymap.*`,
+  "layered after the user file" (proposed), and architecture.md lists
+  the file. The conflict checker's table has a clash for "two bindings
+  for the same keys in the same stack from the same layer" (a warning in
+  the user's file) and an override only for "a user binding overriding a
+  default" (an information). The specification passes a profile's
+  bindings as the user's layer (`Layer::User`), so a profile's binding
+  over one of the user's file at one depth with another action is a
+  clash, as a module's over a default's is under the reading of
+  [Q175](#for-the-user); read as a later layer, it would be an override
+  the user meant (KT-5 of the
+  [audit of 2026-12-16](audits/2026-12-16-core-specs/KT.md)).
+  Separately, configuration.md calls the user keymap application-wide,
+  and GPUI holds one keymap for all windows, while under D37 windows of
+  different profiles can be open at once, so a profile's keymap needs a
+  key context or another means to apply in its windows only. Decide
+  whether a profile's keymap exists, and if so whether its bindings over
+  the user's file are a clash, an override or no finding. Nothing
+  reaches this today: the profile layer and the keymap loader are not
+  built. [ui-and-keyboard.md, configuration.md, verification.md]
+
+- **Q367. What counts as "nothing to draw" for the rich-text fallback?**
+  ui-and-keyboard.md (Rich text, Fallback) shows `body` "when sanitizing
+  leaves nothing". Since 2026-12-19 (audit RT-2, verification.md HS-8)
+  the sanitizer reads that as nothing to draw: no text run with a byte
+  other than ASCII white space (U+0009, U+000A, U+000C, U+000D, U+0020),
+  no image and no rule; line breaks and empty nodes draw nothing. So
+  `<p></p>`, `<p> </p>`, `<br>` and a paragraph that held only a remote
+  image show `body`, and `<hr>` alone shows a rule. Two choices are the
+  owner's: (1) whether a text of other Unicode white space (a no-break
+  space U+00A0, U+3000, zero-width characters) should count as nothing
+  too, which needs Unicode tables the core does not have; (2) whether a
+  line break alone should count as something, so that `<br>` draws a
+  blank row as before. Recommended: keep the reading; it falls back to
+  `body` in every case where the row would look blank but those of (1).
+  (3) A body a limit cut short that leaves nothing to draw, such as
+  4,096 `<br>` before `<p>hello</p>`, or 65,536 spaces before
+  `<b>x</b>`, shows `body` with no "Message shortened" notice, and the
+  snapshot's `rich.shortened` is false, since `prepare` drops the flag
+  with the empty result; before HS-8 changed, the row drew the blank
+  lines and the notice. Limits ("A cut event ends with a 'Message
+  shortened' notice") and Fallback did not meet before. Should the
+  notice still show beside `body`? (Raised by the verus-auditor's audit
+  of the frozen spec, 2026-12-19.) Linked from verification.md HS-8 and
+  ui-and-keyboard.md, Fallback.
+
+- **Q368. Which layers does "Limited by" name?** Two sentences disagree
+  (audit S-5, 2026-12-16). verification.md SR-3 puts a layer whose
+  looser value was not applied into the inspection's `clamped_by`;
+  configuration.md's `Inspection` (`clamped_by`: "layers whose meet
+  changed the value") and its property 11 ("`winner` and `clamped_by`
+  name exactly the layers that set or limited it", :2119-2120) and SR-8
+  put there the layers that limited the result. configuration.md's
+  settings editor shows "Limited by: space *X* (untrusted)" or "Limited
+  by: `[public]`" from `clamped_by` (:1768), without tying either to a
+  worked example. Since the correction of 2026-12-19 a layer whose meet
+  gives its own value is the winner, and the core reports two facts
+  apart: a layer *limiting* (its meet changed the result) and a layer
+  *limited* (its own value was not applied in full), as
+  `Role::Winner { tightened }` and `Role::Met { tightened, clamped }`.
+  In worked example 1 (application `true`, profile `private` `false`,
+  account `true`) the profile is the winner and limiting, the account
+  limited; in worked example 3, in a public room, the `[public]` block
+  is the winner and limiting, and in a public direct chat the `[dm]`
+  block is limited. A layer limiting without being the winner remains
+  only where a meet leaves a value neither layer holds (two
+  allow-lists), and it is then also limited.
+
+  The core made two further choices (2026-12-19) for the owner to
+  confirm. First, a limit that a later winner by a meet makes safer
+  still is overridden, not listed: with `encryption.receive_from` at
+  application `any-device`, profile `cross-signed-or-legacy` and account
+  `cross-signed`, the account is the winner and limiting and the profile
+  overridden, since without it the result is the same. Second, a limited
+  layer stays limited under every later winner (application
+  `cross-signed-or-legacy`, profile `any-device`, account
+  `cross-signed`: the profile is limited), a layer that was limiting and
+  limited included (an allow-list with application `[a, b, c]`, profile
+  `[b, c, d]`, account `[b]`: the profile stays limited). A kept clamp
+  always sits under a winner strictly safer than the clamped value, so
+  no rule could keep some clamps under a later winner and drop others by
+  how safe the winner is: this second choice is all or nothing. If the
+  owner rejects keeping clamps, the shell can derive that reading from
+  positions (drop the limited layers that come before the winner); the
+  other way round cannot be done in the shell, since a clamp the core
+  cleared is gone. The same holds for the first choice: a superseded
+  limit the core reports as overridden cannot be listed again by the
+  shell.
+
+  Until this is answered the settings editor shows every met layer with
+  either fact under "Limited by" and never the winner
+  (`kyubi-settings/src/store.rs` `Role::name`,
+  `kyubi-ui/src/settings_editor.rs`), so once the corrected resolver is
+  proved worked example 3 in a public direct chat shows "Limited by:
+  `[dm]`" under the `[public]` block's value, and worked example 1
+  "Limited by: account". Choose: (a) SR-3's reading, "Limited by" lists
+  the limited layers (the interim display); (b) SR-8's and
+  configuration.md's property 11, it lists the limiting layers, a winner
+  by a meet included; or (c) both, under two labels. And confirm or
+  reject the two choices above. The design sentence that loses is
+  corrected with the answer, and the store's `Role` gains the winner's
+  flag. [verification.md SR-3, SR-8; configuration.md
+  *Inspecting a setting*, property 11]
+
+- **Q369. Which spellings of an access token does the log redactor
+  match?** Should the log redactor match an access token in spellings
+  other than `access_token=` (LR-12's reading,
+  [verification.md §6](verification.md#6-log-redactor))? D33 writes
+  `access_token=`, so `"access_token": "syt_..."` in a JSON body, or
+  `access_token: "..."` in a `Debug` of a struct, is copied to the log.
+  matrix-sdk 0.20.0's `SessionTokens` prints neither token in its
+  `Debug` (`authentication/mod.rs`, read 2026-12-19), and no pinned
+  crate was found logging a login response body; the audit of 2026-12-16
+  found no such record. Matching them would widen the secret pattern the
+  way LR-12 widened `Authorization`'s. Recommendation: match
+  `access_token` and `refresh_token` followed by the same bytes that
+  close a quoted name and `:` or `=`, since a token in clear is the
+  worst a log can hold. [verification.md, 6; D33]
+
+- **Q370. Which rows count toward the ten that start a page, and what an
+  untouched timeline loads.** Since 2026-12-19 the paging watches count
+  rows the selection may rest on (messages, undecryptable events, module
+  rows, fallbacks). Rows nothing draws, membership and state rows, day
+  dividers and the read marker do not count (reading 33), so `g g` and
+  `k` load older history past any run of membership changes. The
+  alternatives: count drawn rows (dividers count), or count mirror rows
+  with a separate rule for `g g`. The first row on screen is now the
+  topmost row the list drew in its latest layout (reading 38), and the
+  panel steps after every layout that follows a scroll or a batch. So a
+  panel nobody touches loads older rows until ten such rows stand above
+  its first row on screen, or the start is reached (reading 39). A
+  timeline that fits its screen fills it and loads ten rows more. A room
+  of membership and state changes loads, page by page, through its
+  history to the start. Opening a room also loads one page more than the
+  first fill of thirty events whenever those hold fewer than ten such
+  rows above the screen. Before 2026-12-19 an untouched panel loaded
+  nothing, and the wheel or a key started paging. The other reading
+  keeps that: the screen counts only after a scroll event, so a short
+  room stays blank above its rows until the wheel is turned. Is filling
+  the screen wanted, and should a room with few selectable rows be
+  bounded? Recommendation: keep readings 33 and 39. Links:
+  verification.md Timeline list, readings 33, 38 and 39; the audit of
+  2026-12-16, C-1; the audit of the frozen paging spec, findings 1 and
+  2.
+
+- **Q372. Are the readings of a stop and of a Tor outage right?** The
+  one-time audit found that a pause was lost to the stop of the
+  account's actor that the pause causes, and that a `tor` account whose
+  sync failed while its bridge was down ended in `Error` after the
+  bridge came back ([V.md](audits/2026-12-16-core-specs/V.md), V-1 and
+  V-3). The core now decides
+  ([verification.md §18](verification.md#18-account-state), AS-6 and
+  AS-11, specified 2026-12-19): (1) a stop keeps every state that does
+  not sync or send, `Locked` and `Unsupported` as well as `Paused`, so
+  an unlock or a resume after a stop still starts the account; the
+  diagram draws `Stopped` only from `Syncing`. Is a stop of a locked or
+  unsupported account meant to read "stopped" instead? (2) After a Tor
+  outage the account goes from "waiting for Tor" to `Starting` and then
+  `Syncing`, without showing the `Error` its sync ended on while the
+  gate was closed, and it shows `Syncing` at the service's start, before
+  any response, so a poll's return fires then; D107 has a sync after an
+  outage shown only once a response arrives, and a start from `Starting`
+  shown at once. Is that the wanted display? (3) The server facts are
+  not read again after a Tor outage, since no step goes from `Offline`
+  or `Error` to `Syncing`; features-and-mscs.md asks for a read "after
+  the sync loop recovers from an error". Should a Tor outage count? (4)
+  A stop of an account waiting for Tor gives `Stopped`, which the
+  bridge's `Ready` leaves, so the rebuild of a `tor` account's client
+  for a changed helper port (Restart step 5) keeps the actor and asks no
+  stop, and `Ready` then starts the account. Should the rebuild instead
+  be a new actor, which would need a start edge of its own?
+  [verification.md, accounts-and-crypto.md, features-and-mscs.md,
+  privacy-and-security.md]
+
+- **Q373. How should a restored session repair its links, focus and
+  history?** Three choices in `restore_session`'s merge
+  ([verification.md](verification.md#1-workspace-and-layout-tree),
+  LT-37; the [audit of 2026-12-16](audits/2026-12-16-core-specs/L2.md),
+  L2-5, L2-9, and the audit of its correction on 2026-12-19). (1)
+  **One fault between sound regions.** Each region is checked with the
+  session's links, focus and history left out, so a session whose four
+  regions are each sound passes them all. When the merge with them is
+  then not well formed (one filter cycle, a target link to its own
+  source's group, a thread or preview mark between two kept regions that
+  breaks WF-12, a history that names one group twice or does not begin
+  with focus, a focus or history entry that names no tab group, as the
+  shell writes for a path that resolves to nothing, or a focus kept in a
+  hidden dock), the case is `Plain`: every link, the focus history and
+  every mark between regions are dropped, and the rejection list is
+  empty. ui-and-keyboard.md, Persistence, lists "merged without links
+  and focus history" among the cases without saying what leads to it,
+  and says values out of range "are never silently repaired: a region is
+  either loaded as written or replaced". Since 2026-12-19 a hidden dock
+  in the history no longer leads there. Choose: (a) keep the
+  all-or-nothing step (every drop is named in the report); (b) drop only
+  what is at fault, each named in the report, the case still `Merged`;
+  or (c) refuse the session as written and load the fallback.
+  Recommended: (b) for links, marks and history entries, which the
+  report already names by index. (2) **A hidden dock in the history.**
+  When focus was in a replaced region, the merge passes over history
+  entries in hidden docks and takes the first entry that can hold focus,
+  else the centre's first group, leaving every kept dock's visibility as
+  written. The other reading takes the first remaining entry and shows
+  its dock, as `focus(group)` does and as LT-50 does for a dock that
+  `close` put focus into after a drop. Recommended: keep passing over; a
+  damaged session should not reveal a dock the user had hidden. (3)
+  **A session without `mru`.** A missing history gives the merge no
+  entries, so a focus in a replaced region falls to the centre's first
+  group. Persistence says a missing `mru` means `[focus]` followed by
+  each region's groups in reading order; read so, the fallback would be
+  the first group, in reading order, of the first kept region that can
+  hold focus. Only a hand-written file differs, since kyubi always
+  writes `mru`. Recommended: keep. [verification.md LT-37;
+  ui-and-keyboard.md, Persistence]
+
+- **Q374. In which order do the three policy sources rank?** The
+  glossary's *scope* entry (architecture.md) lists them "in increasing
+  precedence: derived policy values ..., the machine policy file, and
+  the user's lock file", so the user's lock file wins. configuration.md
+  (the layer order's step 8 and *The resolution fold*: "The derived
+  policy values come after both policy files, so they win over a machine
+  file that says otherwise"), verification.md SR-4 and worked example 5
+  rank them the other way, derived above the machine file above the lock
+  file, and the proved resolver follows them. architecture.md decides
+  where the two disagree, so the owner says which is meant: if
+  configuration.md, the glossary entry is corrected; if the glossary,
+  the layer order, SR-4 and the resolver change, and a derived value
+  could be loosened by the user's lock file. (Found by the
+  verus-auditor, 2026-12-19.) [architecture.md glossary;
+  configuration.md; verification.md SR-4]
+
+- **Q375. Is a default the user disabled where it worked, and left where
+  nothing handles it, a binding no view handles?** The conflict table's
+  last row reports "an action bound only in stacks where no view handles
+  it" (a warning). Take a default `q` bound in a broad context, handled
+  in the timeline and not in a settings view. The user writes
+  `"q": false` in `Timeline`. The default is now bound only in the
+  settings stack, where nothing handles it, so the specification (KT-17,
+  amended 2026-12-19) reports a warning on the default, which the user
+  can only remove by disabling `q` further. Three answers: (a) keep the
+  warning, as the specification does today; (b) never report a binding
+  the user disabled anywhere, which also hides a default that is
+  disabled in one stack and handled in none; (c) leave a binding out
+  when a view handles its action in at least one stack where the binding
+  is disabled: the shell already knows which actions each stack's views
+  handle, and would pass that for every binding complete in a stack, not
+  only for the matches, so the core can tell (c) from (a). The core sees
+  where a binding is disabled, not who disabled it, so (b) and (c) read
+  "disabled" whoever's the `false` entry is. Which? [ui-and-keyboard.md,
+  verification.md]
+
+- **Q376. Should a message be heard that arrives while the timeline
+  shows no event of the room?** The announcer hears a new message only
+  where it lands after an anchor among the rows the window held before
+  the batch, a remote event (a message, state or other event row; not a
+  date divider, the read marker or an unsent message) or the timeline's
+  start row (verification.md §34, AN-9, reading 1). So nothing is heard
+  while the panel shows only the account's own unsent or failed messages
+  and dividers, or nothing at all, even a message someone sends at that
+  moment. The difficulty is that a sync brings history into exactly that
+  state: matrix-sdk 0.20.0's event cache removes the events of a sync
+  response it already holds and pushes the whole response at the back,
+  all marked as from a sync, and a room subscription's first response
+  repeats the room's recent events (kyubi subscribes a room at 20 events
+  when it opens a live timeline, where the room list carried one). The
+  item's origin (`EventTimelineItem::origin()`, public in matrix-sdk-ui
+  0.20.0) does not tell new from repeated, and the send queue's own sent
+  event is also marked as from a sync. Three rules were specified on
+  2026-12-19:
+  1. **An anchor before every row** (the rule of `033b392da`, kept):
+     silent in a view with no event, whatever arrives. Never announces
+     history by this route; misses a message that arrives while the view
+     shows only the account's pending messages, or nothing.
+  2. **A sync's row needs no anchor where no anchor was held at all**
+     (the narrower exemption): hears that message, and also announces a
+     room's recent history as new when the view held only a pending own
+     message and the room's events come in an unlimited first response
+     (a room just joined where the user wrote before its timeline
+     arrived, or one whose event cache was emptied while a send was
+     pending; up to 20 messages, with no event held).
+  3. **A sync's row never needs an anchor before it** (the rule of
+     `c4fbee059`, withdrawn): also announces the older events a sync
+     repeats after removing the held ones, so opening a small room could
+     announce up to 19 old messages. Not offered.
+
+  2 and 3 need the origin from the shell (`TimelineRow` gains it).
+  Recommendation: keep 1. "History is never announced" is AN-9's
+  property, and the missed case needs a view with no event of the room,
+  which is a loading view; the next message after any event arrives is
+  heard. Links: verification.md §34; audit P-2 and the verus-auditor's
+  four audits of 2026-12-19.
+
+- **Q377. Should a row R cannot decrypt for a missing message index be
+  pooled when R holds the session and its own client refuses the
+  session's sender?** (Raised 2026-12-19 by the verus-auditor's audit of
+  the frozen key-pool spec, finding 3, and widened by its re-audit,
+  finding 5; [verification.md](verification.md#3-key-pool-policy),
+  readings 7, 8 and 14.) Account R holds Megolm session S only from a
+  later index (a forward or backup that started mid-session). For an
+  earlier row of S, R's client answers `UnknownMegolmMessageIndex`, or,
+  when a withheld notice for S is stored, `MissingMegolmSession` with
+  the withheld code: matrix-sdk-crypto 0.20.0 fails the decryption
+  before it checks the sender, and reports a partly withheld session as
+  a missing key (`machine/mod.rs` L2268–2319). For S's later rows, which
+  R can decrypt, the same client refuses the sender
+  (`SenderIdentityNotTrusted` under R's `TrustRequirement`). KS-29 pools
+  both reasons; KS-22 judges only the decrypting candidate's view of the
+  sender ("R's own view may differ, and kyubi does not recompute it",
+  accounts-and-crypto.md). So another account of R's profile that trusts
+  the sender decrypts the early row and R shows it, though R refuses
+  every row of S it can judge.
+
+  Options, each keyed on whether R holds the session
+  (`Room::get_encryption_info(session_id, sender)` gives `Some`), not on
+  the reason, since the reason does not say it. The shell already makes
+  that read, with no permit, at a sight of a row the event cache does
+  not hold (reading 14); (b) and (c) would make it for every row taken.
+
+  - (a) Keep the letter (the spec today): pool it. R's refusal applies
+    to what R decrypts; the candidate's trust decides a pooled row
+    (KS-22).
+  - (b) Hold such a row to R's own view: where R holds the session, the
+    shell reads R's view of the sender from `get_encryption_info` and
+    passes it as a new input; the core pools the row only when that view
+    passes R's own `trust_requirement` (the `sdk_accepts` judgement
+    KS-22 applies to the candidate). One input and one read per such
+    row, and a re-check when R's view changes.
+  - (c) Never pool a row whose session R holds: the row is R's to read
+    or not; simplest, and loses rows R would have accepted.
+
+  Recommendation: (b), as the design's purpose ("a row R refused itself
+  is never pooled") read for rows R cannot decrypt but can judge; (a)
+  until the owner chooses. Answering (b) or (c) needs a D-record and a
+  change to KS-29 or KS-22 through the specifier.
+
+- **Q378. How far apart do the requests for older rows of different
+  accounts go when one layout asks for both?** One frame lays out every
+  panel shown. Undoing a zoom, loading a workspace or resizing the
+  window can make panels of several accounts ask for older rows at once,
+  which D11 rules out for one user action. Since 2026-12-19 the shell
+  sends such requests one after another by the core's
+  `fan_out_schedule`, with a random gap before each account's request
+  (verification.md Timeline list, reading 42). The bounds are not
+  decided. Until answered the shells take one second as the least gap
+  and five seconds as the most: `FAN_OUT_MIN_GAP_MS = 1_000` and
+  `FAN_OUT_MAX_GAP_MS = 5_000` in `kyubi-ui`'s timeline list and in
+  `kyubi-matrix`'s key pool, whose own reads fan out on the same bounds
+  (since `858cc4363`, 2026-12-19). The core's `FAN_OUT_MIN_GAP` is one
+  unit, which the shells' milliseconds made one millisecond before
+  (B52). A longer gap hides the link better but leaves the screen blank
+  longer above a short room. Is that range right, and should "leave with
+  all my accounts" and the other fan-outs share it? Recommendation: one
+  to five seconds. Links: D11; verification.md §11 (Timing schedule) and
+  §36 reading 42; Q370.
+
+- **Q379. May the requesting account's own client be read again through
+  `Room::decrypt_event`, under its own permit, as a second sanctioned
+  use of that call?** (Raised 2026-12-19 by the verus-auditor's re-audit
+  of the key-pool spec, finding 4, and amended after its delta audit,
+  findings 1, 2 and 4;
+  [verification.md](verification.md#3-key-pool-policy), KS-45 and
+  readings 12 to 14; draft record D114.) The design confines
+  `Room::decrypt_event` to the pooled decryption, a call that takes a
+  `KeyPoolPermit` by value, issued only to a candidate, never the
+  requester (accounts-and-crypto.md "Which accounts are asked";
+  `clippy.toml`; implementation/rust.md "Sanctioned sites"). K-2 and K-3
+  need R's own client's current answer for a row (the event cache keeps
+  a stale reason and cannot see an event-focused panel's events, Q371),
+  and the only call that gives it is `decrypt_event` in R's own client.
+
+  A failed read can queue an `m.room_key_request` from R for the row's
+  session (matrix-sdk-crypto 0.20.0 `machine/mod.rs` L2513–2527). The
+  SDK refuses one only when a request for that session is already
+  stored, and stores one only when it was made, which needs a verified
+  own device at that moment (`gossiping/machine.rs` L797–818). So where
+  R's decryption of the row at sync queued one, the read sends nothing
+  new; where it could not (no verified own device then, one verified
+  since), the read queues R's first request for that session, which
+  leaves at R's next sync. Under
+  `BackupDownloadStrategy::AfterDecryptionFailure` a failed read would
+  also start a backup download (`room/mod.rs` L1981–1986); under the
+  proposed `OneShot` mapping it starts none. Because a read can send,
+  the reads that one change starts for several accounts (the pool turned
+  on for a profile) go out one account at a time on the core's
+  `fan_out_schedule` (D11). With no permit nothing is decrypted: a sight
+  is given the event cache's stored reason, or whether
+  `Room::get_encryption_info` finds the row's session, which sends
+  nothing, so the account's own backup fetch does not wait for the pool.
+
+  Sights are not staggered. The sights of several accounts that one
+  frame reports (panels of different accounts drawn in one frame, each
+  forwarder reporting its undecryptable rows) each read their own client
+  at once under a permit, so two accounts' own reads, and any key
+  request each queues, can be queued in the same instant; only the reads
+  that one change of the pool's facts opens are staggered
+  (`send_opened`; the D90 review of the key pool's shell, finding 3(d),
+  2026-12-19). A queued request leaves at the account's next sync, which
+  the account's own sync loop times (matrix-sdk 0.20.0
+  `sliding_sync/mod.rs` L612–650 and L712–722, inferred), so a stagger
+  when the read is queued would not set when the request leaves either.
+  Left as it is until answered: should a sight's read take a turn on a
+  schedule too, wait for the account's next sync, or stay as it is?
+
+  Options:
+
+  - (a) Accept the own read as a second sanctioned site, under a new
+    `OwnReadPermit` the core issues only while the pool is on for R's
+    profile, another account of that profile is registered and R's
+    room-key stream is live (KS-45, D114). Fixes K-2 and K-3 as
+    specified.
+  - (b) Refuse it: read only the stored reason and, for a row the cache
+    does not hold, `get_encryption_info`; accept that K-3 stays open (a
+    refusal after a key is not seen) until matrix-sdk refreshes the
+    stored reason, and that an event-focused panel's row whose session R
+    holds is never decided at its own sight. The specs of KS-43 to KS-45
+    would be dropped.
+  - (c) Read R's view without decrypting: `Room::get_encryption_info`
+    gives R's view of the sender once R holds the session, from which
+    the core could judge R's refusal itself (the `sdk_accepts`
+    judgement), so `decrypt_event` stays confined; it cannot tell a
+    decryption from an unknown index, and needs the owner's answer to
+    Q377 too.
+
+  Recommendation: (a).
+
+- **Q380. Two readings of the timeline filter: a type registered twice,
+  and kinds no timeline shows.** (Raised 2026-12-19 by the
+  verus-auditor's audit of the frozen spec of component 30, two DOUBTs;
+  [verification.md §30](verification.md#30-timeline-filter), EF-1 to
+  EF-3 and EF-11.) (1) Since 2026-12-19 a type's first registration, the
+  first entry that declares it as an item or an aggregation, decides its
+  role. With
+  `[(MessageLike, x, Item, 0), (MessageLike, x, Aggregation, 1)]` and
+  module 1 active, `x` is admitted, so module 1's aggregation events are
+  drawn as unsupported rows; with the two entries the other way round
+  and module 1 active, `x` is denied though term 2 claims it; and with
+  two `Item`s of `m.poll.end`, the second module active, the type stays
+  denied. features-and-mscs.md's deny table names "every
+  `EventRole::Aggregation` type a compiled module declares", while its
+  startup check keeps the first registration in a release build and
+  drops the rest before the core reads the table. The two disagree only
+  where a release build started with a duplicate diagnostic (a debug
+  build refuses it) or for a table the check never saw (tests, tools).
+  The other reading: an aggregation any compiled module declares denies
+  its type unless claimed, which needs the shell to pass the dropped
+  entries as well. (2) `rebuild_due` counts every kind, so an `Item` of
+  kind `ToDevice`, `RoomAccountData`, `GlobalAccountData` or `Ephemeral`
+  asks for a rebuild when its module's gate changes, though the filter's
+  closure builds facts only for message-like and state events and no
+  event's answer changes: one rebuild too many, never one too few. No
+  module declares such an item today. May an `Item` have a kind other
+  than message-like or state? If not, a startup check could refuse one,
+  as G-7 suggests for a message-like `Hidden` type. Recommended: keep
+  (1) as specified, since it is what a release build computes, and
+  refuse such an item at startup for (2). [verification.md §30;
+  features-and-mscs.md]
+
+- **Q381. Which binding does a keymap ambiguity that only GPUI's pending
+  flag shows name, and should the checker learn which bindings still set
+  the flag?** (Raised 2026-12-19 by the verus-auditor's fifth audit of
+  KT-15, findings 1 and 2, with the fourth audit's finding 1;
+  [verification.md §15](verification.md#15-keyboard-tools).) (1) Since
+  2026-12-19 such a finding names the first binding of its owner's in
+  `extending` bound after the first match, or none. So a finding of the
+  user's that comes through a match, or through a longer binding of the
+  user's bound before the first match, names nothing when the bindings
+  bound after it are only kyubi's or the component library's: the user's
+  `g g` (place 0), then the component library's `"g x": false` deep, `g`
+  and `g x` shallow give the user's warning on the component library's
+  `g` with no binding named, while without the component library's `g x`
+  pair the same keymap names the user's `g g`. The other reading names
+  the first of the owner's in `longer` in that case. (2) The probe does
+  not say which bindings of `extending` still hold the flag, since a
+  later `false` or `unbind` of the same keystrokes clears it (`gpui-pre`
+  0.3.14 `src/keymap.rs` 263-266). So a binding of the user's whose flag
+  was cleared still makes a finding the user's and is named (the
+  component library's `g` in `A`, the user's `g x` in `A` and
+  `"g x": false` in `B`, then a module's `g x` in `A`: the spec gives
+  the user's ambiguity naming the dead `g x`, where GPUI waits for the
+  module's), and a cleared longer binding can hide the one that set the
+  flag (no finding where the user's `g x` set it). Neither reaches a
+  user today: gpui-component 0.11.0 and gpui-base 0.11.0 ship no
+  multi-keystroke binding, and the checker's shell is not built.
+  Recommended: for (1), name the first of the owner's in `longer` when
+  none comes after the first match; for (2), add to the probe the places
+  of `extending` that still hold the flag, which the shell can compute
+  as GPUI does, and have KT-15 read those instead. [verification.md §15;
+  ui-and-keyboard.md, Conflict detection]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
@@ -4525,6 +5024,54 @@ document in brackets at the end of an entry is the one that raised it.
     an Orca that does not clip by an unhelpful rectangle. That is an
     upstream report in [TODO.md](../TODO.md#accessibility). No code
     depends on this answer, so it has no D-record.
+
+- **Q371. Does matrix-sdk 0.20.0 keep a stale reason for an event the
+  account's own client later refuses, and does `Room::decrypt_event`
+  give the current one?** (Raised 2026-12-19 by the specification of
+  K-3, amended the same day after the verus-auditor's audit of the
+  frozen spec; [verification.md](verification.md#3-key-pool-policy),
+  readings of KS-30 to KS-44 of 2026-12-19, readings 5, 8 and 10.) The
+  key pool reads the account's own answer for a row through
+  `Room::decrypt_event` on the event's `original_json()`: at each sight
+  of a row not yet seen, once more after the row is taken, and again
+  whenever the account receives the row's key (or any key, while the
+  answer is not known, or on a lag). From the source (read 2026-12-19,
+  not run): the event cache's redecryptor (`event_cache/redecryptor.rs`
+  L624–672, L717–763) replaces only events that decrypted, so an event
+  that fails again keeps the `UnableToDecryptInfo` of its first attempt
+  (a missing session), and the timeline item's `UtdCause` is computed
+  once from it (matrix-sdk-ui `timeline/event_handler.rs` L274). The
+  redecryptor does retry the events of event-focused caches
+  (`redecryptor.rs` L601–613, "Resolve in-memory UTDs on the
+  event-focused caches", over `caches/mod.rs` L557–588), but
+  `RoomEventCache::find_event` (`caches/room/mod.rs` L207–218,
+  `caches/room/state.rs` L342–347) reads only the room's linked chunk
+  and the store, so the shell's lookup by event ID still misses an event
+  only an event-focused cache holds (K-2). `Room::decrypt_event`
+  (`room/mod.rs` L1956–1987) decrypts afresh; the crypto machine runs
+  the sender trust check only after the Megolm decryption succeeds
+  (matrix-sdk-crypto `machine/mod.rs` L2268–2320), so it returns
+  `SenderIdentityNotTrusted(..)` when the session and index are known
+  and the sender's device fails the client's trust requirement, and
+  `UnknownMegolmMessageIndex` before any trust check when the index is
+  not. To settle, with two clients against a mock or test homeserver:
+  client R with `TrustRequirement::CrossSigned` lacks a room key; a
+  sender with an unsigned device sends; R then receives the session
+  (forwarded or from a backup). Check (1) the reason stored for the
+  event in R's event cache and the timeline item's cause after the key,
+  (2) what `Room::decrypt_event` returns for the event then, (3) whether
+  that call sends a second key request (under
+  `BackupDownloadStrategy::OneShot`, `maybe_download_room_key` should do
+  nothing; and the SDK sends a room key request once per session,
+  inferred), (4) whether the redecryptor emits any update for the event,
+  (5) for an event only an event-focused timeline holds, that
+  `find_event` returns `None` while `all_events_of_type` returns it, and
+  (6) that a `decrypt_event` call made twice, before and after a key
+  arrives, gives the missing session first and the fresh answer second
+  (the second read after a take, reading 10). If (1) is fresh, the shell
+  can read the stored reason instead; if (2) is not
+  `SenderIdentityNotTrusted`, K-3's fix needs another source and the
+  spec returns to the specifier.
 
 ## Waiting on upstream
 

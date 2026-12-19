@@ -6,12 +6,13 @@ use super::fold::{LayerReport, ResolvedModel, Role, StepKind, Trace, Trust};
 #[cfg(verus_only)]
 use super::fold::{
     Placed, Step, VState, active_role, contribution, effective_merge, lemma_trace_is_the_fold,
-    spec_reports, spec_resolve, step_kind, trace, tstep,
+    meet_gives, spec_reports, spec_resolve, step_kind, trace, tstep,
 };
 #[cfg(verus_only)]
 use super::layer::permitted;
 use super::layer::{
     Facts, Ignored, Layer, LayerKey, MergeKind, Permit, Scope, SettingMeta, layer_applies, permits,
+    same_value_of,
 };
 use super::order::meet_values;
 use super::stack::LayerStack;
@@ -70,13 +71,18 @@ struct Folded {
     anchored: bool,
     /// A policy layer has set the value.
     locked: bool,
-    /// The layer the result was last set to.
+    /// The layer that last gave the result its value, by setting it or by a
+    /// meet that gave its own value.
     winner: Option<usize>,
-    /// The layers since the winner whose meet changed the result.
+    /// The layers since the winner, or since the start while there is none,
+    /// whose meet changed the result, the winner included when it gave the
+    /// value by a meet.
     tightened: Vec<usize>,
-    /// The layers since the winner whose own value was not applied in full.
+    /// The layers since the last layer that set the value whose own value
+    /// was not applied in full.
     clamped: Vec<usize>,
-    /// The layers since the winner whose value was merged in.
+    /// The layers since the last layer that set the value whose value was
+    /// merged in.
     merged: Vec<usize>,
 }
 
@@ -234,17 +240,30 @@ fn fold_stack(stack: &LayerStack, key: &str, meta: &SettingMeta, facts: Facts) -
                         Some(order) => meet_values(order, &f.acc, value),
                         None => value.duplicate(),
                     };
-                    if !met.same(&f.acc) {
-                        proof {
-                            lemma_as_ints_push(f.tightened@, at);
-                        }
-                        f.tightened.push(at);
+                    let changed = !same_value_of(meta, &met, &f.acc);
+                    let own = same_value_of(meta, &met, value);
+                    proof {
+                        assert((own && changed) == meet_gives(meta@, before.v.acc, met@, value@));
                     }
-                    if !met.same(value) {
+                    if own && changed {
+                        f.winner = Some(at);
+                        f.tightened = vec![at];
                         proof {
-                            lemma_as_ints_push(f.clamped@, at);
+                            assert(as_ints(f.tightened@) =~= seq![at as int]);
                         }
-                        f.clamped.push(at);
+                    } else {
+                        if changed {
+                            proof {
+                                lemma_as_ints_push(f.tightened@, at);
+                            }
+                            f.tightened.push(at);
+                        }
+                        if !own {
+                            proof {
+                                lemma_as_ints_push(f.clamped@, at);
+                            }
+                            f.clamped.push(at);
+                        }
                     }
                     f.acc = met;
                 },
@@ -333,9 +352,7 @@ fn active_role_of(f: &Folded, at: usize) -> (role: Role)
         None => false,
     };
     if winner {
-        // A stub (D71): the role's flag was added by the frozen spec of
-        // 2026-12-19; the verus-prover writes how it is found.
-        return Role::Winner { tightened: false };
+        return Role::Winner { tightened: has_position(&f.tightened, at) };
     }
     let tightened = has_position(&f.tightened, at);
     let clamped = has_position(&f.clamped, at);

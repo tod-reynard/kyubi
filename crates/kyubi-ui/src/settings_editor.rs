@@ -213,7 +213,9 @@ pub struct RowView {
     /// Later layers that win over the edited scope's value ("Overridden
     /// by"), when it sets one.
     pub overridden_by: Vec<String>,
-    /// Layers that made the value safer or clamped it ("Limited by").
+    /// Met layers whose meet changed the value or whose own value was
+    /// clamped ("Limited by"). A layer whose meet gave its own value is the
+    /// winner, named in `origin` and not here, until Q368 is answered.
     pub limited_by: Vec<String>,
     /// The policy layer that pins the value, when one does ("Managed").
     pub managed_by: Option<String>,

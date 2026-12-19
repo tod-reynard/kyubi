@@ -443,10 +443,19 @@ pub fn after_stop(current: AccountState) -> (next: AccountState)
         // AS-2. Nothing more is sent.
         !spec_syncs_or_sends(next),
 {
-    // A stub (D71): the verus-prover writes the body. It returns the state
-    // unchanged, which the contract refuses for every state that syncs or
-    // sends.
-    current
+    match current {
+        AccountState::Starting
+        | AccountState::WaitingForTor
+        | AccountState::Syncing
+        | AccountState::Offline
+        | AccountState::Error => AccountState::Stopped,
+        AccountState::Locked
+        | AccountState::Paused
+        | AccountState::Unsupported
+        | AccountState::SoftLoggedOut
+        | AccountState::SignedOut
+        | AccountState::Stopped => current,
+    }
 }
 
 /// Converts a state to the phase the gate's rule on reading the server

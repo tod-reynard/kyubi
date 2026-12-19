@@ -12,7 +12,14 @@
 //! needs a set with `nonempty_scopes`; its first such key,
 //! `key_share.share_with`, was withdrawn by D46, so the binary registers
 //! `grants.share_with` with the same metadata. Worked example 4 uses the
-//! registered `key_pool.enabled`.
+//! registered `key_pool.enabled`. No `tighten-only` allow-list is
+//! registered (2026-12-19), so the binary registers `allow.members` for
+//! the inspection of a meet that leaves a value neither layer holds.
+//!
+//! Expected values come from configuration.md, not from the core's spec
+//! functions (D77). Where configuration.md does not say which part a layer
+//! played, a test follows the spec's reading in verification.md §2 and
+//! says so ([Q368](../../../docs/open-questions.md#for-the-user)).
 
 use std::path::{Path, PathBuf};
 
@@ -23,7 +30,7 @@ use kyubi_settings::Setting;
 use kyubi_settings::groups::{Media, MediaAutoload};
 use kyubi_settings::schema::{FileFormat, Refusal};
 use kyubi_settings::store::{
-    AccountInfo, Context, FileId, Options, Origin, Place, Role, Settings, SettingsError,
+    AccountInfo, Context, FileId, Inspection, Options, Origin, Place, Role, Settings, SettingsError,
 };
 use serde_json::{Value, json};
 
@@ -55,6 +62,23 @@ pub(crate) struct Features {
     #[setting(merge = "tighten-only", safe = false, tags = ["privacy", "third-party"], restricted)]
     pub calls: bool,
 }
+
+/// An allow-list that a narrower scope may only shrink: the meet is the
+/// intersection (configuration.md, *Safety orders*).
+#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[setting(group = "allow", order = 2)]
+pub(crate) struct Allow {
+    /// The members allowed.
+    #[setting(max_scope = "account", merge = "tighten-only", safe = "subset", tags = ["privacy"])]
+    pub members: std::collections::BTreeSet<String>,
+}
+
+/// A met layer whose own value was not applied (SR-3's clamp): the editor
+/// shows it as "limited".
+const CLAMPED: Role = Role::Met {
+    tightened: false,
+    clamped: true,
+};
 
 const S: &str = "!s:example.org";
 const X: &str = "!x:example.org";
@@ -174,8 +198,40 @@ fn in_account(acct: &str) -> Context<'_> {
     }
 }
 
-/// Worked example 1: a tighten-only setting anchors at the application
-/// file, the profile tightens it, and the account cannot loosen it again.
+fn inspect(settings: &Settings, cx: &Context<'_>, key: &str) -> Inspection {
+    settings
+        .stack(cx)
+        .expect("the stack builds")
+        .inspect(key)
+        .expect("the key inspects")
+}
+
+/// Each layer's origin and role, in application order.
+fn roles(inspection: &Inspection) -> Vec<(Origin, Role)> {
+    inspection
+        .layers
+        .iter()
+        .map(|l| (l.origin.clone(), l.role))
+        .collect()
+}
+
+/// Each layer's origin, condition names and role, in application order.
+fn block_roles(inspection: &Inspection) -> Vec<(Origin, Vec<&'static str>, Role)> {
+    inspection
+        .layers
+        .iter()
+        .map(|l| (l.origin.clone(), l.conditions.clone(), l.role))
+        .collect()
+}
+
+/// Worked example 1 (configuration.md, *The resolution fold*): a
+/// tighten-only setting anchors at the application file, the profile
+/// tightens it, and the account cannot loosen it again. The profile's meet
+/// gives its own value, so it is the layer the value came from, the
+/// inspection's `winner` (configuration.md, *Inspecting a setting*), and
+/// the application is overridden. That the account is reported clamped,
+/// shown as limited, is SR-3's reading, not configuration.md's: its meet
+/// did not change the value (Q368).
 #[test]
 fn example_1_a_narrower_scope_cannot_loosen_a_tighten_only_setting() {
     let dir = config("example-1");
@@ -199,34 +255,20 @@ fn example_1_a_narrower_scope_cannot_loosen_a_tighten_only_setting() {
     account(&mut settings, "acct-a", "private", NetworkPolicy::Direct);
     account(&mut settings, "acct-b", "default", NetworkPolicy::Direct);
     let key = "privacy.url_previews.client_fetch";
-    let stack = settings.stack(&in_account("acct-a")).expect("stack");
-    let inspection = stack.inspect(key).expect("inspects");
+    let inspection = inspect(&settings, &in_account("acct-a"), key);
+    // "The `private` profile says `false`: meet gives `false`. Account A
+    // then says `true`: meet keeps `false`."
     assert_eq!(inspection.value, json!(false));
-    let roles: Vec<(Origin, Role)> = inspection
-        .layers
-        .iter()
-        .map(|l| (l.origin.clone(), l.role))
-        .collect();
     assert_eq!(
-        roles,
+        roles(&inspection),
         [
-            (Origin::Application, Role::Winner),
-            (
-                Origin::Profile("private".to_owned()),
-                Role::Met {
-                    tightened: true,
-                    clamped: false
-                }
-            ),
-            (
-                Origin::Account("acct-a".to_owned()),
-                Role::Met {
-                    tightened: false,
-                    clamped: true
-                }
-            ),
+            (Origin::Application, Role::Overridden),
+            (Origin::Profile("private".to_owned()), Role::Winner),
+            (Origin::Account("acct-a".to_owned()), CLAMPED),
         ]
     );
+    let names: Vec<String> = inspection.layers.iter().map(|l| l.role.name()).collect();
+    assert_eq!(names, ["overridden", "winner", "limited"]);
     // Without the private profile, the application's value stands.
     assert_eq!(value_at(&settings, &in_account("acct-b"), key), json!(true));
 }
@@ -234,7 +276,10 @@ fn example_1_a_narrower_scope_cannot_loosen_a_tighten_only_setting() {
 /// `encryption.receive_from`, a registered tighten-only setting of account
 /// scope (accounts-and-crypto.md, MSC4153): an account's own `cross-signed`
 /// holds in its context while the window keeps the default, and under an
-/// application-wide `cross-signed` an account's `any-device` is clamped.
+/// application-wide `cross-signed` an account's `any-device` is clamped
+/// (configuration.md, *The resolution fold*: an anchored tighten-only
+/// setting takes the meet). The application, whose value stands, is the
+/// winner; the account's clamp is SR-3's reading (Q368).
 #[test]
 fn receive_from_resolves_per_account_and_only_tightens() {
     let key = "encryption.receive_from";
@@ -289,15 +334,194 @@ fn receive_from_resolves_per_account_and_only_tightens() {
         "default",
         NetworkPolicy::Direct,
     );
+    let loose = inspect(&settings, &in_account("acct-loose"), key);
     assert_eq!(
-        value_at(&settings, &in_account("acct-loose"), key),
+        loose.value,
         json!("cross-signed"),
         "an account cannot loosen the application's value"
     );
+    assert_eq!(
+        roles(&loose),
+        [
+            (Origin::Application, Role::Winner),
+            (Origin::Account("acct-loose".to_owned()), CLAMPED),
+        ]
+    );
 }
 
-/// Worked example 2: a space's value reaches a room only through a pinned
-/// binding, and the room's own table wins over it.
+/// `encryption.receive_from` (ordered `cross-signed` ⊑
+/// `cross-signed-or-legacy` ⊑ `any-device`) at the application, the
+/// profile `p` and the account, each case its own configuration directory.
+fn receive_from_case(
+    test: &str,
+    application: &str,
+    profile: &str,
+    account_value: &str,
+) -> Inspection {
+    let dir = config(test);
+    write(
+        &dir,
+        "settings.jsonc",
+        &format!(r#"{{ "encryption.receive_from": "{application}" }}"#),
+    );
+    write(
+        &dir,
+        "profiles/p/settings.yaml",
+        &format!("encryption:\n  receive_from: {profile}\n"),
+    );
+    write(
+        &dir,
+        "accounts/acct-a/settings.toml",
+        &format!("[encryption]\nreceive_from = \"{account_value}\"\n"),
+    );
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-a", "p", NetworkPolicy::Direct);
+    inspect(&settings, &in_account("acct-a"), "encryption.receive_from")
+}
+
+/// A tighten-only setting in three orders of its values. The value in each
+/// is the meet of all three, `cross-signed` (configuration.md, *The
+/// resolution fold*). The layer whose meet gives its own value last is the
+/// winner (configuration.md, *Inspecting a setting*: "layer the value came
+/// from"). The rest are the spec's reading, not configuration.md's (SR-8's
+/// facts of a meet, Q368): a layer clamped earlier stays clamped under a
+/// later winner, and an earlier layer that only limited the value is
+/// overridden by a later winner by a meet.
+#[test]
+fn receive_from_reports_each_layer_in_three_orders() {
+    let acct = || Origin::Account("acct-a".to_owned());
+    let prof = || Origin::Profile("p".to_owned());
+
+    // Application `cross-signed-or-legacy`, profile `any-device`, account
+    // `cross-signed`: the profile's clamp stays under the account's win.
+    let i = receive_from_case(
+        "receive-from-1-2-0",
+        "cross-signed-or-legacy",
+        "any-device",
+        "cross-signed",
+    );
+    assert_eq!(i.value, json!("cross-signed"));
+    assert_eq!(
+        roles(&i),
+        [
+            (Origin::Application, Role::Overridden),
+            (prof(), CLAMPED),
+            (acct(), Role::Winner),
+        ]
+    );
+
+    // The profile and the account swapped: the profile wins by its meet,
+    // and the account is clamped as in worked example 1.
+    let i = receive_from_case(
+        "receive-from-1-0-2",
+        "cross-signed-or-legacy",
+        "cross-signed",
+        "any-device",
+    );
+    assert_eq!(i.value, json!("cross-signed"));
+    assert_eq!(
+        roles(&i),
+        [
+            (Origin::Application, Role::Overridden),
+            (prof(), Role::Winner),
+            (acct(), CLAMPED),
+        ]
+    );
+
+    // Application `any-device`, profile `cross-signed-or-legacy`, account
+    // `cross-signed`: each meet tightens; the profile, which only limited
+    // the value before the account's win, is overridden.
+    let i = receive_from_case(
+        "receive-from-2-1-0",
+        "any-device",
+        "cross-signed-or-legacy",
+        "cross-signed",
+    );
+    assert_eq!(i.value, json!("cross-signed"));
+    assert_eq!(
+        roles(&i),
+        [
+            (Origin::Application, Role::Overridden),
+            (prof(), Role::Overridden),
+            (acct(), Role::Winner),
+        ]
+    );
+}
+
+/// A meet that leaves a value neither layer holds (configuration.md,
+/// *Safety orders*: the meet of an allow-list is the intersection):
+/// application `[a, b, c]`, profile `[b, c, d]` and account `[b]` give
+/// `[b]`. The roles are the spec's reading, not configuration.md's (SR-8's
+/// facts of a meet, Q368): the profile limited the value to `[b, c]` and was
+/// clamped; the account's meet then gives its own value, so the account is
+/// the winner, the application overridden, and the profile stays clamped,
+/// shown as limited.
+#[test]
+fn a_clamp_that_limited_stays_clamped_under_a_later_winner() {
+    let dir = config("allow-subset");
+    write(
+        &dir,
+        "settings.jsonc",
+        r#"{ "allow.members": ["a", "b", "c"] }"#,
+    );
+    write(
+        &dir,
+        "profiles/p/settings.yaml",
+        "allow:\n  members: [b, c, d]\n",
+    );
+    write(
+        &dir,
+        "accounts/acct-a/settings.toml",
+        "[allow]\nmembers = [\"b\"]\n",
+    );
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-a", "p", NetworkPolicy::Direct);
+    let i = inspect(&settings, &in_account("acct-a"), "allow.members");
+    assert_eq!(i.value, json!(["b"]));
+    assert_eq!(
+        roles(&i),
+        [
+            (Origin::Application, Role::Overridden),
+            (Origin::Profile("p".to_owned()), CLAMPED),
+            (Origin::Account("acct-a".to_owned()), Role::Winner),
+        ]
+    );
+    assert_eq!(i.layers[1].role.name(), "limited");
+}
+
+/// A set in another order is the same value (S-11), the spec's reading, not
+/// configuration.md's: an account that holds the application's members in
+/// another order neither limits nor is limited, so the application stays
+/// the winner and the account is overridden.
+#[test]
+fn a_set_in_another_order_is_the_same_value() {
+    let dir = config("allow-order");
+    write(&dir, "settings.jsonc", r#"{ "allow.members": ["a", "b"] }"#);
+    write(
+        &dir,
+        "accounts/acct-a/settings.toml",
+        "[allow]\nmembers = [\"b\", \"a\"]\n",
+    );
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-a", "default", NetworkPolicy::Direct);
+    let i = inspect(&settings, &in_account("acct-a"), "allow.members");
+    assert_eq!(i.value, json!(["a", "b"]));
+    assert_eq!(
+        roles(&i),
+        [
+            (Origin::Application, Role::Winner),
+            (Origin::Account("acct-a".to_owned()), Role::Overridden),
+        ]
+    );
+}
+
+/// Worked example 2 (configuration.md, *The resolution fold*): a space's
+/// value reaches a room only through a pinned binding, and the room's own
+/// table wins over it. The unpinned space's meet keeps the default `false`
+/// for room X, and the editor shows "Limited by: space *X* (untrusted)"
+/// (configuration.md, *The settings UI*); for room Y the pinned space sets
+/// `true` and is the winner until Y's own `false` replaces it, when it is
+/// overridden ("Overridden by").
 #[test]
 fn example_2_an_unpinned_space_cannot_loosen_a_room() {
     let dir = config("example-2");
@@ -320,20 +544,14 @@ fn example_2_an_unpinned_space_cannot_loosen_a_room() {
         },
     };
     let key = "privacy.receipts.public";
-    let x = settings
-        .stack(&at(X))
-        .expect("stack")
-        .inspect(key)
-        .expect("inspects");
+    let x = inspect(&settings, &at(X), key);
     assert_eq!(x.value, json!(false));
-    assert_eq!(x.layers.len(), 1);
+    assert_eq!(roles(&x), [(Origin::Space(S.to_owned()), CLAMPED)]);
     assert!(!x.layers[0].trusted, "S is unpinned for X");
-    let y = settings
-        .stack(&at(Y))
-        .expect("stack")
-        .inspect(key)
-        .expect("inspects");
+    assert_eq!(x.layers[0].role.name(), "limited");
+    let y = inspect(&settings, &at(Y), key);
     assert_eq!(y.value, json!(true));
+    assert_eq!(roles(&y), [(Origin::Space(S.to_owned()), Role::Winner)]);
     assert!(y.layers[0].trusted, "Y pins S");
     // Y's own table says false, and replaces the space's value.
     write(
@@ -344,12 +562,66 @@ fn example_2_an_unpinned_space_cannot_loosen_a_room() {
         ),
     );
     settings.reload().expect("reloads");
-    assert_eq!(value_at(&settings, &at(Y), key), json!(false));
+    let y = inspect(&settings, &at(Y), key);
+    assert_eq!(y.value, json!(false));
+    assert_eq!(
+        roles(&y),
+        [
+            (Origin::Space(S.to_owned()), Role::Overridden),
+            (Origin::Room(Y.to_owned()), Role::Winner),
+        ]
+    );
 }
 
-/// Worked example 3: an untrusted `[dm]` block cannot loosen a
-/// security-ordered setting, a `[public]` block tightens it, and the room's
-/// own table may loosen it.
+/// A case added to worked example 2, the spec's reading, not
+/// configuration.md's (SR-8: a layer that sets the value clears the record
+/// of the layers before it): room X's own table says `false`, so the
+/// unpinned space's clamp is no longer reported, the space is overridden
+/// and X's table is the winner.
+#[test]
+fn example_2_room_xs_own_table_overrides_the_unpinned_space() {
+    let dir = config("example-2-x-own");
+    write(
+        &dir,
+        "accounts/acct-a/settings.yaml",
+        &format!(
+            "spaces:\n  \"{S}\":\n    privacy.receipts.public: true\nrooms:\n  \"{X}\":\n    privacy.receipts.public: false\n"
+        ),
+    );
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-a", "default", NetworkPolicy::Direct);
+    let g = graph();
+    let cx = Context::Account {
+        account: "acct-a",
+        place: Place::Room {
+            id: X,
+            facts: facts(false, JoinRule::Invite),
+            graph: &g,
+        },
+    };
+    let x = inspect(&settings, &cx, "privacy.receipts.public");
+    assert_eq!(x.value, json!(false));
+    assert_eq!(
+        roles(&x),
+        [
+            (Origin::Space(S.to_owned()), Role::Overridden),
+            (Origin::Room(X.to_owned()), Role::Winner),
+        ]
+    );
+    assert!(!x.layers[0].trusted, "S is unpinned for X");
+}
+
+/// Worked example 3 (configuration.md, *The resolution fold*): an untrusted
+/// `[dm]` block cannot loosen a security-ordered setting, a `[public]`
+/// block tightens it, and the room's own table may loosen it. A block that
+/// does not hold is inactive (configuration.md, *The initial set*), and
+/// `[dm]` applies before `[public]` (*Ordering*). In a public room the
+/// `[public]` block's meet gives its own value, so it is the winner
+/// (*Inspecting a setting*). That the `[dm]` block is reported clamped
+/// where it holds is SR-3's reading (Q368); that the room table's `all`
+/// leaves it overridden, not clamped, is SR-8's (a layer that sets the
+/// value clears the record of the layers before it), which fits
+/// "Overridden by: room, `[dm]` in account" (*Ordering*).
 #[test]
 fn example_3_condition_blocks_only_tighten_when_untrusted() {
     let dir = config("example-3");
@@ -375,19 +647,89 @@ fn example_3_condition_blocks_only_tighten_when_untrusted() {
         },
     };
     let key = "privacy.media.autoload";
+    let acct = || Origin::Account("acct-a".to_owned());
+
+    // "`[dm]` is untrusted, so meet keeps `joined`", in a direct chat that
+    // is not public.
     let dm = facts(true, JoinRule::Invite);
+    let d1 = inspect(&settings, &at("!d1:example.org", dm), key);
+    assert_eq!(d1.value, json!("joined"));
     assert_eq!(
-        value_at(&settings, &at("!d1:example.org", dm), key),
-        json!("joined")
+        block_roles(&d1),
+        [
+            (acct(), vec!["dm"], CLAMPED),
+            (acct(), vec!["public"], Role::Inactive),
+        ]
     );
+
+    // "meet gives `never` in public rooms": a public room that is not a
+    // direct chat.
     let public = facts(false, JoinRule::Public);
+    let p = inspect(&settings, &at("!p:example.org", public), key);
+    assert_eq!(p.value, json!("never"));
     assert_eq!(
-        value_at(&settings, &at("!p:example.org", public), key),
-        json!("never")
+        block_roles(&p),
+        [
+            (acct(), vec!["dm"], Role::Inactive),
+            (acct(), vec!["public"], Role::Winner),
+        ]
     );
+    assert!(!p.layers[1].trusted, "`[public]` is untrusted");
+
+    // "the user sets `all` in that room's table, which is trusted".
+    let d2 = inspect(&settings, &at("!d2:example.org", dm), key);
+    assert_eq!(d2.value, json!("all"));
     assert_eq!(
-        value_at(&settings, &at("!d2:example.org", dm), key),
-        json!("all")
+        block_roles(&d2),
+        [
+            (acct(), vec!["dm"], Role::Overridden),
+            (acct(), vec!["public"], Role::Inactive),
+            (
+                Origin::Room("!d2:example.org".to_owned()),
+                vec![],
+                Role::Winner
+            ),
+        ]
+    );
+    assert!(d2.layers[2].trusted, "the room's own table is trusted");
+}
+
+/// A case added to worked example 3, in a public direct chat, where both
+/// blocks hold: the `[public]` block's meet gives `never` and it is the
+/// winner (configuration.md, *Inspecting a setting*); the `[dm]` block,
+/// whose `all` was not applied, is reported clamped, SR-3's reading, not
+/// configuration.md's (Q368).
+#[test]
+fn example_3_in_a_public_direct_chat() {
+    let dir = config("example-3-public-dm");
+    write(
+        &dir,
+        "accounts/acct-a/settings.jsonc",
+        r#"{
+  "[dm]": { "privacy.media.autoload": "all" },
+  "[public]": { "privacy.media.autoload": "never" }
+}"#,
+    );
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-a", "default", NetworkPolicy::Direct);
+    let g = SpaceGraph { rooms: Vec::new() };
+    let cx = Context::Account {
+        account: "acct-a",
+        place: Place::Room {
+            id: "!pd:example.org",
+            facts: facts(true, JoinRule::Public),
+            graph: &g,
+        },
+    };
+    let i = inspect(&settings, &cx, "privacy.media.autoload");
+    assert_eq!(i.value, json!("never"));
+    let acct = || Origin::Account("acct-a".to_owned());
+    assert_eq!(
+        block_roles(&i),
+        [
+            (acct(), vec!["dm"], CLAMPED),
+            (acct(), vec!["public"], Role::Winner),
+        ]
     );
 }
 
@@ -550,6 +892,71 @@ fn a_profile_inherits_through_extends() {
         settings.stack(&in_account("acct-unknown")),
         Err(SettingsError::UnknownAccount)
     ));
+}
+
+/// "The profile named `default` always exists; its file is optional"
+/// (configuration.md, *Profiles*): a profile that extends `default` when no
+/// `default` file exists sits on it, since its base is not missing, and
+/// takes its own values over the application's.
+#[test]
+fn a_profile_extends_the_default_profile_without_its_file() {
+    let dir = config("extends-default");
+    write(&dir, "settings.toml", "[composer]\nsend_key = \"enter\"\n");
+    write(
+        &dir,
+        "profiles/work/settings.jsonc",
+        r#"{ "extends": "default", "composer.send_key": "ctrl-enter" }"#,
+    );
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-a", "work", NetworkPolicy::Direct);
+    assert_eq!(settings.profile_chain("work"), ["default", "work"]);
+    assert_eq!(settings.profile_chain("default"), ["default"]);
+    let i = inspect(&settings, &in_account("acct-a"), "composer.send_key");
+    assert_eq!(i.value, json!("ctrl-enter"));
+    assert_eq!(
+        roles(&i),
+        [
+            (Origin::Application, Role::Overridden),
+            (Origin::Profile("work".to_owned()), Role::Winner),
+        ]
+    );
+}
+
+/// "`default` may not have `extends`" (configuration.md, *extends
+/// chains*). What a `default` file that names a base does is the spec's
+/// reading, not configuration.md's (SR-16): the base is never followed, so
+/// `default` is the root of every chain it is in, and a value only the base
+/// sets reaches neither an account in `default` nor one in a profile that
+/// extends `default`.
+#[test]
+fn the_default_profile_never_takes_a_base() {
+    let dir = config("default-extends");
+    write(
+        &dir,
+        "profiles/base/settings.toml",
+        "[composer]\nsend_key = \"ctrl-enter\"\n",
+    );
+    write(
+        &dir,
+        "profiles/default/settings.jsonc",
+        r#"{ "extends": "base" }"#,
+    );
+    write(
+        &dir,
+        "profiles/work/settings.jsonc",
+        r#"{ "extends": "default" }"#,
+    );
+    let mut settings = load(&dir);
+    account(&mut settings, "acct-d", "default", NetworkPolicy::Direct);
+    account(&mut settings, "acct-w", "work", NetworkPolicy::Direct);
+    assert_eq!(settings.profile_chain("default"), ["default"]);
+    assert_eq!(settings.profile_chain("work"), ["default", "work"]);
+    assert_eq!(settings.profile_chain("base"), ["base"]);
+    for acct in ["acct-d", "acct-w"] {
+        let i = inspect(&settings, &in_account(acct), "composer.send_key");
+        assert!(i.layers.is_empty(), "the base's value does not apply");
+        assert_eq!(i.value, i.default);
+    }
 }
 
 /// Tails detected: the derived policy value pins `network.require_tor`.

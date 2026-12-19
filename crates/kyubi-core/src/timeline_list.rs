@@ -1677,12 +1677,30 @@ impl PageWatch {
             old(self)@.outstanding ==> !ask,
             !ask ==> final(self)@ == old(self)@,
     {
-        // A stub (D71): the verus-prover writes the body. It asks for
-        // nothing and leaves the watch, which the contract refuses
-        // wherever a page is due. It reads the watch and its arguments so
-        // that the build without Verus has none unused.
-        let _ = (&self.outstanding, &self.start_reached, rows, seen);
-        false
+        let len = rows.len();
+        let visible_near = match seen.first_visible {
+            Some(place) => rests_between(rows, 0, place) < PAGE_THRESHOLD,
+            None => false,
+        };
+        let selected_near = match seen.selected {
+            Some(place) => rests_between(rows, 0, place) < PAGE_THRESHOLD,
+            None => false,
+        };
+        proof {
+            if let Some(place) = seen.first_visible {
+                lemma_tl11_near_a_place(rows@, place);
+            }
+            if let Some(place) = seen.selected {
+                lemma_tl11_near_a_place(rows@, place);
+            }
+        }
+        let ask = !self.outstanding && !self.start_reached && 0 < len && (visible_near
+            || selected_near);
+        if ask {
+            self.outstanding = true;
+            self.stale = false;
+        }
+        ask
     }
 
     /// Notes the actor's answer to a request for older rows, and says
@@ -2482,6 +2500,10 @@ pub proof fn lemma_tl11_a_page_is_asked_near_the_start(
             PageSeen { first_visible: Some(place), selected: None },
         ),
 {
+    lemma_tl11_near_a_place(rows, place);
+    if place <= later {
+        lemma_tl15_split(rows, 0, place as int, later as int);
+    }
 }
 
 /// TL-11, in values: the cases of the audit of 2026-12-16 (C-1) and the
@@ -2593,6 +2615,38 @@ pub proof fn lemma_tl11_cases()
             &&& spec_page_step(idle, joined, seen(None, Some(22))) == idle
         }),
 {
+    let joined = Seq::new(
+        32,
+        |i: int|
+            ListRow {
+                key: i as u64,
+                kind: if i < 12 {
+                    RowKind::Other
+                } else {
+                    RowKind::Message
+                },
+            },
+    );
+    let paged = Seq::new(
+        40,
+        |i: int|
+            ListRow {
+                key: i as u64,
+                kind: if i < 20 {
+                    RowKind::Other
+                } else {
+                    RowKind::Message
+                },
+            },
+    );
+    let blank = Seq::new(30, |i: int| ListRow { key: i as u64, kind: RowKind::Other });
+    let messages = Seq::new(40, |i: int| ListRow { key: i as u64, kind: RowKind::Message });
+    let twelve = Seq::new(12, |i: int| ListRow { key: i as u64, kind: RowKind::Message });
+    lemma_tl11_count_a_run_everywhere(joined, 12, 32);
+    lemma_tl11_count_a_run_everywhere(paged, 20, 40);
+    lemma_tl11_count_a_run_everywhere(blank, 0, 0);
+    lemma_tl11_count_a_run_everywhere(messages, 0, 40);
+    lemma_tl11_count_a_run_everywhere(twelve, 0, 12);
 }
 
 /// TL-11, beside the moves (relational, against `spec_move`): "`g g` ...
@@ -2628,6 +2682,23 @@ pub proof fn lemma_tl11_the_oldest_row_asks(
         spec_move(rows, selected, screen, Move::Oldest) is None && forall|p: usize| #[trigger]
             spec_page_due(watch, rows, PageSeen { first_visible: Some(p), selected: None })),
 {
+    lemma_tl5_rest_from(rows, 0);
+    if let Some(at) = spec_move(rows, selected, screen, Move::Oldest) {
+        lemma_tl15_none(rows, 0, at);
+    }
+    if let Some(at) = spec_selected_place(rows, selected) {
+        if let Some(key) = selected {
+            lemma_tl4_place_among_the_first(rows, key, rows.len());
+        }
+        lemma_tl5_rest_before(rows, at);
+        lemma_tl15_none(rows, 0, at);
+    }
+    if 0 < rows.len() && (forall|i: int| 0 <= i < rows.len() ==> !spec_rests(rows, i)) {
+        assert forall|p: usize| #[trigger]
+            spec_page_due(watch, rows, PageSeen { first_visible: Some(p), selected: None }) by {
+            lemma_tl15_none(rows, 0, p as int);
+        }
+    }
 }
 
 /// TL-12. One request at a time. A step that asks leaves a request
@@ -2728,6 +2799,26 @@ pub proof fn lemma_tl19_cases()
             &&& !spec_steps_again(asked, PageOutcome::Failed)
         }),
 {
+    let message = |i: int| ListRow { key: i as u64, kind: RowKind::Message };
+    let before = Seq::new(30, message);
+    let six = Seq::new(36, message);
+    let twenty = Seq::new(50, message);
+    let joins = Seq::new(
+        50,
+        |i: int|
+            ListRow {
+                key: i as u64,
+                kind: if i < 20 {
+                    RowKind::Other
+                } else {
+                    RowKind::Message
+                },
+            },
+    );
+    lemma_tl11_count_a_run_everywhere(before, 0, 30);
+    lemma_tl11_count_a_run_everywhere(six, 0, 36);
+    lemma_tl11_count_a_run_everywhere(twenty, 0, 50);
+    lemma_tl11_count_a_run_everywhere(joins, 20, 50);
 }
 
 /// TL-19 (D82). A loaded page steps the watch again. The answer says so
@@ -2814,6 +2905,70 @@ pub proof fn lemma_tl13_nothing_is_asked_past_the_start(
             spec_page_step(watch, rows, seen),
             PageOutcome::Loaded { reached_start: true },
         ).start_reached),
+{
+}
+
+/// The bodies of `spec_fits`, `spec_carried` and `spec_applied`, case by
+/// case, for proofs in other modules, which do not see them: AN-9's replay
+/// (`announce::rows`) is stated against them.
+pub(crate) proof fn lemma_tl2_tl3_bodies(len: usize, list: Seq<u64>, diff: ListDiff, rows: Seq<u64>)
+    ensures
+        spec_fits(len, diff) == (match diff {
+            ListDiff::Append { count } => len + count <= usize::MAX,
+            ListDiff::PushFront | ListDiff::PushBack => len < usize::MAX,
+            ListDiff::Insert { index } => index <= len && len < usize::MAX,
+            ListDiff::Set { index } | ListDiff::Remove { index } => index < len,
+            ListDiff::Clear
+            | ListDiff::PopFront
+            | ListDiff::PopBack
+            | ListDiff::Truncate { .. }
+            | ListDiff::Reset { .. } => true,
+        }),
+        spec_carried(diff, rows) == (match diff {
+            ListDiff::Append { count } | ListDiff::Reset { count } => rows.len() == count,
+            ListDiff::PushFront
+            | ListDiff::PushBack
+            | ListDiff::Insert { .. }
+            | ListDiff::Set { .. } => rows.len() == 1,
+            ListDiff::Clear
+            | ListDiff::PopFront
+            | ListDiff::PopBack
+            | ListDiff::Remove { .. }
+            | ListDiff::Truncate { .. } => rows.len() == 0,
+        }),
+        spec_applied(list, diff, rows) == (match diff {
+            ListDiff::Append { .. } | ListDiff::PushBack => list + rows,
+            ListDiff::Clear => Seq::empty(),
+            ListDiff::PushFront => rows + list,
+            ListDiff::PopFront => if list.len() == 0 {
+                list
+            } else {
+                list.subrange(1, list.len() as int)
+            },
+            ListDiff::PopBack => if list.len() == 0 {
+                list
+            } else {
+                list.subrange(0, list.len() - 1)
+            },
+            ListDiff::Insert { index } => list.subrange(0, index as int) + rows + list.subrange(
+                index as int,
+                list.len() as int,
+            ),
+            ListDiff::Set { index } => list.subrange(0, index as int) + rows + list.subrange(
+                index + 1,
+                list.len() as int,
+            ),
+            ListDiff::Remove { index } => list.subrange(0, index as int) + list.subrange(
+                index + 1,
+                list.len() as int,
+            ),
+            ListDiff::Truncate { length } => if length >= list.len() {
+                list
+            } else {
+                list.subrange(0, length as int)
+            },
+            ListDiff::Reset { .. } => rows,
+        }),
 {
 }
 
@@ -2979,6 +3134,131 @@ proof fn lemma_tl15_past_the_list(rows: Seq<ListRow>, from: int, mid: int, to: i
 {
     if mid < to {
         lemma_tl15_past_the_list(rows, from, mid, to - 1);
+    }
+}
+
+/// TL-11. One place, near the start or not: with no row the selection may
+/// rest on before it, and among the first ten, it is near; past ten such
+/// rows it is not; where the selection may rest on every row, it is near
+/// exactly among the first ten; and past the end of a list of fewer than
+/// ten rows it is near.
+proof fn lemma_tl11_near_a_place(rows: Seq<ListRow>, place: usize)
+    ensures
+        (forall|i: int| 0 <= i < place ==> !spec_rests(rows, i)) ==> spec_place_near_start(
+            rows,
+            place,
+        ),
+        place < PAGE_THRESHOLD ==> spec_place_near_start(rows, place),
+        (forall|i: int| 0 <= i < PAGE_THRESHOLD ==> spec_rests(rows, i)) && PAGE_THRESHOLD <= place
+            ==> !spec_place_near_start(rows, place),
+        (forall|i: int| 0 <= i < rows.len() ==> spec_rests(rows, i)) && place <= rows.len() ==> (
+        spec_place_near_start(rows, place) <==> place < PAGE_THRESHOLD),
+        rows.len() < PAGE_THRESHOLD && rows.len() <= place ==> spec_place_near_start(rows, place),
+{
+    lemma_tl15_none(rows, 0, place as int);
+    lemma_tl15_all(rows, 0, place as int);
+    if PAGE_THRESHOLD <= place {
+        lemma_tl15_split(rows, 0, PAGE_THRESHOLD as int, place as int);
+        lemma_tl15_all(rows, 0, PAGE_THRESHOLD as int);
+    }
+    if rows.len() <= place {
+        lemma_tl15_past_the_list(rows, 0, rows.len() as int, place as int);
+        lemma_tl15_all(rows, 0, rows.len() as int);
+    }
+}
+
+/// TL-11, TL-20, for the cases in values: in a list whose rows the
+/// selection may rest on are exactly those from `a` up to `b`, a range
+/// counts the places it shares with them.
+proof fn lemma_tl11_count_a_run(rows: Seq<ListRow>, a: int, b: int, from: int, to: int)
+    requires
+        0 <= a <= b <= rows.len(),
+        forall|i: int| 0 <= i < rows.len() ==> (spec_rests(rows, i) <==> a <= i < b),
+    ensures
+        spec_rests_between(rows, from, to) == ({
+            let lo = if a < from {
+                from
+            } else {
+                a
+            };
+            let hi = if b < to {
+                b
+            } else {
+                to
+            };
+            if lo < hi {
+                hi - lo
+            } else {
+                0
+            }
+        }),
+    decreases to - from,
+{
+    if from < to {
+        lemma_tl11_count_a_run(rows, a, b, from, to - 1);
+    }
+}
+
+/// TL-11, TL-20, for the cases in values: a list of messages from `a` up to
+/// `b` and membership changes elsewhere counts, in any range, the places it
+/// shares with the messages.
+proof fn lemma_tl11_count_a_run_everywhere(rows: Seq<ListRow>, a: int, b: int)
+    requires
+        0 <= a <= b <= rows.len(),
+        forall|i: int|
+            0 <= i < rows.len() ==> (#[trigger] rows[i]).kind == (if a <= i < b {
+                RowKind::Message
+            } else {
+                RowKind::Other
+            }),
+    ensures
+        forall|from: int, to: int| #[trigger]
+            spec_rests_between(rows, from, to) == ({
+                let lo = if a < from {
+                    from
+                } else {
+                    a
+                };
+                let hi = if b < to {
+                    b
+                } else {
+                    to
+                };
+                if lo < hi {
+                    hi - lo
+                } else {
+                    0
+                }
+            }),
+{
+    crate::key_pool::lemma_ks35_the_selection_rests_on_the_rows_that_are_drawn(RowKind::Message);
+    assert forall|i: int| 0 <= i < rows.len() implies (#[trigger] spec_rests(rows, i)) <==> (a <= i
+        < b) by {
+        assert(rows[i].kind == (if a <= i < b {
+            RowKind::Message
+        } else {
+            RowKind::Other
+        }));
+    }
+    assert forall|from: int, to: int| #[trigger]
+        spec_rests_between(rows, from, to) == ({
+            let lo = if a < from {
+                from
+            } else {
+                a
+            };
+            let hi = if b < to {
+                b
+            } else {
+                to
+            };
+            if lo < hi {
+                hi - lo
+            } else {
+                0
+            }
+        }) by {
+        lemma_tl11_count_a_run(rows, a, b, from, to);
     }
 }
 

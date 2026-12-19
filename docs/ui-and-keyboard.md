@@ -1021,8 +1021,9 @@ nested, not an arena, so files are readable:
     [verification.md](verification.md#1-workspace-and-layout-tree)).
     Links with an end in a replaced region are dropped. Focus and `mru`
     entries that pointed into it are dropped too, and focus falls back
-    to the first remaining `mru` entry, else the centre's first group.
-    It returns the workspace and a report: which case was taken (as
+    to the first remaining `mru` entry that is not in a hidden dock,
+    else the centre's first group; the group it falls to heads `mru`. It
+    returns the workspace and a report: which case was taken (as
     written, merged, merged without links and focus history, the
     fallback alone, or a start panel), the rejected regions with their
     reasons, and the indices of the dropped links, focus history entries
@@ -1228,9 +1229,12 @@ reconciles the trees into GPUI entities each frame they change.
    for new panels from their specs through `kyubi-ui`'s registry of view
    kinds. It releases removed ones after the view's `on_close` hook has
    saved its draft. Then it calls `cx.notify()`.
-2. `render` asks the core's `dock_extents` which docks are drawn and at
-   what size, converts their text units to pixels, and lays out the
-   shown side docks at full height, the bottom dock between them and the
+2. While `zoomed` is set, `render` draws that tab group alone over the
+   whole window, wherever its region, and walks no region's tree;
+   `dock_extents` then draws no dock ([Zoom](#zoom)). Otherwise `render`
+   asks the core's `dock_extents` which docks are drawn and at what
+   size, converts their text units to pixels, and lays out the shown
+   side docks at full height, the bottom dock between them and the
    centre in the rest. Auto-hide and overlaid docks are drawn over the
    centre's edge only while the workspace's `focus` is in them. Then it
    walks each drawn region's tree from `root`. A split becomes a flex
@@ -1571,7 +1575,11 @@ in `src/window.rs`. kyubi cannot change it. The timeout is not armed for
 every pending sequence. It is armed only when one of these holds:
 
 - the keystrokes typed so far are themselves a complete binding, so GPUI
-  must decide between the short and the long binding;
+  must decide between the short and the long binding. This holds only
+  when the long binding was bound after the winning short one: for one
+  bound before it, the sequence is not pending, GPUI runs the short
+  binding at once and the long one can never be typed
+  (`Keymap::bindings_for_input` in `src/keymap.rs`, read 2026-12-19);
 - the focused element's input handler accepts text and the keystroke has
   a character (`key_char`), so the character must eventually be typed;
 - the pending input is a lone modifier key;
@@ -3082,7 +3090,10 @@ context = "Timeline && !Input"
   ([configuration.md](configuration.md)).
 - **Profiles.** A profile may carry `profiles/<name>/keymap.*`, layered
   after the user file (proposed; [configuration.md](configuration.md)
-  owns the profile scope).
+  owns the profile scope). Whether a profile's binding over one of the
+  user file is a clash or an override, and how one GPUI keymap serves
+  windows of different profiles, is
+  [Q366](open-questions.md#for-the-user).
 
 The **keymap editor** view lists every binding with its source layer,
 context and action, edits the user file losslessly, and shows the
@@ -3138,8 +3149,26 @@ bindings against the context stacks it actually produces instead:
 2. For every stack and every keystroke sequence that appears in the
    keymap, the checker calls
    `Keymap::bindings_for_input(sequence, stack)`, which returns the
-   winning bindings and whether the sequence is also pending (a prefix
-   of a longer binding).
+   winning bindings and whether the sequence is also pending, and
+   `Keymap::possible_next_bindings_for_input(sequence, stack)`, which
+   returns the longer bindings it starts that dispatch would run for
+   their full keystrokes (not one that a `false` or `unbind` entry
+   disables at its full length). The pending flag alone does not say
+   that the sequence is a prefix: `gpui-pre` 0.3.14 sets it only for a
+   longer binding bound after the winning complete one, and clears it
+   again for a `false` or `unbind` entry of the same keystrokes bound
+   later and enabled in the stack, whatever its depth or action. Where
+   the flag is not set for a longer binding that dispatch would run (one
+   bound before the winning one, or one whose flag such a later entry
+   cleared), GPUI runs the complete binding at once and the longer one
+   can never be typed; only the second call lists it (`src/keymap.rs`,
+   read 2026-12-19). From `Keymap::bindings()` the checker also lists,
+   by place, each binding other than a `false` or `unbind` entry whose
+   predicate matches the stack, or which has none, and whose keystrokes
+   are the sequence, or start with it and are longer, in the keymap's
+   order. These say which binding set the pending flag when the second
+   call omits it, and which bindings a `false` or `unbind` entry took
+   out of the matches.
 3. `kyubi-ui` converts those results, with each binding's source layer,
    into plain data. A `kyubi-core` function classifies them into the
    findings and severities below (D15). Evaluating GPUI's predicates
@@ -3149,13 +3178,13 @@ bindings against the context stacks it actually produces instead:
 |---|---|---|
 | Two bindings for the same keys in the same stack from the same layer, different actions | error | warning |
 | A user binding overriding a default | — | info |
-| A sequence that is both complete and a prefix in some stack (arms the 1 s timeout) | error | warning |
+| A sequence that is both complete and a prefix in some stack (arms the 1 s timeout, or, where GPUI does not wait for the longer binding, makes it unreachable) | error | warning |
 | A printable first keystroke reachable in a stack containing `Input` | error | warning ("typing … will run …") |
 | A sequence of two or more keystrokes, chord prefixes included, reachable in a stack containing `Input` | error | warning ("`ctrl-w` in a text field will wait for the next key, and the letters typed next run …") |
 | An unknown action, or arguments that fail the action's schema | error | error (entry skipped) |
 | A deprecated action name | error | warning naming the replacement |
 | A chord the OS reserves (for example `alt-f4` and `alt-space` on Windows, `cmd-space` and `cmd-tab` on macOS, `ctrl-space` for IME switching) | error | warning |
-| An action bound only in stacks where no view handles it | warning | warning |
+| An action bound only in stacks where no view handles it (a `false` or `unbind` entry, and a binding one disables wherever it applies, are none; a binding disabled in some stacks: [Q375](open-questions.md#for-the-user)) | warning | warning |
 
 A unit test runs the checker over the defaults plus every feature module
 and fails on any error. The keymap editor runs it on every user edit.
@@ -3244,14 +3273,22 @@ makes the `ListState` calls they return.
 **Back-pagination.** The `ListState` scroll handler runs inside the
 list's `RefCell` borrow (`gpui-pre` 0.3.14 `src/elements/list.rs`,
 `StateInner::scroll`), so calling `logical_scroll_top()` or any other
-`ListState` method there panics. The handler reads only the
-`ListScrollEvent`'s `visible_range`. When `visible_range.start` is
-within 10 items of the oldest loaded item, the panel sends one paginate
-command to its account actor (`paginate_backwards(20)` on the SDK side),
-with at most one request in flight. Anything that must touch the
-`ListState` in response is deferred with `cx.defer`. The trigger
-(visible range, loaded count and in-flight flag in, paginate or not out)
-is a `kyubi-core` decision.
+`ListState` method there panics. The handler reads nothing from the
+list. The panel steps after each layout of its list that changed what it
+draws, and takes the first row on screen from the rows that layout drew
+in its view. Requests that one frame's steps ask of several accounts go
+out one after another, with the core's fan-out gaps (D11).
+`logical_scroll_top()` is not used for it: at the end of a list aligned
+to the bottom it answers the list's length, no row on screen. When fewer
+than 10 rows the selection may rest on stand before the first row on
+screen or before the selected row, the panel sends one paginate command
+to its account actor (`paginate_backwards(20)` on the SDK side), with at
+most one request in flight. Rows nothing draws, and other rows the
+selection skips, are not counted (amended 2026-12-19 after the audit's
+C-1 and C-2, which had "within 10 items of the oldest loaded item" stop
+on them). The trigger (the rows, the first row on screen, the selected
+row and the in-flight flag in, paginate or not out) is a `kyubi-core`
+decision.
 
 *Specified and verified, 2026-12-07:* the mapping, the selection's moves
 and its place after a batch, and the trigger are
@@ -3405,9 +3442,11 @@ handling, and stable accessibility IDs.
   `alt` text shows. Any image fetch goes through the account actor.
 
 - **Limits.** Nesting is capped at 32 levels, with deeper content
-  flattened into its parent block. Each event's output is also capped by
-  two constants (**proposed**), the per-event limits of the sanitizer's
-  HS-5 property
+  flattened into its parent block. The last level is kept for a spoiler,
+  so that a spoiler nested that deep stays one and its text is never
+  flattened out of it (2026-12-19; verification.md HS-4, HS-9). Each
+  event's output is also capped by two constants (**proposed**), the
+  per-event limits of the sanitizer's HS-5 property
   ([verification.md](verification.md#16-rich-text-sanitizer)):
 
   | Constant | Value | What it counts |
@@ -3468,10 +3507,14 @@ handling, and stable accessibility IDs.
 
 - **Fallback.** Without `formatted_body`, or when sanitizing leaves
   nothing, `body` is shown as plain text with URLs detected. Received
-  plain text is not parsed as Markdown.
+  plain text is not parsed as Markdown. "Leaves nothing" is read as
+  nothing to draw: no text but white space, no image and no rule, so
+  `<p></p>` or a paragraph that held only a remote image shows `body`
+  (2026-12-19; verification.md HS-8,
+  [Q367](open-questions.md#for-the-user)).
 
 - **Verification and testing.** The sanitizer's properties are proved in
-  `kyubi-core` (HS-1 to HS-8): no output contains a disallowed
+  `kyubi-core` (HS-1 to HS-9): no output contains a disallowed
   construct, nesting never exceeds 32, the output stays within
   `RICH_TEXT_MAX_SPANS` and `RICH_TEXT_MAX_TEXT`, and its size is
   bounded by a linear function of the input size. The HTML parser in

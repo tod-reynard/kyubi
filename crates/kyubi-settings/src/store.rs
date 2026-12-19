@@ -312,8 +312,10 @@ impl Origin {
 
 impl Role {
     /// The role's name: `winner`, `limited`, `met`, `merged`, `overridden`,
-    /// `ignored:<code>` or `inactive`. `limited` is a meet that made the
-    /// result safer or was clamped (configuration.md's "Limited by").
+    /// `ignored:<code>` or `inactive`. `limited` is a met layer whose meet
+    /// changed the value or whose own value was clamped (configuration.md's
+    /// "Limited by"). A layer whose meet gave its own value is the winner
+    /// and is named `winner`, not `limited`, until Q368 is answered.
     pub fn name(self) -> String {
         match self {
             Self::Winner => "winner".to_owned(),
@@ -350,11 +352,14 @@ pub struct Resolved {
 /// The part a layer played, from the core's report (SR-8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
-    /// The value came from this layer.
+    /// The value came from this layer: it set the value, or its meet gave
+    /// its own value. The core's flag for a winner by a meet is not carried
+    /// until Q368 is answered, so such a winner is shown as the winner.
     Winner,
-    /// The layer's value was met with the result.
+    /// The layer's value was met with the result, and the layer is not the
+    /// winner.
     Met {
-        /// It made the result safer ("Limited by").
+        /// Its meet changed the value ("Limited by").
         tightened: bool,
         /// It would have loosened the result and was not applied in full.
         clamped: bool,
@@ -1421,7 +1426,7 @@ impl ContextStack<'_> {
 
 fn role(role: core::Role) -> Role {
     match role {
-        core::Role::Winner => Role::Winner,
+        core::Role::Winner { .. } => Role::Winner,
         core::Role::Met { tightened, clamped } => Role::Met { tightened, clamped },
         core::Role::Merged => Role::Merged,
         core::Role::Overridden => Role::Overridden,

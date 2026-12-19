@@ -33,8 +33,8 @@ use futures_util::StreamExt as _;
 use matrix_sdk::Client;
 use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId};
 use matrix_sdk_ui::timeline::{
-    EncryptedMessage, Timeline, TimelineBuilder, TimelineEventFocusThreadMode, TimelineFocus,
-    TimelineItem, TimelineReadReceiptTracking,
+    Timeline, TimelineBuilder, TimelineEventFocusThreadMode, TimelineFocus, TimelineItem,
+    TimelineReadReceiptTracking,
 };
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -43,7 +43,7 @@ use tracing::Instrument as _;
 use super::actor::{AccountEvent, BusyGuard, PAGE, PageAnswer};
 use super::rows::{self, Keys, RoomKey, RowKey, TimelineRow};
 use super::threads::ThreadKey;
-use crate::key_pool::{Ask, Seat};
+use crate::key_pool::{self, Seat};
 use crate::log_events;
 
 /// The row keys of an event-focused timeline are made in a key space of
@@ -301,40 +301,22 @@ impl Forward {
     /// Converts an item with what the key pool holds for it (D46), as the
     /// room timeline's forwarder does.
     fn convert(&self, item: &Arc<TimelineItem>) -> TimelineRow {
-        let mark = self
+        let pool = self
             .seat
             .as_ref()
-            .and_then(|seat| seat.mark(item.as_event()?.event_id()?));
-        rows::row(&self.keys, self.room, self.generation, item, mark)
+            .and_then(|seat| seat.entry(item.as_event()?.event_id()?));
+        rows::row(&self.keys, self.room, self.generation, item, pool)
     }
 
     /// Tells the pool's asker how an event stands in the account's own
-    /// client, as the room timeline's forwarder does: undecryptable, with
-    /// its Megolm session if it names one, or not (any longer). The asker
-    /// asks the core which undecryptable events the pool takes.
+    /// client, as the room timeline's forwarder does ([`Seat::report`]):
+    /// a row of an event-focused panel is seen as a row of the room's own
+    /// timeline is. The asker asks the core which undecryptable events the
+    /// pool takes.
     fn report(&self, item: &Arc<TimelineItem>) {
-        let Some(seat) = &self.seat else { return };
-        let Some(event) = item.as_event() else { return };
-        let Some(event_id) = event.event_id() else {
-            return;
-        };
-        let ask = match event.content().as_unable_to_decrypt() {
-            Some(encrypted) => Ask::Seen {
-                room: self.room_id.clone(),
-                event: event_id.to_owned(),
-                session: match encrypted {
-                    EncryptedMessage::MegolmV1AesSha2 { session_id, .. } => {
-                        Some(session_id.clone())
-                    }
-                    _ => None,
-                },
-                sender: event.sender().to_owned(),
-            },
-            None => Ask::Decrypted {
-                event: event_id.to_owned(),
-            },
-        };
-        let _sent = seat.asks().send(ask);
+        if let Some(seat) = &self.seat {
+            seat.report(&self.room_id, item);
+        }
     }
 
     /// The row of the event the timeline is focused on, once loaded.
@@ -377,15 +359,20 @@ impl Forward {
         items: Vector<Arc<TimelineItem>>,
         stream: impl futures_util::Stream<Item = Vec<VectorDiff<Arc<TimelineItem>>>>,
     ) {
+        // What the key pool shows for the rows changes when another account
+        // of the profile decrypts one (D46).
+        // Subscribed before the first item is reported: a request to
+        // report again sent after that report and before a later
+        // subscription would be lost, and a change to what the pool holds
+        // sent after a row is converted would leave it stale.
+        let mut pool_changes = self.seat.as_ref().map(Seat::changes);
+        let mut reports = self.seat.as_ref().map(Seat::reports);
         let mut mirror = items;
         let mut shown: Vector<TimelineRow> = mirror.iter().map(|i| self.convert(i)).collect();
         for item in &mirror {
             self.report(item);
         }
         let target = self.target_row(&mirror, &shown);
-        // What the key pool shows for the rows changes when another account
-        // of the profile decrypts one (D46).
-        let mut pool_changes = self.seat.as_ref().map(Seat::changes);
         if !self.send(FocusEvent::Rows {
             focus: self.focus,
             rows: shown.iter().cloned().collect(),
@@ -431,6 +418,15 @@ impl Forward {
                     let event = FocusEvent::Timeline { focus: self.focus, diffs: out, target };
                     if !self.send(event) {
                         break;
+                    }
+                }
+                again = key_pool::report_again(&mut reports) => {
+                    // The account's own client may be read again (KS-45):
+                    // every item is reported afresh.
+                    if again {
+                        for item in &mirror {
+                            self.report(item);
+                        }
                     }
                 }
             }

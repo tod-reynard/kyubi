@@ -26,68 +26,86 @@
 //! are one event, two panels that hold one event, and what a fresh number
 //! a panel holds opens.
 //!
+//! Every list here is of messages, rows the selection may rest on, so the
+//! count of TL-20 as amended on 2026-12-19 (rows the selection may rest on,
+//! reading 37, which Q370 keeps open) is the count of rows, as it was.
+//!
 //! The file reads only `kyubi_core` and the standard library, so that it
 //! also runs in a scratch crate on `kyubi-core` alone, at the frozen
 //! specification and at the proof.
 
 use std::iter::successors;
 
+use kyubi_core::key_pool::RowKind;
 use kyubi_core::timeline_list::{
-    EventLoad, EventOpen, EventPanel, EventTarget, NewerOutcome, NewerSeen, NewerWatch, open_event,
+    EventLoad, EventOpen, EventPanel, EventTarget, ListRow, NewerOutcome, NewerSeen, NewerWatch,
+    open_event,
 };
 
 /// ui-and-keyboard.md's bound for the older rows, "within 10 items of the
 /// oldest loaded item", which TODO.md's item reads from the end.
 const BOUND: usize = 10;
 
-/// Whether the screen's last row is near the end under any reading of the
-/// bound: the screen ends inside the list, after its first row, and its
-/// last row has at most `BOUND - 2` rows after it.
-fn screen_clearly_near(seen: NewerSeen) -> bool {
+/// A list of `len` messages, with the keys 1, 2, ...
+fn messages(len: usize) -> Vec<ListRow> {
+    (1..)
+        .take(len)
+        .map(|key| ListRow {
+            key,
+            kind: RowKind::Message,
+        })
+        .collect()
+}
+
+/// Whether the screen's last row is near the end of a list of `len` rows
+/// under any reading of the bound: the screen ends inside the list, after
+/// its first row, and its last row has at most `BOUND - 2` rows after it.
+fn screen_clearly_near(len: usize, seen: NewerSeen) -> bool {
     seen.visible_end
-        .is_some_and(|end| (1..=seen.len).contains(&end) && seen.len - end <= BOUND - 2)
+        .is_some_and(|end| (1..=len).contains(&end) && len - end <= BOUND - 2)
 }
 
 /// Whether the selected row is near the end under any reading of the
 /// bound, the same way.
-fn selected_clearly_near(seen: NewerSeen) -> bool {
+fn selected_clearly_near(len: usize, seen: NewerSeen) -> bool {
     seen.selected
-        .is_some_and(|place| place < seen.len && seen.len - 1 - place <= BOUND - 2)
+        .is_some_and(|place| place < len && len - 1 - place <= BOUND - 2)
 }
 
 /// Whether the panel shows nothing near the end under any reading: no
 /// screen known, or one whose last row is a row of the list with more than
 /// `BOUND` rows after it; and no row selected, or one with more than
 /// `BOUND` rows after it.
-fn clearly_far(seen: NewerSeen) -> bool {
+fn clearly_far(len: usize, seen: NewerSeen) -> bool {
     let screen = match seen.visible_end {
         None => true,
-        Some(end) => (1..=seen.len).contains(&end) && seen.len - end > BOUND,
+        Some(end) => (1..=len).contains(&end) && len - end > BOUND,
     };
     let selected = match seen.selected {
         None => true,
-        Some(place) => place < seen.len && seen.len - 1 - place > BOUND,
+        Some(place) => place < len && len - 1 - place > BOUND,
     };
     screen && selected
 }
 
-fn seen_text(seen: NewerSeen) -> String {
+fn seen_text(len: usize, seen: NewerSeen) -> String {
     format!(
-        "len {}, screen end {:?}, selected {:?}",
-        seen.len, seen.visible_end, seen.selected
+        "len {len}, screen end {:?}, selected {:?}",
+        seen.visible_end, seen.selected
     )
 }
 
+/// The length of the list the runs below show.
+const LEN: usize = 30;
+
 /// A panel whose screen ends at its list's end, nothing selected.
 const AT_THE_END: NewerSeen = NewerSeen {
-    len: 30,
-    visible_end: Some(30),
+    visible_end: Some(LEN),
     selected: None,
 };
 
 /// A panel near the start of a long list.
 const FAR: NewerSeen = NewerSeen {
-    len: 30,
     visible_end: Some(5),
     selected: Some(3),
 };
@@ -128,7 +146,7 @@ fn watch(before: Before) -> NewerWatch {
         Before::Failed => Some(NewerOutcome::Failed),
     };
     assert!(
-        watch.step(AT_THE_END),
+        watch.step(&messages(LEN), AT_THE_END),
         "a fresh watch at the list's end asks for newer rows"
     );
     if let Some(outcome) = answer {
@@ -142,14 +160,27 @@ fn watch(before: Before) -> NewerWatch {
 /// reach the end, it asks for the next; after the end, it never asks.
 #[test]
 fn tl20_tl22_newer_rows_are_asked_at_the_end_one_at_a_time_until_the_end() {
+    let rows = messages(LEN);
     let mut watch = NewerWatch::idle();
-    assert!(watch.step(AT_THE_END), "a fresh watch at the end asks");
-    assert!(!watch.step(AT_THE_END), "a second request while one is out");
+    assert!(
+        watch.step(&rows, AT_THE_END),
+        "a fresh watch at the end asks"
+    );
+    assert!(
+        !watch.step(&rows, AT_THE_END),
+        "a second request while one is out"
+    );
     watch.answered(NewerOutcome::Loaded { reached_end: false });
-    assert!(watch.step(AT_THE_END), "the next page after a loaded one");
+    assert!(
+        watch.step(&rows, AT_THE_END),
+        "the next page after a loaded one"
+    );
     watch.answered(NewerOutcome::Loaded { reached_end: true });
-    assert!(!watch.step(AT_THE_END), "a request past the end");
-    assert!(!watch.step(FAR), "a request past the end, away from it");
+    assert!(!watch.step(&rows, AT_THE_END), "a request past the end");
+    assert!(
+        !watch.step(&rows, FAR),
+        "a request past the end, away from it"
+    );
 }
 
 /// One step from each way a watch may stand, over every list of up to 24
@@ -166,6 +197,7 @@ fn tl20_tl21_a_step_asks_only_near_the_end_and_never_while_out_or_past_it() {
     let mut asked = 0_u32;
     for before in successors(Some(Before::Fresh), |b| next_before(*b)) {
         for len in 0..=24 {
+            let rows = messages(len);
             let ends = successors(Some(None), |e: &Option<usize>| match e {
                 None => Some(Some(0)),
                 Some(end) if *end < len + 2 => Some(Some(end + 1)),
@@ -174,25 +206,32 @@ fn tl20_tl21_a_step_asks_only_near_the_end_and_never_while_out_or_past_it() {
             for visible_end in ends {
                 for selected in (0..=len + 1).map(Some).chain([None]) {
                     let seen = NewerSeen {
-                        len,
                         visible_end,
                         selected,
                     };
                     let mut w = watch(before);
-                    let ask = w.step(seen);
+                    let ask = w.step(&rows, seen);
                     if ask {
                         asked += 1;
-                        assert!(!clearly_far(seen), "asked far: {}", seen_text(seen));
+                        assert!(
+                            !clearly_far(len, seen),
+                            "asked far: {}",
+                            seen_text(len, seen)
+                        );
                     }
                     match before {
                         Before::Out | Before::Ended => {
-                            assert!(!ask, "asked while out or past the end: {}", seen_text(seen));
+                            assert!(
+                                !ask,
+                                "asked while out or past the end: {}",
+                                seen_text(len, seen)
+                            );
                         }
                         Before::Fresh | Before::Loaded => {
-                            if screen_clearly_near(seen)
-                                && (selected.is_none() || selected_clearly_near(seen))
+                            if screen_clearly_near(len, seen)
+                                && (selected.is_none() || selected_clearly_near(len, seen))
                             {
-                                assert!(ask, "not asked at the end: {}", seen_text(seen));
+                                assert!(ask, "not asked at the end: {}", seen_text(len, seen));
                             }
                         }
                         Before::Failed => {}
@@ -299,7 +338,7 @@ fn tl21_tl22_every_short_run_keeps_one_request_out_and_none_past_the_end() {
                         Event::Near => AT_THE_END,
                         _ => FAR,
                     };
-                    let ask = watch.step(seen);
+                    let ask = watch.step(&messages(LEN), seen);
                     if ask {
                         asked += 1;
                         assert!(!history.out, "a second request out: {text}");

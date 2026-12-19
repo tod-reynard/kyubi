@@ -1212,6 +1212,31 @@ verified".
   afterwards. Give each copy `#[verifier::spinoff_prover]`, or all of
   them wait for one solver.
 
+### Findings of 2026-12-19
+
+Found by the verus-provers of the one-time audit's fixes (the key pool,
+the settings resolver, the timeline filter, the announcer and the
+keymap's conflict findings), at the pinned release; each is in its
+ledger entry.
+
+- **A `seq!` of one element and one of two are different terms.**
+  `seq![a]` expands to `Seq::empty().push(a)`; with two or more elements
+  it expands to an array literal's view (vstd `seq.rs`, `seq_internal`).
+  A fact asserted over a `seq!` value may then not match the same value
+  read through a struct field: assert it over the field
+  (`lemma_ks45_cases` of the key pool). A `drop_last` of a longer
+  literal needs `=~=` to meet a shorter literal; the settings resolver's
+  proofs take `s.take(k)` instead. A sum `seq![..] + f(..)` works in a
+  spec context.
+- **Clippy keeps exec loops `while` after D75.** D75 lets new code index
+  a `Vec`, but the workspace's clippy, with warnings denied, refuses
+  `for i in it: 0..v.len()` when `i` only indexes `v`, or indexes it and
+  is pushed (`needless_range_loop`), and a `for` that returns its first
+  match (`manual_find`). Clippy's suggestion, `v.iter().take(n)`, would
+  need vstd's prophetic `Take` specification. So the provers write such
+  loops as `while` loops, or pass the index to a helper that reads it
+  (`timeline::registers_at`).
+
 ### The rustc argument file on Windows (2026-12-13)
 
 CI's first `just verify-heavy` on Windows (run 47910437402, job

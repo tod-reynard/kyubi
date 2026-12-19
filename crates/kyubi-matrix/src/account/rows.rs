@@ -22,7 +22,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use kyubi_core::key_pool::{PoolResult, RowStanding, row_standing};
+use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing};
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
@@ -40,7 +40,7 @@ use matrix_sdk_ui::timeline::{
 use super::avatars::{AvatarKey, Face, seed};
 use super::polls::PollRelations;
 use super::threads::{ThreadInfo, ThreadKey};
-use crate::key_pool::PooledContent;
+use crate::key_pool::{PooledContent, item_own};
 use crate::storage::AcctId;
 
 /// A room, as the UI names it: an interned key, never the room ID.
@@ -636,6 +636,17 @@ pub enum PoolMark {
     },
 }
 
+/// What the key pool holds for a row it took: what the account's own
+/// client last answered for it, the core's `OwnRecord::own()` (KS-44), and
+/// the result it shows or hides, if any.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PoolEntry {
+    /// The own client's last answer.
+    pub(crate) own: OwnDecryption,
+    /// The result, if a candidate gave one.
+    pub(crate) mark: Option<PoolMark>,
+}
+
 impl PoolMark {
     /// The core's form of what the pool holds.
     pub(crate) fn result(&self) -> PoolResult {
@@ -983,16 +994,19 @@ fn shield_code(code: matrix_sdk_ui::timeline::TimelineEventShieldStateCode) -> &
 }
 
 /// Converts an item of `room`'s timeline, built for the `generation`th
-/// time, with what the key pool holds for it, if anything. What the row
-/// shows follows the core's `row_standing` (KS-33), from whether the item
-/// is undecryptable now and what the pool holds: the account's own
-/// decryption wins.
+/// time, with what the key pool holds for it, if it took the row. What the
+/// row shows follows the core's `row_standing` (KS-33), from what the
+/// account's own client answers for it and what the pool holds: an item
+/// the client does not hold as undecryptable is the client's own, and for
+/// one it does, the answer is the pool's record of the row, or not known
+/// for a row the pool did not take. The account's own decryption and its
+/// own refusal win, and so does a row whose answer is not known.
 pub fn row(
     keys: &Keys,
     room: RoomKey,
     generation: u64,
     item: &Arc<TimelineItem>,
-    mark: Option<PoolMark>,
+    pool: Option<PoolEntry>,
 ) -> TimelineRow {
     let key = keys.row(room, generation, &item.unique_id().0);
     let Some(event) = item.as_event() else {
@@ -1027,8 +1041,15 @@ pub fn row(
         }
     };
     let undecryptable = event.content().is_unable_to_decrypt();
+    let (own, mark) = match pool {
+        Some(entry) => (item_own(undecryptable, Some(entry.own)), entry.mark),
+        None => (item_own(undecryptable, None), None),
+    };
     let result = mark.as_ref().map_or(PoolResult::Nothing, PoolMark::result);
-    let (content, pool) = match (row_standing(undecryptable, result), mark) {
+    let (content, pool) = match (row_standing(own, result), mark) {
+        // The client's own refusal, or a row whose answer is not known:
+        // it shows as the client holds it.
+        (RowStanding::Own, _) if undecryptable => (RowContent::Undecryptable, None),
         (RowStanding::Own, _) => (own_content(event.content()), None),
         (RowStanding::Pooled, Some(PoolMark::Shown { by, room, content })) => (
             match content {

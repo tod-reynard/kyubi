@@ -61,6 +61,24 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "allow.members": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      },
+      "title": "Members",
+      "description": "The members allowed.",
+      "markdownDescription": "The members allowed.",
+      "default": [],
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "tighten-only",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": "subset"
+    },
     "appearance.mode": {
       "description": "Whether kyubi is light, dark, or follows the system.",
       "type": "string",
@@ -935,6 +953,30 @@ expression: s
           "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
+        }
+      },
+      "additionalProperties": false
+    },
+    "allow": {
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          },
+          "title": "Members",
+          "description": "The members allowed.",
+          "markdownDescription": "The members allowed.",
+          "default": [],
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "tighten-only",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": "subset"
         }
       },
       "additionalProperties": false

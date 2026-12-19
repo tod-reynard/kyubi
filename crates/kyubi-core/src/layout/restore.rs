@@ -28,7 +28,7 @@ use super::util::{get, vec_copy};
 use super::util::{keep, lemma_keep_step};
 #[cfg(verus_only)]
 use super::*;
-use super::{ContextKey, Layout, ProfileRef, Region};
+use super::{ContextKey, Layout, ProfileRef, Region, Visibility};
 use vstd::prelude::*;
 
 verus! {
@@ -696,6 +696,68 @@ fn link_in_mask(l: LinkDesc, mask: (bool, bool, bool, bool)) -> (b: bool)
     }
 }
 
+/// Whether group `n` can hold the focus of the merge of `d` and `f` that
+/// keeps the regions `mask` names: it is in the centre, or in a dock that
+/// the description its region is taken from does not hide.
+fn can_hold_focus(d: &LayoutDesc, f: &LayoutDesc, mask: (bool, bool, bool, bool), n: NodeRef) -> (b:
+    bool)
+    ensures
+        b == merge_can_focus(d@, f@, mask, n),
+{
+    let vis = match n.region {
+        Region::Centre => Visibility::Shown,
+        Region::Left => if mask.1 {
+            d.left.visibility
+        } else {
+            f.left.visibility
+        },
+        Region::Right => if mask.2 {
+            d.right.visibility
+        } else {
+            f.right.visibility
+        },
+        Region::Bottom => if mask.3 {
+            d.bottom.visibility
+        } else {
+            f.bottom.visibility
+        },
+    };
+    !matches!(vis, Visibility::Hidden)
+}
+
+/// The index of the first entry of `mru` that can hold the focus of the
+/// merge of `d` and `f` that keeps the regions `mask` names, or the length
+/// of `mru` when there is none.
+fn first_can_hold(
+    mru: &Vec<NodeRef>,
+    d: &LayoutDesc,
+    f: &LayoutDesc,
+    mask: (bool, bool, bool, bool),
+) -> (k: usize)
+    ensures
+        k == first_accepted(mru@, merge_can_focus_pred(d@, f@, mask), 0),
+{
+    let ghost pred = merge_can_focus_pred(d@, f@, mask);
+    let mut i: usize = 0;
+    while i < mru.len()
+        invariant
+            i <= mru@.len(),
+            pred == merge_can_focus_pred(d@, f@, mask),
+            first_accepted(mru@, pred, 0) == first_accepted(mru@, pred, i as int),
+        decreases mru@.len() - i,
+    {
+        let entry = get(mru, i);
+        proof {
+            assert(pred(entry) == merge_can_focus(d@, f@, mask, entry));
+        }
+        if can_hold_focus(d, f, mask, entry) {
+            return i;
+        }
+        i += 1;
+    }
+    i
+}
+
 /// LT-37: the merge of the session `d` and the fallback `f`.
 #[expect(clippy::many_single_char_names, reason = "the names are those of the specification, `merged`")]
 pub(super) fn merge(
@@ -803,18 +865,34 @@ pub(super) fn merge(
             assert(mru@ == merged_mru(d@, mask));
         }
     }
+    let held = in_mask(mask, d.focus.region);
+    let k = first_can_hold(&mru, d, f, mask);
+    let ghost h = mru@;
     let focus = if plain {
         fallback
-    } else if in_mask(mask, d.focus.region) {
+    } else if held {
         d.focus
-    } else if mru.is_empty() {
-        fallback
+    } else if k < mru.len() {
+        get(&mru, k)
     } else {
-        get(&mru, 0)
+        fallback
     };
     let history = if plain || mru.is_empty() {
         None
+    } else if held {
+        Some(mru)
+    } else if k < mru.len() {
+        let x = mru.remove(k);
+        mru.insert(0, x);
+        proof {
+            assert(mru@ =~= seq![h[k as int]] + h.remove(k as int));
+        }
+        Some(mru)
     } else {
+        mru.insert(0, fallback);
+        proof {
+            assert(mru@ =~= seq![fallback] + h);
+        }
         Some(mru)
     };
     let out = LayoutDesc { centre, left, right, bottom, links, focus, mru: history };

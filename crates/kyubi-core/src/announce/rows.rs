@@ -15,7 +15,8 @@
 //! after an anchor the shell held and before none (at the list's end, or
 //! ahead of local echoes and virtual rows alone), by a batch that does not
 //! replace the list. History, which a first load, a back-pagination, a
-//! refill and a sync that repeats held events bring, is never among them.
+//! refill and a sync that repeats held events bring, is never among them,
+//! while the view's events have no hole (verification.md §34, Not proved).
 use crate::timeline_list::ListDiff;
 #[cfg(verus_only)]
 use crate::timeline_list::{spec_applied, spec_carried, spec_fits};
@@ -385,7 +386,8 @@ pub struct CarriedRow {
 /// that the server gave. So nothing is heard of a first load, of a refill,
 /// of a row added before an anchor, which is where back-pagination and
 /// lazy pagination put older messages, of a list that held no anchor, of
-/// the events a sync repeats after removing the held ones, or of a known
+/// the events a sync repeats after removing the held ones (while the view's
+/// events have no hole, verification.md §34, Not proved), or of a known
 /// event moved to the end; and no key is heard twice. The function has no
 /// precondition and never panics.
 pub fn new_messages(
@@ -470,12 +472,723 @@ pub fn new_messages(
             &&& batch@[0] is PushFront ==> heard@.len() == 0
         },
 {
-    // A stub (D71): the verus-prover writes the body. It hears nothing,
-    // which the contract refuses for any held timeline whose batch pushes a
-    // message of another user at its back after an anchor. It reads its
-    // arguments so that the build without Verus has none unused.
-    let _ = (held, batch, rows, moved);
-    Vec::new()
+    let heard = decide(held, batch, rows, moved);
+    proof {
+        assert forall|a: int| 0 <= a < heard@.len() implies spec_new_message(
+            held@,
+            batch@,
+            rows@,
+            moved@,
+            (#[trigger] heard@[a]) as int,
+        ) by {
+            assert(heard@.contains(heard@[a]));
+        }
+        if heard@.len() > 0 {
+            lemma_heard_has_anchor(held@, batch@, rows@, moved@, heard@[0] as int);
+        }
+        if batch@.len() == 1 && rows@.len() == 1 && rows@[0].diff == 0 && spec_others_message(
+            rows@[0],
+        ) && moved@.len() == 0 && (forall|h: int|
+            0 <= h < held@.len() ==> (#[trigger] held@[h]).key != rows@[0].key) && (forall|
+            a: int,
+            b: int,
+        |
+            0 <= a < b < held@.len() ==> (#[trigger] held@[a]).key != (#[trigger] held@[b]).key) {
+            lemma_an9_single(held@, batch@, rows@, moved@);
+            if heard@.len() > 1 {
+                assert(heard@[0] < heard@[1]);
+            }
+            if spec_new_message(held@, batch@, rows@, moved@, 0) {
+                assert(heard@.contains(0usize));
+            }
+        }
+    }
+    heard
+}
+
+/// The place where a diff that adds rows puts the first of them in the list
+/// `before`: its end for a push at the back and an append, 0 for a push at
+/// the front, its index for an insert.
+spec fn spec_start(before: Seq<u64>, diff: ListDiff) -> int {
+    match diff {
+        ListDiff::PushFront => 0,
+        ListDiff::Insert { index } => index as int,
+        _ => before.len() as int,
+    }
+}
+
+/// Whether `first` is the place of the first anchor in `after`, or `None`
+/// where `after` holds none.
+spec fn spec_first(
+    held: Seq<HeldRow>,
+    moved: Seq<KeyMove>,
+    after: Seq<u64>,
+    first: Option<usize>,
+) -> bool {
+    match first {
+        Some(f) => f < after.len() && spec_anchor(held, moved, after[f as int]) && forall|q: int|
+            0 <= q < f ==> !spec_anchor(held, moved, #[trigger] after[q]),
+        None => forall|q: int|
+            0 <= q < after.len() ==> !spec_anchor(held, moved, #[trigger] after[q]),
+    }
+}
+
+/// Whether `last` is the place of the last anchor in `after`, or `None`
+/// where `after` holds none.
+spec fn spec_last(
+    held: Seq<HeldRow>,
+    moved: Seq<KeyMove>,
+    after: Seq<u64>,
+    last: Option<usize>,
+) -> bool {
+    match last {
+        Some(l) => l < after.len() && spec_anchor(held, moved, after[l as int]) && forall|q: int|
+            l < q < after.len() ==> !spec_anchor(held, moved, #[trigger] after[q]),
+        None => forall|q: int|
+            0 <= q < after.len() ==> !spec_anchor(held, moved, #[trigger] after[q]),
+    }
+}
+
+/// AN-9 by its spec function: the places of the rows heard, in order. It
+/// replays the batch diff by diff over the keys held, judging the rows of
+/// each diff that adds rows once it is applied, and stops at a diff that
+/// cannot be applied.
+fn decide(held: &[HeldRow], batch: &[ListDiff], rows: &[CarriedRow], moved: &[KeyMove]) -> (heard:
+    Vec<usize>)
+    ensures
+        forall|i: usize|
+            #![trigger heard@.contains(i)]
+            heard@.contains(i) <==> spec_new_message(held@, batch@, rows@, moved@, i as int),
+        forall|a: int, b: int|
+            0 <= a < b < heard@.len() ==> #[trigger] heard@[a] < #[trigger] heard@[b],
+{
+    if held.is_empty() || replaces(batch) {
+        return Vec::new();
+    }
+    let mut flags: Vec<bool> = Vec::new();
+    while flags.len() < rows.len()
+        invariant
+            flags@.len() <= rows@.len(),
+            forall|y: int| 0 <= y < flags@.len() ==> !flags@[y],
+        decreases rows@.len() - flags@.len(),
+    {
+        flags.push(false);
+    }
+    let mut list = held_keys(held);
+    for d in it: 0..batch.len()
+        invariant
+            held@.len() > 0,
+            !spec_replaced(batch@),
+            spec_list_after(held@, batch@, rows@, it.index() as int) == Some(list@),
+            flags@.len() == rows@.len(),
+            forall|x: int|
+                0 <= x < rows@.len() ==> #[trigger] flags@[x] == (rows@[x].diff < it.index()
+                    && spec_new_message(held@, batch@, rows@, moved@, x)),
+    {
+        let ghost was = flags@;
+        match step(held, batch, rows, moved, d, list.as_slice(), &mut flags) {
+            None => {
+                proof {
+                    assert forall|x: int| 0 <= x < rows@.len() implies #[trigger] flags@[x]
+                        == spec_new_message(held@, batch@, rows@, moved@, x) by {
+                        if rows@[x].diff >= d && rows@[x].diff < batch@.len() {
+                            lemma_list_after_none(held@, batch@, rows@, d + 1, rows@[x].diff + 1);
+                        }
+                    }
+                }
+                let heard = collect(flags.as_slice());
+                proof {
+                    lemma_collected(held@, batch@, rows@, moved@, flags@, heard@);
+                }
+                return heard;
+            },
+            Some(after) => {
+                proof {
+                    assert forall|x: int| 0 <= x < rows@.len() implies #[trigger] flags@[x] == (
+                    rows@[x].diff < d + 1 && spec_new_message(
+                        held@,
+                        batch@,
+                        rows@,
+                        moved@,
+                        x,
+                    )) by {}
+                }
+                list = after;
+            },
+        }
+    }
+    let heard = collect(flags.as_slice());
+    proof {
+        lemma_collected(held@, batch@, rows@, moved@, flags@, heard@);
+    }
+    heard
+}
+
+/// Applies the diff at `d` to `list`, the keys after the batch's earlier
+/// diffs, and judges each row it carries when it adds rows. `None` when the
+/// diff cannot be applied.
+fn step(
+    held: &[HeldRow],
+    batch: &[ListDiff],
+    rows: &[CarriedRow],
+    moved: &[KeyMove],
+    d: usize,
+    list: &[u64],
+    flags: &mut Vec<bool>,
+) -> (next: Option<Vec<u64>>)
+    requires
+        held@.len() > 0,
+        !spec_replaced(batch@),
+        d < batch@.len(),
+        spec_list_after(held@, batch@, rows@, d as int) == Some(list@),
+        old(flags)@.len() == rows@.len(),
+    ensures
+        final(flags)@.len() == rows@.len(),
+        match next {
+            Some(after) => spec_list_after(held@, batch@, rows@, d + 1) == Some(after@),
+            None => spec_list_after(held@, batch@, rows@, d + 1) is None,
+        },
+        forall|x: int|
+            0 <= x < rows@.len() ==> #[trigger] final(flags)@[x] == if next is Some && rows@[x].diff
+                == d && spec_adds(batch@[d as int]) {
+                spec_new_message(held@, batch@, rows@, moved@, x)
+            } else {
+                old(flags)@[x]
+            },
+{
+    let carried = carried_keys(rows, d);
+    let after = apply(list, batch[d], carried.as_slice())?;
+    if !adds(batch[d]) {
+        return Some(after);
+    }
+    let ghost base = flags@;
+    // Read for its bound: a place before it fits a `usize`.
+    let _len = after.len();
+    let start: usize = match batch[d] {
+        ListDiff::PushFront => 0,
+        ListDiff::Insert { index } => index,
+        _ => list.len(),
+    };
+    let first = first_anchor(held, moved, after.as_slice());
+    let last = last_anchor(held, moved, after.as_slice());
+    let mut seen: usize = 0;
+    for at in it: 0..rows.len()
+        invariant
+            held@.len() > 0,
+            !spec_replaced(batch@),
+            d < batch@.len(),
+            spec_adds(batch@[d as int]),
+            spec_list_after(held@, batch@, rows@, d as int) == Some(list@),
+            spec_list_after(held@, batch@, rows@, d + 1) == Some(after@),
+            carried@ == spec_carried_keys(rows@, d as int, rows@.len() as int),
+            spec_apply(list@, batch@[d as int], carried@) == Some(after@),
+            _len == after@.len(),
+            start as int == spec_start(list@, batch@[d as int]),
+            spec_first(held@, moved@, after@, first),
+            spec_last(held@, moved@, after@, last),
+            flags@.len() == rows@.len(),
+            seen == spec_carried_keys(rows@, d as int, it.index() as int).len(),
+            forall|x: int|
+                0 <= x < rows@.len() ==> #[trigger] flags@[x] == if rows@[x].diff == d && x
+                    < it.index() {
+                    spec_new_message(held@, batch@, rows@, moved@, x)
+                } else {
+                    base[x]
+                },
+    {
+        if rows[at].diff == d {
+            proof {
+                lemma_carried_prefix(rows@, d as int, at + 1, rows@.len() as int);
+            }
+            let place = start + seen;
+            let before_p = matches!(first, Some(first_at) if first_at < place);
+            let after_p = !matches!(last, Some(last_at) if last_at > place);
+            let heard = before_p && after_p && others_message(rows[at]) && !known(
+                held,
+                moved,
+                rows,
+                at,
+            );
+            proof {
+                lemma_lands(
+                    held@,
+                    batch@,
+                    rows@,
+                    moved@,
+                    at as int,
+                    list@,
+                    after@,
+                    first,
+                    last,
+                    place as int,
+                );
+                assert(heard == spec_new_message(held@, batch@, rows@, moved@, at as int));
+            }
+            flags.set(at, heard);
+            seen += 1;
+        }
+    }
+    Some(after)
+}
+
+/// The places of the flags set, in order.
+fn collect(flags: &[bool]) -> (heard: Vec<usize>)
+    ensures
+        forall|i: usize|
+            #![trigger heard@.contains(i)]
+            heard@.contains(i) <==> (i < flags@.len() && flags@[i as int]),
+        forall|a: int, b: int|
+            0 <= a < b < heard@.len() ==> #[trigger] heard@[a] < #[trigger] heard@[b],
+{
+    let mut heard: Vec<usize> = Vec::new();
+    let mut at: usize = 0;
+    while at < flags.len()
+        invariant
+            at <= flags@.len(),
+            forall|a: int|
+                0 <= a < heard@.len() ==> (#[trigger] heard@[a]) < at && flags@[heard@[a] as int],
+            forall|x: int| 0 <= x < at && #[trigger] flags@[x] ==> heard@.contains(x as usize),
+            forall|a: int, b: int|
+                0 <= a < b < heard@.len() ==> #[trigger] heard@[a] < #[trigger] heard@[b],
+        decreases flags@.len() - at,
+    {
+        if flags[at] {
+            proof {
+                let next = heard@.push(at);
+                assert(next[heard@.len() as int] == at);
+                assert forall|x: int| 0 <= x < at + 1 && #[trigger] flags@[x] implies next.contains(
+                    x as usize,
+                ) by {
+                    if x < at {
+                        let a = choose|a: int| 0 <= a < heard@.len() && heard@[a] == x as usize;
+                        assert(next[a] == x as usize);
+                    }
+                }
+            }
+            heard.push(at);
+        }
+        at += 1;
+    }
+    proof {
+        assert forall|i: usize|
+            #![trigger heard@.contains(i)]
+            heard@.contains(i) <==> (i < flags@.len() && flags@[i as int]) by {
+            if heard@.contains(i) {
+                let a = choose|a: int| 0 <= a < heard@.len() && heard@[a] == i;
+            }
+        }
+    }
+    heard
+}
+
+/// The keys of the rows held, in order.
+fn held_keys(held: &[HeldRow]) -> (keys: Vec<u64>)
+    ensures
+        keys@.len() == held@.len(),
+        forall|j: int| 0 <= j < held@.len() ==> keys@[j] == (#[trigger] held@[j]).key,
+{
+    // `while` loops here and below: clippy's `needless_range_loop` refuses
+    // a `for` over a range that only indexes one slice.
+    let mut keys: Vec<u64> = Vec::new();
+    let mut at: usize = 0;
+    while at < held.len()
+        invariant
+            at <= held@.len(),
+            keys@.len() == at,
+            forall|j: int| 0 <= j < at ==> keys@[j] == (#[trigger] held@[j]).key,
+        decreases held@.len() - at,
+    {
+        keys.push(held[at].key);
+        at += 1;
+    }
+    keys
+}
+
+/// The keys of the rows the diff at `d` carries, in their order.
+fn carried_keys(rows: &[CarriedRow], d: usize) -> (keys: Vec<u64>)
+    ensures
+        keys@ == spec_carried_keys(rows@, d as int, rows@.len() as int),
+{
+    let mut keys: Vec<u64> = Vec::new();
+    let mut at: usize = 0;
+    while at < rows.len()
+        invariant
+            at <= rows@.len(),
+            keys@ == spec_carried_keys(rows@, d as int, at as int),
+        decreases rows@.len() - at,
+    {
+        if rows[at].diff == d {
+            keys.push(rows[at].key);
+        }
+        at += 1;
+    }
+    keys
+}
+
+/// Appends `src[from..to]` to `out`.
+fn extend(out: &mut Vec<u64>, src: &[u64], from: usize, to: usize)
+    requires
+        from <= to <= src@.len(),
+    ensures
+        final(out)@ == old(out)@ + src@.subrange(from as int, to as int),
+{
+    let ghost base = out@;
+    let mut at = from;
+    while at < to
+        invariant
+            from <= at <= to,
+            to <= src@.len(),
+            out@ == base + src@.subrange(from as int, at as int),
+        decreases to - at,
+    {
+        out.push(src[at]);
+        at += 1;
+    }
+}
+
+/// A list of keys after a diff that carries the rows of keys `carried`, as
+/// `spec_apply` gives it; `None` when the diff names a place the list does
+/// not hold.
+fn apply(list: &[u64], diff: ListDiff, carried: &[u64]) -> (out: Option<Vec<u64>>)
+    ensures
+        match out {
+            Some(v) => spec_apply(list@, diff, carried@) == Some(v@),
+            None => spec_apply(list@, diff, carried@) is None,
+        },
+{
+    let n = list.len();
+    let c = carried.len();
+    let mut v: Vec<u64> = Vec::new();
+    match diff {
+        ListDiff::Append { .. } | ListDiff::PushBack => {
+            extend(&mut v, list, 0, n);
+            extend(&mut v, carried, 0, c);
+            proof {
+                assert(v@ =~= list@ + carried@);
+            }
+            Some(v)
+        },
+        ListDiff::PushFront => {
+            extend(&mut v, carried, 0, c);
+            extend(&mut v, list, 0, n);
+            proof {
+                assert(v@ =~= carried@ + list@);
+            }
+            Some(v)
+        },
+        ListDiff::Insert { index } => {
+            if index > n {
+                return None;
+            }
+            extend(&mut v, list, 0, index);
+            extend(&mut v, carried, 0, c);
+            extend(&mut v, list, index, n);
+            proof {
+                assert(v@ =~= list@.subrange(0, index as int) + carried@ + list@.subrange(
+                    index as int,
+                    n as int,
+                ));
+            }
+            Some(v)
+        },
+        ListDiff::Set { index } => {
+            if index >= n {
+                return None;
+            }
+            extend(&mut v, list, 0, index);
+            extend(&mut v, carried, 0, c);
+            extend(&mut v, list, index + 1, n);
+            proof {
+                assert(v@ =~= list@.subrange(0, index as int) + carried@ + list@.subrange(
+                    index + 1,
+                    n as int,
+                ));
+            }
+            Some(v)
+        },
+        ListDiff::Remove { index } => {
+            if index >= n {
+                return None;
+            }
+            extend(&mut v, list, 0, index);
+            extend(&mut v, list, index + 1, n);
+            proof {
+                assert(v@ =~= list@.subrange(0, index as int) + list@.subrange(
+                    index + 1,
+                    n as int,
+                ));
+            }
+            Some(v)
+        },
+        ListDiff::PopFront => {
+            if n > 0 {
+                extend(&mut v, list, 1, n);
+                proof {
+                    assert(v@ =~= list@.subrange(1, n as int));
+                }
+                Some(v)
+            } else {
+                proof {
+                    assert(v@ =~= list@);
+                }
+                Some(v)
+            }
+        },
+        ListDiff::PopBack => {
+            if n > 0 {
+                extend(&mut v, list, 0, n - 1);
+                proof {
+                    assert(v@ =~= list@.subrange(0, n - 1));
+                }
+                Some(v)
+            } else {
+                proof {
+                    assert(v@ =~= list@);
+                }
+                Some(v)
+            }
+        },
+        ListDiff::Truncate { length } => {
+            if length >= n {
+                extend(&mut v, list, 0, n);
+                proof {
+                    assert(v@ =~= list@);
+                }
+                Some(v)
+            } else {
+                extend(&mut v, list, 0, length);
+                proof {
+                    assert(v@ =~= list@.subrange(0, length as int));
+                }
+                Some(v)
+            }
+        },
+        ListDiff::Clear => {
+            proof {
+                assert(v@ =~= Seq::<u64>::empty());
+            }
+            Some(v)
+        },
+        ListDiff::Reset { .. } => {
+            extend(&mut v, carried, 0, c);
+            proof {
+                assert(v@ =~= carried@);
+            }
+            Some(v)
+        },
+    }
+}
+
+/// Whether the batch holds a clear or a reset.
+fn replaces(batch: &[ListDiff]) -> (r: bool)
+    ensures
+        r == spec_replaced(batch@),
+{
+    let mut at: usize = 0;
+    while at < batch.len()
+        invariant
+            at <= batch@.len(),
+            forall|j: int| 0 <= j < at ==> !((#[trigger] batch@[j]) is Clear || batch@[j] is Reset),
+        decreases batch@.len() - at,
+    {
+        if matches!(batch[at], ListDiff::Clear | ListDiff::Reset { .. }) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Whether a diff adds rows.
+fn adds(diff: ListDiff) -> (r: bool)
+    ensures
+        r == spec_adds(diff),
+{
+    matches!(
+        diff,
+        ListDiff::PushBack | ListDiff::PushFront | ListDiff::Append { .. } | ListDiff::Insert { .. }
+    )
+}
+
+/// Whether a row is a message of another user that the server gave.
+fn others_message(row: CarriedRow) -> (r: bool)
+    ensures
+        r == spec_others_message(row),
+{
+    matches!(row.shows, RowShows::Message) && !row.own && matches!(row.origin, RowOrigin::Remote)
+        && row.sender.is_some()
+}
+
+/// Whether a row held is an anchor.
+fn is_anchor(row: HeldRow) -> (r: bool)
+    ensures
+        r == spec_is_anchor(row),
+{
+    matches!(row.divider, Some(RowDivider::Start)) || (matches!(row.origin, RowOrigin::Remote)
+        && row.divider.is_none())
+}
+
+/// Whether the shell held a row of key `key`.
+fn held_key(held: &[HeldRow], key: u64) -> (r: bool)
+    ensures
+        r == spec_held(held@, key),
+{
+    let mut at: usize = 0;
+    while at < held.len()
+        invariant
+            at <= held@.len(),
+            forall|j: int| 0 <= j < at ==> (#[trigger] held@[j]).key != key,
+        decreases held@.len() - at,
+    {
+        if held[at].key == key {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Whether one of the key moves names `key` as its new key.
+fn moved_to(moved: &[KeyMove], key: u64) -> (r: bool)
+    ensures
+        r == exists|m: int| 0 <= m < moved@.len() && (#[trigger] moved@[m]).to == key,
+{
+    let mut at: usize = 0;
+    while at < moved.len()
+        invariant
+            at <= moved@.len(),
+            forall|j: int| 0 <= j < at ==> (#[trigger] moved@[j]).to != key,
+        decreases moved@.len() - at,
+    {
+        if moved[at].to == key {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Whether a row before the place `i` in the batch has the key `key`.
+fn carried_before(rows: &[CarriedRow], i: usize, key: u64) -> (r: bool)
+    requires
+        i <= rows@.len(),
+    ensures
+        r == exists|j: int| 0 <= j < i && (#[trigger] rows@[j]).key == key,
+{
+    let mut at: usize = 0;
+    while at < i
+        invariant
+            at <= i <= rows@.len(),
+            forall|j: int| 0 <= j < at ==> (#[trigger] rows@[j]).key != key,
+        decreases i - at,
+    {
+        if rows[at].key == key {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Whether the row at `i` of the batch was seen before it (`spec_known`).
+fn known(held: &[HeldRow], moved: &[KeyMove], rows: &[CarriedRow], i: usize) -> (r: bool)
+    requires
+        i < rows@.len(),
+    ensures
+        r == spec_known(held@, moved@, rows@, i as int),
+{
+    let key = rows[i].key;
+    held_key(held, key) || moved_to(moved, key) || carried_before(rows, i, key)
+}
+
+/// Whether the shell held an anchor of key `key`.
+fn held_anchor(held: &[HeldRow], key: u64) -> (r: bool)
+    ensures
+        r == spec_held_anchor(held@, key),
+{
+    let mut at: usize = 0;
+    while at < held.len()
+        invariant
+            at <= held@.len(),
+            forall|j: int|
+                0 <= j < at ==> !((#[trigger] held@[j]).key == key && spec_is_anchor(held@[j])),
+        decreases held@.len() - at,
+    {
+        if held[at].key == key && is_anchor(held[at]) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Whether `key` stands for an anchor the shell held (`spec_anchor`).
+fn anchor(held: &[HeldRow], moved: &[KeyMove], key: u64) -> (r: bool)
+    ensures
+        r == spec_anchor(held@, moved@, key),
+{
+    if held_anchor(held, key) {
+        return true;
+    }
+    let mut at: usize = 0;
+    while at < moved.len()
+        invariant
+            at <= moved@.len(),
+            !spec_held_anchor(held@, key),
+            forall|j: int|
+                0 <= j < at ==> !((#[trigger] moved@[j]).to == key && spec_held_anchor(
+                    held@,
+                    moved@[j].from,
+                )),
+        decreases moved@.len() - at,
+    {
+        if moved[at].to == key && held_anchor(held, moved[at].from) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// The place of the first anchor in `after`.
+fn first_anchor(held: &[HeldRow], moved: &[KeyMove], after: &[u64]) -> (first: Option<usize>)
+    ensures
+        spec_first(held@, moved@, after@, first),
+{
+    let mut at: usize = 0;
+    while at < after.len()
+        invariant
+            at <= after@.len(),
+            forall|x: int| 0 <= x < at ==> !spec_anchor(held@, moved@, #[trigger] after@[x]),
+        decreases after@.len() - at,
+    {
+        if anchor(held, moved, after[at]) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The place of the last anchor in `after`.
+fn last_anchor(held: &[HeldRow], moved: &[KeyMove], after: &[u64]) -> (last: Option<usize>)
+    ensures
+        spec_last(held@, moved@, after@, last),
+{
+    let mut left: usize = after.len();
+    while left > 0
+        invariant
+            left <= after@.len(),
+            forall|x: int|
+                left <= x < after@.len() ==> !spec_anchor(held@, moved@, #[trigger] after@[x]),
+        decreases left,
+    {
+        left -= 1;
+        if anchor(held, moved, after[left]) {
+            return Some(left);
+        }
+    }
+    None
 }
 
 /// AN-9's replay again, against component 36 (TL-2 and TL-3): over a list
@@ -501,6 +1214,7 @@ pub proof fn lemma_an9_the_replay_applies_as_the_list_does(
             None
         }),
 {
+    crate::timeline_list::lemma_tl2_tl3_bodies(list.len() as usize, list, diff, carried);
 }
 
 /// A held remote event of key `key`, for `lemma_an9_cases_in_values`: an
@@ -757,10 +1471,11 @@ pub proof fn lemma_an9_cases_in_values()
             seq![],
             1,
         ),
-        // A new row pushed at the back, and a held event removed and pushed
-        // back after it by a later diff of the batch: the row is judged
-        // where its own diff left it, after the held event that stays.
-        // Heard.
+        // A row pushed at the back, and a held event removed and pushed back
+        // after it by a later diff of the batch. Heard by the rule, which
+        // reads the row's place once its own diff is applied (reading 3),
+        // after the held event that stays; with no hole in the view this
+        // input does not arise.
         spec_new_message(
             seq![an9_event(1), an9_event(5)],
             seq![ListDiff::Remove { index: 1 }, ListDiff::PushBack, ListDiff::PushBack],
@@ -982,6 +1697,1290 @@ pub proof fn lemma_an9_cases_in_values()
             0,
         ),
 {
+    lemma_an9_v01();
+    lemma_an9_v02();
+    lemma_an9_v04();
+    lemma_an9_v05();
+    lemma_an9_v06();
+    lemma_an9_v07();
+    lemma_an9_v08();
+    lemma_an9_v09();
+    lemma_an9_v10();
+    lemma_an9_v12();
+    lemma_an9_v13();
+    lemma_an9_v14();
+    lemma_an9_v15();
+    lemma_an9_v17();
+    lemma_an9_v18();
+    lemma_an9_v19();
+    lemma_an9_v20();
+    lemma_an9_v21();
+    lemma_an9_v22();
+    lemma_an9_v23();
+    lemma_an9_v26();
+    lemma_an9_v27();
+    lemma_an9_v28();
+    lemma_an9_v29();
+    lemma_an9_v33();
+    lemma_an9_v34();
+    lemma_an9_v35();
+    lemma_an9_v36();
+    lemma_an9_v37();
+    lemma_an9_v38();
+    lemma_an9_v39();
+    lemma_an9_v40();
+    lemma_an9_v41();
+    lemma_an9_v42();
+    lemma_an9_v43();
+}
+
+// The proofs of AN-9's statements, and the value cases one input at a
+// time.
+/// The rows of a diff before place `i` are among its rows before place `n`.
+proof fn lemma_carried_prefix(rows: Seq<CarriedRow>, d: int, i: int, n: int)
+    requires
+        0 <= i <= n <= rows.len(),
+    ensures
+        spec_carried_keys(rows, d, i).len() <= spec_carried_keys(rows, d, n).len(),
+    decreases n - i,
+{
+    if i < n {
+        lemma_carried_prefix(rows, d, i, n - 1);
+    }
+}
+
+/// Once the replay stops, it stays stopped.
+proof fn lemma_list_after_none(
+    held: Seq<HeldRow>,
+    batch: Seq<ListDiff>,
+    rows: Seq<CarriedRow>,
+    n: int,
+    m: int,
+)
+    requires
+        0 <= n <= m,
+        spec_list_after(held, batch, rows, n) is None,
+    ensures
+        spec_list_after(held, batch, rows, m) is None,
+    decreases m - n,
+{
+    if n < m {
+        lemma_list_after_none(held, batch, rows, n, m - 1);
+    }
+}
+
+/// An anchor stands for a held row that is one.
+proof fn lemma_anchor_held(held: Seq<HeldRow>, moved: Seq<KeyMove>, key: u64)
+    requires
+        spec_anchor(held, moved, key),
+    ensures
+        exists|h: int| 0 <= h < held.len() && spec_is_anchor(#[trigger] held[h]),
+{
+    if !spec_held_anchor(held, key) {
+        let m = choose|m: int|
+            0 <= m < moved.len() && (#[trigger] moved[m]).to == key && spec_held_anchor(
+                held,
+                moved[m].from,
+            );
+        let h = choose|h: int|
+            0 <= h < held.len() && (#[trigger] held[h]).key == moved[m].from && spec_is_anchor(
+                held[h],
+            );
+    }
+}
+
+/// A row heard lands after an anchor, so the shell held one.
+proof fn lemma_heard_has_anchor(
+    held: Seq<HeldRow>,
+    batch: Seq<ListDiff>,
+    rows: Seq<CarriedRow>,
+    moved: Seq<KeyMove>,
+    i: int,
+)
+    requires
+        spec_new_message(held, batch, rows, moved, i),
+    ensures
+        exists|h: int| 0 <= h < held.len() && spec_is_anchor(#[trigger] held[h]),
+{
+    let d = rows[i].diff as int;
+    let before = spec_list_after(held, batch, rows, d)->0;
+    let after = spec_list_after(held, batch, rows, d + 1)->0;
+    let p = spec_place(before, batch[d], rows, i);
+    let q = choose|q: int|
+        0 <= q < p && q < after.len() && spec_anchor(held, moved, #[trigger] after[q]);
+    lemma_anchor_held(held, moved, after[q]);
+}
+
+/// Where a row lands, read from the first and the last anchor of the list
+/// its diff leaves.
+proof fn lemma_lands(
+    held: Seq<HeldRow>,
+    batch: Seq<ListDiff>,
+    rows: Seq<CarriedRow>,
+    moved: Seq<KeyMove>,
+    i: int,
+    before: Seq<u64>,
+    after: Seq<u64>,
+    first: Option<usize>,
+    last: Option<usize>,
+    p: int,
+)
+    requires
+        0 <= i < rows.len(),
+        spec_list_after(held, batch, rows, rows[i].diff as int) == Some(before),
+        spec_list_after(held, batch, rows, rows[i].diff + 1) == Some(after),
+        p == spec_place(before, batch[rows[i].diff as int], rows, i),
+        0 <= p < after.len(),
+        spec_first(held, moved, after, first),
+        spec_last(held, moved, after, last),
+    ensures
+        spec_lands_last(held, batch, rows, moved, i) == ((first is Some && first->0 < p) && !(
+        last is Some && last->0 > p)),
+{
+    if exists|q: int|
+        0 <= q < p && q < after.len() && spec_anchor(held, moved, #[trigger] after[q]) {
+        let q = choose|q: int|
+            0 <= q < p && q < after.len() && spec_anchor(held, moved, #[trigger] after[q]);
+    }
+    if exists|q: int| p < q < after.len() && spec_anchor(held, moved, #[trigger] after[q]) {
+        let q = choose|q: int| p < q < after.len() && spec_anchor(held, moved, #[trigger] after[q]);
+    }
+}
+
+/// The places collected are the rows heard.
+proof fn lemma_collected(
+    held: Seq<HeldRow>,
+    batch: Seq<ListDiff>,
+    rows: Seq<CarriedRow>,
+    moved: Seq<KeyMove>,
+    flags: Seq<bool>,
+    heard: Seq<usize>,
+)
+    requires
+        flags.len() == rows.len(),
+        forall|x: int|
+            0 <= x < rows.len() ==> #[trigger] flags[x] == spec_new_message(
+                held,
+                batch,
+                rows,
+                moved,
+                x,
+            ),
+        forall|i: usize|
+            #![trigger heard.contains(i)]
+            heard.contains(i) <==> (i < flags.len() && flags[i as int]),
+    ensures
+        forall|i: usize|
+            #![trigger heard.contains(i)]
+            heard.contains(i) <==> spec_new_message(held, batch, rows, moved, i as int),
+{
+    assert forall|i: usize|
+        #![trigger heard.contains(i)]
+        heard.contains(i) <==> spec_new_message(held, batch, rows, moved, i as int) by {}
+}
+
+/// AN-9 for a batch of one message of another user, of a key not held,
+/// over held rows of distinct keys and no key moves: the literal clause of
+/// `new_messages`.
+proof fn lemma_an9_single(
+    held: Seq<HeldRow>,
+    batch: Seq<ListDiff>,
+    rows: Seq<CarriedRow>,
+    moved: Seq<KeyMove>,
+)
+    requires
+        batch.len() == 1,
+        rows.len() == 1,
+        rows[0].diff == 0,
+        spec_others_message(rows[0]),
+        moved.len() == 0,
+        forall|h: int| 0 <= h < held.len() ==> (#[trigger] held[h]).key != rows[0].key,
+        forall|a: int, b: int|
+            0 <= a < b < held.len() ==> (#[trigger] held[a]).key != (#[trigger] held[b]).key,
+    ensures
+        batch[0] is PushBack ==> (spec_new_message(held, batch, rows, moved, 0) <==> exists|h: int|
+            0 <= h < held.len() && spec_is_anchor(#[trigger] held[h])),
+        batch[0] matches ListDiff::Insert { index } ==> (index <= held.len() ==> (spec_new_message(
+            held,
+            batch,
+            rows,
+            moved,
+            0,
+        ) <==> (exists|h: int| 0 <= h < index && spec_is_anchor(#[trigger] held[h])) && (forall|
+            h: int,
+        |
+            index <= h < held.len() ==> !spec_is_anchor(#[trigger] held[h])))),
+        batch[0] is PushFront ==> !spec_new_message(held, batch, rows, moved, 0),
+{
+    let key = rows[0].key;
+    let keys = spec_list_after(held, batch, rows, 0)->0;
+    assert(spec_carried_keys(rows, 0, 0) =~= Seq::<u64>::empty());
+    assert(spec_carried_keys(rows, 0, 1) =~= seq![key]);
+    assert forall|j: int| 0 <= j < held.len() implies spec_anchor(held, moved, #[trigger] keys[j])
+        == spec_is_anchor(held[j]) by {
+        assert(keys[j] == held[j].key);
+        if spec_anchor(held, moved, keys[j]) {
+            let h = choose|h: int|
+                0 <= h < held.len() && (#[trigger] held[h]).key == keys[j] && spec_is_anchor(
+                    held[h],
+                );
+            if h < j {
+                assert(held[h].key != held[j].key);
+            }
+            if h > j {
+                assert(held[j].key != held[h].key);
+            }
+        }
+        if spec_is_anchor(held[j]) {
+            assert(spec_held_anchor(held, keys[j]));
+        }
+    }
+    match batch[0] {
+        ListDiff::PushBack => {
+            let after = spec_list_after(held, batch, rows, 1)->0;
+            assert(after =~= keys + seq![key]);
+            let p = held.len() as int;
+            if exists|h: int| 0 <= h < held.len() && spec_is_anchor(#[trigger] held[h]) {
+                let h = choose|h: int| 0 <= h < held.len() && spec_is_anchor(#[trigger] held[h]);
+                assert(after[h] == keys[h]);
+                assert(spec_anchor(held, moved, after[h]));
+                assert(spec_lands_last(held, batch, rows, moved, 0));
+            }
+            if spec_new_message(held, batch, rows, moved, 0) {
+                let q = choose|q: int|
+                    0 <= q < p && q < after.len() && spec_anchor(held, moved, #[trigger] after[q]);
+                assert(after[q] == keys[q]);
+                assert(spec_is_anchor(held[q]));
+            }
+        },
+        ListDiff::Insert { index } => {
+            if index <= held.len() {
+                let after = spec_list_after(held, batch, rows, 1)->0;
+                let p = index as int;
+                assert(after =~= keys.subrange(0, p) + seq![key] + keys.subrange(
+                    p,
+                    keys.len() as int,
+                ));
+                let some_before = exists|h: int| 0 <= h < p && spec_is_anchor(#[trigger] held[h]);
+                let none_from = forall|h: int|
+                    p <= h < held.len() ==> !spec_is_anchor(#[trigger] held[h]);
+                let anchor_before = exists|q: int|
+                    0 <= q < p && q < after.len() && spec_anchor(held, moved, #[trigger] after[q]);
+                let anchor_after = exists|q: int|
+                    p < q < after.len() && spec_anchor(held, moved, #[trigger] after[q]);
+                if some_before {
+                    let h = choose|h: int| 0 <= h < p && spec_is_anchor(#[trigger] held[h]);
+                    assert(after[h] == keys[h]);
+                    assert(spec_anchor(held, moved, after[h]));
+                }
+                if anchor_before {
+                    let q = choose|q: int|
+                        0 <= q < p && q < after.len() && spec_anchor(
+                            held,
+                            moved,
+                            #[trigger] after[q],
+                        );
+                    assert(after[q] == keys[q]);
+                    assert(spec_is_anchor(held[q]));
+                }
+                if !none_from {
+                    let h = choose|h: int|
+                        p <= h < held.len() && spec_is_anchor(#[trigger] held[h]);
+                    assert(after[h + 1] == keys[h]);
+                    assert(spec_anchor(held, moved, after[h + 1]));
+                }
+                if anchor_after {
+                    let q = choose|q: int|
+                        p < q < after.len() && spec_anchor(held, moved, #[trigger] after[q]);
+                    assert(after[q] == keys[q - 1]);
+                    assert(spec_is_anchor(held[q - 1]));
+                }
+                assert(spec_lands_last(held, batch, rows, moved, 0) == (anchor_before
+                    && !anchor_after));
+            }
+        },
+        ListDiff::PushFront => {
+            assert(spec_place(keys, batch[0], rows, 0) == 0);
+        },
+        _ => {},
+    }
+}
+
+/// A held anchor's key stands for an anchor.
+proof fn lemma_anchor_at(held: Seq<HeldRow>, moved: Seq<KeyMove>, j: int)
+    requires
+        0 <= j < held.len(),
+        spec_is_anchor(held[j]),
+    ensures
+        spec_anchor(held, moved, held[j].key),
+{
+}
+
+/// The new key of a key move from a held anchor's key stands for an anchor.
+proof fn lemma_anchor_moved(held: Seq<HeldRow>, moved: Seq<KeyMove>, j: int, m: int)
+    requires
+        0 <= j < held.len(),
+        0 <= m < moved.len(),
+        spec_is_anchor(held[j]),
+        held[j].key == moved[m].from,
+    ensures
+        spec_anchor(held, moved, moved[m].to),
+{
+}
+
+/// The replay starts from the keys held.
+proof fn lemma_start(
+    held: Seq<HeldRow>,
+    batch: Seq<ListDiff>,
+    rows: Seq<CarriedRow>,
+    keys: Seq<u64>,
+)
+    requires
+        keys.len() == held.len(),
+        forall|j: int| 0 <= j < held.len() ==> keys[j] == (#[trigger] held[j]).key,
+    ensures
+        spec_list_after(held, batch, rows, 0) == Some(keys),
+{
+}
+
+/// One step of the replay.
+proof fn lemma_step(
+    held: Seq<HeldRow>,
+    batch: Seq<ListDiff>,
+    rows: Seq<CarriedRow>,
+    n: int,
+    list: Seq<u64>,
+    carried: Seq<u64>,
+    next: Seq<u64>,
+)
+    requires
+        0 <= n < batch.len(),
+        spec_list_after(held, batch, rows, n) == Some(list),
+        spec_carried_keys(rows, n, rows.len() as int) =~= carried,
+        spec_apply(list, batch[n], carried) is Some,
+        spec_apply(list, batch[n], carried)->0 =~= next,
+    ensures
+        spec_list_after(held, batch, rows, n + 1) == Some(next),
+{
+}
+
+/// A row heard, from the facts that make it so.
+proof fn lemma_heard_by(
+    held: Seq<HeldRow>,
+    batch: Seq<ListDiff>,
+    rows: Seq<CarriedRow>,
+    moved: Seq<KeyMove>,
+    i: int,
+    before: Seq<u64>,
+    after: Seq<u64>,
+    w: int,
+)
+    requires
+        0 <= i < rows.len(),
+        held.len() > 0,
+        !spec_replaced(batch),
+        rows[i].diff < batch.len(),
+        spec_adds(batch[rows[i].diff as int]),
+        !spec_known(held, moved, rows, i),
+        spec_others_message(rows[i]),
+        spec_list_after(held, batch, rows, rows[i].diff as int) == Some(before),
+        spec_list_after(held, batch, rows, rows[i].diff + 1) == Some(after),
+        0 <= w < spec_place(before, batch[rows[i].diff as int], rows, i),
+        w < after.len(),
+        spec_anchor(held, moved, after[w]),
+        forall|q: int|
+            spec_place(before, batch[rows[i].diff as int], rows, i) < q < after.len()
+                ==> !spec_anchor(held, moved, #[trigger] after[q]),
+    ensures
+        spec_new_message(held, batch, rows, moved, i),
+{
+}
+
+/// A row with no anchor before its place is not heard.
+proof fn lemma_not_heard_before(
+    held: Seq<HeldRow>,
+    batch: Seq<ListDiff>,
+    rows: Seq<CarriedRow>,
+    moved: Seq<KeyMove>,
+    i: int,
+    before: Seq<u64>,
+    after: Seq<u64>,
+)
+    requires
+        0 <= i < rows.len(),
+        spec_list_after(held, batch, rows, rows[i].diff as int) == Some(before),
+        spec_list_after(held, batch, rows, rows[i].diff + 1) == Some(after),
+        forall|q: int|
+            0 <= q < spec_place(before, batch[rows[i].diff as int], rows, i) && q < after.len()
+                ==> !spec_anchor(held, moved, #[trigger] after[q]),
+    ensures
+        !spec_new_message(held, batch, rows, moved, i),
+{
+}
+
+/// A row with an anchor after its place is not heard.
+proof fn lemma_not_heard_after(
+    held: Seq<HeldRow>,
+    batch: Seq<ListDiff>,
+    rows: Seq<CarriedRow>,
+    moved: Seq<KeyMove>,
+    i: int,
+    before: Seq<u64>,
+    after: Seq<u64>,
+    w: int,
+)
+    requires
+        0 <= i < rows.len(),
+        spec_list_after(held, batch, rows, rows[i].diff as int) == Some(before),
+        spec_list_after(held, batch, rows, rows[i].diff + 1) == Some(after),
+        spec_place(before, batch[rows[i].diff as int], rows, i) < w < after.len(),
+        spec_anchor(held, moved, after[w]),
+    ensures
+        !spec_new_message(held, batch, rows, moved, i),
+{
+}
+
+proof fn lemma_an9_v01()
+    ensures
+        spec_new_message(
+            seq![an9_event(1)],
+            seq![ListDiff::PushBack],
+            seq![an9_message(0, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_event(1)];
+    let b = seq![ListDiff::PushBack];
+    let r = seq![an9_message(0, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![1u64]);
+    lemma_step(h, b, r, 0, seq![1u64], seq![9u64], seq![1u64, 9]);
+    lemma_anchor_at(h, m, 0);
+    lemma_heard_by(h, b, r, m, 0, seq![1u64], seq![1u64, 9], 0);
+}
+
+proof fn lemma_an9_v02()
+    ensures
+        spec_new_message(
+            seq![an9_event(1)],
+            seq![ListDiff::Append { count: 2 }],
+            seq![an9_message(0, 9), an9_message(0, 10)],
+            seq![],
+            0,
+        ),
+        spec_new_message(
+            seq![an9_event(1)],
+            seq![ListDiff::Append { count: 2 }],
+            seq![an9_message(0, 9), an9_message(0, 10)],
+            seq![],
+            1,
+        ),
+{
+    let h = seq![an9_event(1)];
+    let b = seq![ListDiff::Append { count: 2 }];
+    let r = seq![an9_message(0, 9), an9_message(0, 10)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![1u64]);
+    lemma_step(h, b, r, 0, seq![1u64], seq![9u64, 10], seq![1u64, 9, 10]);
+    lemma_anchor_at(h, m, 0);
+    lemma_heard_by(h, b, r, m, 0, seq![1u64], seq![1u64, 9, 10], 0);
+    lemma_heard_by(h, b, r, m, 1, seq![1u64], seq![1u64, 9, 10], 0);
+}
+
+proof fn lemma_an9_v04()
+    ensures
+        spec_new_message(
+            seq![an9_event(1), an9_echo(2)],
+            seq![ListDiff::Insert { index: 1 }],
+            seq![an9_message(0, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_event(1), an9_echo(2)];
+    let b = seq![ListDiff::Insert { index: 1 }];
+    let r = seq![an9_message(0, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![1u64, 2]);
+    lemma_step(h, b, r, 0, seq![1u64, 2], seq![9u64], seq![1u64, 9, 2]);
+    lemma_anchor_at(h, m, 0);
+    lemma_heard_by(h, b, r, m, 0, seq![1u64, 2], seq![1u64, 9, 2], 0);
+}
+
+proof fn lemma_an9_v05()
+    ensures
+        spec_new_message(
+            seq![an9_event(1), an9_virtual(3, RowDivider::Day), an9_echo(2)],
+            seq![ListDiff::Insert { index: 1 }],
+            seq![an9_message(0, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_event(1), an9_virtual(3, RowDivider::Day), an9_echo(2)];
+    let b = seq![ListDiff::Insert { index: 1 }];
+    let r = seq![an9_message(0, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![1u64, 3, 2]);
+    lemma_step(h, b, r, 0, seq![1u64, 3, 2], seq![9u64], seq![1u64, 9, 3, 2]);
+    lemma_anchor_at(h, m, 0);
+    lemma_heard_by(h, b, r, m, 0, seq![1u64, 3, 2], seq![1u64, 9, 3, 2], 0);
+}
+
+proof fn lemma_an9_v06()
+    ensures
+        spec_new_message(
+            seq![an9_event(1), an9_virtual(6, RowDivider::ReadMarker)],
+            seq![ListDiff::Insert { index: 1 }],
+            seq![an9_message(0, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_event(1), an9_virtual(6, RowDivider::ReadMarker)];
+    let b = seq![ListDiff::Insert { index: 1 }];
+    let r = seq![an9_message(0, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![1u64, 6]);
+    lemma_step(h, b, r, 0, seq![1u64, 6], seq![9u64], seq![1u64, 9, 6]);
+    lemma_anchor_at(h, m, 0);
+    lemma_heard_by(h, b, r, m, 0, seq![1u64, 6], seq![1u64, 9, 6], 0);
+}
+
+proof fn lemma_an9_v07()
+    ensures
+        !spec_new_message(
+            seq![an9_event(1), an9_echo(2)],
+            seq![ListDiff::Insert { index: 0 }],
+            seq![an9_message(0, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_event(1), an9_echo(2)];
+    let b = seq![ListDiff::Insert { index: 0 }];
+    let r = seq![an9_message(0, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![1u64, 2]);
+    lemma_step(h, b, r, 0, seq![1u64, 2], seq![9u64], seq![9u64, 1, 2]);
+    lemma_not_heard_before(h, b, r, m, 0, seq![1u64, 2], seq![9u64, 1, 2]);
+}
+
+proof fn lemma_an9_v08()
+    ensures
+        !spec_new_message(
+            seq![an9_event(1)],
+            seq![ListDiff::PushFront],
+            seq![an9_message(0, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_event(1)];
+    let b = seq![ListDiff::PushFront];
+    let r = seq![an9_message(0, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![1u64]);
+    lemma_step(h, b, r, 0, seq![1u64], seq![9u64], seq![9u64, 1]);
+    lemma_not_heard_before(h, b, r, m, 0, seq![1u64], seq![9u64, 1]);
+}
+
+proof fn lemma_an9_v09()
+    ensures
+        !spec_new_message(
+            seq![an9_event(1), an9_event(5)],
+            seq![ListDiff::Insert { index: 1 }],
+            seq![an9_message(0, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_event(1), an9_event(5)];
+    let b = seq![ListDiff::Insert { index: 1 }];
+    let r = seq![an9_message(0, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![1u64, 5]);
+    lemma_step(h, b, r, 0, seq![1u64, 5], seq![9u64], seq![1u64, 9, 5]);
+    lemma_anchor_at(h, m, 1);
+    lemma_not_heard_after(h, b, r, m, 0, seq![1u64, 5], seq![1u64, 9, 5], 2);
+}
+
+proof fn lemma_an9_v10()
+    ensures
+        !spec_new_message(
+            seq![an9_virtual(3, RowDivider::Day), an9_echo(2)],
+            seq![
+                ListDiff::Insert { index: 0 },
+                ListDiff::Insert { index: 1 },
+                ListDiff::Insert { index: 2 },
+            ],
+            seq![an9_message(0, 9), an9_message(1, 10), an9_message(2, 11)],
+            seq![],
+            1,
+        ),
+        !spec_new_message(
+            seq![an9_virtual(3, RowDivider::Day), an9_echo(2)],
+            seq![
+                ListDiff::Insert { index: 0 },
+                ListDiff::Insert { index: 1 },
+                ListDiff::Insert { index: 2 },
+            ],
+            seq![an9_message(0, 9), an9_message(1, 10), an9_message(2, 11)],
+            seq![],
+            2,
+        ),
+{
+    let h = seq![an9_virtual(3, RowDivider::Day), an9_echo(2)];
+    let b = seq![
+        ListDiff::Insert { index: 0 },
+        ListDiff::Insert { index: 1 },
+        ListDiff::Insert { index: 2 },
+    ];
+    let r = seq![an9_message(0, 9), an9_message(1, 10), an9_message(2, 11)];
+    let m: Seq<KeyMove> = seq![];
+    if spec_new_message(h, b, r, m, 1) {
+        lemma_heard_has_anchor(h, b, r, m, 1);
+    }
+    if spec_new_message(h, b, r, m, 2) {
+        lemma_heard_has_anchor(h, b, r, m, 2);
+    }
+}
+
+proof fn lemma_an9_v12()
+    ensures
+        !spec_new_message(
+            seq![an9_virtual(3, RowDivider::Day), an9_echo(2)],
+            seq![ListDiff::PushFront],
+            seq![an9_message(0, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_virtual(3, RowDivider::Day), an9_echo(2)];
+    let b = seq![ListDiff::PushFront];
+    let r = seq![an9_message(0, 9)];
+    let m: Seq<KeyMove> = seq![];
+    if spec_new_message(h, b, r, m, 0) {
+        lemma_heard_has_anchor(h, b, r, m, 0);
+    }
+}
+
+proof fn lemma_an9_v13()
+    ensures
+        spec_new_message(
+            seq![an9_virtual(4, RowDivider::Start)],
+            seq![ListDiff::PushBack],
+            seq![an9_message(0, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_virtual(4, RowDivider::Start)];
+    let b = seq![ListDiff::PushBack];
+    let r = seq![an9_message(0, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![4u64]);
+    lemma_step(h, b, r, 0, seq![4u64], seq![9u64], seq![4u64, 9]);
+    lemma_anchor_at(h, m, 0);
+    lemma_heard_by(h, b, r, m, 0, seq![4u64], seq![4u64, 9], 0);
+}
+
+proof fn lemma_an9_v14()
+    ensures
+        spec_new_message(
+            seq![an9_virtual(4, RowDivider::Start), an9_echo(2)],
+            seq![ListDiff::Insert { index: 1 }],
+            seq![an9_message(0, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_virtual(4, RowDivider::Start), an9_echo(2)];
+    let b = seq![ListDiff::Insert { index: 1 }];
+    let r = seq![an9_message(0, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![4u64, 2]);
+    lemma_step(h, b, r, 0, seq![4u64, 2], seq![9u64], seq![4u64, 9, 2]);
+    lemma_anchor_at(h, m, 0);
+    lemma_heard_by(h, b, r, m, 0, seq![4u64, 2], seq![4u64, 9, 2], 0);
+}
+
+proof fn lemma_an9_v15()
+    ensures
+        !spec_new_message(
+            seq![an9_event(1), an9_event(5)],
+            seq![ListDiff::Remove { index: 1 }, ListDiff::PushBack, ListDiff::PushBack],
+            seq![an9_message(1, 5), an9_message(2, 9)],
+            seq![],
+            0,
+        ),
+        spec_new_message(
+            seq![an9_event(1), an9_event(5)],
+            seq![ListDiff::Remove { index: 1 }, ListDiff::PushBack, ListDiff::PushBack],
+            seq![an9_message(1, 5), an9_message(2, 9)],
+            seq![],
+            1,
+        ),
+{
+    let h = seq![an9_event(1), an9_event(5)];
+    let b = seq![ListDiff::Remove { index: 1 }, ListDiff::PushBack, ListDiff::PushBack];
+    let r = seq![an9_message(1, 5), an9_message(2, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![1u64, 5]);
+    lemma_step(h, b, r, 0, seq![1u64, 5], seq![], seq![1u64]);
+    lemma_step(h, b, r, 1, seq![1u64], seq![5u64], seq![1u64, 5]);
+    lemma_step(h, b, r, 2, seq![1u64, 5], seq![9u64], seq![1u64, 5, 9]);
+    lemma_anchor_at(h, m, 0);
+    lemma_heard_by(h, b, r, m, 1, seq![1u64, 5], seq![1u64, 5, 9], 0);
+}
+
+proof fn lemma_an9_v17()
+    ensures
+        !spec_new_message(
+            seq![an9_event(5)],
+            seq![ListDiff::Remove { index: 0 }, ListDiff::PushBack, ListDiff::PushBack],
+            seq![an9_message(1, 9), an9_message(2, 5)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_event(5)];
+    let b = seq![ListDiff::Remove { index: 0 }, ListDiff::PushBack, ListDiff::PushBack];
+    let r = seq![an9_message(1, 9), an9_message(2, 5)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![5u64]);
+    lemma_step(h, b, r, 0, seq![5u64], seq![], seq![]);
+    lemma_step(h, b, r, 1, seq![], seq![9u64], seq![9u64]);
+    lemma_not_heard_before(h, b, r, m, 0, seq![], seq![9u64]);
+}
+
+proof fn lemma_an9_v18()
+    ensures
+        !spec_new_message(
+            seq![an9_virtual(3, RowDivider::Day), an9_event(5)],
+            seq![ListDiff::Remove { index: 1 }, ListDiff::PushFront, ListDiff::Insert { index: 1 }],
+            seq![an9_message(1, 9), an9_message(2, 5)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_virtual(3, RowDivider::Day), an9_event(5)];
+    let b = seq![ListDiff::Remove { index: 1 }, ListDiff::PushFront, ListDiff::Insert { index: 1 }];
+    let r = seq![an9_message(1, 9), an9_message(2, 5)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![3u64, 5]);
+    lemma_step(h, b, r, 0, seq![3u64, 5], seq![], seq![3u64]);
+    lemma_step(h, b, r, 1, seq![3u64], seq![9u64], seq![9u64, 3]);
+    lemma_not_heard_before(h, b, r, m, 0, seq![3u64], seq![9u64, 3]);
+}
+
+proof fn lemma_an9_v19()
+    ensures
+        spec_new_message(
+            seq![an9_event(1), an9_event(5)],
+            seq![
+                ListDiff::Remove { index: 0 },
+                ListDiff::Remove { index: 0 },
+                ListDiff::PushBack,
+                ListDiff::PushBack,
+                ListDiff::PushBack,
+            ],
+            seq![an9_message(2, 1), an9_message(3, 5), an9_message(4, 9)],
+            seq![],
+            2,
+        ),
+{
+    let h = seq![an9_event(1), an9_event(5)];
+    let b = seq![
+        ListDiff::Remove { index: 0 },
+        ListDiff::Remove { index: 0 },
+        ListDiff::PushBack,
+        ListDiff::PushBack,
+        ListDiff::PushBack,
+    ];
+    let r = seq![an9_message(2, 1), an9_message(3, 5), an9_message(4, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![1u64, 5]);
+    lemma_step(h, b, r, 0, seq![1u64, 5], seq![], seq![5u64]);
+    lemma_step(h, b, r, 1, seq![5u64], seq![], seq![]);
+    lemma_step(h, b, r, 2, seq![], seq![1u64], seq![1u64]);
+    lemma_step(h, b, r, 3, seq![1u64], seq![5u64], seq![1u64, 5]);
+    lemma_step(h, b, r, 4, seq![1u64, 5], seq![9u64], seq![1u64, 5, 9]);
+    lemma_anchor_at(h, m, 0);
+    lemma_heard_by(h, b, r, m, 2, seq![1u64, 5], seq![1u64, 5, 9], 0);
+}
+
+proof fn lemma_an9_v20()
+    ensures
+        spec_new_message(
+            seq![an9_event(1), an9_event(5)],
+            seq![ListDiff::Set { index: 1 }, ListDiff::PushBack],
+            seq![an9_message(0, 5), an9_message(1, 9)],
+            seq![],
+            1,
+        ),
+{
+    let h = seq![an9_event(1), an9_event(5)];
+    let b = seq![ListDiff::Set { index: 1 }, ListDiff::PushBack];
+    let r = seq![an9_message(0, 5), an9_message(1, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![1u64, 5]);
+    lemma_step(h, b, r, 0, seq![1u64, 5], seq![5u64], seq![1u64, 5]);
+    lemma_step(h, b, r, 1, seq![1u64, 5], seq![9u64], seq![1u64, 5, 9]);
+    lemma_anchor_at(h, m, 0);
+    lemma_heard_by(h, b, r, m, 1, seq![1u64, 5], seq![1u64, 5, 9], 0);
+}
+
+proof fn lemma_an9_v21()
+    ensures
+        spec_new_message(
+            seq![an9_event(1)],
+            seq![ListDiff::Remove { index: 0 }, ListDiff::Append { count: 2 }],
+            seq![an9_message(1, 1), an9_message(1, 9)],
+            seq![],
+            1,
+        ),
+{
+    let h = seq![an9_event(1)];
+    let b = seq![ListDiff::Remove { index: 0 }, ListDiff::Append { count: 2 }];
+    let r = seq![an9_message(1, 1), an9_message(1, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![1u64]);
+    lemma_step(h, b, r, 0, seq![1u64], seq![], seq![]);
+    lemma_step(h, b, r, 1, seq![], seq![1u64, 9], seq![1u64, 9]);
+    lemma_anchor_at(h, m, 0);
+    lemma_heard_by(h, b, r, m, 1, seq![], seq![1u64, 9], 0);
+}
+
+proof fn lemma_an9_v22()
+    ensures
+        spec_new_message(
+            seq![an9_event(1), an9_event(5)],
+            seq![ListDiff::Remove { index: 1 }, ListDiff::PushBack, ListDiff::PushBack],
+            seq![an9_message(1, 9), an9_message(2, 5)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_event(1), an9_event(5)];
+    let b = seq![ListDiff::Remove { index: 1 }, ListDiff::PushBack, ListDiff::PushBack];
+    let r = seq![an9_message(1, 9), an9_message(2, 5)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![1u64, 5]);
+    lemma_step(h, b, r, 0, seq![1u64, 5], seq![], seq![1u64]);
+    lemma_step(h, b, r, 1, seq![1u64], seq![9u64], seq![1u64, 9]);
+    lemma_anchor_at(h, m, 0);
+    lemma_heard_by(h, b, r, m, 0, seq![1u64], seq![1u64, 9], 0);
+}
+
+proof fn lemma_an9_v23()
+    ensures
+        spec_new_message(
+            seq![an9_event(1)],
+            seq![
+                ListDiff::PushBack,
+                ListDiff::Remove { index: 1 },
+                ListDiff::PushBack,
+                ListDiff::PushBack,
+            ],
+            seq![an9_message(0, 9), an9_message(2, 9), an9_message(3, 10)],
+            seq![],
+            0,
+        ),
+        !spec_new_message(
+            seq![an9_event(1)],
+            seq![
+                ListDiff::PushBack,
+                ListDiff::Remove { index: 1 },
+                ListDiff::PushBack,
+                ListDiff::PushBack,
+            ],
+            seq![an9_message(0, 9), an9_message(2, 9), an9_message(3, 10)],
+            seq![],
+            1,
+        ),
+        spec_new_message(
+            seq![an9_event(1)],
+            seq![
+                ListDiff::PushBack,
+                ListDiff::Remove { index: 1 },
+                ListDiff::PushBack,
+                ListDiff::PushBack,
+            ],
+            seq![an9_message(0, 9), an9_message(2, 9), an9_message(3, 10)],
+            seq![],
+            2,
+        ),
+{
+    let h = seq![an9_event(1)];
+    let b = seq![
+        ListDiff::PushBack,
+        ListDiff::Remove { index: 1 },
+        ListDiff::PushBack,
+        ListDiff::PushBack,
+    ];
+    let r = seq![an9_message(0, 9), an9_message(2, 9), an9_message(3, 10)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![1u64]);
+    lemma_step(h, b, r, 0, seq![1u64], seq![9u64], seq![1u64, 9]);
+    lemma_step(h, b, r, 1, seq![1u64, 9], seq![], seq![1u64]);
+    lemma_step(h, b, r, 2, seq![1u64], seq![9u64], seq![1u64, 9]);
+    lemma_step(h, b, r, 3, seq![1u64, 9], seq![10u64], seq![1u64, 9, 10]);
+    lemma_anchor_at(h, m, 0);
+    lemma_heard_by(h, b, r, m, 0, seq![1u64], seq![1u64, 9], 0);
+    lemma_heard_by(h, b, r, m, 2, seq![1u64, 9], seq![1u64, 9, 10], 0);
+}
+
+proof fn lemma_an9_v26()
+    ensures
+        !spec_new_message(
+            seq![an9_event(1)],
+            seq![ListDiff::PushBack],
+            seq![an9_message(0, 9)],
+            seq![KeyMove { from: 7, to: 9 }],
+            0,
+        ),
+{
+    let r = seq![an9_message(0, 9)];
+    let m = seq![KeyMove { from: 7, to: 9 }];
+    assert(m[0].to == r[0].key);
+}
+
+proof fn lemma_an9_v27()
+    ensures
+        spec_new_message(
+            seq![an9_event(5)],
+            seq![ListDiff::Remove { index: 0 }, ListDiff::PushBack, ListDiff::PushBack],
+            seq![an9_message(1, 8), an9_message(2, 9)],
+            seq![KeyMove { from: 5, to: 8 }],
+            1,
+        ),
+{
+    let h = seq![an9_event(5)];
+    let b = seq![ListDiff::Remove { index: 0 }, ListDiff::PushBack, ListDiff::PushBack];
+    let r = seq![an9_message(1, 8), an9_message(2, 9)];
+    let m = seq![KeyMove { from: 5, to: 8 }];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![5u64]);
+    lemma_step(h, b, r, 0, seq![5u64], seq![], seq![]);
+    lemma_step(h, b, r, 1, seq![], seq![8u64], seq![8u64]);
+    lemma_step(h, b, r, 2, seq![8u64], seq![9u64], seq![8u64, 9]);
+    lemma_anchor_moved(h, m, 0, 0);
+    lemma_heard_by(h, b, r, m, 1, seq![8u64], seq![8u64, 9], 0);
+}
+
+proof fn lemma_an9_v28()
+    ensures
+        !spec_new_message(
+            seq![an9_virtual(3, RowDivider::Day)],
+            seq![ListDiff::Remove { index: 0 }, ListDiff::PushBack, ListDiff::PushBack],
+            seq![an9_message(1, 8), an9_message(2, 9)],
+            seq![KeyMove { from: 3, to: 8 }],
+            1,
+        ),
+{
+    let h = seq![an9_virtual(3, RowDivider::Day)];
+    let b = seq![ListDiff::Remove { index: 0 }, ListDiff::PushBack, ListDiff::PushBack];
+    let r = seq![an9_message(1, 8), an9_message(2, 9)];
+    let m = seq![KeyMove { from: 3, to: 8 }];
+    if spec_new_message(h, b, r, m, 1) {
+        lemma_heard_has_anchor(h, b, r, m, 1);
+    }
+}
+
+proof fn lemma_an9_v29()
+    ensures
+        !spec_new_message(
+            seq![an9_event(5)],
+            seq![
+                ListDiff::Remove { index: 0 },
+                ListDiff::PushBack,
+                ListDiff::Remove { index: 0 },
+                ListDiff::PushBack,
+                ListDiff::PushBack,
+            ],
+            seq![an9_message(1, 8), an9_message(3, 10), an9_message(4, 9)],
+            seq![KeyMove { from: 5, to: 8 }, KeyMove { from: 8, to: 10 }],
+            2,
+        ),
+{
+    let h = seq![an9_event(5)];
+    let b = seq![
+        ListDiff::Remove { index: 0 },
+        ListDiff::PushBack,
+        ListDiff::Remove { index: 0 },
+        ListDiff::PushBack,
+        ListDiff::PushBack,
+    ];
+    let r = seq![an9_message(1, 8), an9_message(3, 10), an9_message(4, 9)];
+    let m = seq![KeyMove { from: 5, to: 8 }, KeyMove { from: 8, to: 10 }];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![5u64]);
+    lemma_step(h, b, r, 0, seq![5u64], seq![], seq![]);
+    lemma_step(h, b, r, 1, seq![], seq![8u64], seq![8u64]);
+    lemma_step(h, b, r, 2, seq![8u64], seq![], seq![]);
+    lemma_step(h, b, r, 3, seq![], seq![10u64], seq![10u64]);
+    lemma_step(h, b, r, 4, seq![10u64], seq![9u64], seq![10u64, 9]);
+    lemma_not_heard_before(h, b, r, m, 2, seq![10u64], seq![10u64, 9]);
+}
+
+proof fn lemma_an9_v33()
+    ensures
+        !spec_new_message(
+            seq![an9_event(1)],
+            seq![ListDiff::Insert { index: 5 }],
+            seq![an9_message(0, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_event(1)];
+    let b = seq![ListDiff::Insert { index: 5 }];
+    let r = seq![an9_message(0, 9)];
+    lemma_start(h, b, r, seq![1u64]);
+    assert(spec_list_after(h, b, r, 1) is None);
+}
+
+proof fn lemma_an9_v34()
+    ensures
+        !spec_new_message(
+            seq![an9_event(1)],
+            seq![ListDiff::Remove { index: 5 }, ListDiff::PushBack],
+            seq![an9_message(1, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_event(1)];
+    let b = seq![ListDiff::Remove { index: 5 }, ListDiff::PushBack];
+    let r = seq![an9_message(1, 9)];
+    lemma_start(h, b, r, seq![1u64]);
+    assert(spec_list_after(h, b, r, 1) is None);
+    assert(spec_list_after(h, b, r, 2) is None);
+}
+
+proof fn lemma_an9_v35()
+    ensures
+        !spec_new_message(
+            seq![an9_event(1)],
+            seq![ListDiff::Set { index: 5 }, ListDiff::PushBack],
+            seq![an9_message(1, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_event(1)];
+    let b = seq![ListDiff::Set { index: 5 }, ListDiff::PushBack];
+    let r = seq![an9_message(1, 9)];
+    lemma_start(h, b, r, seq![1u64]);
+    assert(spec_list_after(h, b, r, 1) is None);
+    assert(spec_list_after(h, b, r, 2) is None);
+}
+
+proof fn lemma_an9_v36()
+    ensures
+        !spec_new_message(
+            seq![an9_event(1)],
+            seq![ListDiff::Remove { index: 0 }, ListDiff::PushBack],
+            seq![an9_message(1, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_event(1)];
+    let b = seq![ListDiff::Remove { index: 0 }, ListDiff::PushBack];
+    let r = seq![an9_message(1, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![1u64]);
+    lemma_step(h, b, r, 0, seq![1u64], seq![], seq![]);
+    lemma_step(h, b, r, 1, seq![], seq![9u64], seq![9u64]);
+    lemma_not_heard_before(h, b, r, m, 0, seq![], seq![9u64]);
+}
+
+proof fn lemma_an9_v37()
+    ensures
+        spec_new_message(
+            seq![an9_event(1), an9_event(5)],
+            seq![ListDiff::Remove { index: 1 }, ListDiff::Insert { index: 1 }],
+            seq![an9_message(1, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_event(1), an9_event(5)];
+    let b = seq![ListDiff::Remove { index: 1 }, ListDiff::Insert { index: 1 }];
+    let r = seq![an9_message(1, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![1u64, 5]);
+    lemma_step(h, b, r, 0, seq![1u64, 5], seq![], seq![1u64]);
+    lemma_step(h, b, r, 1, seq![1u64], seq![9u64], seq![1u64, 9]);
+    lemma_anchor_at(h, m, 0);
+    lemma_heard_by(h, b, r, m, 0, seq![1u64], seq![1u64, 9], 0);
+}
+
+proof fn lemma_an9_v38()
+    ensures
+        !spec_new_message(
+            seq![an9_event(1), an9_virtual(3, RowDivider::Day)],
+            seq![ListDiff::PopFront, ListDiff::PushBack],
+            seq![an9_message(1, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_event(1), an9_virtual(3, RowDivider::Day)];
+    let b = seq![ListDiff::PopFront, ListDiff::PushBack];
+    let r = seq![an9_message(1, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![1u64, 3]);
+    lemma_step(h, b, r, 0, seq![1u64, 3], seq![], seq![3u64]);
+    lemma_step(h, b, r, 1, seq![3u64], seq![9u64], seq![3u64, 9]);
+    lemma_not_heard_before(h, b, r, m, 0, seq![3u64], seq![3u64, 9]);
+}
+
+proof fn lemma_an9_v39()
+    ensures
+        spec_new_message(
+            seq![an9_virtual(3, RowDivider::Day), an9_event(1)],
+            seq![ListDiff::PopFront, ListDiff::PushBack],
+            seq![an9_message(1, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_virtual(3, RowDivider::Day), an9_event(1)];
+    let b = seq![ListDiff::PopFront, ListDiff::PushBack];
+    let r = seq![an9_message(1, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![3u64, 1]);
+    lemma_step(h, b, r, 0, seq![3u64, 1], seq![], seq![1u64]);
+    lemma_step(h, b, r, 1, seq![1u64], seq![9u64], seq![1u64, 9]);
+    lemma_anchor_at(h, m, 1);
+    lemma_heard_by(h, b, r, m, 0, seq![1u64], seq![1u64, 9], 0);
+}
+
+proof fn lemma_an9_v40()
+    ensures
+        !spec_new_message(
+            seq![an9_virtual(3, RowDivider::Day), an9_event(1)],
+            seq![ListDiff::PopBack, ListDiff::PushBack],
+            seq![an9_message(1, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_virtual(3, RowDivider::Day), an9_event(1)];
+    let b = seq![ListDiff::PopBack, ListDiff::PushBack];
+    let r = seq![an9_message(1, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![3u64, 1]);
+    lemma_step(h, b, r, 0, seq![3u64, 1], seq![], seq![3u64]);
+    lemma_step(h, b, r, 1, seq![3u64], seq![9u64], seq![3u64, 9]);
+    lemma_not_heard_before(h, b, r, m, 0, seq![3u64], seq![3u64, 9]);
+}
+
+proof fn lemma_an9_v41()
+    ensures
+        !spec_new_message(
+            seq![an9_virtual(3, RowDivider::Day), an9_event(1)],
+            seq![ListDiff::Truncate { length: 1 }, ListDiff::PushBack],
+            seq![an9_message(1, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_virtual(3, RowDivider::Day), an9_event(1)];
+    let b = seq![ListDiff::Truncate { length: 1 }, ListDiff::PushBack];
+    let r = seq![an9_message(1, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![3u64, 1]);
+    lemma_step(h, b, r, 0, seq![3u64, 1], seq![], seq![3u64]);
+    lemma_step(h, b, r, 1, seq![3u64], seq![9u64], seq![3u64, 9]);
+    lemma_not_heard_before(h, b, r, m, 0, seq![3u64], seq![3u64, 9]);
+}
+
+proof fn lemma_an9_v42()
+    ensures
+        spec_new_message(
+            seq![an9_virtual(3, RowDivider::Day), an9_event(1)],
+            seq![ListDiff::Truncate { length: 5 }, ListDiff::PushBack],
+            seq![an9_message(1, 9)],
+            seq![],
+            0,
+        ),
+{
+    let h = seq![an9_virtual(3, RowDivider::Day), an9_event(1)];
+    let b = seq![ListDiff::Truncate { length: 5 }, ListDiff::PushBack];
+    let r = seq![an9_message(1, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![3u64, 1]);
+    lemma_step(h, b, r, 0, seq![3u64, 1], seq![], seq![3u64, 1]);
+    lemma_step(h, b, r, 1, seq![3u64, 1], seq![9u64], seq![3u64, 1, 9]);
+    lemma_anchor_at(h, m, 1);
+    lemma_heard_by(h, b, r, m, 0, seq![3u64, 1], seq![3u64, 1, 9], 1);
+}
+
+proof fn lemma_an9_v43()
+    ensures
+        spec_new_message(
+            seq![an9_event(1)],
+            seq![
+                ListDiff::PushBack,
+                ListDiff::PushBack,
+                ListDiff::Remove { index: 0 },
+                ListDiff::PushBack,
+                ListDiff::PushBack,
+            ],
+            seq![an9_message(0, 7), an9_message(1, 8), an9_message(3, 1), an9_message(4, 9)],
+            seq![],
+            3,
+        ),
+{
+    let h = seq![an9_event(1)];
+    let b = seq![
+        ListDiff::PushBack,
+        ListDiff::PushBack,
+        ListDiff::Remove { index: 0 },
+        ListDiff::PushBack,
+        ListDiff::PushBack,
+    ];
+    let r = seq![an9_message(0, 7), an9_message(1, 8), an9_message(3, 1), an9_message(4, 9)];
+    let m: Seq<KeyMove> = seq![];
+    reveal_with_fuel(spec_carried_keys, 5);
+    lemma_start(h, b, r, seq![1u64]);
+    lemma_step(h, b, r, 0, seq![1u64], seq![7u64], seq![1u64, 7]);
+    lemma_step(h, b, r, 1, seq![1u64, 7], seq![8u64], seq![1u64, 7, 8]);
+    lemma_step(h, b, r, 2, seq![1u64, 7, 8], seq![], seq![7u64, 8]);
+    lemma_step(h, b, r, 3, seq![7u64, 8], seq![1u64], seq![7u64, 8, 1]);
+    lemma_step(h, b, r, 4, seq![7u64, 8, 1], seq![9u64], seq![7u64, 8, 1, 9]);
+    lemma_anchor_at(h, m, 0);
+    lemma_heard_by(h, b, r, m, 3, seq![7u64, 8, 1], seq![7u64, 8, 1, 9], 2);
 }
 
 } // verus!

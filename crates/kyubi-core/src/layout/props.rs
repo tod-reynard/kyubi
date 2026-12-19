@@ -1709,6 +1709,67 @@ pub proof fn lemma_lt37_focus_falls_back_to_a_group_that_can_hold_it(
                     ==> m.links.contains(d.links[i])
         }),
 {
+    let m = merged(d, f, mask, false);
+    let h = merged_mru(d, mask);
+    let p = merge_can_focus_pred(d, f, mask);
+    let k = first_accepted(h, p, 0);
+    lemma_first_accepted(h, p, 0);
+    lemma_merged_regions(d, f, mask, false);
+    // An entry that cannot hold focus is in a dock the result hides.
+    assert forall|n: NodeRef| !(#[trigger] p(n)) implies n.region !is Centre && region_desc(
+        m,
+        n.region,
+    ).visibility is Hidden by {
+        lemma_merged_region_desc(d, f, mask, false, n.region);
+    }
+    assert(m.focus.region is Centre || region_desc(m, m.focus.region).visibility !is Hidden) by {
+        if k < h.len() {
+            lemma_merged_region_desc(d, f, mask, false, h[k].region);
+        }
+    }
+    assert forall|i: int, j: int| 0 <= j < i < h.len() && (#[trigger] h[i]) == m.focus implies {
+        &&& (#[trigger] h[j]).region !is Centre
+        &&& region_desc(m, h[j].region).visibility is Hidden
+    } by {
+        if k < h.len() {
+            assert(h[k] == m.focus);
+            assert(i == k);
+        }
+        assert(!p(h[j]));
+    }
+    if forall|i: int| 0 <= i < h.len() ==> (#[trigger] h[i]) != m.focus {
+        if k < h.len() {
+            assert(h[k] == m.focus);
+        }
+        assert(k == h.len());
+        assert forall|i: int| 0 <= i < h.len() implies (#[trigger] h[i]).region !is Centre
+            && region_desc(m, h[i].region).visibility is Hidden by {
+            assert(!p(h[i]));
+        }
+        lemma_tabs_from(m.centre.nodes, 0);
+        assert(m.focus.index as int == tabs_from(m.centre.nodes, 0));
+    }
+    if h.len() > 0 {
+        if k < h.len() {
+            assert(m.focus == h[k]);
+            lemma_filter_out_one(h, k, |n: NodeRef| n != merged(d, f, mask, false).focus);
+            assert(m.mru.unwrap().drop_first() =~= h.remove(k));
+        } else {
+            assert forall|i: int| 0 <= i < h.len() implies (|n: NodeRef|
+                n != merged(d, f, mask, false).focus)(#[trigger] h[i]) by {
+                assert(!p(h[i]));
+            }
+            lemma_filter_keeps_all(h, |n: NodeRef| n != merged(d, f, mask, false).focus);
+            assert(m.mru.unwrap().drop_first() =~= h);
+        }
+    }
+    assert forall|i: int|
+        0 <= i < d.links.len() && link_kept(#[trigger] d.links[i], mask) implies m.links.contains(
+        d.links[i],
+    ) by {
+        lemma_keep_contains(d.links, link_kept_pred(mask), d.links[i]);
+        assert(d.links.contains(d.links[i]));
+    }
 }
 
 /// LT-37, the case of finding L2-5 of the audit of 2026-12-16, in literal
@@ -1763,6 +1824,184 @@ pub proof fn lemma_lt37_a_hidden_dock_keeps_the_links(
             let m = merged(d, f, mask, false);
             d.mru == Some(seq![c, g, r]) && d.left.visibility is Hidden && mask.2
                 && d.right.visibility !is Hidden ==> m.focus == r && m.mru == Some(seq![r, g])
+        }),
+{
+    let m = merged(d, f, mask, false);
+    let p = merge_can_focus_pred(d, f, mask);
+    let kp = node_kept_pred(mask);
+    let first = NodeRef { region: Region::Centre, index: tabs_from(f.centre.nodes, 0) as usize };
+    assert(m.centre.nodes == f.centre.nodes);
+    assert(!kp(c) && kp(g));
+    assert(seq![c].drop_last() =~= Seq::<NodeRef>::empty());
+    assert(keep(Seq::<NodeRef>::empty(), kp) == Seq::<NodeRef>::empty());
+    assert(keep(seq![c], kp) == Seq::<NodeRef>::empty());
+    assert(seq![c, g].drop_last() =~= seq![c]);
+    assert(keep(seq![c, g], kp) =~= seq![g]);
+    if d.mru == Some(seq![c, g]) {
+        let h = merged_mru(d, mask);
+        assert(h == seq![g]);
+        if d.left.visibility is Hidden {
+            assert(!p(g));
+            assert(first_accepted(h, p, 1) == 1);
+            assert(first_accepted(h, p, 0) == 1);
+            assert(m.focus == first);
+            assert(seq![first] + h =~= seq![first, g]);
+            if d.links.contains(LinkDesc::Filter { from, to }) {
+                lemma_keep_contains(d.links, link_kept_pred(mask), LinkDesc::Filter { from, to });
+            }
+        }
+        if d.left.visibility is AutoHide {
+            assert(p(g));
+            assert(first_accepted(h, p, 0) == 0);
+            assert(seq![g] + h.remove(0) =~= seq![g]);
+        }
+    }
+    if d.mru == Some(seq![c, g, r]) && d.left.visibility is Hidden && mask.2
+        && d.right.visibility !is Hidden {
+        assert(kp(r));
+        assert(seq![c, g, r].drop_last() =~= seq![c, g]);
+        assert(keep(seq![c, g, r], kp) =~= seq![g, r]);
+        let h = merged_mru(d, mask);
+        assert(h == seq![g, r]);
+        assert(!p(g));
+        assert(p(r));
+        assert(first_accepted(h, p, 1) == 1);
+        assert(first_accepted(h, p, 0) == 1);
+        assert(m.focus == r);
+        assert(seq![r] + h.remove(1) =~= seq![r, g]);
+    }
+}
+
+/// `keep` is `filter`.
+proof fn lemma_keep_is_filter<T>(s: Seq<T>, pred: spec_fn(T) -> bool)
+    ensures
+        keep(s, pred) == s.filter(pred),
+    decreases s.len(),
+{
+    reveal(Seq::filter);
+    if s.len() > 0 {
+        lemma_keep_is_filter(s.drop_last(), pred);
+    }
+}
+
+/// Filtering by a predicate that every element satisfies changes nothing.
+proof fn lemma_filter_keeps_all<T>(s: Seq<T>, pred: spec_fn(T) -> bool)
+    requires
+        forall|i: int| 0 <= i < s.len() ==> pred(#[trigger] s[i]),
+    ensures
+        s.filter(pred) == s,
+{
+    lemma_keep_is_filter(s, pred);
+    lemma_keep_all(s, pred);
+}
+
+/// Filtering out the value of entry `k` of a sequence without duplicates
+/// removes that entry and nothing else.
+proof fn lemma_filter_out_one<T>(s: Seq<T>, k: int, pred: spec_fn(T) -> bool)
+    requires
+        s.no_duplicates(),
+        0 <= k < s.len(),
+        forall|x: T| #[trigger] pred(x) == (x != s[k]),
+    ensures
+        s.filter(pred) == s.remove(k),
+    decreases s.len(),
+{
+    lemma_keep_is_filter(s, pred);
+    let t = s.drop_last();
+    if k == s.len() - 1 {
+        assert forall|i: int| 0 <= i < t.len() implies pred(#[trigger] t[i]) by {
+            assert(t[i] == s[i]);
+        }
+        lemma_keep_all(t, pred);
+        assert(s.remove(k) =~= t);
+        assert(!pred(s.last()));
+    } else {
+        assert forall|i: int, j: int| 0 <= i < t.len() && 0 <= j < t.len() && i != j implies t[i]
+            != t[j] by {
+            assert(t[i] == s[i] && t[j] == s[j]);
+        }
+        assert(t.no_duplicates());
+        assert(t[k] == s[k]);
+        lemma_filter_out_one(t, k, pred);
+        lemma_keep_is_filter(t, pred);
+        assert(s.last() == s[s.len() - 1]);
+        assert(pred(s.last()));
+        assert(t.remove(k).push(s.last()) =~= s.remove(k));
+    }
+}
+
+/// `first_accepted` finds the first entry at or after `i` that `pred`
+/// accepts.
+proof fn lemma_first_accepted(s: Seq<NodeRef>, pred: spec_fn(NodeRef) -> bool, i: int)
+    requires
+        0 <= i <= s.len(),
+    ensures
+        i <= first_accepted(s, pred, i) <= s.len(),
+        first_accepted(s, pred, i) < s.len() ==> pred(s[first_accepted(s, pred, i)]),
+        forall|j: int| i <= j < first_accepted(s, pred, i) ==> !pred(#[trigger] s[j]),
+    decreases s.len() - i,
+{
+    if i < s.len() && !pred(s[i]) {
+        lemma_first_accepted(s, pred, i + 1);
+    }
+}
+
+/// `tabs_from` finds the first tab group at or after `i`, and is zero when
+/// there is none.
+proof fn lemma_tabs_from(nodes: Seq<NodeSpec>, i: int)
+    requires
+        0 <= i <= nodes.len(),
+    ensures
+        tabs_from(nodes, i) == 0 || i <= tabs_from(nodes, i) < nodes.len(),
+        forall|j: int| i <= j < tabs_from(nodes, i) ==> !((#[trigger] nodes[j]) is Tabs),
+        (exists|j: int| i <= j < nodes.len() && (#[trigger] nodes[j]) is Tabs) ==> i <= tabs_from(
+            nodes,
+            i,
+        ) < nodes.len() && nodes[tabs_from(nodes, i)] is Tabs,
+    decreases nodes.len() - i,
+{
+    if i < nodes.len() && !(nodes[i] is Tabs) {
+        lemma_tabs_from(nodes, i + 1);
+    }
+}
+
+/// Region `r` of a merge, as `region_desc` reads it.
+proof fn lemma_merged_region_desc(
+    d: LayoutSpec,
+    f: LayoutSpec,
+    mask: (bool, bool, bool, bool),
+    plain: bool,
+    r: Region,
+)
+    ensures
+        region_desc(merged(d, f, mask, plain), r) == merged_region(d, f, mask, plain, r),
+        region_desc(merged(d, f, mask, plain), r).visibility == (if kept(mask, r) {
+            region_desc(d, r)
+        } else {
+            region_desc(f, r)
+        }).visibility,
+{
+    match r {
+        Region::Centre => {},
+        Region::Left => {},
+        Region::Right => {},
+        Region::Bottom => {},
+    }
+}
+
+/// The centre of a merge has the node table of the description it is taken
+/// from.
+proof fn lemma_merged_regions(
+    d: LayoutSpec,
+    f: LayoutSpec,
+    mask: (bool, bool, bool, bool),
+    plain: bool,
+)
+    ensures
+        merged(d, f, mask, plain).centre.nodes == (if mask.0 {
+            d.centre.nodes
+        } else {
+            f.centre.nodes
         }),
 {
 }

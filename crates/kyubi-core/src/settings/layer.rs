@@ -8,9 +8,9 @@
 //! [`LayerKey`] and never with a trust or a position: the core orders the
 //! layers by [`key_rank`] (SR-7) and derives their trust (SR-13).
 use super::order::SafeOrder;
-use super::value::{Value, ValueModel};
+use super::value::{Value, ValueModel, same_members_of};
 #[cfg(verus_only)]
-use super::value::{entries_model, is_empty_set, same_members};
+use super::value::{entries_model, is_empty_set, lemma_list_view, same_members};
 use vstd::prelude::*;
 
 verus! {
@@ -820,6 +820,30 @@ pub fn permits(meta: &SettingMeta, layer: &LayerKey) -> (permit: Permit)
         Permit::Never(Ignored::Restricted)
     } else {
         by_size
+    }
+}
+
+/// SR-8, SR-17. Whether two values of a setting are the same value: equal,
+/// or, for a setting whose values are sets, two lists with the same members.
+pub(crate) fn same_value_of(meta: &SettingMeta, a: &Value, b: &Value) -> (same: bool)
+    ensures
+        same == same_value(meta@, a@, b@),
+{
+    if a.same(b) {
+        return true;
+    }
+    let subset = matches!(meta.order, Some(SafeOrder::Subset));
+    let superset = matches!(meta.order, Some(SafeOrder::Superset));
+    let sets = subset || superset || matches!(meta.merge, MergeKind::Union);
+    match (a, b) {
+        (Value::List(x), Value::List(y)) => {
+            proof {
+                lemma_list_view(*x);
+                lemma_list_view(*y);
+            }
+            sets && same_members_of(x, y)
+        },
+        _ => false,
     }
 }
 
