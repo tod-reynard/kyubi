@@ -6,8 +6,10 @@
 use std::fmt::Write as _;
 
 use kyubi_settings::edit::{EditError, EditOp, SettingEdit};
+use kyubi_settings::jsonc::PARSER_FAILED;
 use kyubi_settings::read::{FileKind, Section, Table};
-use kyubi_settings::tree::Node;
+use kyubi_settings::schema::FileFormat;
+use kyubi_settings::tree::{Node, NodeValue};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
@@ -292,4 +294,86 @@ fn a_first_key_in_a_comment_only_file_goes_below_the_comments() {
     ] {
         assert_eq!(apply(text, &edit).expect("edits"), expected, "{text:?}");
     }
+}
+
+/// An inline table whose first entry is a dotted key of `parts` parts with
+/// no value, then another bare key, then a table header: the shape on which
+/// `toml_edit` 0.25.21 panicked from 81 parts on (toml-rs/toml#1273), as the
+/// fuzz seeds `dotted-key-<parts>-parts-then-header` hold it.
+fn dotted_key_then_header(parts: usize) -> String {
+    format!("x = {{ {}, b }}\n[c]\n", vec!["a"; parts].join("."))
+}
+
+#[test]
+fn a_dotted_key_at_the_recursion_limit_before_a_header_is_a_syntax_error() {
+    for (parts, seed) in [
+        (
+            81,
+            include_str!("../../../../fuzz/seeds/settings_toml/dotted-key-81-parts-then-header"),
+        ),
+        (
+            80,
+            include_str!("../../../../fuzz/seeds/settings_toml/dotted-key-80-parts-then-header"),
+        ),
+    ] {
+        let text = dotted_key_then_header(parts);
+        assert_eq!(text, seed, "the seed of {parts} parts");
+        for error in [
+            kyubi_settings::toml::parse(&text).map(drop),
+            kyubi_settings::store::parse(&text, FileFormat::Toml).map(drop),
+        ]
+        .map(|result| result.expect_err("refused"))
+        {
+            assert_ne!(
+                error.message, PARSER_FAILED,
+                "toml_edit itself refuses {parts} parts"
+            );
+        }
+    }
+}
+
+/// The inputs on which the nightly fuzz runs of 2026-12-16 and 2026-12-19
+/// found `toml_edit` 0.25.21 panicking (`docs/check-ledger.md`).
+#[test]
+fn the_fuzzer_s_crashes_are_syntax_errors() {
+    for (date, bytes) in [
+        (
+            "2026-12-16",
+            &include_bytes!("../../../../fuzz/seeds/settings_toml/toml-edit-1273-crash-2026-12-16")
+                [..],
+        ),
+        (
+            "2026-12-19",
+            &include_bytes!("../../../../fuzz/seeds/settings_toml/toml-edit-1273-crash-2026-12-19")
+                [..],
+        ),
+    ] {
+        let text = std::str::from_utf8(bytes).expect("UTF-8, so the fuzz target parsed it");
+        for error in [
+            kyubi_settings::toml::parse(text).map(drop),
+            kyubi_settings::store::parse(text, FileFormat::Toml).map(drop),
+        ]
+        .map(|result| result.expect_err("refused"))
+        {
+            assert_ne!(
+                error.message, PARSER_FAILED,
+                "toml_edit itself refuses the crash of {date}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_header_after_a_long_dotted_key_keeps_its_key() {
+    let text = format!("x = {{ {} = 1 }}\n[c]\nd = 2\n", ["a"; 40].join("."));
+    let root = parse(&text).expect("parses");
+    let NodeValue::Object(entries) = root.value else {
+        panic!("the root is a table");
+    };
+    let keys: Vec<&str> = entries.iter().map(|e| e.key.as_str()).collect();
+    assert_eq!(keys, ["x", "c"]);
+    let Some(NodeValue::Object(c)) = entries.get(1).map(|e| &e.value.value) else {
+        panic!("`c` is a table");
+    };
+    assert_eq!(c.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(), ["d"]);
 }

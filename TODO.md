@@ -4497,28 +4497,6 @@ What M6 built is under Done. What is left of the rules in
 
 ## Testing and automation
 
-- [ ] A settings file in TOML can panic the parser instead of being
-      reported as a syntax error. The nightly fuzz run 49709356962
-      (2026-12-16, `settings_toml`, on 62a688f1) ended in toml_edit
-      0.25.21 with "setting a key should set a suffix"
-      (`parser/document.rs`, line 201). Reproduced the same day outside
-      kyubi with toml_edit alone: an inline table that begins with a
-      dotted key of 81 parts and no value, then another key, then a line
-      with any table header (`x = { a.a…a, b }` and `[c]`); line 198
-      panics then. With 80 parts it is an error, and `toml` 1.2.3 gives
-      an error for both. *Cause, inferred from the source:*
-      `toml_parser`'s `RecursionGuard` counts the parts of a key until
-      an `=` or the end of a table header, so the count runs on into the
-      header, whose key it then drops. Nobody writes such a file by
-      hand, but by reading it would stop kyubi at launch. Upstream's
-      issues, pull requests and main branch had no report or fix on
-      2026-12-16. Intended outcome: the file is refused as any other
-      malformed one is. A report is the owner's to write: the project's
-      AI policy wants an issue in the reporter's own words, on a problem
-      they have reproduced themselves. Done when a release with the fix
-      is pinned, the input is a seed of the `settings_toml` fuzz target,
-      and a test of `kyubi_settings::toml::parse` gets an error for it.
-
 - [ ] What D93's tools have not been seen to do
       ([D93](docs/architecture.md#decision-records), 2026-12-17). Not
       run yet: `just app-install` on Linux with a real build;
@@ -8765,6 +8743,39 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       retired.
 
 ## Done
+
+- [x] A settings file in TOML could panic the parser instead of being
+      reported as a syntax error (bug B17 in
+      [bug-ledger.md](docs/bug-ledger.md), 2026-12-19). The nightly fuzz
+      runs 49709356962 (2026-12-16, on `6720f32c9`, not `62a688f1` as
+      this item first said) and 50436711571 (2026-12-19, on `fb79c1978`)
+      stopped in toml_edit 0.25.21's `parser/document.rs` ("setting a
+      key should set a suffix" or "prefix"): an inline table whose
+      dotted key runs to the recursion limit with no value, then a table
+      header (`x = { a.a…a, b }` with 81 parts, then `[c]`). The owner
+      reported it upstream as
+      [toml-rs/toml#1273](https://github.com/toml-rs/toml/issues/1273)
+      on 2026-12-16;
+      [toml-rs/toml#1274](https://github.com/toml-rs/toml/pull/1274)
+      fixed it (merged 2026-12-17 as `b8ed94d1b0ef`), released in
+      toml_edit 0.25.22+spec-1.1.0 the same day, so no report is owed.
+      0.25.22 is pinned in the root and `fuzz/` lockfiles (`66d7be1bd`,
+      the publish-age cooldown waived for it). It returns an error for
+      the input, not a document that lost the header's key:
+      toml_parser's recursion guard reports an error whenever it drops a
+      key, and `Document::parse` returns any error it reported. Both
+      crash inputs, rebuilt byte for byte from the runs' logs, and the
+      80- and 81-part inputs are seeds of `settings_toml`.
+      `kyubi-settings`'s `tests/it/toml.rs` asserts that
+      `kyubi_settings::toml::parse` and `store::parse` refuse each with
+      toml_edit's own error, and that a header after a long dotted key
+      keeps its key: on-ci run 50467121139, 112 passed. D113 turns any
+      later panic of a reader's parser library into a syntax error over
+      the file (`jsonc::guarded`, with its unit tests). Fuzzing the
+      branch, on-ci run 50467124222: `settings_toml` 900 s (3,899,859
+      runs, the usual nightly time), `settings_jsonc` and
+      `settings_yaml` 300 s each, no crash. Check run 50468129457
+      passed.
 
 - [x] The new-tab panel (`secondary-t`, 2026-12-18,
       [D104, D105, D112](docs/architecture.md#decision-records)). A view

@@ -321,3 +321,28 @@ Then these fields, writing "none" rather than leaving one out:
   `a11y::tests::keys_are_written_as_the_key_map_writes_them`.
 - **Fixed by**: the commit of this entry: `shortcut` spells each
   keystroke with `KeybindingKeystroke::unparse`.
+
+### B17. 2026-12-16, a malformed TOML settings file stops kyubi instead of being refused
+
+- **Found by**: the fuzzer `settings_toml` (check ledger, 2026-12-16 and
+  2026-12-19, both `upstream`).
+- **Where**: toml_edit 0.25.21 (a dependency), `parser/document.rs`,
+  called by `kyubi-settings::toml::parse`, unverified shell.
+- **What goes wrong**: an inline table whose dotted key runs past
+  toml_edit's recursion limit (80) with no value, followed by a table
+  header, panics the parser ("setting a key should set a prefix" or
+  "suffix") instead of returning an error. The smallest case is
+  `x = { a.a…a, b }` with 81 parts, then `[c]`. A settings file is read
+  at launch, so the file would stop kyubi before a window opened.
+- **Since**: toml_edit 0.25.21 as pinned; when upstream brought it in
+  was not looked for.
+- **Would have caught it first**: the fuzzer that found it, which
+  existed; nothing earlier would have.
+- **Fixed by**: upstream in toml_edit 0.25.22+spec-1.1.0, released
+  2026-12-17: the owner reported it as
+  [toml-rs/toml#1273](https://github.com/toml-rs/toml/issues/1273) on
+  2026-12-16, and
+  [toml-rs/toml#1274](https://github.com/toml-rs/toml/pull/1274) fixed
+  it (merged as `b8ed94d1b0ef`), whose own test now expects an error for
+  the 81-part input; pinned in `66d7be1bd`. Since D113 a parser panic in
+  any settings format is a syntax error over the file.

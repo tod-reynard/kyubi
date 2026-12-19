@@ -1405,7 +1405,7 @@ once it is read is decided in `kyubi-core`.
 
 | | JSONC | TOML | YAML |
 |---|---|---|---|
-| Reader: values and spans | jsonc-parser 0.34.0 `parse_to_ast`; nodes carry `range()` | toml_edit 0.25.21 `Document::parse`, which keeps spans | serde-saphyr 2.2.0, with `Spanned` values and `Budget` limits |
+| Reader: values and spans | jsonc-parser 0.34.0 `parse_to_ast`; nodes carry `range()` | toml_edit 0.25.22 `Document::parse`, which keeps spans | serde-saphyr 2.2.0, with `Spanned` values and `Budget` limits |
 | Lossless editor | jsonc-parser `cst` feature: `CstRootNode::parse`, `CstObject::{get, append, insert}`, `CstObjectProp::{set_value, remove}` | toml_edit `DocumentMut` | kyubi's own text editor, bounding values with yaml-edit 0.3.6's lexer and locating keys from the reader's spans; kyubi writes the value text (D40) |
 | Parse options | comments and trailing commas on; JSON5 extras off | TOML 1.1 | YAML 1.2 Core booleans; duplicate keys passed through (see [YAML specifics](#yaml-specifics)) |
 | Default style for new keys | flat dotted keys at the top level | tables (`[privacy]`) | nested mappings |
@@ -1612,7 +1612,10 @@ For each file read:
    records its key span and value span. On a syntax error the file's
    last successful parse in this run stays in effect, so a half-saved
    file does not reset settings. At startup, with no earlier parse, the
-   scope is empty. Either way the error is shown.
+   scope is empty. Either way the error is shown. A parser library that
+   panics on a file instead of returning an error gives a syntax error
+   over the whole file, and the file is handled the same way
+   ([D113](architecture.md#decision-records)).
 2. **Normalise** flat and nested keys into one canonical tree, and build
    a side table from canonical JSON Pointer to source span. Duplicates,
    null, reserved-key misuse and alias room keys are diagnosed here.
@@ -2213,7 +2216,7 @@ Versions were checked on crates.io on 2026-11-28.
 | `schemars` | 1.2.3 | schema generation from the content twins |
 | `jsonschema` | 0.63.2, `default-features = false` | validation; no `$ref` retrieval |
 | `jsonc-parser` | 0.34.0, feature `cst` | JSONC reading (`parse_to_ast`) and lossless editing |
-| `toml_edit` | 0.25.21 | TOML reading (`Document`) and lossless editing (`DocumentMut`) |
+| `toml_edit` | 0.25.22 | TOML reading (`Document`) and lossless editing (`DocumentMut`) |
 | `serde-saphyr` | 2.2.0 (3.0.0-rc.1 exists; not used) | YAML reading with spans and budgets |
 | `yaml-edit` | 0.3.6 | its lexer bounds YAML values for kyubi's own editor (D40) |
 | `notify`, `notify-debouncer-full` | 9.0.0, 0.8.0 | directory watching |

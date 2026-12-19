@@ -13,7 +13,7 @@ use crate::Registry;
 use crate::edit::{
     DefaultStyle, EditError, Format, Plan, SettingEdit, plan, remove_lines, split_bom,
 };
-use crate::jsonc::SyntaxError;
+use crate::jsonc::{SyntaxError, guarded};
 use crate::read::FileKind;
 use crate::tree::{Entry, Node, NodeValue};
 
@@ -95,10 +95,11 @@ fn entries(table: &dyn TableLike, offset: usize) -> Result<Vec<Entry>, SyntaxErr
 /// `text`, a byte-order mark included.
 pub fn parse(text: &str) -> Result<Node, SyntaxError> {
     let (bom, body) = split_bom(text);
-    let doc = toml_edit::Document::parse(body).map_err(|e| SyntaxError {
-        range: shift(e.span(), bom.len()),
-        message: e.message().to_owned(),
-    })?;
+    let doc =
+        guarded(text, move || toml_edit::Document::parse(body))?.map_err(|e| SyntaxError {
+            range: shift(e.span(), bom.len()),
+            message: e.message().to_owned(),
+        })?;
     Ok(Node {
         span: 0..text.len(),
         value: NodeValue::Object(entries(doc.as_table(), bom.len())?),
