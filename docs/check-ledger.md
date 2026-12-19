@@ -771,3 +771,86 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the commit of this entry spells bindings with
   `KeybindingKeystroke::unparse`, as the automation endpoint does.
 - **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-16, fuzz target `settings_toml`, upstream
+
+- **Check**: the fuzzer `settings_toml`, the nightly `fuzz` run
+  49709356962 (job 153125788123) on master at `190593611`.
+- **Change under test**: master; the target and toml_edit 0.25.21 had
+  been in it unchanged for days.
+- **What failed**: a panic in toml_edit 0.25.21,
+  `src/parser/document.rs:201`, "setting a key should set a suffix", on
+  a 487-byte synthetic input (`crash-410811e6…`, now the seed
+  `toml-edit-1273-crash-2026-12-16`, rebuilt from the run's log).
+- **Cause**: toml_edit's table-header parser expected a key that
+  toml_parser's recursion guard had dropped, after an inline table's
+  dotted key ran up to the limit with no `=` to reset the count; the
+  guard reported an error, but the parser panicked before it was read
+  (bug B17).
+- **Bug**: B17.
+- **Follow-up**: recorded as a `TODO.md` item the same day, which named
+  the commit as `b8a11795`, a later one. Fixed upstream in toml_edit
+  0.25.22
+  ([toml-rs/toml#1274](https://github.com/toml-rs/toml/pull/1274), for
+  the owner's report
+  [toml-rs/toml#1273](https://github.com/toml-rs/toml/issues/1273)),
+  which kyubi pinned on 2026-12-19 (`a7bde0f6a`).
+- **Model**: none; upstream code.
+
+### 2026-12-19, fuzz target `settings_toml`, upstream
+
+- **Check**: the fuzzer `settings_toml`, the nightly `fuzz` run
+  50436711571 (job 155622977281) on master at `c3c767e18`.
+- **Change under test**: master, still on toml_edit 0.25.21; the fix of
+  the entry above was released on 2026-12-17 and not yet pinned.
+- **What failed**: the same panic at `src/parser/document.rs:198`,
+  "setting a key should set a prefix", on a 1,754-byte synthetic input
+  (`crash-97a2c7e4…`, now the seed `toml-edit-1273-crash-2026-12-19`,
+  rebuilt from the run's log; the run uploads no artifacts).
+- **Cause**: as above (bug B17).
+- **Bug**: B17.
+- **Follow-up**: toml_edit 0.25.22 pinned (`a7bde0f6a`); the two crash
+  inputs and the 80- and 81-part inputs are seeds, and
+  `kyubi-settings`'s `tests/it/toml.rs` asserts that the parser itself
+  refuses each. D113 turns any later parser panic into a syntax error.
+- **Model**: none; upstream code.
+
+### 2026-12-19, clippy on `kyubi-settings`, slip
+
+- **Check**: clippy with warnings denied, `check` run 50467107128 (job
+  155719615929) on `t3/fix-toml-parser-panic`.
+- **Change under test**: `89750e812`, which guards the settings readers'
+  parser libraries (D113).
+- **What failed**: three `clippy::doc_markdown` warnings, "item in
+  documentation is missing backticks", on the crate names `toml_edit`
+  and `toml_parser` in the doc comment of `jsonc::guarded`.
+- **Cause**: crate names with an underscore written as prose; nothing
+  compiles on the owner's machine (D93), so CI was the first to see it.
+- **Bug**: none.
+- **Follow-up**: the next commit on the branch puts them, and the same
+  names in the new tests' doc comments, in backticks.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-19, `outage::a_wake_brings_an_offline_account_back_before_its_delay`, flake
+
+- **Check**: the end-to-end test
+  `kyubi-e2e::it outage::a_wake_brings_an_offline_account_back_before_its_delay`,
+  mock tier, the landing's `e2e` job 155730060870 (`ci` run 50470402889)
+  on `6410c04b1`, the landing commit of `t3/fix-toml-parser-panic` on
+  master `eda4d4165`.
+- **Change under test**: toml_edit 0.25.22 and D113's guard on the
+  settings readers, which this test does not reach: it drives a
+  `kyubi-matrix` account actor through a mock relay and reads no
+  settings file.
+- **What failed**: "no Syncing within 20s: []" at `outage.rs:135`: after
+  the relay came back and the actor got `Command::Wake`, it published no
+  state within 20 s. 29 of the tier's 30 tests passed.
+- **Cause**: inferred, not shown: the order D111 leaves open (the
+  shell-reviewer's F3), where a failure of an attempt the cut left in
+  flight, reported after the wake, replaces the wake's 50 ms delay with
+  the test's 120 s one.
+- **Bug**: none new; the open limit of B2's remainder.
+- **Follow-up**: landed again unchanged but for this entry, as AGENTS.md
+  allows once for a test the change cannot reach; the race stays in
+  `TODO.md`, "The platform's wake hooks beyond Windows".
+- **Model**: not known for the test (D107, D111).
