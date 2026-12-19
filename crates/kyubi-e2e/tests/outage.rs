@@ -19,9 +19,9 @@ use kyubi_core::egress::Stage;
 use kyubi_core::network::Environment;
 use kyubi_e2e_peer::relay::Relay;
 use kyubi_matrix::account::actor::{
-    self, AccountEvent, AccountHandle as _, ActorHandle, Command, Options, RestartBounds,
-    SessionWriter,
+    self, AccountEvent, AccountHandle, ActorHandle, Command, Options, RestartBounds, SessionWriter,
 };
+use kyubi_matrix::account::wake::{self, WakeCause};
 use kyubi_matrix::account::{
     AccountDirs, BackupDownload, ClientSpec, ReceiveFrom, Threading, Versions, build_client,
     url_parts,
@@ -320,6 +320,55 @@ async fn a_wake_brings_an_offline_account_back_before_its_delay() {
     let _back = account
         .until(AccountState::Syncing, Duration::from_secs(20))
         .await;
+    account.stop().await;
+}
+
+/// D107, the platform's hooks: a resume and a network change, as
+/// `kyubi-platform` reports them, each bring an offline account back
+/// within the wake's short delay, long before the delay its failure armed.
+/// The reports go through the conversion the app uses
+/// (`kyubi_matrix::account::wake::wake_all`), which sends the actor
+/// `Command::Wake`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reported_resume_and_network_change_bring_an_offline_account_back() {
+    let (server, relay) = server().await;
+    server.mock_sliding_sync().ok_json(synced()).mount().await;
+    let slow = RestartBounds {
+        first_ms: 120_000,
+        cap_ms: 120_000,
+        wake_ms: 50,
+    };
+    let mut account = Account::start(relay.url(), slow).await;
+    let _first = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+
+    for cause in [WakeCause::Resumed, WakeCause::NetworkChanged] {
+        relay.cut(true);
+        let _lost = account
+            .until(AccountState::Offline, Duration::from_secs(60))
+            .await;
+        relay.cut(false);
+        // The failure's restart is two minutes away; the wake's comes
+        // within 50 ms. The actor publishes `Offline` before it hands the
+        // failure to its command loop, so a wake served between the two is
+        // replaced by the failure's delay (the shell-reviewer's F3 and F4,
+        // 2026-12-19). The test then wakes again, every 2 s until the
+        // account is back, all well within the failure's two minutes.
+        let mut seen = Vec::new();
+        for _ in 0..10 {
+            let handles: [&dyn AccountHandle; 1] = [&account.handle];
+            assert_eq!(wake::wake_all(handles, cause), 1, "{cause:?}");
+            seen = account.during(Duration::from_secs(2)).await;
+            if seen.contains(&AccountState::Syncing) {
+                break;
+            }
+        }
+        assert!(
+            seen.contains(&AccountState::Syncing),
+            "{cause:?}: no sync within 20 s of the wakes: {seen:?}"
+        );
+    }
     account.stop().await;
 }
 

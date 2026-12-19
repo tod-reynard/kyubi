@@ -385,6 +385,12 @@ the choice is the core's. The cases:
   ([19. Data root and the automation gate](#19-data-root-and-the-automation-gate),
   "Not proved for what a `do` answers"). Whether a text answers a `do`
   is the core's (AG-9 to AG-12).
+- which power event is a resume from sleep: the event's number against
+  `PBT_APMRESUMEAUTOMATIC` (18), which Windows sends on every resume
+  (`kyubi-platform`'s `wake/windows.rs`, D111, 2026-12-19;
+  [45. Sync restarts](#45-sync-restarts)). Not proved: that Windows
+  calls the callback at all; nothing automatic can make a machine sleep,
+  so a resume on a real machine is the check (`TODO.md`).
 
 Code under an exception is kept as thin as the library allows. Its
 output is converted into core types, and any decision over that output
@@ -18258,9 +18264,10 @@ same):
    leaves it.
 5. On each forwarded list state it asks `after_response` with it; the
    count is reset only by `Running`, and the timer is left.
-6. On a wake (a resume from sleep or a network change, which platform
-   hooks are to report, a `TODO.md` item) it asks `after_wake`; `After`
-   replaces the timer.
+6. On a wake (a resume from sleep or a network change, which the
+   platform reports since 2026-12-19 and the app sends to every account,
+   [D111](architecture.md#decision-records)) it asks `after_wake` with a
+   seed it draws then; `After` replaces the timer.
 7. When the timer ends it is cleared, and if `restart_due` of the state
    in the cell at that moment says so, the actor calls
    `SyncService::start()` on the account's own service, which does
@@ -18467,7 +18474,12 @@ confirm under Q364:
   the wake: `SyncService::start` does nothing on `Running`, and the
   restart waits for the poll's own error. The audit raised it; accepted
   for D107, and left to the platform hooks' `TODO.md` item, with D11's
-  timing for a wake shared by every account.
+  timing for a wake shared by every account. The hooks (D111,
+  2026-12-19) send every account its wake at once; each actor draws its
+  own seed for the wake's delay, so the accounts restart at independent
+  times (SY-4, SY-8), as for a failure. Ending a poll the network took
+  stays open, in the `TODO.md` item on the platform's wake hooks beyond
+  Windows, with a failure that replaces a pending wake's delay.
 
 **Not proved.** That the shell converts every state of both services and
 asks in the order and at the moments above; that an `Error` it reports

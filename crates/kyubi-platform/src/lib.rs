@@ -23,8 +23,11 @@ use std::path::Path;
 
 #[cfg(unix)]
 mod unix;
+mod wake;
 #[cfg(windows)]
 mod windows;
+
+pub use wake::{WakeCause, WakeSink, WakeWatch, watch_wakes};
 
 /// Restricts `dir` to its owner, so that nothing created inside it is
 /// readable by other users

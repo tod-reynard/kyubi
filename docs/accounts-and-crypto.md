@@ -359,16 +359,19 @@ made, so it too shows as `Offline`. The service's own `Running`, which
 `start()` sets before any request, leaves `Offline` and `Error` as they
 are; the first sync response brings the account to `Syncing` (AS-5,
 AS-16), and with it the facts refresh (GT-13) and a poll's return. A
-wake (`Command::Wake`) arms a restart within 0–5 s; the platform hooks
-that would send one on resume from sleep and on a network change are not
-built ([TODO.md](../TODO.md), "The platform tells an account to try its
-sync again"). Tested by `kyubi-matrix`'s `sync_restart` module (the
-core's rules) and `kyubi-e2e`'s `outage` module: an account's network is
-cut and restored at the harness relay, and it shows `Offline` and syncs
-again in the same actor; a refused sync shows `Error` and comes back; a
-wake comes back before its delay; a signed-out account sends no sync
-again; and after a long outage the next one starts again from the
-shortest delay.
+wake (`Command::Wake`) arms a restart within 0–5 s. Since 2026-12-19
+([D111][dr], proposed) Windows sends one to every account on a resume
+from sleep and on a network change, each account drawing its own delay
+(D11); Linux and macOS report nothing yet, a wake leaves a long poll the
+network took with it to its own error, and a failure reported after a
+wake replaces its short delay ([TODO.md](../TODO.md), "The platform's
+wake hooks beyond Windows"). Tested by `kyubi-matrix`'s `sync_restart`
+module (the core's rules) and `kyubi-e2e`'s `outage` module: an
+account's network is cut and restored at the harness relay, and it shows
+`Offline` and syncs again in the same actor; a refused sync shows
+`Error` and comes back; a wake, also one the platform reported, comes
+back before its delay; a signed-out account sends no sync again; and
+after a long outage the next one starts again from the shortest delay.
 
 ### Adding an account
 
