@@ -271,16 +271,8 @@ impl Workspace {
             .map_or_else(String::new, |f| f.input.read(cx).value().to_string())
     }
 
-    /// `navigator::FocusFilter`: puts focus in the filter field, when the
-    /// navigator has focus. The action runs from anywhere (the palette,
-    /// `kyubi-ctl do`), and the field is drawn only with its navigator, so
-    /// from another panel it would take the keys into a field no frame
-    /// draws (B72); `log::FocusFilter` waits for its log the same way.
+    /// `navigator::FocusFilter`: puts focus in the filter field.
     pub(super) fn focus_nav_filter(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let focused = self.layout.focused_panel();
-        if self.panel_kind(focused) != PanelKind::View(ViewKind::Navigator) {
-            return;
-        }
         if let Some(filter) = &self.navigator.filter {
             let handle = filter.input.read(cx).focus_handle(cx);
             window.focus(&handle, cx);
