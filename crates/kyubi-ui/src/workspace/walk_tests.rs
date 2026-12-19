@@ -341,7 +341,9 @@ struct Running {
 
 impl fmt::Debug for Running {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Running").field("done", &self.done).finish()
+        f.debug_struct("Running")
+            .field("done", &self.done)
+            .finish_non_exhaustive()
     }
 }
 
@@ -432,7 +434,7 @@ impl Running {
             copies: Cell::new(0),
         });
         let reload: Rc<dyn FilterReload> = Rc::<Reloader>::clone(&reloader);
-        let preset = if case % 2 == 0 {
+        let preset = if case.is_multiple_of(2) {
             KeymapPreset::Kyubi
         } else {
             KeymapPreset::VimLike
@@ -923,9 +925,7 @@ impl Running {
 
     /// The log filter the settings claim is the one running.
     fn claims(&mut self) -> Result<(), String> {
-        let claimed = self
-            .cx
-            .update(|_, cx| super::Workspace::resolved_log_filter(cx));
+        let claimed = self.cx.update(|_, cx| Workspace::resolved_log_filter(cx));
         let running = self.reloader.running.borrow().clone();
         match claimed {
             Ok(claimed) if claimed == running => Ok(()),

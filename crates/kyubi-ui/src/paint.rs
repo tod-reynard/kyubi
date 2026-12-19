@@ -14,7 +14,7 @@
 //!   element's border after its children, so a mark that overhangs its
 //!   parent's edge, such as a counter on an avatar, is crossed by the
 //!   parent's border unless that border is a layer of its own beneath the
-//!   mark (bug B18).
+//!   mark (bug B56).
 //!
 //! What the paint-order check can see: GPUI's test platform gives the
 //! frame's quads (`Window::painted_quads`, gpui-pre 0.3.14 with
@@ -203,7 +203,7 @@ mod checks {
     /// The borders of `quads`, in the order GPUI draws them, that cross a
     /// fill drawn before them while the fill reaches outside the border's
     /// own element: a container's border over a descendant that overhangs
-    /// it (B18). A border inside one of `overlays` (in pixels, at `scale`)
+    /// it (B56). A border inside one of `overlays` (in pixels, at `scale`)
     /// is not judged against a fill outside that overlay.
     pub(crate) fn crossings(
         quads: &[Quad],
@@ -278,7 +278,7 @@ mod checks {
     /// draws: the first quad that differs, if any, with its place.
     pub(crate) fn frame_is_current(cx: &mut VisualTestContext) -> Result<(), String> {
         let drawn = frame(cx);
-        let _ = redraw(cx);
+        let _redrawn = redraw(cx);
         let fresh = frame(cx);
         if drawn == fresh {
             return Ok(());
@@ -360,7 +360,7 @@ mod checks {
             }
         }
 
-        /// B18's shape: an avatar's ring, drawn as the avatar's border
+        /// B56's shape: an avatar's ring, drawn as the avatar's border
         /// after a counter that overhangs the avatar's corner, crosses the
         /// counter; the ring as a layer of its own beneath the counter
         /// crosses nothing.

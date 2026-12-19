@@ -1467,6 +1467,15 @@ pub(super) fn copy_text(records: &[Record], show: &[String]) -> (String, Vec<Str
 }
 
 #[cfg(test)]
+impl LogUi {
+    /// The panels this keeps state for, by what it keeps, for the
+    /// workspace walk's check that each names a live panel.
+    pub(super) fn panel_keys(&self) -> Vec<(&'static str, Vec<u64>)> {
+        vec![("LogUi.panels", self.panels.keys().copied().collect())]
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::{detail_lines, row_text};
     use crate::logs::{ACCOUNT_FIELD, FieldValue, Record};
@@ -1515,14 +1524,5 @@ mod tests {
         }
         assert_eq!(lines[1].text, "field reason = \"seeded-value\"");
         assert_eq!(lines[0].text, lines[0].label, "acct is not revealed");
-    }
-}
-
-#[cfg(test)]
-impl LogUi {
-    /// The panels this keeps state for, by what it keeps, for the
-    /// workspace walk's check that each names a live panel.
-    pub(super) fn panel_keys(&self) -> Vec<(&'static str, Vec<u64>)> {
-        vec![("LogUi.panels", self.panels.keys().copied().collect())]
     }
 }
