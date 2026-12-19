@@ -26,12 +26,41 @@ Then these fields, writing "none" rather than leaving one out:
 - **What goes wrong**: the behaviour and what triggers it, with no
   identifier from a real account.
 - **Since**: the commit that brought it in, if known.
-- **Would have caught it first**: the check that would have found it
-  before anyone else, existing or not: a property or proof (which), a
-  property test, a view or end-to-end test, a fuzzer, a lint or type.
-  Say whether that check exists now. This is the field the ledger is
-  for.
+- **Would have caught it first**: a check that someone who had never
+  heard of this bug would have written, and that would have found it
+  before whoever did. Name both halves: what the check generates (random
+  action sequences, fuzzed input, injected faults, thread interleavings,
+  an idle run, every OS) and what it judges by without knowing the
+  answer in advance (an invariant, a round trip, two outputs that must
+  agree, a rate budget, a proof's property, no panic). Link its family
+  in [the table below](#checks-the-entries-call-for), adding a family
+  when none fits. A test that replays this bug's own trigger is not an
+  answer; it goes under *Regression test*. If no general check would
+  have come before the finder, say so. Say whether the check exists now.
+  This is the field the ledger is for.
+- **Regression test**: the test added so this bug cannot come back, or
+  "none" and why.
 - **Fixed by**: the commit, or the open `TODO.md` item.
+
+## Checks the entries call for
+
+Each family is a check that finds bugs nobody has described yet. A
+family that keeps collecting entries is where checking effort should go
+next; one that never does is a candidate to stop paying for. Rows were
+written on 2026-12-19, when the owner pointed out that the first
+entries' answers named each bug's regression test rather than a general
+check.
+
+| Family | Generates | Judges by | Entries | Exists |
+|---|---|---|---|---|
+| W. Workspace walk | random sequences of actions, keys and pointer moves over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace | B3, B5, B8, B9, B10, B12, B13, B14, B15 | no: planned as layer 5's workspace machine in [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests) and never built; `TODO.md`, "A random walk of the workspace" |
+| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans | once the faults stop, every account syncs again within its bound; the state shown names the fault's class | B2, B4 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | B1 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| C. Interleavings | every schedule of the threads that share a structure, through loom or shuttle | the result of the same operations run one after another | B7 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
+| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account) | B6 | no |
+| S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | B11 | no; `TODO.md`, "An idle soak with rate budgets" |
+| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips | B17 | yes, nightly (`fuzz.yml`) |
+| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's) | B16 | nightly only on macOS |
 
 ## Entries
 
@@ -45,9 +74,12 @@ Then these fields, writing "none" rather than leaving one out:
   from a device new to kyubi, never reaches the verification machine,
   and kyubi gives no sign of it (Q247; matrix-org/matrix-rust-sdk#7490).
 - **Since**: upstream behaviour.
-- **Would have caught it first**: an end-to-end test that sends the
-  request as the first event after a key rotation. It does not exist;
-  the flaky test found it by chance.
+- **Would have caught it first**: randomised peer scenarios
+  ([P](#checks-the-entries-call-for)): end-to-end runs whose peers
+  rotate keys, add devices, send messages and ask to verify in a random
+  order, judged by "everything a peer sends kyubi is shown". The flaky
+  test was such a run by accident. It does not exist.
+- **Regression test**: none; the fix is upstream's and still open.
 - **Fixed by**: open; the `TODO.md` item "A verification request kyubi
   cannot decrypt when its sync brings ...".
 
@@ -61,9 +93,13 @@ Then these fields, writing "none" rather than leaving one out:
   again; kyubi starts it once, so the account stays in `Error` until
   kyubi restarts.
 - **Since**: the first sync service (M2).
-- **Would have caught it first**: an end-to-end test that drops an
-  account's network and restores it; since the fix, `kyubi-e2e`'s
-  `tests/outage.rs`.
+- **Would have caught it first**: a faulty-network run
+  ([N](#checks-the-entries-call-for)): random cuts, stalls and resets of
+  each account's connection for random spans, judged by "once the faults
+  stop, every account syncs again within its bound". It exists in part
+  since the fix: the relay cuts on a fixed schedule, with no random
+  faults.
+- **Regression test**: `kyubi-e2e`'s `tests/outage.rs`.
 - **Fixed by**: the landing of the branch
   `t3/fix-sync-restart-after-error`, 2026-12-18
   ([D107](architecture.md#decision-records)): the actor starts its sync
@@ -88,11 +124,17 @@ Then these fields, writing "none" rather than leaving one out:
   move; the background changes only at the next repaint something else
   causes.
 - **Since**: not traced.
-- **Would have caught it first**: a view test that moves the pointer
-  onto a row and checks that the view is notified, as
-  `timeline_look::a_row_s_hover_is_drawn_as_the_pointer_reaches_it` now
-  does; a source check that every element with a hover style has an id
-  would catch the class.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) judged by its stale-frame check:
+  after every input of a random walk, pointer moves across the window
+  among them, the frame drawn must equal the frame a forced full redraw
+  draws. It needs no knowledge of which elements have a hover style, and
+  it would also catch any state change that forgets to notify its view.
+  gpui-pre 0.3.14's test windows give both frames (`Window::refresh`,
+  `Window::painted_quads`, read in the locked source 2026-12-19). It
+  does not exist.
+- **Regression test**:
+  `timeline_look::a_row_s_hover_is_drawn_as_the_pointer_reaches_it`.
 - **Fixed by**: the commit that gives `row_frame`'s inner frame an ID
   (2026-12-18, landing "Polish the timeline, composer and tabs"); the
   live check stays open in the `TODO.md` item on the timeline's hover
@@ -112,9 +154,13 @@ Then these fields, writing "none" rather than leaving one out:
   state and its gate phase were wrong.
 - **Since**: the sync-restart change on the branch
   `t3/fix-sync-restart-after-error`, before it landed.
-- **Would have caught it first**: a test of the conversion with a
-  refused redirect. None exists; a reqwest error cannot be built by
-  hand, and the outage tests cover only a cut connection and an answer.
+- **Would have caught it first**: the faulty-network run
+  ([N](#checks-the-entries-call-for)), with redirects and bodies cut
+  short among its faults, judged by "the state shown names the fault's
+  class": an answer from the server never shows as `Offline`. It does
+  not exist.
+- **Regression test**: none; a reqwest error cannot be built by hand,
+  and the outage tests cover only a cut connection and an answer.
 - **Fixed by**: the same branch, before landing: only a reqwest error of
   kind `Request` (connecting among them) or a timeout counts as a lost
   network.
@@ -129,9 +175,11 @@ Then these fields, writing "none" rather than leaving one out:
   drops the oldest kept one; a frame drawn before the next poll measures
   a missing row at height zero, so the list blanks or jumps.
 - **Since**: `1794794f4`.
-- **Would have caught it first**: a view test that fills the ring and
-  draws without a poll. It exists now
-  (`a_record_dropped_between_polls_leaves_the_list`).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with records stored between a poll
+  and a draw, judged by "what is drawn agrees with the panel's
+  `Snapshot`". It does not exist.
+- **Regression test**: `a_record_dropped_between_polls_leaves_the_list`.
 - **Fixed by**: the commit that adds this entry: the list drops such
   records at each draw, and a missing record draws as a placeholder row.
 
@@ -146,8 +194,11 @@ Then these fields, writing "none" rather than leaving one out:
   `acct`, so after the log view loosened the filter its records had no
   account for the rest of the run.
 - **Since**: `1794794f4`, which made the filter reloadable.
-- **Would have caught it first**: a test through the real reload handle.
-  It exists now (`a_reloaded_filter_keeps_the_account_span`).
+- **Would have caught it first**: random sequences of filter reloads
+  through the real `tracing-subscriber`
+  ([R](#checks-the-entries-call-for)), judged by "every record written
+  inside an account span carries its account". It does not exist.
+- **Regression test**: `a_reloaded_filter_keeps_the_account_span`.
 - **Fixed by**: the commit that adds this entry: `AccountSpans` always
   enables the account span.
 
@@ -161,8 +212,12 @@ Then these fields, writing "none" rather than leaving one out:
   under two locks; a record stored between them was kept and read again
   on the next pass.
 - **Since**: `1794794f4`.
-- **Would have caught it first**: a property test of the scan against a
-  ring filled concurrently. It does not exist.
+- **Would have caught it first**: every interleaving of the ring's
+  writers and the scan, through loom or shuttle
+  ([C](#checks-the-entries-call-for)), judged against the same
+  operations run one after another. It does not exist; loom 0.7.3 is in
+  the lockfile only as a dependency's dependency.
+- **Regression test**: none.
 - **Fixed by**: the commit that adds this entry: the scan takes the
   counter from the records it read.
 
@@ -175,9 +230,13 @@ Then these fields, writing "none" rather than leaving one out:
   was written, the setting and the snapshot claimed a filter that was
   not running.
 - **Since**: `1794794f4`.
-- **Would have caught it first**: a view test with a failing reloader.
-  It exists now
-  (`a_policy_keeps_its_filter_and_a_failed_reload_writes_nothing`).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with every fallible dependency
+  able to fail at any call, the reloader among them, judged by "what the
+  UI claims (snapshot, settings, status line) is what is running". It
+  does not exist.
+- **Regression test**:
+  `a_policy_keeps_its_filter_and_a_failed_reload_writes_nothing`.
 - **Fixed by**: the commit that adds this entry.
 
 ### B9. 2026-12-18, a failed secret copy on Windows could leave its text unmarked
@@ -189,8 +248,12 @@ Then these fields, writing "none" rather than leaving one out:
   placed, the clipboard closed with the text and without its marks,
   while the status line said nothing was copied.
 - **Since**: the Windows secret copy (M6, 2026-12-07).
-- **Would have caught it first**: a test with a mark format that fails
-  to register. It does not exist; the failure is very unlikely.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with each OS call of the secret
+  clipboard able to fail, judged by "the status line agrees with what
+  the clipboard holds". Injected failures make an unlikely path as cheap
+  to reach as a likely one. It does not exist.
+- **Regression test**: none.
 - **Fixed by**: the commit that adds this entry: the clipboard is
   emptied before it closes on that path.
 
@@ -204,8 +267,11 @@ Then these fields, writing "none" rather than leaving one out:
   than the one shown; and every poll scrolled back to the selection,
   undoing a wheel scroll.
 - **Since**: `1794794f4`.
-- **Would have caught it first**: a view test that reveals under the
-  cursor while records arrive. It does not exist.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with records arriving between any
+  two steps, judged by "state tied to a selection refers to what is
+  selected". It does not exist.
+- **Regression test**: none.
 - **Fixed by**: the commit that adds this entry: the cursor resets and
   the list scrolls only when the selection changes.
 
@@ -224,9 +290,12 @@ Then these fields, writing "none" rather than leaving one out:
   s, and every failing account was brought back into one 5 s window at
   each message (D11).
 - **Since**: the same branch; never on `master`.
-- **Would have caught it first**: a test that feeds the watcher an
-  address-lifetime refresh and expects no wake, or a log check of
-  `accounts.woken` on an idle Linux machine with IPv6; neither exists.
+- **Would have caught it first**: an idle soak
+  ([S](#checks-the-entries-call-for)): an hour of an idle app with
+  fixture accounts on each OS, IPv6 on, judged by rate budgets on log
+  events, `accounts.woken` among them. It would catch any busy loop, not
+  only this one. It does not exist.
+- **Regression test**: none; the hook was removed.
 - **Fixed by**: removing the Linux hook before landing (D111); Linux
   reports nothing until a source that reports connectivity, or a core
   rule bounding a wake's effect, is chosen (`TODO.md`, "The platform's
@@ -246,9 +315,12 @@ Then these fields, writing "none" rather than leaving one out:
   account's removal could open another account's room, whose read
   receipt would then go out from that account.
 - **Since**: `5c8adc050`, unlanded.
-- **Would have caught it first**: a view test that changes the list
-  between the selection and enter. It exists now,
-  `the_selected_entry_opens_under_its_own_account`.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with list reorders and an
+  account's removal between any two steps, a draw and a key among them,
+  judged by "a key or press acts on the entry last drawn selected". It
+  does not exist.
+- **Regression test**: `the_selected_entry_opens_under_its_own_account`.
 - **Fixed by**: the commit "Choose a new-tab entry by what it is, and
   give a filter brought back the keys": the selection and each press
   name the entry; an entry no longer listed is refused.
@@ -264,9 +336,11 @@ Then these fields, writing "none" rather than leaving one out:
   filter, which no frame draws; a new-tab panel given an old number
   inherited the old filter's text.
 - **Since**: `5c8adc050`, unlanded.
-- **Would have caught it first**: a view test that loads a layout after
-  a new tab. It does not exist; the fix drops the filters with the other
-  state kept by panel number.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with layout loads among its
+  actions, judged by "every state kept per panel names a live panel" and
+  "the focused element is drawn and takes keys". It does not exist.
+- **Regression test**: none.
 - **Fixed by**: the same commit as B12.
 
 ### B14. 2026-12-19, a new-tab panel brought back does not get the keys
@@ -278,9 +352,11 @@ Then these fields, writing "none" rather than leaving one out:
   brings a new-tab panel back gave focus before its filter existed, so
   the panel's handle took the keys and typing went nowhere.
 - **Since**: `5c8adc050`, unlanded.
-- **Would have caught it first**: a view test that reopens a closed
-  new-tab panel. It exists now,
-  `a_reopened_new_tab_gives_its_filter_the_keys`.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with reopens, jumps and undos
+  among its actions, judged by "the focused element is drawn and takes
+  keys". It does not exist.
+- **Regression test**: `a_reopened_new_tab_gives_its_filter_the_keys`.
 - **Fixed by**: the same commit as B12: `sync_focus` makes missing
   filters before it gives focus.
 
@@ -296,9 +372,11 @@ Then these fields, writing "none" rather than leaving one out:
   restored new tabs shared one context, and none was in the set the
   shell knows new-tab panels by.
 - **Since**: the merge of `c3c767e18` into the new-tab branch, unlanded.
-- **Would have caught it first**: a session test that restores two
-  new-tab panels. It exists now,
-  `a_restored_new_tab_is_a_new_tab_of_its_own`.
+- **Would have caught it first**: the workspace walk's round trip
+  ([W](#checks-the-entries-call-for)): after any sequence, saving and
+  restoring gives the same workspace, each panel's context included. It
+  does not exist.
+- **Regression test**: `a_restored_new_tab_is_a_new_tab_of_its_own`.
 - **Fixed by**: the merge commit: `load_plan` gives a new-tab panel
   `new_tab_facts()`.
 
@@ -316,8 +394,12 @@ Then these fields, writing "none" rather than leaving one out:
   `ctrl-h`. On Windows and Linux a `cmd` (`win`, `super`) binding came
   out as `⊞W` or `❖W` the same way.
 - **Since**: `a25f2c716`, which gave bound elements their shortcut.
-- **Would have caught it first**: a unit test of the spelling for every
-  OS, which needs no macOS machine. It exists now,
+- **Would have caught it first**: every OS before landing
+  ([O](#checks-the-entries-call-for)), judged by "two outputs that
+  describe one binding agree": the accessibility tree's key and the
+  automation endpoint's action list. The nightly macOS run, which found
+  it, is this check run late; a landing runs Linux and Windows only.
+- **Regression test**:
   `a11y::tests::keys_are_written_as_the_key_map_writes_them`.
 - **Fixed by**: the commit of this entry: `shortcut` spells each
   keystroke with `KeybindingKeystroke::unparse`.
@@ -336,8 +418,13 @@ Then these fields, writing "none" rather than leaving one out:
   at launch, so the file would stop kyubi before a window opened.
 - **Since**: toml_edit 0.25.21 as pinned; when upstream brought it in
   was not looked for.
-- **Would have caught it first**: the fuzzer that found it, which
-  existed; nothing earlier would have.
+- **Would have caught it first**: the fuzzer that found it
+  ([F](#checks-the-entries-call-for)), which existed. Nothing general
+  would have come earlier; a fuzz run on each change of a parser
+  dependency would have found it at the bump rather than at the next
+  nightly.
+- **Regression test**: the 81- and 80-part seeds and both crash inputs
+  of `settings_toml`, and `kyubi-settings`' tests that refuse them.
 - **Fixed by**: upstream in toml_edit 0.25.22+spec-1.1.0, released
   2026-12-17: the owner reported it as
   [toml-rs/toml#1273](https://github.com/toml-rs/toml/issues/1273) on
