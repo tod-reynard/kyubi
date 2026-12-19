@@ -1623,6 +1623,27 @@ impl Workspace {
         window.focus(&handle, cx);
     }
 
+    /// After a press in `panel`. GPUI ends a press that no focusable child
+    /// took by focusing the panel's own element (it `track_focus`es the
+    /// handle). The press chose the panel's content, so a member sidebar
+    /// is no longer active, and the keys go where the panel's rule puts
+    /// them: a new-tab panel's filter, not the element, which takes no
+    /// typing (B67).
+    fn after_press(&mut self, panel: PanelId, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(own) = self.focus_handles.get(&panel.raw()).cloned() else {
+            return;
+        };
+        if self.layout.focused_panel() != panel || !own.is_focused(window) {
+            return;
+        }
+        self.activate_sidebar(panel.raw(), false);
+        let target = self.focus_target(panel, cx);
+        if target != own {
+            window.focus(&target, cx);
+        }
+        cx.notify();
+    }
+
     /// Where `panel`'s keys go when it takes focus: its active sidebar, a
     /// new-tab panel's filter (D112), or else the panel's own handle.
     fn focus_target(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) -> FocusHandle {
@@ -2450,6 +2471,7 @@ impl Workspace {
                     if this.layout.focused_panel() != panel {
                         this.activate_panel(panel.raw(), w, cx);
                     }
+                    cx.defer_in(w, move |this, w, cx| this.after_press(panel, w, cx));
                 }))
                 .on_action(cx.listener(move |this, a: &composer::Send, w, cx| {
                     this.enter_from(panel, a.secondary, w, cx);

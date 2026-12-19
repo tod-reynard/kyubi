@@ -1161,24 +1161,60 @@ prop_state_machine! {
     fn the_workspace_holds_under_a_random_walk(sequential 1..STEPS => Walk);
 }
 
-/// After any one key, in either preset, the frame drawn is current: the
-/// keys a frame names are read from the frame before it, so a key that
-/// moved focus left the window bar and the status line without their keys
-/// until something else drew (B66).
+/// Dispatches `action` as a walk's step, then judges as the walk does.
+fn act(running: &mut Running, action: Box<dyn Action>) {
+    let before = running.before();
+    running.done.push(format!("action {}", action.name()));
+    running
+        .cx
+        .update(|window, cx| window.dispatch_action(action, cx));
+    running.cx.run_until_parked();
+    running.judge(&before, None);
+}
+
+/// Takes `step`, then judges as the walk does.
+fn take(running: &mut Running, step: &Step) {
+    let before = running.before();
+    running.step(step);
+    running.judge(&before, Some(step));
+}
+
+/// Ends a walk without its closing round trip.
+fn end(running: Running) {
+    paint::stop_noting();
+    running.app.quit();
+}
+
+/// B66, as the walk first found it: the account manager opened from the
+/// start panel takes focus with a handle the last frame lacked, so the
+/// window bar and the status line drew without their keys until
+/// something else drew.
 #[test]
-fn the_frame_after_one_key_is_current() {
-    for preset in [KeymapPreset::Kyubi, KeymapPreset::VimLike] {
-        for &key in KEYS {
-            let mut running = Running::start(preset, 0);
-            let before = running.before();
-            let step = Step::Key(key);
-            running.step(&step);
-            if let Err(e) = paint::frame_is_current(&mut running.cx) {
-                panic!("{preset:?}, after {key}: {e}");
-            }
-            running.judge(&before, Some(&step));
-            paint::stop_noting();
-            running.app.quit();
-        }
-    }
+fn a_panel_opened_names_its_keys_in_the_frame_that_shows_it() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    act(&mut running, Box::new(crate::actions::OpenAccountManager));
+    end(running);
+}
+
+/// B67, as the walk found it: a press on a new-tab panel away from its
+/// filter left the keys with the panel's own element, which takes no
+/// typing, where they belong to the filter (D112).
+#[test]
+fn a_press_in_a_new_tab_panel_leaves_the_keys_with_its_filter() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    act(&mut running, Box::new(crate::actions::NewTab));
+    take(&mut running, &Step::Press(151, 64));
+    end(running);
+}
+
+/// B68, as the walk found it: hint mode started while it ran took its own
+/// element as where to go back, so a key that ended it left the keys with
+/// an element no frame draws.
+#[test]
+fn hint_mode_started_twice_goes_back_where_it_began() {
+    let mut running = Running::start(KeymapPreset::VimLike, 0);
+    act(&mut running, Box::new(super::hints::actions::Start));
+    act(&mut running, Box::new(super::hints::actions::Start));
+    take(&mut running, &Step::Key("j"));
+    end(running);
 }
