@@ -68,9 +68,14 @@ Then these fields, writing "none" rather than leaving one out:
   `t3/fix-sync-restart-after-error`, 2026-12-18
   ([D107](architecture.md#decision-records)): the actor starts its sync
   service again after a growing delay of its own, verified in
-  `kyubi-core::sync_restart`, and a lost network shows as `Offline`.
-  Left: the platform's resume and network-change hooks, an open
-  `TODO.md` item.
+  `kyubi-core::sync_restart`, and a lost network shows as `Offline`. The
+  platform's hooks followed on 2026-12-19
+  ([D111](architecture.md#decision-records)): a resume from sleep and a
+  network change wake every account on Windows, which syncs again within
+  0–5 s instead of waiting out its delay, unless a failure reported
+  after the wake replaces that delay. Left: the hooks on Linux and
+  macOS, a long poll the network took with it, and that order
+  (`TODO.md`, "The platform's wake hooks beyond Windows").
 
 ### B3. 2026-12-18, a timeline row's hover background lags
 
@@ -203,3 +208,26 @@ Then these fields, writing "none" rather than leaving one out:
   cursor while records arrive. It does not exist.
 - **Fixed by**: the commit that adds this entry: the cursor resets and
   the list scrolls only when the selection changes.
+
+### B11. 2026-12-19, a Linux network hook wakes accounts without any change of connectivity
+
+- **Found by**: the shell-reviewer's review of the platform's wake hooks
+  (D90), by reading the code against what the kernel sends on the
+  netlink groups it joined; not reproduced, and never landed.
+- **Where**: `kyubi-platform`'s `wake/linux.rs` on the branch
+  `t3/wake-sync-on-resume-network` (commit 56ec82c22), unverified shell.
+- **What goes wrong**: every message of a `NETLINK_ROUTE` socket on the
+  link and address groups became a wake. The kernel sends on those
+  groups when a router advertisement or a DHCP renewal refreshes an
+  address's lifetimes and when containers or VPNs add links, so a
+  failing account retried every few seconds instead of at D107's 30–60
+  s, and every failing account was brought back into one 5 s window at
+  each message (D11).
+- **Since**: the same branch; never on `master`.
+- **Would have caught it first**: a test that feeds the watcher an
+  address-lifetime refresh and expects no wake, or a log check of
+  `accounts.woken` on an idle Linux machine with IPv6; neither exists.
+- **Fixed by**: removing the Linux hook before landing (D111); Linux
+  reports nothing until a source that reports connectivity, or a core
+  rule bounding a wake's effect, is chosen (`TODO.md`, "The platform's
+  wake hooks beyond Windows").

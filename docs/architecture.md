@@ -126,13 +126,13 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
-| `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-platform` (the host and OS user names), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
+| `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
 | `kyubi-net` | lib | `make_http_client(EgressPermit)`, carrying out `kyubi-core`'s egress decisions (D16); the Tor helper supervisor; the bootstrap status stream; Tails and Whonix detection | `kyubi-core` (its requests carry the core's `EgressPermit`), `reqwest` with `socks`, tokio |
 | `kyubi-settings` | lib, Verus `verify = true` for a verified island | The `Setting` registry, per-scope JSON Schema generation, the JSONC, YAML and TOML adapters (read, validate, lossless edit), file watching, diagnostics, conversion into `kyubi-core`'s layer model | `kyubi-core`, `kyubi-settings-macros`, `schemars`, `jsonschema`, `jsonc-parser`, `toml_edit`, `serde-saphyr`, `yaml-edit`, `notify` |
 | `kyubi-media` | lib, Verus `verify = true` for a verified island | Attachment processing: decoding, orientation, metadata stripping, re-encoding, thumbnails and blurhash; the `kyubi-core` decision says what is sent | `kyubi-core`, `image`, `blurhash` and the format crates in [dependencies.md](dependencies.md) |
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
-| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` on Linux, starting a child process with an explicit inherited-handle list, and reading the host name and the OS user name | `windows` (Windows), `libc` (Unix) |
+| `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, and the resume and network-change notifications that wake the accounts (D111) | `windows` (Windows), `libc` (Unix) |
 | `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit the pinned `gpui-pre` names | `gpui`, `gpui_util` (`gpui-pre-util`), tokio, `anyhow` |
 | `kyubi-tor` | bin, separate workspace `tor/`, Verus `verify = true` for a verified island | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
 | `kyubi-socks` | lib, Verus, in `tor/` | The SOCKS5 subset parser and the credential-to-slot map (a slot is an account's isolated client, or a throwaway or per-destination one) | `vstd` only |
@@ -2561,8 +2561,9 @@ or chooses what is done with a value, the choice is the core's.
 
 It covers two cases today: the field names the logging layer drops or
 learns a host from, and the first word by which a status text put as a
-bare string is a refusal
-([Q331](open-questions.md#for-the-user)).
+bare string is a refusal ([Q331](open-questions.md#for-the-user)). (A
+third, which power event is a resume, was added under D111 on
+2026-12-19; the list in verification.md is the current one.)
 
 Reason: a contract over such a comparison could only repeat the literal,
 so it would prove nothing a wrong literal would fail. Without this
@@ -3156,6 +3157,7 @@ account's actor now starts the same `SyncService` again, at times
   fails right after it still backs off (the audit's A2, 2026-12-18). A
   wake (resume from sleep, a network change) arms a restart within 0–5
   s; the platform hooks that would report one are a `TODO.md` item.
+  (Since 2026-12-19 they report it: D111.)
 - The service's `Running`, which `start()` sets before any request is
   sent, no longer moves an account from `Offline` or `Error` to
   `Syncing`: a sync response does (the room list leaving `Init`, `Error`
@@ -3285,3 +3287,54 @@ Reason: the owner's words: "restoring layout implies restoring what's on
 screen; magically turning them into ordinary tabs, or just discarding
 them, does not." A panel of an account that is not there can show
 nothing, and refusing the whole layout for it would lose the rest.
+
+### D111. The platform reports a resume and a network change, and every account is woken (proposed)
+
+Chosen on 2026-12-19 for the rest of bug B2
+([bug-ledger.md](bug-ledger.md)), the hooks D107 left to a `TODO.md`
+item. `kyubi-platform::watch_wakes` registers with the operating system
+once the window opens and calls a sink with `Resumed` or
+`NetworkChanged`; the app passes each report to
+`kyubi_matrix::account::wake::wake_all`, which sends every running
+account `Command::Wake` (D107; verification.md §45, step 6).
+
+- Windows: `RegisterSuspendResumeNotification` with
+  `DEVICE_NOTIFY_CALLBACK` (Windows 8 and later), where only
+  `PBT_APMRESUMEAUTOMATIC` (18), which Windows sends on every resume, is
+  a resume; and `NotifyNetworkConnectivityHintChange`, where every
+  change of the aggregate connectivity level or cost hint is a network
+  change. The second exists from Windows 10, version 2004 (build 19041);
+  it is looked up when the watch starts, so kyubi still starts on an
+  older build, such as Windows 10 Enterprise LTSC 2019, and reports only
+  resumes there (both read on Microsoft's reference pages on 2026-12-19,
+  and the signatures in `windows` 0.62.2's registry source).
+- Linux, macOS and the BSDs: nothing yet; a `TODO.md` item. A
+  `NETLINK_ROUTE` socket on the link and address groups was built and
+  dropped before landing (bug B11): the kernel also sends on them when a
+  router advertisement or a DHCP renewal refreshes an address's
+  lifetimes and when containers or VPNs add links, so it woke every
+  account every few seconds with no change of connectivity, undoing
+  D107's growing delay and bringing failing accounts back in step. A
+  Linux hook needs a source that reports connectivity, or a rule in the
+  core that bounds how often a wake may cut a failure's delay.
+- The one choice in the shell is which power event is a resume, one
+  comparison with a literal that a test pins (D88). A report's content
+  is never read, so nothing reads a proxy, resolver or route from the
+  system (D20); a wake changes no route (D6).
+- The wakes go to every account together, which links nothing: no
+  account touches the network until its own delay, drawn by its actor
+  from a seed of its own, ends (SY-4, SY-8; D11).
+
+Two limits stay open in the `TODO.md` item. A wake does nothing to a
+service that still shows `Running` on a long poll the network took with
+it: `SyncService::start` does nothing then, and the account waits for
+the poll's own error (verification.md §45, the audit's reading). And a
+failure reported after a wake replaces the wake's short delay with the
+failure's longer one, since the core sizes a failure's delay without
+knowing a wake is pending; a network change is when attempts in flight
+die, so the order is common (the shell-reviewer's F3, 2026-12-19).
+
+Reason: the system's own notifications are the only way to learn of a
+resume or a network change without polling, and on Windows they come
+only when something changed. A registration the system refuses is logged
+and leaves D107's delays as they were.

@@ -581,6 +581,15 @@ impl Workspace {
         self.focus_handles.get(&panel).cloned()
     }
 
+    /// The handles of the accounts in this window, in order: for the
+    /// platform's wake reports, which every account gets (D107).
+    pub fn account_handles(&self) -> Vec<Arc<dyn kyubi_matrix::account::actor::AccountHandle>> {
+        self.accounts
+            .iter()
+            .map(|a| Arc::clone(&a.handle))
+            .collect()
+    }
+
     /// The homeservers of the accounts in this window, as they were
     /// entered, for the automation endpoint's fixture-session check.
     pub fn account_homeservers(&self) -> Vec<String> {

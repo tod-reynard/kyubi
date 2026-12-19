@@ -28,6 +28,7 @@ mod config;
 mod features;
 mod logs;
 mod room_settings;
+mod wakes;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -848,6 +849,8 @@ fn main() -> ExitCode {
         }
         match kyubi_ui::open_main_window(cx, presence) {
             Ok((window, workspace)) => {
+                // A resume or a network change wakes every account (D107).
+                wakes::watch(&workspace, cx);
                 if let Some(start) = automation
                     && let Err(e) = start(window.into(), workspace, &handle, cx)
                 {

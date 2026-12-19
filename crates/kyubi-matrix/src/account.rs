@@ -43,6 +43,7 @@ pub mod services;
 pub mod space_edits;
 pub mod spaces;
 pub mod threads;
+pub mod wake;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
