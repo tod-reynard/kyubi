@@ -1610,8 +1610,8 @@ impl Workspace {
         self.focus_handles.retain(|raw, _| live.contains(raw));
         // A new-tab panel that an edit made or brought back (undo, redo,
         // `ReopenClosed`, a layout) gets its filter before focus is given.
-        self.reconcile_new_tabs(window, cx);
         if self.palette.is_some() {
+            self.reconcile_new_tabs(window, cx);
             return;
         }
         let panel = self.layout.focused_panel();
@@ -1621,6 +1621,7 @@ impl Workspace {
         }
         let handle = self.focus_target(panel, cx);
         window.focus(&handle, cx);
+        self.reconcile_new_tabs(window, cx);
     }
 
     /// After a press in `panel`. GPUI ends a press that no focusable child
