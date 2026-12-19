@@ -1973,6 +1973,9 @@ document in brackets at the end of an entry is the one that raised it.
   says of each that it keeps a workspace within its profile. (7)
   `shape_only` is not checked: it makes a workspace of this one's own
   panels. [verification.md, ui-and-keyboard.md]
+  *Answered by the user, 2026-12-18:* drop those panels, and restore the
+  rest of the layout ([D110](architecture.md#decision-records)).
+  Readings (2) to (7) stand as specified.
 
 - **Q271. What does `enter` do in the composer while a completion menu
   is open and no entry is selected?** The design has `enter` "accept the
@@ -2270,6 +2273,10 @@ document in brackets at the end of an entry is the one that raised it.
   only the preview of a room keeps its place with a start panel, where a
   save with contexts removes it. Until this is answered the shell does
   not call `describe`. [verification.md, ui-and-keyboard.md]
+  *Answered by the user, 2026-12-18:* don't leave previews out. A save
+  keeps what is on screen, previews as previews
+  ([D110](architecture.md#decision-records)), so readings (1) to (3)
+  fall away; (4) to (7) stand where no preview is involved.
 
 - **Q308. When may an undecryptable row's key be fetched from the backup
   again?** Under `encryption.backup_download = once-and-per-message` the
@@ -2813,6 +2820,10 @@ document in brackets at the end of an entry is the one that raised it.
   kept since then a preview again; and reopening a closed panel that a
   preview shows keeps it. Until answered, no preview is saved.
   [ui-and-keyboard.md, Preview panels; verification.md, LT-20, LT-53]
+  *Answered by the user, 2026-12-18:* keep every preview, as a preview:
+  "restoring layout implies restoring what's on screen; magically
+  turning them into ordinary tabs, or just discarding them, does not"
+  ([D110](architecture.md#decision-records)). The other readings stand.
 
 - **Q344. What the digit chords of D104 count, and where they hold.**
   D104 (2026-12-18) gives the `kyubi` preset `secondary-1..9` for space

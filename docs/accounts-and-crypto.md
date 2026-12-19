@@ -525,31 +525,40 @@ present
 ### Restoring at startup
 
 **Status: built 2026-12-07 ([D73][dr], proposed;
-`kyubi_matrix::account::manager::Manager::restore`).** For each enabled
-registry entry, in random order and after an independent random delay
-([D11][dr]). `kyubi-core` computes the order and every delay from two
-inputs: a random seed for each account, which `kyubi-matrix` draws from
-the OS, and `privacy.timing.startup_delay_max_secs` (default 30), which
-`kyubi` resolves at start. This paragraph said one seed for all accounts
-until 2026-12-05; a seed for each account is how `startup_schedule` was
-verified ([verification.md](verification.md#11-timing-schedule),
-readings of 2026-12-05). The shell only waits ([D15][dr],
+`kyubi_matrix::account::manager::Manager::restore_listing`).** For each
+enabled registry entry, in random order and after an independent random
+delay ([D11][dr]). `kyubi-core` computes the order and every delay from
+two inputs: a random seed for each account, which `kyubi-matrix` draws
+from the OS, and `privacy.timing.startup_delay_max_secs` (default 30),
+which `kyubi` resolves at start. This paragraph said one seed for all
+accounts until 2026-12-05; a seed for each account is how
+`startup_schedule` was verified
+([verification.md](verification.md#11-timing-schedule), readings of
+2026-12-05). The shell only waits ([D15][dr],
 [Timing linkage](#timing-linkage-d11)). Tested in the live window since
 2026-12-14 (M6 17A): the T1b test
 `with_the_window_relaunched_its_accounts_return_to_the_rail_and_sync`
 relaunches the automation build on a root with two accounts and finds
 both back on the rail, syncing.
 
-As built, the keys are read when the window opens, before the delays:
-every entry is listed at once, in `order`, in the state `at_restore`
-gives it (AS-9), so a locked account shows as locked from the start, and
-only the accounts the core puts in `Starting` are scheduled. A paused
-entry's keys are not read. Each scheduled account then waits its delay,
-counted from the schedule's start, before its connect gate is asked
-(`after_bridge`; no account holds a lease from the `kyubi-tor`
-supervisor yet, so a `tor` account waits for Tor) and anything of it is
-built. Its client takes the settings its own scope resolves
-(`encryption.backup_download`, `features.threads`,
+As built, the restore answers twice (2026-12-19). First the registry's
+rows, at once, in `order`, before any key is read: each account is on
+the rail in the state `at_restore` gives an enabled entry whose keys are
+there, `Starting` (`Paused` for a disabled one), and the window restores
+its saved layout from these rows, so a keyring that waits for the user
+holds nothing back. Then the keys are read when the window opens, before
+the delays: each account's real state, as `at_restore` gives it (AS-9),
+comes as its first event, so a locked account shows as locked before any
+delay ends, and its user ID comes with the second answer. Only the
+accounts the core puts in `Starting` are scheduled. A paused entry's
+keys are not read. The restore runs once per run: a second call gives no
+answer, and the window then neither restores nor saves its layout
+([ui-and-keyboard.md](ui-and-keyboard.md#persistence)). Each scheduled
+account then waits its delay, counted from the schedule's start, before
+its connect gate is asked (`after_bridge`; no account holds a lease from
+the `kyubi-tor` supervisor yet, so a `tor` account waits for Tor) and
+anything of it is built. Its client takes the settings its own scope
+resolves (`encryption.backup_download`, `features.threads`,
 `threads.subscriptions`). Then:
 
 1. Read the store key and the serialized session from the keyring, or

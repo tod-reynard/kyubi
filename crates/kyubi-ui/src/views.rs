@@ -58,6 +58,12 @@ impl ViewKind {
             .find(|kind| kind.key().raw() == key.raw())
     }
 
+    /// The kind of a name, as [`Self::name`] gives it: what a saved layout
+    /// names a view by.
+    pub fn from_name(name: &str) -> Option<ViewKind> {
+        ViewKind::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+
     /// The facts the core keeps for a panel of this kind.
     pub fn facts(self) -> PanelFacts {
         let (role, accounts) = match self {

@@ -3116,6 +3116,25 @@ is proposed:*
 - **The registry.** `Registry::load` reports a file that does not open
   or parse as `Unreadable`, never as empty, so the caller can keep it
   aside.
+- **The window layouts** (2026-12-18, D110, in
+  `kyubi_matrix::storage::windows`). `session/windows.enc` holds, for
+  each window, its profile's name and its layout: each panel's view
+  name, the `acct-id` of its account, and for a room or thread panel the
+  room ID and the thread root's event ID, with marks, links, focus and
+  focus history as paths into the tree. The room and event IDs come from
+  the panel's own account's actor, and at a restore each account is
+  asked only about its own panels' rooms (D11). A file that does not
+  open, does not parse or does not load as written is renamed to
+  `windows.enc.rejected-N` before the next save, still sealed; the three
+  newest are kept. When an account's removal finishes, every rejected
+  copy is deleted, since a copy may name the account's rooms; the live
+  file loses the account's panels with the next save, and while saving
+  is off for the run it keeps them until a later run saves. A panel
+  restored as a placeholder keeps its entry, IDs and fields this build
+  does not read included, in the file until it is closed. Reads, writes
+  and renames run off the UI thread through one writer, and their log
+  lines carry outcomes and counts only. Nothing of the file leaves the
+  machine.
 - **Tests** check that a second save writes a fresh nonce, and that
   neither the homeserver, the label nor the `acct-` prefix appears in
   `accounts.enc`.

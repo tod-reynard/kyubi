@@ -40,8 +40,8 @@ use matrix_sdk::ruma::events::room::message::{
 use matrix_sdk::ruma::presence::PresenceState;
 use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::{AuthSession, Client, Room, RoomState};
-use matrix_sdk_ui::room_list_service::RoomListItem;
 use matrix_sdk_ui::room_list_service::filters::{BoxedFilterFn, new_filter_non_left};
+use matrix_sdk_ui::room_list_service::{RoomListItem, RoomListLoadingState};
 use matrix_sdk_ui::spaces::{SpaceFilter, SpaceService};
 use matrix_sdk_ui::sync_service::SyncService;
 use matrix_sdk_ui::timeline::{
@@ -559,6 +559,9 @@ pub enum Command {
     Receipts(ReceiptCommand),
     /// Find what a Matrix link in a message names (`super::links`).
     Links(LinkCommand),
+    /// Name rooms and threads for a saved layout, or find a saved layout's
+    /// again, from local state alone (`super::saved`, D110).
+    Saved(super::saved::SavedCommand),
     /// Stop syncing and end every task.
     Shutdown,
     /// Read what the key-loss check of "Remove account" needs
@@ -1200,6 +1203,39 @@ pub async fn start_prepared(
         }
         .instrument(span.clone()),
     ));
+    // A restore's questions are answered once the room list is complete
+    // for this run (`saved::list_complete`, D110): the room list service's
+    // states are read against the server's count of every room and the
+    // rooms the store holds, and the actor is told once.
+    let (loaded, list_loaded) = mpsc::unbounded_channel();
+    let room_lists = sync.room_list_service();
+    let service_states = room_lists.state();
+    let all_rooms = room_lists.all_rooms().await.ok();
+    drop(room_lists);
+    let counted = client.clone();
+    tasks.push(tokio::spawn(
+        async move {
+            let Some(all_rooms) = all_rooms else {
+                return;
+            };
+            let mut service = service_states.get();
+            let mut states = std::pin::pin!(service_states);
+            let mut loading = std::pin::pin!(all_rooms.loading_state());
+            let mut list = RoomListLoadingState::NotLoaded;
+            loop {
+                tokio::select! {
+                    Some(state) = states.next() => service = state,
+                    Some(state) = loading.next() => list = state,
+                    else => return,
+                }
+                if super::saved::list_complete(&service, &list, counted.rooms().len()) {
+                    let _told = loaded.send(());
+                    return;
+                }
+            }
+        }
+        .instrument(span.clone()),
+    ));
     // The room list: every room not left, in the SDK's order.
     let list_events = events.clone();
     let list_keys = keys.clone();
@@ -1441,6 +1477,8 @@ pub async fn start_prepared(
             avatars,
             items: Items::default(),
             own_users: options.own_users.clone(),
+            finds: super::saved::Finds::default(),
+            list_loaded,
         })
         .instrument(span),
     );
@@ -1524,6 +1562,10 @@ struct Actor {
     /// The user IDs of the profile's accounts, read at each verification
     /// ask.
     own_users: Option<ProfileUsers>,
+    /// A restore's questions, held until the room list is complete (D110).
+    finds: super::saved::Finds,
+    /// Told once, when the room list is complete for this run.
+    list_loaded: mpsc::UnboundedReceiver<()>,
 }
 
 /// The user a request permit names, as the SDK's calls take it: the bytes
@@ -1675,6 +1717,12 @@ async fn serve(mut actor: Actor) {
             }
             Some(()) = actor.gate.recovered.recv() => {
                 actor.refresh_server_facts().await;
+                continue;
+            }
+            Some(()) = actor.list_loaded.recv() => {
+                actor
+                    .finds
+                    .completed(&actor.client, &actor.keys, actor.threads.ids());
                 continue;
             }
             () = gate::facts_due(&mut actor.gate.timer) => {
@@ -2034,6 +2082,31 @@ async fn serve(mut actor: Actor) {
             Command::CloseHierarchy { browser } => actor.hierarchies.close(browser),
             Command::JoinedRooms { done } => {
                 let _answered = done.send(spaces::joined_rooms(&actor.client, &actor.keys));
+            }
+            Command::Saved(super::saved::SavedCommand::Name {
+                rooms,
+                threads,
+                done,
+            }) => {
+                let names = super::saved::name(&actor.keys, actor.threads.ids(), &rooms, &threads);
+                let _answered = done.send(names);
+            }
+            Command::Saved(super::saved::SavedCommand::Find {
+                rooms,
+                threads,
+                done,
+            }) => {
+                // Answered once the room list is complete for this run, and
+                // held until then: a store that has not synced every room
+                // cannot say that one is gone (D110).
+                actor.finds.ask(
+                    &actor.client,
+                    &actor.keys,
+                    actor.threads.ids(),
+                    rooms,
+                    threads,
+                    done,
+                );
             }
             Command::SpaceEditor { space, done } => {
                 let _answered = done.send(space_edits::editor(&actor.client, &space).await);

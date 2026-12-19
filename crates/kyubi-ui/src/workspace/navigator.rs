@@ -555,7 +555,8 @@ impl Workspace {
             PanelKind::View(_)
             | PanelKind::Settings(_)
             | PanelKind::SpaceBrowser(_)
-            | PanelKind::Verification(_) => None,
+            | PanelKind::Verification(_)
+            | PanelKind::Kept(_) => None,
         }
     }
 

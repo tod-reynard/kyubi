@@ -247,6 +247,39 @@ pub const FEATURES_DUPLICATE: &str = "features.duplicate";
 /// `outcome` is what the step did or why it stopped, `findings` how many
 /// kinds of thing the parse of what would be uploaded found.
 pub const ACCOUNT_ATTACHMENT_PREPARED: &str = "account.attachment_prepared";
+/// The windows' saved layouts were read at start (D110); `outcome` is
+/// `none`, `read`, `set_aside`, `failed` (not read, or not set aside) or
+/// `no_registry` (the accounts were not listed).
+pub const LAYOUT_READ: &str = "layout.read";
+/// The windows' one writer carried out a write; `outcome` is `written`,
+/// `failed` or `refused` (a set-aside before it failed), and `superseded`
+/// counts the earlier writes it replaced.
+pub const LAYOUT_WRITTEN: &str = "layout.written";
+/// The set-aside copies of the windows' saved layouts were deleted, after
+/// an account's removal; `ok` whether every one was, `copies` how many.
+pub const LAYOUT_REJECTED_CLEARED: &str = "layout.rejected_cleared";
+/// The windows' saved layouts were set aside as a `rejected-<n>` copy;
+/// `reason` is `unreadable`, `unparsed` or `not_as_written`, `ok` whether
+/// the file is out of the way and `copy` whether there was one to move.
+pub const LAYOUT_SET_ASIDE: &str = "layout.set_aside";
+/// A window's layout was restored from the saved file; `case` is the
+/// core's case, `rejected` how many regions were replaced,
+/// `dropped_panels` how many panels the core dropped (their account is not
+/// at home), `dropped_links` how many links, `waiting` how many room and
+/// thread panels wait for their account's answer, and `kept` how many
+/// other panels were kept as written, as placeholders.
+pub const LAYOUT_RESTORED: &str = "layout.restored";
+/// One account answered which of a restored layout's rooms it still has;
+/// `revived` counts its panels shown again, `closed` those closed because
+/// it no longer has their room, and `waiting` its thread panels that wait
+/// for the threads feature.
+pub const LAYOUT_ACCOUNT_FOUND: &str = "layout.account_found";
+/// A save is ready to be written; `panels` counts its panels and
+/// `unnamed` those saved by their view alone, whose context could not be
+/// named.
+pub const LAYOUT_SAVE_PREPARED: &str = "layout.save_prepared";
+/// No save was made; `reason` is a written-out word.
+pub const LAYOUT_SAVE_SKIPPED: &str = "layout.save_skipped";
 
 /// Every event `kyubi-matrix` emits.
 pub const EVENTS: &[EventDecl] = &[
@@ -657,5 +690,56 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_ATTACHMENT_PREPARED,
         level: "info",
         fields: &[("outcome", "string"), ("findings", "number")],
+    },
+    EventDecl {
+        name: LAYOUT_READ,
+        level: "info",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: LAYOUT_WRITTEN,
+        level: "info",
+        fields: &[("outcome", "string"), ("superseded", "number")],
+    },
+    EventDecl {
+        name: LAYOUT_REJECTED_CLEARED,
+        level: "info",
+        fields: &[("ok", "boolean"), ("copies", "number")],
+    },
+    EventDecl {
+        name: LAYOUT_SET_ASIDE,
+        level: "info",
+        fields: &[("reason", "string"), ("ok", "boolean"), ("copy", "boolean")],
+    },
+    EventDecl {
+        name: LAYOUT_RESTORED,
+        level: "info",
+        fields: &[
+            ("case", "string"),
+            ("rejected", "number"),
+            ("dropped_panels", "number"),
+            ("dropped_links", "number"),
+            ("waiting", "number"),
+            ("kept", "number"),
+        ],
+    },
+    EventDecl {
+        name: LAYOUT_ACCOUNT_FOUND,
+        level: "info",
+        fields: &[
+            ("revived", "number"),
+            ("closed", "number"),
+            ("waiting", "number"),
+        ],
+    },
+    EventDecl {
+        name: LAYOUT_SAVE_PREPARED,
+        level: "info",
+        fields: &[("panels", "number"), ("unnamed", "number")],
+    },
+    EventDecl {
+        name: LAYOUT_SAVE_SKIPPED,
+        level: "info",
+        fields: &[("reason", "string")],
     },
 ];

@@ -321,16 +321,22 @@ fn as9_entries_start_paused_locked_or_starting_and_only_starting_ones_wait() {
             next_state(&mut first.events, Duration::from_secs(5)).await,
             Some(AccountState::WaitingForTor)
         );
-        // A second restore lists nothing: the accounts restore once.
-        assert!(
-            step(
-                "the second restore lists",
-                manager.restore_with(seeds(vec![2]))
-            )
+        // A second restore gives no answer at all: the accounts restore
+        // once, and a caller takes a closed channel for no listing, never
+        // for an empty registry (D110: no layout restored, none saved).
+        let _closed = step(
+            "the second restore answers",
+            manager.restore_with(seeds(vec![2])),
+        )
+        .await
+        .unwrap_err();
+        let again = manager.restore_listing_with(seeds(vec![3]));
+        let _closed = step("the third restore's rows", again.rows)
             .await
-            .expect("the second list")
-            .is_empty()
-        );
+            .unwrap_err();
+        let _closed = step("the third restore's reads", again.read)
+            .await
+            .unwrap_err();
     });
 }
 
@@ -1052,5 +1058,112 @@ fn a_restored_account_is_built_with_its_own_receive_from() {
             ReceiveFrom::CrossSigned
         );
         stop("the restored actor stops", &listed[0].handle).await;
+    });
+}
+
+/// A secret store whose first read of an account's keys says that it
+/// began and then waits to be let go, as a locked keyring makes it; every
+/// other read goes straight to `inner`.
+struct Gated {
+    inner: Arc<MemoryStore>,
+    began: Mutex<std::sync::mpsc::Sender<()>>,
+    go: Mutex<std::sync::mpsc::Receiver<()>>,
+    let_go: std::sync::atomic::AtomicBool,
+}
+
+impl SecretStore for Gated {
+    fn get(&self, name: SecretName) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
+        let keys = matches!(name, SecretName::StoreKey(_) | SecretName::Session(_));
+        if keys && !self.let_go.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            let _told = self
+                .began
+                .lock()
+                .map_err(|_poison| StoreError::BadName)?
+                .send(());
+            let _went = self
+                .go
+                .lock()
+                .map_err(|_poison| StoreError::BadName)?
+                .recv_timeout(STEP);
+        }
+        self.inner.get(name)
+    }
+
+    fn set(&self, name: SecretName, value: &[u8]) -> Result<(), StoreError> {
+        self.inner.set(name, value)
+    }
+
+    fn delete(&self, name: SecretName) -> Result<(), StoreError> {
+        self.inner.delete(name)
+    }
+}
+
+/// D110: the restore lists the registry's accounts, with their handles,
+/// before any key is read, so a window's saved layout waits on no secret
+/// store; what reading the keys gave comes after, once the read is let
+/// go, with the state the core gives, which is also the first event.
+#[test]
+fn the_accounts_are_listed_before_any_key_is_read() {
+    run(async {
+        let temp = Temp::new("rows");
+        let store = Arc::new(MemoryStore::default());
+        let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+        // A `tor` account stops at its bridge, so nothing reaches a network.
+        let acct = account(&store, &book, NetworkPolicy::Tor, true);
+        drop(book);
+        let (began, begun) = std::sync::mpsc::channel();
+        let (go, held) = std::sync::mpsc::channel();
+        let gated: Arc<dyn SecretStore> = Arc::new(Gated {
+            inner: Arc::clone(&store),
+            began: Mutex::new(began),
+            go: Mutex::new(held),
+            let_go: std::sync::atomic::AtomicBool::new(false),
+        });
+        let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
+        let manager = Manager::new(
+            tokio::runtime::Handle::current(),
+            gated,
+            temp.data(),
+            temp.cache(),
+            temp.config(),
+            Vec::new(),
+            Environment::Plain,
+            Arc::new(book),
+        )
+        .with_require_tor(false)
+        .with_restore(RestoreInputs {
+            max_secs: 0,
+            accounts: HashMap::new(),
+        });
+        let listing = manager.restore_listing_with(seeds(vec![1, 2]));
+        let mut rows = step("the accounts are listed", listing.rows)
+            .await
+            .expect("the rows");
+        let listed: Vec<(AcctId, AccountState)> = rows.iter().map(|r| (r.acct, r.state)).collect();
+        assert_eq!(listed, [(acct, AccountState::Starting)]);
+        // The key read has begun and still waits: the rows came first.
+        let began = tokio::task::spawn_blocking(move || begun.recv_timeout(STEP).is_ok());
+        assert!(step("the key read begins", began).await.expect("joined"));
+        let mut read = listing.read;
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), &mut read)
+                .await
+                .is_err(),
+            "nothing of the keys is answered while the read waits"
+        );
+        go.send(()).expect("the read waits");
+        let read = step("the keys are read", read).await.expect("the reads");
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].acct, acct);
+        assert_eq!(read[0].state, AccountState::Starting);
+        assert_eq!(read[0].user_id.as_deref(), Some("@restore:hs.test"));
+        assert_eq!(read[0].wait, Some(0), "no delay with a bound of 0");
+        let row = rows.first_mut().expect("the account");
+        assert_eq!(
+            next_state(&mut row.events, Duration::from_secs(5)).await,
+            Some(AccountState::Starting),
+            "the first event is the state the core gives"
+        );
+        while next_state(&mut row.events, STEP).await != Some(AccountState::WaitingForTor) {}
     });
 }

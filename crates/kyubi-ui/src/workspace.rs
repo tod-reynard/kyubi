@@ -116,6 +116,11 @@ mod select;
 #[cfg(test)]
 mod select_tests;
 mod send_as;
+mod session;
+mod session_file;
+mod session_plan;
+#[cfg(test)]
+mod session_tests;
 #[cfg(test)]
 mod sidebar_tests;
 mod slash;
@@ -214,6 +219,9 @@ enum PanelKind {
     /// The source panel of a row of (account, room), by its context
     /// key (`source.rs`).
     Source(usize, RoomKey, u64),
+    /// A panel of a saved layout kept as it was written, by its context
+    /// key (`session.rs`, D110).
+    Kept(u64),
 }
 
 /// What the navigator browses (D38): an account of the rail, by its index
@@ -359,6 +367,8 @@ pub struct Workspace {
     title: Option<String>,
     /// The window, which a notification's tag names.
     window: gpui::WindowId,
+    /// Saving and restoring the layout (`session.rs`, D110).
+    session: session::SessionUi,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -366,10 +376,11 @@ impl Workspace {
     /// The `classic` layout preset, loaded by the core (`layouts.rs`): the
     /// navigator in the left dock and the start panel in the centre.
     pub fn new(window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
-        // TODO (TODO.md, "The owner's answers to Q145 and Q195 in the core
-        // and the shell"): the window's own profile, once the shell interns
-        // profiles. Until then every workspace is made with the same one,
-        // and no edit here asks about it (LT-48).
+        // The default profile, as `session::SessionUi::profile_ref` interns
+        // it; a restored layout takes the profile its file names, through
+        // the core's checked loader (`session.rs`). TODO (TODO.md, "The
+        // owner's answers to Q145 and Q195 in the core and the shell"): the
+        // edits here do not ask about the profile yet (LT-48).
         let profile = ProfileRef::new(0);
         // The preset is well formed (`layouts_tests`); should it ever not
         // load, the window starts with the start panel alone and says so.
@@ -389,6 +400,15 @@ impl Workspace {
         let dnd_end = notifier::observe_dnd_end(cx);
         let held_keys = std::rc::Rc::default();
         let keystrokes = held_keys::listen(&held_keys, window, cx);
+        // The layout is saved when kyubi quits, as at every edit (D110),
+        // and when the window is closed by its frame or the system: the
+        // workspace is gone before kyubi quits then.
+        let quit = cx.on_app_quit(|this: &mut Self, cx| this.save_at_quit(cx));
+        let closing = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |_, cx| {
+            let _saved = closing.update(cx, |this, cx| this.save_now(cx));
+            true
+        });
         let mut this = Self {
             layout,
             focus_handles: HashMap::new(),
@@ -450,7 +470,8 @@ impl Workspace {
             notifier: notifier::Notifier::default(),
             title: None,
             window: window.window_handle().window_id(),
-            _subscriptions: vec![appearance, dnd_end, keystrokes],
+            session: session::SessionUi::default(),
+            _subscriptions: vec![appearance, dnd_end, keystrokes, quit],
         };
         threads::register_host(window, cx.entity().downgrade(), cx);
         this.apply_appearance(window, cx);
@@ -725,54 +746,98 @@ impl Workspace {
 
     /// Lists the registry's accounts once, when the main window opens: the
     /// account manager restores them (accounts-and-crypto.md, Restoring at
-    /// startup), each in the state the core gives it and in the registry's
-    /// `order`, so an account keeps its place on the rail and its
-    /// `acct:<n>` from one start to the next while none is removed. Each
-    /// account's actor starts after its own delay; its handle takes commands
-    /// from the start. The listing counts as a login in flight.
+    /// startup) in the registry's `order`, so an account keeps its place on
+    /// the rail and its `acct:<n>` from one start to the next while none is
+    /// removed. The accounts are listed from the registry before any of
+    /// their keys is read, and the window's saved layout is restored in
+    /// that turn (D110), so a secret store that waits (a locked keyring)
+    /// never lets the user edit a layout the restore then replaces. Each
+    /// account's state and user ID follow once its keys were read; each
+    /// account's actor starts after its own delay, and its handle takes
+    /// commands from the start. The listing counts as a login in flight
+    /// until the keys were read.
     pub(crate) fn restore_accounts(&mut self, cx: &mut Context<'_, Self>) {
         let Some(manager) = cx.try_global::<AccountsGlobal>().map(|g| Arc::clone(&g.0)) else {
             return;
         };
-        let listed = manager.restore();
+        let listing = manager.restore_listing();
+        // Read beside the listing, so the window's layout is restored in
+        // the turn the accounts are known (D110).
+        let layouts = manager.load_window_layouts();
+        let window = self.window;
         self.pending_logins += 1;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let restored = listed.await.unwrap_or_default();
+            // No answer is no listing, not an empty registry: nothing of
+            // the saved layout is restored or saved in this run.
+            let rows = listing.rows.await.ok();
+            let read = layouts
+                .await
+                .unwrap_or(kyubi_matrix::account::manager::WindowsRead::Failed);
+            let read = rows.is_some().then_some(read);
+            let listed = rows.is_some();
             let drained = this.update(cx, |this, cx| {
-                this.pending_logins = this.pending_logins.saturating_sub(1);
                 this.data_revision += 1;
                 cx.notify();
-                restored
+                rows.unwrap_or_default()
                     .into_iter()
-                    .map(|account| {
+                    .map(|row| {
+                        let acct = row.acct;
                         let index = this.account_started(
                             AccountStart {
-                                acct: account.acct,
-                                user_id: account.user_id,
-                                handle: Arc::new(account.handle),
-                                added: account.added,
-                                profile: account.profile,
-                                homeserver: account.homeserver,
-                                network: account.network,
-                                state: account.state,
+                                acct: row.acct,
+                                user_id: None,
+                                handle: Arc::new(row.handle),
+                                added: row.added,
+                                profile: row.profile,
+                                homeserver: row.homeserver,
+                                network: row.network,
+                                state: row.state,
                             },
                             cx,
                         );
-                        (index, account.events)
+                        (index, acct, row.events)
                     })
                     .collect::<Vec<_>>()
             });
             let Ok(drained) = drained else {
                 return;
             };
-            for (index, events) in drained {
+            // The accounts are known: the saved layout can name them, and
+            // is restored before anything else runs on this thread (D110).
+            let _restored = session::in_window(&this, window, cx, |this, window, cx| {
+                this.layout_read(read, window, cx)
+            });
+            let mut places = Vec::with_capacity(drained.len());
+            for (index, acct, events) in drained {
+                places.push((index, acct));
                 let this = this.clone();
                 cx.spawn(async move |cx| {
                     drain_events(&this, cx, index, events).await;
                 })
                 .detach();
             }
+            // What reading the keys gave: each account's user ID, for the
+            // window to draw (its state comes as its first event).
+            let keys = if listed {
+                listing.read.await.unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            let _read = this.update(cx, |this, cx| {
+                this.pending_logins = this.pending_logins.saturating_sub(1);
+                for read in keys {
+                    let at = places
+                        .iter()
+                        .find(|(_, acct)| *acct == read.acct)
+                        .map(|(index, _)| *index);
+                    if let Some(model) = at.and_then(|at| this.accounts.get_mut(at)) {
+                        model.user_id = read.user_id;
+                    }
+                }
+                this.data_revision += 1;
+                cx.notify();
+            });
         })
         .detach();
     }
@@ -986,15 +1051,31 @@ impl Workspace {
         self.browse_tab(tab, cx);
     }
 
+    /// Of the keys interned for one context, the one a panel shows, else
+    /// the lowest. A restored panel keeps the key it was loaded with until
+    /// its account answers (D110, `session.rs`), so a room opened while it
+    /// waited has a second key; every lookup then goes to a panel that
+    /// shows the room, and opening it again focuses that panel.
+    fn pick_key(&self, keys: impl Iterator<Item = u64>) -> Option<u64> {
+        let mut keys: Vec<u64> = keys.collect();
+        keys.sort_unstable();
+        keys.iter()
+            .copied()
+            .find(|k| self.layout.find(ContextKey::new(*k)).is_some())
+            .or_else(|| keys.first().copied())
+    }
+
     /// The context key of (account, room), interned on first use. It is
     /// also the per-process integer a navigator entry's IDs carry.
     fn timeline_context(&mut self, account: usize, room: RoomKey) -> ContextKey {
-        if let Some((key, _)) = self
-            .timeline_contexts
-            .iter()
-            .find(|(_, v)| **v == (account, room))
-        {
-            return ContextKey::new(*key);
+        let interned = self.pick_key(
+            self.timeline_contexts
+                .iter()
+                .filter(|(_, v)| **v == (account, room))
+                .map(|(key, _)| *key),
+        );
+        if let Some(key) = interned {
+            return ContextKey::new(key);
         }
         let key = self.next_context;
         self.next_context += 1;
@@ -1005,10 +1086,12 @@ impl Workspace {
     /// The context key of (account, room), if it was interned: what
     /// snapshots, which cannot intern, read.
     fn interned_context(&self, account: usize, room: RoomKey) -> Option<u64> {
-        self.timeline_contexts
-            .iter()
-            .find(|(_, v)| **v == (account, room))
-            .map(|(key, _)| *key)
+        self.pick_key(
+            self.timeline_contexts
+                .iter()
+                .filter(|(_, v)| **v == (account, room))
+                .map(|(key, _)| *key),
+        )
     }
 
     /// What the timeline panel of (`account`, `room`) is to the core, or
@@ -1211,37 +1294,46 @@ impl Workspace {
 
     /// What `panel` shows.
     fn panel_kind(&self, panel: PanelId) -> PanelKind {
-        let Some(facts) = self.layout.facts(panel) else {
-            return PanelKind::View(ViewKind::Start);
-        };
-        if let Some((account, room)) = self.timeline_contexts.get(&facts.context.raw()) {
+        match self.layout.facts(panel) {
+            Some(facts) => self.context_kind(facts.context),
+            None => PanelKind::View(ViewKind::Start),
+        }
+    }
+
+    /// What a panel of context `context` shows.
+    fn context_kind(&self, context: ContextKey) -> PanelKind {
+        let raw = context.raw();
+        if let Some((account, room)) = self.timeline_contexts.get(&raw) {
             return PanelKind::Timeline(*account, *room);
         }
-        if let Some(account) = self.settings_contexts.get(&facts.context.raw()) {
+        if let Some(account) = self.settings_contexts.get(&raw) {
             return PanelKind::Settings(Some(*account));
         }
-        if self.browsers.contains_key(&facts.context.raw()) {
-            return PanelKind::SpaceBrowser(facts.context.raw());
+        if self.session.kept.contains_key(&raw) {
+            return PanelKind::Kept(raw);
         }
-        if let Some(kind) = self.threads.kind(facts.context.raw()) {
+        if self.browsers.contains_key(&raw) {
+            return PanelKind::SpaceBrowser(raw);
+        }
+        if let Some(kind) = self.threads.kind(raw) {
             return kind;
         }
-        if let Some(kind) = self.focused.kind(facts.context.raw()) {
+        if let Some(kind) = self.focused.kind(raw) {
             return kind;
         }
-        if let Some(kind) = self.members.kind(facts.context.raw()) {
+        if let Some(kind) = self.members.kind(raw) {
             return kind;
         }
-        if let Some(kind) = self.source.kind(facts.context.raw()) {
+        if let Some(kind) = self.source.kind(raw) {
             return kind;
         }
-        if let Some(kind) = self.verification.kind(facts.context.raw()) {
+        if let Some(kind) = self.verification.kind(raw) {
             return kind;
         }
-        if facts.context == ViewKind::Settings.key() {
+        if context == ViewKind::Settings.key() {
             return PanelKind::Settings(None);
         }
-        PanelKind::View(ViewKind::from_key(facts.context).unwrap_or(ViewKind::Start))
+        PanelKind::View(ViewKind::from_key(context).unwrap_or(ViewKind::Start))
     }
 
     /// The view name of a panel, for snapshots and accessibility IDs.
@@ -1257,6 +1349,7 @@ impl Workspace {
             PanelKind::Members(..) => members::MEMBERS_VIEW,
             PanelKind::Verification(_) => verification::VERIFICATION_VIEW,
             PanelKind::Source(..) => source::SOURCE_VIEW,
+            PanelKind::Kept(_) => session::KEPT_VIEW,
         }
     }
 
@@ -1282,6 +1375,7 @@ impl Workspace {
             PanelKind::Members(account, room) => self.members_title(reader, account, room),
             PanelKind::Verification(account) => self.verification_title(reader, account),
             PanelKind::Source(account, room, _) => self.source_title(reader, account, room),
+            PanelKind::Kept(context) => self.kept_lines(context)[0].to_owned(),
             // An account's editor names its account (D11).
             PanelKind::Settings(account) => match account.and_then(|a| self.accounts.get(a)) {
                 Some(a) => format!("{} - {}", ViewKind::Settings.title(), a.name(reader)),
@@ -1383,6 +1477,29 @@ impl Workspace {
         }
     }
 
+    /// What the settings editor of account `a` is to the core, its context
+    /// interned on first use.
+    fn settings_facts(&mut self, a: usize) -> Option<PanelFacts> {
+        let raw = u32::try_from(a + 1).ok()?;
+        let existing = self
+            .settings_contexts
+            .iter()
+            .find(|(_, v)| **v == a)
+            .map(|(k, _)| *k);
+        let key = existing.unwrap_or_else(|| {
+            let key = self.next_context;
+            self.next_context += 1;
+            self.settings_contexts.insert(key, a);
+            key
+        });
+        Some(PanelFacts {
+            context: ContextKey::new(key),
+            role: PanelRole::Other,
+            accounts: PanelAccounts::One(AcctRef::new(raw)),
+            per_room: false,
+        })
+    }
+
     /// Opens the settings editor for the focused panel's context (D11): its
     /// account for a timeline or an account's editor, the browsed account
     /// for the navigator, and the window otherwise. An editor already open
@@ -1399,26 +1516,10 @@ impl Workspace {
         let facts = match account {
             None => ViewKind::Settings.facts(),
             Some(a) => {
-                let Ok(raw) = u32::try_from(a + 1) else {
+                let Some(facts) = self.settings_facts(a) else {
                     return;
                 };
-                let existing = self
-                    .settings_contexts
-                    .iter()
-                    .find(|(_, v)| **v == a)
-                    .map(|(k, _)| *k);
-                let key = existing.unwrap_or_else(|| {
-                    let key = self.next_context;
-                    self.next_context += 1;
-                    self.settings_contexts.insert(key, a);
-                    key
-                });
-                PanelFacts {
-                    context: ContextKey::new(key),
-                    role: PanelRole::Other,
-                    accounts: PanelAccounts::One(AcctRef::new(raw)),
-                    per_room: false,
-                }
+                facts
             }
         };
         self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
@@ -1562,7 +1663,7 @@ impl Workspace {
     ) -> Option<T> {
         let made = match f(&mut self.layout) {
             Ok(made) => {
-                self.revision += 1;
+                self.layout_changed(cx);
                 self.status = None;
                 self.notice = None;
                 Some(made)
@@ -1581,7 +1682,7 @@ impl Workspace {
         // `keyboard.focus_enters_docks` defaults to true; settings come later.
         let moved = self.layout.focus_move(dir, true);
         if moved.is_some() {
-            self.revision += 1;
+            self.layout_changed(cx);
             self.status = None;
         }
         self.sync_focus(window, cx);
@@ -2043,7 +2144,7 @@ impl Workspace {
                     .collect(),
             }),
             PanelKind::View(ViewKind::Log) => self.log_model(panel.raw(), cx),
-            PanelKind::View(_) => None,
+            PanelKind::View(_) | PanelKind::Kept(_) => None,
         }
     }
 
@@ -2249,6 +2350,7 @@ impl Workspace {
                 PanelKind::Members(..) => "Navigation Members",
                 PanelKind::Verification(account) => self.verification_key_context(account),
                 PanelKind::Source(..) => source::SOURCE_CONTEXT,
+                PanelKind::Kept(_) => "KeptPanel",
             };
             let handle = self.handle_for(panel, cx);
             let body = div()
@@ -2352,6 +2454,27 @@ impl Workspace {
                 }
                 PanelKind::View(ViewKind::Log) if cx.has_global::<crate::logs::LogRingGlobal>() => {
                     body.child(self.render_log_panel(panel.raw(), cx))
+                }
+                PanelKind::Kept(context) => {
+                    let p = panel.raw();
+                    body.children(
+                        self.kept_lines(context)
+                            .iter()
+                            .enumerate()
+                            .map(|(i, line)| {
+                                div()
+                                    .id(SharedString::from(format!("empty-{p}-{i}")))
+                                    .role(if i == 0 {
+                                        Role::Heading
+                                    } else {
+                                        Role::Paragraph
+                                    })
+                                    .aria_label(*line)
+                                    .when(i == 0, gpui::Styled::text_lg)
+                                    .when(i > 0, |d| d.text_color(t.text_muted).text_sm())
+                                    .child(*line)
+                            }),
+                    )
                 }
                 PanelKind::View(kind) => {
                     let p = panel.raw();
@@ -3900,6 +4023,9 @@ async fn drain_events(
                 // What failed while the account was away may load now.
                 if synced {
                     this.avatars.ask_again(Some(index));
+                    // A restored panel that waits for this account is
+                    // asked about again (D110).
+                    this.account_synced(index, cx);
                 }
                 if let Some(batch) = spaces_batch {
                     this.spaces_changed(index, &batch);
@@ -3909,6 +4035,7 @@ async fn drain_events(
                 }
                 if gates {
                     this.rows_shown_changed(index, cx);
+                    this.threads_resolved(index, cx);
                 }
                 if let Some((room, rows)) = heard {
                     this.heard_rows(index, room, &rows, cx);

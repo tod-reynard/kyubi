@@ -81,3 +81,11 @@ key_pool.unanswered info asked:number
 key_pool.keys_received info keys:number,retried:number
 features.duplicate warn dropped:string,kept:string
 account.attachment_prepared info outcome:string,findings:number
+layout.read info outcome:string
+layout.written info outcome:string,superseded:number
+layout.rejected_cleared info ok:boolean,copies:number
+layout.set_aside info reason:string,ok:boolean,copy:boolean
+layout.restored info case:string,rejected:number,dropped_panels:number,dropped_links:number,waiting:number,kept:number
+layout.account_found info revived:number,closed:number,waiting:number
+layout.save_prepared info panels:number,unnamed:number
+layout.save_skipped info reason:string

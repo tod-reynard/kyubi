@@ -439,16 +439,26 @@ fn seen(member: &Member) -> MemberSeen {
 }
 
 impl Workspace {
+    /// Makes context `key`, a restored panel's, the members view of
+    /// (account, room), once the account answered that it still has the
+    /// room (`session.rs`, D110). The panel keeps its context, so the core
+    /// is not asked to change anything.
+    pub(super) fn adopt_members_context(&mut self, key: u64, account: usize, room: RoomKey) {
+        self.members.contexts.insert(key, (account, room));
+    }
+
     /// The context key of (account, room)'s members view, interned on
     /// first use.
     fn members_context(&mut self, account: usize, room: RoomKey) -> ContextKey {
-        if let Some((key, _)) = self
-            .members
-            .contexts
-            .iter()
-            .find(|(_, v)| **v == (account, room))
-        {
-            return ContextKey::new(*key);
+        let interned = self.pick_key(
+            self.members
+                .contexts
+                .iter()
+                .filter(|(_, v)| **v == (account, room))
+                .map(|(key, _)| *key),
+        );
+        if let Some(key) = interned {
+            return ContextKey::new(key);
         }
         let key = self.next_context;
         self.next_context += 1;
@@ -466,18 +476,23 @@ impl Workspace {
             cx.notify();
             return;
         };
-        let Ok(raw) = u32::try_from(account + 1) else {
+        let Some(facts) = self.members_facts(account, room) else {
             return;
-        };
-        let context = self.members_context(account, room);
-        let facts = PanelFacts {
-            context,
-            role: PanelRole::Navigation,
-            accounts: PanelAccounts::One(AcctRef::new(raw)),
-            per_room: true,
         };
         self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
         self.follow_members(account, room, cx);
+    }
+
+    /// What the members view of (account, room) is to the core: for an
+    /// open, and for a restored layout (`session.rs`).
+    pub(super) fn members_facts(&mut self, account: usize, room: RoomKey) -> Option<PanelFacts> {
+        let raw = u32::try_from(account + 1).ok()?;
+        Some(PanelFacts {
+            context: self.members_context(account, room),
+            role: PanelRole::Navigation,
+            accounts: PanelAccounts::One(AcctRef::new(raw)),
+            per_room: true,
+        })
     }
 
     /// Follows the members of (account, room) unless they are already.

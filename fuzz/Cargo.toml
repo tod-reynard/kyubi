@@ -93,3 +93,10 @@ path = "fuzz_targets/attachment.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "session_file"
+path = "fuzz_targets/session_file.rs"
+test = false
+doc = false
+bench = false

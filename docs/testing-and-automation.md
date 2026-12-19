@@ -702,7 +702,7 @@ directory that is a third Cargo workspace on a pinned, dated nightly.
 | Keymap parser | arbitrary bytes as a keymap file | User-supplied, and a crash at startup locks the user out |
 | `kyubi-socks` `feed` | arbitrary handshake bytes | The parser is a verified component (SX-1 to SX-8, [verification.md](verification.md#7-kyubi-socks)) once its ledger entry says so; fuzzing checks the exec code, the trusted base the proof rests on, and the boundary ([verification.md](verification.md#property-tests-in-the-shell)). `kyubi-socks` depends on `vstd` only, so `fuzz/` can depend on it by path |
 | Helper stdout protocol | arbitrary lines from `kyubi-tor` | `kyubi-net` reads it; a confused supervisor could misreport Tor as up |
-| Saved layouts and `session/windows.enc` | arbitrary bytes | Read at startup |
+| `session_file`: saved layouts in `session/windows.enc` | arbitrary bytes as the file's plaintext | Read at startup (D110). The target includes `kyubi-ui`'s parser and converter, then runs the core's `restore_session_within` on what it makes. It asserts no panic; that a parsed file is written and read back unchanged, the fields it does not read and the windows after the first kept (their values compared by key, since a float may move in its last bit); and that the loaded workspace describes itself, goes back to the file form, and is written as a file that parses to that form |
 | Attachment processing | arbitrary bytes as a file the user picks | `kyubi-media`'s sniff, metadata parsers (EXIF, image parts, audio tags, PDF, ZIP), strip and decode run on files that may come from anyone; what they report is what the core's permit reads ([verification.md](verification.md#17-attachment-decisions)) |
 
 The SOCKS bridge glue around `feed` in `kyubi-tor` is not a `fuzz/`
@@ -823,12 +823,11 @@ On Windows a target that panics ends through Rust's abort, a fail-fast
 (`0xc0000409`) that libFuzzer's crash handler does not see, so the input
 is not written to `fuzz/artifacts/`, and `fuzz.yml` keeps no crash input
 either ([TODO.md](../TODO.md), "Keep the input of a fuzz crash"). The
-keymap parser, saved layouts and `session/windows.enc` have no target
-yet ([TODO.md](../TODO.md), the test layers). `scripts/fuzz.sh` sets
-`RUSTUP_AUTO_INSTALL=0`: rustup 1.29.3 installs a missing toolchain
-named with `+` on the first command that names it, so on 2026-12-12 the
-script's own check began downloading a nightly instead of reporting
-`SKIPPED`.
+keymap parser has no target yet ([TODO.md](../TODO.md), the test
+layers). `scripts/fuzz.sh` sets `RUSTUP_AUTO_INSTALL=0`: rustup 1.29.3
+installs a missing toolchain named with `+` on the first command that
+names it, so on 2026-12-12 the script's own check began downloading a
+nightly instead of reporting `SKIPPED`.
 
 ### 9. Bounded model checking with Kani
 
