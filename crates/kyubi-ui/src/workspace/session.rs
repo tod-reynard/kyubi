@@ -1,0 +1,1178 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Saving the window's layout after every edit, when the window closes and
+//! when kyubi quits, and restoring it once the accounts are listed (D110;
+//! [ui-and-keyboard.md, Persistence](../../../../docs/ui-and-keyboard.md#persistence)).
+//!
+//! A save describes the workspace (`Layout::describe`, the core's say of
+//! what a save holds), names each panel's context through
+//! [`session_file`]'s converter, by `acct-id` and by the room and thread
+//! IDs the panel's own account's actor gives (`Command::Saved`), and has
+//! the account manager's one writer seal and write the file, in the order
+//! the saves were asked. The timer and the write are async; what is written
+//! is decided between them, synchronously (D18).
+//!
+//! A restore runs in the turn the registry is listed, before any actor
+//! answers: the file is converted into a description and handed to the
+//! core's checked loader with the registry's homes, which drops the panels
+//! of an account not at home in the window's profile. Every room and
+//! thread panel loads as a placeholder ([`Kept`]) with its view's role and
+//! its account, holding its file entry. Then each account's actor, and no
+//! other, is asked which of its rooms it still has (D11); each answer is
+//! taken on its own, as it comes: the panels whose room the account has
+//! are shown under the same panel and context, with nothing asked of the
+//! core and focus left where it is, and those whose room it no longer has
+//! are closed through the core's `close`. Which panel is shown, kept,
+//! waits or is dropped is [`session_plan`]'s, and what is well formed the
+//! core's (D15). The log names counts only (D22).
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui::{App, AsyncApp, Context, Task, WeakEntity, Window};
+use kyubi_core::layout::{
+    AccountHome, AcctRef, ContextKey, Layout, LayoutDesc, PanelAccounts, PanelFacts, PanelId,
+    PanelRef, PanelRole, ProfileRef, SessionCase,
+};
+use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::manager::{Manager, WindowsRead};
+use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::saved::{Found, Names, SavedCommand, SavedId};
+use kyubi_matrix::account::threads::ThreadKey;
+use kyubi_matrix::log_events;
+use kyubi_matrix::storage::DEFAULT_PROFILE;
+use tokio::sync::oneshot;
+
+use super::layouts::Preset;
+use super::session_file::{
+    self, Contexts, Extra, Id, Loaded, OtherWindows, PanelFile, RoleFile, WindowFile, WindowsFile,
+    unavailable_facts,
+};
+use super::session_plan::{
+    self, AccountIs, Held, PanelIn, Plan, Revive, RoomView, SPACE_BROWSER_VIEW, Saving,
+    SavingAction, SavingEvent, TIMELINE_VIEW,
+};
+use super::{PanelKind, Workspace, focused, members, source, threads, verification};
+use crate::accounts::AccountsGlobal;
+use crate::views::ViewKind;
+
+/// How long after the last edit the layout is saved.
+pub(super) const DEBOUNCE: Duration = Duration::from_secs(1);
+
+/// The view name of a kept panel, in snapshots and accessibility IDs; the
+/// file keeps the view name it was written with.
+pub(super) const KEPT_VIEW: &str = "unavailable";
+
+/// A saved panel kept as it was written, with the account it names, if
+/// that account is here.
+pub(super) struct Kept {
+    /// The entry as it was read, its unknown fields included; its marks
+    /// are the core's, and a save writes them from the workspace.
+    pub(super) file: PanelFile,
+    pub(super) account: Option<usize>,
+    pub(super) why: Held,
+    /// For a room or thread panel, its view: it is shown again once its
+    /// account answers that it still has the room.
+    pub(super) room: Option<RoomView>,
+    /// What the account answered for a panel that waits for threads.
+    found: Option<(RoomKey, Option<ThreadKey>)>,
+}
+
+/// The window's saving and the names its saves use.
+#[derive(Default)]
+pub(super) struct SessionUi {
+    pub(super) saving: Saving,
+    /// The save waiting for its debounce, dropped (and so cancelled) by
+    /// the next edit.
+    pub(super) timer: Option<Task<()>>,
+    /// The room IDs the actors gave, or the file named for a panel shown
+    /// again, by (account, room).
+    rooms: HashMap<(usize, RoomKey), SavedId>,
+    /// The threads' room IDs and roots, by (account, thread), from the
+    /// same places.
+    threads: HashMap<(usize, ThreadKey), (SavedId, SavedId)>,
+    /// The window's profile as the file names it; none for the default.
+    profile: Option<String>,
+    /// The profiles other than the default, interned: a `ProfileRef` is
+    /// the place here plus one, and 0 is the default.
+    profiles: Vec<String>,
+    /// The kept panels, by context key. Placeholders of one room, view and
+    /// account share one key and one entry, as a room split in two panels
+    /// shares its key.
+    pub(super) kept: HashMap<u64, Kept>,
+    /// The fields this build does not read of every other restored panel,
+    /// by context key, written back with it: a panel shown again takes
+    /// them from its placeholder.
+    extras: HashMap<u64, Extra>,
+    /// The file's windows after the first, written back unchanged.
+    others: OtherWindows,
+    /// The accounts asked which rooms they still have, whose answer has
+    /// not come.
+    asking: HashSet<usize>,
+}
+
+impl SessionUi {
+    /// The profile `name` as the core knows it.
+    pub(super) fn profile_ref(&mut self, name: &str) -> ProfileRef {
+        if name == DEFAULT_PROFILE {
+            return ProfileRef::new(0);
+        }
+        let at = self
+            .profiles
+            .iter()
+            .position(|p| p == name)
+            .unwrap_or_else(|| {
+                self.profiles.push(name.to_owned());
+                self.profiles.len() - 1
+            });
+        ProfileRef::new(u32::try_from(at + 1).unwrap_or(u32::MAX))
+    }
+
+    /// Takes an actor's names for account `account`'s `rooms` and
+    /// `threads`, in the order asked.
+    pub(super) fn named(
+        &mut self,
+        account: usize,
+        rooms: &[RoomKey],
+        threads: &[ThreadKey],
+        names: Names,
+    ) {
+        for (room, name) in rooms.iter().zip(names.rooms) {
+            if let Some(name) = name {
+                self.rooms.insert((account, *room), name);
+            }
+        }
+        for (thread, name) in threads.iter().zip(names.threads) {
+            if let Some(name) = name {
+                self.threads.insert((account, *thread), name);
+            }
+        }
+    }
+}
+
+/// What one account's actor is asked for a restore: the rooms and threads
+/// its waiting panels name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct FindAsk {
+    pub(super) account: usize,
+    pub(super) rooms: Vec<SavedId>,
+    pub(super) threads: Vec<(SavedId, SavedId)>,
+}
+
+/// One account's names asked for a save.
+struct NameAsk {
+    account: usize,
+    rooms: Vec<RoomKey>,
+    threads: Vec<ThreadKey>,
+}
+
+/// Account `account`'s entry in `asks`, made on first use.
+fn name_ask(asks: &mut HashMap<usize, NameAsk>, account: usize) -> &mut NameAsk {
+    asks.entry(account).or_insert_with(|| NameAsk {
+        account,
+        rooms: Vec::new(),
+        threads: Vec::new(),
+    })
+}
+
+/// What a restore's report says, in counts, for the log and the tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Restored {
+    pub(super) case: SessionCase,
+    pub(super) rejected: usize,
+    pub(super) unavailable: usize,
+    pub(super) dropped_panels: usize,
+    pub(super) dropped_links: usize,
+    /// The room and thread panels waiting for their account's answer.
+    pub(super) waiting: usize,
+    /// The other panels kept as they were written.
+    pub(super) kept: usize,
+}
+
+impl Restored {
+    /// Whether the file loaded as it was written
+    /// ([`session_plan::as_written`]): otherwise it is set aside before the
+    /// first save.
+    pub(super) fn as_written(self) -> bool {
+        session_plan::as_written(self.case, self.dropped_panels, self.unavailable)
+    }
+}
+
+/// What one account's answer did, in counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct FoundCounts {
+    pub(super) revived: usize,
+    pub(super) closed: usize,
+    pub(super) waiting: usize,
+}
+
+fn case_name(case: SessionCase) -> &'static str {
+    match case {
+        SessionCase::AsWritten => "as_written",
+        SessionCase::Merged => "merged",
+        SessionCase::Plain => "plain",
+        SessionCase::Fallback => "fallback",
+        SessionCase::Start => "start",
+    }
+}
+
+fn manager(cx: &App) -> Option<Arc<Manager>> {
+    cx.try_global::<AccountsGlobal>().map(|g| Arc::clone(&g.0))
+}
+
+/// Runs `f` on the workspace with its window, from a task.
+pub(super) fn in_window<R>(
+    this: &WeakEntity<Workspace>,
+    window: gpui::WindowId,
+    cx: &mut AsyncApp,
+    f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<'_, Workspace>) -> R,
+) -> Option<R> {
+    let handle = cx.update(|app| app.windows().into_iter().find(|w| w.window_id() == window))?;
+    handle
+        .update(cx, |_, window, app| {
+            this.update(app, |ws, cx| f(ws, window, cx)).ok()
+        })
+        .ok()
+        .flatten()
+}
+
+/// Names a workspace's panels for a save, from the names the actors gave.
+struct Naming<'a> {
+    ws: &'a Workspace,
+    panels: usize,
+    unnamed: usize,
+}
+
+impl Naming<'_> {
+    fn account(&self, a: usize) -> Option<String> {
+        self.ws.accounts.get(a).map(|m| m.acct.to_string())
+    }
+
+    fn with_room(&mut self, view: &str, a: usize, room: RoomKey) -> PanelFile {
+        let room = self
+            .ws
+            .session
+            .rooms
+            .get(&(a, room))
+            .map(|id| Id(id.as_str().to_owned()));
+        if room.is_none() {
+            self.unnamed += 1;
+        }
+        PanelFile {
+            view: view.to_owned(),
+            account: self.account(a),
+            room,
+            ..PanelFile::default()
+        }
+    }
+}
+
+impl Naming<'_> {
+    /// What a save writes of a panel that shows `kind`, its unknown fields
+    /// aside.
+    fn file_of(&mut self, kind: PanelKind) -> PanelFile {
+        let view = |name: &str| PanelFile {
+            view: name.to_owned(),
+            ..PanelFile::default()
+        };
+        match kind {
+            // Written back as it was read, its unknown fields included;
+            // the converter gives its role and marks.
+            PanelKind::Kept(context) => {
+                self.ws
+                    .session
+                    .kept
+                    .get(&context)
+                    .map_or_else(PanelFile::default, |k| PanelFile {
+                        opened_by: None,
+                        preview_of: None,
+                        ..k.file.clone()
+                    })
+            }
+            PanelKind::View(kind) => view(kind.name()),
+            PanelKind::Settings(None) => view(ViewKind::Settings.name()),
+            PanelKind::Settings(Some(a)) => PanelFile {
+                account: self.account(a),
+                ..view(ViewKind::Settings.name())
+            },
+            PanelKind::Verification(a) => PanelFile {
+                account: self.account(a),
+                ..view(verification::VERIFICATION_VIEW)
+            },
+            PanelKind::Timeline(a, room) => self.with_room(TIMELINE_VIEW, a, room),
+            PanelKind::Members(a, room) => self.with_room(members::MEMBERS_VIEW, a, room),
+            PanelKind::ThreadList(a, room) => self.with_room(threads::THREAD_LIST_VIEW, a, room),
+            PanelKind::Thread(a, _, thread) => {
+                let named = self
+                    .ws
+                    .session
+                    .threads
+                    .get(&(a, thread))
+                    .map(|(room, root)| {
+                        (Id(room.as_str().to_owned()), Id(root.as_str().to_owned()))
+                    });
+                if named.is_none() {
+                    self.unnamed += 1;
+                }
+                let (room, thread) = named.unzip();
+                PanelFile {
+                    account: self.account(a),
+                    room,
+                    thread,
+                    ..view(threads::THREAD_VIEW)
+                }
+            }
+            // A space browser, an event panel and a source panel name what
+            // only this run knows (a browser number, a row): they are saved
+            // by their view and account, and a restore keeps them as
+            // placeholders (TODO.md, "Saved window layouts").
+            PanelKind::SpaceBrowser(context) => PanelFile {
+                account: self
+                    .ws
+                    .browsers
+                    .get(&context)
+                    .and_then(|b| self.account(b.account)),
+                ..view(SPACE_BROWSER_VIEW)
+            },
+            PanelKind::Event(a, ..) => PanelFile {
+                account: self.account(a),
+                ..view(focused::EVENT_VIEW)
+            },
+            PanelKind::Source(a, ..) => PanelFile {
+                account: self.account(a),
+                ..view(source::SOURCE_VIEW)
+            },
+        }
+    }
+}
+
+impl Contexts for Naming<'_> {
+    fn name(&mut self, facts: &PanelFacts) -> PanelFile {
+        self.panels += 1;
+        let kind = self.ws.context_kind(facts.context);
+        let kept = matches!(kind, PanelKind::Kept(_));
+        let mut file = self.file_of(kind);
+        // A restored panel writes back the fields this build does not read,
+        // as a placeholder does.
+        if !kept && let Some(rest) = self.ws.session.extras.get(&facts.context.raw()) {
+            file.rest = rest.clone();
+        }
+        file
+    }
+
+    fn facts(&mut self, _panel: &PanelFile, _used_as: Option<PanelRole>) -> Loaded {
+        Loaded::Unavailable(unavailable_facts(PanelRole::Other, false))
+    }
+}
+
+/// Gives the panels of a saved layout their facts in this workspace,
+/// interning each context, as [`session_plan::classify`] says.
+struct Loading<'a> {
+    ws: &'a mut Workspace,
+}
+
+impl Contexts for Loading<'_> {
+    fn name(&mut self, _facts: &PanelFacts) -> PanelFile {
+        PanelFile::default()
+    }
+
+    fn facts(&mut self, panel: &PanelFile, used_as: Option<PanelRole>) -> Loaded {
+        let account = match &panel.account {
+            None => AccountIs::NoneNamed,
+            Some(acct) => self
+                .ws
+                .account_named(acct)
+                .map_or(AccountIs::Gone, AccountIs::Here),
+        };
+        let plan = session_plan::classify(&PanelIn {
+            view: &panel.view,
+            account,
+            room: panel.room.is_some(),
+            thread: panel.thread.is_some(),
+            written: panel.role.map(RoleFile::role),
+            used_as,
+        });
+        let loaded = self.ws.load_plan(plan, panel);
+        // A panel made as it is keeps the fields this build does not read
+        // for its save; a placeholder keeps them in its entry.
+        if let Loaded::Shown(facts) = &loaded {
+            let context = facts.context.raw();
+            if !panel.rest.0.is_empty() && !self.ws.session.kept.contains_key(&context) {
+                self.ws
+                    .session
+                    .extras
+                    .entry(context)
+                    .or_insert_with(|| panel.rest.clone());
+            }
+        }
+        loaded
+    }
+}
+
+impl Workspace {
+    /// Every change to the layout comes through here: the revision moves,
+    /// and, once the saved layout was restored, a save is due
+    /// [`DEBOUNCE`] after the last change.
+    pub(super) fn layout_changed(&mut self, cx: &mut Context<'_, Self>) {
+        self.revision += 1;
+        if self.session.saving != Saving::On {
+            return;
+        }
+        // The task this replaces is dropped, and with it its timer.
+        self.session.timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(DEBOUNCE).await;
+            let _saved = this.update(cx, Self::save_layout);
+        }));
+    }
+
+    /// Carries out `plan` for the saved panel `file`: its facts, its
+    /// context interned.
+    fn load_plan(&mut self, plan: Plan, file: &PanelFile) -> Loaded {
+        let fallback = session_plan::view_role(&file.view).unwrap_or((PanelRole::Other, false));
+        let not_rebuilt = |ws: &mut Self, account| {
+            Loaded::Shown(ws.keep(file, account, Held::NotRebuilt, None, fallback))
+        };
+        match plan {
+            Plan::Drop { role, per_room } => Loaded::Unavailable(unavailable_facts(role, per_room)),
+            Plan::View(kind) => Loaded::Shown(kind.facts()),
+            Plan::Settings(a) => match self.settings_facts(a) {
+                Some(facts) => Loaded::Shown(facts),
+                None => not_rebuilt(self, Some(a)),
+            },
+            Plan::Verification(a) => match self.verification_facts(a) {
+                Some(facts) => Loaded::Shown(facts),
+                None => not_rebuilt(self, Some(a)),
+            },
+            Plan::Wait { view, account } => Loaded::Shown(self.keep(
+                file,
+                Some(account),
+                Held::Waiting,
+                Some(view),
+                (view.role(), true),
+            )),
+            Plan::Keep {
+                why,
+                account,
+                role,
+                per_room,
+            } => Loaded::Shown(self.keep(file, account, why, None, (role, per_room))),
+        }
+    }
+
+    /// Interns a saved panel kept as it was written, and gives its facts:
+    /// the role of its view, and its account, if that account is here, so
+    /// that its marks and links hold and the account's removal or move
+    /// closes it as it closes the account's other panels.
+    fn keep(
+        &mut self,
+        file: &PanelFile,
+        account: Option<usize>,
+        why: Held,
+        room: Option<RoomView>,
+        (role, per_room): (PanelRole, bool),
+    ) -> PanelFacts {
+        // Equal contexts get equal keys: a placeholder of the room, view and
+        // account another placeholder waits for takes that one's key, as
+        // the panels of a room split in two share theirs.
+        let same = |k: &Kept| {
+            k.why == Held::Waiting
+                && k.room.is_some()
+                && k.room == room
+                && k.account == account
+                && k.file.view == file.view
+                && k.file.room == file.room
+                && k.file.thread == file.thread
+        };
+        let shared = if why == Held::Waiting && room.is_some() {
+            self.session
+                .kept
+                .iter()
+                .filter(|(_, k)| same(k))
+                .map(|(key, _)| *key)
+                .min()
+        } else {
+            None
+        };
+        let key = shared.unwrap_or_else(|| {
+            let key = self.next_context;
+            self.next_context += 1;
+            self.session.kept.insert(
+                key,
+                Kept {
+                    file: PanelFile {
+                        opened_by: None,
+                        preview_of: None,
+                        ..file.clone()
+                    },
+                    account,
+                    why,
+                    room,
+                    found: None,
+                },
+            );
+            key
+        });
+        let accounts = account
+            .and_then(|a| u32::try_from(a + 1).ok())
+            .map_or(PanelAccounts::NoAccount, |raw| {
+                PanelAccounts::One(AcctRef::new(raw))
+            });
+        PanelFacts {
+            context: ContextKey::new(key),
+            role,
+            accounts,
+            per_room,
+        }
+    }
+
+    /// What the kept panel of context `context` says.
+    pub(super) fn kept_lines(&self, context: u64) -> &'static [&'static str] {
+        self.session
+            .kept
+            .get(&context)
+            .map_or(Held::UnknownView, |k| k.why)
+            .lines()
+    }
+
+    /// The account the kept panel of context `context` names, if it is
+    /// here.
+    pub(super) fn kept_account(&self, context: u64) -> Option<usize> {
+        self.session.kept.get(&context).and_then(|k| k.account)
+    }
+
+    /// The description `file` makes in this workspace, with the panels it
+    /// cannot show listed for the core to drop; the panels it keeps as
+    /// written are interned.
+    pub(super) fn load_desc(&mut self, file: &WindowFile) -> (LayoutDesc, Vec<PanelRef>) {
+        let mut loading = Loading { ws: self };
+        session_file::to_desc(file, &mut loading)
+    }
+
+    /// What a save writes of the panel of `facts`.
+    #[cfg(test)]
+    pub(super) fn name_panel(&self, facts: &PanelFacts) -> PanelFile {
+        let mut naming = Naming {
+            ws: self,
+            panels: 0,
+            unnamed: 0,
+        };
+        naming.name(facts)
+    }
+
+    /// The index of the account whose `acct-id` is `acct`, if it is here.
+    fn account_named(&self, acct: &str) -> Option<usize> {
+        self.accounts
+            .iter()
+            .position(|m| !m.removed && m.acct.to_string() == acct)
+    }
+
+    /// The rooms and threads shown whose names no actor has given yet, by
+    /// account.
+    fn unnamed(&self) -> Vec<NameAsk> {
+        let mut asks: HashMap<usize, NameAsk> = HashMap::new();
+        for panel in self.layout.panels() {
+            match self.panel_kind(panel) {
+                PanelKind::Timeline(a, room)
+                | PanelKind::Members(a, room)
+                | PanelKind::ThreadList(a, room)
+                    if !self.session.rooms.contains_key(&(a, room)) =>
+                {
+                    let rooms = &mut name_ask(&mut asks, a).rooms;
+                    if !rooms.contains(&room) {
+                        rooms.push(room);
+                    }
+                }
+                PanelKind::Thread(a, _, thread)
+                    if !self.session.threads.contains_key(&(a, thread)) =>
+                {
+                    let threads = &mut name_ask(&mut asks, a).threads;
+                    if !threads.contains(&thread) {
+                        threads.push(thread);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut asks: Vec<NameAsk> = asks.into_values().collect();
+        asks.sort_by_key(|a| a.account);
+        asks
+    }
+
+    /// The file a save writes now, its first window this one, with how
+    /// many panels it holds and how many of them could not be named; none,
+    /// logged, when the core refuses to describe the workspace.
+    pub(super) fn session_file(&self) -> Option<(WindowsFile, usize, usize)> {
+        let Ok(desc) = self.layout.describe() else {
+            tracing::info!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "describe");
+            return None;
+        };
+        let mut naming = Naming {
+            ws: self,
+            panels: 0,
+            unnamed: 0,
+        };
+        let Ok(window) = session_file::to_file(&desc, self.session.profile.clone(), &mut naming)
+        else {
+            tracing::info!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "shape");
+            return None;
+        };
+        let (panels, unnamed) = (naming.panels, naming.unnamed);
+        let file = WindowsFile {
+            version: session_file::VERSION,
+            windows: vec![window],
+        };
+        Some((file, panels, unnamed))
+    }
+
+    /// The plaintext a save writes now: this window first, then the
+    /// file's other windows as they were read.
+    pub(super) fn session_bytes(&self) -> Option<Vec<u8>> {
+        let (file, panels, unnamed) = self.session_file()?;
+        tracing::info!(name: log_events::LAYOUT_SAVE_PREPARED, panels, unnamed);
+        let window = file.windows.first()?;
+        session_file::write_windows(window, &self.session.others).ok()
+    }
+
+    /// Saves the layout: asks the actors for the names it lacks, then
+    /// writes.
+    fn save_layout(&mut self, cx: &mut Context<'_, Self>) {
+        self.session.timer = None;
+        if self.session.saving != Saving::On || manager(cx).is_none() {
+            return;
+        }
+        let asks = self.unnamed();
+        if asks.is_empty() {
+            return self.write_layout(cx);
+        }
+        let mut pending = Vec::with_capacity(asks.len());
+        for ask in asks {
+            let Some(model) = self.accounts.get(ask.account) else {
+                continue;
+            };
+            let (done, answer) = oneshot::channel();
+            let command = Command::Saved(SavedCommand::Name {
+                rooms: ask.rooms.clone(),
+                threads: ask.threads.clone(),
+                done,
+            });
+            if model.handle.command(command).is_ok() {
+                pending.push((ask, answer));
+            }
+        }
+        cx.spawn(async move |this, cx| {
+            let mut answers = Vec::with_capacity(pending.len());
+            for (ask, answer) in pending {
+                answers.push((ask, answer.await.unwrap_or_default()));
+            }
+            let _written = this.update(cx, |this, cx| {
+                for (ask, names) in answers {
+                    this.session
+                        .named(ask.account, &ask.rooms, &ask.threads, names);
+                }
+                this.write_layout(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Writes the layout as it is now, with the names at hand.
+    fn write_layout(&mut self, cx: &mut Context<'_, Self>) {
+        drop(self.save_now(cx));
+    }
+
+    /// Hands the layout as it is now, with the names at hand, to the
+    /// manager's writer, after every write asked before it: at an edit's
+    /// save, when the window closes, and at quit. Answers whether it is
+    /// written, or none when nothing was asked.
+    pub(super) fn save_now(&mut self, cx: &App) -> Option<oneshot::Receiver<bool>> {
+        self.session.timer = None;
+        if self.session.saving != Saving::On {
+            return None;
+        }
+        let manager = manager(cx)?;
+        let bytes = self.session_bytes()?;
+        Some(manager.save_window_layouts(bytes))
+    }
+
+    /// The save at quit: the layout as it is, with the names at hand,
+    /// written before the app ends if GPUI waits long enough.
+    pub(super) fn save_at_quit(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+    ) -> impl Future<Output = ()> + use<> {
+        let written = self.save_now(cx);
+        async move {
+            if let Some(written) = written {
+                let _done = written.await;
+            }
+        }
+    }
+
+    /// Takes what reading the file gave, in the turn the registry was
+    /// listed: `None` when it was not. Restores the window, has saving
+    /// start or stay off, and asks each account with a waiting panel which
+    /// of its rooms it still has. Answers the restore, if one was made.
+    pub(super) fn layout_read(
+        &mut self,
+        read: Option<WindowsRead>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Restored> {
+        let mut restored = None;
+        let event = match read {
+            None | Some(WindowsRead::NoRegistry) => SavingEvent::NotListed,
+            Some(WindowsRead::None) => SavingEvent::Nothing,
+            Some(WindowsRead::SetAside) => SavingEvent::SetAsideAtRead,
+            Some(WindowsRead::Failed) => SavingEvent::ReadFailed,
+            Some(WindowsRead::Read(bytes)) => match session_file::parse_first(&bytes) {
+                Err(_unparsed) => SavingEvent::Unparsed,
+                Ok(None) => SavingEvent::Nothing,
+                Ok(Some((file, others))) => {
+                    self.session.others = others;
+                    let done = self.restore_window(&file, window, cx);
+                    restored = Some(done);
+                    SavingEvent::Restored {
+                        as_written: done.as_written(),
+                    }
+                }
+            },
+        };
+        self.saving_event(event, cx);
+        if restored.is_some() {
+            self.ask_finds(None, cx);
+        }
+        restored
+    }
+
+    /// Steps saving by `event` and carries out what it asks.
+    pub(super) fn saving_event(&mut self, event: SavingEvent, cx: &mut Context<'_, Self>) {
+        let before = self.session.saving;
+        let (state, action) = session_plan::saving_step(before, event);
+        self.session.saving = state;
+        if state == Saving::Off && before != Saving::Off {
+            let reason = match event {
+                SavingEvent::NotListed => "not_listed",
+                SavingEvent::SetAsideFailed => "set_aside_failed",
+                _ => "not_read",
+            };
+            tracing::info!(name: log_events::LAYOUT_SAVE_SKIPPED, reason);
+        }
+        if let Some(SavingAction::SetAsideThenSave(reason)) = action {
+            self.set_aside_then_save(reason, cx);
+        }
+    }
+
+    /// Has the file set aside, then saves. Both go to the manager's one
+    /// writer in this turn, the set-aside first, so no save, the one at
+    /// quit included, can land before it; should it fail, the writer
+    /// refuses every save after it and saving stops.
+    fn set_aside_then_save(&mut self, reason: &'static str, cx: &mut Context<'_, Self>) {
+        let Some(manager) = manager(cx) else {
+            return self.saving_event(SavingEvent::SetAsideFailed, cx);
+        };
+        let moved = manager.set_window_layouts_aside(reason);
+        self.save_layout(cx);
+        cx.spawn(async move |this, cx| {
+            if !moved.await.unwrap_or(false) {
+                let _stopped = this.update(cx, |this, cx| {
+                    this.saving_event(SavingEvent::SetAsideFailed, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Loads `file` through the core's checked loader, which never
+    /// refuses, and swaps it in. Every room and thread panel is a
+    /// placeholder that waits for its account.
+    pub(super) fn restore_window(
+        &mut self,
+        file: &WindowFile,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Restored {
+        let profile = self
+            .session
+            .profile_ref(file.profile.as_deref().unwrap_or(DEFAULT_PROFILE));
+        let mut homes = Vec::new();
+        for at in 0..self.accounts.len() {
+            let Some(model) = self.accounts.get(at).filter(|m| !m.removed) else {
+                continue;
+            };
+            let Ok(raw) = u32::try_from(at + 1) else {
+                continue;
+            };
+            let name = model.profile.clone();
+            homes.push(AccountHome {
+                account: AcctRef::new(raw),
+                profile: self.session.profile_ref(&name),
+            });
+        }
+        let (desc, unavailable) = self.load_desc(file);
+        let fallback = Preset::Classic.desc();
+        let (layout, report) = Layout::restore_session_within(
+            &desc,
+            &fallback,
+            ViewKind::Start.key(),
+            profile,
+            &homes,
+            &unavailable,
+        );
+        self.session.profile.clone_from(&file.profile);
+        self.replace_layout(layout, window, cx);
+        // The kept entries of panels the load did not keep (a region the
+        // fallback replaced, a panel dropped) are forgotten.
+        let live: HashSet<u64> = self
+            .layout
+            .panels()
+            .into_iter()
+            .filter_map(|p| self.layout.facts(p).map(|f| f.context.raw()))
+            .collect();
+        self.session
+            .kept
+            .retain(|context, _| live.contains(context));
+        let waiting = self
+            .session
+            .kept
+            .values()
+            .filter(|k| k.why == Held::Waiting)
+            .count();
+        let restored = Restored {
+            case: report.case,
+            rejected: report.rejected.len(),
+            unavailable: unavailable.len(),
+            dropped_panels: report.dropped.panels,
+            dropped_links: report.dropped_links.len(),
+            waiting,
+            kept: self.session.kept.len() - waiting,
+        };
+        tracing::info!(
+            name: log_events::LAYOUT_RESTORED,
+            case = case_name(restored.case),
+            rejected = restored.rejected,
+            dropped_panels = restored.dropped_panels,
+            dropped_links = restored.dropped_links,
+            waiting = restored.waiting,
+            kept = restored.kept
+        );
+        restored
+    }
+
+    /// What each account is asked about the rooms and threads its waiting
+    /// panels show.
+    pub(super) fn find_asks(&self) -> Vec<FindAsk> {
+        let mut asks: Vec<FindAsk> = Vec::new();
+        let mut kept: Vec<(&u64, &Kept)> = self.session.kept.iter().collect();
+        kept.sort_by_key(|(context, _)| **context);
+        for (_, k) in kept {
+            let (Held::Waiting, Some(view), Some(account), Some(room)) =
+                (k.why, k.room, k.account, k.file.room.as_ref())
+            else {
+                continue;
+            };
+            let at = asks
+                .iter()
+                .position(|a| a.account == account)
+                .unwrap_or_else(|| {
+                    asks.push(FindAsk {
+                        account,
+                        rooms: Vec::new(),
+                        threads: Vec::new(),
+                    });
+                    asks.len() - 1
+                });
+            let Some(ask) = asks.get_mut(at) else {
+                continue;
+            };
+            let room = SavedId::new(room.0.clone());
+            match (view, k.file.thread.as_ref()) {
+                (RoomView::Thread, Some(root)) => {
+                    let pair = (room, SavedId::new(root.0.clone()));
+                    if !ask.threads.contains(&pair) {
+                        ask.threads.push(pair);
+                    }
+                }
+                (RoomView::Thread, None) => {}
+                _ => {
+                    if !ask.rooms.contains(&room) {
+                        ask.rooms.push(room);
+                    }
+                }
+            }
+        }
+        asks.sort_by_key(|a| a.account);
+        asks
+    }
+
+    /// Asks each account with a waiting panel, or account `only`, which of
+    /// their rooms it still has, unless it was asked and has not answered.
+    /// Each answer is taken on its own as it comes (D11). An actor holds
+    /// the question until its room list is complete in this run, so an
+    /// answer never calls a room gone that a sync has not listed yet; one
+    /// that drops the question (paused, locked, stopped) is asked again
+    /// when it next syncs.
+    pub(super) fn ask_finds(&mut self, only: Option<usize>, cx: &mut Context<'_, Self>) {
+        for ask in self.find_asks() {
+            if only.is_some_and(|a| a != ask.account) || self.session.asking.contains(&ask.account)
+            {
+                continue;
+            }
+            let Some(model) = self.accounts.get(ask.account).filter(|m| !m.removed) else {
+                continue;
+            };
+            let (done, answer) = oneshot::channel();
+            let command = Command::Saved(SavedCommand::Find {
+                rooms: ask.rooms.clone(),
+                threads: ask.threads.clone(),
+                done,
+            });
+            if model.handle.command(command).is_err() {
+                continue;
+            }
+            self.session.asking.insert(ask.account);
+            let window = self.window;
+            cx.spawn(async move |this, cx| {
+                let found = answer.await.ok();
+                let _taken = in_window(&this, window, cx, |this, window, cx| {
+                    this.session.asking.remove(&ask.account);
+                    if let Some(found) = found {
+                        this.account_found(&ask, &found, window, cx);
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
+    /// Account `ask.account`'s answer: each of its waiting panels whose
+    /// room it has is shown, under the same panel and context, with
+    /// nothing asked of the core; a thread panel waits on while threads
+    /// are off; each whose room it no longer has is closed through the
+    /// core's `close` (D110). Focus moves only when the focused panel
+    /// closes.
+    pub(super) fn account_found(
+        &mut self,
+        ask: &FindAsk,
+        found: &Found,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> FoundCounts {
+        let a = ask.account;
+        // An answer names its rooms in the order asked; a room it leaves
+        // out has no answer, so its panels wait on, never closed for it.
+        let rooms: HashMap<&str, Option<RoomKey>> = ask
+            .rooms
+            .iter()
+            .map(SavedId::as_str)
+            .zip(found.rooms.iter().copied())
+            .collect();
+        let threads: HashMap<(&str, &str), Option<(RoomKey, ThreadKey)>> = ask
+            .threads
+            .iter()
+            .map(|(room, root)| (room.as_str(), root.as_str()))
+            .zip(found.threads.iter().copied())
+            .collect();
+        let threads_on = self
+            .features
+            .account_active(a, super::timeline_view::THREADS);
+        let mut counts = FoundCounts::default();
+        let mut show: Vec<u64> = Vec::new();
+        let mut close = Vec::new();
+        // A context shared by two panels (a split) is decided at its first
+        // panel; its other panels follow that decision.
+        let mut closing: HashSet<u64> = HashSet::new();
+        let mut holding: HashSet<u64> = HashSet::new();
+        for panel in self.layout.panels() {
+            let Some(context) = self.layout.facts(panel).map(|f| f.context.raw()) else {
+                continue;
+            };
+            if closing.contains(&context) {
+                close.push(panel);
+                continue;
+            }
+            if holding.contains(&context) {
+                counts.waiting += 1;
+                continue;
+            }
+            let Some(kept) = self.session.kept.get_mut(&context) else {
+                continue;
+            };
+            let (Held::Waiting, Some(view), Some(room)) =
+                (kept.why, kept.room, kept.file.room.as_ref())
+            else {
+                continue;
+            };
+            if kept.account != Some(a) {
+                continue;
+            }
+            // A room the question did not name has no answer here.
+            let keys = match (view, kept.file.thread.as_ref()) {
+                (RoomView::Thread, Some(root)) => threads
+                    .get(&(room.0.as_str(), root.0.as_str()))
+                    .map(|k| k.map(|(r, t)| (r, Some(t)))),
+                (RoomView::Thread, None) => None,
+                _ => rooms.get(room.0.as_str()).map(|k| k.map(|r| (r, None))),
+            };
+            let Some(keys) = keys else {
+                continue;
+            };
+            kept.found = keys;
+            match session_plan::revive_plan(view, keys.is_some(), threads_on) {
+                Revive::Show => {
+                    if !show.contains(&context) {
+                        show.push(context);
+                    }
+                }
+                Revive::Close => {
+                    kept.why = Held::Gone;
+                    closing.insert(context);
+                    close.push(panel);
+                }
+                Revive::WaitForThreads => {
+                    kept.why = Held::ThreadsOff;
+                    holding.insert(context);
+                    counts.waiting += 1;
+                }
+            }
+        }
+        counts.revived = self.show_contexts(show, cx);
+        let focused = self.layout.focused_panel();
+        for panel in close {
+            if self.layout.close(panel).is_ok() {
+                counts.closed += 1;
+            }
+        }
+        if counts.closed > 0 {
+            self.layout_changed(cx);
+        }
+        if self.layout.focused_panel() != focused {
+            self.sync_focus(window, cx);
+        }
+        tracing::info!(
+            name: log_events::LAYOUT_ACCOUNT_FOUND,
+            revived = counts.revived,
+            closed = counts.closed,
+            waiting = counts.waiting
+        );
+        self.data_revision += 1;
+        cx.notify();
+        counts
+    }
+
+    /// Shows the panels of each kept context of `contexts` as what their
+    /// account answered they show, and asks for what each shows. Answers
+    /// how many panels were shown.
+    fn show_contexts(&mut self, contexts: Vec<u64>, cx: &mut Context<'_, Self>) -> usize {
+        let mut shown = 0;
+        for context in contexts {
+            if !self.show_kept(context) {
+                continue;
+            }
+            let panels: Vec<PanelId> = self
+                .layout
+                .panels()
+                .into_iter()
+                .filter(|p| {
+                    self.layout
+                        .facts(*p)
+                        .is_some_and(|f| f.context.raw() == context)
+                })
+                .collect();
+            for panel in panels {
+                self.revive(panel, cx);
+                shown += 1;
+            }
+        }
+        shown
+    }
+
+    /// Shows the kept `context` as what its account answered it shows: it
+    /// becomes that view's context, the names its save needs are the
+    /// file's, and so are the fields this build does not read. The core is
+    /// not asked: its panels, their facts and focus stay as they are. The
+    /// key stays the placeholder's; a lookup of the room goes to the key a
+    /// panel shows ([`Workspace::pick_key`]).
+    fn show_kept(&mut self, context: u64) -> bool {
+        let Some(kept) = self.session.kept.remove(&context) else {
+            return false;
+        };
+        let room_id = kept.file.room.as_ref().map(|r| SavedId::new(r.0.clone()));
+        let root_id = kept.file.thread.as_ref().map(|r| SavedId::new(r.0.clone()));
+        let (Some(view), Some(a), Some((room, thread)), Some(room_id)) =
+            (kept.room, kept.account, kept.found, room_id)
+        else {
+            self.session.kept.insert(context, kept);
+            return false;
+        };
+        match (view, thread, root_id) {
+            (RoomView::Thread, Some(thread), Some(root)) => {
+                self.adopt_thread_context(context, a, room, thread);
+                self.session.threads.insert((a, thread), (room_id, root));
+            }
+            (RoomView::Thread, ..) => {
+                self.session.kept.insert(context, kept);
+                return false;
+            }
+            (RoomView::Timeline, ..) => {
+                self.timeline_contexts.insert(context, (a, room));
+                self.session.rooms.insert((a, room), room_id);
+            }
+            (RoomView::Members, ..) => {
+                self.adopt_members_context(context, a, room);
+                self.session.rooms.insert((a, room), room_id);
+            }
+            (RoomView::ThreadList, ..) => {
+                self.adopt_thread_list_context(context, a, room);
+                self.session.rooms.insert((a, room), room_id);
+            }
+        }
+        if !kept.file.rest.0.is_empty() {
+            self.session.extras.insert(context, kept.file.rest);
+        }
+        true
+    }
+
+    /// Account `a` synced: its waiting panels are asked about again, if
+    /// it gave no answer before.
+    pub(super) fn account_synced(&mut self, a: usize, cx: &mut Context<'_, Self>) {
+        self.ask_finds(Some(a), cx);
+    }
+
+    /// Account `a`'s features were resolved again: its thread panels that
+    /// waited for threads are shown once threads are on for it.
+    pub(super) fn threads_resolved(&mut self, a: usize, cx: &mut Context<'_, Self>) {
+        if self
+            .features
+            .account_active(a, super::timeline_view::THREADS)
+            != Some(true)
+        {
+            return;
+        }
+        let mut waiting: Vec<u64> = self
+            .layout
+            .panels()
+            .into_iter()
+            .filter_map(|p| self.layout.facts(p).map(|f| f.context.raw()))
+            .filter(|context| {
+                self.session
+                    .kept
+                    .get(context)
+                    .is_some_and(|k| k.why == Held::ThreadsOff && k.account == Some(a))
+            })
+            .collect();
+        waiting.sort_unstable();
+        waiting.dedup();
+        let shown = self.show_contexts(waiting, cx);
+        if shown > 0 {
+            tracing::info!(
+                name: log_events::LAYOUT_ACCOUNT_FOUND,
+                revived = shown,
+                closed = 0usize,
+                waiting = 0usize
+            );
+            cx.notify();
+        }
+    }
+}

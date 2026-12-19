@@ -33642,3 +33642,277 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   parsed clauses and LV-14 and LV-15 rest on `lemma_join_back` (joined
   terms split back into themselves) and on taking a key's terms out
   commuting with the parse (`lemma_query_without`).
+
+### 2026-12-18, Workspace and layout tree (a restored window shows what was on screen), not verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  LT-12, LT-37, LT-50, LT-51 and LT-53 to LT-55 as amended for
+  [D110](architecture.md#decision-records) (the owner's answers to Q267,
+  Q307 and Q343): a save keeps previews as previews (`PanelDesc` gains
+  `preview_of`), and the four checked loaders drop, by `close`'s rules,
+  the panels whose account is not at home in the window's profile and
+  those the shell names as unavailable, load the rest and count what
+  they dropped (`Dropped`), where they refused the whole layout before.
+  Specified and frozen; not audited, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-5`, as the verus-specifier (D71),
+  delegated from the T3 Code thread that writes the shell's side, in
+  that thread's worktree and branch. The definition asks for effort
+  high; the system turns of the session gave a reasoning-effort setting
+  of 15. No switch of model; the advisor tool was not called.
+
+- **Size**: `desc.rs`, `load.rs`, `restore.rs`, `describe.rs`,
+  `describe_props.rs`, `trace.rs`, `profile.rs`, `shape.rs` and
+  `props.rs` of `layout`, `layout.rs`'s re-exports and `Debug` arms in
+  `fmt.rs`. One field (`PanelDesc::preview_of`), one struct (`Dropped`)
+  and one field of `SessionReport` (`dropped`); `ProfileLoadError` is
+  gone. Five public functions with stub bodies (`describe` and the four
+  `_within` loaders), stub statements in `copy_region` and
+  `write_panel`, about twenty specification functions and eleven public
+  lemmas new or restated. Forty-one items of `describe.rs` were removed:
+  the proof of the old LT-53, which was written over a save that leaves
+  previews out. Lines are for the prover's entry to count.
+
+- **Effort**: one session, from 02:50 UTC to about 03:50 UTC, with one
+  compaction of its context. Nothing compiled on the machine (D93). Runs
+  on CI, each of the whole crate with `--no-cheating`; clippy with
+  warnings denied passed in each but the second, which ran Verus alone:
+  1. The statements: clippy passed; Verus stopped at a name the pruned
+     imports of `describe.rs` no longer gave (`lemma_links_ok`).
+  2. With that import: 4390 verified, 23 errors, all unproved
+     obligations. No type error.
+     `lemma_lt12_restored_workspace_starts_clean` and
+     `lemma_lt12_thread_marks_are_kept` failed as stated: they said the
+     old LT-12, that no restored panel is a preview, and were restated.
+  3. With LT-12's lemmas restated (`lemma_lt12_marks_are_kept`), but
+     `props.rs` left out of the commit sent: the same 4390 and 23.
+  4. With `props.rs`: 4392 verified, 21 errors, all unproved
+     obligations: the five stubbed functions, `prune`, `shape_only`,
+     `restore_session`, `copy_region`, `cleared_in`, `write_panel`,
+     `Arena::push_panels` and the nine lemmas of LT-50, LT-51, LT-53,
+     LT-54 (`lemma_lt54_marks_in_values`) and LT-55 whose bodies are
+     empty. The frozen sources, formatted, are the ones sent.
+
+  The 42 warnings of `unused_qualifications` in each Verus build are
+  sites on `master` that the `cfg(verus_only)` glob imports make
+  redundant; none is new.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: LT-12 `lemma_lt12_marks_are_kept`, by the
+  loaded panel's own record, and `lemma_lt54_marks_in_values`, on an
+  example in values; LT-53
+  `lemma_lt53_every_panel_is_described_with_its_mark`,
+  `lemma_lt53_every_entry_is_a_panel`,
+  `lemma_lt53_the_docks_a_save_keeps` and
+  `lemma_lt53_focus_stays_on_the_focused_panel`, in the description's
+  own entries, and `describe`'s clause that every entry's facts are a
+  panel's (`kept_facts`); LT-54
+  `lemma_lt54_a_description_loads_to_what_was_saved`, which now verifies
+  with an empty body, since `describes` is written over what a save
+  keeps and `loaded` gives the arrangement it means;
+  `lemma_lt54_no_link_is_described_twice` as it was; LT-55 as it was,
+  its proof withdrawn, over the same `describes`; LT-50
+  `lemma_lt50_a_load_drops_exactly_what_it_should`, by sets: who
+  survives, their marks and links, the docks' sizes and that nothing is
+  dropped exactly when the loader's workspace is the one it loads, and
+  `lemma_lt50_an_emptied_centre_gets_a_start_panel`; LT-51
+  `lemma_lt51_a_load_that_drops_is_within_its_profile`. LT-37: the
+  restated `lemma_marks_step`, which verifies.
+
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Slips, each a change to a body once it is written. Of `describe`:
+  (1) it leaves previews out, as before; (2) it saves a preview mark as
+  a thread mark; (3) it saves both marks of a panel; (4) it saves the
+  zoom; (5) it refuses where the counter is not spent. Of `write_panel`:
+  (6) `preview_of` names the preview's own entry. Of the loaders: (7) a
+  panel that gives both marks loads; (8) a `preview_of` out of range
+  loads; (9) victims are dropped highest `PanelId` first; (10) a drop
+  re-normalises the weights as `prune` does, not as `close` does; (11) a
+  dropped panel is recorded in the closed-panel list; (12) a dropped
+  focused panel leaves focus on a removed group; (13) a centre emptied
+  by drops has no start panel; (14) `unavailable` is applied to the
+  fallback's regions in `restore_session_within`; (15) `other_profile`
+  counts the unavailable panels too; (16) a description with nothing to
+  drop loads with a fresh renumbering; (17) `apply_layout_within`
+  answers `Exhausted` with the counter unspent. Of `restore_session`'s
+  merge: (18) a preview mark across regions is kept; (19) `cleared_in`
+  misses a cleared preview mark. Of `shape_only`: (20) it clears the
+  marks of panels it keeps. Of `prune`: (21) it answers `Exhausted`.
+  Misreadings, each applied to the specification functions and the body
+  together: (22) LT-53, a preview is saved as a plain panel:
+  `lemma_lt53_every_panel_is_described_with_its_mark` and
+  `lemma_lt54_marks_in_values`; (23) LT-12, a restored preview is
+  unmarked: `lemma_lt12_marks_are_kept`; (24) LT-50, the loader refuses
+  a description with a panel of another profile: `from_nested_within`'s
+  `Ok` clause; (25) LT-50, drops pass through `prune`, not `close`:
+  `lemma_lt50_a_load_drops_exactly_what_it_should`; (26) LT-50, an
+  unavailable panel that is the start panel is dropped: the clause that
+  named entries are gone unless they are `Start`; (27) LT-37, a merge
+  keeps a preview of a panel the session did not give:
+  `restore_session`'s contract and `lemma_marks_step`.
+
+- **Second check**: none yet. The loader tests in
+  `kyubi-ui/tests/layout/profiles.rs` test the refusal that D110
+  withdrew and are to be rewritten; the test of `describe` against a
+  loaded description is still not built. Neither is owed by a Verus role
+  (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the specifier checked it against D110, D79, D37,
+  WF-12 and LT-20, and against the contracts of `close`, `prune`,
+  `restore_session` and `shape_only`. Not audited: the brief that
+  delegated the freeze said to start no subagent, so D89's audit is owed
+  before the proof. Nothing here was reviewed by a person. The component
+  is not on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: `Layout::describe`, `Layout::from_nested_within`,
+  `Layout::prune_within`, `Layout::apply_layout_within` and
+  `Layout::restore_session_within`, whose bodies are stubs that fail
+  their contracts; the statements of `prune` (`Ok` exactly when the
+  description is well formed), `shape_only` (marks stay),
+  `restore_session` (no drops), `copy_region`, `cleared_in`,
+  `write_panel` and `Arena::push_panels`, which do not handle
+  `preview_of` yet; and the new or restated lemmas of LT-50, LT-51,
+  LT-53 and LT-55 and `lemma_lt54_marks_in_values`, listed in "Second
+  statements". Until the proof, a save fails and every checked load
+  refuses.
+
+- **Notes**: the readings the spec chose are listed in section 1, "A
+  save keeps what is on screen, and a load drops what it cannot hold",
+  and are for the owner. `SessionReport` carries `dropped: Dropped`, the
+  same counts the other loaders return, where the brief named a
+  `dropped_panels` count.
+
+### 2026-12-18, Workspace and layout tree (a restored window shows what was on screen: audit and amendment), not verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  LT-50 as frozen in `374130dd6` for
+  [D110](architecture.md#decision-records), audited before its proof
+  (D89) and amended for the audit's findings: after the drops a load has
+  no zoom and sets each dock's visibility (`after_drops`,
+  `visibility_after_drops`), and the section's prose no longer names an
+  unknown view as unavailable and states when the shell restores.
+  Specified and frozen; audited; not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the audit, `claude-opus-5-5` as the
+  verus-auditor, a fresh session with no part in the freeze: D89 names
+  Fable 5.2 for audits, and Fable's quota was spent until 2026-12-18
+  20:00 UTC, so the coordinator ran the audit on Opus rather than hold
+  the shell's work; Opus found 15 of 18 known flaws in the probe of
+  2026-12-16, Fable slightly more. Its effort and duration are the
+  coordinator's to record; they are not known here. The amendment,
+  `claude-opus-5-5` as the verus-specifier (D71), delegated from the T3
+  Code thread that writes the shell's side, in that thread's worktree
+  and branch; the system turns gave a reasoning-effort setting of 15. No
+  switch of model; the advisor tool was not called.
+
+- **Size**: `profile.rs` of `layout`: two specification functions
+  (`visibility_after_drops`, `after_drops`), `dropped_on_load` restated
+  over an intermediate arrangement `m2` that the drops reach by
+  `close`'s rules, and `lemma_lt50_a_load_drops_exactly_what_it_should`
+  given one more `requires` and four more `ensures`. No signature
+  changed. Lines are for the prover's entry to count.
+
+- **Effort**: one session, from 03:52 UTC to about 04:00 UTC, when the
+  account's usage limit stopped it, and from 20:10 UTC to about 20:25
+  UTC. Nothing compiled on the machine (D93). One run on CI
+  (`ci/save-layout`, run 50378965111, whole crate, `--no-cheating`):
+  clippy with warnings denied passed; Verus 4392 verified, 21 errors,
+  all unproved obligations (39 postconditions, 3 loop invariants and 1
+  assertion, in the same functions and lemmas as the frozen spec's run),
+  no type error. The 42 `unused_qualifications` warnings are those of
+  `master`. The formatted source is the one CI checked.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the new clauses of LT-50 are stated again in
+  `lemma_lt50_a_load_drops_exactly_what_it_should`, in literal cases and
+  without `after_drops` or `visibility_after_drops`: no zoom; a dock the
+  drops emptied is `Hidden`; a dock that holds focus is `Shown` if it
+  was loaded `Hidden`, and otherwise as loaded; every other dock is as
+  loaded. Its last clause, that nothing dropped means nothing changed,
+  now requires a workspace without zoom (`l.now.zoomed is None`), which
+  every loader's own result is meant to be (LT-12).
+
+- **Mutants**: planned for the independent mutation pass (D84), in
+  addition to the frozen spec's (1) to (27); none was run. Slips, of the
+  drops in a checked loader's body: (28) a drop that removes a group
+  leaves the zoom on the group focus moved to; (29) it hides a dock the
+  drops did not empty; (30) it leaves a hidden dock hidden when focus
+  fell into it; (31) it re-shows a dock the drops emptied. Misreading,
+  applied to the specification functions and the body together: (32)
+  LT-50, the docks' visibility is left as `close` leaves it, unstated
+  (`dropped_on_load` without `after_drops`): the lemma's three cases of
+  visibility and its zoom clause reject it.
+
+- **Second check**: none yet; as in the frozen spec's entry.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the audit of `374130dd6` by `claude-opus-5-5` as the
+  verus-auditor (above) found three things, and the rest sound:
+  1. *Weak*: `dropped_on_load` left the docks' visibility and the zoom
+     free when a drop empties a group, since `close_post` and
+     `close_frame` state neither then: a body could hide or show
+     unrelated docks and set a zoom, against LT-12's "no zoom" and
+     D110's "what was on screen". Changed: the drops reach an
+     intermediate `m2` by `close`'s rules, and the load gives
+     `after_drops(l.now, m2)`, with no zoom and each dock hidden when
+     the drops emptied it, shown when focus fell into it while it was
+     hidden, and otherwise as loaded, the rule a save had for left-out
+     previews until this date; stated again in the lemma. `close`'s own
+     contract (LT-4, proved) keeps that freedom; it is put to `TODO.md`
+     by the coordinator, not changed here.
+  2. *Prose*: the section said the shell names "a view it does not know"
+     as unavailable, where Persistence keeps an unknown view as an
+     "unavailable view" placeholder with its spec and D110 drops only
+     panels of an account removed or moved and rooms the account no
+     longer has. Changed: unknown views are named nowhere in the
+     section.
+  3. *Prose*: "When the shell asks" did not say when the restore runs.
+     Changed: only once the registry is read and every running account
+     the file names has answered whether it still holds its rooms; an
+     account that is paused, locked or not yet synced is not gone; no
+     save is made before the restore.
+
+  The specifier checked the amendment against D110, LT-12, WF-15 and the
+  contracts of `close`, `prune` and `restore_session`, and that the
+  checked loaders' clauses for a load with nothing to drop stay
+  satisfiable: with no victims `after_drops` changes only a zoom, which
+  each loader's result lacks. Nothing here was reviewed by a person. The
+  component is not on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: as in the frozen spec's entry, with
+  `dropped_on_load`'s new clauses owed by the four `_within` loaders and
+  the lemma's new clauses by its body.
+
+- **Notes**: for the prover, `prune_within`'s clause that a preset with
+  nothing to drop is `pruned` now needs `prune`'s result to have no
+  zoom, which `prune`'s contract does not state; the trace may be built
+  with no zoom at every step.

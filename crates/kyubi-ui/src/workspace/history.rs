@@ -53,7 +53,7 @@ impl Workspace {
         if let Some(panel) = preview
             && self.layout.pin_preview(panel).is_ok()
         {
-            self.revision += 1;
+            self.layout_changed(cx);
             cx.notify();
         }
     }
@@ -94,10 +94,21 @@ impl Workspace {
     }
 
     /// Asks for what `panel`, which came back, shows.
-    fn revive(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) {
+    pub(super) fn revive(&mut self, panel: PanelId, cx: &mut Context<'_, Self>) {
         let Some(context) = self.layout.facts(panel).map(|f| f.context.raw()) else {
             return;
         };
+        // A restored panel that waits for its account and came back (undo,
+        // reopen) after the account answered is asked about again (D110).
+        if let Some(account) = self
+            .session
+            .kept
+            .get(&context)
+            .filter(|k| k.why == super::session_plan::Held::Waiting)
+            .and_then(|k| k.account)
+        {
+            return self.ask_finds(Some(account), cx);
+        }
         // An event panel and a space browser are forgotten when they close,
         // so they are made again from what is kept of them.
         self.revive_focused(context, cx);

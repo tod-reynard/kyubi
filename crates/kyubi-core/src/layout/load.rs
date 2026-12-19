@@ -44,12 +44,14 @@ verus! {
 /// Why a description was refused (LT-12).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum LoadError {
-    /// An index names no entry of its table, the centre has no root, or
-    /// the tables are too large to number.
+    /// An index names no entry of its table, a panel gives both a thread
+    /// mark and a preview mark, the centre has no root, or the tables are
+    /// too large to number.
     BadIndex,
     /// The arrangement the description means is not well formed.
     NotWellFormed,
-    /// The panel counter is spent. Only `prune` returns it.
+    /// The panel counter is spent when a start panel is needed. Only
+    /// `apply_layout_within` returns it.
     Exhausted,
 }
 
@@ -105,7 +107,7 @@ pub open spec fn fresh(w: WorkspaceModel, start: ContextKey) -> bool {
 }
 
 /// LT-12: what `from_nested` returns for description `d`: the arrangement
-/// loaded from it, with no zoom, no preview and empty histories, and the
+/// loaded from it, with no zoom and empty histories, and the
 /// panel counter one past the largest `PanelId` present.
 pub open spec fn loaded(w: WorkspaceModel, d: LayoutSpec, start: ContextKey) -> bool {
     &&& loaded_now(w.now, d)
@@ -442,8 +444,9 @@ impl Arena {
 impl Layout {
     /// The workspace a description means (LT-12): the restoring
     /// constructor, for session files, saved layouts and presets alike. It
-    /// is strict. The result has no zoom, no preview and empty histories;
-    /// thread marks are kept as given. Its nodes and panels are numbered
+    /// is strict. The result has no zoom and empty histories; thread marks
+    /// and preview marks are kept as given (D110), so a saved preview is a
+    /// preview again. Its nodes and panels are numbered
     /// in table order: region by region (centre, left, right, bottom),
     /// each table from its first entry. The workspace is of profile
     /// `profile` (LT-48). No panel of the description is asked about:
@@ -500,8 +503,10 @@ impl Layout {
     ///
     /// # Errors
     ///
-    /// As [`Layout::from_nested`], and `Exhausted` when a start panel is
-    /// needed and the panel counter is spent.
+    /// As [`Layout::from_nested`]. It is never `Exhausted`: a description
+    /// that loads leaves the panel counter below its end, and the centre
+    /// needs at most one start panel (stated 2026-12-18 with LT-50's drops,
+    /// which rely on it).
     #[expect(clippy::collapsible_if, reason = "Verus does not support `if let` chains")]
     pub fn prune(
         d: &LayoutDesc,
@@ -510,6 +515,7 @@ impl Layout {
         profile: ProfileRef,
     ) -> (r: Result<Layout, LoadError>)
         ensures
+            r is Ok <==> desc_wf(d@),
             r matches Ok(l) ==> desc_wf(d@) && pruned(l@, d@, unavailable@, start) && l@.profile
                 == profile,
             r matches Err(e) ==> (e is BadIndex <==> !refs_ok(d@)) && (e is NotWellFormed

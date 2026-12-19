@@ -292,7 +292,8 @@ impl Workspace {
             PanelKind::View(_)
             | PanelKind::Settings(_)
             | PanelKind::SpaceBrowser(_)
-            | PanelKind::Verification(_) => self.title_for(Reader::Eye, panel),
+            | PanelKind::Verification(_)
+            | PanelKind::Kept(_) => self.title_for(Reader::Eye, panel),
         }
     }
 
@@ -578,6 +579,7 @@ impl Workspace {
             PanelKind::Members(..) => "Members",
             PanelKind::Verification(_) => "Verification",
             PanelKind::Source(..) => "Source",
+            PanelKind::Kept(_) => "Unavailable",
         }
     }
 

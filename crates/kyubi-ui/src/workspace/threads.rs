@@ -583,15 +583,37 @@ pub(super) fn register_host(window: &Window, workspace: WeakEntity<Workspace>, c
 }
 
 impl Workspace {
+    /// Makes context `key`, a restored panel's, the thread panel of
+    /// (account, room, thread), once the account answered that it still
+    /// has the room and threads are on (`session.rs`, D110). The panel
+    /// keeps its context, so the core is not asked to change anything.
+    pub(super) fn adopt_thread_context(
+        &mut self,
+        key: u64,
+        account: usize,
+        room: RoomKey,
+        thread: ThreadKey,
+    ) {
+        self.threads.threads.insert(key, (account, room, thread));
+    }
+
+    /// Makes context `key`, a restored panel's, the thread list of
+    /// (account, room), as [`Self::adopt_thread_context`] does a thread.
+    pub(super) fn adopt_thread_list_context(&mut self, key: u64, account: usize, room: RoomKey) {
+        self.threads.lists.insert(key, (account, room));
+    }
+
     /// The context key of a thread, interned on first use.
     fn thread_context(&mut self, account: usize, room: RoomKey, thread: ThreadKey) -> ContextKey {
-        if let Some((key, _)) = self
-            .threads
-            .threads
-            .iter()
-            .find(|(_, v)| **v == (account, room, thread))
-        {
-            return ContextKey::new(*key);
+        let interned = self.pick_key(
+            self.threads
+                .threads
+                .iter()
+                .filter(|(_, v)| **v == (account, room, thread))
+                .map(|(key, _)| *key),
+        );
+        if let Some(key) = interned {
+            return ContextKey::new(key);
         }
         let key = self.next_context;
         self.next_context += 1;
@@ -599,15 +621,50 @@ impl Workspace {
         ContextKey::new(key)
     }
 
+    /// What a thread panel of (account, room, thread) is to the core: for
+    /// an open, and for a restored layout (`session.rs`).
+    pub(super) fn thread_facts(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+        thread: ThreadKey,
+    ) -> Option<PanelFacts> {
+        let raw = u32::try_from(account + 1).ok()?;
+        Some(PanelFacts {
+            context: self.thread_context(account, room, thread),
+            role: PanelRole::Timeline,
+            accounts: PanelAccounts::One(AcctRef::new(raw)),
+            per_room: true,
+        })
+    }
+
+    /// What the thread list of (account, room) is to the core: for an
+    /// open, and for a restored layout (`session.rs`).
+    pub(super) fn thread_list_facts(
+        &mut self,
+        account: usize,
+        room: RoomKey,
+    ) -> Option<PanelFacts> {
+        let raw = u32::try_from(account + 1).ok()?;
+        Some(PanelFacts {
+            context: self.thread_list_context(account, room),
+            role: PanelRole::Navigation,
+            accounts: PanelAccounts::One(AcctRef::new(raw)),
+            per_room: true,
+        })
+    }
+
     /// The context key of a room's thread list, interned on first use.
     fn thread_list_context(&mut self, account: usize, room: RoomKey) -> ContextKey {
-        if let Some((key, _)) = self
-            .threads
-            .lists
-            .iter()
-            .find(|(_, v)| **v == (account, room))
-        {
-            return ContextKey::new(*key);
+        let interned = self.pick_key(
+            self.threads
+                .lists
+                .iter()
+                .filter(|(_, v)| **v == (account, room))
+                .map(|(key, _)| *key),
+        );
+        if let Some(key) = interned {
+            return ContextKey::new(key);
         }
         let key = self.next_context;
         self.next_context += 1;
@@ -1423,15 +1480,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let context = self.thread_context(account, room, thread);
-        let Ok(raw) = u32::try_from(account + 1) else {
+        let Some(facts) = self.thread_facts(account, room, thread) else {
             return;
-        };
-        let facts = PanelFacts {
-            context,
-            role: PanelRole::Timeline,
-            accounts: PanelAccounts::One(AcctRef::new(raw)),
-            per_room: true,
         };
         let from_timeline = matches!(self.panel_kind(from), PanelKind::Timeline(..));
         let in_tab = open_in_tab(cx);
@@ -1556,15 +1606,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let context = self.thread_list_context(account, room);
-        let Ok(raw) = u32::try_from(account + 1) else {
+        let Some(facts) = self.thread_list_facts(account, room) else {
             return;
-        };
-        let facts = PanelFacts {
-            context,
-            role: PanelRole::Navigation,
-            accounts: PanelAccounts::One(AcctRef::new(raw)),
-            per_room: true,
         };
         self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
         if let Some(model) = self.accounts.get(account) {

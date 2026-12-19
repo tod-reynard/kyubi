@@ -3258,3 +3258,30 @@ Reason: the owner's request. Kani reaches the panics and overflow that
 property tests and fuzzing sample but cannot exhaust, in the code that
 D15's exception classes leave to the shell, at the cost of one nightly
 job.
+
+### D110. A restored window shows what was on screen (accepted)
+
+The owner asked on 2026-12-18 why layouts are not saved, and answered
+Q267, Q307 and Q343 the same day.
+
+- **A save keeps what is on screen.** Every panel is saved, previews
+  included, and a preview comes back as a preview of the same navigation
+  panel, so the next preview from it still replaces it. Only the zoom,
+  the closed-panel list, the jump list and the undo history are left
+  out, as before.
+- **A panel whose account is gone is dropped on load,** and the rest of
+  the layout is restored. That covers an account removed or moved to
+  another profile since the save, and a room its account no longer has.
+  Nothing is rebound to another account. This replaces the "unavailable
+  context" placeholder of Persistence for those cases.
+- **Each window is saved after every edit, and when kyubi quits,** in
+  `<data>/session/windows.enc`, sealed under the state key (D32), and
+  restored when its accounts are known.
+- **The core decides** what a save holds and what a load drops (D15);
+  the shell names contexts by `acct-id` and Matrix ID only inside the
+  sealed file, never in a log.
+
+Reason: the owner's words: "restoring layout implies restoring what's on
+screen; magically turning them into ordinary tabs, or just discarding
+them, does not." A panel of an account that is not there can show
+nothing, and refusing the whole layout for it would lose the rest.

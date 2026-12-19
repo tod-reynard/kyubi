@@ -1113,9 +1113,12 @@ proof fn lemma_loaded_parts(m: LayoutModel, d: LayoutSpec)
 {
 }
 
-/// LT-12: a restored workspace starts with no zoom, no panel marked
-/// `Preview` and empty histories, and its panel counter is past every
-/// panel: one more than the largest `PanelId` present.
+/// LT-12: a restored workspace starts with no zoom and empty histories,
+/// and its panel counter is past every panel: one more than the largest
+/// `PanelId` present. Its marks are those the description gives
+/// (`lemma_lt12_marks_are_kept`): since D110 a preview is restored as a
+/// preview, so this lemma no longer says that no panel is marked
+/// `Preview`.
 pub proof fn lemma_lt12_restored_workspace_starts_clean(
     w: WorkspaceModel,
     d: LayoutSpec,
@@ -1127,7 +1130,6 @@ pub proof fn lemma_lt12_restored_workspace_starts_clean(
         w.now.info.contains_key(p),
     ensures
         w.now.zoomed is None,
-        !(w.now.info[p].opened_by matches Some((_, OpenedAs::Preview))),
         w.undo.len() == 0,
         w.redo.len() == 0,
         w.closed.len() == 0,
@@ -1139,9 +1141,12 @@ pub proof fn lemma_lt12_restored_workspace_starts_clean(
     lemma_loaded_parts(w.now, d);
 }
 
-/// LT-12: `Thread` marks are kept as given: a panel is marked exactly when
-/// its description names a timeline, and then with that timeline.
-pub proof fn lemma_lt12_thread_marks_are_kept(m: LayoutModel, d: LayoutSpec, r: Region, i: int)
+/// LT-12: marks are kept as given (D110): a panel is marked `Thread`
+/// exactly when its description names a timeline, then with that
+/// timeline; it is marked `Preview` exactly when its description names
+/// a navigation panel whose preview it is, then with that panel; and it
+/// is unmarked when its description names neither.
+pub proof fn lemma_lt12_marks_are_kept(m: LayoutModel, d: LayoutSpec, r: Region, i: int)
     requires
         refs_ok(d),
         loaded_now(m, d),
@@ -1152,9 +1157,10 @@ pub proof fn lemma_lt12_thread_marks_are_kept(m: LayoutModel, d: LayoutSpec, r: 
             let x = region_desc(d, r).panels[i];
             &&& m.info.contains_key(p)
             &&& m.info[p].facts == x.facts
-            &&& m.info[p].opened_by == (match x.thread_of {
-                Some(t) => Some((panel_of(d, t), OpenedAs::Thread)),
-                None => None,
+            &&& m.info[p].opened_by == (match (x.thread_of, x.preview_of) {
+                (Some(t), _) => Some((panel_of(d, t), OpenedAs::Thread)),
+                (None, Some(n)) => Some((panel_of(d, n), OpenedAs::Preview)),
+                (None, None) => None,
             })
         }),
 {

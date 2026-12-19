@@ -621,6 +621,12 @@ impl Threads {
         self
     }
 
+    /// The account's thread interner, which a saved layout's threads are
+    /// named and found through (`super::saved`).
+    pub(crate) fn ids(&self) -> &ThreadKeys {
+        &self.ids
+    }
+
     /// Gives the thread timelines' poll rows their relations from `polls`,
     /// the actor's poll store.
     #[must_use]

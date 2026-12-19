@@ -574,6 +574,7 @@ impl Workspace {
             | PanelKind::Members(account, _)
             | PanelKind::Source(account, ..)
             | PanelKind::Verification(account) => Some(account),
+            PanelKind::Kept(context) => self.kept_account(context),
             PanelKind::View(crate::views::ViewKind::Navigator) if !self.accounts.is_empty() => {
                 Some(self.nav.account)
             }
@@ -632,19 +633,26 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Ok(raw) = u32::try_from(account + 1) else {
+        let from = self.layout.focused_panel();
+        let Some(facts) = self.verification_facts(account) else {
             return;
         };
-        let from = self.layout.focused_panel();
+        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+    }
+
+    /// What account `account`'s verification panel is to the core, its
+    /// context and its state made on first use: for an open, and for a
+    /// restored layout (`session.rs`).
+    pub(super) fn verification_facts(&mut self, account: usize) -> Option<PanelFacts> {
+        let raw = u32::try_from(account + 1).ok()?;
         let context = self.verification_context(account);
-        let facts = PanelFacts {
+        self.verification.accounts.entry(account).or_default();
+        Some(PanelFacts {
             context,
             role: PanelRole::Other,
             accounts: PanelAccounts::One(AcctRef::new(raw)),
             per_room: false,
-        };
-        self.verification.accounts.entry(account).or_default();
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        })
     }
 
     /// Takes an encryption event of account `account`. A request that

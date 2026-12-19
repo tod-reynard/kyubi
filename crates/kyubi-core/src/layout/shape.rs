@@ -785,7 +785,17 @@ impl Layout {
         ensures
             match r {
                 Ok(l) => {
-                    &&& shape_post(self@.now, l@.now, self@.next_panel, l@.next_panel, self@.start)
+                    &&& shape_post(
+                        self@.now,
+                        l@.now,
+                        self@.next_panel,
+                        l@.next_panel,
+                        self@.start,
+                    )
+                    // LT-55 (D110): a panel that stays keeps its mark while
+                    // the panel that opened it stays, so the shape-only
+                    // form saves no mark that was not on screen.
+                    &&& marks_stay(self@.now, l@.now)
                     &&& fresh(l@, self@.start)
                     &&& l@.profile == self@.profile
                 },
