@@ -731,3 +731,43 @@ this ledger existed.
   (`#[verifier::spinoff_prover]`, rule 5 of the proof rules), with no
   change to its statement or body and no raised rlimit.
 - **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-15, clippy of `kyubi-ui`'s macOS secret copy, slip
+
+Backfilled on 2026-12-19 (issue 2).
+
+- **Check**: clippy with warnings denied, the nightly `ci-macos` run
+  49465727213 on master at `6fa9cd1e4`, its `lint` job; the nightly of
+  2026-12-14 failed the same way (issue 2).
+- **Change under test**: commit `12d776016`, which marks secret copies
+  on macOS (A7); `secret_clipboard/macos.rs` compiles only there.
+- **What failed**: two `clippy::doc_markdown` warnings, "item in
+  documentation is missing backticks", on the word "AppKit" in
+  `secret_clipboard/macos.rs`.
+- **Cause**: a doc comment written without a compiler for the module's
+  OS; Linux and Windows CI never compile it, so only the nightly saw it.
+- **Bug**: none.
+- **Follow-up**: `1d7a1841c` added the backticks. Runs 49713442139,
+  49970706840, 49813449601 and 49801558589 then got no macOS runner, and
+  50220595804 was cancelled for want of one, so no run showed the fix
+  until 50439735656 passed its clippy job.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-19, `the_start_panel_names_the_presets_own_keys` on macOS, bug
+
+- **Check**: the view test
+  `kyubi-ui::workspace::preset_tests::the_start_panel_names_the_presets_own_keys`,
+  the nightly `ci-macos` run 50439735656 on master at `37bc25e8e`, its
+  `test` job; also run 50428482839 on `t3/wake-sync-on-resume-network`.
+- **Change under test**: master; the test came with `7925e7c40` (the
+  kyubi keymap), the first commit under it that a macOS run tested.
+- **What failed**:
+  `leads.contains(&("ctrl-h j k l", "move between panels"))` was false.
+- **Cause**: `a11y::shortcut` spelled a binding through GPUI's
+  `Keystroke::display`, which on macOS writes `ctrl-h` as `^H`, so the
+  start panel named `^H J K L`; `key_text` lower-cased only a letter
+  after a dash (bug B16).
+- **Bug**: B16.
+- **Follow-up**: the commit of this entry spells bindings with
+  `KeybindingKeystroke::unparse`, as the automation endpoint does.
+- **Model**: `claude-opus-5-5`, in Claude Code.
