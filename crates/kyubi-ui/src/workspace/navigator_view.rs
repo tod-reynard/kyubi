@@ -193,7 +193,7 @@ impl Workspace {
         let browse = navigator::BrowseAccount { account: i + 1 };
         // A layer of its own: GPUI draws an element's border over its
         // children, and the marks on the corners go over the ring.
-        let ring = div()
+        let _ring = div()
             .absolute()
             .inset_0()
             .rounded(RADIUS_ACCOUNT)
@@ -243,9 +243,17 @@ impl Workspace {
             .flex_none()
             .p(px(3.5))
             .rounded(RADIUS_ACCOUNT)
+            .border(px(1.5))
+            .border_color(if selected {
+                colour
+            } else if syncing {
+                transparent_black()
+            } else {
+                t.border
+            })
+            .when(!syncing, gpui::Styled::border_dashed)
             .when(selected, |d| d.bg(t.surface_raised))
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
-            .child(ring)
             .child(
                 self.account_avatar(i, 26.)
                     .when(!syncing, |d| d.opacity(0.6)),
