@@ -539,7 +539,7 @@ again gives the same file. The two frame checks are `kyubi-ui`'s
 `paint::checks` (`frame_is_current`, `paint_order`), which any view test
 can call; the paint-order check judges quads alone and its limits are in
 `paint.rs` and `TODO.md`'s item. The test runs a fixed 24 cases from
-proptest seed 1 in every `kyubi-ui` run (about 17 s on a Linux runner,
+proptest seed 1 in every `kyubi-ui` run (14.4 s on a Linux runner,
 2026-12-19); `WALK_CASES` and `SEED` widen it:
 
 ```sh

@@ -90,8 +90,10 @@ const SEED: u64 = 1;
 /// The most steps in one walk.
 const STEPS: usize = 40;
 
-/// Actions the walk never takes: quitting ends the app the walk runs in.
-const NEVER: &[&str] = &["app::Quit"];
+/// Actions the walk never takes: quitting ends the app the walk runs in,
+/// and GPUI's test window has no OS character palette
+/// (`show_character_palette` is `unimplemented!()` in gpui-pre 0.3.14).
+const NEVER: &[&str] = &["app::Quit", "input::ShowCharacterPalette"];
 
 /// The namespaces of actions only kyubi-ui's own tests declare.
 const TEST_ONLY: &[&str] = &["kyubi_test::", "kyubi_probe::", "polls::Create"];
@@ -1328,6 +1330,22 @@ fn a_new_tab_row_keeps_its_marker_in_a_narrow_dock() {
         &mut running,
         Box::new(crate::actions::MoveGroupToRegion {
             region: crate::actions::RegionArg::Right,
+        }),
+    );
+    end(running);
+}
+
+/// The paint-order check's own false positive, as the walk found it: the
+/// palette left open over a loaded layout of two panels, its border drawn
+/// in strips just outside its overlay mark, across the two panels' edge.
+#[test]
+fn the_palette_over_two_panels_is_an_overlay() {
+    let mut running = Running::start(KeymapPreset::VimLike, 0);
+    take(&mut running, &Step::Key("space w o"));
+    act(
+        &mut running,
+        Box::new(crate::actions::OpenLayout {
+            name: Some("two chats".to_owned()),
         }),
     );
     end(running);

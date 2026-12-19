@@ -147,6 +147,16 @@ mod checks {
             self.x1 - self.x0 < SLACK || self.y1 - self.y0 < SLACK
         }
 
+        /// The rectangle grown by `d` on every side.
+        fn grown(self, d: f32) -> Self {
+            Self {
+                x0: self.x0 - d,
+                y0: self.y0 - d,
+                x1: self.x1 + d,
+                y1: self.y1 + d,
+            }
+        }
+
         fn within(self, o: Self) -> bool {
             self.x0 >= o.x0 - SLACK
                 && self.y0 >= o.y0 - SLACK
@@ -274,9 +284,19 @@ mod checks {
                 continue;
             }
             let own = Rect::of(&q.bounds).meet(Rect::of(&q.content_mask.bounds));
+            // A mark lies inside its overlay's border (`inset_0` places it
+            // in the padding box), so the overlay's own border reaches past
+            // the mark by its width.
+            let w = &q.border_widths;
+            let reach = w
+                .top
+                .as_f32()
+                .max(w.right.as_f32())
+                .max(w.bottom.as_f32())
+                .max(w.left.as_f32());
             let inside: Vec<Rect> = overlays
                 .iter()
-                .copied()
+                .map(|o| o.grown(reach))
                 .filter(|o| own.within(*o))
                 .collect();
             for &(i, f) in fills.iter().take_while(|(i, _)| *i < j) {
@@ -411,10 +431,28 @@ mod checks {
                 )
             })
             .collect();
+        // Each quad named, in full, and the overlays noted, so that a
+        // report says what crossed what without a second run.
+        let mut named: Vec<usize> = found.iter().flat_map(|c| [c.under.0, c.over.0]).collect();
+        named.sort_unstable();
+        named.dedup();
+        let quads_named: Vec<String> = named
+            .iter()
+            .take(12)
+            .filter_map(|&i| quads.get(i).map(|q| format!("  quad {i}: {}", brief(q))))
+            .collect();
+        let marks: Vec<String> = overlays
+            .iter()
+            .map(|o| format!("  {:?}", Rect::of_pixels(o, scale)))
+            .collect();
         Err(format!(
-            "{} border(s) painted over a fill that overhangs their element:\n{}",
+            "{} border(s) painted over a fill that overhangs their element:\n{}\n\
+             the quads:\n{}\noverlays noted: {}\n{}",
             found.len(),
-            shown.join("\n")
+            shown.join("\n"),
+            quads_named.join("\n"),
+            marks.len(),
+            marks.join("\n")
         ))
     }
 
@@ -555,11 +593,19 @@ mod checks {
                 quad(palette, true, 2.),
             ];
             assert_eq!(crossings(&quads, &[], 1.).len(), 2);
+            // The mark lies inside the palette's border, as `inset_0` puts
+            // it.
             let mark = Bounds {
-                origin: point(px(100.), px(20.)),
-                size: size(px(200.), px(100.)),
+                origin: point(px(102.), px(22.)),
+                size: size(px(196.), px(96.)),
             };
             assert!(crossings(&quads, &[mark], 1.).is_empty());
+            // GPUI may draw the border in strips, each clipped to one edge.
+            let mut top = quad(palette, true, 2.);
+            top.content_mask.bounds = rect(100., 20., 200., 3.2);
+            let strips = [quad(left, true, 0.), quad(right, true, 0.), top];
+            assert_eq!(crossings(&strips, &[], 1.).len(), 2);
+            assert!(crossings(&strips, &[mark], 1.).is_empty());
 
             let badge = rect(290., 10., 20., 20.);
             let inner = rect(250., 20., 50., 50.);

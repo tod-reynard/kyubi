@@ -1624,3 +1624,26 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: each corrected on the branch before `108f1d73b`.
 - **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-19, the workspace walk at 200 cases, wrong check
+
+- **Check**: `walk_tests::the_workspace_holds_under_a_random_walk`,
+  property, 200 cases from seeds 1 to 4, `on-ci` run 50531801765 (seeds
+  2 and 4); diagnosed in 50533378039.
+- **Change under test**: `7498f1743` on `t3/workspace-random-walk-test`.
+- **What failed**: seed 2, "paint order: 4 border(s) painted over a
+  fill" after `space w o` (the palette listing layouts) and a load of
+  the "two chats" layout; seed 4, "not implemented" after a new tab and
+  one action.
+- **Cause**: the checks. GPUI drew the palette's border in strips, each
+  clipped to an edge, and `overlay_mark` lies inside its overlay's
+  border, so the border fell outside the mark and was judged against the
+  two panels it spans; the check now grows a mark by the judged border's
+  width. And the walk took `input::ShowCharacterPalette`, which calls
+  `Window::show_character_palette`, `unimplemented!()` in gpui-pre
+  0.3.14's test window; the walk no longer takes it.
+- **Bug**: none.
+- **Follow-up**: the next commit on the branch, with
+  `walk_tests::the_palette_over_two_panels_is_an_overlay` and the strips
+  in `paint`'s unit test.
+- **Model**: `claude-opus-5-5`, in Claude Code.
