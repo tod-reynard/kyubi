@@ -138,7 +138,7 @@ attempt, successful or not, is recorded in
 | 22 | Account markers and selection moves | `kyubi-core::markers`, `kyubi-core::navigator` | MK-1 to MK-3, NV-1 to NV-7 | An `auto` marker colour is the registry position mod 8; after a removal the position is the number of smaller orders, so neighbours differ across a gap and no `order` is renumbered (awaiting the owner, [Q191](open-questions.md#for-the-user)); a navigator list's selection stays in the list, moves by one and clamps without wrapping; the n-th room is the room row with n - 1 room rows above it, space rows not counted (NV-6, NV-7, specified 2026-12-18, interim reading of [Q344](open-questions.md#for-the-user)) |
 | 23 | Screen-capture exclusion | `kyubi-core::capture` | SC-1 to SC-4 | A failed read of the setting hides the window from capture, and a value that was read decides ([D42](architecture.md#decision-records)) |
 | 24 | Pending invites | `kyubi-core::invite` | IV-1 to IV-10 | An invite goes out without its history share only by the user's choice for an invite that failed and was reported; nothing is sent again on its own; a failed invite keeps its room and user, and a key never names two invites ([D46](architecture.md#decision-records)) |
-| 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-16 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)); one of the user's accounts asks for another's identity only for a pair listed in `accounts.cross_verify`, with a second confirmation when either is routed through Tor, and signs the other's master key only when the key its homeserver returned equals, byte for byte, the key the other account holds for itself; no account asks another of the user's accounts to verify, and a flow with one takes `Cancel` alone, also while the list of the user's accounts cannot be read (KV-13 to KV-16, specified and proved on 2026-12-12; the actor asks `request_permit`, `party` and `permits_with` since 2026-12-12, the panel not yet `allowed_with`) |
+| 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-16 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)); one of the user's accounts asks for another's identity only for a pair listed in `accounts.cross_verify`, with a second confirmation when either is routed through Tor, and signs the other's master key only when the key its homeserver returned equals, byte for byte, the key the other account holds for itself; no account asks another of the user's accounts to verify, and a flow with one takes `Cancel` alone, also while the list of the user's accounts cannot be read (KV-13 to KV-16, specified and proved on 2026-12-12; the actor asks `request_permit`, `party` and `permits_with` since 2026-12-12, the panel not yet `allowed_with`; the rule holds of the accounts the actor lists, which leave out locked and paused accounts and other profiles, and the actor never gives the list as not read: V-7, [Q258](open-questions.md#for-the-user)) |
 | 26 | Poll tally | `kyubi-core::poll` | PL-1 to PL-28 | Each user counts at most once for an answer, by the latest response sent before the poll closed; a response that names an unknown answer counts for nothing; no user counts for more than `max_selections` answers; only the creator or a user who may redact ends a poll; no count exceeds the number of voters; the ballot a toggle sends names answers of the poll alone, each once and at most `max_selections`, so it is counted as sent; no vote is sent before the poll's related events are back-filled or after the back-fill failed, and a vote starts from the account's own response that is still on its way ([D67](architecture.md#decision-records)); a failed back-fill is asked for again by itself at most five times, each after a seeded wait that doubles from 30 seconds, one at a time, and otherwise only by a vote, or once for each time the account's sync comes back after it was offline, after a seeded wait ([D80](architecture.md#decision-records)); a poll is sent only with a question, 1 to 20 answers and a number of selections it can honour |
 | 27 | Thread rules | `kyubi-core::thread_rules` | TH-1 to TH-17 | A thread that is not subscribed adds nothing but its mentions to a badge and never makes its room unread without one; a thread reply never notifies against the push rules, and without a mention only in a thread `threads.notify` follows; without server subscriptions only threads the user took part in or was mentioned in count as subscribed, for the badges and the thread list alone; a thread panel's move to an unread thread that waits for the room's thread list is made at most once, only while its panel has focus, shows the thread it was asked from and holds no draft, only from a list whose first page has ended, and it waits no longer than that page (TH-14 to TH-17, specified and proved 2026-12-14) |
 | 28 | Space hierarchy paging | `kyubi-core::space` | SH-1 to SH-15 | A space's hierarchy is paged only through the space browser's own account, with a `HierarchyPermit`, so one panel never pages it through two accounts; a list is asked for a page only while it has more and none is loading; a join goes through the list that holds the room; collapsing a subspace drops exactly what is shown under it; only a row of the browser's own list is removed from its space ([D11](architecture.md#decision-records)) |
@@ -6528,10 +6528,12 @@ terminal.
 What D22 needs from this component (proposed):
 
 - **Every value, one at a time.** The logging layer calls the redactor
-  once for each value in a record: each field value and each span field
-  value, whatever its recorded type, and the message, in the text form
-  the sink would write. It does so before JSON escaping, so the redactor
-  sees the raw text and escaping cannot hide an identifier from it.
+  once for each value in a record that is recorded as text or through
+  `Debug`: each field value and each span field value, and the message,
+  in the text form the sink would write. Numbers and booleans pass
+  unchanged, as privacy-and-security.md says; no D33 category is
+  numeric. It does so before JSON escaping, so the redactor sees the raw
+  text and escaping cannot hide an identifier from it.
 - **Names are never redacted.** The record's time, level, target, event
   name, span names and field names are not passed. Event and field names
   are written-out string constants that tests pin (D22), so they cannot
@@ -7593,23 +7595,25 @@ only caller of `Timeline::mark_as_read` and `Room::typing_notice` for
 automatic sending. `send_check` is called since 2026-12-05 by the
 actor's `kyubi_matrix::account::send_as` for the timeline panel's
 message, reply and reaction, whose send functions take the permit by
-value; the thread panel's and the polls' sends do not ask it yet
-(TODO.md, "Wire the send-as check into every send path"). SA-9 to SA-12
-were added on 2026-12-05 (ledger entry "Sending-account checks and the
-room list (the shell's decisions)") for what the actor decided around
-the two checks, and the actor asks them: `send_as` goes through
-`SendSession::check`, and `receipts` asks `receipt_public` and
-`typing_step`. SA-13 and SA-14 followed the same day (ledger entry
-"Sending-account checks (when a permit is asked)") for when `kyubi-ui`
-asks: `workspace/receipts.rs` reports the focus to `ReceiptWatch::step`
-and does what it answers. SA-15 was added on 2026-12-06 (ledger entry
-"Space hierarchy paging (a browser's rows) and the send that waits") for
-which send a panel holds behind its confirmation, a choice the M6 shell
-work had made in `kyubi-ui`. It changed on 2026-12-07 for the owner's
+value; the thread panel's and the polls' sends ask it too since
+2026-12-05 (TODO.md, done item "Wire the send-as check into every send
+path"). SA-9 to SA-12 were added on 2026-12-05 (ledger entry
+"Sending-account checks and the room list (the shell's decisions)") for
+what the actor decided around the two checks, and the actor asks them:
+`send_as` goes through `SendSession::check`, and `receipts` asks
+`receipt_public` and `typing_step`. SA-13 and SA-14 followed the same
+day (ledger entry "Sending-account checks (when a permit is asked)") for
+when `kyubi-ui` asks: `workspace/receipts.rs` reports the focus to
+`ReceiptWatch::step` and does what it answers. SA-15 was added on
+2026-12-06 (ledger entry "Space hierarchy paging (a browser's rows) and
+the send that waits") for which send a panel holds behind its
+confirmation, a choice the M6 shell work had made in `kyubi-ui`. It
+changed on 2026-12-07 for the owner's
 [D70](architecture.md#decision-records): a send that arrives while one
 waits is refused, where it took the waiting send's place before (ledger
 entry "Sending-account checks (a send that arrives while one waits is
-refused)"). No shell code asks `hold_send` yet ([TODO.md](../TODO.md)).
+refused)"). `kyubi-ui` asks `hold_send`, in `workspace/send_as.rs` and
+the thread panel's `workspace/threads.rs`.
 
 *Sketch (as verified):*
 
@@ -7886,13 +7890,14 @@ take a permit. For SA-15 (asked by `kyubi-ui` since 2026-12-07): that a
 panel asks before it holds a send, passes the send it holds as waiting
 and none once the user has answered, keeps the one answered as waiting,
 shows the reason for the one handed back as refused, and never sends
-that one. The read receipt that `threads::MarkRead` sends is public or
-private as `kyubi-ui` reads `privacy.receipts.public` for itself; it
-does not ask `receipt_public` yet ([TODO.md](../TODO.md)). Whether a
-receipt the user asks for by a command (`threads::MarkRead`, the room
-list's mark-read) also needs a permit is
-[Q135](open-questions.md#for-the-user): SA-2's conditions are those of
-automatic sending, and such a command is sent today without one.
+that one. The read receipt that `threads::MarkRead` sends asks
+`receipt_public`, over `privacy.receipts.public` as `kyubi-ui` reads it,
+which is not at the room's own scope (S-1; `TODO.md`, "A public read
+receipt is sent where the room's settings say not to"). A receipt the
+user asks for by a command (`threads::MarkRead`, the room list's
+mark-read) needs no permit: the owner answered
+[Q135](open-questions.md#for-the-user) so on 2026-12-12, since SA-2's
+conditions are those of automatic sending.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -8235,8 +8240,8 @@ shown for the event.
   level. Below `full` no text is shown, as before, and outside an
   encrypted room the setting is not read. So with the setting off the
   decision is NT-2 as it was.
-- NT-22. The room's name (added 2026-12-12 for the same answer; not
-  proved yet). `EventFacts` gains `room_name`, the name of the event's
+- NT-22. The room's name (added 2026-12-12 for the same answer; proved
+  the same day). `EventFacts` gains `room_name`, the name of the event's
   room as a notification could show it, and the answer gains `room`. A
   notification names its room exactly when `notifications.show_room`, a
   new boolean of room scope whose default is `false`, is on for every
@@ -8887,8 +8892,8 @@ requested. The rule was listed under
 [Decisions without a section yet](#decisions-without-a-section-yet)
 until 2026-12-01, when it was folded in here and proved (ledger entry
 "Network decisions (redirect hops, the SOCKS port) and screen-capture
-exclusion"). The proof is of the decision: `kyubi-net` does not set the
-policy yet ([TODO.md](../TODO.md)).
+exclusion"). `kyubi-net`'s `redirect.rs` sets the policy, which asks
+`redirect_hop` for every hop.
 
 On 2026-12-12 the owner's answer to
 [Q119](open-questions.md#for-the-user) refused two of the hops these
@@ -9177,7 +9182,9 @@ several are held for one link: several direct rooms with one user, or
 several rooms under one alias. A link to an event in a room the account
 has not joined asks about the join like any link to the room. A link's
 `action` never saves the question. A panel whose policy is not known is
-the strictest panel, and the shell knows no panel's policy yet.
+the strictest panel; the shell passes `Known` for a panel whose
+account's policy it has read (`kyubi-ui`'s `link_opener.rs`,
+`panel_policy`).
 
 **Not proved.** That the URL library splits the URL the way the browser
 will read it; that the shell copies or opens exactly the URL the
@@ -9189,9 +9196,9 @@ client holds, and reads none from the server; that an alias found among
 the client's rooms still names that room; that the shell opens the room
 answered through the panel's own account; and that it joins or starts a
 chat only on `Join` or `Chat`, having passed `confirmed` only after the
-user agreed to that link. No dialog asks yet: the shell passes false and
-shows each question as a refusal. For LA-11: that the shell passes
-`Known` only with the policy of the panel's own account.
+user agreed to that link. The UI asks, and the actor passes the
+command's `confirmed` (`account/links.rs`). For LA-11: that the shell
+passes `Known` only with the policy of the panel's own account.
 
 #### Isolated slots
 
@@ -11596,8 +11603,12 @@ core with the same codes written out again, so they would not have shown
 a wrong one.
 
 Where the design did not speak, these readings were made on 2026-12-07
-for AT-9 to AT-17, for the owner to confirm. The first three are
-[Q161](open-questions.md#for-the-user).
+for AT-9 to AT-17, for the owner to confirm. The first three were
+[Q161](open-questions.md#for-the-user): on 2026-12-12 the owner kept the
+first and the third and overruled the second, since a video always needs
+a confirmation ([D80](architecture.md#decision-records)); the frozen
+spec of AT-30 and AT-31, held on its own branch, takes that up
+([Q295](open-questions.md#for-the-user)).
 
 - The design names four actions: strip, re-encode, ask, refuse. A fifth,
   `AsIs`, is for an item kyubi does not process whose parse found
@@ -12316,10 +12327,11 @@ hands `attachment_permit` is the one it handed `attachment_action`
 (AT-10 holds of one inventory, and AT-6 names an independent re-parse;
 where the two differ the permit decides, which fails closed); that the
 inventory it passes is the parse of the item as the user gave it, and
-that a type it has no parser for is reported as one it could not parse
-or with a finding ([Q141](open-questions.md#for-the-user)); that
-`animated` and `ffmpeg` are true facts, and that the ffmpeg kyubi runs
-is the one the user configured or approved, under the flags
+that a type it has no parser for is reported as parsed, with one finding
+of kind `Unknown` ([Q186](open-questions.md#for-the-user), answered
+2026-12-12, D80); that `animated` and `ffmpeg` are true facts, and that
+the ffmpeg kyubi runs is the one the user configured or approved, under
+the flags
 [privacy-and-security.md](privacy-and-security.md#video-audio-documents-and-archives)
 lists; that it lists every part of a file in the file's order, with the
 marker, type or block facts the file holds, asks the verdict for each
@@ -14066,7 +14078,8 @@ account actor in `kyubi-matrix` passed every command to the SDK, which
 ignores a call its state does not take. Since 2026-12-02 the actor asks
 `flow_step` and `permits` before each of its five verification commands
 and answers a refused one with `CryptoError::NotAllowed`, without
-calling the SDK. The panel, which is to ask `allowed`, is not built.
+calling the SDK. The panel, built on 2026-12-07, asks `allowed` and
+`permits` (`kyubi-ui`'s `workspace/verification.rs`).
 
 *Sketch (as verified):*
 
@@ -14455,9 +14468,9 @@ design asks for before this is built
 ([D16](architecture.md#decision-records)), and their routes (EG); the
 delay before the mutual direction; and that a homeserver returns the
 same key to A as B uploaded, which is what the comparison tests. For
-KV-13 to KV-16, which are proved: that anything asks them, which nothing
-does yet; that the list holds the user ID of every one of the user's
-accounts, and is given as not read when one of them cannot be read
+KV-13 to KV-16, which are proved and which the actor asks: that the list
+holds the user ID of every one of the user's accounts, and is given as
+not read when one of them cannot be read
 ([Q258](open-questions.md#for-the-user)); that an ID the user typed is
 in the spelling the homeserver uses; that the actor asks
 `request_permit` immediately before the key query, the room and the

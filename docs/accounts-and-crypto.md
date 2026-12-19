@@ -1045,8 +1045,9 @@ automatic effect in another.
   ([verification.md §9](verification.md#9-sending-account-checks),
   verified 2026-12-04). It issues a permit for the focused panel's
   account, room and thread or main timeline ([D61][dr]), or none, and an
-  actor sends a receipt only with that permit. Nothing calls it yet
-  ([TODO.md](../TODO.md)).
+  actor sends a receipt only with that permit. `kyubi-ui` asks it
+  through `ReceiptWatch::step` (SA-13) after every change of focus,
+  rows, window activation or draft.
 - Joining, leaving, muting or favouriting a room, and accepting an
   invite, act on one account. "Leave with all my accounts" exists only
   as an explicit action. It runs the leaves one after another, separated

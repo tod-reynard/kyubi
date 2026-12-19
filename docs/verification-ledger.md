@@ -38499,3 +38499,68 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `spec_first_owned` stays as a frozen specification function that
   nothing reads; its exec `first_owned` and `lemma_first_owned` were
   retired, as the coordinator allowed.
+
+### 2026-12-19, Fable's second look at the high-stakes specifications, not a proof attempt
+
+- **Component and properties**: the fourteen high-stakes components of
+  [implementation/verus.md](implementation/verus.md#specifications-that-catch-a-wrong-rule),
+  which the one-time audit of 2026-12-16 read on Opus and
+  [D89](architecture.md#decision-records) has Fable audit again: 2
+  (settings resolver), 3 (key-pool policy), 5 (device names), 6 (log
+  redactor), 7 (`kyubi-socks`), 9 (sending-account checks), 10
+  (notification decision), 13 (network decisions), 17 (attachment
+  decisions), 19 (data root and automation gate), 20 (storage
+  decisions), 23 (screen-capture exclusion), 24 (pending invites) and 25
+  (verification actions). For 2, 3 and 6 only the properties that no
+  Fable audit of 2026-12-19 had covered; the others whole. The record,
+  with every finding and where it went, is
+  [audits/2026-12-19-fable-second-look.md](audits/2026-12-19-fable-second-look.md).
+  Read at `6c9e91a11`, whose tree landed as `efa349cfb`; four reports at
+  `7dae3bd38` and two at `229ef2836`, which differ from it under
+  `crates/` and `tor/` only in the layout's `props.rs`. Nothing was
+  specified or proved.
+- **Kind**: core (`kyubi-core` and `kyubi-socks`), and the shell's calls
+  of it.
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: 11 agents on `claude-fable-5-2` as the
+  `verus-auditor`, Claude Code subagents of the coordinating session, at
+  the reasoning effort the harness gave them, which the reports do not
+  record (the agent's definition names `high`); one report each, two of
+  them covering two or three components. Nothing was compiled or run.
+  The session that filed the record, on `claude-opus-5-5`, read the
+  source again for HS19-1, HS19-4 and the stale sentences it corrected.
+- **Size**: no code or proof changed.
+- **Effort**: one audit per report on 2026-12-19; the reports were
+  written between about 10:24 and 11:08 UTC (their files' times).
+- **Exec bugs a failed proof exposed**: none; no proof was attempted.
+- **Second statements**: none added. The audit names rules stated once:
+  HS5-5, HS7-1, HS10-3 and HS17-1.
+- **Mutants**: none run. Three reports describe a wrong specification
+  with a matching body that meets every public contract (HS7-1, HS10-3,
+  HS17-1); that rests on reading, and none was put through Verus.
+- **Second check**: none.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: this entry is D89's Fable audit of the high-stakes
+  components that the entry "2026-12-16, every component's specification
+  audited once" read on Opus. 68 findings: 4 WRONG, all in the shell
+  (bugs B57, B58, B60 and B61); 14 WEAK, in the `TODO.md` item
+  "Specifications that Fable's second look found weak", three of them
+  live (bugs B63 to B65); 26 DOUBT, in Q382 to Q392 and in additions of
+  the same day to Q159, Q259, Q261, Q265, Q332, Q335 and Q336; 24 NOTE,
+  of which the stale sentences were corrected in the commit that filed
+  the record, two are bugs (B59, B62), and the rest are in "Smaller
+  findings of Fable's second look", the shell's items, the specifier's
+  item, and Q332, Q338 and Q340. No proved statement of these components
+  departs from the design. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Left unverified**: nothing changed.
+- **Notes**: three outside facts change questions already put to the
+  owner: matrix-sdk-crypto 0.20.0 cancels an unfinished verification
+  request after ten minutes and finishes a SAS the other side completes,
+  without a command (HS25-1, Q259); on Windows a file can be opened by
+  its path whatever its directory's DACL says, under "Bypass traverse
+  checking" (HS20-4, Q159); and matrix-sdk 0.20.0's `is_last_device`
+  counts every device of the user (HS20-5, Q336 (h)).

@@ -50,7 +50,8 @@ next; one that never does is a candidate to stop paying for. Rows were
 written on 2026-12-19, when the owner pointed out that the first
 entries' answers named each bug's regression test rather than a general
 check. B18 to B55 were answered again the same day, which added the rows
-I, T, V, A and E.
+I, T, V, A and E. The bugs of Fable's second look of the same day, B57
+to B65, added the rows L and D.
 
 Most of B18 to B55 are defects in verified specifications: a proof shows
 that code meets its spec, not that the spec says what the design means.
@@ -60,19 +61,21 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys and pointer moves over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace | 10: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38 | no: planned as layer 5's workspace machine in [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests) and never built; `TODO.md`, "A random walk of the workspace" |
-| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 19: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
+| W. Workspace walk | random sequences of actions, keys and pointer moves over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace | 12: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62 | no: planned as layer 5's workspace machine in [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests) and never built; `TODO.md`, "A random walk of the workspace" |
+| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 23: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 3: B2, B4, B39 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 1: B1 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 2: B7, B51 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account) | 1: B6 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 4: B52, B53, B54, B55 | no; `TODO.md`, "Account timing under D11's budget" |
-| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 4: B17, B21, B22, B23 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
+| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 5: B17, B21, B22, B23, B59 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's) | 1: B16 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 5: B40, B41, B44, B45, B48 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 1: B49 | yes, with every change |
+| L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 1: B58 | no |
+| D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background | 1: B56 | no; part of `TODO.md`, "A random walk of the workspace" |
 
 ## Entries
@@ -1480,3 +1483,258 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: `d483dc070` ("Give the app the Suzuri look, its
   navigator and avatars"), before it landed: the ring is a layer of its
   own beneath the marks.
+
+### B57. 2026-12-19, a send the key pool then refuses is confirmed first, and counts as the session's confirmation
+
+- **Found by**: an audit (Fable's second look at the high-stakes
+  specifications, [HS-9](audits/2026-12-19-fable-second-look/HS-9.md),
+  finding HS9-5), by reading; not run.
+- **Where**: `kyubi-matrix::account::actor` (the send paths through
+  `send_as` and `module_send_permit`, then `act_on_row`); unverified
+  shell, which asks two verified checks in the wrong order.
+- **What goes wrong**: the actor asks the send-as check
+  (`SendSession::check`) before `act_on_row` asks the key pool's
+  `needs_confirmation`, where accounts-and-crypto.md has the action path
+  ask the key-pool policy "before the send-as check". In a room with
+  `composer.confirm_send = first-in-session`, a reply whose target row
+  was decrypted by the pool after the target was set is confirmed by the
+  user ("Send as ...?") and then refused with `NeedsConfirmation`; the
+  session counts as confirmed, so no later send of the session asks.
+- **Since**: not traced to a commit.
+- **Would have caught it first**: an independent test of the send paths
+  ([I](#checks-the-entries-call-for)) through the real actor and a mock
+  server: random sequences of reply targets, sends, confirmations and
+  pooled decryptions arriving between them, judged by SA-6's sentence
+  "the user is never asked to confirm a send that would be refused". It
+  does not exist.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "Encrypted text and keys: where the key
+  pool's shell departs from the design".
+
+### B58. 2026-12-19, a `do` reply carries the status line's text in clear outside a fixture session
+
+- **Found by**: an audit (Fable's second look,
+  [HS-19](audits/2026-12-19-fable-second-look/HS-19.md), finding
+  HS19-1), by reading; not run. The session that filed the audit read
+  the reply path again.
+- **Where**: `kyubi-automation` (the `do` request's reply), unverified
+  shell; and verification.md §19, which has a `Refused` or `Failed` put
+  "into the reply with the text that stands beside the mark just read",
+  with no reveal decision (`kyubi-core::dirs`'s `Reveal` has no kind for
+  it).
+- **What goes wrong**: a `Refused` or `Failed` answer puts the status
+  line's text into the reply without a reveal permit. In a session the
+  reveal decision does not count as a fixture session, where
+  `snapshot --unredacted`, `logs --show` and `screenshot` answer
+  `NotFixtureSession`, `do` of the send action with a draft beginning
+  `/budget-q3` replies that there is no command `/budget-q3`: the
+  draft's first word in clear. Every handler's refusal text and every
+  text a module gives the status line leave the same way. Not reached
+  while every session is a fixture session; it is a hole in the second
+  check, which "checks it on every request, so a bug in the gate does
+  not by itself reveal anything" (testing-and-automation.md).
+- **Since**: the status line's text in `do`'s reply (AG-9 to AG-12, in
+  `action_answer.rs`, last changed 2026-12-15); not traced further.
+- **Would have caught it first**: a planted-data run
+  ([L](#checks-the-entries-call-for)): a session that is not a fixture
+  session, whose drafts, room names, refusal texts and module texts hold
+  planted text, driven by random endpoint requests and actions, judged
+  by "no reply carries a planted byte unless a reveal permit for its
+  kind was given". It does not exist.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "The automation endpoint: what Fable's
+  second look found", and its core part in "Specifications that Fable's
+  second look found weak".
+
+### B59. 2026-12-19, a screenshot path with `..` writes outside the data root
+
+- **Found by**: an audit (Fable's second look,
+  [HS-19](audits/2026-12-19-fable-second-look/HS-19.md), finding
+  HS19-4), by reading; not run. The session that filed the audit read
+  the check again.
+- **Where**: `kyubi-automation` (the `screenshot` request), unverified
+  shell.
+- **What goes wrong**: the check `path.starts_with(screenshots)`
+  compares components and does not resolve `..`, so
+  `<root>/automation/screenshots/../../../elsewhere/x.png` passes and
+  the PNG is written outside the root, where testing-and-automation.md
+  says "the app writes no file outside its data root". Only in a fixture
+  session, by a client that holds the endpoint's token and runs as the
+  same user.
+- **Since**: not traced to a commit.
+- **Would have caught it first**: a fuzzer of the endpoint's requests
+  ([F](#checks-the-entries-call-for)) whose paths are generated with
+  `..`, links and absolute parts, judged by "every file the app writes
+  lies inside its data root". It does not exist: the nightly fuzzers
+  judge no panic, round trips and limits only.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "The automation endpoint: what Fable's
+  second look found".
+
+### B60. 2026-12-19, at the window's opening a failed read of the screen-capture setting is not reported
+
+- **Found by**: an audit (Fable's second look,
+  [HS-23-24](audits/2026-12-19-fable-second-look/HS-23-24.md), finding
+  HS23-1), by reading; not run.
+- **Where**: `kyubi-ui`, `Workspace::apply_capture`; unverified shell.
+- **What goes wrong**: on Windows, the first `apply_capture` of a run
+  sets the notice that the setting could not be read; since the window
+  is then hidden and the first-hidden notice has not been shown, that
+  notice replaces it and tells the user to set
+  `privacy.screen_capture.exclude` to `false`, a setting that could not
+  be read. privacy-and-security.md: "A failed read keeps the window
+  hidden and says so in the status line." Two more of the same kind: on
+  macOS and Linux the failure notice says the window stays hidden while
+  nothing hides it, and "could not be hidden" is shown also when the
+  failed call was the one that shows the window. On Windows the window
+  is hidden either way.
+- **Since**: not traced to a commit.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with any fallible read or OS call
+  failing at any call, judged by "what the UI claims (snapshot,
+  settings, status line) is what is running". It does not exist.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "The screen-capture notices".
+
+### B61. 2026-12-19, a media preview setting the homeserver sets to a value that is not text counts as unset, so media loads
+
+- **Found by**: an audit (Fable's second look,
+  [HS-2-3-6](audits/2026-12-19-fable-second-look/HS-2-3-6.md), finding
+  HS2-1), by reading; not run.
+- **Where**: `kyubi-matrix::account::avatars` (`room_rules`, `field`,
+  `room_config`, `global_config`), unverified shell, feeding
+  `kyubi-core::settings::media` (`homeserver_previews`,
+  `homeserver_invite_avatars`, SR-19), verified, whose inputs cannot say
+  "defined, but not text" or "could not be read".
+- **What goes wrong**: a room's `m.media_preview_config` of
+  `{"media_previews": false}`, `null` or `1` reaches the core through
+  `as_str()` as "not set", so the global event or `on` decides and media
+  loads as the local `privacy.media.autoload` allows. The Matrix
+  specification has the room's value used when the event defines the
+  property, and "Clients MUST treat any unrecognised value for either
+  property as `off`". A failed read of the room's event is passed as
+  "not set" too, decided in the shell towards loading, where
+  configuration.md gives the reading of these values to the core.
+- **Since**: the caller `room_rules`, written after the audit of
+  2026-12-16, which judged the contract alone.
+- **Would have caught it first**: an independent test of the media rules
+  ([I](#checks-the-entries-call-for)) through serde_json and ruma's
+  event types: random contents of every JSON type for the stable and
+  unstable events at room and global level, and failed reads, judged by
+  the specification's two sentences. It does not exist.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "A media preview setting the homeserver
+  sets to a value that is not text counts as unset", and its core part
+  in "Specifications that Fable's second look found weak".
+
+### B62. 2026-12-19, a late rename answer lands on another account's dialog
+
+- **Found by**: an audit (Fable's second look,
+  [HS-5](audits/2026-12-19-fable-second-look/HS-5.md), finding HS5-7),
+  by reading; not run.
+- **Where**: `kyubi-ui`, `workspace/account_manager.rs` (`renamed`,
+  `Cancel`); unverified shell.
+- **What goes wrong**: a rename's answer is matched to the dialog by
+  panel alone. The user submits a name for account A while A's actor is
+  busy, cancels, selects account B and types the same name; A's
+  `Flagged` answer then makes B's dialog flagged with A's class, and
+  `ctrl-enter` sends the name on B with `confirmed`, past B's own check.
+  A late `Ok` closes B's dialog with "Device renamed". The name must be
+  retyped exactly before the answer comes. The design sends "a flagged
+  name only when the user confirmed that very name".
+- **Since**: not traced to a commit.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)), with actors' answers arriving
+  late between steps, judged by "state tied to a selection refers to
+  what is selected": an answer changes only the dialog it was asked for.
+  It does not exist.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "The device rename: what is left".
+
+### B63. 2026-12-19, two events with one ID in different rooms are merged into one notification
+
+- **Found by**: an audit (Fable's second look,
+  [HS-10](audits/2026-12-19-fable-second-look/HS-10.md), finding
+  HS10-1), by reading; not run.
+- **Where**: `kyubi-core::notify` (`spec_event_named`, NT-3 and NT-4),
+  verified: the spec compares the interned event number alone; and
+  `kyubi-matrix::account::notify` (`ProfileIds::event`), unverified,
+  which interns the event ID alone.
+- **What goes wrong**: account B's homeserver hands B an event with an
+  ID that account A already showed in another room (in room versions 1
+  and 2 the sending server chooses the ID). The core answers `Merge`:
+  A's notification of the real message is replaced by the other room's
+  text, under both accounts' names, and a click opens A's room. The
+  design merges "the same event ID in a shared room". Not a leak; honest
+  servers on room version 3 and later do not produce it.
+- **Since**: the deduplication of NT-3 and NT-4, verified 2026-12-04.
+- **Would have caught it first**: an independent test of the
+  notification path ([I](#checks-the-entries-call-for)) through
+  matrix-sdk: random events for several accounts and rooms, with IDs
+  repeated across rooms as a hostile or old-version server can, judged
+  by accounts-and-crypto.md's deduplication sentence. It does not exist.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "Specifications that Fable's second look
+  found weak".
+
+### B64. 2026-12-19, a harness homeserver typed with a trailing slash locks the fixture root
+
+- **Found by**: an audit (Fable's second look,
+  [HS-19](audits/2026-12-19-fable-second-look/HS-19.md), finding
+  HS19-3), by reading; not run.
+- **Where**: `kyubi-core::dirs` (`listed`, `gate_open`; AG-1 and AG-5),
+  verified: the spec compares homeservers as strings, where the harness
+  file holds "scheme, host and port of each harness homeserver"; fed by
+  the registry's text in `kyubi`'s `main.rs`.
+- **What goes wrong**: an account added with the homeserver typed as
+  `http://127.0.0.1:20123/` against the allowlist entry
+  `http://127.0.0.1:20123` passes NP-1, which compares URL parts, and is
+  stored with the slash. From then on every reveal answers
+  `ForeignAccount`, and at the next launch the gate refuses and the app
+  exits; only `kyubi-ctl fixture reset` recovers the root. It fails
+  closed: equal strings have equal parts.
+- **Since**: the gate's comparison (`dirs.rs`, last changed 2026-12-05).
+- **Would have caught it first**: an independent test of the gate
+  ([I](#checks-the-entries-call-for)): random spellings of one
+  homeserver (a trailing slash, letter case, the default port written
+  out) made through `Url` as the callers make them, judged by "NP-1's
+  admission and the gate agree". It does not exist.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "Specifications that Fable's second look
+  found weak".
+
+### B65. 2026-12-19, a harness file in a root with real accounts sets their registry aside and opens the endpoint
+
+- **Found by**: an audit (Fable's second look,
+  [HS-20](audits/2026-12-19-fable-second-look/HS-20.md), finding
+  HS20-1), by reading; not run.
+- **Where**: `kyubi-core::storage` (`choose_secret_store`, ST-3;
+  `state_key_action`, ST-8) and `kyubi-core::dirs` (`gate_open`, AG-1),
+  verified, each right for its inputs; composed by `kyubi`'s `main.rs`
+  (`open_accounts`, `main`) and `kyubi-matrix::storage::book`,
+  unverified.
+- **What goes wrong**: a development build given `--data-root X`, where
+  X holds accounts whose registry is sealed under the OS keyring's state
+  key and a `harness.json` put there by hand that names other
+  homeservers. ST-3 chooses the fixture store, which holds no state key,
+  so ST-8 answers `SetAsideRegistry`: the real registry is renamed
+  aside, an empty one is made, and the gate, reading that empty
+  registry, opens the endpoint under `--automation`.
+  testing-and-automation.md wants the refusal "stored account outside
+  the allowlist" with nothing of the root changed. No real account is
+  served, since their keys stay in the keyring, but the registry is
+  moved without the user asking, and a later start without the harness
+  file stops because the registry does not open. The first two steps
+  need no `--automation`.
+- **Since**: not traced to a commit.
+- **Would have caught it first**: a data-root run
+  ([D](#checks-the-entries-call-for)): random data roots (accounts
+  stored under the keyring's or the fixture store's key, a harness file
+  absent, damaged or naming other homeservers) started with each flag
+  and build kind, judged by the design's start rules: the endpoint
+  starts only when every stored account is on the allowlist, and a start
+  it refuses changes nothing in the root. It does not exist.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md` "A harness file in a root with real
+  accounts sets their registry aside", and its core part in
+  "Specifications that Fable's second look found weak".
