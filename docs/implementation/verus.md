@@ -67,7 +67,7 @@ and time is never read.
 `key_verification`, `poll`, `thread_rules`, `space`, `registry`,
 `timeline`, `renderer`, `composer`, `settle`, `announce`, `ctl`,
 `timeline_list`, `members`, `theme`, `custom_event`, `dirs`,
-`action_answer`, `room_tree`, `sync_restart`, plus `trusted`. The names
+`action_answer`, `room_tree`, `sync_restart`, `log_filter`, plus `trusted`. The names
 for components 8 to 18 are **proposed**. A new decision gets its own
 module, or a fold into an existing one as verification.md proposes,
 never a helper in the shell crate that needed it.
@@ -209,7 +209,7 @@ From
   (custom-event edits and reaction rows), `PN-` (pinned events), `RT-`
   (room tree), `UC-` (user colours), `SB-` (the navigator's sidebar),
   `DP-` (drops), `SY-` (sync restarts; `SR-` is the settings
-  resolver's). The ranges are in the
+  resolver's), `LV-` (the log viewer's query). The ranges are in the
   [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
