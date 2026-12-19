@@ -507,7 +507,7 @@ shell. Planned machines:
 
 | Shell glue | Generated transitions | Compared after every step |
 |---|---|---|
-| `kyubi-ui` workspace reconciliation | layout edits, focus moves, region moves, link changes, panel opens and closes, as actions and keystrokes | The GPUI entity set equals the core's panel set; the focused GPUI handle is the core's focused panel; every link target exists |
+| `kyubi-ui` workspace reconciliation | layout edits, focus moves, region moves, link changes, panel opens and closes, as actions and keystrokes; pointer moves; background events and dependency failures between any two steps ([family W](bug-ledger.md#checks-the-entries-call-for)) | The GPUI entity set equals the core's panel set; the focused GPUI handle is the core's focused panel; every link target exists; the frame drawn equals a forced full redraw's; what is drawn agrees with each `Snapshot`; every state kept per panel names a live panel |
 | `kyubi-ui` timeline | `VectorDiff` batches from `FakeAccount`, selection moves | The rendered row order and selection equal the core's splice and selection results |
 | Receipts and typing (D11) | focus changes across two fake accounts, reads, typing | Every receipt and typing command `FakeAccount` recorded was issued under a `ReceiptPermit` for the focused panel's account, and no other was sent |
 | `kyubi-matrix` key-pool coordinator | accounts signing in, locking, pausing and moving profile; `key_pool.enabled` toggles; undecryptable rows; keys arriving | Every account asked holds a `KeyPoolPermit` for that row's account and room, in the core's candidate order; no account of another profile is ever asked; pooled rows disappear when the core's candidate set no longer holds their decrypting account |

@@ -210,9 +210,9 @@ weekly, arti monthly). Treat recall as stale:
   when you expected it to pass (test, property test, fuzzer, type check,
   clippy, lint, CI job) adds an entry to
   [docs/check-ledger.md](docs/check-ledger.md), and every bug found, by
-  any means, one to [docs/bug-ledger.md](docs/bug-ledger.md) naming the
-  check that would have found it first, in the commit that deals with
-  it.
+  any means, one to [docs/bug-ledger.md](docs/bug-ledger.md) naming a
+  general check that would have found it before anyone knew of it (not
+  its regression test), in the commit that deals with it.
 - **Bounded checks where proofs stop**
   ([D109](docs/architecture.md#decision-records)). Shell code you write
   or change that meets the criteria in
