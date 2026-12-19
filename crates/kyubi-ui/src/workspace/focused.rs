@@ -29,12 +29,16 @@
 //! as diffs, each carried out by the core's `list_call` (TL-1 to TL-3). A
 //! diff that does not fit has the panel ask for the timeline again. Older
 //! rows are asked for when the core's `PageWatch`, one for each panel's
-//! timeline, says so (TL-11 to TL-13): it is stepped once after the rows
-//! changed, after each scroll event and after each move of the selection,
-//! with the first row on screen and the selected row's place, and never on
-//! a frame or on an answer. Newer rows than the context brought are not
-//! asked for: the core has no rule for when to (TODO.md, "An event that is
-//! not loaded opens in a new panel").
+//! timeline, says so (TL-11 to TL-13), with the panel's rows, its first row
+//! on screen as its list's latest layout of those rows drew it (the
+//! timeline panel's `Record` in `timeline_list.rs`, §36 readings
+//! 38 and 43) and the selected row's place. It is stepped as a timeline
+//! panel's is (reading 41): after each frame in which the list was laid out
+//! with the rows as they are and drew other rows on screen, or other rows,
+//! than the previous step saw; at once after a move of the selection; and
+//! after an answer for which `answered` says so (TL-19). Newer rows than the
+//! context brought are not asked for: nothing in the actor asks for them
+//! yet (TODO.md, "An event that is not loaded opens in a new panel").
 //!
 //! The selection moves as a timeline panel's does (D25): `event::SelectNextRow`,
 //! `SelectPrevRow`, `SelectOldestRow` and `SelectNewestRow` (`j`, `k`,
@@ -44,10 +48,12 @@
 //! and on a row a timeline would dispatch to a module or the fallback,
 //! which this panel draws as one line of its own, a stub. The row is
 //! revealed and the watch stepped with its place, so a move to the oldest
-//! rows asks for older ones as a scroll there does.
+//! rows asks for older ones as a scroll there does. `j` and `k` pressed
+//! while the rows have changed since the list's latest layout wait for the
+//! next one (reading 44).
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::rc::{Rc, Weak};
 
 use eyeball_im::Vector;
@@ -63,12 +69,13 @@ use kyubi_core::layout::{
 };
 use kyubi_core::timeline::refills_first_screen;
 use kyubi_core::timeline_list::{
-    ListCall, ListRow, Move, PageOutcome, PageSeen, PageWatch, list_call, move_selection,
+    ListCall, ListRow, Move, PageOutcome, PageSeen, PageWatch, Screen, list_call, move_selection,
 };
 use kyubi_matrix::account::actor::{Command, PageAnswer, diff_kind, page_reply};
 use kyubi_matrix::account::focused::{FocusCommand, FocusEvent, FocusTarget};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState, TimelineRow};
 
+use super::timeline_list::{Ask, OnScreen, Record, screen_of, waits};
 use super::timeline_view::RowFrame;
 use super::{PanelKind, Workspace, row_actions};
 use crate::accounts::Reader;
@@ -129,15 +136,18 @@ struct FocusedPanel {
     loading: Loading,
     /// The list GPUI draws: one item for each row.
     list: ListState,
-    /// The place of the first row on screen, as the list's latest scroll
-    /// event gave it; none before the first and once the rows changed
-    /// since.
-    first_visible: Option<usize>,
+    /// The revision of the rows: it moves with every change of them.
+    revision: u64,
+    /// What the list drew in its latest layout.
+    record: Record,
+    /// What the panel's latest step saw: the rows' revision and the rows on
+    /// screen. None before its first step.
+    stepped: Option<(u64, Option<Screen>)>,
+    /// Moves pressed while the rows had changed since the latest layout,
+    /// waiting for the next one, in order.
+    waiting: VecDeque<Move>,
     /// When older rows are asked for (TL-11 to TL-13).
     watch: Rc<RefCell<PageWatch>>,
-    /// Whether the watch is to be stepped at the next reconcile: the rows
-    /// changed since it was last stepped.
-    step_due: bool,
     /// Whether a diff did not fit the rows (TL-3): the timeline is asked
     /// for again at the next reconcile.
     unfit: bool,
@@ -148,6 +158,16 @@ impl FocusedPanel {
     fn at_place(&self) -> Option<usize> {
         let at = self.at?;
         self.rows.iter().position(|r| r.key == at)
+    }
+
+    /// What the list's latest layout says of the rows on screen.
+    fn on_screen(&self) -> OnScreen {
+        self.record.on_screen(&self.list, self.revision)
+    }
+
+    /// The rows changed: what the list drew before is stale.
+    fn changed(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
     }
 }
 
@@ -274,8 +294,7 @@ impl FocusedUi {
                     panel.unfit = false;
                     panel.list.reset(panel.rows.len());
                     panel.watch.borrow_mut().replaced();
-                    panel.first_visible = None;
-                    panel.step_due = true;
+                    panel.changed();
                     // The event's row at the top of the panel. GPUI's
                     // `scroll_to_reveal_item` reads the rows' heights, which
                     // no row has before its first layout.
@@ -309,8 +328,7 @@ impl FocusedUi {
                         len = step.len;
                         carry_out(&panel.list, step.call);
                         if step.call != ListCall::Nothing {
-                            panel.first_visible = None;
-                            panel.step_due = true;
+                            panel.changed();
                         }
                     }
                     // Whether the applied diffs replaced the rows is the
@@ -337,6 +355,15 @@ impl FocusedUi {
     #[cfg(test)]
     pub(super) fn list_of(&self, focus: u64) -> Option<&ListState> {
         self.contexts.get(&focus).map(|f| &f.list)
+    }
+
+    /// Row `place`'s element of event panel `focus`'s list, with the canvas
+    /// that records where the list draws it.
+    fn drawn_row(&self, focus: u64, place: usize, row: AnyElement) -> AnyElement {
+        match self.contexts.get(&focus) {
+            Some(panel) => panel.record.row(place, panel.revision, row),
+            None => row,
+        }
     }
 }
 
@@ -394,7 +421,7 @@ impl Workspace {
                 self.next_context += 1;
                 key
             });
-            self.make_focused(key, account, room, target, cx);
+            self.make_focused(key, account, room, target);
             (key, true)
         };
         let facts = PanelFacts {
@@ -417,7 +444,7 @@ impl Workspace {
         let Some(&(account, room, target)) = self.focused.closed.get(&context) else {
             return;
         };
-        self.make_focused(context, account, room, target, cx);
+        self.make_focused(context, account, room, target);
         self.ask_focused(context, account, room, target);
         self.data_revision += 1;
         cx.notify();
@@ -431,27 +458,11 @@ impl Workspace {
     }
 
     /// Makes the state of event panel `key`, which has no rows yet.
-    fn make_focused(
-        &mut self,
-        key: u64,
-        account: usize,
-        room: RoomKey,
-        target: FocusTarget,
-        cx: &Context<'_, Self>,
-    ) {
+    /// A scroll needs no handler: the layout that follows it steps the
+    /// watch (`laid_out`).
+    fn make_focused(&mut self, key: u64, account: usize, room: RoomKey, target: FocusTarget) {
         self.focused.closed.remove(&key);
         let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
-        let this = cx.entity().downgrade();
-        list.set_scroll_handler(move |event, _window, cx| {
-            // Inside the list's borrow: only the event is read, and the
-            // workspace hears of it once the borrow has ended (the gpui
-            // skill's gotcha 8).
-            let start = event.visible_range.start;
-            let this = this.clone();
-            cx.defer(move |cx| {
-                let _heard = this.update(cx, |ws, cx| ws.focused_scrolled(key, start, cx));
-            });
-        });
         self.focused.contexts.insert(
             key,
             FocusedPanel {
@@ -463,9 +474,11 @@ impl Workspace {
                 selected: None,
                 loading: Loading::Asked,
                 list,
-                first_visible: None,
+                revision: 0,
+                record: Record::default(),
+                stepped: None,
+                waiting: VecDeque::new(),
                 watch: Rc::new(RefCell::new(PageWatch::idle())),
-                step_due: false,
                 unfit: false,
             },
         );
@@ -492,9 +505,8 @@ impl Workspace {
 
     /// Forgets the event panels no panel shows any more, and has their
     /// accounts' actors close the focused timelines. Of those shown, a
-    /// timeline whose diff did not fit is asked for again, and a watch
-    /// whose rows changed is stepped.
-    pub(super) fn reconcile_focused(&mut self, cx: &mut Context<'_, Self>) {
+    /// timeline whose diff did not fit is asked for again.
+    pub(super) fn reconcile_focused(&mut self) {
         let shown: Vec<u64> = self
             .layout
             .panels()
@@ -536,61 +548,74 @@ impl Workspace {
             );
             self.ask_focused(key, account, room, target);
         }
-        let due: Vec<u64> = self
-            .focused
-            .contexts
-            .iter()
-            .filter(|(_, f)| f.step_due)
-            .map(|(key, _)| *key)
-            .collect();
-        for key in due {
-            self.step_focused_paging(key, cx);
-        }
     }
 
-    /// Event panel `focus`'s list scrolled: its first row on screen is
-    /// `start`, and its watch is stepped once.
-    fn focused_scrolled(&mut self, focus: u64, start: usize, cx: &mut Context<'_, Self>) {
-        if let Some(panel) = self.focused.contexts.get_mut(&focus) {
-            panel.first_visible = Some(start);
-            self.step_focused_paging(focus, cx);
+    /// After a frame (`laid_out`): each event panel takes the moves that
+    /// waited for a layout, and each whose list was laid out with its rows
+    /// as they are and drew other rows on screen, or other rows, than its
+    /// previous step saw, steps its watch. Gives the requests the steps
+    /// asked for, unsent.
+    pub(super) fn focused_laid_out(&mut self, cx: &mut Context<'_, Self>) -> Vec<Ask> {
+        let keys: Vec<u64> = self.focused.contexts.keys().copied().collect();
+        let mut asks = Vec::new();
+        for focus in keys {
+            let Some(panel) = self.focused.contexts.get_mut(&focus) else {
+                continue;
+            };
+            let waiting: Vec<Move> = panel.waiting.drain(..).collect();
+            for step in waiting {
+                self.move_event_now(focus, step, cx);
+            }
+            let Some(panel) = self.focused.contexts.get(&focus) else {
+                continue;
+            };
+            let OnScreen::Drawn(screen) = panel.on_screen() else {
+                continue;
+            };
+            if panel.stepped == Some((panel.revision, screen)) {
+                continue;
+            }
+            asks.extend(self.step_focused_paging(focus));
         }
+        asks
     }
 
-    /// Steps event panel `focus`'s paging watch with what it shows, and
-    /// sends one request for older rows when it asks (TL-11).
-    fn step_focused_paging(&mut self, focus: u64, cx: &mut Context<'_, Self>) {
-        let Some(panel) = self.focused.contexts.get_mut(&focus) else {
-            return;
-        };
-        panel.step_due = false;
+    /// Steps event panel `focus`'s paging watch with its rows, its first
+    /// row on screen as its list's latest layout of those rows drew it, and
+    /// the selected row's place (TL-11). Notes what the step saw, and gives
+    /// the request it asked for, unsent.
+    fn step_focused_paging(&mut self, focus: u64) -> Option<Ask> {
+        let panel = self.focused.contexts.get_mut(&focus)?;
+        let screen = screen_of(panel.on_screen());
+        panel.stepped = Some((panel.revision, screen));
         let seen = PageSeen {
-            first_visible: panel.first_visible,
+            first_visible: screen.map(|s| s.first),
             selected: panel.chosen_place(),
         };
-        let ask = panel.watch.borrow_mut().step(seen);
-        if ask {
-            let account = panel.account;
-            let watch = Rc::downgrade(&panel.watch);
-            self.paginate_focused(focus, account, watch, cx);
-        }
+        let rows = panel.list_rows();
+        let ask = panel.watch.borrow_mut().step(&rows, seen);
+        ask.then(|| Ask::Event {
+            account: panel.account,
+            focus,
+            watch: Rc::downgrade(&panel.watch),
+        })
     }
 
     /// Sends the one request the watch asked for to the account's actor,
     /// and reports its outcome to that watch, a failure, a dropped answer
-    /// and a command the actor could not take included (TL-12). Nothing is
-    /// stepped on the answer, as on a timeline panel.
-    fn paginate_focused(
+    /// and a command the actor could not take included (TL-12). After a
+    /// loaded page the watch says whether to step again (TL-19); the panel
+    /// is the only one that shows its timeline. A watch that is gone, for a
+    /// panel closed, sends nothing.
+    pub(super) fn paginate_focused(
         &mut self,
         focus: u64,
         account: usize,
         watch: Weak<RefCell<PageWatch>>,
         cx: &mut Context<'_, Self>,
     ) {
-        let report = move |watch: &Weak<RefCell<PageWatch>>, outcome: PageOutcome| {
-            if let Some(watch) = watch.upgrade() {
-                let _again = watch.borrow_mut().answered(outcome);
-            }
+        let Some(alive) = watch.upgrade() else {
+            return;
         };
         let (done, answer) = page_reply();
         let sent = self.accounts.get(account).is_some_and(|m| {
@@ -599,17 +624,23 @@ impl Workspace {
                 .is_ok()
         });
         if !sent {
-            report(&watch, PageOutcome::Failed);
+            let _again = alive.borrow_mut().answered(PageOutcome::Failed);
             return;
         }
+        drop(alive);
         cx.spawn(async move |this, cx| {
             let outcome = match answer.await {
                 Ok(PageAnswer::Loaded { reached_start }) => PageOutcome::Loaded { reached_start },
                 Ok(PageAnswer::Failed) | Err(_) => PageOutcome::Failed,
             };
-            report(&watch, outcome);
-            let _updated = this.update(cx, |this, cx| {
-                this.data_revision += 1;
+            let _updated = this.update(cx, |ws, cx| {
+                let again = watch
+                    .upgrade()
+                    .is_some_and(|w| w.borrow_mut().answered(outcome));
+                if again && let Some(ask) = ws.step_focused_paging(focus) {
+                    ws.send_ask(ask, cx);
+                }
+                ws.data_revision += 1;
                 cx.notify();
             });
         })
@@ -646,7 +677,8 @@ impl Workspace {
         let rows = list(
             focused.list.clone(),
             cx.processor(move |this: &mut Self, ix: usize, _window, _cx| {
-                this.render_focused_row(panel, focus, ix)
+                let row = this.render_focused_row(panel, focus, ix);
+                this.focused.drawn_row(focus, ix, row)
             }),
         )
         .flex_1()
@@ -794,6 +826,10 @@ impl Workspace {
             Some(panel) if panel.rows.iter().any(|r| r.key.0 == row) => {
                 panel.selected = Some(RowKey(row));
                 self.status = None;
+                // A move of the selection steps the watch at once.
+                if let Some(ask) = self.step_focused_paging(focus) {
+                    self.send_ask(ask, cx);
+                }
             }
             _ => self.status = Some("Refused: the event panel shows no such row".into()),
         }
@@ -802,25 +838,43 @@ impl Workspace {
     }
 
     /// `event::SelectNextRow` and the other moves: moves the focused event
-    /// panel's selection by `step` where the core says (TL-4 to TL-7),
-    /// reveals the row, and steps the panel's watch with its place (TL-11),
-    /// as a timeline panel's moves do. Nothing moves where the panel holds
-    /// no row the selection may rest on.
+    /// panel's selection by `step` where the core says (TL-4 to TL-7,
+    /// TL-18), reveals the row, and steps the panel's watch with its place
+    /// (TL-11), as a timeline panel's moves do. `j` and `k` pressed while
+    /// the rows have changed since the list's latest layout wait for the
+    /// next one (§36, reading 44). Nothing moves where the panel holds no
+    /// row the selection may rest on.
     pub(super) fn move_event_row(&mut self, step: Move, cx: &mut Context<'_, Self>) {
         let PanelKind::Event(_, _, focus) = self.panel_kind(self.layout.focused_panel()) else {
             return;
         };
+        if let Some(panel) = self.focused.contexts.get_mut(&focus)
+            && waits(step, panel.on_screen(), !panel.waiting.is_empty())
+        {
+            panel.waiting.push_back(step);
+            // A frame is drawn, and the check after it takes the move.
+            cx.notify();
+            return;
+        }
+        self.move_event_now(focus, step, cx);
+    }
+
+    /// Moves event panel `focus`'s selection by `step` now, with the rows
+    /// on screen as its list's latest layout drew them, none while that
+    /// layout is stale, and steps the watch at once.
+    fn move_event_now(&mut self, focus: u64, step: Move, cx: &mut Context<'_, Self>) {
         let Some(panel) = self.focused.contexts.get_mut(&focus) else {
             return;
         };
         let rows = panel.list_rows();
-        // As on a timeline panel, the rows on screen are not passed; the
-        // panel always has a row selected once its rows are in.
-        if let Some(to) = move_selection(&rows, panel.chosen().map(|k| k.0), None, step) {
+        let screen = screen_of(panel.on_screen());
+        if let Some(to) = move_selection(&rows, panel.chosen().map(|k| k.0), screen, step) {
             panel.selected = rows.get(to.place).map(|r| RowKey(r.key));
             panel.list.scroll_to_reveal_item(to.place);
         }
-        self.step_focused_paging(focus, cx);
+        if let Some(ask) = self.step_focused_paging(focus) {
+            self.send_ask(ask, cx);
+        }
         self.data_revision += 1;
         cx.notify();
     }

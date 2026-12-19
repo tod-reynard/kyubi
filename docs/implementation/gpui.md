@@ -545,22 +545,41 @@ fn apply_diff(&mut self, diff: VectorDiff<TimelineRow>) {
 // the core answers Splice for them.
 ```
 
-**Back-pagination.** The scroll handler reads only the
-`ListScrollEvent`'s `visible_range` (the skill's gotcha "The scroll
-handler runs inside the `ListState` borrow"). It passes that range's
-start and the selected row's place to the panel's
-`kyubi_core::timeline_list::PageWatch`, which answers paginate or not
-and keeps whether a request is in flight and whether the timeline's
-start is reached (TL-11 to TL-13). On "paginate" the panel sends one
-command through its `AccountHandle`, and reports the answer to the
-watch. It steps the watch after a scroll event, a move of the selection
-and a batch that changed the rows, never because an answer came, and
-passes the scroll event's start only while the rows are as they were at
-that event. `ListState::logical_scroll_top` is no substitute for it: at
-the tail of a bottom-aligned list it gives the item count (`gpui-pre`
-0.3.14, `StateInner::logical_scroll_top`, read 2026-12-07). The
-thresholds (within 10 items, `paginate_backwards(20)`, one request in
-flight) are in
+**Back-pagination.** The panel reads its rows on screen from what its
+list drew in its latest layout, not from scroll events
+([verification.md §36](../verification.md#36-timeline-list), readings 38
+to 44; `kyubi-ui`'s `workspace/timeline_list.rs`, since 2026-12-19).
+Each row's element carries a `canvas` that records the row's place and
+bounds when the list prepaints it; a render after a prepaint begins a
+new record, so of the passes an autoscroll request makes in one frame
+only the last counts (`gpui-pre` 0.3.14, `list.rs`, `prepaint_items`).
+The rows on screen are the recorded rows whose bounds meet
+`ListState::viewport_bounds()`, which leaves out a focused row the list
+draws off screen. The topmost of them, with the mirror's rows and the
+selected row's place, goes to the panel's
+`kyubi_core::timeline_list::PageWatch`, `None` while the rows have
+changed since the record. The watch answers paginate or not and keeps
+whether a request is in flight and whether the timeline's start is
+reached (TL-11 to TL-13). On "paginate" the panel sends one command
+through its `AccountHandle`, and reports the answer to the watch. A
+panel steps the watch after each frame whose layout drew other rows on
+screen, or other rows, than its previous step saw (its first layout
+included; deferred out of the draw), at once after a move of the
+selection, and, for every panel of the account and room, after an answer
+for which `answered` says so (TL-19). The requests one frame's steps ask
+of more than one account go out one after another by the core's
+`fan_out_schedule` with a fresh seed per account and gaps of
+`FAN_OUT_MIN_GAP_MS` to `FAN_OUT_MAX_GAP_MS`, one to five seconds, until
+[Q378](../open-questions.md#for-the-user) is answered (D11). `j` and `k`
+pressed while the record is stale wait for the next layout; the paging
+keys have no actions yet ([Q272](../open-questions.md#for-the-user)).
+The scroll handler reads nothing (the skill's gotcha "The scroll handler
+runs inside the `ListState` borrow"): it asks for a frame, deferred, and
+the layout that follows steps the watch. `ListState::logical_scroll_top`
+is no substitute for it: at the tail of a bottom-aligned list it gives
+the item count (`gpui-pre` 0.3.14, `StateInner::logical_scroll_top`,
+read 2026-12-07). The thresholds (within 10 items,
+`paginate_backwards(20)`, one request in flight) are in
 [Applying VectorDiffs](../ui-and-keyboard.md#applying-vectordiffs).
 
 Do not use gpui-component's `MessageScroller` for the timeline: it fixes

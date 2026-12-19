@@ -39,8 +39,8 @@ use matrix_sdk_ui::timeline::thread_list_service::{
     ThreadListItem, ThreadListItemEvent, ThreadListPaginationState, ThreadListService,
 };
 use matrix_sdk_ui::timeline::{
-    EncryptedMessage, Profile, Timeline, TimelineBuilder, TimelineDetails, TimelineFocus,
-    TimelineItem, TimelineReadReceiptTracking,
+    Profile, Timeline, TimelineBuilder, TimelineDetails, TimelineFocus, TimelineItem,
+    TimelineReadReceiptTracking,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, mpsc, oneshot};
@@ -51,7 +51,7 @@ use super::actor::{AccountEvent, SendError};
 use super::polls::PollWatch;
 use super::rows::{self, Keys, RoomKey, RootSummary, RowThread, TimelineRow};
 use super::send_as::{SendAs, Target};
-use crate::key_pool::{Ask, Seat};
+use crate::key_pool::{self, Seat};
 use crate::log_events;
 use crate::storage::StoreKey;
 use crate::storage::sealed::{Purpose, open, seal};
@@ -925,15 +925,7 @@ impl Threads {
         {
             found = find_event(&main, root).await;
         }
-        let own_undecryptable = found.unwrap_or(true);
-        match &self.seat {
-            Some(seat) => seat.provenance(root, own_undecryptable),
-            // Outside a pool the pool holds nothing.
-            None => kyubi_core::key_pool::row_provenance(
-                own_undecryptable,
-                kyubi_core::key_pool::PoolResult::Nothing,
-            ),
-        }
+        key_pool::provenance_of(self.seat.as_ref(), Some(root), found.unwrap_or(true))
     }
 
     async fn mark_read(&self, room: RoomKey, thread: ThreadKey, public: bool) -> ThreadOutcome {
@@ -1550,16 +1542,16 @@ impl ForwardThread {
     /// room timeline's forwarder does; whether the item is undecryptable is
     /// read from it now (KS-33).
     fn convert(&self, item: &Arc<TimelineItem>) -> TimelineRow {
-        let mark = self
+        let pool = self
             .seat
             .as_ref()
-            .and_then(|seat| seat.mark(item.as_event()?.event_id()?));
+            .and_then(|seat| seat.entry(item.as_event()?.event_id()?));
         let mut row = rows::row(
             &self.keys,
             self.room,
             row_generation(self.thread),
             item,
-            mark,
+            pool,
         );
         if let Some(polls) = &self.polls {
             polls.attach(&self.room_id, item, &mut row);
@@ -1590,32 +1582,12 @@ impl ForwardThread {
     }
 
     /// Tells the pool's asker how an event stands in the account's own
-    /// client, as the room timeline's forwarder does: undecryptable, with
-    /// its Megolm session if it names one, or not (any longer). The asker
-    /// asks the core which undecryptable events the pool takes.
+    /// client, as the room timeline's forwarder does ([`Seat::report`]).
+    /// The asker asks the core which undecryptable events the pool takes.
     fn report(&self, item: &Arc<TimelineItem>) {
-        let Some(seat) = &self.seat else { return };
-        let Some(event) = item.as_event() else { return };
-        let Some(event_id) = event.event_id() else {
-            return;
-        };
-        let ask = match event.content().as_unable_to_decrypt() {
-            Some(encrypted) => Ask::Seen {
-                room: self.room_id.clone(),
-                event: event_id.to_owned(),
-                session: match encrypted {
-                    EncryptedMessage::MegolmV1AesSha2 { session_id, .. } => {
-                        Some(session_id.clone())
-                    }
-                    _ => None,
-                },
-                sender: event.sender().to_owned(),
-            },
-            None => Ask::Decrypted {
-                event: event_id.to_owned(),
-            },
-        };
-        let _sent = seat.asks().send(ask);
+        if let Some(seat) = &self.seat {
+            seat.report(&self.room_id, item);
+        }
     }
 
     /// The root's sender and text, and whether the user sent the root or a
@@ -1678,6 +1650,14 @@ impl ForwardThread {
         items: eyeball_im::Vector<Arc<TimelineItem>>,
         stream: impl futures_util::Stream<Item = Vec<VectorDiff<Arc<TimelineItem>>>>,
     ) {
+        // What the key pool shows for the thread's rows changes when another
+        // account of the profile decrypts one (D46).
+        // Subscribed before the first item is reported: a request to
+        // report again sent after that report and before a later
+        // subscription would be lost, and a change to what the pool holds
+        // sent after a row is converted would leave it stale.
+        let mut pool_changes = self.seat.as_ref().map(Seat::changes);
+        let mut reports = self.seat.as_ref().map(Seat::reports);
         // Where the account uses subscriptions, the thread's answer is
         // fetched once when it opens (MSC4306): the local store may not
         // hold it.
@@ -1694,9 +1674,6 @@ impl ForwardThread {
         for item in &mirror {
             self.report(item);
         }
-        // What the key pool shows for the thread's rows changes when another
-        // account of the profile decrypts one (D46).
-        let mut pool_changes = self.seat.as_ref().map(Seat::changes);
         if !self.send(ThreadEvent::Timeline {
             room: self.room,
             thread: self.thread,
@@ -1753,6 +1730,16 @@ impl ForwardThread {
                     }
                     continue;
                 }
+                again = key_pool::report_again(&mut reports) => {
+                    // The account's own client may be read again (KS-45):
+                    // every item is reported afresh.
+                    if again {
+                        for item in &mirror {
+                            self.report(item);
+                        }
+                    }
+                    continue;
+                }
                 change = super::actor::next_change(&mut poll_changes) => {
                     match change {
                         Ok(room) if room != self.room_id => continue,
@@ -1788,10 +1775,72 @@ pub fn reply<T>() -> (oneshot::Sender<T>, oneshot::Receiver<T>) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use eyeball_im::VectorDiff;
     use matrix_sdk::ruma::{owned_event_id, owned_room_id};
     use matrix_sdk::test_utils::mocks::MatrixMockServer;
+    use matrix_sdk_ui::timeline::TimelineItem;
+    use tokio::sync::mpsc;
 
-    use super::{MEMORY_KEY, Remembered, ThreadMemory};
+    use super::{ForwardThread, MEMORY_KEY, Remembered, ThreadKey, ThreadMemory};
+    use crate::account::ReceiveFrom;
+    use crate::account::rows::Keys;
+    use crate::key_pool::KeyPool;
+    use crate::key_pool::live_tests::{QUIET, first_sight, sights, undecryptable};
+    use crate::storage::AcctId;
+
+    /// KS-45 (review answer): when the pool asks the account's open
+    /// timelines to report every undecryptable item again, a thread
+    /// timeline's forwarder reports its undecryptable row again. Its items
+    /// are those of a live room timeline of the mock holding an
+    /// undecryptable event, given to it as a thread's; the test reads the
+    /// account's asks in place of its asker.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_thread_timeline_reports_its_rows_again_when_asked() {
+        let fixture = undecryptable().await;
+        let pool = KeyPool::new();
+        let acct = AcctId::new_random();
+        pool.register(acct, "p", 0);
+        let (seat, tasks) = pool
+            .attach(acct, ReceiveFrom::CrossSignedOrLegacy, false)
+            .expect("a seat");
+        let mut asks = tasks.asks;
+
+        let dir =
+            std::env::temp_dir().join(format!("kyubi-forward-thread-{}", AcctId::new_random()));
+        let store = crate::storage::FileStore::new(&dir).expect("a fixture store");
+        let key = Arc::new(
+            crate::storage::StoreKey::create(&store, AcctId::new_random()).expect("a store key"),
+        );
+        let keys = Keys::default();
+        let (events, _rows) = mpsc::unbounded_channel();
+        let forward = ForwardThread {
+            room: keys.room(fixture.room.room_id()),
+            thread: ThreadKey(1),
+            root: fixture.event.clone(),
+            room_id: fixture.room.room_id().to_owned(),
+            polls: None,
+            seat: Some(seat.clone()),
+            sdk_room: fixture.room.clone(),
+            keys,
+            memory: ThreadMemory::new(fixture.client.clone(), key),
+            events,
+        };
+        let task = tokio::spawn(forward.run(
+            fixture.items.clone(),
+            futures_util::stream::pending::<Vec<VectorDiff<Arc<TimelineItem>>>>(),
+        ));
+        first_sight(&mut asks, &fixture.event).await;
+
+        seat.report_again_now();
+        assert!(
+            sights(&mut asks, &fixture.event, QUIET).await >= 1,
+            "reported again when asked"
+        );
+        task.abort();
+        let _removed = std::fs::remove_dir_all(dir);
+    }
 
     /// What the memory learns stays learnt, in the account's store: a
     /// fresh memory on the same client reads it back, a fact once true is
@@ -1803,16 +1852,13 @@ mod tests {
         let room = owned_room_id!("!room:hs.test");
         let one = owned_event_id!("$one:hs.test");
         let two = owned_event_id!("$two:hs.test");
-        let dir = std::env::temp_dir().join(format!(
-            "kyubi-thread-memory-{}",
-            crate::storage::AcctId::new_random()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("kyubi-thread-memory-{}", AcctId::new_random()));
         let store = crate::storage::FileStore::new(&dir).expect("a fixture store");
-        let key = std::sync::Arc::new(
-            crate::storage::StoreKey::create(&store, crate::storage::AcctId::new_random())
-                .expect("a store key"),
+        let key = Arc::new(
+            crate::storage::StoreKey::create(&store, AcctId::new_random()).expect("a store key"),
         );
-        let memory = ThreadMemory::new(client.clone(), std::sync::Arc::clone(&key));
+        let memory = ThreadMemory::new(client.clone(), Arc::clone(&key));
         assert_eq!(memory.get(&room, &one).await, Remembered::default());
         let mention = Remembered {
             participated: false,

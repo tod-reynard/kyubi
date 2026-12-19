@@ -9,8 +9,8 @@
 //! section 18's properties, apart from the specification.
 
 use kyubi_core::account_state::{
-    AccountState, SyncReport, after_stop, after_sync, after_sync_response, after_unknown_token,
-    at_start, sync_phase,
+    AccountState, SyncReport, after_pause, after_resume, after_server_check, after_stop,
+    after_sync, after_sync_response, after_unknown_token, after_unlock, at_start, sync_phase,
 };
 use kyubi_core::gate::{SyncPhase, refresh_due};
 use kyubi_matrix::account::actor::{AccountEvent, StateCell, state_name};
@@ -156,16 +156,33 @@ fn a_sync_report_moves_only_a_live_account() {
     }
 }
 
-/// AS-4, AS-6: a stop gives `Stopped`, except that a signed-out account
-/// stays signed out; and nothing but a rejected token leaves `Stopped`.
+/// AS-4, AS-6: a stop ends what runs and keeps why nothing runs. An
+/// account that syncs or sends (`Starting`, `WaitingForTor`, `Syncing`,
+/// `Offline`, `Error`) is `Stopped` after its actor's shutdown; a
+/// signed-out account stays signed out through a stop (accounts-and-crypto.md,
+/// States); and, by AS-6 since 2026-12-19 (the audit's V-3), a paused,
+/// locked or unsupported account keeps its state, so a resume, an unlock
+/// or nothing still decides what comes next. Nothing but a rejected token
+/// leaves `Stopped`.
 #[test]
-fn a_stop_keeps_a_signed_out_account_signed_out() {
+fn a_stop_ends_what_runs_and_keeps_why_nothing_runs() {
     for current in STATES {
-        let next = after_stop(current);
+        let want = match current {
+            AccountState::Starting
+            | AccountState::WaitingForTor
+            | AccountState::Syncing
+            | AccountState::Offline
+            | AccountState::Error => AccountState::Stopped,
+            AccountState::Locked
+            | AccountState::Paused
+            | AccountState::Unsupported
+            | AccountState::SoftLoggedOut
+            | AccountState::SignedOut
+            | AccountState::Stopped => current,
+        };
+        assert_eq!(after_stop(current), want, "{current:?}");
         if signed_out(current) {
-            assert_eq!(next, current);
-        } else {
-            assert_eq!(next, AccountState::Stopped);
+            assert_eq!(after_stop(current), current, "{current:?}");
         }
     }
     for report in REPORTS {
@@ -175,6 +192,39 @@ fn a_stop_keeps_a_signed_out_account_signed_out() {
         );
     }
     assert_eq!(after_stop(AccountState::Stopped), AccountState::Stopped);
+}
+
+/// AS-6, AS-10, AS-12: the runs the stop's rule is for. A pause stops the
+/// actor, and that stop keeps the pause, so a resume starts the account
+/// (or finds it locked when its keys cannot be read); a stop before or
+/// after a pause ends paused; an unsupported server stays unsupported
+/// through the stop; and a locked account stopped and then unlocked
+/// starts.
+#[test]
+fn a_stop_keeps_the_pause_it_caused() {
+    let paused = after_pause(AccountState::Syncing);
+    assert_eq!(paused, AccountState::Paused);
+    let stopped = after_stop(paused);
+    assert_eq!(after_resume(stopped, true), AccountState::Starting);
+    assert_eq!(after_resume(stopped, false), AccountState::Locked);
+
+    assert_eq!(
+        after_pause(after_stop(AccountState::Syncing)),
+        AccountState::Paused
+    );
+    assert_eq!(
+        after_stop(after_pause(AccountState::Syncing)),
+        AccountState::Paused
+    );
+
+    let unsupported = after_server_check(AccountState::Starting, false);
+    assert_eq!(unsupported, AccountState::Unsupported);
+    assert_eq!(after_stop(unsupported), AccountState::Unsupported);
+
+    assert_eq!(
+        after_unlock(after_stop(AccountState::Locked)),
+        AccountState::Starting
+    );
 }
 
 /// AS-4, AS-8: over every run of four events from every state, an account

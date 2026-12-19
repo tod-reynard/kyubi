@@ -1708,9 +1708,7 @@ impl OwnRecord {
             r@.own == OwnDecryption::Unknown,
             r@.epoch == 0,
     {
-        // A stub of the frozen spec (KS-44, 2026-12-19); the prover writes
-        // the body.
-        OwnRecord { own: OwnDecryption::Decrypted, epoch: 1 }
+        OwnRecord { own: OwnDecryption::Unknown, epoch: 0 }
     }
 
     /// The own client's last answer taken for the row. KS-28: no
@@ -1739,6 +1737,7 @@ impl OwnRecord {
     /// is taken; and the epoch moves on, so an answer read before is not
     /// taken. A row the own client shows is not changed (KS-44). KS-28: no
     /// precondition and no panic; the epoch stops at the largest `u64`.
+    #[must_use]
     pub fn key_came(self) -> (r: OwnRecord)
         ensures
             r@ == spec_own_key_came(self@),
@@ -1748,9 +1747,17 @@ impl OwnRecord {
                 + 1,
             r@.epoch >= self@.epoch,
     {
-        // A stub of the frozen spec (KS-44, 2026-12-19); the prover writes
-        // the body.
-        self
+        match self.own {
+            OwnDecryption::Decrypted => self,
+            OwnDecryption::Failed(_) | OwnDecryption::Unknown => {
+                let epoch = if self.epoch < u64::MAX {
+                    self.epoch + 1
+                } else {
+                    self.epoch
+                };
+                OwnRecord { own: OwnDecryption::Unknown, epoch }
+            },
+        }
     }
 
     /// The record after the own client's timeline showed the row as not
@@ -1758,15 +1765,14 @@ impl OwnRecord {
     /// encrypted any more. The row stays shown for the run: no later answer
     /// is taken for it, and no key changes it (KS-44). KS-28: no
     /// precondition and no panic.
+    #[must_use]
     pub fn shown(self) -> (r: OwnRecord)
         ensures
             r@ == spec_own_shown(self@),
             r@.own == OwnDecryption::Decrypted,
             r@.epoch == self@.epoch,
     {
-        // A stub of the frozen spec (KS-44, 2026-12-19); the prover writes
-        // the body.
-        self
+        OwnRecord { own: OwnDecryption::Decrypted, epoch: self.epoch }
     }
 
     /// Takes an answer `read` of the own client, read from a start in epoch
@@ -1805,10 +1811,13 @@ impl OwnRecord {
             | #[trigger]
                 spec_own_answered(r.0@, later, at) == (r.0@, false),
     {
-        // A stub of the frozen spec (KS-44, 2026-12-19); the prover writes
-        // the body.
-        let _ = (read, started);
-        (self, false)
+        let shown = matches!(self.own, OwnDecryption::Decrypted);
+        if started == self.epoch && !shown && self.epoch < u64::MAX {
+            let ask = !own_lacks_key(self.own) && own_lacks_key(read);
+            (OwnRecord { own: read, epoch: self.epoch }, ask)
+        } else {
+            (self, false)
+        }
     }
 }
 
@@ -1858,10 +1867,7 @@ impl SeenRows {
             seen ==> forall|own: OwnDecryption| #[trigger]
                 spec_sight(self@, event@, own) == (self@, false),
     {
-        // A stub of the frozen spec (KS-30, 2026-12-19); the prover writes
-        // the body.
-        let _ = event;
-        false
+        seen_before(self.events.as_slice(), event)
     }
 
     /// Records one sight of the row whose event ID is `event`, and decides
@@ -1917,10 +1923,22 @@ impl SeenRows {
             old(self)@.no_duplicates(),
             final(self)@.no_duplicates(),
     {
-        // A stub of the frozen spec (KS-30, 2026-12-19); the prover writes
-        // the body.
-        let _ = (event, own);
-        false
+        proof {
+            use_type_invariant(&*self);
+        }
+        if matches!(own, OwnDecryption::Unknown) || seen_before(self.events.as_slice(), event) {
+            return false;
+        }
+        let ghost before = texts(self.events@);
+        let mut events: Vec<String> = Vec::new();
+        core::mem::swap(&mut events, &mut self.events);
+        events.push(event.to_owned());
+        proof {
+            assert(texts(events@) =~= before.push(event@));
+            assert(before.push(event@)[before.len() as int] == event@);
+        }
+        self.events = events;
+        own_lacks_key(own)
     }
 
     /// The number of rows seen, each counted once.
@@ -2293,10 +2311,15 @@ impl RowAsk {
         proof {
             use_type_invariant(&self);
         }
-        // A stub of the frozen spec (KS-37 over KS-33, 2026-12-19); the
-        // prover writes the body.
-        let _ = (own, result);
-        AskStep::Ended(AskEnd::NotWaiting)
+        if !row_pending(own, result) {
+            return AskStep::Ended(AskEnd::NotWaiting);
+        }
+        if self.asked >= self.list.len() {
+            return AskStep::Ended(AskEnd::Exhausted);
+        }
+        let candidate = self.list[self.asked];
+        let rest = RowAsk { list: self.list, asked: self.asked + 1 };
+        AskStep::Ask { candidate, rest }
     }
 
     /// How many accounts the ask has named.
@@ -2835,6 +2858,73 @@ fn key_listed(keys: &[ReceivedKey], row: &PendingRow) -> (r: bool)
     false
 }
 
+/// Whether an event ID is among those seen.
+fn seen_before(events: &[String], event: &str) -> (r: bool)
+    ensures
+        r == texts(events@).contains(event@),
+{
+    let mut at: usize = 0;
+    while at < events.len()
+        invariant
+            at <= events@.len(),
+            forall|i: int| 0 <= i < at ==> (#[trigger] texts(events@)[i]) != event@,
+        decreases events@.len() - at,
+    {
+        if same_text(events[at].as_str(), event) {
+            proof {
+                assert(texts(events@)[at as int] == event@);
+            }
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Whether the own client's answer is known to lack a key (KS-33).
+fn own_lacks_key(own: OwnDecryption) -> (r: bool)
+    ensures
+        r == spec_own_lacks_key(own),
+{
+    match own {
+        OwnDecryption::Failed(reason) => pool_eligible(reason),
+        OwnDecryption::Decrypted | OwnDecryption::Unknown => false,
+    }
+}
+
+/// Whether another account than the requester, whose entry is `rp`, is
+/// listed in the requester's profile (KS-45).
+fn profile_mate(members: &[PoolMember], requester: AcctId, rp: usize) -> (r: bool)
+    requires
+        rp < members@.len(),
+        members_model(members@)[rp as int].acct == requester,
+    ensures
+        r <==> exists|j: int| #[trigger]
+            shares_profile(members_model(members@), requester, rp as int, j),
+{
+    let ghost ms = members_model(members@);
+    for j in it: 0..members.len()
+        invariant
+            rp < members@.len(),
+            ms == members_model(members@),
+            ms[rp as int].acct == requester,
+            forall|x: int|
+                #![trigger shares_profile(ms, requester, rp as int, x)]
+                0 <= x < it.index() ==> !shares_profile(ms, requester, rp as int, x),
+    {
+        if !members[j].acct.same(requester) && same_text(
+            members[j].profile.as_str(),
+            members[rp].profile.as_str(),
+        ) {
+            proof {
+                assert(shares_profile(ms, requester, rp as int, j as int));
+            }
+            return true;
+        }
+    }
+    false
+}
+
 /// Decides whether the pool takes a row that could not be decrypted, from
 /// the reason the requesting account's own client gave.
 ///
@@ -2981,10 +3071,44 @@ pub fn own_read(f: &PoolFacts, room: RoomId, keys_live: bool) -> (r: Option<OwnR
     proof {
         use_type_invariant(f);
     }
-    // A stub of the frozen spec (KS-45, 2026-12-19); the prover writes the
-    // body.
-    let _ = (f, room, keys_live);
-    None
+    proof {
+        lemma_reads_own_in_terms_of_the_entries(f@, keys_live);
+    }
+    if !(f.enabled && keys_live) {
+        return None;
+    }
+    let members = f.members.as_slice();
+    let ghost ms = members_model(members@);
+    match find_member(members, f.requester) {
+        None => None,
+        Some(rp) => {
+            let mate = profile_mate(members, f.requester, rp);
+            proof {
+                // The requester's entry is `rp` alone, so a mate of any of
+                // its entries is a mate of `rp`.
+                assert forall|i: int, j: int| #[trigger]
+                    shares_profile(ms, f@.requester, i, j) implies shares_profile(
+                    ms,
+                    f@.requester,
+                    rp as int,
+                    j,
+                ) by {
+                    if i < rp as int {
+                        assert(ms[i].acct != ms[rp as int].acct);
+                    } else if i > rp as int {
+                        assert(ms[rp as int].acct != ms[i].acct);
+                    }
+                }
+            }
+            if mate {
+                Some(
+                    OwnReadPermit { requester: f.requester, room, _issued: Ghost((f@, keys_live)) },
+                )
+            } else {
+                None
+            }
+        },
+    }
 }
 
 /// Decides whether the requesting account may show what another account
@@ -3430,10 +3554,7 @@ pub fn keeps_result(f: &PoolFacts, by: AcctId, own: OwnDecryption) -> (keep: boo
     proof {
         use_type_invariant(f);
     }
-    // A stub of the frozen spec (KS-32, 2026-12-19); the prover writes the
-    // body.
-    let _ = (f, by, own);
-    false
+    check_candidate(f.members.as_slice(), f.enabled, f.requester, by) && own_lacks_key(own)
 }
 
 /// Decides how a row stands. `own` is what the account's own client last
@@ -3467,10 +3588,15 @@ pub fn row_standing(own: OwnDecryption, result: PoolResult) -> (standing: RowSta
         standing is Waiting <==> (own == OwnDecryption::Failed(UtdReason::MissingSession) || own
             == OwnDecryption::Failed(UtdReason::UnknownIndex)) && result is Nothing,
 {
-    // A stub of the frozen spec (KS-33, 2026-12-19); the prover writes the
-    // body.
-    let _ = (own, result);
-    RowStanding::Own
+    if own_lacks_key(own) {
+        match result {
+            PoolResult::Nothing => RowStanding::Waiting,
+            PoolResult::Shown => RowStanding::Pooled,
+            PoolResult::Hidden => RowStanding::Hidden,
+        }
+    } else {
+        RowStanding::Own
+    }
 }
 
 /// Decides whether a row waits for a key: whether it is among the rows
@@ -3499,10 +3625,7 @@ pub fn row_pending(own: OwnDecryption, result: PoolResult) -> (pending: bool)
             UtdReason::Other,
         ) ==> !pending,
 {
-    // A stub of the frozen spec (KS-33, 2026-12-19); the prover writes the
-    // body.
-    let _ = (own, result);
-    false
+    own_lacks_key(own) && !matches!(result, PoolResult::Shown)
 }
 
 /// Decides which of the rows the pool took are asked about again of the
@@ -3567,10 +3690,70 @@ pub fn reread_targets(
                 || rows@[i as int].own is Decrypted) ==> !r@.contains(i),
         forall|a: int, b: int| 0 <= a < b < r@.len() ==> r@[a] < r@[b],
 {
-    // A stub of the frozen spec (KS-43, 2026-12-19); the prover writes the
-    // body.
-    let _ = (received_by, keys, lagged, rows);
-    Vec::new()
+    let ghost km = keys_model(keys@);
+    let mut out: Vec<usize> = Vec::new();
+    let mut i: usize = 0;
+    while i < rows.len()
+        invariant
+            i <= rows@.len(),
+            km == keys_model(keys@),
+            forall|a: int|
+                0 <= a < out@.len() ==> (#[trigger] out@[a]) < i && spec_reread(
+                    received_by,
+                    km,
+                    lagged,
+                    rows@[out@[a] as int].row@,
+                    rows@[out@[a] as int].own,
+                ),
+            forall|x: int|
+                0 <= x < i && spec_reread(
+                    received_by,
+                    km,
+                    lagged,
+                    (#[trigger] rows@[x]).row@,
+                    rows@[x].own,
+                ) ==> out@.contains(x as usize),
+            forall|a: int, b: int|
+                0 <= a < b < out@.len() ==> #[trigger] out@[a] < #[trigger] out@[b],
+        decreases rows@.len() - i,
+    {
+        let taken = &rows[i];
+        let shown = matches!(taken.own, OwnDecryption::Decrypted);
+        let unknown = matches!(taken.own, OwnDecryption::Unknown);
+        if taken.row.requester.same(received_by) && !shown && (lagged || unknown || key_listed(
+            keys,
+            &taken.row,
+        )) {
+            proof {
+                assert forall|x: int|
+                    0 <= x < i && spec_reread(
+                        received_by,
+                        km,
+                        lagged,
+                        (#[trigger] rows@[x]).row@,
+                        rows@[x].own,
+                    ) implies out@.push(i).contains(x as usize) by {
+                    let a = choose|a: int| 0 <= a < out@.len() && out@[a] == x as usize;
+                    assert(out@.push(i)[a] == x as usize);
+                }
+                assert(out@.push(i)[out@.len() as int] == i);
+            }
+            out.push(i);
+        }
+        i += 1;
+    }
+    proof {
+        assert forall|i: usize| #![trigger rows@[i as int]] i < rows@.len() implies key_received(
+            km,
+            rows@[i as int].row@,
+        ) <==> exists|k: int|
+            0 <= k < keys@.len() && (#[trigger] keys@[k]).room.text()
+                == rows@[i as int].row.room.text() && keys@[k].session@
+                == rows@[i as int].row.session@ by {
+            lemma_key_received_of_the_keys(keys@, rows@[i as int].row@);
+        }
+    }
+    out
 }
 
 /// Decides whether an action on a row asks the user first, given what
@@ -3631,10 +3814,11 @@ pub fn row_provenance(own: OwnDecryption, result: PoolResult) -> (provenance: Pr
             UtdReason::Other,
         ) ==> provenance is Own,
 {
-    // A stub of the frozen spec (KS-33, 2026-12-19); the prover writes the
-    // body.
-    let _ = (own, result);
-    Provenance::Own
+    if own_lacks_key(own) && matches!(result, PoolResult::Shown) {
+        Provenance::Pooled
+    } else {
+        Provenance::Own
+    }
 }
 
 /// Decides whether the pool is on for a profile, from what reading
@@ -4705,6 +4889,8 @@ pub proof fn lemma_ks42_a_row_fetches_at_most_once(
             }
         }),
 {
+    // KS-30: after a sight with a known answer the row is seen.
+    lemma_ks30_a_sight_takes_up_an_unseen_row(seen, event, first, later);
 }
 
 /// KS-26. Token integrity: under the facts a permit was issued under, its
@@ -4774,6 +4960,44 @@ pub proof fn lemma_ks29_only_rows_that_lack_a_key_are_pooled(reason: UtdReason)
 {
 }
 
+/// KS-45. Whether the own read is allowed, with the two entries written out.
+proof fn lemma_reads_own_in_terms_of_the_entries(f: PoolModel, keys_live: bool)
+    ensures
+        spec_reads_own(f, keys_live) <==> f.enabled && keys_live && exists|i: int, j: int|
+            0 <= i < f.members.len() && 0 <= j < f.members.len() && (#[trigger] f.members[i]).acct
+                == f.requester && (#[trigger] f.members[j]).acct != f.requester
+                && f.members[j].profile == f.members[i].profile,
+{
+    if exists|i: int, j: int|
+        0 <= i < f.members.len() && 0 <= j < f.members.len() && (#[trigger] f.members[i]).acct
+            == f.requester && (#[trigger] f.members[j]).acct != f.requester && f.members[j].profile
+            == f.members[i].profile {
+        let (i, j) = choose|i: int, j: int|
+            0 <= i < f.members.len() && 0 <= j < f.members.len() && (#[trigger] f.members[i]).acct
+                == f.requester && (#[trigger] f.members[j]).acct != f.requester
+                && f.members[j].profile == f.members[i].profile;
+        assert(shares_profile(f.members, f.requester, i, j));
+    }
+}
+
+/// KS-43. A row's room and session are among the received keys exactly
+/// when one of the keys names them.
+proof fn lemma_key_received_of_the_keys(keys: Seq<ReceivedKey>, row: RowModel)
+    ensures
+        key_received(keys_model(keys), row) <==> exists|k: int|
+            0 <= k < keys.len() && (#[trigger] keys[k]).room.text() == row.room && keys[k].session@
+                == row.session,
+{
+    if exists|k: int|
+        0 <= k < keys.len() && (#[trigger] keys[k]).room.text() == row.room && keys[k].session@
+            == row.session {
+        let k = choose|k: int|
+            0 <= k < keys.len() && (#[trigger] keys[k]).room.text() == row.room && keys[k].session@
+                == row.session;
+        assert(key_matches(keys_model(keys)[k], row));
+    }
+}
+
 /// Every row's room and session are among the keys of the rows.
 proof fn lemma_every_row_has_its_key(rows: Seq<RowModel>)
     ensures
@@ -4787,7 +5011,7 @@ proof fn lemma_every_row_has_its_key(rows: Seq<RowModel>)
     }
 }
 
-//// KS-30. One sight: a sight whose answer is not known changes nothing and
+/// KS-30. One sight: a sight whose answer is not known changes nothing and
 /// takes nothing up. A sight of a row seen before changes nothing and takes
 /// nothing up. A sight of a row not seen before, with a known answer, adds
 /// the row after the others, and takes it up exactly when the answer is a
@@ -4816,6 +5040,68 @@ pub proof fn lemma_ks30_a_sight_takes_up_an_unseen_row(
         own is Decrypted ==> !spec_sight(seen, event, own).1,
         seen.no_duplicates() ==> spec_sight(seen, event, own).0.no_duplicates(),
 {
+    assert(seen.push(event)[seen.len() as int] == event);
+}
+
+/// KS-30. The rows seen after a run are the rows of its sights with a known
+/// answer, each held once.
+proof fn lemma_seen_after_a_run(sights: Seq<(Seq<char>, OwnDecryption)>)
+    ensures
+        seen_after(sights).no_duplicates(),
+        forall|e: Seq<char>|
+            #![trigger seen_after(sights).contains(e)]
+            seen_after(sights).contains(e) <==> exists|j: int|
+                0 <= j < sights.len() && (#[trigger] sights[j]).0 == e && !(sights[j].1 is Unknown),
+    decreases sights.len(),
+{
+    if sights.len() > 0 {
+        let rest = sights.drop_last();
+        let last = sights.last();
+        let before = seen_after(rest);
+        lemma_seen_after_a_run(rest);
+        if !(last.1 is Unknown) && !before.contains(last.0) {
+            assert(before.push(last.0)[before.len() as int] == last.0);
+        }
+        assert forall|e: Seq<char>|
+            #![trigger seen_after(sights).contains(e)]
+            seen_after(sights).contains(e) <==> exists|j: int|
+                0 <= j < sights.len() && (#[trigger] sights[j]).0 == e && !(
+                sights[j].1 is Unknown) by {
+            if exists|j: int|
+                0 <= j < sights.len() && (#[trigger] sights[j]).0 == e && !(
+                sights[j].1 is Unknown) {
+                let j = choose|j: int|
+                    0 <= j < sights.len() && (#[trigger] sights[j]).0 == e && !(
+                    sights[j].1 is Unknown);
+                if j < rest.len() {
+                    assert(rest[j] == sights[j]);
+                }
+            }
+            if !(last.1 is Unknown) && !before.contains(last.0) && before.contains(e) {
+                let k = choose|k: int| 0 <= k < before.len() && before[k] == e;
+                assert(before.push(last.0)[k] == e);
+            }
+        }
+    }
+}
+
+/// A sight of a run takes its row up exactly when its answer lacks a key and
+/// no earlier sight of that row had a known answer.
+proof fn lemma_taken_up_at(sights: Seq<(Seq<char>, OwnDecryption)>, i: int)
+    requires
+        0 <= i < sights.len(),
+    ensures
+        taken_up_at(sights, i) <==> spec_own_lacks_key(sights[i].1) && forall|j: int|
+            0 <= j < i ==> !((#[trigger] sights[j]).0 == sights[i].0 && !(sights[j].1 is Unknown)),
+{
+    let earlier = sights.take(i);
+    lemma_seen_after_a_run(earlier);
+    if exists|j: int|
+        0 <= j < i && (#[trigger] sights[j]).0 == sights[i].0 && !(sights[j].1 is Unknown) {
+        let j = choose|j: int|
+            0 <= j < i && (#[trigger] sights[j]).0 == sights[i].0 && !(sights[j].1 is Unknown);
+        assert(earlier[j] == sights[j]);
+    }
 }
 
 /// KS-30. A run of sights, from an asker that had seen none: the rows seen
@@ -4837,6 +5123,16 @@ pub proof fn lemma_ks30_the_rows_seen_are_the_rows_of_the_sights(
         (forall|j: int| 0 <= j < sights.len() ==> (#[trigger] sights[j]).1 is Unknown)
             ==> seen_after(sights) == Seq::<Seq<char>>::empty(),
 {
+    lemma_seen_after_a_run(sights);
+    assert forall|event: Seq<char>, own: OwnDecryption| #[trigger]
+        seen_after(sights.push((event, own))) == spec_sight(seen_after(sights), event, own).0 by {
+        assert(sights.push((event, own)).drop_last() =~= sights);
+    }
+    if forall|j: int| 0 <= j < sights.len() ==> (#[trigger] sights[j]).1 is Unknown {
+        if seen_after(sights).len() > 0 {
+            assert(seen_after(sights).contains(seen_after(sights)[0]));
+        }
+    }
 }
 
 /// KS-30. Ask once, at the first sight with a known answer: over a run of
@@ -4867,6 +5163,14 @@ pub proof fn lemma_ks30_a_row_is_taken_up_at_its_first_sight_alone(
                 k,
             ),
 {
+    lemma_taken_up_at(sights, i);
+    assert forall|k: int|
+        #![trigger taken_up_at(sights, k)]
+        0 <= k < sights.len() && k != i && sights[k].0 == sights[i].0 implies (k > i && !(
+    sights[i].1 is Unknown) ==> !taken_up_at(sights, k)) && (taken_up_at(sights, i)
+        ==> !taken_up_at(sights, k)) by {
+        lemma_taken_up_at(sights, k);
+    }
 }
 
 /// KS-30 in values (K-2 of the 2026-12-16 audit, and finding 6 of the
@@ -4940,9 +5244,39 @@ pub proof fn lemma_ks30_cases(e: Seq<char>, other: Seq<char>)
             &&& seen_after(run) == seq![other, e]
         }),
 {
+    let ms = OwnDecryption::Failed(UtdReason::MissingSession);
+    let ot = OwnDecryption::Failed(UtdReason::Other);
+    lemma_two_sights((e, OwnDecryption::Unknown), (e, ms));
+    lemma_two_sights((e, OwnDecryption::Unknown), (e, OwnDecryption::Unknown));
+    lemma_two_sights((e, ms), (e, ms));
+    lemma_two_sights(
+        (e, OwnDecryption::Unknown),
+        (e, OwnDecryption::Failed(UtdReason::UnknownIndex)),
+    );
+    lemma_two_sights((e, OwnDecryption::Failed(UtdReason::SenderNotTrusted)), (e, ms));
+    lemma_two_sights((e, ot), (e, ms));
+    lemma_two_sights((e, OwnDecryption::Decrypted), (e, ms));
+    lemma_two_sights((other, ot), (e, ms));
 }
 
-// KS-31. Ask everything again: when every waiting row's room and session
+/// The first sights of a run of two.
+proof fn lemma_two_sights(x: (Seq<char>, OwnDecryption), y: (Seq<char>, OwnDecryption))
+    ensures
+        seq![x, y][0] == x,
+        seq![x, y][1] == y,
+        seq![x, y].take(0) =~= Seq::<(Seq<char>, OwnDecryption)>::empty(),
+        seq![x, y].take(1) =~= seq![x],
+        seq![x, y].drop_last() =~= seq![x],
+        seq![x].drop_last() =~= Seq::<(Seq<char>, OwnDecryption)>::empty(),
+        seq![x].last() == x,
+        seq![x, y].last() == y,
+        !(x.1 is Unknown) ==> seen_after(seq![x]).contains(x.0),
+{
+    reveal_with_fuel(seen_after, 2);
+    assert(seq![x.0][0] == x.0);
+}
+
+/// KS-31. Ask everything again: when every waiting row's room and session
 /// are among the keys, a row is asked again exactly when the account is a
 /// candidate for the row's requester. The keys of the rows themselves are
 /// such a list, and so is any list that holds them, whatever else it holds
@@ -5712,6 +6046,8 @@ pub proof fn lemma_ks43_cases(a: AcctId, b: AcctId, x: Seq<char>, s: Seq<char>, 
             )
         }),
 {
+    let key = KeyModel { room: x, session: s };
+    assert(key_matches(seq![key][0], RowModel { requester: a, room: x, session: s }));
 }
 
 /// KS-44. The record of the own client's answer. A row just taken has no
@@ -5865,6 +6201,12 @@ pub proof fn lemma_ks45_a_requester_with_a_candidate_may_be_read(f: PoolModel, c
         !spec_reads_own(f, true) ==> candidate_set(f) =~= ISet::<AcctId>::empty(),
         !spec_reads_own(f, false),
 {
+    // A candidate's entry is another account of the requester's profile.
+    assert forall|d: AcctId| #[trigger] is_candidate(f, d) implies spec_reads_own(f, true) by {
+        let (i, j) = choose|i: int, j: int| #[trigger]
+            pools_with(f.members, f.requester, i, j) && f.members[j].acct == d;
+        assert(shares_profile(f.members, f.requester, i, j));
+    }
 }
 
 /// KS-45 in values. Accounts `a` and `b` share profile `p`, `c` is in `q`:
@@ -5901,6 +6243,53 @@ pub proof fn lemma_ks45_cases(a: AcctId, b: AcctId, c: AcctId, p: Seq<char>, q: 
             &&& !spec_reads_own(alone, true)
         }),
 {
+    let ma = MemberModel { acct: a, profile: p, order: 0, signed_in: true, unlocked: true };
+    let mb = MemberModel { acct: b, profile: p, order: 1, signed_in: false, unlocked: false };
+    let mc = MemberModel { acct: c, profile: q, order: 2, signed_in: true, unlocked: true };
+    let apart = seq![ma, mc];
+    let alone = seq![ma];
+    let on = PoolModel { requester: a, members: seq![ma, mb], enabled: true };
+    assert(shares_profile(on.members, on.requester, 0, 1));
+    assert forall|i: int, j: int| #[trigger] shares_profile(apart, a, i, j) implies false by {}
+    assert forall|i: int, j: int| #[trigger] shares_profile(alone, a, i, j) implies false by {}
+}
+
+// trim trial: lemma_ks45_cases without the refutations
+proof fn lemma_ks45_cases_t0(a: AcctId, b: AcctId, c: AcctId, p: Seq<char>, q: Seq<char>)
+    requires
+        a != b,
+        a != c,
+        b != c,
+        p != q,
+    ensures
+        ({
+            let ma = MemberModel { acct: a, profile: p, order: 0, signed_in: true, unlocked: true };
+            let mb = MemberModel {
+                acct: b,
+                profile: p,
+                order: 1,
+                signed_in: false,
+                unlocked: false,
+            };
+            let mc = MemberModel { acct: c, profile: q, order: 2, signed_in: true, unlocked: true };
+            let on = PoolModel { requester: a, members: seq![ma, mb], enabled: true };
+            let off = PoolModel { requester: a, members: seq![ma, mb], enabled: false };
+            let apart = PoolModel { requester: a, members: seq![ma, mc], enabled: true };
+            let alone = PoolModel { requester: a, members: seq![ma], enabled: true };
+            &&& spec_reads_own(on, true)
+            &&& !spec_reads_own(on, false)
+            &&& !spec_reads_own(off, true)
+            &&& !spec_reads_own(apart, true)
+            &&& !spec_reads_own(alone, true)
+        }),
+{
+    let ma = MemberModel { acct: a, profile: p, order: 0, signed_in: true, unlocked: true };
+    let mb = MemberModel { acct: b, profile: p, order: 1, signed_in: false, unlocked: false };
+    let mc = MemberModel { acct: c, profile: q, order: 2, signed_in: true, unlocked: true };
+    let apart = seq![ma, mc];
+    let alone = seq![ma];
+    let on = PoolModel { requester: a, members: seq![ma, mb], enabled: true };
+    assert(shares_profile(on.members, on.requester, 0, 1));
 }
 
 } // verus!

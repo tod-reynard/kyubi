@@ -850,11 +850,12 @@ proof fn lemma_span_start(s: Seq<u8>, known: Seq<Seq<u8>>, spans: Seq<SpanModel>
         !is_span_end(s[spans[k].start]),
         starts_free(s, spans[k].start) || starts_name(s, known, spans[k].start),
 {
-    let m = spans[k];
-    let fresh = fresh_at(spans, 0, false, m.start);
-    assert(next_match(s, known, m.start, fresh) == Some(m));
-    lemma_next_match_some(s, known, m.start, fresh);
-    lemma_match_start(s, known, m.start, m.end, m.kind, fresh);
+    let span = spans[k];
+    let fresh = fresh_at(spans, 0, false, span.start);
+    assert(grown(s, known, span, fresh));
+    lemma_next_match_some(s, known, span.start, fresh);
+    let m = next_match(s, known, span.start, fresh)->0;
+    lemma_match_start(s, known, span.start, m.end, m.kind, fresh);
 }
 
 /// No match starts at an input position outside every span.
@@ -1085,12 +1086,15 @@ proof fn lemma_no_secret(
         lemma_no_plain(s, known, spans, o, g, a, b, a + 6, Kind::Secret);
     } else {
         let v = choose|v: int| auth_value_at(w, v);
+        let c = choose|c: int| #[trigger] auth_colon_at(w, c, v);
         assert(w[7] == o[a + 7]);
         assert forall|t: int| a <= t < b implies #[trigger] o[t] != b'<' && o[t] != b'>' by {
             let u = t - a;
             assert(w[u] == o[t]);
-            if 14 <= u < v {
-                assert(w[u] == b' ');
+            if 13 <= u < c {
+                assert(is_name_close(w[u]));
+            } else if c < u < v {
+                assert(is_ows(w[u]));
             } else if u >= v {
                 assert(is_auth_byte(w[u]));
             }

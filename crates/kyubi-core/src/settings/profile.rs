@@ -311,6 +311,27 @@ fn names_contain(names: &Vec<String>, name: &str) -> (found: bool)
     false
 }
 
+/// Whether `name` is the profile `default` ([`DEFAULT_PROFILE`]).
+fn is_default(name: &str) -> (yes: bool)
+    ensures
+        yes == (name@ == default_name()),
+{
+    proof {
+        reveal_strlit("default");
+        assert("default"@ =~= default_name());
+    }
+    str_eq(name, "default")
+}
+
+/// Whether a profile of that name exists: it is declared, or it is
+/// `default`.
+fn profile_exists(profiles: &[ProfileDecl], name: &str) -> (found: bool)
+    ensures
+        found == exists_profile(profiles_model(profiles@), name@),
+{
+    find_decl(profiles, name).is_some() || is_default(name)
+}
+
 /// SR-16. Computes the profile chain of the active profile from each
 /// profile's `extends` name. The chain runs from its root to the active
 /// profile, which is its last entry. It repeats no profile, has at most 8
@@ -323,9 +344,6 @@ pub fn profile_chain(profiles: &[ProfileDecl], active: &str) -> (chain: Vec<Stri
     ensures
         names_model(chain@) == spec_profile_chain(profiles_model(profiles@), active@),
 {
-    // S-3 (D71): this body predates the frozen spec and follows the
-    // `extends` of `default`, which the contract refuses. The verus-prover
-    // rewrites it.
     let ghost model = profiles_model(profiles@);
     let ghost target = climb(model, seq![active@]);
     let mut up: Vec<String> = Vec::new();
@@ -352,33 +370,37 @@ pub fn profile_chain(profiles: &[ProfileDecl], active: &str) -> (chain: Vec<Stri
         proof {
             assert(names.last() == last@);
         }
-        match find_decl(profiles, last) {
-            None => {
-                done = true;
-            },
-            Some(at) => {
-                proof {
-                    assert(model[at as int] == profiles@[at as int]@);
-                }
-                match &profiles[at].extends {
-                    None => {
-                        done = true;
-                    },
-                    Some(base) => {
-                        if names_contain(&up, base.as_str()) || find_decl(
-                            profiles,
-                            base.as_str(),
-                        ).is_none() {
+        if is_default(last) {
+            done = true;
+        } else {
+            match find_decl(profiles, last) {
+                None => {
+                    done = true;
+                },
+                Some(at) => {
+                    proof {
+                        assert(model[at as int] == profiles@[at as int]@);
+                    }
+                    match &profiles[at].extends {
+                        None => {
                             done = true;
-                        } else {
-                            up.push(base.clone());
-                            proof {
-                                assert(names_model(up@) =~= names.push(base@));
+                        },
+                        Some(base) => {
+                            if names_contain(&up, base.as_str()) || !profile_exists(
+                                profiles,
+                                base.as_str(),
+                            ) {
+                                done = true;
+                            } else {
+                                up.push(base.clone());
+                                proof {
+                                    assert(names_model(up@) =~= names.push(base@));
+                                }
                             }
-                        }
-                    },
-                }
-            },
+                        },
+                    }
+                },
+            }
         }
     }
     let mut chain: Vec<String> = Vec::new();
@@ -415,12 +437,37 @@ pub fn profile_chain_cut(profiles: &[ProfileDecl], active: &str) -> (cut: Option
             spec_profile_chain(profiles_model(profiles@), active@)[0],
         ) is None,
 {
-    // A stub (D71): the verus-prover writes the body. It reports no cut,
-    // which the contract refuses for every chain whose root names a base.
-    // It reads its arguments so that the build without Verus has none
-    // unused.
-    let _ = (profiles, active);
-    None
+    let chain = profile_chain(profiles, active);
+    let ghost model = profiles_model(profiles@);
+    proof {
+        lemma_sr16_profile_chain(model, active@);
+    }
+    let root = chain[0].as_str();
+    proof {
+        assert(names_model(chain@)[0] == root@);
+    }
+    match find_decl(profiles, root) {
+        None => None,
+        Some(at) => {
+            proof {
+                assert(model[at as int] == profiles@[at as int]@);
+            }
+            match &profiles[at].extends {
+                None => None,
+                Some(base) => {
+                    if is_default(root) {
+                        Some(ProfileCut::DefaultExtends)
+                    } else if names_contain(&chain, base.as_str()) {
+                        Some(ProfileCut::Repeated)
+                    } else if !profile_exists(profiles, base.as_str()) {
+                        Some(ProfileCut::Missing)
+                    } else {
+                        Some(ProfileCut::TooLong)
+                    }
+                },
+            }
+        },
+    }
 }
 
 /// SR-16. Picks the source of a window's profile from which of its four
@@ -462,12 +509,15 @@ spec fn linked(profiles: Seq<ProfileModel>, up: Seq<Seq<char>>) -> bool {
         0 <= i && i + 1 < up.len() ==> base_of(profiles, #[trigger] up[i]) == Some(up[i + 1])
 }
 
-/// What the climb gives.
+/// What the climb gives: `default` only at its top, and a stop at the
+/// eighth profile, at `default`, or at a base that is missing, repeated or
+/// absent.
 proof fn lemma_climb(profiles: Seq<ProfileModel>, up: Seq<Seq<char>>)
     requires
         1 <= up.len() <= 8,
         up.no_duplicates(),
         linked(profiles, up),
+        forall|j: int| 0 <= j < up.len() - 1 ==> #[trigger] up[j] != default_name(),
     ensures
         ({
             let r = climb(profiles, up);
@@ -475,19 +525,24 @@ proof fn lemma_climb(profiles: Seq<ProfileModel>, up: Seq<Seq<char>>)
             &&& r[0] == up[0]
             &&& r.no_duplicates()
             &&& linked(profiles, r)
-            &&& r.len() == 8 || match base_of(profiles, r.last()) {
+            &&& forall|j: int| 0 <= j < r.len() - 1 ==> #[trigger] r[j] != default_name()
+            &&& r.len() == 8 || r.last() == default_name() || match base_of(profiles, r.last()) {
                 None => true,
-                Some(base) => r.contains(base) || !declared(profiles, base),
+                Some(base) => r.contains(base) || !exists_profile(profiles, base),
             }
         }),
     decreases 8 - up.len(),
 {
-    if up.len() < 8 {
+    if up.len() < 8 && up.last() != default_name() {
         match base_of(profiles, up.last()) {
             None => {},
             Some(base) => {
-                if !up.contains(base) && declared(profiles, base) {
+                if !up.contains(base) && exists_profile(profiles, base) {
                     let next = up.push(base);
+                    assert forall|j: int| 0 <= j < next.len() - 1 implies #[trigger] next[j]
+                        != default_name() by {
+                        assert(next[j] == up[j]);
+                    }
                     assert forall|i: int, j: int|
                         0 <= i < next.len() && 0 <= j < next.len() && i != j implies next[i]
                         != next[j] by {
@@ -559,6 +614,9 @@ pub proof fn lemma_sr16_profile_chain(profiles: Seq<ProfileModel>, active: Seq<c
     ) == Some(chain[i]) by {
         assert(chain[i + 1] == up[n - 2 - i]);
         assert(chain[i] == up[n - 2 - i + 1]);
+    }
+    assert forall|i: int| 0 < i < chain.len() implies #[trigger] chain[i] != default_name() by {
+        assert(chain[i] == up[n - 1 - i]);
     }
     match base_of(profiles, up.last()) {
         None => {},
@@ -650,6 +708,96 @@ pub proof fn lemma_sr16_default_has_no_base()
             &&& spec_profile_cut(seq![profiles[2]], work) is None
         }),
 {
+    let default = default_name();
+    let private = seq!['p', 'r', 'i', 'v', 'a', 't', 'e'];
+    let work = seq!['w', 'o', 'r', 'k'];
+    let a = seq!['a'];
+    let b = seq!['b'];
+    let c = seq!['c'];
+    let z = seq!['z'];
+    let profiles = seq![
+        ProfileModel { name: default, extends: Some(private) },
+        ProfileModel { name: private, extends: None },
+        ProfileModel { name: work, extends: Some(default) },
+        ProfileModel { name: a, extends: Some(b) },
+        ProfileModel { name: b, extends: Some(a) },
+        ProfileModel { name: c, extends: Some(z) },
+    ];
+    // The names start with different letters, so no two are equal.
+    assert(default[0] == 'd');
+    assert(private[0] == 'p');
+    assert(work[0] == 'w');
+    assert(a[0] == 'a');
+    assert(b[0] == 'b');
+    assert(c[0] == 'c');
+    assert(z[0] == 'z');
+    lemma_decl_in_six(profiles, default, 0);
+    lemma_decl_in_six(profiles, private, 1);
+    lemma_decl_in_six(profiles, work, 2);
+    lemma_decl_in_six(profiles, a, 3);
+    lemma_decl_in_six(profiles, b, 4);
+    lemma_decl_in_six(profiles, c, 5);
+    lemma_decl_in_six(profiles, z, 6);
+    // `default`: a root whatever its file says.
+    assert(climb(profiles, seq![default]) == seq![default]);
+    assert(reversed(seq![default]) =~= seq![default]);
+    // `work` sits on `default`, which is not followed.
+    let work_up = seq![work].push(default);
+    assert(!seq![work].contains(default));
+    assert(climb(profiles, work_up) == work_up);
+    assert(climb(profiles, seq![work]) == work_up);
+    assert(reversed(work_up) =~= seq![default, work]);
+    // `private` names no base.
+    assert(climb(profiles, seq![private]) == seq![private]);
+    assert(reversed(seq![private]) =~= seq![private]);
+    // `a` and `b` form a cycle.
+    let a_up = seq![a].push(b);
+    assert(!seq![a].contains(b));
+    assert(a_up[0] == a);
+    assert(a_up.contains(a));
+    assert(climb(profiles, a_up) == a_up);
+    assert(climb(profiles, seq![a]) == a_up);
+    assert(reversed(a_up) =~= seq![b, a]);
+    assert(seq![b, a][1] == a);
+    assert(seq![b, a].contains(a));
+    // `c` names a base that does not exist.
+    assert(!seq![c].contains(z));
+    assert(climb(profiles, seq![c]) == seq![c]);
+    assert(reversed(seq![c]) =~= seq![c]);
+    // Without a declaration of `default`, `work` still sits on it.
+    let alone = seq![profiles[2]];
+    lemma_decl_index_is(alone, work, 0);
+    lemma_decl_index_is(alone, default, 1);
+    assert(climb(alone, work_up) == work_up);
+    assert(climb(alone, seq![work]) == work_up);
+}
+
+/// `decl_index` in a list of six declarations, at the first declaration of
+/// the name or at 6 when there is none.
+proof fn lemma_decl_in_six(profiles: Seq<ProfileModel>, name: Seq<char>, at: int)
+    requires
+        profiles.len() == 6,
+        0 <= at <= 6,
+        at < 6 ==> profiles[at].name == name,
+        at > 0 ==> profiles[0].name != name,
+        at > 1 ==> profiles[1].name != name,
+        at > 2 ==> profiles[2].name != name,
+        at > 3 ==> profiles[3].name != name,
+        at > 4 ==> profiles[4].name != name,
+        at > 5 ==> profiles[5].name != name,
+    ensures
+        decl_index(profiles, name) == at,
+{
+    assert forall|m: int| 0 <= m < at implies (#[trigger] profiles[m]).name != name by {
+        if m == 0 {
+        } else if m == 1 {
+        } else if m == 2 {
+        } else if m == 3 {
+        } else if m == 4 {
+        } else {
+        }
+    }
+    lemma_decl_index_is(profiles, name, at);
 }
 
 /// SR-16. What a cut says of the chain: there is none exactly when the root
@@ -674,6 +822,7 @@ pub proof fn lemma_sr16_profile_cut(profiles: Seq<ProfileModel>, active: Seq<cha
             ) && !chain.contains(base->0)
         }),
 {
+    lemma_sr16_profile_chain(profiles, active);
 }
 
 } // verus!

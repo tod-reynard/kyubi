@@ -1226,6 +1226,745 @@ What M6 built is under Done. What is left of the rules in
   when each is corrected and proved, or the design is changed to match
   it with the owner's word.
 
+  Specified again and frozen on 2026-12-19, audit and proof owed (ledger
+  entries of that day): R-1, R-2 and R-3 as LR-11, LR-10 and LR-12 of
+  the redactor; RT-1, RT-2 and RT-6 as HS-9 and the amended HS-4, HS-8
+  and HS-2; S-3, S-5 and S-11 as the amended SR-16, SR-8 and SR-17, with
+  `profile_chain_cut` for the `extends-chain` diagnostic and the
+  `clamped_by` half of S-5 put to the owner as
+  [Q368](docs/open-questions.md#for-the-user); KT-2 as the amended KT-15
+  and the design's account of GPUI's pending flag corrected, KT-5 kept
+  as a reading until [Q366](docs/open-questions.md#for-the-user); and
+  G-1 as the amended EF-1 to EF-3. Owner questions raised with them:
+  [Q366, Q367, Q368 and Q369](docs/open-questions.md#for-the-user).
+  Frozen the same day, in a second commit: C-1 and C-2 as the amended
+  TL-11, TL-19 and TL-20 of the timeline list (a page is asked while
+  fewer than ten rows the selection may rest on stand before the first
+  row on screen or the selected row, read from the list at each step;
+  [Q370](docs/open-questions.md#for-the-user)); P-2 as the restated AN-9
+  of the announcer (the core decides the anchors from what each held row
+  is, replays the batch over the rows held, and hears a message of
+  another user, of a key not seen before, that lands after a held anchor
+  and before none; the shell converts its rows, diffs and key moves; the
+  corner of a view with no event is
+  [Q376](docs/open-questions.md#for-the-user)); K-2 and K-3 as the
+  amended KS-30, KS-32, KS-33 and KS-37 and the new KS-43 to KS-45 of
+  the key pool (a sight takes the own client's answer and an unknown one
+  spends nothing; the row functions take `OwnDecryption`;
+  `reread_targets` over `TakenRow`s; the `OwnRecord` of each row taken;
+  the own read under an `OwnReadPermit`), amended the same day after the
+  verus-auditor's audit, re-audit and delta audit, with the SDK
+  assumption put as
+  [Q371](docs/open-questions.md#settled-by-a-test-or-prototype), the
+  unknown-index case as [Q377](docs/open-questions.md#for-the-user) and
+  the own read as [Q379](docs/open-questions.md#for-the-user)
+  ([D114](docs/architecture.md#decision-records)); V-1 and V-3 as the
+  amended AS-11 and AS-6 of the account state
+  ([Q372](docs/open-questions.md#for-the-user)); and L2-5 and L2-6 as
+  the amended LT-37 and LT-23 of the layout, with L2-5's second trigger
+  put to the owner as [Q373](docs/open-questions.md#for-the-user). The
+  timeline list, the announcer and the key pool change what their shell
+  callers pass; those calls land with the proofs.
+
+  Proved on 2026-12-19, each after the verus-auditor's audits of its
+  frozen spec (the ledger's entries of that day): R-1 to R-3, RT-1, RT-2
+  and RT-6, S-3, S-5 and S-11, G-1, KT-2 (KT-15 amended a fifth time in
+  `1e7087d96` and proved in `5c558ec8a`; KT-5 kept as a reading until
+  Q366), C-1 and C-2, P-2 (`1fe7ea2f4`), K-2 and K-3 (`c0fcf3e43`, run
+  50462973888), V-1 and V-3, and L2-5 and L2-6. The shell callers that
+  change: the timeline list's in `78b3b91eb`, `4879bf6a3` and
+  `b545e02f3`, the announcer's in `4c6bebe74`, and the key pool's in
+  `9632e752b` and `4ad690576`, whose open parts are its own item. Left
+  before this item is done: the second checks that are missing or
+  partial, each an item of its own (LR-10 to LR-12's property tests, the
+  rich-text sanitizer's shell tests (1) and (2), the settings resolver's
+  random comparison, the timeline filter's second check, the conflict
+  findings' test against its mutants, the timeline list's property
+  tests, the key pool's own-answer test, and the property tests of a
+  restored session's focus and the docks under a zoom); the owner's
+  answers to the questions raised with them (Q366 to Q381); and the
+  landing on `origin/master`.
+
+- [ ] Property tests for LR-10 to LR-12 of the log redactor (no match is
+      cut, encoded aliases, `Authorization` spellings;
+      [verification.md §6](docs/verification.md#6-log-redactor),
+      specified 2026-12-19). The spec has no check apart from its author
+      (D77). Tests beside the logging layer (`crates/kyubi/src/logs/`),
+      written by neither Verus role from D33, privacy-and-security.md
+      and the audit's inputs (batch
+      [R](docs/audits/2026-12-16-core-specs/R.md)), not from the spec
+      functions: values where a secret, an `mxc` URI or another ID
+      starts inside an ID or a capped opaque span and ends after it,
+      chains of such matches, a match that starts exactly where another
+      ends; encoded aliases with each byte ruma's
+      `PATH_PERCENT_ENCODE_SET` leaves raw; the header as a request
+      writes it with spaces and tabs, as http's `HeaderMap` `Debug`
+      prints it, as JSON, and quoted again. Each expected output is
+      worked out with the standard library, and no byte of a seeded
+      secret or ID survives. Done when the tests exist and pass on the
+      proved body.
+
+- [ ] A benchmark of the log redactor's running time
+      ([verification.md §6](docs/verification.md#6-log-redactor),
+      *Not proved*). Verus proves that `find` and `apply` end, not how
+      long they take, and the logging layer calls them on every value of
+      every record, at sizes the SDK chooses. LR-10 (2026-12-19) grows a
+      span over every match that starts inside it; a body that looks
+      again for the longest match at each byte inside a span is
+      quadratic. No benchmark exists (checked 2026-12-19). Wanted: a
+      benchmark of `find` and `apply` together, run on CI on demand,
+      over values of 1 KiB, 64 KiB and 1 MiB in these shapes: `%40`
+      repeated and then `/x`; `$` or `!` every few bytes with no space;
+      chains of opaque IDs each starting inside the last; one long
+      `Authorization` line; ordinary log text with a few IDs; and a
+      value with no match at all. Done when it exists, its results are
+      recorded with their date and machine class, and the worst case at
+      1 MiB stays within a stated bound (proposed: linear in the value,
+      under 50 ms on CI's Linux runner), or a TODO item names the body
+      that misses it. The body proved on 2026-12-19 keeps each byte
+      class's last run and was timed once by its prover on CI's Linux
+      runner (release build, runs 50449944906 and 50450169533, not
+      kept): linear on the measured worst cases (3 MB of `%40` and then
+      `/x` about 57 ms, `$` repeated about 262 ms), where the earlier
+      body took 847 ms on 100 kB of `%40`. Nothing guards it until the
+      benchmark exists.
+
+- [ ] **Shell tests for HS-9, the new HS-8 and a code's class list
+      (component 16, amended 2026-12-19).** The spec of the rich-text
+      sanitizer changed for the audit's RT-1, RT-2 and RT-6
+      (verification.md, 16. Rich-text sanitizer, "Amended 2026-12-19").
+      Its second check in `kyubi-ui` is partial, and three of its tests
+      encode the old rules. Outcome: written from ui-and-keyboard.md
+      (Rich text) by an agent that has not read `rich_text.rs`'s
+      specification functions: (1) a spoiler nested 32 and 40 levels
+      deep, through html5ever and `sanitize`, is a spoiler node holding
+      its text, and the row's label, snapshot text and `>` quote say
+      "(spoiler)" for it; (2) `<p></p>`,
+      `<p><img src="https://..."></p>`, `<p> </p>` and `<br>` alone show
+      `body` (or "Message with a spoiler", or the generic fallback's
+      "Formatted text with nothing to show"), and `<hr>` alone or an
+      `mxc://` image alone does not; (3) `language-rust hljs` and
+      `hljs language-rust` give `code(rust)`; and the old expectations
+      changed with the proof:
+      `rich_text_tests::nesting_stops_at_the_limit` (deepest 31 for
+      nested `b`, not 32), `hostile_and_unbalanced_input_is_taken`
+      (`31 + 1 + 31` tokens), and the class table's
+      `("language-a b", "code[x]")` (now `code(a)[x]`). Done when the
+      tests exist, pass on CI against the proved body, and the row in
+      *Property tests in the shell* names them. Partly done on
+      2026-12-19 (`d91f6fdcc`, `rich_text_tests`, 14 tests passed in CI
+      run 50453622809 on the proved body): (3) with four more class
+      lists, the three old expectations, and a spoiler under forty
+      levels of `b`, and five spoilers deep, through `sanitize`
+      (`a_spoiler_keeps_the_last_level`). Left: (1) through html5ever
+      and the row's label, snapshot text and `>` quote, and (2).
+
+- [ ] A link inside a masked spoiler is opened before the reveal (bug
+      B38; found by the verus-auditor's audit of component 16 on
+      2026-12-19, from the sources, not run). ui-and-keyboard.md (Rich
+      text, Spoilers): "a click on masked text reveals that message's; a
+      link inside a masked spoiler takes no click until it is revealed".
+      In `crates/kyubi-ui/src/workspace/rich_rows.rs`, `render_body`
+      passes `InteractiveText::on_click` a masked row's spoiler ranges
+      before its link ranges and relies on the first range taking the
+      click, but `gpui-pre` 0.3.14 calls the listener for every range
+      that holds both the mouse-down and the mouse-up
+      (`src/elements/text.rs` 1032-1039), so one click dispatches both
+      `ToggleSpoilers` and `OpenLink`: a Matrix link opens at once, a
+      web link raises the question that shows its full URL. `find_link`
+      (`o`, `kyubi-ctl do timeline::OpenLink`) takes `rich.links` by
+      index and never asks whether the link lies in a masked spoiler.
+      The sanitizer's output nests the link inside the spoiler node
+      (HS-9); `prepare_tokens` loses that when it flattens the links.
+      The design names the click only; refusing `o` too is the reading
+      that keeps hidden text hidden. Outcome: a masked row gives
+      `on_click` no link range inside a masked spoiler, and `find_link`
+      refuses such a link until the row is revealed. Done when a view
+      test clicks a link inside a masked spoiler and sees only the
+      reveal, a second click opens the link, and `o` on the masked row
+      refuses.
+
+- [ ] The settings resolver's second check after S-3, S-5 and S-11
+      ([verification.md, Property tests in the shell](docs/verification.md#property-tests-in-the-shell),
+      row "Settings resolver"). Written from configuration.md, by an
+      agent that has not read the spec functions: example 1's winner is
+      the profile and example 3's (public room) the `[public]` block; a
+      `subset` setting whose narrower layer holds the same members in
+      another order is not "limited"; a sync merge of such a set is no
+      conflict (when settings sync has a caller); a `default` profile
+      file with `extends` resolves as if it had none, and a profile
+      extending `default` sits on it; a `default` that no file declares
+      still exists; and, for
+      [Q368](docs/open-questions.md#for-the-user), the inspection of
+      configuration.md's example 1 marks the profile as the winner that
+      limits the value and the account as limited, and a looser value
+      stays limited when a later layer tightens further
+      (`encryption.receive_from`: application `cross-signed-or-legacy`,
+      profile `any-device`, account `cross-signed`). The random
+      comparison against a reference resolver written from
+      configuration.md's prose, which the row promises, does not exist.
+      Done when the examples pass against the proved core and the random
+      comparison runs in `kyubi-settings`' tests.
+
+      Partly done on 2026-12-19: `9da61713b` rewrote
+      `crates/kyubi-settings/tests/resolve.rs` to configuration.md's
+      worked examples and the spec's readings (the store maps the core's
+      `Role::Winner { .. }` to its own `Winner`), and its 25 `resolve::`
+      tests pass on the proved core (CI run 50459144714). Left: the
+      random comparison; and, once Q368 is answered, the winner's flag in
+      the store's `Role`, what the settings editor lists under "Limited
+      by", and the doc "Layers that made the value safer or clamped it"
+      of `limited_by` in `kyubi-automation-proto` (`src/lib.rs`) and in
+      `kyubi-ui`'s `snapshot.rs`, which still describes the old rule.
+      Changing the protocol's doc moves its pinned schema snapshot and
+      `PROTOCOL_VERSION`, so it waits for Q368's answer rather than
+      changing twice.
+
+- [ ] A set setting declared `replace` without a set order compares by
+      order in `inspect` and the sync merge
+      ([verification.md §2](docs/verification.md#2-settings-resolver),
+      readings of 2026-12-19; the audit of the frozen spec, finding 4).
+      configuration.md lets a set that narrower scopes must shrink be
+      declared `replace`, but `SettingMeta` does not say that a value
+      type is a set, so `same_value` treats it as an ordered list: the
+      same members in another order count as limiting and as a sync
+      conflict. No such setting is registered (2026-12-19). Done when
+      `SettingMeta` carries whether the type is a set, the registry's
+      derive and `convert::meta` fill it, and `set_valued` reads it, or
+      when the registry forbids such a setting.
+
+- [ ] The conflict findings' test after the amendment of 2026-12-19, by
+  neither Verus role. KT-15 and KT-17 were amended on 2026-12-19 (KT-2
+  of the [audit of 2026-12-16](docs/audits/2026-12-16-core-specs/KT.md)
+  and three audits of the amendment;
+  [verification.md §15](docs/verification.md#15-keyboard-tools)): an
+  ambiguity is found whichever of the short and the long binding was
+  bound first; where GPUI's flag alone shows it (no longer binding bound
+  after the first match), its owner and the binding it names come from
+  `extending`; and a `false` or `unbind` entry, and a binding one
+  disables wherever it applies, are not bindings no view handles.
+  `Probe` gained `complete` and `extending` (in the keymap's order), and
+  `BindingSeen` gained `disables`.
+  `crates/kyubi-ui/src/conflict_tests.rs` still states the rule as
+  frozen on 2026-12-07: its oracle `wanted` makes an ambiguity only when
+  `probe.pending` (line 85) and reports every binding no probe handles,
+  and the situation near line 427 expects no finding where the amended
+  rule gives an error. Rewrite it, by an agent that has read neither the
+  KT-15 and KT-17 specification functions and lemmas nor the old oracle,
+  from [ui-and-keyboard.md](docs/ui-and-keyboard.md#conflict-detection)
+  (step 2 and the table) and GPUI itself: (a) The exhaustive runs vary
+  `disables` on each binding and give each probe `complete` and
+  `extending` lists as well as `matched`, `pending` and `longer`,
+  including a place the keymap does not hold in each list, and two
+  places of different owners in `extending`. (b) KT-17 is tried with two
+  probes at once, so that a binding disabled in one stack and matched,
+  handled or not, in the other is covered. (c) The oracle is stated in
+  another form than the specification, preferably from small real
+  `gpui::Keymap`s: keystrokes `g`, `g g` and `g x`; two depths of
+  context; the four layers with their `KeyBindingMetaIndex` as the
+  loader tags them; `NoAction` (`false`) and `Unbind` entries, including
+  an `Unbind` that names another action. The probes come from the
+  library calls (`bindings_for_input`,
+  `possible_next_bindings_for_input`, `Keymap::bindings()` with
+  `match_keystrokes` and `depth_of`), and the wanted findings from facts
+  at the keymap's level (which binding typing the short sequence runs at
+  once, which waits a second, which longer binding is unreachable, which
+  binding set the wait, which binding runs nowhere), not from the
+  probe's fields. (d) Named situations with literal expected findings:
+          - `g` and `g g` in both orders, kyubi's and the user's (the
+      situation near line 427, whose `none` becomes an error);
+          - over a default `q`, and over the component library's `q`,
+      the user's `"q x": false` deeper bound before `"q x"`
+      shallower (the flag set, `q x` disabled at its full length:
+      the user's warning, naming `q x`), and the reverse order of
+      the two entries (the flag cleared: no finding);
+          - the component library's `g` and `g g` with the user's
+      `"g x"` shallow and `"g x": false` deeper after it (the
+      component library's `g g` sets the flag, the user's `g x`
+      is dead: no finding);
+          - the component library's `g g` bound before its `g`, with the
+      user's `"g x": false` deeper and `"g x"` shallower (the
+      user's `g x` sets the flag: the user's warning, naming
+      `g x`);
+          - over the component library's `q`, a module's `"q y": false`
+      deeper and `"q y"` shallower and the user's `"q x": false`
+      deeper and `"q x"` shallower (the user's warning, naming
+      `q x`), and without the user's entries (kyubi's error,
+      naming `q y`);
+          - a later shallow `false` over a deeper long binding (the long
+      binding unreachable: a finding);
+          - an `Unbind` of another action on the long keys (the flag
+      cleared, the long binding still runs at full length: a
+      finding);
+          - a default disabled everywhere it applies (none); the `false`
+      entry itself (none); a default disabled in one stack and
+      unhandled in another (a warning, under Q375's answer (a)),
+      and handled in another (none); a binding bound in no stack
+      (a warning); a component library binding alone (none).
+      (e) Conversion invariants of the shell, checked on every probe the
+      real keymaps give: `longer` within `extending`, `matched`
+      within `complete`, `complete` and `extending` in the keymap's
+      order, no place with `disables` set in any list, every place
+      below `bindings.len()`.
+      Must land with the proof of the amended KT-15 and KT-17, or `just
+      land` fails on the old test. Done when the test passes on the
+      proved body and fails on each of: the body as proved on
+      2026-12-07; an owner that ignores `extending`; `extending`
+      making a prefix by itself; `extending` counted toward the owner
+      whenever the sequence is a prefix (planned mutant 12); `other`
+      left `None` where the flag alone shows the ambiguity (14);
+      `other` the first place of `extending` whoever's (15); the
+      flag-only gate reading any held place of `longer` (16);
+      `extending` bound before the winner counted for the owner and
+      `other` (20, the rule of `ddaf2e447`); disabled judged per probe
+      (a binding disabled in any one stack never
+      reported); disabled that ignores `complete` (every binding no
+      probe handles reported); and `disables` ignored (a `false` entry
+      reported).
+      The test was rewritten (`48a402a5b` to `dd95c10c6`). Against the body
+      proved from `ddaf2e447` it fails on
+      `a_binding_bound_before_the_winner_keeps_no_wait` and on four real
+      keymaps where `other` names a place bound before the winner (CI
+      run 50467188664); KT-15 was amended again on 2026-12-19 to the
+      test's reading (`1e7087d96`, B50). Partly done on 2026-12-19: on
+      the re-proved body (`5c558ec8a`) all 12 tests pass (run
+      50469268621). Left: the failures on the planned mutants other
+      than (20), which no run has shown; and, in the item below, the
+      fourth audit's finding 5 and the fifth audit's finding 1, by which
+      a larger or reseeded real-keymap sample is likely to fail.
+
+- [ ] The keymap conflict findings' fourth audit, left open. The
+  verus-auditor (`claude-fable-5-2`, `high`) audited the delta of
+  `ddaf2e447` (KT-15's flag-only gate on longer bindings bound after the
+  match) beside the proof; the coordinator had the spec proved as frozen
+  there and kept these findings for a later round of the verus-specifier
+  ([verification.md §15](docs/verification.md#15-keyboard-tools)). Their
+  reach today is nil: no multi-keystroke binding in gpui-component
+  0.11.0 or gpui-base 0.11.0, and the checker's shell is not built.
+      1. WRONG (narrow): a longer binding bound after the match, whose
+      flag a later `false` entry cleared, still hides the binding
+      that set the flag. Keymap: 0 the component library's `g`; 1 its
+      `g g`, deeper; 2 the user's `"g x": false`, deeper; 3 the
+      user's `g x`, shallower; 4 the user's `"g g": false`,
+      shallower. Probe: `matched [0]`, pending, `longer [1]`,
+      `extending [1, 3]`. The spec gives no finding; the design wants
+      the user's ambiguity, naming place 3. The probe cannot tell
+      this from probe 11's case (the same bindings and probe, with
+      places 2 and 4 other `false` entries): it lacks which places of
+      `extending` still hold the flag. Needs a new probe fact, or a
+      reading: open as [Q381](docs/open-questions.md#for-the-user).
+      The fifth audit (of `1e7087d96`, 2026-12-19) found its other
+      side, its finding 1 (WRONG, narrow, older than that change): a
+      binding of `extending` bound after the match, whose flag a
+      later `false` cleared, still takes the owner and `other`.
+      Keymap, stack `A > B`: 0 the component library's `g` in `A`; 1
+      the user's `g x` in `A`; 2 the user's `"g x": false` in `B`; 3
+      a module's `g x` in `A`. Probe: `matched [0]`, pending,
+      `longer []`, `extending [1, 3]`. The spec gives the user's
+      ambiguity naming 1; the design wants kyubi's, naming 3. Also
+      Q381's: the fifth audit's finding 2, probe 18's reading (a
+      flag-only finding of the user's names nothing when no binding
+      of the user's is bound after the first match; the other reading
+      names the first of the owner's in `longer`). 2. Taken (2 and 3:
+      amended and frozen on 2026-12-19 in `1e7087d96`, KT-15's
+      flag-only owner and `other` from the places of `extending`
+      bound after the first match; probes 15 to 18 of the value
+      lemma; proved in `5c558ec8a`). WEAK: in the flag-only case
+      `other` can name a binding bound before the first match: probe
+      12 with all four bindings the user's gives `Some(0)`, where
+      place 3 set the flag. Proposed: the owner's first place in
+      `extending` bound after `matched[0].binding`. 3. Taken. WEAK:
+      no value probe has two matches, so a body that takes the last
+      match passes all fifteen probes (a keymap that tells them
+      apart: the component library's `g` shallow at 0, `g g` at 1,
+      `g` deep at 2, the user's `"g x": false` deep at 3 and `g x`
+      shallow at 4; `matched [2, 0]`, pending, `longer [1]`,
+      `extending [1, 4]`: the first match gives the user's finding
+      naming 4, the last none); and none has two places of one owner
+      in `extending`, so "the last place" passes too (a module's
+      `q y` and `q z` pairs over the component library's `q`,
+      `extending [2, 4]`, expected `Some(2)`). 4. The shell paragraph
+      of "The keymap's conflict findings": the metas must not
+      increase along the binding order (the snapshot, the defaults,
+      the modules, the user's), not only "the user's 0 or none"; then
+      a deeper shipped `false` cannot take out a shallower binding of
+      the user's, which the design does not state. Mapping invariants
+      to add: no place twice in a list; `matched` and `longer` in
+      depth-descending, then place-descending order (`gpui-pre`
+      0.3.14 `src/keymap.rs` 216-218 and 329-331). 5. The test item
+      "The conflict findings' test after the amendment of
+      2026-12-19": require the oracle from real keymaps for KT-15
+      (not "preferably"); list the spec's known approximations as
+      expected divergences; bound the size (five entries at two
+      depths, or four at three); add planned mutants (17), (18) and
+      (19) to the done condition, and a situation with two complete
+      matches and two places of one owner; make the two situations
+      that end "a finding" concrete; and say that the test lands with
+      the proof while the metas come from the loader. 6. Q375's
+      answer (c) was vacuous as worded ("every stack in which a view
+      handles it is one the user disabled it in"). Reworded on
+      2026-12-19, with its meaning kept: a view handles the binding's
+      action in at least one stack where the binding is disabled; and
+      the core sees where a binding is disabled, not who disabled it.
+      Done. Notes on the planned mutants: slip (i) fails probes 11
+      and 12, not probe 1; mutant (17) with `>=` is equivalent on
+      real inputs. Waits for the owner's answers to
+      [Q375](docs/open-questions.md#for-the-user) and
+      [Q175](docs/open-questions.md#for-the-user) and
+      [Q381](docs/open-questions.md#for-the-user), or a later
+      specifier round. Done when findings 1, 4 and 5, and the fifth
+      audit's finding 1, are each answered by an amended and proved
+      spec, a recorded reading with its Q-number, or the owner's
+      word.
+
+- [ ] The timeline filter's second check for a `Hidden` entry of a type
+      another module registers (EF-1 as changed 2026-12-19 for audit
+      finding G-1), in `kyubi-matrix`'s `tests/filter.rs` or
+      `kyubi-feature-api`'s registry tests, written by neither Verus
+      role (D77), with expected values from features-and-mscs.md's deny
+      table and its startup check: the tables
+      `[(MessageLike, x, Hidden, 0), (MessageLike, x, Aggregation, 1)]`
+      (never admitted, under every gate) and
+      `[(State, y, Hidden, 0), (State, y, Item, 1)]` (claimed exactly
+      while module 1 is active), each in both orders, and the rebuild
+      answer when only module 0's or only module 1's gate changes. Done
+      when the tests exist and pass on the proved `claim_set` and
+      `rebuild_due`.
+
+- [ ] **The timeline's paging keys wait for the layout, and its two-account
+  test under a zoom** (split on 2026-12-19 from the done item "The
+  timeline panel reads its rows on screen from its list's latest
+  layout"; [verification.md §36](docs/verification.md#36-timeline-list),
+  TL-15 and reading 44). Two parts of that item wait on other work:
+  - the paging keys (`ctrl-d`, `ctrl-u`, `pagedown`, `pageup`) have no
+    actions yet ([Q272](docs/open-questions.md#for-the-user)); once they
+    have, a press while the list's record is stale waits for the next
+    layout and then calls `page_selection` with its screen, as `j` and
+    `k` do;
+  - the view test of two accounts' panels shown again by undoing a zoom
+    needs a zoom the shell draws: `render` walks the centre's tree
+    whatever `zoomed` says (the L2-6 render step of "The layout in the
+    shell, what the audit found"), so
+    `two_accounts_drawn_again_in_one_frame_ask_one_after_the_other`
+    collapses and restores both groups instead.
+
+  Done when a view test shows a paging key pressed in the frame after a
+  batch moving by the rows the next layout drew, and the two-account
+  test shows its panels again by undoing a zoom, the requests one after
+  the other at least one second apart.
+
+- [ ] **The timeline list's fan-out spans frames through one schedule in
+      the core.** The D90 review of the back-pagination shell
+      (2026-12-19) found that `send_asks` in
+      `kyubi-ui/src/workspace/timeline_list.rs` spaces only the requests
+      of one frame (B55): accounts whose panels cross the threshold in
+      different frames of one gesture ask at once, and a second
+      multi-account frame while a schedule waits starts a second
+      schedule. Outcome: one queue of turns for the workspace, held and
+      decided in `kyubi-core` (D15; accounts-and-crypto.md, Timing
+      linkage: the shell only waits for the durations the core returns):
+      a request caused by a layout step goes at once only when no other
+      account's is waiting or went within the maximum gap, and otherwise
+      takes a gap after the latest turn; reading 42 amended through the
+      verus-specifier, audited and proved. The same move takes the
+      review's other shell decisions into the core: `waits` (reading 44)
+      and when `laid_out` and `focused_laid_out` step (reading 41).
+      Tests to add with it (review finding 3): two accounts crossing in
+      different frames; a second multi-account frame during a schedule;
+      a panel closed between the frame and its turn sends nothing; an
+      event panel and a timeline panel of two accounts in one frame; the
+      first turn's gap held to the same floor as the second's (the test
+      holds it to 1 ms); and a seam for `random_seed()` so the refusal
+      with no randomness is tested. Also from the review: one definition
+      of `FAN_OUT_MIN_GAP_MS` and `FAN_OUT_MAX_GAP_MS` shared by this
+      shell and the key pool's, which each hold a private copy today
+      (finding 6); and whether a panel that is not drawn (a collapsed
+      group) has a screen at all, since it keeps answering with its last
+      one and can ask one page nobody sees (finding 5). Done when the
+      rule is proved, the shell calls it, the tests above pass on CI,
+      and B55 names the fix. Depends on Q378 for the bounds.
+
+- [ ] **The timeline list's property tests follow the amended TL-11,
+      TL-19 and TL-20.** Problem: `kyubi-matrix`'s
+      `tests/timeline_list.rs` and `tests/event_panel.rs` call
+      `watch.step(seen)` and build `NewerSeen { len, .. }`, and their
+      `near()` mirror rule counts mirror rows. Outcome: tests written
+      from the design (Back-pagination, the key table, D82, readings 33
+      to 37) by an agent that has not read the spec functions, with rows
+      the selection may not rest on mixed in. Done when they run on CI
+      against the proved watch.
+
+- [ ] **The event panel passes its rows to `NewerWatch::step` (TL-20).**
+      When the event panel calls the newer watch (nothing does yet), it
+      passes its rows with the kinds `workspace/focused.rs` draws them
+      by, and no longer a length. The place after its last row on screen
+      comes from its list's latest layout, as for its older rows
+      (verification.md §36, reading 38; `NewerSeen`'s doc since
+      2026-12-19), and it steps as reading 41 says, but not after an
+      answer. No caller is planned in this milestone.
+
+- [ ] The key pool passes the account's own answer (K-2, K-3; KS-30, KS-32,
+  KS-33, KS-37 and KS-43 to KS-45 as specified 2026-12-19, amended after
+  the verus-auditor's audit, re-audit and delta audit). Problem: the
+  asker spends a row at a sight whose reason it could not read (an
+  event-focused timeline's row is never asked for in the run), and a
+  pooled result stays shown after the account's own client refuses the
+  sender. Outcome, in `kyubi-matrix` (`key_pool.rs`, `account/actor.rs`,
+  `account/rows.rs`, `account/threads.rs`, `account/focused.rs`,
+  `pins.rs`, `reporting.rs`) and `kyubi-ui`
+  (`workspace/row_actions.rs`), as
+  [verification.md](docs/verification.md#3-key-pool-policy) states in
+  "For KS-30, KS-32, KS-33, KS-37 and KS-43 to KS-45 as specified on
+  2026-12-19":
+  - each seat subscribes `room_keys_received_stream` before it spawns
+    the asker; `keys_live` is true from a call that gave a stream until
+    that stream ends;
+  - every decryption in the account's own client is one function, taking
+    an `OwnReadPermit` from `own_read(facts, room, keys_live)` by value,
+    that runs `decrypt_event` on the row's timeline item's
+    `original_json()` ([D114](docs/architecture.md#decision-records), if
+    the owner accepts it: [Q379](docs/open-questions.md#for-the-user));
+    `clippy.toml`'s reason and implementation/rust.md's sanctioned site
+    change as D114 says;
+  - at a sight the asker asks `SeenRows::holds`; for a row it does not
+    hold it passes `sight`, under a permit, the read's answer
+    (`Decrypted`, `Failed(reason)` by `utd_reason`, `Failed(Other)` for
+    a non-Megolm row, `Unknown` for a read that failed); with no permit,
+    what the client already holds: `Failed` of the event cache's stored
+    reason for a row it holds undecryptable, `Decrypted` for one it
+    holds decrypted, and for a row the cache does not hold
+    `Failed(MissingSession)` when
+    `Room::get_encryption_info(session_id, sender)` gives `None`,
+    `Unknown` when it gives `Some`; KS-42's `row_seen` gets the same
+    answer's reason and `sight`'s answer;
+  - on `true` the pool keeps the row with `OwnRecord::taken()`, then
+    reads the answer again under a permit from the record's `epoch()`
+    and gives it to `answered`, beginning the ask on `true`; with no
+    permit it reads nothing;
+  - `Row` keeps the `OwnRecord` in place of `own_undecryptable` and
+    passes its `own()` to `row_pending`, `RowAsk::next` and
+    `keeps_result`; `Ask::Decrypted` calls `shown()`; after every record
+    change, and before recording a result that comes back, the pool asks
+    `keeps_result` and drops the plaintext on `false`;
+  - item-based callers of `row_standing`, `row_pending` and
+    `row_provenance` pass `Decrypted` for an item that is not
+    undecryptable, the record's `own()` for a taken row and `Unknown`
+    otherwise; `rows.rs` shows an undecryptable item standing as `Own`
+    as `RowContent::Undecryptable` with no mark;
+  - on every batch of the stream the pool, under its lock, asks
+    `reread_targets` with `lagged = false` over its `TakenRow`s, and
+    with `lagged = true` on a lag of the stream and whenever
+    `own_read`'s answer for the account changes between none and a
+    permit (the stream subscribed or ended, `key_pool.enabled` turned on
+    or off for the profile, the account's only other account of the
+    profile registered or the last removed; a third account joining is
+    no lag); in the same step it calls `key_came` and `keeps_result` on
+    each row named; then, under a permit, it reads each named row from
+    the new epoch and gives the answer to `answered` (`Unknown` for a
+    failed read); when a permit can be had again after none, the
+    account's forwarders report every undecryptable item of its open
+    timelines again;
+  - the reads that one change starts for several accounts go out one
+    account at a time, in `fan_out_schedule`'s order with a fresh seed
+    per account, each account's after its own gap (D11; gap bounds
+    [Q378](docs/open-questions.md#for-the-user)); a lag of one account
+    and a batch of keys read at once.
+
+  Must land as the second commit of `just land --first <frozen spec>`,
+  since the spec commit alone does not compile the shell. Done when: the
+  shell does this, the verus-prover has proved the frozen spec, and
+  integration tests show (a) a row first reported from an event-focused
+  panel (an old event opened by permalink) taken up at that sight and
+  asked for; (b) a pooled result dropped and the row not asked again
+  once the requester's own client refuses the sender after receiving the
+  key; (c) a key that arrives between the first read and the take still
+  drops the result; (d) a redacted pooled row keeps no plaintext and is
+  not asked again; (e) with `key_pool.enabled` off, or the account alone
+  in its profile, no `decrypt_event` runs in the requester's client, a
+  row of a session the account lacks, an event-focused panel's included,
+  is still fetched from the backup at its first sight, and turning the
+  pool on reads and asks for the rows shown before; (f) with the key
+  stream ended, no row keeps a result and nothing is asked; (g) with the
+  pool turned on for a profile of two accounts with taken rows, the two
+  accounts' own reads do not start in the same instant, and a third
+  account joining drops no result. (b) and (c) need Q371's answer or the
+  test that settles it.
+
+  Partly done on 2026-12-19: `9632e752b` wired the shell as above, with
+  `f3b44aab5` (a well-formed Megolm event for its live tests), and the
+  verus-prover proved the frozen spec (`c0fcf3e43`, run 50462973888).
+  The D90 `shell-reviewer` review found four bugs (B51 to B54), which
+  `4ad690576` fixes: each forwarder subscribes to the pool's changes and
+  its report-again signal before it reports its first items; both
+  fan-outs pass `FAN_OUT_MIN_GAP_MS = 1_000` and
+  `FAN_OUT_MAX_GAP_MS = 5_000`; `KeyPool::set_enabled_all` opens every
+  profile one settings change opens on one schedule; `Ask::Read` carries
+  its due instant; a read's start is one synchronous step; and nine
+  tests are new. `0322ad968` names the requester's own key request in
+  privacy-and-security.md and accounts-and-crypto.md, `3182e3389` clears
+  the new tests' clippy warnings, and `874e9be44` holds the paging test
+  to a gap of at least one second. Run 50468350860: `kyubi-matrix` lib
+  65 of 65, `it` 353 of 353; run 50469903689: clippy clean, lib 65 of
+  65, the inventory test 5 of 5, and mutations M1 to M10 each caught by
+  its test. Left: (c) through the real SDK; KS-42's `row_seen` given the
+  read's answer; a deterministic test of the review's finding 4 (the
+  forwarders subscribe before their first report), which needs a seam in
+  `run`; and a two-profile test that catches a call per profile every
+  time, not only when the two schedules come within a second.
+
+- [ ] **Move the key pool's lag decision, its probe and the no-permit
+      mapping into the core (D15).** Problem: four decisions over plain
+      data stay in `kyubi-matrix/src/key_pool.rs` (the D90 review of
+      2026-12-19, finding 6): `KeyPool::change_facts` compares every
+      account's answer before and after a change to find the lags
+      (KS-45) and picks the accounts to read; `held_answer` maps what
+      the event cache stored, or whether `Room::get_encryption_info`
+      finds the session, to an `OwnDecryption`, inside an `async fn`
+      (D18); `item_own` maps an item's undecryptability and the pool's
+      record to the `own` that `row_standing`, `row_pending` and
+      `row_provenance` take; and `Inner::reads_own` asks `own_read`
+      about a made-up room (`PROBE_ROOM`), minting a real
+      `OwnReadPermit` it drops at once, to learn whether an account may
+      be read at all. Outcome: core functions for each (a
+      `lagged_accounts(before, after)` over the facts, a no-permit
+      answer mapping, the item mapping, and an `own_read_open` that
+      answers for the account with no room and mints no permit), with
+      `ensures` tying them to `own_read`, and the shell calling them.
+      Done when the four live in `verus!` with meaningful `ensures`, the
+      shell holds no comparison or mapping of its own, and `PROBE_ROOM`
+      is gone. No non-deciding alternative to the probe exists without a
+      core change: `own_read` takes a room, and every other answer would
+      restate its rule in the shell. Links: D15, D18, D114, KS-45, Q379.
+
+- [ ] A test of the key pool's own-answer rules written by neither Verus
+      role (KS-30, KS-32, KS-33, KS-37 and KS-43 to KS-45 as specified
+      2026-12-19). In `kyubi-matrix`'s tests, from
+      accounts-and-crypto.md ("Which accounts are asked", "What a pooled
+      row shows"), the audit's K-2 and K-3 and the verus-auditor's
+      findings on the frozen spec and its re-audit, not from the spec
+      functions: `row_standing`, `row_pending`, `row_provenance` over
+      every `OwnDecryption` (each `UtdReason`, `Decrypted`, `Unknown`)
+      and every `PoolResult`, each list built through a `match` with no
+      wildcard; `keeps_result` over the same with a candidate and a
+      non-candidate; `SeenRows::sight` over runs of up to four sights of
+      two rows with every `OwnDecryption`, against a reference written
+      from "taken up at most once, at the first sight with a known
+      answer, only if that answer lacks a key"; `OwnRecord` over runs of
+      up to five steps (`key_came`, `shown`, `answered` with the current
+      or a past epoch and every answer) against a reference from "an
+      answer read before a key is never kept; a shown or decrypted row
+      stays so; the ask begins when the answer turns to lacking a key";
+      `reread_targets` over two accounts, two sessions, every
+      `OwnDecryption` and both values of `lagged`; `own_read` over the
+      pool on and off, the stream live and not, and lists where the
+      requester is alone, shares its profile with a signed-out account,
+      or with an account of another profile only. Done when the tests
+      fail on the frozen spec's stubs and pass on the proved bodies; the
+      row "Key-pool policy" of verification.md's "Property tests in the
+      shell" says so.
+
+- [ ] The backup fetch for an event-focused panel's row whose session
+      the account holds from a later index, with the pool off (KS-42,
+      KS-45 reading 14 in
+      [verification.md](docs/verification.md#3-key-pool-policy)).
+      Problem: with no `OwnReadPermit` (the pool off, the account alone
+      in its profile, or its key stream not live), a row the event cache
+      does not hold is decided by `Room::get_encryption_info`; where the
+      account holds the session only from a later index, that cannot
+      tell the row lacks its index, so its sight is `Unknown`, the row
+      is not seen, and the account's own per-row backup fetch waits for
+      the room timeline's report of the row or for a permit. Outcome:
+      either a permit-free read that tells a missing index (none found
+      in matrix-sdk 0.20.0: `Caches::all_events_of_type`, which sees
+      event-focused caches, is `pub(super)`; the timeline item's
+      `UtdCause` folds the reasons together), an upstream request for a
+      public lookup across event-focused caches, or the owner's
+      acceptance of the gap. Done when one of these is in place and
+      reading 14 says so. Depends on the per-row fetch being built (the
+      KS-42 shell item).
+
+- [ ] The account state's test for AS-6 as changed and for the audit's runs
+  V-1 and V-3, for neither Verus role (D77). What `kyubi-matrix`'s tests
+  should assert, from accounts-and-crypto.md's States and
+  verification.md §18's AS-6 prose:
+
+  - for each of the eleven states (listed through a `match` with no
+    wildcard): `after_stop` of `Starting`, `WaitingForTor`, `Syncing`,
+    `Offline` and `Error` is `Stopped`; of `Locked`, `Paused`,
+    `Unsupported`, `SoftLoggedOut`, `SignedOut` and `Stopped` it is the
+    state itself;
+  - unchanged: every sync report leaves `Stopped` as it is, and
+    `after_stop(Stopped)` is `Stopped`;
+  - runs (in `tests/account_edges.rs`): `Syncing`, pause, stop, resume
+    with keys is `Starting` and without keys `Locked`; stop then pause
+    is `Paused`, as is pause then stop; `Syncing`, a server check
+    answering unsupported, stop is `Unsupported`; `Locked`, stop, unlock
+    is `Starting`; `Syncing`, pause, resume without keys, unlock with
+    the stop stepped before the unlock ends `Starting`; the Tor outage
+    run (`Syncing`, `Down`, the service's `Error`, `Ready`, `Ready`
+    asked again, `Running`) ends `Syncing`;
+  - and the shell's order, once pause, the run-time bridge and the port
+    rebuild exist: the resume, an unlock and a restart are stepped only
+    after the old actor's stop was answered; the rebuild steps no stop,
+    and no report of the old service is stepped after its new start; a
+    just-added `tor` account with its gate closed reads `WaitingForTor`
+    and starts nothing.
+
+  Done when the tests pass on the proved body and fail on the frozen
+  spec's stub. Partly done on 2026-12-19: the coordinator, neither Verus
+  role, rewrote `tests/account_state.rs` in `1b971f724`
+  (`a_stop_ends_what_runs_and_keeps_why_nothing_runs`, every state
+  through a `match` with no wildcard, and
+  `a_stop_keeps_the_pause_it_caused`: pause, stop and resume with and
+  without keys; a stop and a pause in both orders; unsupported; locked,
+  stop, unlock), and
+  `cargo test -p kyubi-matrix --test it -- account_state:: account_edges::`
+  passed, 27 tests, on the proved body in CI run 50457439177. Left: the
+  Tor outage run and the resume-without-keys-then-unlock run in
+  `tests/account_edges.rs`, and the shell's order once it exists.
+
+- [ ] Re-enable a room's send queue once sync is back. matrix-sdk 0.20.0
+      disables a room's send queue on a network or transient send error
+      and leaves re-enabling it to the caller
+      (`SendQueue::set_enabled(true)`); kyubi never does, so a message
+      sent during an outage stays unsent for the run (bug B39). When to
+      re-enable is a decision over plain data (D15): specify it in
+      `kyubi-core` (for example "on each step into `Syncing`", which
+      covers D107's restart, a wake and a Tor outage's start alike) with
+      the verus-specifier, then have the actor call
+      `client.send_queue().set_enabled(true)` on it. That call also
+      respawns the sending tasks of rooms with requests left from
+      earlier sessions (`SendQueue::set_enabled`, matrix-sdk 0.20.0,
+      which calls `respawn_tasks_for_rooms_with_unsent_requests`), so
+      the call belongs in the core's decision, not in a loop over rooms.
+      Check against the locked source whether a room that never sent
+      anything needs it too, and whether D11 needs a per-account delay
+      (each account's recovery is already its own). Done when an
+      end-to-end test cuts the network during a send (`Relay::cut`) and
+      sees the message sent once after the restore, and
+      testing-and-automation.md's "Tor helper killed mid-request" row is
+      met for the send.
+
+- [ ] Property tests for a restored session's focus and for the docks
+      under a zoom (LT-23, LT-37 as amended 2026-12-19 for L2-5 and
+      L2-6). The row "Workspace and layout tree" of
+      [Property tests in the shell](docs/verification.md#property-tests-in-the-shell)
+      has neither. Written by neither Verus role, from
+      ui-and-keyboard.md (Persistence, Zoom, Regions) and not from the
+      spec functions: hand-written sessions whose centre (or a dock)
+      fails its check, with the expected case (`Merged` for L2-5's
+      input: centre failing, focus in it, `mru` a centre group then a
+      group of a hidden, sound left dock, a filter link inside the left
+      dock), focus, `mru`, links and report written out, for a history
+      that leads to a hidden dock, to an auto-hide dock, to a shown dock
+      after a hidden one, and to nothing but hidden docks; and a table
+      of `dock_extents` answers for each visibility, with and without
+      focus in the dock, in a window wide enough and one too narrow, and
+      with a centre group and a dock group zoomed, and, under a zoom of
+      a dock group, that the window shows that group alone. Done when
+      the tests are in `kyubi-ui`'s layout tests, fail on the frozen
+      spec's old bodies and pass on the proved ones.
+
 - [ ] Encrypted text and keys: where the key pool's shell departs from
       the design (audit batch
       [K](docs/audits/2026-12-16-core-specs/K.md)). K-1: a result that
@@ -1361,8 +2100,12 @@ What M6 built is under Done. What is left of the rules in
       belongs in the core's open. L1-16: with `threads.open_in = "tab"`
       and `threads.tab_replaces` off, `t` opens a second panel of an
       open thread, and puts a docked timeline's thread in the dock.
-      L1-23: choosing a tab ends another tab's preview. Needs L2-6
-      first. Done when view tests show each.
+      L1-23: choosing a tab ends another tab's preview. L2-6 is
+      specified and proved (2026-12-19), and ui-and-keyboard.md's render
+      step says what the shell does under a zoom: while `zoomed` is set
+      `render` draws that group alone over the whole window and walks no
+      region's tree; otherwise it asks `dock_extents` for the docks.
+      Done when view tests show each.
 
 - [ ] A vote can drop an earlier answer (audit batch
       [P](docs/audits/2026-12-16-core-specs/P.md)). P-4: between the
@@ -3380,27 +4123,65 @@ What M6 built is under Done. What is left of the rules in
       `conflict_findings`, and the lemmas of KT-13, KT-14, KT-15 and
       KT-18. The lemma of KT-17 was proved the same day, once the
       verus-specifier had amended it with a length bound on the keymap
-      (Done, "A length bound for MB-1, MB-2 and KT-17").
+      (Done, "A length bound for MB-1, MB-2 and KT-17"). KT-15 and KT-17
+      as amended on 2026-12-19 (KT-2 of the audit of 2026-12-16 and
+      three audits of the amendment) were proved again the same day
+      (ledger entry "Keyboard tools (keymap conflict findings: an ambiguity whichever binding came first), verified").
 
       Left for the shell, once the proofs have landed: the keymap
       loader and the checker of
       [ui-and-keyboard.md](docs/ui-and-keyboard.md#conflict-detection).
       Every view and overlay registers the stacks it can produce and
-      the actions it handles there; for each stack and each sequence
-      of the keymap, as GPUI parsed it, the checker calls
-      `Keymap::bindings_for_input` and
-      `possible_next_bindings_for_input`, reads each match's depth
-      with `KeyBindingContextPredicate::depth_of`, and passes the
-      probes with each binding's layer (`KeyBindingMetaIndex`); a
-      test runs it over the defaults and every module and fails on an
-      error; the keymap editor shows the findings. Which chords an
-      operating system reserves is specified since 2026-12-12 as a
-      proposed table (KT-20 to KT-22, the open item "The chords the OS
-      reserves"); the loader reports one through `first_reserved`. The
-      owner's answer to
-      [Q175](docs/open-questions.md#for-the-user) may change what a
-      clash is. Done when the gate passes with these functions in it
-      and the test over the shipped keymap runs the checker.
+      the actions it handles there. For each stack and each sequence
+      of the keymap, as GPUI parsed it, the checker builds one `Probe`:
+      `matched` from `Keymap::bindings_for_input`, in its order (each
+      match's depth from `KeyBindingContextPredicate::depth_of`, or the
+      stack's length for a binding with no predicate, and whether a
+      view of the stack handles its action); `pending` from the same
+      call; `longer` from `possible_next_bindings_for_input`, every
+      binding it lists, in the order it gives them; and, since
+      2026-12-19 (KT-15 and KT-17 amended for the audit of 2026-12-16
+      and the verus-auditor's findings), `complete` and `extending`
+      from `Keymap::bindings()` by place, in the keymap's order, each
+      place once: each binding that is not a `false` or `unbind` entry
+      (`gpui::is_no_action`, `gpui::is_unbind`), whose predicate
+      matches the stack or which has none, and whose keystrokes are
+      the sequence (`KeyBinding::match_keystrokes` gives `Some(false)`,
+      for `complete`) or extend it (`Some(true)`, for `extending`).
+      Each `BindingSeen` carries its layer, its action number, and
+      `disables`, set exactly on `false` and `unbind` entries.
+      `bindings` is the whole keymap the probes were taken from, the
+      component library's snapshot included.
+      `bindings_for_input` and `possible_next_bindings_for_input`
+      return cloned `KeyBinding`s without their index, so the checker
+      needs its own mapping from those to places; the
+      `KeyBindingMetaIndex` cannot be that key, since it names a layer
+      and, for the user's, must stay 0 or none (below). The checker
+      asserts that every place in every list of every probe is below
+      `bindings.len()`, that `longer` is within `extending` and
+      `matched` within `complete`, and that no list holds a place whose
+      `disables` is set. The loader tags the layers so that the user's
+      `false` entries disable what they name: in `gpui-pre` 0.3.14 a
+      `NoAction` binding takes out only bindings with
+      `meta >= no_action_meta`, and a binding without a meta counts as
+      0 (`src/keymap.rs`, read 2026-12-19), so the user's layer gets
+      meta 0 or none and every other layer a larger one, the component
+      library's snapshot re-tagged if `gpui_component::init` left it
+      without one. A test runs the checker over the defaults and every
+      module and fails on an error; the keymap editor shows the
+      findings. Which chords an operating system reserves is specified
+      since 2026-12-12 as a proposed table (KT-20 to KT-22, the open
+      item "The chords the OS reserves"); the loader reports one
+      through `first_reserved`. The owner's answers to
+      [Q175](docs/open-questions.md#for-the-user),
+      [Q366](docs/open-questions.md#for-the-user) and
+      [Q375](docs/open-questions.md#for-the-user) may change what a
+      clash, a profile's binding and a binding no view handles are.
+      Done when the gate passes with these functions in it, the test
+      over the shipped keymap runs the checker, and a test shows that
+      a `false` entry of the user's file takes a default and a binding
+      of the component library's snapshot out of `bindings_for_input`'s
+      answer.
 
 - [ ] The chords the OS reserves, for the verus-prover, then a shell
       task, and a test by neither Verus role. Specified 2026-12-12 by
@@ -4561,6 +5342,16 @@ What M6 built is under Done. What is left of the rules in
       [testing-and-automation.md](docs/testing-and-automation.md). Done
       when it runs on Linux and Windows and its budgets are recorded
       with the first runs' counts.
+
+- [ ] **The secret read-back test's second copy failed once on Linux.**
+      On 2026-12-19 `secret_clipboard::readback_tests::readback_linux`
+      failed in a landing's `test (ubuntu-26.04)` job (155748665697)
+      with `ClipboardError::Os` on its second copy, after a clear, in a
+      change that does not reach the clipboard (check ledger, that day).
+      The cause is not known: the display's clipboard after a clear
+      (Xvfb and `xclip`, or the headless sway) is the first suspect.
+      Done when the failure is explained and fixed, or the test has
+      passed twenty runs in a row on CI and the entry says so.
 
 - [ ] What D93's tools have not been seen to do
       ([D93](docs/architecture.md#decision-records), 2026-12-17). Not
@@ -7243,6 +8034,24 @@ What is left:
         replace the store exactly when `sign_in_again` answers
         `Replaces`; a test of a `tor` account whose helper exits and
         returns;
+      - for the shell, since 2026-12-19 (AS-6 and AS-11 amended for the
+        audit's V-1 and V-3, and the stepping rule widened after the
+        verus-auditor's audit and re-audit; section 18's "When the actor
+        steps"), once it takes the run-time bridge (the `kyubi-tor`
+        helper item), the pause and the port rebuild: after a `Ready`
+        that leaves `Starting`, start the account's `SyncService` (or
+        the rebuilt client's) before asking `after_sync`; step the stop
+        a pause causes through `StateCell::stopped` like any stop; (a)
+        hold every start that needs a new actor (a resume, a login, an
+        unlock, a restart for a changed decryption setting) until the
+        account's previous actor's `Command::Stop` has been answered, if
+        one was sent; (b) rebuild a `tor` account's client for a changed
+        helper port inside the actor, without `StateCell::stopped`, and
+        end the old service's state stream and the task that steps it
+        before the new service starts; (c) in `actor::start_with` (a
+        just-added account), ask `StateCell::bridge_reported` with the
+        gate's state before the sync service starts, and start nothing
+        while it answers `WaitingForTor`;
       - for the owner: the readings of
         [Q192](docs/open-questions.md#for-the-user);
 
@@ -7520,9 +8329,11 @@ What is left:
       evidence in `crates/kyubi-settings/tests/`: `resolve.rs` with
       configuration.md's worked examples 1 to 6, `write.rs`,
       `convert.rs`). Left: the watcher (the store records its own
-      writes' hashes for it); the `extends-chain` diagnostic and the
-      rule that `default` has no `extends`, which wait on a core answer
-      for whether the profile chain was cut; built-in profiles and
+      writes' hashes for it); the `extends-chain` diagnostic, which can
+      now call the core's `profile_chain_cut` for each declared profile
+      as the active one and put the diagnostic on the `extends` key of
+      each cut chain's root (the rule that `default` has no `extends` is
+      the core's since 2026-12-19, S-3); built-in profiles and
       conditional defaults; and the actors' use of the store (the GUI's
       began 2026-12-01: the settings editor and account markers). Done
       when a file edited outside kyubi re-resolves its contexts.
@@ -12585,3 +13396,111 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
   (backfilled) and B2 and B3 (the open items of 2026-12-18 with a bug's
   cause: no sync after a lost network, the timeline's hover), D105, and
   the AGENTS.md rule.
+
+- [x] The announcer's caller passes AN-9's inputs
+      ([verification.md §34](docs/verification.md#34-announcements),
+      AN-9 as restated for audit P-2 and amended after four audits).
+      `kyubi-ui`'s `announcer::added_rows` converts the mirror's rows
+      before the batch to `HeldRow { key, origin, divider }`, the diffs
+      by `accounts::list_diff`, the carried rows to `CarriedRow` with
+      their diff's place and key, and the actor's `carried` pairs to
+      `KeyMove`s, variant for variant (the specifier's reading: no
+      indexing, so D109's Kani harness does not apply). Done when a view
+      or T1b test shows a message announced while an own message is
+      failed and a remote event is shown, a known message moved by
+      deduplication not announced, and a sync repeating older events
+      after removing the held one announcing none of them, and the
+      frozen spec is proved.
+
+      Done 2026-12-19: `4c6bebe74`, with `30930bb35` and `a4aeb87cd`.
+      `workspace::announcer::tests` has
+      `a_message_ahead_of_a_failed_echo_is_heard`,
+      `a_known_message_moved_by_deduplication_is_not_heard` and
+      `a_sync_repeating_older_events_is_not_heard`, passing with the rest
+      of the 18 AN-9 tests in run 50464825887; the frozen spec of
+      `15fddf67e` proved in `1fe7ea2f4` (gate run 50466712244). Fixes B29
+      and B46 to B48.
+
+- [x] AN-9's shell test after its restatement (P-2), for neither Verus
+      role (D77). `an9_history_is_never_announced` and
+      `an9_a_new_message_is_heard_and_history_is_not` in
+      `crates/kyubi-ui/src/announce_tests.rs` held the rule as it was
+      (no insert heard) and built `CarriedRow` with fields the restated
+      spec no longer has. Expected answers from ui-and-keyboard.md (Live
+      regions) and matrix-sdk-ui 0.20.0's placement of an event. Done
+      when the tests pass on the proved body.
+
+      Done 2026-12-19: the AN-9 shell task, neither Verus role, rewrote
+      the AN-9 tests of `announce_tests.rs` with the conversion
+      (`4c6bebe74`, `30930bb35`), `an9_a_row_is_heard_once` and
+      `an9_a_repeated_sync_is_not_heard_again` among them; with
+      `workspace::announcer::tests`, 18 tests pass in run 50464825887
+      against the body of `eaa3e5520`, which the trims to `1fe7ea2f4`
+      changed in proof hints only. The row "Announcements" of
+      verification.md's *Property tests in the shell* stays partial for
+      AN-9.
+
+- [x] **The timeline panel reads its rows on screen from its list's latest
+  layout, steps when what it draws changes, and spreads requests of
+  several accounts (TL-11, TL-15, TL-18, TL-19; readings 38 to 44).**
+  Problem: `PageWatch::step` takes the mirror's rows and the first row
+  on screen as the list drew it
+  ([verification.md, Timeline list](docs/verification.md#36-timeline-list)).
+  `kyubi-ui` passes a place kept from the latest scroll event, drops it
+  after a batch, steps one panel, never steps after `again` (C-3), and
+  never steps when a layout alone changes the screen. Outcome, in
+  `crates/kyubi-ui/src/workspace/timeline_list.rs` and, for its
+  top-aligned list, `workspace/focused.rs`:
+  - each row element records its place and its bounds when the list
+    prepaints it (for example a `canvas` child; `gpui-pre` 0.3.14, not
+    run). `PanelList` keeps the frame's record, the last prepaint pass
+    only (an autoscroll request breaks a pass off and starts another,
+    list.rs 1309-1375);
+  - the rows on screen are the recorded rows whose bounds meet
+    `ListState::viewport_bounds()`. This leaves out a focused row off
+    screen (list.rs 1239-1261). The lowest and highest of them give
+    `first_visible` and `Screen { first, end }`, both `None` while the
+    rows have changed since the record;
+  - after each layout whose rows on screen or rows differ from the
+    panel's previous step (its first layout included), the panel steps,
+    deferred out of the draw. A move steps at once. After `answered`
+    returns `true`, every panel in `panels_of(account, room)` steps;
+  - the requests one frame's steps ask of more than one account go out
+    by `fan_out_schedule`, a fresh OS seed per account, bounds
+    `FAN_OUT_MIN_GAP` to 5 s until
+    [Q378](docs/open-questions.md#for-the-user) is answered;
+  - `j`, `k` and the paging keys pressed while the record is stale wait
+    for the next layout, then call `move_selection` or `page_selection`
+    with its screen;
+  - `step_paging` passes `&rows` as `move_row` passes them.
+
+  Done when view tests show:
+  - twelve messages that fit ask after their first layout;
+  - a second, taller panel on one timeline with six messages above its
+    screen asks once;
+  - with two panels on one timeline, rows first and then the answer, the
+    panel at the top asks again;
+  - two accounts' panels shown again by undoing a zoom ask one after the
+    other, with a gap;
+  - `j` pressed in the frame after a batch selects the oldest row on
+    screen;
+  - a focused row scrolled off screen is not counted.
+
+  It lands with the frozen spec's proof. Rests on readings 33, 39 and 42
+  (Q370, Q378).
+
+  Done 2026-12-19: `78b3b91eb` (the rows on screen from the latest
+  prepaint, the steps after a layout, a move and `answered`'s `again`,
+  the fan-out, `j` and `k` waiting while stale, and the six view tests
+  in `view_tests/paging.rs`), `4879bf6a3` (the record's revision
+  compared first, which fixed B49, and a changed batch notifies),
+  `b545e02f3` (the taller panel by `Taller` and `Equalize`; the
+  two-account test collapses both groups and restores them in one edit,
+  since the shell draws no zoom), `4ad690576` (the fan-out's gaps
+  `FAN_OUT_MIN_GAP_MS = 1_000` to `FAN_OUT_MAX_GAP_MS = 5_000`, B52) and
+  `874e9be44` (the two-account test holds the gap to at least one
+  second). Run 50465105043: `kyubi-matrix` 18 of 18, `kyubi-ui` 131 of
+  131. Two parts moved to the item "The timeline's paging keys wait for
+      the layout, and its two-account test under a zoom": the paging
+      keys, which have no actions yet (Q272), and the zoom form of the
+      two-account test.

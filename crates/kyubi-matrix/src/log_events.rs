@@ -225,7 +225,7 @@ pub const ACCOUNT_PERMALINK_REFUSED: &str = "account.permalink_refused";
 /// `key_pool.enabled` changed for a profile.
 pub const KEY_POOL_ENABLED: &str = "key_pool.enabled";
 /// An open timeline showed a row the account could not decrypt;
-/// `eligible` is the core's `pool_eligible` answer.
+/// `eligible` is whether the core's `SeenRows::sight` took the row up.
 pub const KEY_POOL_ROW_SEEN: &str = "key_pool.row_seen";
 /// A candidate answered a pooled decryption; `answer` names the outcome.
 pub const KEY_POOL_ANSWERED: &str = "key_pool.answered";
@@ -237,6 +237,14 @@ pub const KEY_POOL_UNANSWERED: &str = "key_pool.unanswered";
 /// The account received room keys; `keys` counts them and `retried` the
 /// waiting rows the core asks it for again.
 pub const KEY_POOL_KEYS_RECEIVED: &str = "key_pool.keys_received";
+/// Whether the account's own client may be read changed, which the pool
+/// handles as a lag of its room-key stream (KS-45); `permit` is the new
+/// answer and `rows` counts the account's own rows read again.
+pub const KEY_POOL_LAG: &str = "key_pool.lag";
+/// The account's own client was asked about a row of its own; `permit`
+/// is whether it was read under an `OwnReadPermit`, and `answer` names
+/// what it gave.
+pub const KEY_POOL_OWN_READ: &str = "key_pool.own_read";
 
 /// The startup duplicate check dropped a feature-module registration in a
 /// release build; `dropped` and `kept` name the two registrations by the
@@ -691,6 +699,16 @@ pub const EVENTS: &[EventDecl] = &[
         name: KEY_POOL_KEYS_RECEIVED,
         level: "info",
         fields: &[("keys", "number"), ("retried", "number")],
+    },
+    EventDecl {
+        name: KEY_POOL_LAG,
+        level: "info",
+        fields: &[("permit", "boolean"), ("rows", "number")],
+    },
+    EventDecl {
+        name: KEY_POOL_OWN_READ,
+        level: "info",
+        fields: &[("permit", "boolean"), ("answer", "string")],
     },
     EventDecl {
         name: FEATURES_DUPLICATE,
