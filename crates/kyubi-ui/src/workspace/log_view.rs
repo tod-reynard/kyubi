@@ -36,7 +36,6 @@
 //!   what the run started with (Q361).
 
 use std::collections::HashMap;
-use std::fmt::Write as _;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -1377,12 +1376,19 @@ fn row_text(record: &Record, revealed: &[String]) -> RowText {
     let account = record.account().map(account_tag);
     let mut label = format!("{time} {} ", record.level);
     if let Some(tag) = &account {
-        let _ = write!(label, "acct {tag} ");
+        label.push_str("acct ");
+        label.push_str(tag);
+        label.push(' ');
     }
-    let _ = write!(label, "{} {}", record.target, record.name);
+    label.push_str(&record.target);
+    label.push(' ');
+    label.push_str(&record.name);
     let mut fields = Vec::new();
     for (name, value) in record.spans.iter().chain(&record.fields) {
-        let _ = write!(label, ", {name}: {}", value.json_type());
+        label.push_str(", ");
+        label.push_str(name);
+        label.push_str(": ");
+        label.push_str(value.json_type());
         if revealed.iter().any(|r| r == name) {
             fields.push(format!("{name} = {}", value.to_json()));
         } else {

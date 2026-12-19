@@ -169,7 +169,10 @@ this ledger existed.
   pushed before the first run on `kyubi-ui` had been read in full; the
   earlier type errors hid these lints.
 - **Bug**: none.
-- **Follow-up**: the next commit on the branch fixes each site.
+- **Follow-up**: `fc3928fba` fixes each site. Its fix of
+  `format_push_string` used `let _ = write!(..)`, which run 50419087449
+  on `892c48807` refused as `let_underscore_must_use` at three sites;
+  the commit after it pushes each part of the row's label instead.
 - **Model**: `claude-opus-5-5`, Claude Code.
 
 ### 2026-12-19, type check of the log viewer query's proofs, slip
@@ -197,7 +200,8 @@ this ledger existed.
 ### 2026-12-19, clippy on the log viewer query's proof, slip
 
 - **Check**: clippy with warnings denied, the `clippy` job of
-  `check.yml`, run 50418322922.
+  `check.yml`, run 50418322922; the erasure stage of check-verus run
+  50418322835 failed on the same unused `q`.
 - **Change under test**: `795f75898` on `t3/log-viewer-panel`, the
   bodies and proofs of `kyubi-core::log_filter`.
 - **What failed**: 28 sites in `log_filter.rs`: `byte_char_slices` on 22
