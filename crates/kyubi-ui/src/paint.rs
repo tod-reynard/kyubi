@@ -411,10 +411,28 @@ mod checks {
                 )
             })
             .collect();
+        // Each quad named, in full, and the overlays noted, so that a
+        // report says what crossed what without a second run.
+        let mut named: Vec<usize> = found.iter().flat_map(|c| [c.under.0, c.over.0]).collect();
+        named.sort_unstable();
+        named.dedup();
+        let quads_named: Vec<String> = named
+            .iter()
+            .take(12)
+            .filter_map(|&i| quads.get(i).map(|q| format!("  quad {i}: {}", brief(q))))
+            .collect();
+        let marks: Vec<String> = overlays
+            .iter()
+            .map(|o| format!("  {:?}", Rect::of_pixels(o, scale)))
+            .collect();
         Err(format!(
-            "{} border(s) painted over a fill that overhangs their element:\n{}",
+            "{} border(s) painted over a fill that overhangs their element:\n{}\n\
+             the quads:\n{}\noverlays noted: {}\n{}",
             found.len(),
-            shown.join("\n")
+            shown.join("\n"),
+            quads_named.join("\n"),
+            marks.len(),
+            marks.join("\n")
         ))
     }
 
