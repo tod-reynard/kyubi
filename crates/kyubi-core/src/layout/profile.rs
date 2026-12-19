@@ -50,14 +50,21 @@
 //! keeps.
 #[cfg(verus_only)]
 use super::account::*;
+use super::arena::{Arena, panel_ref};
 #[cfg(verus_only)]
 use super::desc::*;
 #[cfg(verus_only)]
+use super::drops::*;
+#[cfg(verus_only)]
 use super::edit::*;
+#[cfg(verus_only)]
+use super::geometry::is_reading_order;
 #[cfg(verus_only)]
 use super::history::*;
 #[cfg(verus_only)]
 use super::load::*;
+#[cfg(verus_only)]
+use super::local::first_in_reading;
 #[cfg(verus_only)]
 use super::model::*;
 #[cfg(verus_only)]
@@ -67,11 +74,16 @@ use super::open::*;
 #[cfg(verus_only)]
 use super::ops::*;
 #[cfg(verus_only)]
+use super::repair::lemma_frame;
+#[cfg(verus_only)]
 use super::repair::marks_stay;
 #[cfg(verus_only)]
 use super::restore::*;
+use super::restore::{fresh_layout, merge, region_checks};
 #[cfg(verus_only)]
 use super::shape::links_survive;
+#[cfg(verus_only)]
+use super::tiling::{lemma_lt21_first_in_reading_is_unique, lemma_lt21_reading_order_is_unique};
 #[cfg(verus_only)]
 use super::trace::{CloseTrace, drops_in_order};
 #[cfg(verus_only)]
@@ -82,7 +94,7 @@ use super::util::*;
 use super::*;
 use super::{
     AcctRef, Axis, ContextKey, Dropped, EditError, Layout, LayoutDesc, LoadError, NodeId, OpenKind,
-    PanelAccounts, PanelFacts, PanelId, PanelRef, SessionCase, SessionReport, Side,
+    PanelAccounts, PanelFacts, PanelId, PanelRef, Region, SessionCase, SessionReport, Side,
 };
 use vstd::prelude::*;
 
@@ -910,7 +922,7 @@ impl Layout {
     /// only ones. The workspace `from_nested` makes then loses each panel
     /// whose account is not at home in `profile` ([`admits`]) and each
     /// panel an entry of `unavailable` names, as `close` closes a panel,
-    /// lowest `PanelId` first ([`dropped_on_load`]); a start panel is never
+    /// lowest `PanelId` first (`dropped_on_load`); a start panel is never
     /// dropped. The rest loads, and what is given holds only accounts at
     /// home in `profile`. [`Dropped`] counts what went.
     ///
@@ -956,12 +968,66 @@ impl Layout {
                 other_profile: 0,
             })),
     {
-        // A stub (D71): the verus-prover writes the body. It refuses every
-        // description, which the contract refuses for one that loads. It
-        // reads its arguments so that the build without Verus has none
-        // unused.
-        let _ = (d, start, profile, homes, unavailable);
-        Err(LoadError::BadIndex)
+        let (arena, next) = match Arena::load(d) {
+            Err(e) => {
+                return Err(e);
+            },
+            Ok(x) => x,
+        };
+        let ghost m = arena@;
+        proof {
+            arena.lemma_dock_domains();
+            lemma_loaded_unzoomed(m, d@);
+        }
+        let l0 = fresh_layout(arena, next, start, profile);
+        let named = named_list(d, (true, true, true, true), unavailable);
+        proof {
+            use_type_invariant(&l0);
+            lemma_named_all(d@, unavailable@);
+        }
+        match l0.drop_on_load(homes, &named, Ghost(named_in(d@, unavailable@))) {
+            Err(()) => {
+                proof {
+                    assert(false);
+                }
+                Err(LoadError::Exhausted)
+            },
+            Ok((l, dropped)) => {
+                proof {
+                    lemma_loaded_now_info(m, d@);
+                    assert(loaded(l0@, d@, start));
+                    lemma_drops_keep(l0@, l@, homes@, profile, named_in(d@, unavailable@), dropped);
+                    lemma_named_gone(
+                        l0@,
+                        l@,
+                        d@,
+                        homes@,
+                        profile,
+                        named_in(d@, unavailable@),
+                        unavailable@,
+                        dropped,
+                    );
+                    if desc_admitted(d@, homes@, profile) && unavailable@.len() == 0 {
+                        lemma_described_admitted(d@, m, homes@, profile);
+                        assert forall|q: PanelId|
+                            !(#[trigger] load_drops(
+                                m,
+                                homes@,
+                                profile,
+                                named_in(d@, unavailable@),
+                                q,
+                            )) by {
+                            if m.info.contains_key(q) {
+                                assert(spec_admits(homes@, profile, m.info[q].facts.accounts));
+                            }
+                        }
+                        lemma_after_no_drops(m);
+                        assert(loaded(l@, d@, start));
+                    }
+                }
+                Ok((l, dropped))
+            },
+        }
     }
 
     /// The workspace a preset means without the panels whose view is
@@ -971,7 +1037,7 @@ impl Layout {
     /// LT-50 (D110): `prune`'s own refusals come first, and are the only
     /// ones. The workspace `prune` makes then loses each panel whose
     /// account is not at home in `profile` ([`admits`]), as `close` closes
-    /// a panel, lowest `PanelId` first ([`dropped_on_load`]); the panels
+    /// a panel, lowest `PanelId` first (`dropped_on_load`); the panels
     /// `unavailable` names went already, by `prune`'s own rule. The rest
     /// loads, and what is given holds only accounts at home in `profile`.
     ///
@@ -1014,11 +1080,95 @@ impl Layout {
                 other_profile: 0,
             }))),
     {
-        // A stub (D71): the verus-prover writes the body. It refuses every
-        // preset, which the contract refuses for one that loads. It reads
-        // its arguments so that the build without Verus has none unused.
-        let _ = (d, unavailable, start, profile, homes);
-        Err(LoadError::BadIndex)
+        let (arena, next) = match Layout::prune_parts(d, unavailable, start) {
+            Err(e) => {
+                return Err(e);
+            },
+            Ok(x) => x,
+        };
+        let ghost m = arena@;
+        proof {
+            arena.lemma_dock_domains();
+        }
+        let l0 = fresh_layout(arena, next, start, profile);
+        let named: Vec<PanelId> = Vec::new();
+        proof {
+            use_type_invariant(&l0);
+        }
+        match l0.drop_on_load(homes, &named, Ghost(named_none())) {
+            Err(()) => {
+                proof {
+                    let s = choose|s: PanelId| #[trigger]
+                        m.info.contains_key(s) && m.info[s].facts.role is Start && m.panel_region(
+                            s,
+                        ) is Centre;
+                    assert(!load_drops(m, homes@, profile, named_none(), s));
+                    assert(false);
+                }
+                Err(LoadError::Exhausted)
+            },
+            Ok((l, dropped)) => {
+                proof {
+                    lemma_drops_keep(l0@, l@, homes@, profile, named_none(), dropped);
+                    let base = choose|base: LayoutModel| #[trigger]
+                        loaded_now(base, d@) && prune_post(
+                            base,
+                            m,
+                            d@,
+                            unavailable@,
+                            panel_count(d@) as nat,
+                            next as nat,
+                            start,
+                        ) && pruned_in_steps(
+                            base,
+                            m,
+                            d@,
+                            unavailable@,
+                            panel_count(d@) as nat,
+                            next as nat,
+                            start,
+                        );
+                    assert(pruned(l0@, d@, unavailable@, start));
+                    if pruned_admitted(d@, unavailable@, homes@, profile) {
+                        lemma_lt50_a_pruned_workspace_is_admitted_as_what_stays(
+                            l0@,
+                            d@,
+                            unavailable@,
+                            start,
+                            homes@,
+                            profile,
+                        );
+                        assert forall|q: PanelId|
+                            !(#[trigger] load_drops(m, homes@, profile, named_none(), q)) by {
+                            if m.info.contains_key(q) {
+                                assert(spec_admits(homes@, profile, m.info[q].facts.accounts));
+                            }
+                        }
+                        lemma_after_no_drops(m);
+                        assert(l@.now == m);
+                        assert(loaded_now(base, d@) && prune_post(
+                            base,
+                            l@.now,
+                            d@,
+                            unavailable@,
+                            panel_count(d@) as nat,
+                            l@.next_panel,
+                            start,
+                        ) && pruned_in_steps(
+                            base,
+                            l@.now,
+                            d@,
+                            unavailable@,
+                            panel_count(d@) as nat,
+                            l@.next_panel,
+                            start,
+                        ));
+                        assert(pruned(l@, d@, unavailable@, start));
+                    }
+                }
+                Ok((l, dropped))
+            },
+        }
     }
 
     /// The workspace that replaces this one when layout `d` is applied, as
@@ -1031,7 +1181,7 @@ impl Layout {
     /// home in this workspace's profile ([`admits`]), the focused panel it
     /// carried over among them, and each panel of the description that an
     /// entry of `unavailable` names, as `close` closes a panel, lowest
-    /// `PanelId` first ([`dropped_on_load`]). The rest loads.
+    /// `PanelId` first (`dropped_on_load`). The rest loads.
     ///
     /// # Errors
     ///
@@ -1079,11 +1229,97 @@ impl Layout {
                 d@,
             ) && dropped == (Dropped { panels: 0, other_profile: 0 })),
     {
-        // A stub (D71): the verus-prover writes the body. It refuses every
-        // layout, which the contract refuses for one that loads. It reads
-        // its arguments so that the build without Verus has none unused.
-        let _ = (self, d, homes, unavailable);
-        Err(LoadError::BadIndex)
+        proof {
+            use_type_invariant(self);
+        }
+        let l0 = match self.apply_layout(d) {
+            Err(e) => {
+                return Err(e);
+            },
+            Ok(l) => l,
+        };
+        proof {
+            use_type_invariant(&l0);
+            l0.arena.lemma_dock_domains();
+            lemma_named_all(d@, unavailable@);
+        }
+        let named = named_list(d, (true, true, true, true), unavailable);
+        match l0.drop_on_load(homes, &named, Ghost(named_in(d@, unavailable@))) {
+            Err(()) => {
+                proof {
+                    assert(applied(self@, l0@, d@));
+                    assert(apply_spent(self@, d@, homes@, named_in(d@, unavailable@)));
+                }
+                Err(LoadError::Exhausted)
+            },
+            Ok((l, dropped)) => {
+                proof {
+                    let named_s = named_in(d@, unavailable@);
+                    assert(applied(self@, l0@, d@));
+                    lemma_drops_keep(l0@, l@, homes@, self@.profile, named_s, dropped);
+                    assert(l@.next_panel <= u64::MAX);
+                    if apply_spent(self@, d@, homes@, named_s) {
+                        let l1 = choose|l1: WorkspaceModel| #[trigger]
+                            applied(self@, l1, d@) && l1.next_panel >= u64::MAX && drops_the_centre(
+                                l1.now,
+                                homes@,
+                                self@.profile,
+                                named_s,
+                            );
+                        lemma_named_in_described(d@, unavailable@);
+                        lemma_applied_centre(self@, l0@, l1, d@, homes@, self@.profile, named_s);
+                        assert(false);
+                    }
+                    lemma_applied_keeps(self@, l0@, d@);
+                    lemma_named_gone(
+                        l0@,
+                        l@,
+                        d@,
+                        homes@,
+                        self@.profile,
+                        named_s,
+                        unavailable@,
+                        dropped,
+                    );
+                    if spec_confined(self@, homes@, self@.profile) && desc_admitted(
+                        d@,
+                        homes@,
+                        self@.profile,
+                    ) && unavailable@.len() == 0 {
+                        let w = self@.now;
+                        w.lemma_node(w.focus);
+                        w.lemma_tab(w.focus, w.nodes[w.focus].kind->active as int);
+                        let f = w.info[w.focused_panel()].facts;
+                        if let PanelAccounts::One(a) = f.accounts {
+                            assert(arrangement_names(w, a));
+                            assert(spec_names(self@, a));
+                        }
+                        lemma_lt50_an_applied_layout_is_admitted_as_its_parts(
+                            self@,
+                            l0@,
+                            d@,
+                            homes@,
+                            self@.profile,
+                        );
+                        let m = l0@.now;
+                        assert forall|q: PanelId|
+                            !(#[trigger] load_drops(m, homes@, self@.profile, named_s, q)) by {
+                            if m.info.contains_key(q) {
+                                assert(spec_admits(
+                                    homes@,
+                                    self@.profile,
+                                    m.info[q].facts.accounts,
+                                ));
+                            }
+                        }
+                        lemma_after_no_drops(m);
+                        assert(l@.now == m);
+                        lemma_applied_again(self@, l0@, l@, d@);
+                    }
+                }
+                Ok((l, dropped))
+            },
+        }
     }
 
     /// The workspace of a session file, of profile `profile`, and what was
@@ -1096,7 +1332,7 @@ impl Layout {
     /// whether it came from the session or from the fallback, and each
     /// panel of a region loaded from the session that an entry of
     /// `unavailable` names, as `close` closes a panel, lowest `PanelId`
-    /// first ([`dropped_on_load`]). An entry in a region that was replaced
+    /// first (`dropped_on_load`). An entry in a region that was replaced
     /// names nothing. The rest is restored, previews as previews, and what
     /// is given holds only accounts at home in `profile`. The report is
     /// `restore_session`'s, with `dropped` counting what went.
@@ -1140,24 +1376,706 @@ impl Layout {
             ) && r.1.dropped == (Dropped { panels: 0, other_profile: 0 }),
             r.1.dropped.other_profile <= r.1.dropped.panels,
     {
-        // A stub (D71): the verus-prover writes the body. It gives a start
-        // panel and a report of nothing kept, which the contract refuses
-        // for a session that is well formed. It reads its arguments so that
-        // the build without Verus has none unused.
-        let _ = (d, fallback, homes, unavailable);
-        (
-            Layout::single(start, profile),
-            SessionReport {
-                case: SessionCase::Start,
-                rejected: Vec::new(),
-                dropped_links: Vec::new(),
-                dropped_history: Vec::new(),
-                focus_dropped: true,
-                cleared_marks: Vec::new(),
-                dropped: Dropped { panels: 0, other_profile: 0 },
+        let (l0, mut rep) = Layout::restore_session(d, fallback, start, profile);
+        proof {
+            use_type_invariant(&l0);
+            l0.arena.lemma_dock_domains();
+        }
+        let ghost case = rep.case;
+        let ghost named_s = session_named(d@, fallback@, case, unavailable@);
+        let named = match rep.case {
+            SessionCase::AsWritten => {
+                proof {
+                    lemma_session_list(
+                        d@,
+                        fallback@,
+                        case,
+                        unavailable@,
+                        d@,
+                        (true, true, true, true),
+                    );
+                }
+                named_list(d, (true, true, true, true), unavailable)
             },
-        )
+            SessionCase::Merged => {
+                let (mask, _) = region_checks(d, fallback);
+                let main = merge(d, fallback, mask, false);
+                proof {
+                    lemma_merged_len(d@, fallback@, mask, false);
+                    lemma_session_list(d@, fallback@, case, unavailable@, main@, mask);
+                }
+                named_list(&main, mask, unavailable)
+            },
+            SessionCase::Plain => {
+                let (mask, _) = region_checks(d, fallback);
+                let plain = merge(d, fallback, mask, true);
+                proof {
+                    lemma_lt37_passing_regions_are_sound_together(d@, fallback@);
+                    lemma_merged_len(d@, fallback@, mask, true);
+                    lemma_session_list(d@, fallback@, case, unavailable@, plain@, mask);
+                }
+                named_list(&plain, mask, unavailable)
+            },
+            _ => Vec::new(),
+        };
+        match l0.drop_on_load(homes, &named, Ghost(named_s)) {
+            Err(()) => {
+                proof {
+                    if !desc_wf(d@) && any_kept(passing(d@, fallback@)) {
+                        lemma_lt37_passing_regions_are_sound_together(d@, fallback@);
+                    }
+                    if case is Start {
+                        let p = l0@.now.focused_panel();
+                        assert(l0@.now.info.contains_key(p));
+                        assert(l0@.now.panel_region(p) is Centre);
+                        assert(!load_drops(l0@.now, homes@, profile, named_s, p));
+                    }
+                    assert(false);
+                }
+                (
+                    Layout::single(start, profile),
+                    SessionReport {
+                        case: SessionCase::Start,
+                        rejected: Vec::new(),
+                        dropped_links: Vec::new(),
+                        dropped_history: Vec::new(),
+                        focus_dropped: true,
+                        cleared_marks: Vec::new(),
+                        dropped: Dropped { panels: 0, other_profile: 0 },
+                    },
+                )
+            },
+            Ok((l, dropped)) => {
+                let ghost rep0 = rep;
+                rep.dropped = dropped;
+                proof {
+                    assert(reported(rep0, d@, fallback@));
+                    assert(reported(rep, d@, fallback@));
+                    lemma_drops_keep(l0@, l@, homes@, profile, named_s, dropped);
+                    assert(session_restored(l0@, rep.case, rep.rejected@, d@, fallback@, start));
+                    if desc_wf(d@) {
+                        assert(loaded(l0@, d@, start));
+                        lemma_loaded_now_info(l0@.now, d@);
+                        lemma_loaded_unzoomed(l0@.now, d@);
+                        assert forall|i: int|
+                            0 <= i < unavailable@.len() && panel_ref_ok(
+                                d@,
+                                #[trigger] unavailable@[i],
+                            ) implies named_s(panel_of(d@, unavailable@[i])) by {
+                            assert(session_region(d@, fallback@, case, unavailable@[i].region));
+                        }
+                        lemma_named_gone(
+                            l0@,
+                            l@,
+                            d@,
+                            homes@,
+                            profile,
+                            named_s,
+                            unavailable@,
+                            dropped,
+                        );
+                        if desc_admitted(d@, homes@, profile) && unavailable@.len() == 0 {
+                            let m = l0@.now;
+                            lemma_described_admitted(d@, m, homes@, profile);
+                            assert forall|q: PanelId|
+                                !(#[trigger] load_drops(m, homes@, profile, named_s, q)) by {
+                                if m.info.contains_key(q) {
+                                    assert(spec_admits(homes@, profile, m.info[q].facts.accounts));
+                                }
+                            }
+                            lemma_after_no_drops(m);
+                            assert(loaded(l@, d@, start));
+                        }
+                    }
+                }
+                (l, rep)
+            },
+        }
     }
+}
+
+/// LT-50: one of the first `k` entries of `unavailable` in a region that
+/// `mask` names names panel `q` of the arrangement loaded from `rd`.
+spec fn named_by(
+    rd: LayoutSpec,
+    mask: (bool, bool, bool, bool),
+    unavailable: Seq<PanelRef>,
+    k: int,
+    q: PanelId,
+) -> bool {
+    exists|i: int|
+        0 <= i < k && kept(mask, unavailable[i].region) && panel_ref_ok(
+            rd,
+            #[trigger] unavailable[i],
+        ) && panel_of(rd, unavailable[i]) == q
+}
+
+/// The panels of the arrangement loaded from `rd` that the entries of
+/// `unavailable` in regions `mask` names name (`named_by`).
+fn named_list(rd: &LayoutDesc, mask: (bool, bool, bool, bool), unavailable: &[PanelRef]) -> (r: Vec<
+    PanelId,
+>)
+    requires
+        sizes_ok(rd@),
+    ensures
+        forall|q: PanelId| #[trigger]
+            r@.contains(q) <==> named_by(rd@, mask, unavailable@, unavailable@.len() as int, q),
+{
+    let mut out: Vec<PanelId> = Vec::new();
+    let mut k: usize = 0;
+    while k < unavailable.len()
+        invariant
+            k <= unavailable@.len(),
+            sizes_ok(rd@),
+            forall|q: PanelId| #[trigger]
+                out@.contains(q) <==> named_by(rd@, mask, unavailable@, k as int, q),
+        decreases unavailable@.len() - k,
+    {
+        let u = unavailable[k];
+        let ghost prev = out@;
+        let inside = match u.region {
+            Region::Centre => mask.0,
+            Region::Left => mask.1,
+            Region::Right => mask.2,
+            Region::Bottom => mask.3,
+        };
+        let hit = if inside {
+            panel_ref(rd, u)
+        } else {
+            None
+        };
+        if let Some(q) = hit {
+            out.push(q);
+            proof {
+                lemma_push_contains(prev, q);
+            }
+        }
+        proof {
+            assert(unavailable@[k as int] == u);
+            assert forall|q: PanelId| #[trigger]
+                out@.contains(q) <==> named_by(rd@, mask, unavailable@, k as int + 1, q) by {
+                if named_by(rd@, mask, unavailable@, k as int + 1, q) {
+                    let i = choose|i: int|
+                        0 <= i < k + 1 && kept(mask, unavailable@[i].region) && panel_ref_ok(
+                            rd@,
+                            #[trigger] unavailable@[i],
+                        ) && panel_of(rd@, unavailable@[i]) == q;
+                    if i < k {
+                        assert(named_by(rd@, mask, unavailable@, k as int, q));
+                    }
+                }
+                if named_by(rd@, mask, unavailable@, k as int, q) {
+                    let i = choose|i: int|
+                        0 <= i < k && kept(mask, unavailable@[i].region) && panel_ref_ok(
+                            rd@,
+                            #[trigger] unavailable@[i],
+                        ) && panel_of(rd@, unavailable@[i]) == q;
+                    assert(named_by(rd@, mask, unavailable@, k as int + 1, q));
+                }
+                if hit == Some(q) {
+                    assert(named_by(rd@, mask, unavailable@, k as int + 1, q));
+                }
+            }
+        }
+        k += 1;
+    }
+    out
+}
+
+/// With every region named, `named_by` is `named_in`.
+proof fn lemma_named_all(d: LayoutSpec, unavailable: Seq<PanelRef>)
+    ensures
+        forall|q: PanelId| #[trigger]
+            named_by(d, (true, true, true, true), unavailable, unavailable.len() as int, q)
+                <==> named_in(d, unavailable)(q),
+{
+    assert forall|q: PanelId| #[trigger]
+        named_by(d, (true, true, true, true), unavailable, unavailable.len() as int, q)
+            <==> named_in(d, unavailable)(q) by {
+        if named_in(d, unavailable)(q) {
+            let i = choose|i: int|
+                0 <= i < unavailable.len() && panel_ref_ok(d, #[trigger] unavailable[i])
+                    && panel_of(d, unavailable[i]) == q;
+            assert(kept((true, true, true, true), unavailable[i].region));
+        }
+    }
+}
+
+/// A region that a merge takes from the session has the session's panel
+/// table length.
+proof fn lemma_merged_len(d: LayoutSpec, f: LayoutSpec, mask: (bool, bool, bool, bool), plain: bool)
+    ensures
+        forall|r: Region|
+            kept(mask, r) ==> #[trigger] region_desc(merged(d, f, mask, plain), r).panels.len()
+                == region_desc(d, r).panels.len(),
+{
+    assert forall|r: Region| kept(mask, r) implies #[trigger] region_desc(
+        merged(d, f, mask, plain),
+        r,
+    ).panels.len() == region_desc(d, r).panels.len() by {
+        assert(region_desc(merged(d, f, mask, plain), r) == merged_region(d, f, mask, plain, r))
+            by {
+            match r {
+                Region::Centre => {},
+                Region::Left => {},
+                Region::Right => {},
+                Region::Bottom => {},
+            }
+        }
+    }
+}
+
+/// The panels the entries of `unavailable` name in the restored workspace
+/// are `named_by` its description, `rd`, in the regions loaded from the
+/// session, `mask` (`session_named`).
+proof fn lemma_session_list(
+    d: LayoutSpec,
+    f: LayoutSpec,
+    case: SessionCase,
+    unavailable: Seq<PanelRef>,
+    rd: LayoutSpec,
+    mask: (bool, bool, bool, bool),
+)
+    requires
+        case is AsWritten ==> rd == d && mask == (true, true, true, true),
+        case is Merged ==> rd == merged(d, f, passing(d, f), false) && mask == passing(d, f),
+        case is Plain ==> rd == merged(d, f, passing(d, f), true) && mask == passing(d, f),
+        case is AsWritten || case is Merged || case is Plain,
+        forall|r: Region|
+            kept(mask, r) ==> #[trigger] region_desc(rd, r).panels.len() == region_desc(
+                d,
+                r,
+            ).panels.len(),
+    ensures
+        forall|q: PanelId| #[trigger]
+            named_by(rd, mask, unavailable, unavailable.len() as int, q) <==> session_named(
+                d,
+                f,
+                case,
+                unavailable,
+            )(q),
+{
+    assert(rd == restored_desc(d, f, case));
+    assert forall|r: Region| kept(mask, r) <==> #[trigger] session_region(d, f, case, r) by {
+        match r {
+            Region::Centre => {},
+            Region::Left => {},
+            Region::Right => {},
+            Region::Bottom => {},
+        }
+    }
+    assert forall|q: PanelId| #[trigger]
+        named_by(rd, mask, unavailable, unavailable.len() as int, q) <==> session_named(
+            d,
+            f,
+            case,
+            unavailable,
+        )(q) by {
+        if named_by(rd, mask, unavailable, unavailable.len() as int, q) {
+            let i = choose|i: int|
+                0 <= i < unavailable.len() && kept(mask, unavailable[i].region) && panel_ref_ok(
+                    rd,
+                    #[trigger] unavailable[i],
+                ) && panel_of(rd, unavailable[i]) == q;
+            assert(region_desc(rd, unavailable[i].region).panels.len() == region_desc(
+                d,
+                unavailable[i].region,
+            ).panels.len());
+            assert(session_region(d, f, case, unavailable[i].region));
+        }
+        if session_named(d, f, case, unavailable)(q) {
+            let i = choose|i: int|
+                0 <= i < unavailable.len() && panel_ref_ok(d, #[trigger] unavailable[i])
+                    && session_region(d, f, case, unavailable[i].region) && panel_of(
+                    restored_desc(d, f, case),
+                    unavailable[i],
+                ) == q;
+            assert(kept(mask, unavailable[i].region));
+            assert(region_desc(rd, unavailable[i].region).panels.len() == region_desc(
+                d,
+                unavailable[i].region,
+            ).panels.len());
+        }
+    }
+}
+
+/// The arrangement loaded from a description has no zoom.
+proof fn lemma_loaded_unzoomed(m: LayoutModel, d: LayoutSpec)
+    requires
+        loaded_now(m, d),
+    ensures
+        m.zoomed is None,
+{
+}
+
+/// A panel of the description's tables that an entry of `unavailable`
+/// names, other than a start panel, is not in what a load that drops it
+/// gives (LT-50).
+proof fn lemma_named_gone(
+    l0: WorkspaceModel,
+    l2: WorkspaceModel,
+    d: LayoutSpec,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+    named: spec_fn(PanelId) -> bool,
+    unavailable: Seq<PanelRef>,
+    dropped: Dropped,
+)
+    requires
+        l0.wf(),
+        sizes_ok(d),
+        dropped_on_load(l0, l2, homes, window, named, dropped),
+        forall|q: PanelId|
+            described(d).info.contains_key(q) && described(d).info[q].facts.role !is Start
+                ==> #[trigger] l0.now.info.contains_key(q) && l0.now.info[q].facts == described(
+                d,
+            ).info[q].facts,
+        forall|i: int|
+            0 <= i < unavailable.len() && panel_ref_ok(d, #[trigger] unavailable[i]) ==> named(
+                panel_of(d, unavailable[i]),
+            ),
+    ensures
+        forall|i: int|
+            0 <= i < unavailable.len() && panel_ref_ok(d, #[trigger] unavailable[i]) && entry_facts(
+                d,
+                unavailable[i],
+            ).role !is Start ==> !l2.now.info.contains_key(panel_of(d, unavailable[i])),
+{
+    lemma_drops_keep(l0, l2, homes, window, named, dropped);
+    assert forall|i: int|
+        0 <= i < unavailable.len() && panel_ref_ok(d, #[trigger] unavailable[i]) && entry_facts(
+            d,
+            unavailable[i],
+        ).role !is Start implies !l2.now.info.contains_key(panel_of(d, unavailable[i])) by {
+        let u = unavailable[i];
+        lemma_desc_panel_at(d, u.region, u.index as int);
+        let q = panel_of(d, u);
+        assert(described(d).info.contains_key(q));
+        assert(l0.now.info.contains_key(q));
+        assert(load_drops(l0.now, homes, window, named, q));
+    }
+}
+
+/// Two arrangements loaded from one description are one.
+proof fn lemma_loaded_now_unique(m1: LayoutModel, m2: LayoutModel, d: LayoutSpec)
+    requires
+        desc_wf(d),
+        loaded_now(m1, d),
+        loaded_now(m2, d),
+    ensures
+        m1 == m2,
+{
+    let e = described(d);
+    if d.mru is None {
+        let (c1, a1, r1, b1) = choose|
+            c: Seq<NodeId>,
+            l: Seq<NodeId>,
+            r: Seq<NodeId>,
+            b: Seq<NodeId>,
+        |
+            #![trigger default_mru(e.focus, c, l, r, b)]
+            {
+                &&& is_reading_order(e, Region::Centre, c)
+                &&& is_reading_order(e, Region::Left, l)
+                &&& is_reading_order(e, Region::Right, r)
+                &&& is_reading_order(e, Region::Bottom, b)
+                &&& m1 == (LayoutModel { mru: default_mru(e.focus, c, l, r, b), ..e })
+            };
+        let (c2, a2, r2, b2) = choose|
+            c: Seq<NodeId>,
+            l: Seq<NodeId>,
+            r: Seq<NodeId>,
+            b: Seq<NodeId>,
+        |
+            #![trigger default_mru(e.focus, c, l, r, b)]
+            {
+                &&& is_reading_order(e, Region::Centre, c)
+                &&& is_reading_order(e, Region::Left, l)
+                &&& is_reading_order(e, Region::Right, r)
+                &&& is_reading_order(e, Region::Bottom, b)
+                &&& m2 == (LayoutModel { mru: default_mru(e.focus, c, l, r, b), ..e })
+            };
+        lemma_lt21_reading_order_is_unique(e, Region::Centre, c1, c2);
+        lemma_lt21_reading_order_is_unique(e, Region::Left, a1, a2);
+        lemma_lt21_reading_order_is_unique(e, Region::Right, r1, r2);
+        lemma_lt21_reading_order_is_unique(e, Region::Bottom, b1, b2);
+    }
+}
+
+/// What `apply_layout` gives holds every panel of the description that is
+/// not a start panel, with its facts, and has no zoom.
+proof fn lemma_applied_keeps(w: WorkspaceModel, l: WorkspaceModel, d: LayoutSpec)
+    requires
+        applied(w, l, d),
+    ensures
+        forall|q: PanelId|
+            described(d).info.contains_key(q) && described(d).info[q].facts.role !is Start
+                ==> #[trigger] l.now.info.contains_key(q) && l.now.info[q].facts == described(
+                d,
+            ).info[q].facts,
+        l.now.zoomed is None,
+{
+    let f = w.now.info[w.now.focused_panel()].facts;
+    let base = choose|base: LayoutModel| #[trigger]
+        loaded_now(base, d) && if carries_focus(w, base) {
+            &&& l.next_panel == panel_count(d) + 1
+            &&& exists|first: NodeId| #[trigger]
+                first_in_reading(base, Region::Centre, first) && summon_post(
+                    base,
+                    l.now,
+                    f,
+                    Some((first, usize::MAX)),
+                    l.now.focused_panel(),
+                    panel_count(d) as nat,
+                )
+        } else {
+            l.now == base && l.next_panel == panel_count(d)
+        };
+    lemma_loaded_now_info(base, d);
+    lemma_loaded_unzoomed(base, d);
+    if carries_focus(w, base) {
+        let first = choose|first: NodeId| #[trigger]
+            first_in_reading(base, Region::Centre, first) && summon_post(
+                base,
+                l.now,
+                f,
+                Some((first, usize::MAX)),
+                l.now.focused_panel(),
+                panel_count(d) as nat,
+            );
+        let p = l.now.focused_panel();
+        let plan = summon_plan(base, f, Some((first, usize::MAX)));
+        assert(found(base, f.context) is None);
+        assert(made_post(base, l.now, f, plan, p, panel_count(d) as nat));
+        assert forall|q: PanelId|
+            described(d).info.contains_key(q) && described(
+                d,
+            ).info[q].facts.role !is Start implies #[trigger] l.now.info.contains_key(q)
+            && l.now.info[q].facts == described(d).info[q].facts by {
+            match plan {
+                OpenPlan::Replace(u) => {
+                    assert(base.info[u].facts.role is Start);
+                    assert(q != u);
+                },
+                _ => {},
+            }
+            assert(l.now.info.contains_key(q));
+        }
+    }
+}
+
+/// The panels an entry of `unavailable` names are panels of the
+/// arrangement its description means.
+proof fn lemma_named_in_described(d: LayoutSpec, unavailable: Seq<PanelRef>)
+    requires
+        sizes_ok(d),
+    ensures
+        forall|q: PanelId| #[trigger]
+            named_in(d, unavailable)(q) ==> described(d).info.contains_key(q),
+{
+    assert forall|q: PanelId| #[trigger] named_in(d, unavailable)(q) implies described(
+        d,
+    ).info.contains_key(q) by {
+        let i = choose|i: int|
+            0 <= i < unavailable.len() && panel_ref_ok(d, #[trigger] unavailable[i]) && panel_of(
+                d,
+                unavailable[i],
+            ) == q;
+        lemma_desc_panel_at(d, unavailable[i].region, unavailable[i].index as int);
+    }
+}
+
+/// Two workspaces `apply_layout` may give for one description have one
+/// panel counter, and when a load would drop every panel of the centre of
+/// the second, it would drop every panel of the centre of the first.
+proof fn lemma_applied_centre(
+    w: WorkspaceModel,
+    l1: WorkspaceModel,
+    l2: WorkspaceModel,
+    d: LayoutSpec,
+    homes: Seq<AccountHome>,
+    window: ProfileRef,
+    named: spec_fn(PanelId) -> bool,
+)
+    requires
+        desc_wf(d),
+        applied(w, l1, d),
+        applied(w, l2, d),
+        forall|q: PanelId| #[trigger] named(q) ==> described(d).info.contains_key(q),
+    ensures
+        l1.next_panel == l2.next_panel,
+        drops_the_centre(l2.now, homes, window, named) ==> drops_the_centre(
+            l1.now,
+            homes,
+            window,
+            named,
+        ),
+{
+    let f = w.now.info[w.now.focused_panel()].facts;
+    let b1 = choose|base: LayoutModel| #[trigger]
+        loaded_now(base, d) && if carries_focus(w, base) {
+            &&& l1.next_panel == panel_count(d) + 1
+            &&& exists|first: NodeId| #[trigger]
+                first_in_reading(base, Region::Centre, first) && summon_post(
+                    base,
+                    l1.now,
+                    f,
+                    Some((first, usize::MAX)),
+                    l1.now.focused_panel(),
+                    panel_count(d) as nat,
+                )
+        } else {
+            l1.now == base && l1.next_panel == panel_count(d)
+        };
+    let b2 = choose|base: LayoutModel| #[trigger]
+        loaded_now(base, d) && if carries_focus(w, base) {
+            &&& l2.next_panel == panel_count(d) + 1
+            &&& exists|first: NodeId| #[trigger]
+                first_in_reading(base, Region::Centre, first) && summon_post(
+                    base,
+                    l2.now,
+                    f,
+                    Some((first, usize::MAX)),
+                    l2.now.focused_panel(),
+                    panel_count(d) as nat,
+                )
+        } else {
+            l2.now == base && l2.next_panel == panel_count(d)
+        };
+    lemma_loaded_now_unique(b1, b2, d);
+    let base = b1;
+    lemma_loaded_now_info(base, d);
+    if carries_focus(w, base) {
+        let e = described(d);
+        assert(e.wf());
+        lemma_frame(e, base);
+        assert(base.core());
+        let x1 = choose|first: NodeId| #[trigger]
+            first_in_reading(base, Region::Centre, first) && summon_post(
+                base,
+                l1.now,
+                f,
+                Some((first, usize::MAX)),
+                l1.now.focused_panel(),
+                panel_count(d) as nat,
+            );
+        let x2 = choose|first: NodeId| #[trigger]
+            first_in_reading(base, Region::Centre, first) && summon_post(
+                base,
+                l2.now,
+                f,
+                Some((first, usize::MAX)),
+                l2.now.focused_panel(),
+                panel_count(d) as nat,
+            );
+        lemma_lt21_first_in_reading_is_unique(base, Region::Centre, x1, x2);
+        let p1 = l1.now.focused_panel();
+        let p2 = l2.now.focused_panel();
+        let plan = summon_plan(base, f, Some((x1, usize::MAX)));
+        assert(found(base, f.context) is None);
+        assert(made_post(base, l1.now, f, plan, p1, panel_count(d) as nat));
+        assert(made_post(base, l2.now, f, plan, p2, panel_count(d) as nat));
+        // Where the made panel lands, in both.
+        assert(l1.now.panel_region(p1) == l2.now.panel_region(p2)) by {
+            match plan {
+                OpenPlan::Replace(u) => {},
+                OpenPlan::Tab(g) => {},
+                OpenPlan::TabAt(g, idx) => {},
+                OpenPlan::Beside(g, x, y) => {},
+                _ => {},
+            }
+        }
+        if drops_the_centre(l2.now, homes, window, named) {
+            assert forall|q: PanelId| #[trigger]
+                l1.now.info.contains_key(q) && l1.now.panel_region(q) is Centre implies load_drops(
+                l1.now,
+                homes,
+                window,
+                named,
+                q,
+            ) by {
+                if base.info.contains_key(q) {
+                    e.lemma_panel(q);
+                    let g = base.info[q].group;
+                    assert(base.is_group(g));
+                    match plan {
+                        OpenPlan::Replace(u) => {
+                            assert(q != u);
+                        },
+                        _ => {},
+                    }
+                    assert(q != p1 && q != p2);
+                    assert(l2.now.info.contains_key(q));
+                    assert(l1.now.info[q].group == g && l2.now.info[q].group == g);
+                    match plan {
+                        OpenPlan::Replace(u) => {
+                            if g != base.info[u].group {
+                                assert(l1.now.nodes[g].region == base.nodes[g].region);
+                                assert(l2.now.nodes[g].region == base.nodes[g].region);
+                            }
+                        },
+                        OpenPlan::Tab(h) => {
+                            if g != h {
+                                assert(l1.now.nodes[g].region == base.nodes[g].region);
+                                assert(l2.now.nodes[g].region == base.nodes[g].region);
+                            }
+                        },
+                        OpenPlan::TabAt(h, idx) => {
+                            if g != h {
+                                assert(l1.now.nodes[g].region == base.nodes[g].region);
+                                assert(l2.now.nodes[g].region == base.nodes[g].region);
+                            }
+                        },
+                        _ => {},
+                    }
+                    assert(l1.now.panel_region(q) == l2.now.panel_region(q));
+                    assert(load_drops(l2.now, homes, window, named, q));
+                } else {
+                    assert(q == p1);
+                    assert(l2.now.info.contains_key(p2));
+                    assert(load_drops(l2.now, homes, window, named, p2));
+                    if named(p1) {
+                        assert(described(d).info.contains_key(p1));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A workspace with the arrangement and the panel counter of one that
+/// `apply_layout` may give, and fresh, is one it may give.
+proof fn lemma_applied_again(
+    w: WorkspaceModel,
+    l0: WorkspaceModel,
+    l: WorkspaceModel,
+    d: LayoutSpec,
+)
+    requires
+        applied(w, l0, d),
+        fresh(l, w.start),
+        l.now == l0.now,
+        l.next_panel == l0.next_panel,
+    ensures
+        applied(w, l, d),
+{
+    let f = w.now.info[w.now.focused_panel()].facts;
+    let base = choose|base: LayoutModel| #[trigger]
+        loaded_now(base, d) && if carries_focus(w, base) {
+            &&& l0.next_panel == panel_count(d) + 1
+            &&& exists|first: NodeId| #[trigger]
+                first_in_reading(base, Region::Centre, first) && summon_post(
+                    base,
+                    l0.now,
+                    f,
+                    Some((first, usize::MAX)),
+                    l0.now.focused_panel(),
+                    panel_count(d) as nat,
+                )
+        } else {
+            l0.now == base && l0.next_panel == panel_count(d)
+        };
+    assert(loaded_now(base, d));
 }
 
 /// LT-44. Who is at home where: an account is at home in at most one
@@ -2254,8 +3172,11 @@ proof fn lemma_keep_prefix_len<T>(s: Seq<T>, pred: spec_fn(T) -> bool, k: int)
 /// links are those of the panels and groups that stay. There is no zoom
 /// (LT-12). A dock the drops emptied is hidden, a dock that holds focus
 /// is shown if it was loaded hidden, and every other dock is as it was
-/// loaded (WF-15). A load that drops nothing from a workspace without
-/// zoom changes nothing.
+/// loaded (WF-15). A load that changes nothing drops nothing, and a load
+/// that drops nothing from a workspace without zoom, whose visibility
+/// table holds the docks and nothing else, as every loader's result does,
+/// changes nothing. (`wf` asks the table for the three docks only, and the
+/// load rebuilds it over the docks, so a `Centre` entry would not stay.)
 pub proof fn lemma_lt50_a_load_drops_exactly_what_it_should(
     l: WorkspaceModel,
     l2: WorkspaceModel,
@@ -2303,8 +3224,43 @@ pub proof fn lemma_lt50_a_load_drops_exactly_what_it_should(
             r !is Centre && (l2.now.roots.contains_key(r) || !l.now.roots.contains_key(r))
                 && l2.now.nodes[l2.now.focus].region != r ==> l2.now.dock_visibility[r]
                 == l.now.dock_visibility[r],
-        dropped.panels == 0 <==> l2 == l,
+        l2 == l ==> dropped.panels == 0,
+        (forall|r: Region| #[trigger] l.now.dock_visibility.contains_key(r) <==> r !is Centre) ==> (
+        dropped.panels == 0 ==> l2 == l),
 {
+    lemma_drops_keep(l, l2, homes, window, named, dropped);
+    let (t, victims, m2) = choose|t: CloseTrace, victims: Seq<PanelId>, m2: LayoutModel|
+        #![trigger drops_in_order(t, l.now, m2, victims, l.next_panel, l2.next_panel, l.start)]
+        {
+            &&& drop_list(l.now, homes, window, named, victims)
+            &&& drops_in_order(t, l.now, m2, victims, l.next_panel, l2.next_panel, l.start)
+            &&& l2.now == after_drops(l.now, m2)
+            &&& dropped.panels == victims.len()
+            &&& dropped.other_profile == other_profile_count(l.now, homes, window, victims)
+        };
+    assert(m2.wf());
+    m2.lemma_region_root(m2.focus);
+    if l2 == l && victims.len() > 0 {
+        assert(victims.contains(victims[0]));
+        assert(load_drops(l.now, homes, window, named, victims[0]));
+    }
+    if dropped.panels == 0 {
+        assert forall|q: PanelId| !(#[trigger] load_drops(l.now, homes, window, named, q)) by {
+            if load_drops(l.now, homes, window, named, q) {
+                assert(victims.contains(q));
+            }
+        }
+        let docks_only = forall|r: Region| #[trigger]
+            l.now.dock_visibility.contains_key(r) <==> r !is Centre;
+        if docks_only {
+            lemma_after_no_drops(l.now);
+            assert(l2.closed =~= l.closed);
+            assert(l2.jumps =~= l.jumps);
+            assert(l2.undo =~= l.undo);
+            assert(l2.redo =~= l.redo);
+            assert(l2 == l);
+        }
+    }
 }
 
 /// LT-50 (D110), D29: a load that drops every panel of the centre leaves
@@ -2329,6 +3285,7 @@ pub proof fn lemma_lt50_an_emptied_centre_gets_a_start_panel(
             l2.now.info.contains_key(s) && l2.now.tabs(l2.now.roots[Region::Centre]) == seq![s]
                 && l2.now.info[s].facts == start_facts(l.start),
 {
+    lemma_drops_keep(l, l2, homes, window, named, dropped);
 }
 
 /// LT-50 (D110), LT-51: what a load that drops gives holds only accounts at
@@ -2349,6 +3306,7 @@ pub proof fn lemma_lt51_a_load_that_drops_is_within_its_profile(
         arrangement_admitted(l2.now, homes, window),
         spec_confined(l2, homes, window),
 {
+    lemma_drops_keep(l, l2, homes, window, named, dropped);
 }
 
 } // verus!

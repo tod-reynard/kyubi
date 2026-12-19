@@ -114,7 +114,7 @@ attempt, successful or not, is recorded in
 
 | # | Component | Crate and module | Property IDs | Main guarantee |
 |---|---|---|---|---|
-| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-56 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means what is on screen, previews kept as previews and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, amended for [D110](architecture.md#decision-records) and specified again on 2026-12-18, not yet proved; the shell does not ask it yet); a checked loader drops, by `close`'s rules, the panels whose account is not at home in the window's profile and those the shell cannot show, loads the rest and counts what it dropped (LT-50, LT-51, amended the same day, not yet proved); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified and verified on 2026-12-17) |
+| 1 | Workspace and layout tree | `kyubi-core::layout` | LT-0 to LT-56 | Every edit keeps every region's tree well formed and loses no panel; centre-wide operations leave the docks alone; no link dangles ([D8](architecture.md#decision-records), [D17](architecture.md#decision-records)); no panel bound to an account is opened in, or moved into, a window of another profile than the account's through the two checked edits, and a workspace that holds only its profile's accounts still does after them ([D37](architecture.md#decision-records)); an open for what arrives unasked leaves the focused group, the focused panel, the zoom and the focus history as they are, and makes its panel in a group of the centre (LT-47, specified and proved on 2026-12-12, its readings confirmed by the owner the same day in [Q251](open-questions.md#for-the-user); the shell does not ask it yet; since LT-52, specified on 2026-12-12 for [D79](architecture.md#decision-records) and proved on 2026-12-13, it reads the workspace's own profile and takes none); a workspace's description for a save means what is on screen, previews kept as previews and the zoom left out, up to a renumbering of its nodes and panels (LT-53 to LT-55, specified and proved on 2026-12-13, amended for [D110](architecture.md#decision-records) and specified again on 2026-12-18, proved the same day; the session's saves ask it since then); a checked loader drops, by `close`'s rules, the panels whose account is not at home in the window's profile and those the shell names, loads the rest and counts what it dropped (LT-50, LT-51, amended and proved the same day; the session's restore asks `restore_session_within` in the order "When the shell asks (D110)" gives since 2026-12-19); a tab group's tabs join another group as one edit, at the place named (LT-56, [D102](architecture.md#decision-records), specified and verified on 2026-12-17) |
 | 2 | Settings resolver | `kyubi-core::settings` | SR-0 to SR-21 | Room and space state cannot change a setting whose max scope is broader, an untrusted layer can only tighten a security-ordered setting, derived policy values only tighten, and a set restricted by `nonempty_scopes` becomes non-empty only from its listed scopes ([D9](architecture.md#decision-records)) |
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-42 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up on its first sight in a run and never again; an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays exactly while a permit would still be issued to its decrypter; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption comes first; the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)); under `once-and-per-message` a row of the account's own that lacks a key fetches it from the backup at its first sight in a run and at no later one, one fetch of a session at a time, none after the backup returned its key, and after a fetch that found nothing only at the first sight of another row of the session (KS-42, specified and proved on 2026-12-13; its readings are [Q308](open-questions.md#for-the-user); the shell does not ask it yet) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
@@ -2885,17 +2885,18 @@ once.
   the clause is false of it, and the rule is still held against the body
   by `describes` alone.
 
-**When the shell asks** (LT-53 to LT-55; the shell does not yet). For
-the session, after an edit and at exit, on the workspace as it is in
-that turn of the main thread; a description read before a later edit is
-an older session and nothing else. For a named layout, when the user
-saves one: `describe()` for the form with contexts, `shape_only()` and
-then `describe()` for the shape-only form. The shell turns the tables
-into the nested file form by walking each region from its root, writes
-each panel's context for its `ContextKey`, and decides nothing else. On
-`Exhausted` it writes nothing, keeps the file it has and says so. What
-comes back is loaded by `from_nested` or `restore_session` and their
-checked forms, as before.
+**When the shell asks** (LT-53 to LT-55; since 2026-12-18 the shell asks
+`describe()` for the session, as "When the shell asks (D110)" below
+says, and saves no named layout yet). For the session, after an edit and
+at exit, on the workspace as it is in that turn of the main thread; a
+description read before a later edit is an older session and nothing
+else. For a named layout, when the user saves one: `describe()` for the
+form with contexts, `shape_only()` and then `describe()` for the
+shape-only form. The shell turns the tables into the nested file form by
+walking each region from its root, writes each panel's context for its
+`ContextKey`, and decides nothing else. On `Exhausted` it writes
+nothing, keeps the file it has and says so. What comes back is loaded by
+`from_nested` or `restore_session` and their checked forms, as before.
 
 All of what the item asked for can be said through the loaders: the
 focus history's order is kept because the description always gives it. A
@@ -2939,8 +2940,10 @@ involved):
 (added 2026-12-18 for [D110](architecture.md#decision-records), the
 owner's answers to [Q267, Q307 and Q343](open-questions.md#for-the-user)
 of that day; ledger entry "Workspace and layout tree (a restored window
-shows what was on screen)"; specified and frozen, not proved). The
-window's layout is to be saved after every edit and restored at start
+shows what was on screen)"; specified and frozen, then proved the same
+day, one clause of LT-50 amended on the way, ledger entries "proved but
+for one clause" and "one clause amended"). The window's layout is to be
+saved after every edit and restored at start
 ([Persistence](ui-and-keyboard.md#persistence)). The owner wants a
 restored window to show what was on screen: every preview comes back as
 a preview of the same navigation panel, so the next preview from it
@@ -3102,10 +3105,15 @@ Each changed property is stated twice
   what stays, that there is no zoom, the visibility of each dock in
   three literal cases (emptied by the drops: hidden; holding focus:
   shown if it was loaded hidden, else as loaded; any other: as loaded),
-  and that from a workspace without zoom nothing dropped means nothing
-  changed; `lemma_lt50_an_emptied_centre_gets_a_start_panel` says the
-  centre whose every panel is dropped is one group holding one start
-  panel.
+  that a load that changed nothing dropped nothing, and that from a
+  workspace without zoom whose visibility table holds the three docks
+  and nothing else, as every loader's result does, nothing dropped means
+  nothing changed (amended 2026-12-18: the clause read "nothing dropped
+  exactly when nothing changed" for every workspace without zoom, which
+  is false where the table also holds the centre, an entry `wf` allows
+  and `after_drops` does not keep);
+  `lemma_lt50_an_emptied_centre_gets_a_start_panel` says the centre
+  whose every panel is dropped is one group holding one start panel.
 - LT-51: each checked loader states `arrangement_admitted` and
   `spec_confined` of what it gives, and
   `lemma_lt51_a_load_that_drops_is_within_its_profile` derives both from
@@ -3121,31 +3129,80 @@ The lemmas of LT-53 that stated the withdrawn rule are removed:
 lemmas of LT-50 of 2026-12-12 (`desc_admitted`, `pruned_admitted` and
 the three `lemma_lt50_*_is_admitted_*`) still hold and are kept.
 
-**When the shell asks** (D110). For the session, after an edit and at
-exit, `describe()` on the workspace as it is in that turn. At start,
-`restore_session_within`, run only once the registry has been read and
-every running account the file names has answered whether it still holds
-the rooms the file names for it; it takes the registry's rows read in
-the same turn, the window's profile, and as `unavailable` each session
-entry whose room its account has answered it no longer has. An account
-that is paused, locked or not yet synced is not gone: it cannot say that
-a room is gone, so none of its panels is named, and they load while the
-account is at home. An account removed from the registry, or moved to
-another profile, is not at home, and the core drops its panels from the
-rows alone. The shell makes no save before the restore has run, so the
-layout a window starts with never overwrites the file. A panel of a view
-kind the shell does not know is not named either: it stays as an
-"unavailable view" placeholder
-([Persistence](ui-and-keyboard.md#persistence)). It logs the report's
-counts and case, never a context. A named layout is applied through
-`apply_layout_within` and a preset through `prune_within`, the same way.
+**When the shell asks** (D110; amended 2026-12-19 to say what the shell
+built on 2026-12-18 and reworked after its two D90 reviews does; "What
+the core is asked, and when" in
+[Persistence](ui-and-keyboard.md#persistence) is the shell's own
+account). This supersedes the order written with the spec on 2026-12-18,
+under which `restore_session_within` ran only once every running account
+the file names had answered, and took as `unavailable` the entries whose
+room was answered gone. The shell asks in this order:
+
+- **The restore.** Once, in the turn the registry's rows are listed,
+  before any account's keys are read and before the user can edit:
+  `restore_session_within` on the file's first window, with the window's
+  profile, the homes of the registry's rows listed in that turn, and as
+  `unavailable` only the session entries whose `acct-id` is not in the
+  registry. Every room and thread panel of an account in the registry
+  loads first as a placeholder that holds its file entry and its role
+  (the one the file gives, else the one its marks and links need), bound
+  to its account, so the core keeps its region, its links and its mark.
+  An account moved to another profile is not at home, and the core drops
+  its panels from the rows alone. A panel of a view kind the shell does
+  not know is not named either: it stays as an "unavailable view"
+  placeholder. The shell logs the report's counts and case, never a
+  context.
+- **Each account's answer.** Each account with a placeholder is then
+  asked, through its own actor alone (D11), which of those rooms it
+  still has, and each answer is taken as it comes. An actor answers only
+  once its room list is complete in this run; an account that is paused,
+  locked or whose room list is not yet complete gives no answer, cannot
+  say that a room is gone, and its panels wait. An answer that names
+  fewer rooms than were asked leaves the rest waiting. A room the
+  account has is shown again in the same panel under the same
+  `ContextKey` without a core call, so the workspace, focus and undo do
+  not move.
+- **A room gone.** Each panel of a room its account answers gone is
+  closed, after the restore, through `close`, one call a panel. This
+  departs from the reading below that a dropped panel is not in the
+  closed-panel list: each close is recorded in the closed-panel list and
+  in undo as any close is, so reopening it brings back a placeholder.
+  Nor is it a load's drop: `Dropped` does not count it, and what LT-50
+  states of a load's drops (lowest `PanelId` first, `after_drops`,
+  `fresh`) is not stated of these closes, each of which is held to
+  `close`'s contract alone. A core edit that drops such panels without
+  recording them is a [TODO.md](../TODO.md) item ("Saved window layouts:
+  a core edit that drops panels by LT-50's rules from a live workspace
+  without recording them").
+- **Setting the file aside.** The shell decides it from the report, as
+  the reading "a dropped panel does not make the session rejected"
+  leaves to it: a load whose case is `AsWritten` and whose only drops
+  are the panels it named for an `acct-id` absent from the registry
+  (`dropped.panels` equal to their number) counts as as written, and
+  sets nothing aside, since a copy would keep a removed account's room
+  IDs. A drop for another profile, a rejected region or any merge sets
+  the file aside as `windows.enc.rejected-N` before the next save.
+- **Each save.** For the session, one second after the last edit, when
+  the window closes and at quit: `describe()` on the workspace as it is
+  in that turn. On `Exhausted` nothing is written. No save is made
+  before the restore has run, so the layout a window starts with never
+  overwrites the file.
+- **Not yet asked.** A preset is still applied through the plain
+  `apply_layout`, not `prune_within` or `apply_layout_within`, and named
+  layouts are neither saved nor loaded ([TODO.md](../TODO.md), "The
+  owner's answers to Q145 and Q195 in the core and the shell").
+
 Walked by hand: a session saved with a preview of room R from the room
-list, and R's account moved to another profile since: R's preview is
-dropped, the room list (all accounts) stays, the group R was alone in is
-removed and its weight goes to its sibling, and the report says one
-panel dropped, one of another profile. The same session with the account
-still at home: R comes back as the room list's preview, and the next `p`
-in the room list replaces it.
+list, and R's account moved to another profile since: R's placeholder is
+dropped by the core, the room list (all accounts) stays, the group R was
+alone in is removed and its weight goes to its sibling, the report says
+one panel dropped, one of another profile, and the file is set aside.
+The same session with the account still at home: R loads as a
+placeholder that is the room list's preview; once the account's room
+list is complete it answers that it has R, R is shown in that panel,
+still the room list's preview, and the next `p` in the room list
+replaces it. Had it answered R gone, the preview is closed through
+`close`, and `reopen_closed` would bring its placeholder back.
 
 Readings made where the design or the answers are silent, for the owner
 to confirm (to be put to the owner by number, see the report):
@@ -3165,7 +3222,10 @@ to confirm (to be put to the owner by number, see the report):
 - **Lowest `PanelId` first**, as a save once left previews out: the
   order shows in weights and in where focus lands.
 - **A dropped panel is not in the closed-panel list.** Reopening it
-  would bring back a panel of an account not at home.
+  would bring back a panel of an account not at home. Since 2026-12-19
+  the shell departs from it for a room its account answers gone, which
+  it closes through `close` after the load ("When the shell asks
+  (D110)", above).
 - **After the drops, no zoom, and the docks as loaded** (added after the
   audit). LT-12's "starts with no zoom" holds after drops too, and each
   dock keeps its loaded visibility except that one the drops emptied is
@@ -3176,7 +3236,8 @@ to confirm (to be put to the owner by number, see the report):
   profile. The shell names entries of the file it read.
 - **A dropped panel does not make the session rejected.** The case stays
   as `restore_session` gave it; whether a session with drops is kept as
-  `windows.enc.rejected-N` is the shell's to decide from `dropped`.
+  `windows.enc.rejected-N` is the shell's to decide from `dropped` (its
+  rule since 2026-12-19 is under "When the shell asks (D110)").
 - **The counts are counts.** `Dropped` names no panel, so the shell can
   log it; a panel dropped for both reasons counts once, as of another
   profile.
@@ -3235,15 +3296,23 @@ profile the ones LT-44 needs; that its views follow the workspace
 without moving focus, since the layout's focus is the group and which
 element of a panel holds the keyboard is GPUI's; and that a tab made out
 of sight is shown to the user in some way. For LT-53 to LT-55: that
-`kyubi-ui` saves through `describe`, which it does not yet; that it
-writes the description's tables into the nested file form and reads them
-back without changing what they say, and writes for each `ContextKey`
-the context it interned; that it calls `shape_only` before `describe`
-for a shape-only save and for no other; and that the file reaches the
-disk. For D110: that the shell names as `unavailable` exactly the
-entries it cannot show, and the session's entries rather than the
-fallback's; that it reads the registry's rows in the turn of the load;
-and that a panel restored as a preview is drawn as one.
+`kyubi-ui` saves through `describe`, which it does for the session since
+2026-12-18 and for no named layout yet; that it writes the description's
+tables into the nested file form and reads them back without changing
+what they say, and writes for each `ContextKey` the context it interned;
+that it calls `shape_only` before `describe` for a shape-only save and
+for no other; and that the file reaches the disk. For D110, as the shell
+asks since 2026-12-19: that it names as `unavailable` exactly the
+session entries whose `acct-id` is not in the registry; that it reads
+the registry's rows in the turn of the load; that a placeholder carries
+its account and the role its entry needs; that a placeholder shown again
+shows the room its file entry names, for the account its facts name;
+that an account answers a room gone only from a complete room list, and
+each panel of that room is then closed; that the file is set aside
+exactly as "When the shell asks (D110)" says; and that a panel restored
+as a preview is drawn as one. That the closes of rooms answered gone
+leave the workspace as LT-50's drops would is not stated: they are
+`close`'s, recorded in the closed-panel list and undo.
 
 **Effort.** 1,400 to 2,100 exec lines; 4,800 to 9,500 proof lines; 9 to
 14 weeks (raised on 2026-11-29 from 1,000 to 1,500, 3,500 to 7,000 and 7
@@ -7110,8 +7179,9 @@ key-share delays it bounded went with D12's copy
 ([D46](architecture.md#decision-records), 2026-12-02). Since 2026-12-07
 the restore at application start calls `startup_schedule` once over one
 seed for each account it starts
-(`kyubi_matrix::account::manager::Manager::restore`; tested in
-`kyubi-matrix`'s
+(`kyubi_matrix::account::manager::Manager::restore_listing`, which lists
+the registry's rows before it reads any keys, through
+`restore_listing_with`; tested in `kyubi-matrix`'s
 `restore::two_accounts_of_one_start_wait_as_one_schedule_call_says`).
 Nothing calls `fan_out_schedule` or the phase yet
 ([TODO.md](../TODO.md)).

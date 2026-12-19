@@ -621,7 +621,7 @@ impl Manager {
     }
 
     /// Gives the restore at application start its inputs; until then
-    /// [`Self::restore`] lists nothing.
+    /// [`Self::restore_listing`] lists nothing.
     #[must_use]
     pub fn with_restore(self, inputs: RestoreInputs) -> Self {
         *self

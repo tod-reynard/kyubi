@@ -78,6 +78,10 @@ pub proof fn lemma_lt53_every_panel_is_described_with_its_mark(
     ensures
         exists|i: int| #[trigger] entry_describes(w.now, d, w.now.panel_region(p), i, p),
 {
+    let k = lemma_desc_saved(w, d);
+    let i = lemma_panel_entry(w.now, d, k, p);
+    lemma_mark_entry(w.now, d, k, p);
+    assert(entry_describes(w.now, d, w.now.panel_region(p), i, p));
 }
 
 /// LT-53, entry by entry (D110). Every entry of a description's panel
@@ -93,6 +97,20 @@ pub proof fn lemma_lt53_every_entry_is_a_panel(w: WorkspaceModel, d: LayoutSpec,
         exists|p: PanelId| #[trigger]
             w.now.info.contains_key(p) && entry_describes(w.now, d, x, i, p),
 {
+    let k = lemma_desc_saved(w, d);
+    let s = unzoomed(w.now);
+    let e = described(d);
+    let j = panel_base(d, x) + i;
+    let q = panel_id(j);
+    assert(panel_region_of(d, j) == x);
+    assert(q.spec_raw() == j);
+    assert(e.info.contains_key(q));
+    let p = (k.panel_back)(q);
+    assert(s.info.contains_key(p) && (k.panel)(p) == q);
+    let i2 = lemma_panel_entry(w.now, d, k, p);
+    assert(i2 == i);
+    lemma_mark_entry(w.now, d, k, p);
+    assert(w.now.info.contains_key(p) && entry_describes(w.now, d, x, i, p));
 }
 
 /// LT-53, dock by dock, in the docks' own terms (D110). Each dock is
@@ -108,6 +126,12 @@ pub proof fn lemma_lt53_the_docks_a_save_keeps(w: WorkspaceModel, d: LayoutSpec,
         region_desc(d, r).visibility == w.now.dock_visibility[r],
         region_desc(d, r).size as nat == w.now.dock_size[r],
 {
+    let k = lemma_desc_saved(w, d);
+    let s = unzoomed(w.now);
+    let e = described(d);
+    assert(e.roots.contains_key(r) <==> s.roots.contains_key(r));
+    assert(e.dock_visibility[r] == s.dock_visibility[r]);
+    assert(e.dock_size[r] == s.dock_size[r]);
 }
 
 /// LT-53, focus in the description's own entries (D110). The described
@@ -134,6 +158,227 @@ pub proof fn lemma_lt53_focus_stays_on_the_focused_panel(w: WorkspaceModel, d: L
             )
         }),
 {
+    let k = lemma_desc_saved(w, d);
+    let m = w.now;
+    let s = unzoomed(m);
+    let e = described(d);
+    let fr = d.focus.region;
+    let fi = d.focus.index as int;
+    let ng = node_base(d, fr) + fi;
+    assert(refs_ok(d) && e.wf());
+    assert(node_ref_ok(d, d.focus));
+    assert(node_region(d, ng) == fr);
+    assert(node_id(ng).spec_index() == ng && node_id(ng).spec_generation() == 0);
+    assert(e.focus == node_id(ng));
+    assert(e.focus == (k.node)(m.focus));
+    m.lemma_node(m.focus);
+    assert((k.node_back)((k.node)(m.focus)) == m.focus);
+    assert(e.nodes.contains_key(e.focus));
+    assert(e.nodes[e.focus] == desc_node(d, ng));
+    assert(e.nodes[e.focus] == renumber_node(m.nodes[m.focus], k));
+    assert(fr == m.nodes[m.focus].region);
+    let g = region_desc(d, fr).nodes[fi];
+    assert(m.is_group(m.focus));
+    assert(g is Tabs);
+    let act = m.nodes[m.focus].kind->active;
+    assert(ng - node_base(d, fr) == fi);
+    assert(desc_node(d, ng) == node_model(g, fr, node_base(d, fr), panel_base(d, fr)));
+    assert(e.tabs(e.focus).len() == g->panels.len());
+    assert(e.tabs(e.focus).len() == m.tabs(m.focus).len());
+    assert(g->active as nat == act);
+    assert(g->panels.len() == m.tabs(m.focus).len());
+    assert(g->active < g->panels.len());
+    m.lemma_tab(m.focus, act as int);
+    let fp = m.focused_panel();
+    assert(fp == m.tabs(m.focus)[act as int]);
+    assert(region_refs_ok(d, fr)) by {
+        match fr {
+            Region::Centre => {},
+            Region::Left => {},
+            Region::Right => {},
+            Region::Bottom => {},
+        }
+    }
+    assert(node_refs_ok(
+        region_desc(d, fr).nodes[fi],
+        region_desc(d, fr).nodes.len() as int,
+        region_desc(d, fr).panels.len() as int,
+    ));
+    let idx = g->panels[g->active as int] as int;
+    assert(0 <= idx < region_desc(d, fr).panels.len());
+    let j = panel_base(d, fr) + idx;
+    assert(e.tabs(e.focus)[act as int] == panel_id(j));
+    assert(e.tabs(e.focus)[act as int] == (k.panel)(fp));
+    assert(panel_region_of(d, j) == fr);
+    assert(panel_id(j).spec_raw() == j);
+    let i2 = lemma_panel_entry(m, d, k, fp);
+    assert(i2 == idx);
+    lemma_mark_entry(m, d, k, fp);
+}
+
+/// `describes` names one renumbering of the arrangement a save keeps.
+proof fn lemma_desc_saved(w: WorkspaceModel, d: LayoutSpec) -> (k: Renumbering)
+    requires
+        describes(w, d),
+    ensures
+        renumbers(unzoomed(w.now), k),
+        described(d) == renumber(unzoomed(w.now), k),
+        refs_ok(d),
+        described(d).wf(),
+{
+    let s = choose|s: LayoutModel| #[trigger]
+        saved(w, s) && same_up_to_renumbering(s, described(d));
+    choose|k: Renumbering| #[trigger] renumbers(s, k) && described(d) == renumber(s, k)
+}
+
+/// The region whose table holds a description's region `x` is `x`, for an
+/// index in range of its node or panel table.
+proof fn lemma_region_of_ref(d: LayoutSpec, x: Region, i: int)
+    requires
+        0 <= i,
+    ensures
+        i < region_desc(d, x).panels.len() ==> panel_region_of(d, panel_base(d, x) + i) == x,
+        i < region_desc(d, x).nodes.len() ==> node_region(d, node_base(d, x) + i) == x,
+{
+}
+
+/// Panel `p` of the workspace `m`, renumbered by `k`, is the entry at the
+/// returned index of the panel table of the region that holds it, with
+/// its facts and its mark renumbered, when `d` means `m` less its zoom
+/// renumbered by `k`.
+proof fn lemma_panel_entry(m: LayoutModel, d: LayoutSpec, k: Renumbering, p: PanelId) -> (i: int)
+    requires
+        m.wf(),
+        refs_ok(d),
+        renumbers(unzoomed(m), k),
+        described(d) == renumber(unzoomed(m), k),
+        m.info.contains_key(p),
+    ensures
+        0 <= i < region_desc(d, m.panel_region(p)).panels.len(),
+        (k.panel)(p) == panel_id(panel_base(d, m.panel_region(p)) + i),
+        (k.panel)(p).spec_raw() == panel_base(d, m.panel_region(p)) + i,
+        region_desc(d, m.panel_region(p)).panels[i].facts == m.info[p].facts,
+        mark_of(d, region_desc(d, m.panel_region(p)).panels[i]) == renumber_mark(
+            m.info[p].opened_by,
+            k,
+        ),
+{
+    let s = unzoomed(m);
+    let e = described(d);
+    let q = (k.panel)(p);
+    assert(s.info.contains_key(p));
+    assert((k.panel_back)(q) == p);
+    assert(e.info.contains_key(q));
+    let j = q.spec_raw() as int;
+    assert(j < panel_count(d));
+    let x = panel_region_of(d, j);
+    let i = j - panel_base(d, x);
+    assert(0 <= i < region_desc(d, x).panels.len());
+    assert(q == panel_id(j));
+    let entry = region_desc(d, x).panels[i];
+    assert(e.info[q] == panel_model(d, x, entry));
+    assert(e.info[q].facts == m.info[p].facts);
+    assert(e.info[q].opened_by == renumber_mark(m.info[p].opened_by, k));
+    m.lemma_panel(p);
+    let g = m.info[p].group;
+    assert(m.nodes.contains_key(g));
+    assert(e.info[q].group == (k.node)(g));
+    assert((k.node_back)((k.node)(g)) == g);
+    assert(e.nodes.contains_key((k.node)(g)));
+    assert(e.nodes[(k.node)(g)] == renumber_node(m.nodes[g], k));
+    assert(e.nodes[(k.node)(g)].region == m.nodes[g].region);
+    assert(region_refs_ok(d, x)) by {
+        match x {
+            Region::Centre => {},
+            Region::Left => {},
+            Region::Right => {},
+            Region::Bottom => {},
+        }
+    }
+    assert(panel_refs_ok(d, entry, region_desc(d, x).nodes.len() as int));
+    let ng = node_base(d, x) + entry.group;
+    lemma_region_of_ref(d, x, entry.group as int);
+    assert(node_region(d, ng) == x);
+    assert(e.info[q].group == node_id(ng));
+    assert(node_id(ng).spec_index() == ng && node_id(ng).spec_generation() == 0);
+    assert(e.nodes[node_id(ng)] == desc_node(d, ng));
+    assert(x == m.panel_region(p));
+    i
+}
+
+/// Two references in range that name one panel are one reference.
+proof fn lemma_panel_of_one(d: LayoutSpec, a: PanelRef, b: PanelRef)
+    requires
+        sizes_ok(d),
+        panel_ref_ok(d, a),
+        panel_ref_ok(d, b),
+        panel_of(d, a) == panel_of(d, b),
+    ensures
+        a == b,
+{
+    let ja = panel_base(d, a.region) + a.index;
+    let jb = panel_base(d, b.region) + b.index;
+    assert(panel_id(ja).spec_raw() == ja);
+    assert(panel_id(jb).spec_raw() == jb);
+    assert(ja == jb);
+    lemma_region_of_ref(d, a.region, a.index as int);
+    lemma_region_of_ref(d, b.region, b.index as int);
+    assert(a.region == b.region);
+    assert(a.index == b.index);
+}
+
+/// The mark of panel `p`'s entry is the mark `p` carries, of the same
+/// kind, naming the entry of its opener ([`entry_describes`]' last part).
+proof fn lemma_mark_entry(m: LayoutModel, d: LayoutSpec, k: Renumbering, p: PanelId)
+    requires
+        m.wf(),
+        refs_ok(d),
+        renumbers(unzoomed(m), k),
+        described(d) == renumber(unzoomed(m), k),
+        m.info.contains_key(p),
+    ensures
+        ({
+            let i = (k.panel)(p).spec_raw() as int - panel_base(d, m.panel_region(p));
+            entry_describes(m, d, m.panel_region(p), i, p)
+        }),
+{
+    let x = m.panel_region(p);
+    let i = lemma_panel_entry(m, d, k, p);
+    let e = region_desc(d, x).panels[i];
+    assert(region_refs_ok(d, x)) by {
+        match x {
+            Region::Centre => {},
+            Region::Left => {},
+            Region::Right => {},
+            Region::Bottom => {},
+        }
+    }
+    assert(panel_refs_ok(d, e, region_desc(d, x).nodes.len() as int));
+    reveal(LayoutModel::marks_wf);
+    assert(m.mark_ok(p));
+    match m.info[p].opened_by {
+        None => {},
+        Some((o, kind)) => {
+            assert(m.info.contains_key(o));
+            let io = lemma_panel_entry(m, d, k, o);
+            let ro = PanelRef { region: m.panel_region(o), index: io as usize };
+            assert(panel_ref_ok(d, ro));
+            assert(panel_of(d, ro) == (k.panel)(o));
+            match kind {
+                OpenedAs::Preview => {
+                    assert(e.thread_of is None);
+                    let n = e.preview_of.unwrap();
+                    assert(panel_of(d, n) == (k.panel)(o));
+                    lemma_panel_of_one(d, n, ro);
+                },
+                OpenedAs::Thread => {
+                    let t = e.thread_of.unwrap();
+                    assert(panel_of(d, t) == (k.panel)(o));
+                    lemma_panel_of_one(d, t, ro);
+                },
+            }
+        },
+    }
 }
 
 /// LT-54: a description lists no link twice, by what its entries mean. No

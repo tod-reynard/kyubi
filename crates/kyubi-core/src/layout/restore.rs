@@ -588,9 +588,15 @@ fn copy_region(x: &RegionDesc, own: Region, mask: (bool, bool, bool, bool), plai
             },
             None => None,
         };
-        // A stub (D71): the verus-prover writes how a merge takes a
-        // preview mark. It drops every one, which `merged_panel` refuses.
-        panels.push(PanelDesc { facts: p.facts, group: p.group, thread_of, preview_of: None });
+        let preview_of = match p.preview_of {
+            Some(n) => if mark_stays(n.region, own, mask, plain) {
+                Some(n)
+            } else {
+                None
+            },
+            None => None,
+        };
+        panels.push(PanelDesc { facts: p.facts, group: p.group, thread_of, preview_of });
         k += 1;
     }
     let out = RegionDesc { nodes, root: x.root, panels, size: x.size, visibility: x.visibility };
@@ -637,8 +643,12 @@ fn link_in_mask(l: LinkDesc, mask: (bool, bool, bool, bool)) -> (b: bool)
 
 /// LT-37: the merge of the session `d` and the fallback `f`.
 #[expect(clippy::many_single_char_names, reason = "the names are those of the specification, `merged`")]
-fn merge(d: &LayoutDesc, f: &LayoutDesc, mask: (bool, bool, bool, bool), plain: bool) -> (out:
-    LayoutDesc)
+pub(super) fn merge(
+    d: &LayoutDesc,
+    f: &LayoutDesc,
+    mask: (bool, bool, bool, bool),
+    plain: bool,
+) -> (out: LayoutDesc)
     ensures
         out@ == merged(d@, f@, mask, plain),
 {
@@ -768,8 +778,12 @@ fn merge(d: &LayoutDesc, f: &LayoutDesc, mask: (bool, bool, bool, bool), plain: 
 
 /// A workspace of profile `profile` with the arrangement `arena` and empty
 /// histories.
-fn fresh_layout(arena: Arena, next_panel: u64, start: ContextKey, profile: ProfileRef) -> (l:
-    Layout)
+pub(super) fn fresh_layout(
+    arena: Arena,
+    next_panel: u64,
+    start: ContextKey,
+    profile: ProfileRef,
+) -> (l: Layout)
     requires
         arena.repr_ok(),
         arena@.wf(),
@@ -800,7 +814,7 @@ fn fresh_layout(arena: Arena, next_panel: u64, start: ContextKey, profile: Profi
 /// Returns the regions that pass and the rejection list of those that
 /// fail, each with the reason its check gave.
 #[expect(clippy::type_complexity, reason = "the two results are read once, by the caller")]
-fn region_checks(d: &LayoutDesc, fallback: &LayoutDesc) -> (r: (
+pub(super) fn region_checks(d: &LayoutDesc, fallback: &LayoutDesc) -> (r: (
     (bool, bool, bool, bool),
     Vec<(Region, LoadError)>,
 ))
@@ -967,19 +981,42 @@ fn cleared_in(
         proof {
             lemma_marks_step(x.panels@, own, mask, plain, k as int);
         }
-        match p.thread_of {
-            Some(t) if !mark_stays(t.region, own, mask, plain) => {
-                out.push(PanelRef { region: own, index: k });
-                proof {
-                    assert(out@ =~= old(out)@ + marks_cleared(
-                        x.panels@.take(k as int),
-                        own,
-                        mask,
-                        plain,
-                    ).push(PanelRef { region: own, index: k }));
-                }
-            },
-            _ => {},
+        let thread_cleared = match p.thread_of {
+            Some(t) => !mark_stays(t.region, own, mask, plain),
+            None => false,
+        };
+        let preview_cleared = match p.preview_of {
+            Some(n) => !mark_stays(n.region, own, mask, plain),
+            None => false,
+        };
+        proof {
+            assert(thread_cleared == mark_cleared(x.panels@[k as int].thread_of, own, mask, plain));
+            assert(preview_cleared == mark_cleared(
+                x.panels@[k as int].preview_of,
+                own,
+                mask,
+                plain,
+            ));
+        }
+        if thread_cleared || preview_cleared {
+            out.push(PanelRef { region: own, index: k });
+            proof {
+                assert(out@ =~= old(out)@ + marks_cleared(
+                    x.panels@.take(k as int),
+                    own,
+                    mask,
+                    plain,
+                ).push(PanelRef { region: own, index: k }));
+            }
+        } else {
+            proof {
+                assert(out@ =~= old(out)@ + marks_cleared(
+                    x.panels@.take(k as int + 1),
+                    own,
+                    mask,
+                    plain,
+                ));
+            }
         }
         k += 1;
     }
@@ -1007,6 +1044,7 @@ fn report(
         }),
         rep.focus_dropped == (plain || !kept(mask, d@.focus.region)),
         rep.cleared_marks@ == session_cleared(d@, mask, plain),
+        rep.dropped == (Dropped { panels: 0, other_profile: 0 }),
 {
     let mut cleared: Vec<PanelRef> = Vec::new();
     cleared_in(&d.centre, Region::Centre, mask, plain, &mut cleared);

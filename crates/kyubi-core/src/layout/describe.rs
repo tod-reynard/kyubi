@@ -16,12 +16,6 @@
 //! [`same_up_to_renumbering`] is the relation that takes the place of
 //! equality. The shape-only form of a save is the description of
 //! `shape_only`'s workspace (LT-55).
-// The writers below are what `describe`'s body calls, and that body is the
-// verus-prover's to write (D71): until it is, they are not called.
-#![expect(
-    dead_code,
-    reason = "describe's body, which calls the writers, is the verus-prover's to write (D71)"
-)]
 use super::arena::Arena;
 #[cfg(verus_only)]
 use super::desc::*;
@@ -239,13 +233,144 @@ impl Layout {
                     (#[trigger] region_desc(d@, x).panels[i]).facts,
                 ),
     {
-        // A stub (D71): the verus-prover writes the body, which writes
-        // this workspace's own tables. It refuses every save, which the
-        // contract refuses while the panel counter is not spent. It reads
-        // its argument so that the build without Verus has none unused.
-        let _ = self;
-        Err(EditError::Exhausted)
+        proof {
+            use_type_invariant(self);
+        }
+        if self.next_panel == u64::MAX {
+            return Err(EditError::Exhausted);
+        }
+        let ghost w = self@;
+        let mut a = self.arena.dup();
+        a.unzoom();
+        let ghost s = a@;
+        proof {
+            self.arena.lemma_dock_domains();
+            assert(s.dock_size =~= unzoomed(w.now).dock_size);
+            assert(s.dock_visibility =~= unzoomed(w.now).dock_visibility);
+            assert(s == unzoomed(w.now));
+            assert(saved(w, s));
+        }
+        let t = build_tables(&a);
+        let centre = write_region(&a, &t, Region::Centre);
+        let left = write_region(&a, &t, Region::Left);
+        let right = write_region(&a, &t, Region::Right);
+        let bottom = write_region(&a, &t, Region::Bottom);
+        let links = write_links(&a, &t);
+        let focus = node_ref_at(&a, &t, a.focus());
+        let mru = write_mru(&a, &t);
+        let d = LayoutDesc { centre, left, right, bottom, links, focus, mru: Some(mru) };
+        proof {
+            lemma_save_counts(w, s, a, t);
+            assert(d@ == desc_spec(t, s, d@.links));
+            lemma_written(t, s, d@.links);
+            let k = renum(t, s);
+            lemma_renumber_wf(s, k);
+            assert(renumbers(s, k) && described(d@) == renumber(s, k));
+            assert(same_up_to_renumbering(s, described(d@)));
+            assert(saved(w, s) && same_up_to_renumbering(s, described(d@)));
+            assert(describes(w, d@));
+            assert forall|x: Region, i: int|
+                0 <= i < region_desc(d@, x).panels.len() implies kept_facts(
+                w,
+                (#[trigger] region_desc(d@, x).panels[i]).facts,
+            ) by {
+                lemma_entry_is_a_panel(s, d@, k, x, i);
+                let p = (k.panel_back)(panel_id(panel_base(d@, x) + i));
+                assert(w.now.info.contains_key(p) && w.now.info[p].facts == region_desc(
+                    d@,
+                    x,
+                ).panels[i].facts);
+            }
+        }
+        Ok(d)
     }
+}
+
+/// What the writers need of a save's arrangement holds: its tables number
+/// at most `u32::MAX` nodes and fewer than `u64::MAX` panels, and each
+/// node, dock and mark fits the description.
+proof fn lemma_save_counts(w: WorkspaceModel, s: LayoutModel, a: Arena, t: Tables)
+    requires
+        w.wf(),
+        w.next_panel < u64::MAX,
+        a.repr_ok(),
+        a@ == s,
+        s.wf(),
+        s.zoomed is None,
+        s.info == w.now.info,
+        tables_ok(t, s),
+        forall|i: int|
+            0 <= i < t.nodes_of(Region::Centre).len() ==> node_fits(
+                s,
+                #[trigger] t.nodes_of(Region::Centre)[i],
+            ),
+        forall|i: int|
+            0 <= i < t.nodes_of(Region::Left).len() ==> node_fits(
+                s,
+                #[trigger] t.nodes_of(Region::Left)[i],
+            ),
+        forall|i: int|
+            0 <= i < t.nodes_of(Region::Right).len() ==> node_fits(
+                s,
+                #[trigger] t.nodes_of(Region::Right)[i],
+            ),
+        forall|i: int|
+            0 <= i < t.nodes_of(Region::Bottom).len() ==> node_fits(
+                s,
+                #[trigger] t.nodes_of(Region::Bottom)[i],
+            ),
+        s.dock_size[Region::Left] <= u32::MAX,
+        s.dock_size[Region::Right] <= u32::MAX,
+        s.dock_size[Region::Bottom] <= u32::MAX,
+    ensures
+        write_ok(t, s),
+{
+    a.lemma_dock_domains();
+    lemma_all_nodes_ok(t, s);
+    a.lemma_live_count(all_nodes(t));
+    lemma_all_panels_ok(t, s);
+    let ps = all_panels(t);
+    assert forall|i: int| 0 <= i < ps.len() implies ((#[trigger] ps[i]).spec_raw() as int)
+        < w.next_panel by {
+        assert(w.now.info.contains_key(ps[i]));
+    }
+    lemma_raws_fit(ps, w.next_panel as int, None);
+    assert forall|n: NodeId| #[trigger] s.nodes.contains_key(n) implies node_fits(s, n) by {
+        lemma_nidx(t, s, n);
+        let r = s.nodes[n].region;
+        let i = nidx(t, s, n);
+        match r {
+            Region::Centre => assert(node_fits(s, t.nodes_of(Region::Centre)[i])),
+            Region::Left => assert(node_fits(s, t.nodes_of(Region::Left)[i])),
+            Region::Right => assert(node_fits(s, t.nodes_of(Region::Right)[i])),
+            Region::Bottom => assert(node_fits(s, t.nodes_of(Region::Bottom)[i])),
+        }
+    }
+    assert forall|r: Region| r !is Centre implies #[trigger] s.dock_size[r] <= u32::MAX by {}
+}
+
+/// The entry at index `i` of region `x`'s panel table of a description
+/// that means `s` renumbered by `k` is a panel of `s`, with the entry's
+/// facts.
+proof fn lemma_entry_is_a_panel(s: LayoutModel, d: LayoutSpec, k: Renumbering, x: Region, i: int)
+    requires
+        refs_ok(d),
+        described(d) == renumber(s, k),
+        0 <= i < region_desc(d, x).panels.len(),
+    ensures
+        s.info.contains_key((k.panel_back)(panel_id(panel_base(d, x) + i))),
+        s.info[(k.panel_back)(panel_id(panel_base(d, x) + i))].facts == region_desc(
+            d,
+            x,
+        ).panels[i].facts,
+{
+    let j = panel_base(d, x) + i;
+    assert(panel_region_of(d, j) == x);
+    let q = panel_id(j);
+    assert(q.spec_raw() == j);
+    let e = described(d);
+    assert(e.info.contains_key(q));
+    assert(e.info[q].facts == region_desc(d, x).panels[i].facts);
 }
 
 /// LT-54: a renumbering keeps an arrangement well formed, and goes back:
@@ -537,6 +662,181 @@ pub proof fn lemma_lt54_marks_in_values(x: PanelFacts, y: PanelFacts, z: PanelFa
             described(example_marked(x, y, z, n, OpenedAs::Thread)),
         ),
 {
+    lemma_ex_marked_first(x, y, z, n, OpenedAs::Preview);
+    lemma_ex_marked_first(x, y, z, n, OpenedAs::Thread);
+    lemma_ex_mark_is_kept(x, y, z, n);
+    lemma_ex_mark_kind_is_kept(x, y, z, n);
+}
+
+/// The first centre panel of the marked example is marked as `kind` says,
+/// by the left dock's panel.
+proof fn lemma_ex_marked_first(
+    x: PanelFacts,
+    y: PanelFacts,
+    z: PanelFacts,
+    n: PanelFacts,
+    kind: OpenedAs,
+)
+    ensures
+        described(example_marked(x, y, z, n, kind)).info.contains_key(panel_id(0)),
+        described(example_marked(x, y, z, n, kind)).info[panel_id(0)].opened_by == Some(
+            (panel_id(3), kind),
+        ),
+{
+    let mk = example_marked(x, y, z, n, kind);
+    let q0 = panel_id(0);
+    let q3 = panel_id(3);
+    assert(q0.spec_raw() == 0);
+    assert(q3.spec_raw() == 3);
+    let by = PanelRef { region: Region::Left, index: 0 };
+    assert(panel_region_of(mk, 0) is Centre);
+    match kind {
+        OpenedAs::Preview => {
+            assert(mk.centre.panels[0].preview_of == Some(by)
+                && mk.centre.panels[0].thread_of is None);
+        },
+        OpenedAs::Thread => {
+            assert(mk.centre.panels[0].thread_of == Some(by));
+        },
+    }
+    assert(panel_of(mk, by) == q3);
+    assert(described(mk).info.contains_key(q0));
+}
+
+/// The example is not the example marked as a preview, up to a
+/// renumbering.
+proof fn lemma_ex_mark_is_kept(x: PanelFacts, y: PanelFacts, z: PanelFacts, n: PanelFacts)
+    ensures
+        !same_up_to_renumbering(
+            described(example(x, y, z, n, 3000, 7000, false, true, false)),
+            described(example_marked(x, y, z, n, OpenedAs::Preview)),
+        ),
+{
+    let a = example(x, y, z, n, 3000, 7000, false, true, false);
+    let mp = example_marked(x, y, z, n, OpenedAs::Preview);
+    let q0 = panel_id(0);
+    lemma_ex_entries(x, y, z, n);
+    lemma_ex_marked_first(x, y, z, n, OpenedAs::Preview);
+    if same_up_to_renumbering(described(a), described(mp)) {
+        let k = choose|k: Renumbering| #[trigger]
+            renumbers(described(a), k) && described(mp) == renumber(described(a), k);
+        let p = (k.panel_back)(q0);
+        assert(described(a).info.contains_key(p));
+        lemma_ex_marks(a, p, false);
+        assert(described(mp).info[q0].opened_by == renumber_mark(
+            described(a).info[p].opened_by,
+            k,
+        ));
+    }
+}
+
+/// The example marked as a preview is not the example marked as a thread,
+/// up to a renumbering.
+proof fn lemma_ex_mark_kind_is_kept(x: PanelFacts, y: PanelFacts, z: PanelFacts, n: PanelFacts)
+    ensures
+        !same_up_to_renumbering(
+            described(example_marked(x, y, z, n, OpenedAs::Preview)),
+            described(example_marked(x, y, z, n, OpenedAs::Thread)),
+        ),
+{
+    let mp = example_marked(x, y, z, n, OpenedAs::Preview);
+    let mt = example_marked(x, y, z, n, OpenedAs::Thread);
+    let q0 = panel_id(0);
+    lemma_ex_entries(x, y, z, n);
+    lemma_ex_marked_first(x, y, z, n, OpenedAs::Preview);
+    lemma_ex_marked_first(x, y, z, n, OpenedAs::Thread);
+    if same_up_to_renumbering(described(mp), described(mt)) {
+        let k = choose|k: Renumbering| #[trigger]
+            renumbers(described(mp), k) && described(mt) == renumber(described(mp), k);
+        let p = (k.panel_back)(q0);
+        assert(described(mp).info.contains_key(p));
+        lemma_ex_marks(mp, p, true);
+        assert(described(mt).info[q0].opened_by == renumber_mark(
+            described(mp).info[p].opened_by,
+            k,
+        ));
+    }
+}
+
+/// No entry of the example gives a mark, and the only mark of the example
+/// marked as a preview is a preview mark.
+proof fn lemma_ex_entries(x: PanelFacts, y: PanelFacts, z: PanelFacts, n: PanelFacts)
+    ensures
+        ({
+            let a = example(x, y, z, n, 3000, 7000, false, true, false);
+            forall|r: Region, i: int|
+                0 <= i < region_desc(a, r).panels.len() ==> (#[trigger] region_desc(
+                    a,
+                    r,
+                ).panels[i]).thread_of is None && region_desc(a, r).panels[i].preview_of is None
+        }),
+        ({
+            let mp = example_marked(x, y, z, n, OpenedAs::Preview);
+            forall|r: Region, i: int|
+                0 <= i < region_desc(mp, r).panels.len() ==> (#[trigger] region_desc(
+                    mp,
+                    r,
+                ).panels[i]).thread_of is None
+        }),
+{
+    let a = example(x, y, z, n, 3000, 7000, false, true, false);
+    let mp = example_marked(x, y, z, n, OpenedAs::Preview);
+    assert forall|r: Region, i: int| 0 <= i < region_desc(a, r).panels.len() implies (
+    #[trigger] region_desc(a, r).panels[i]).thread_of is None && region_desc(
+        a,
+        r,
+    ).panels[i].preview_of is None by {
+        match r {
+            Region::Centre => {
+                assert(i == 0 || i == 1 || i == 2);
+            },
+            Region::Left => {
+                assert(i == 0);
+            },
+            _ => {},
+        }
+    }
+    assert forall|r: Region, i: int| 0 <= i < region_desc(mp, r).panels.len() implies (
+    #[trigger] region_desc(mp, r).panels[i]).thread_of is None by {
+        match r {
+            Region::Centre => {
+                assert(i == 0 || i == 1 || i == 2);
+                if i > 0 {
+                    assert(mp.centre.panels[i] == a.centre.panels[i]);
+                }
+            },
+            Region::Left => {
+                assert(i == 0);
+            },
+            _ => {},
+        }
+    }
+}
+
+/// The panels of a description none of whose entries gives a thread mark
+/// carry no thread mark; with `previews` unset, no mark at all.
+proof fn lemma_ex_marks(d: LayoutSpec, q: PanelId, previews: bool)
+    requires
+        described(d).info.contains_key(q),
+        forall|r: Region, i: int|
+            0 <= i < region_desc(d, r).panels.len() ==> (#[trigger] region_desc(
+                d,
+                r,
+            ).panels[i]).thread_of is None && (!previews ==> region_desc(
+                d,
+                r,
+            ).panels[i].preview_of is None),
+    ensures
+        match described(d).info[q].opened_by {
+            None => true,
+            Some((_, kind)) => previews && kind is Preview,
+        },
+{
+    let j = q.spec_raw() as int;
+    let x = panel_region_of(d, j);
+    let i = j - panel_base(d, x);
+    assert(0 <= i < region_desc(d, x).panels.len());
+    assert(region_desc(d, x).panels[i].thread_of is None);
 }
 
 /// LT-54, for the caller: what `from_nested` makes of a workspace's
@@ -590,6 +890,29 @@ pub proof fn lemma_lt55_a_shape_only_description_names_no_room(
                         && w.now.info[p].facts == f
             },
 {
+    let s = choose|s: LayoutModel| #[trigger]
+        saved(l, s) && same_up_to_renumbering(s, described(d));
+    let k = choose|k: Renumbering| #[trigger] renumbers(s, k) && described(d) == renumber(s, k);
+    assert forall|x: Region, i: int| 0 <= i < region_desc(d, x).panels.len() implies !shaped_out(
+        (#[trigger] region_desc(d, x).panels[i]).facts,
+    ) && {
+        let f = region_desc(d, x).panels[i].facts;
+        ||| f == start_facts(w.start)
+        ||| exists|p: PanelId| #[trigger]
+            w.now.info.contains_key(p) && !shaped_out(w.now.info[p].facts) && w.now.info[p].facts
+                == f
+    } by {
+        let f = region_desc(d, x).panels[i].facts;
+        lemma_entry_is_a_panel(s, d, k, x, i);
+        let q = (k.panel_back)(panel_id(panel_base(d, x) + i));
+        assert(l.now.info.contains_key(q) && l.now.info[q].facts == f);
+        if w.now.info.contains_key(q) {
+            assert(!shaped_out(w.now.info[q].facts));
+            assert(w.now.info[q].facts == f);
+        } else {
+            assert(f == start_facts(w.start));
+        }
+    }
 }
 
 /// What the renumbered arrangement holds for a node of the old one.
@@ -1634,13 +1957,16 @@ fn write_panel(a: &Arena, t: &Tables, p: PanelId) -> (out: PanelDesc)
     let facts = a.panel_facts(p);
     let home = a.panel_group(p);
     let group = node_ref_at(a, t, home).index;
-    let thread_of = match a.panel_mark(p) {
+    let mark = a.panel_mark(p);
+    let thread_of = match mark {
         Some((timeline, OpenedAs::Thread)) => Some(panel_ref_at(a, t, timeline)),
         _ => None,
     };
-    // A stub (D71): the verus-prover writes how a preview mark is written.
-    // It writes none, which `panel_spec` refuses for a preview.
-    PanelDesc { facts, group, thread_of, preview_of: None }
+    let preview_of = match mark {
+        Some((opener, OpenedAs::Preview)) => Some(panel_ref_at(a, t, opener)),
+        _ => None,
+    };
+    PanelDesc { facts, group, thread_of, preview_of }
 }
 
 fn write_region(a: &Arena, t: &Tables, r: Region) -> (out: RegionDesc)
