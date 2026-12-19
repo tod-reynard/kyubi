@@ -73,6 +73,7 @@ found is answered under I or V, which would have come before it.
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 5: B40, B41, B44, B45, B48 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 1: B49 | yes, with every change |
+| Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background | 1: B56 | no; part of `TODO.md`, "A random walk of the workspace" |
 
 ## Entries
 
@@ -1455,3 +1456,27 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: none; the fix is open.
 - **Fixed by**: open: TODO.md "The timeline list's fan-out spans frames
   through one schedule in the core".
+
+### B56. 2026-12-17, the selected account's ring is drawn over its avatar's counter
+
+- **Found by**: the owner, looking at the README screenshots an agent
+  had taken during the Suzuri redesign, on 2026-12-17; recorded here on
+  2026-12-19.
+- **Where**: `kyubi-ui`, the account strip's avatars, unverified shell.
+- **What goes wrong**: the ring that marks the selected account was the
+  avatar element's border, and GPUI paints an element's border after its
+  children, so the ring crossed the notification counter, the open-panel
+  dot and the warning shield that sit on the avatar's edge.
+- **Since**: the Suzuri redesign's branch; never on `master`.
+- **Would have caught it first**: the paint-order check
+  ([Z](#checks-the-entries-call-for)) on any frame that shows a selected
+  account with a mark: nothing is painted over an element except by its
+  descendants and by overlays, and a child that overhangs its parent is
+  not painted over by the parent's border. It knows nothing of rings or
+  counters. The frame's quads carry their draw order (gpui-pre 0.3.14's
+  `Window::painted_quads`); which element a quad belongs to is the hard
+  part. It does not exist; it is being built with the workspace walk.
+- **Regression test**: none; the fix was checked in screenshots.
+- **Fixed by**: `180f62839` ("Give the app the Suzuri look, its
+  navigator and avatars"), before it landed: the ring is a layer of its
+  own beneath the marks.
