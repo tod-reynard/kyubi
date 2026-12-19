@@ -739,9 +739,13 @@ fn main() -> ExitCode {
         Ok(filter) => filter,
         Err(e) => return refuse(&format!("the log filter does not parse: {e}")),
     };
+    // Behind a reload handle, so the log view can set `log.filter` for the
+    // session (Q361, D108).
+    let (filter, filter_handle) = tracing_subscriber::reload::Layer::new(filter);
+    let reloader = std::rc::Rc::new(logs::Reloader::new(filter_handle, directives.clone()));
     let layer = tracing_subscriber::Layer::with_filter(
         logs::RingLayer::new(redactor.clone(), ring.clone()),
-        filter,
+        logs::AccountSpans(filter),
     );
     if tracing_subscriber::registry()
         .with(layer)
@@ -828,6 +832,9 @@ fn main() -> ExitCode {
         gpui_tokio::init_from_handle(cx, handle.clone());
         cx.set_global(kyubi_ui::accounts::AccountsGlobal(Arc::clone(&manager)));
         cx.set_global(kyubi_ui::logs::LogRingGlobal(ring.clone()));
+        cx.set_global(kyubi_ui::logs::FilterReloadGlobal(
+            std::rc::Rc::clone(&reloader) as _,
+        ));
         if let Some(settings) = settings.take() {
             cx.set_global(kyubi_ui::settings::SettingsGlobal(settings));
         }

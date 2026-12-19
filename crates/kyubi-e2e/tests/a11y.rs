@@ -905,7 +905,7 @@ fn a_fresh_window_exposes_its_tree_and_takes_press_and_set_value() {
     // ValuePattern.SetValue on gpui-base's input: the query filters the
     // palette down to the four split actions, the first of them selected.
     // The navigator, focused at first, does not split (D94).
-    ctl.act("workspace::OpenLog");
+    ctl.act("workspace::OpenSettings");
     ctl.act("palette::Open");
     let query = if cfg!(windows) {
         "kyubi.palette.query".to_owned()

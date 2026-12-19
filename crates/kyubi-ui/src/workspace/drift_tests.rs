@@ -98,6 +98,11 @@ const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["members::SelectNext", "members::SelectPrev"],
     ),
     (
+        "log::Select",
+        "absolute select",
+        &["log::SelectNext", "log::SelectPrev"],
+    ),
+    (
         "timeline::SelectPinned",
         "absolute select",
         &["timeline::NextPinned", "timeline::PrevPinned"],

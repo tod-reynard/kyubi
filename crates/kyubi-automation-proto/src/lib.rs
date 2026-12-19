@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 28;
+pub const PROTOCOL_VERSION: u32 = 29;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -739,6 +739,57 @@ pub enum PanelModel {
         /// The shield's code, as matrix-sdk-ui gives it.
         shield_code: Option<String>,
     },
+    /// The log viewer (D108): its query, the records it keeps by number,
+    /// level and names, and the fields it reveals by name; never a value
+    /// (protocol 29).
+    Log {
+        /// The query line's text, or a length marker.
+        query: String,
+        /// The terms the core ignored, each `<n>: <why>`, `n` from 1.
+        malformed: Vec<String>,
+        /// How many records the filter keeps.
+        kept: u64,
+        /// How many records this run dropped from the ring.
+        dropped: u64,
+        /// The newest kept records, at most 200, oldest first.
+        rows: Vec<LogRowSnapshot>,
+        /// The selected record's number.
+        selected: Option<u64>,
+        /// The lowest number of the selected range, while there is one.
+        range_start: Option<u64>,
+        /// The highest number of the selected range, while there is one.
+        range_end: Option<u64>,
+        /// Whether the panel follows the newest record.
+        follow: bool,
+        /// Whether the selected record's fields are listed.
+        detail: bool,
+        /// The field under the detail's cursor, by name.
+        field: Option<String>,
+        /// The revealed fields, by name, in the order revealed.
+        revealed: Vec<String>,
+        /// Whether `log.filter` is set for this session.
+        session_filter: bool,
+        /// Whether the session filter's field is open.
+        editing_session_filter: bool,
+    },
+}
+
+/// One record a log panel keeps: its number and names, never a value
+/// (protocol 29).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct LogRowSnapshot {
+    /// The record's sequence number.
+    pub seq: u64,
+    /// `error`, `warn`, `info`, `debug` or `trace`.
+    pub level: String,
+    /// The tag of its account's `acct-id`, if it is in an account span.
+    pub account: Option<String>,
+    /// The module path that emitted it.
+    pub target: String,
+    /// Its event name.
+    pub name: String,
+    /// The names of its span fields, then of its fields.
+    pub fields: Vec<String>,
 }
 
 /// One (account, module) row of the Features view (protocol 19).

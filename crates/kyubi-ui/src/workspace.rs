@@ -89,6 +89,7 @@ pub(crate) mod layouts;
 #[cfg(test)]
 mod layouts_tests;
 mod link_opener;
+mod log_view;
 mod members;
 /// One resize keystroke moves 5 % of the parent (ui-and-keyboard.md,
 /// Weights and integer geometry).
@@ -141,6 +142,7 @@ pub use focused::actions as event_panel_actions;
 pub use hints::actions as hint_actions;
 pub use invites::actions as invite_actions;
 pub use link_opener::actions as link_actions;
+pub use log_view::actions as log_actions;
 pub use members::actions as members_actions;
 use navigator::OpenRoom;
 pub use pins::actions as pins_actions;
@@ -321,6 +323,8 @@ pub struct Workspace {
     members: members::MembersUi,
     /// The source panels (`source.rs`).
     source: source::SourceUi,
+    /// The log panels (`log_view.rs`, D108).
+    log: log_view::LogUi,
     /// The verification panels and each account's verifications
     /// (`verification.rs`).
     verification: verification::VerificationUi,
@@ -431,6 +435,7 @@ impl Workspace {
             focused: focused::FocusedUi::default(),
             members: members::MembersUi::default(),
             source: source::SourceUi::default(),
+            log: log_view::LogUi::default(),
             verification: verification::VerificationUi::default(),
             hints: hints::HintUi::default(),
             announcer: announcer::AnnouncerUi::default(),
@@ -1484,6 +1489,10 @@ impl Workspace {
             return;
         }
         let panel = self.layout.focused_panel();
+        // What `log::FilterFocusedAccount` filters by (D108).
+        if let Some(account) = self.panel_account(panel) {
+            self.log.account_focus = Some(account);
+        }
         let handle = match self.active_sidebar(panel.raw()) {
             Some(sidebar) => sidebar.clone(),
             None => self.handle_for(panel, cx),
@@ -2033,6 +2042,7 @@ impl Workspace {
                     })
                     .collect(),
             }),
+            PanelKind::View(ViewKind::Log) => self.log_model(panel.raw(), cx),
             PanelKind::View(_) => None,
         }
     }
@@ -2201,6 +2211,7 @@ impl Workspace {
                 PanelKind::View(ViewKind::AccountManager) if self.adding_account(panel.raw()) => {
                     "AccountManager adding"
                 }
+                PanelKind::View(ViewKind::Log) => self.log_key_context(panel.raw()),
                 PanelKind::View(kind) => kind.key_context(),
                 PanelKind::Timeline(..)
                     if self
@@ -2338,6 +2349,9 @@ impl Workspace {
                 }
                 PanelKind::Source(_, _, context) => {
                     body.child(self.render_source_panel(panel.raw(), context))
+                }
+                PanelKind::View(ViewKind::Log) if cx.has_global::<crate::logs::LogRingGlobal>() => {
+                    body.child(self.render_log_panel(panel.raw(), cx))
                 }
                 PanelKind::View(kind) => {
                     let p = panel.raw();
@@ -2743,6 +2757,7 @@ impl Render for Workspace {
         self.reconcile_verification();
         self.reconcile_browsers();
         self.reconcile_source();
+        self.reconcile_log(window, cx);
         self.update_receipts(window, cx);
         self.update_title(window);
         self.hints.begin_frame();
@@ -3058,8 +3073,84 @@ impl Render for Workspace {
                 this.leave_nav_filter(false, w, cx);
             }))
             .on_action(cx.listener(|this, _: &actions::OpenLog, w, cx| {
-                this.open_view(ViewKind::Log, w, cx);
+                this.open_log(w, cx);
             }))
+            .on_action(cx.listener(|this, _: &log_actions::FocusFilter, w, cx| {
+                this.focus_log_filter(w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::ClearFilter, w, cx| {
+                this.leave_log_filter(true, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::LeaveFilter, w, cx| {
+                this.leave_log_filter(false, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &log_actions::SetLevel, w, cx| {
+                this.set_log_level(a.level, w, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &log_actions::FilterFocusedAccount, w, cx| {
+                    this.filter_log_account(w, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, a: &log_actions::RevealField, _, cx| {
+                this.reveal_log_field(a.name.clone(), cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::HideValues, _, cx| {
+                this.hide_log_values(cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::ToggleFollow, _, cx| {
+                this.toggle_log_follow(cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::CopySelected, _, cx| {
+                this.copy_log(false, cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::CopyShown, _, cx| {
+                this.copy_log(true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::SelectRange, _, cx| {
+                this.log_range(cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::ToggleDetail, _, cx| {
+                this.toggle_log_detail(cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::SelectNext, _, cx| {
+                this.step_log(Some(true), cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::SelectPrev, _, cx| {
+                this.step_log(Some(false), cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::SelectFirst, _, cx| {
+                this.step_log(None, cx);
+            }))
+            .on_action(cx.listener(|this, a: &log_actions::Select, _, cx| {
+                this.select_log(a.seq, cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::NextField, _, cx| {
+                this.step_log_field(true, cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::PrevField, _, cx| {
+                this.step_log_field(false, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &log_actions::EditSessionFilter, w, cx| {
+                    this.edit_session_filter(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, a: &log_actions::ApplySessionFilter, w, cx| {
+                    this.apply_session_filter(a.directives.clone(), w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &log_actions::CancelSessionFilter, w, cx| {
+                    this.cancel_session_filter(w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &log_actions::ResetSessionFilter, _, cx| {
+                    this.reset_session_filter(cx);
+                }),
+            )
             .on_action(
                 cx.listener(|this, _: &crate::features::actions::Open, w, cx| {
                     this.open_view(ViewKind::Features, w, cx);

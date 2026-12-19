@@ -29,11 +29,11 @@ use kyubi_automation_proto::{
     AccountSnapshot, ActionInfo, AddAccountSnapshot, AttachmentReviewSnapshot, ChatAskSnapshot,
     ConfirmSnapshot, DISCOVERY_DIR, Discovery, EmojiSnapshot, EntrySnapshot, ErrorCode,
     FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, HintSnapshot,
-    InviteDialogSnapshot, LinkAskSnapshot, LogOutline, MemberSnapshot, NodeSnapshot,
-    NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot, PinnedEntrySnapshot,
-    PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, RailSnapshot, RegionSnapshot,
-    RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, Response, RichSnapshot,
-    RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
+    InviteDialogSnapshot, LinkAskSnapshot, LogOutline, LogRowSnapshot, MemberSnapshot,
+    NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot,
+    PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, RailSnapshot,
+    RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, Response,
+    RichSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
     SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot,
     ThreadEntrySnapshot,
 };
@@ -1610,6 +1610,49 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             encrypted: *encrypted,
             shield: (*shield).to_owned(),
             shield_code: shield_code.map(str::to_owned),
+        },
+        ModelSnap::Log {
+            query,
+            malformed,
+            kept,
+            dropped,
+            rows,
+            selected,
+            range,
+            follow,
+            detail,
+            field,
+            revealed,
+            session_filter,
+            editing_session_filter,
+        } => PanelModel::Log {
+            query: shown(query, clear),
+            malformed: malformed
+                .iter()
+                .map(|(term, why)| format!("{}: {why}", term + 1))
+                .collect(),
+            kept: u64::try_from(*kept).unwrap_or(u64::MAX),
+            dropped: *dropped,
+            rows: rows
+                .iter()
+                .map(|r| LogRowSnapshot {
+                    seq: r.seq,
+                    level: r.level.to_owned(),
+                    account: r.account.clone(),
+                    target: r.target.clone(),
+                    name: r.name.clone(),
+                    fields: r.fields.clone(),
+                })
+                .collect(),
+            selected: *selected,
+            range_start: range.map(|(low, _)| low),
+            range_end: range.map(|(_, high)| high),
+            follow: *follow,
+            detail: *detail,
+            field: field.clone(),
+            revealed: revealed.clone(),
+            session_filter: *session_filter,
+            editing_session_filter: *editing_session_filter,
         },
         ModelSnap::Verification(v) => PanelModel::Verification {
             account: format!("acct:{}", v.account),

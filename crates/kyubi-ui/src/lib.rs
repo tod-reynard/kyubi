@@ -26,6 +26,8 @@ pub mod features;
 mod hint_tests;
 pub mod html;
 pub mod keymap;
+#[cfg(test)]
+mod log_filter_tests;
 pub mod logs;
 #[cfg(test)]
 mod member_order_tests;
