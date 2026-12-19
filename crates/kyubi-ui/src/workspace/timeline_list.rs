@@ -14,21 +14,41 @@
 //! converts their inputs and carries out their answers. It compares no
 //! places and decides on no page.
 //!
-//! When the core is asked:
+//! **The rows on screen** are read from what the list drew in its latest
+//! layout (§36, readings 38 and 43). Each row's element carries a canvas
+//! that records the row's place and bounds when the list prepaints it
+//! (`Record`); a render after a prepaint begins a new record, so of the
+//! passes an autoscroll request makes the list prepaint in one frame only
+//! the last counts (`gpui-pre` 0.3.14, `list.rs`, `prepaint_items`). The
+//! rows on screen are the recorded rows whose bounds meet the list's own
+//! (`ListState::viewport_bounds`), which leaves out a focused row the list
+//! draws off screen (`layout_items`). The lowest and highest of them are the
+//! `Screen` that `move_selection` and the paging watch take; it is none
+//! while the rows have changed since the record (a batch, or a change of
+//! what they show), and none for a list never laid out.
+//!
+//! When the core is asked (§36, reading 41):
 //!
 //! - after every batch of a timeline's diffs: each panel that shows it makes
 //!   the batch's calls on its list; the timeline's watch hears `replaced`
 //!   when the batch replaced the list; each panel's selection is asked
-//!   again (`selection_after`), and, when the batch changed the rows, its
-//!   first row on screen is forgotten and the watch is stepped once;
+//!   again (`selection_after`). No step: the layout that follows steps;
 //! - after a gate or a setting changed what the rows show: each panel's
 //!   selection is asked again and its list measured again, with no step;
+//! - after each frame, for each panel whose list was laid out with its rows
+//!   as they are and drew other rows on screen, or other rows, than the
+//!   panel's previous step saw (its first layout included): the watch is
+//!   stepped, deferred out of the draw. The requests one frame's steps ask
+//!   of more than one account go out one after another by the core's
+//!   `fan_out_schedule` (D11, reading 42);
 //! - after a move of the selection (`j`, `k`, `g g`, `shift-g`) or a
 //!   selection by key: following the tail is resumed for the newest row
 //!   and paused for any other, which is revealed (TL-7), and the watch is
-//!   stepped once. A batch leaves following to the list;
-//! - after a scroll event: its `visible_range.start` becomes the panel's
-//!   first row on screen, and the watch is stepped once.
+//!   stepped at once. `j` and `k` pressed while the rows have changed since
+//!   the list's latest layout wait for the next layout and move by its rows
+//!   on screen (reading 44);
+//! - after an answer for which `answered` says so (TL-19): the watch is
+//!   stepped for every panel that shows the timeline (reading 40).
 //!
 //! A timeline built again (for a new claim set, D55) gives its rows new
 //! keys, and the actor sends with each batch the pairs of keys whose rows
@@ -44,22 +64,27 @@
 //! should stand then is not decided yet (TODO.md, "A timeline rebuilt for a
 //! new claim set keeps its place").
 //!
-//! Never after an answer to a request for older rows, which would ask
-//! again at once after a failure, and never on a frame. One watch serves
-//! all the panels of a timeline, so one request is outstanding for it at a
-//! time (TL-12), and a timeline built again gets a new one. The task that
-//! waits for an answer holds its watch weakly, so the answer reaches the
-//! watch that asked and no other.
+//! One watch serves all the panels of a timeline, so one request is
+//! outstanding for it at a time (TL-12), and a timeline built again gets a
+//! new one. The task that waits for an answer, and one that waits for its
+//! account's turn in a fan-out, hold the watch weakly, so the answer reaches
+//! the watch that asked and no other, and a request whose watch is gone is
+//! not sent.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::rc::{Rc, Weak};
+use std::time::Duration;
 
-use gpui::{Context, FollowMode, ListAlignment, ListOffset, ListState, Pixels, px};
+use gpui::{
+    AnyElement, Bounds, Context, FollowMode, IntoElement as _, ListAlignment, ListOffset,
+    ListState, ParentElement as _, Pixels, Styled as _, canvas, div, px,
+};
 use kyubi_core::timeline_list::{
-    ListCall, ListRow, Move, PageOutcome, PageSeen, PageWatch, Selected, move_selection,
+    ListCall, ListRow, Move, PageOutcome, PageSeen, PageWatch, Screen, Selected, move_selection,
     selection_after, selection_place,
 };
+use kyubi_core::timing::{Draw, GapBounds, fan_out_schedule};
 use kyubi_matrix::account::actor::{Command, PageAnswer, page_reply};
 use kyubi_matrix::account::rows::{RoomKey, RowKey};
 
@@ -72,14 +97,203 @@ use crate::accounts::TimelineBatch;
 /// (`ListState::new`'s overdraw).
 const OVERDRAW: f32 = 400.;
 
+/// The least gap before an account's turn in a fan-out of requests for
+/// older rows, in milliseconds, the unit the fan-out's gaps are waited in.
+/// The core's `GapBounds` are in that unit, so its `FAN_OUT_MIN_GAP` of one
+/// unit would be one millisecond here; the shell sets the floor at one
+/// second. Both bounds are the shell's until the owner answers Q378 (§36,
+/// reading 42).
+const FAN_OUT_MIN_GAP_MS: u32 = 1_000;
+
+/// The longest gap before an account's turn in a fan-out of requests for
+/// older rows, in milliseconds: five seconds (Q378).
+const FAN_OUT_MAX_GAP_MS: u32 = 5_000;
+
+/// What a list drew in its latest layout.
+#[derive(Default)]
+struct Drawn {
+    /// Whether the list has prepainted a row: it has been laid out with
+    /// rows at least once.
+    laid_out: bool,
+    /// The revision of the rows the list was last rendered with.
+    revision: u64,
+    /// Whether the latest row was prepainted rather than rendered: the next
+    /// render begins a pass of its own, in a new frame or after a pass an
+    /// autoscroll request broke off.
+    prepainted: bool,
+    /// The rows the latest pass prepainted: each one's place and bounds.
+    rows: Vec<(usize, Bounds<Pixels>)>,
+}
+
+/// A list's record of what it drew, shared with the canvases of its rows,
+/// which write it while the list prepaints them (inside the list's own
+/// borrow, so they touch nothing but the record).
+#[derive(Clone, Default)]
+pub(super) struct Record(Rc<RefCell<Drawn>>);
+
+/// What a list's record says of its rows on screen.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum OnScreen {
+    /// The list has not been laid out with rows.
+    Never,
+    /// The rows have changed since the latest layout.
+    Stale,
+    /// The rows on screen as the latest layout drew them, none where it
+    /// drew no row in the list's view.
+    Drawn(Option<Screen>),
+}
+
+impl Record {
+    /// Row `place`'s element, as the list renders it while its rows are at
+    /// `revision`: the row's own element, and a canvas over it that records
+    /// its place and bounds when the list prepaints it.
+    pub(super) fn row(&self, place: usize, revision: u64, row: AnyElement) -> AnyElement {
+        {
+            let mut drawn = self.0.borrow_mut();
+            if drawn.prepainted {
+                drawn.rows.clear();
+                drawn.prepainted = false;
+            }
+            drawn.revision = revision;
+        }
+        let drawn = Rc::clone(&self.0);
+        div()
+            .relative()
+            .w_full()
+            .child(row)
+            .child(
+                canvas(
+                    move |bounds, _window, _cx| {
+                        let mut drawn = drawn.borrow_mut();
+                        drawn.prepainted = true;
+                        drawn.laid_out = true;
+                        drawn.rows.push((place, bounds));
+                    },
+                    |_bounds, (), _window, _cx| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .into_any_element()
+    }
+
+    /// The rows on screen of `list`, whose rows are now at `revision`: the
+    /// first and the last of the recorded rows whose bounds meet the list's.
+    /// Never called inside the list's borrow.
+    pub(super) fn on_screen(&self, list: &ListState, revision: u64) -> OnScreen {
+        let drawn = self.0.borrow();
+        // Rows that changed since the latest render are stale even when no
+        // render has drawn a row yet: a list filled after an empty first
+        // layout waits for the layout of its rows.
+        if drawn.revision != revision {
+            return OnScreen::Stale;
+        }
+        if !drawn.laid_out {
+            return OnScreen::Never;
+        }
+        let view = list.viewport_bounds();
+        let mut on = drawn
+            .rows
+            .iter()
+            .filter(|(_, bounds)| bounds.intersects(&view))
+            .map(|(place, _)| *place);
+        let screen = on.next().map(|place| {
+            let (first, last) = on.fold((place, place), |(lo, hi), p| (lo.min(p), hi.max(p)));
+            Screen {
+                first,
+                end: last.saturating_add(1),
+            }
+        });
+        OnScreen::Drawn(screen)
+    }
+
+    /// The places of the rows the latest pass prepainted, in order, for the
+    /// view tests.
+    #[cfg(test)]
+    pub(super) fn prepainted(&self) -> Vec<usize> {
+        self.0
+            .borrow()
+            .rows
+            .iter()
+            .map(|(place, _)| *place)
+            .collect()
+    }
+}
+
+/// The rows on screen as a step or a move passes them: those of the latest
+/// layout, none while that layout is stale or there is none.
+pub(super) fn screen_of(on: OnScreen) -> Option<Screen> {
+    match on {
+        OnScreen::Drawn(screen) => screen,
+        OnScreen::Never | OnScreen::Stale => None,
+    }
+}
+
+/// Whether a move waits for the next layout (§36, reading 44): `j` and `k`
+/// read the rows on screen, so they wait while the rows have changed since
+/// the latest layout, and every move waits behind one that waits, so the
+/// keys keep their order.
+pub(super) fn waits(step: Move, on: OnScreen, queued: bool) -> bool {
+    queued || (matches!(step, Move::Next | Move::Prev) && on == OnScreen::Stale)
+}
+
 /// A timeline panel's list.
 pub(super) struct PanelList {
     /// The list GPUI draws.
     pub(super) list: ListState,
-    /// The place of the first row on screen, as the list's latest scroll
-    /// event gave it: none before the first, and none once the rows have
-    /// changed since it.
-    first_visible: Option<usize>,
+    /// The revision of the rows: it moves with every batch that changed
+    /// them and every change of what they show.
+    revision: u64,
+    /// What the list drew in its latest layout.
+    record: Record,
+    /// What the panel's latest step saw: the rows' revision and the rows on
+    /// screen. None before its first step.
+    stepped: Option<(u64, Option<Screen>)>,
+    /// Moves pressed while the rows had changed since the latest layout,
+    /// waiting for the next one, in order.
+    waiting: VecDeque<Move>,
+}
+
+impl PanelList {
+    fn on_screen(&self) -> OnScreen {
+        self.record.on_screen(&self.list, self.revision)
+    }
+}
+
+/// One request for older rows that a step asked for and that is not sent
+/// yet. The watch is held weakly: a request whose watch is gone by its turn
+/// is not sent.
+pub(super) enum Ask {
+    /// A timeline panel's, for its timeline's watch.
+    Timeline {
+        account: usize,
+        room: RoomKey,
+        watch: Weak<RefCell<PageWatch>>,
+    },
+    /// An event panel's, for its own watch.
+    Event {
+        account: usize,
+        focus: u64,
+        watch: Weak<RefCell<PageWatch>>,
+    },
+}
+
+impl Ask {
+    fn account(&self) -> usize {
+        match self {
+            Self::Timeline { account, .. } | Self::Event { account, .. } => *account,
+        }
+    }
+
+    /// Ends the request unsent, as a failure (TL-12): no step follows.
+    fn fail(&self) {
+        let (Self::Timeline { watch, .. } | Self::Event { watch, .. }) = self;
+        if let Some(watch) = watch.upgrade() {
+            let _again = watch.borrow_mut().answered(PageOutcome::Failed);
+        }
+    }
 }
 
 /// The lists of the window's timeline panels and the paging watches of the
@@ -90,6 +304,8 @@ pub(super) struct TimelineLists {
     panels: HashMap<u64, PanelList>,
     /// The paging watch of each timeline shown, by (account index, room).
     watches: HashMap<(usize, RoomKey), Rc<RefCell<PageWatch>>>,
+    /// Whether the check after the frame being drawn is scheduled.
+    check_due: bool,
 }
 
 impl TimelineLists {
@@ -110,6 +326,31 @@ impl TimelineLists {
     /// The list of `panel`, if it is a timeline panel that was drawn.
     pub(super) fn list(&self, panel: u64) -> Option<&ListState> {
         self.panels.get(&panel).map(|p| &p.list)
+    }
+
+    /// Row `place`'s element of `panel`'s list, with the canvas that
+    /// records where the list draws it.
+    pub(super) fn drawn_row(&self, panel: u64, place: usize, row: AnyElement) -> AnyElement {
+        match self.panels.get(&panel) {
+            Some(shown) => shown.record.row(place, shown.revision, row),
+            None => row,
+        }
+    }
+
+    /// The rows on screen of `panel` as `first..end`, for the view tests.
+    #[cfg(test)]
+    pub(super) fn screen_of(&self, panel: u64) -> Option<(usize, usize)> {
+        let shown = self.panels.get(&panel)?;
+        screen_of(shown.on_screen()).map(|s| (s.first, s.end))
+    }
+
+    /// The places of the rows `panel`'s list prepainted in its latest pass,
+    /// for the view tests.
+    #[cfg(test)]
+    pub(super) fn prepainted(&self, panel: u64) -> Vec<usize> {
+        self.panels
+            .get(&panel)
+            .map_or_else(Vec::new, |shown| shown.record.prepainted())
     }
 
     /// Where `panel`'s list stands, for a batch that replaces its rows: the
@@ -183,6 +424,19 @@ impl Workspace {
             .collect()
     }
 
+    /// The timeline panels the layout holds, by raw ID, with what each
+    /// shows.
+    fn timeline_panels(&self) -> Vec<(u64, usize, RoomKey)> {
+        self.layout
+            .panels()
+            .into_iter()
+            .filter_map(|p| match self.panel_kind(p) {
+                PanelKind::Timeline(account, room) => Some((p.raw(), account, room)),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The rows of (`account`, `room`) as the selection reads them: every
     /// row of the mirror, in its order, with its key and the kind the panel
     /// draws it by (KS-35; a module's row and the fallback's by the core's
@@ -209,19 +463,20 @@ impl Workspace {
         })
     }
 
+    /// The selected key of timeline panel `panel`.
+    fn selected_key(&self, panel: u64) -> Option<u64> {
+        self.timeline_ui
+            .get(&panel)
+            .and_then(|u| u.selected)
+            .map(|k| k.0)
+    }
+
     /// Makes a list for every timeline panel that has none, at the length
     /// of its timeline's mirror, and drops the lists of closed panels and
-    /// the watches of timelines no panel shows.
+    /// the watches of timelines no panel shows. Schedules the check that
+    /// follows the frame being drawn (`laid_out`).
     pub(super) fn reconcile_lists(&mut self, cx: &mut Context<'_, Self>) {
-        let shown: Vec<(u64, usize, RoomKey)> = self
-            .layout
-            .panels()
-            .into_iter()
-            .filter_map(|p| match self.panel_kind(p) {
-                PanelKind::Timeline(account, room) => Some((p.raw(), account, room)),
-                _ => None,
-            })
-            .collect();
+        let shown = self.timeline_panels();
         self.lists
             .panels
             .retain(|raw, _| shown.iter().any(|(p, ..)| p == raw));
@@ -240,31 +495,75 @@ impl Workspace {
             let list = ListState::new(len, ListAlignment::Bottom, px(OVERDRAW));
             list.set_follow_mode(FollowMode::Tail);
             let this = cx.entity().downgrade();
-            list.set_scroll_handler(move |event, _window, cx| {
-                // Inside the list's borrow: only the event is read, and the
+            list.set_scroll_handler(move |_event, _window, cx| {
+                // Inside the list's borrow: nothing is read, and the
                 // workspace hears of it once the borrow has ended (the gpui
-                // skill's gotcha 8).
-                let start = event.visible_range.start;
+                // skill's gotcha 8). The receipts read whether the list
+                // reached its end; the layout that follows the scroll steps
+                // the watch.
                 let this = this.clone();
                 cx.defer(move |cx| {
-                    let _heard = this.update(cx, |ws, cx| ws.timeline_scrolled(panel, start, cx));
+                    let _heard = this.update(cx, |_, cx| cx.notify());
                 });
             });
             self.lists.panels.insert(
                 panel,
                 PanelList {
                     list,
-                    first_visible: None,
+                    revision: 0,
+                    record: Record::default(),
+                    stepped: None,
+                    waiting: VecDeque::new(),
                 },
             );
         }
+        if !self.lists.check_due {
+            self.lists.check_due = true;
+            let this = cx.entity().downgrade();
+            cx.defer(move |cx| {
+                let _checked = this.update(cx, Workspace::laid_out);
+            });
+        }
+    }
+
+    /// After a frame: each timeline and event panel takes the moves that
+    /// waited for a layout, and each whose list was laid out with its rows
+    /// as they are and drew other rows on screen, or other rows, than its
+    /// previous step saw, steps its watch. The requests those steps ask go
+    /// out by `send_asks`.
+    fn laid_out(&mut self, cx: &mut Context<'_, Self>) {
+        self.lists.check_due = false;
+        let mut asks = Vec::new();
+        for (panel, account, room) in self.timeline_panels() {
+            let Some(shown) = self.lists.panels.get_mut(&panel) else {
+                continue;
+            };
+            let waiting: Vec<Move> = shown.waiting.drain(..).collect();
+            for step in waiting {
+                self.move_now(panel, account, room, step, cx);
+            }
+            let Some(shown) = self.lists.panels.get(&panel) else {
+                continue;
+            };
+            let OnScreen::Drawn(screen) = shown.on_screen() else {
+                continue;
+            };
+            if shown.stepped == Some((shown.revision, screen)) {
+                continue;
+            }
+            let rows = self.list_rows(account, room, cx);
+            let selected = selection_place(&rows, self.selected_key(panel)).map(|s| s.place);
+            asks.extend(self.step_paging(panel, account, room, &rows, selected));
+        }
+        asks.extend(self.focused_laid_out(cx));
+        self.send_asks(asks, cx);
     }
 
     /// One batch of (`account`, `room`)'s diffs, applied to the mirror:
     /// each panel that shows the timeline makes its calls and asks where
     /// its selection stands. A diff that did not fit is reported, and the
     /// timeline is opened again, which has the actor send its rows again
-    /// as a reset.
+    /// as a reset. The watch is stepped after the layout that follows.
     pub(super) fn timeline_batch(
         &mut self,
         account: usize,
@@ -282,7 +581,10 @@ impl Workspace {
                 self.features.open_timeline(account, &handle, room, cx);
             }
         }
-        let changed = batch.calls.iter().any(|c| *c != ListCall::Nothing);
+        let changed = batch
+            .calls
+            .iter()
+            .any(|c| !matches!(c, ListCall::Nothing | ListCall::Unfit));
         let panels = self.panels_of(account, room);
         // A batch that replaces the list drops each list's scroll position:
         // where each stood is read first.
@@ -300,7 +602,7 @@ impl Workspace {
                     carry_out(&shown.list, *call);
                 }
                 if changed {
-                    shown.first_visible = None;
+                    shown.revision = shown.revision.wrapping_add(1);
                 }
             }
         }
@@ -320,16 +622,12 @@ impl Workspace {
             self.lists.restore(panel, anchor, &rows, &batch.carried);
         }
         for panel in panels {
-            let selected = self
-                .timeline_ui
-                .get(&panel)
-                .and_then(|u| u.selected)
-                .map(|k| k.0);
-            let to = selection_after(&before, &rows, selected);
+            let to = selection_after(&before, &rows, self.selected_key(panel));
             self.settle_selection(panel, &rows, to, false);
-            if changed {
-                self.step_paging(panel, account, room, to.map(|s| s.place), cx);
-            }
+        }
+        if changed {
+            // The layout of the new rows is what steps the watch.
+            cx.notify();
         }
     }
 
@@ -381,30 +679,24 @@ impl Workspace {
 
     /// A gate or a setting may have changed what the rows of `account`'s
     /// timelines show: each of its timeline panels asks where its selection
-    /// stands and measures its rows again. No row changed, so nothing is
-    /// paged.
+    /// stands and measures its rows again. No row changed places, so
+    /// nothing is stepped now; the rows the panels pass may have, so the
+    /// layout that follows steps.
     pub(super) fn rows_shown_changed(&mut self, account: usize, cx: &mut Context<'_, Self>) {
         let panels: Vec<(u64, RoomKey)> = self
-            .layout
-            .panels()
+            .timeline_panels()
             .into_iter()
-            .filter_map(|p| match self.panel_kind(p) {
-                PanelKind::Timeline(a, room) if a == account => Some((p.raw(), room)),
-                _ => None,
-            })
+            .filter(|(_, a, _)| *a == account)
+            .map(|(p, _, room)| (p, room))
             .collect();
         for (panel, room) in panels {
             let rows = self.list_rows(account, room, cx);
             let keys: Vec<u64> = rows.iter().map(|r| r.key).collect();
-            let selected = self
-                .timeline_ui
-                .get(&panel)
-                .and_then(|u| u.selected)
-                .map(|k| k.0);
-            let to = selection_after(&keys, &rows, selected);
+            let to = selection_after(&keys, &rows, self.selected_key(panel));
             self.settle_selection(panel, &rows, to, false);
-            if let Some(list) = self.lists.list(panel) {
-                list.remeasure();
+            if let Some(shown) = self.lists.panels.get_mut(&panel) {
+                shown.revision = shown.revision.wrapping_add(1);
+                shown.list.remeasure();
             }
         }
     }
@@ -442,24 +734,47 @@ impl Workspace {
     }
 
     /// Moves the focused timeline's selection by `step`, where the core
-    /// says (TL-4 to TL-7).
+    /// says (TL-4 to TL-7, TL-18), with the rows on screen of the list's
+    /// latest layout. `j` and `k` pressed while the rows have changed since
+    /// that layout wait for the next one (§36, reading 44).
     pub(super) fn move_row(&mut self, step: Move, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
         let PanelKind::Timeline(account, room) = self.panel_kind(panel) else {
             return;
         };
+        if let Some(shown) = self.lists.panels.get_mut(&panel.raw())
+            && waits(step, shown.on_screen(), !shown.waiting.is_empty())
+        {
+            shown.waiting.push_back(step);
+            // A frame is drawn, and the check after it takes the move.
+            cx.notify();
+            return;
+        }
+        self.move_now(panel.raw(), account, room, step, cx);
+    }
+
+    /// Moves `panel`'s selection by `step` now, with the rows on screen as
+    /// its list's latest layout drew them, none while that layout is stale,
+    /// and steps the watch at once.
+    fn move_now(
+        &mut self,
+        panel: u64,
+        account: usize,
+        room: RoomKey,
+        step: Move,
+        cx: &mut Context<'_, Self>,
+    ) {
         let rows = self.list_rows(account, room, cx);
-        let selected = self
-            .timeline_ui
-            .get(&panel.raw())
-            .and_then(|u| u.selected)
-            .map(|k| k.0);
-        // The rows on screen are not passed yet, so from no selection `j`
-        // and `k` still go to the newest row (TODO.md, "The owner's answers
-        // to Q158 and Q170").
-        let to = move_selection(&rows, selected, None, step);
-        self.settle_selection(panel.raw(), &rows, to, true);
-        self.step_paging(panel.raw(), account, room, to.map(|s| s.place), cx);
+        let screen = self
+            .lists
+            .panels
+            .get(&panel)
+            .and_then(|shown| screen_of(shown.on_screen()));
+        let to = move_selection(&rows, self.selected_key(panel), screen, step);
+        self.settle_selection(panel, &rows, to, true);
+        if let Some(ask) = self.step_paging(panel, account, room, &rows, to.map(|s| s.place)) {
+            self.send_ask(ask, cx);
+        }
         self.data_revision += 1;
         cx.notify();
     }
@@ -481,72 +796,162 @@ impl Workspace {
             return false;
         };
         self.settle_selection(panel.raw(), &rows, Some(at), true);
-        self.step_paging(panel.raw(), account, room, Some(at.place), cx);
+        if let Some(ask) = self.step_paging(panel.raw(), account, room, &rows, Some(at.place)) {
+            self.send_ask(ask, cx);
+        }
         self.data_revision += 1;
         cx.notify();
         true
     }
 
-    /// A scroll event of `panel`'s list: `start` is its visible range's
-    /// start, the first row on screen until the rows change.
-    pub(super) fn timeline_scrolled(
-        &mut self,
-        panel: u64,
-        start: usize,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let Some(shown) = self.lists.panels.get_mut(&panel) else {
-            return;
-        };
-        shown.first_visible = Some(start);
-        let Some(panel_id) = self.layout.panels().into_iter().find(|p| p.raw() == panel) else {
-            return;
-        };
-        let PanelKind::Timeline(account, room) = self.panel_kind(panel_id) else {
-            return;
-        };
-        let rows = self.list_rows(account, room, cx);
-        let selected = self
-            .timeline_ui
-            .get(&panel)
-            .and_then(|u| u.selected)
-            .map(|k| k.0);
-        let place = selection_place(&rows, selected).map(|s| s.place);
-        self.step_paging(panel, account, room, place, cx);
-        // The receipts read whether the list reached its end.
-        cx.notify();
-    }
-
-    /// Steps the paging watch of (`account`, `room`) with what `panel`
-    /// shows, and sends one request for older rows when it asks (TL-11).
+    /// Steps the paging watch of (`account`, `room`) with `rows`, the
+    /// mirror's rows as `list_rows` gives them, `panel`'s first row on
+    /// screen as its list's latest layout of those rows drew it, and the
+    /// selected row's place (TL-11). Notes what the step saw, and gives the
+    /// request it asked for, unsent.
     fn step_paging(
         &mut self,
         panel: u64,
         account: usize,
         room: RoomKey,
+        rows: &[ListRow],
         selected: Option<usize>,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let first_visible = self.lists.panels.get(&panel).and_then(|p| p.first_visible);
+    ) -> Option<Ask> {
+        let screen = match self.lists.panels.get_mut(&panel) {
+            Some(shown) => {
+                let screen = screen_of(shown.on_screen());
+                shown.stepped = Some((shown.revision, screen));
+                screen
+            }
+            None => None,
+        };
         let watch = Rc::clone(
             self.lists
                 .watches
                 .entry((account, room))
                 .or_insert_with(|| Rc::new(RefCell::new(PageWatch::idle()))),
         );
-        let ask = watch.borrow_mut().step(PageSeen {
-            first_visible,
-            selected,
-        });
-        if ask {
-            self.paginate(account, room, Rc::downgrade(&watch), cx);
+        let ask = watch.borrow_mut().step(
+            rows,
+            PageSeen {
+                first_visible: screen.map(|s| s.first),
+                selected,
+            },
+        );
+        ask.then(|| Ask::Timeline {
+            account,
+            room,
+            watch: Rc::downgrade(&watch),
+        })
+    }
+
+    /// A loaded page for which `answered` says to step again (TL-19): the
+    /// watch is stepped for every panel that shows the timeline, each with
+    /// its own rows on screen and selected row (§36, reading 40). A request
+    /// asked here goes at once, on its account's own clock.
+    fn step_after_answer(&mut self, account: usize, room: RoomKey, cx: &mut Context<'_, Self>) {
+        let rows = self.list_rows(account, room, cx);
+        for panel in self.panels_of(account, room) {
+            let selected = selection_place(&rows, self.selected_key(panel)).map(|s| s.place);
+            if let Some(ask) = self.step_paging(panel, account, room, &rows, selected) {
+                self.send_ask(ask, cx);
+            }
+        }
+    }
+
+    /// Sends the requests one frame's steps asked for. Those of one account
+    /// go at once; those of several go one account after another, by the
+    /// core's `fan_out_schedule` from a fresh seed of the operating
+    /// system's for each account, each after its gap (D11, TM-1 to TM-4,
+    /// §36 reading 42). An account no seed can be drawn for sends nothing:
+    /// its requests end as failures.
+    fn send_asks(&mut self, asks: Vec<Ask>, cx: &mut Context<'_, Self>) {
+        let mut accounts: Vec<usize> = asks.iter().map(Ask::account).collect();
+        accounts.sort_unstable();
+        accounts.dedup();
+        if accounts.len() < 2 {
+            for ask in asks {
+                self.send_ask(ask, cx);
+            }
+            return;
+        }
+        let mut by_account: HashMap<usize, Vec<Ask>> = HashMap::new();
+        for ask in asks {
+            by_account.entry(ask.account()).or_default().push(ask);
+        }
+        let mut draws = Vec::new();
+        let mut named: Vec<(u128, usize)> = Vec::new();
+        for account in accounts {
+            let raw = self.accounts.get(account).map(|m| m.acct.as_u128());
+            let seed = kyubi_matrix::storage::keys::random_seed();
+            if let (Some(raw), Ok(seed)) = (raw, seed) {
+                draws.push(Draw {
+                    account: kyubi_core::key_pool::AcctId::new(raw),
+                    seed,
+                });
+                named.push((raw, account));
+            } else {
+                for ask in by_account.remove(&account).unwrap_or_default() {
+                    ask.fail();
+                }
+                self.status = Some(
+                    "Refused: no randomness to space the accounts' requests for older rows".into(),
+                );
+            }
+        }
+        let bounds = GapBounds {
+            min: FAN_OUT_MIN_GAP_MS,
+            max: FAN_OUT_MAX_GAP_MS,
+        };
+        let turns: Vec<(u32, Vec<Ask>)> = fan_out_schedule(&draws, bounds)
+            .into_iter()
+            .filter_map(|step| {
+                let account = named
+                    .iter()
+                    .find(|(raw, _)| *raw == step.account.raw())
+                    .map(|(_, account)| *account)?;
+                Some((step.wait, by_account.remove(&account)?))
+            })
+            .collect();
+        cx.spawn(async move |this, cx| {
+            for (wait, asks) in turns {
+                cx.background_executor()
+                    .timer(Duration::from_millis(u64::from(wait)))
+                    .await;
+                let sent = this.update(cx, |ws, cx| {
+                    for ask in asks {
+                        ws.send_ask(ask, cx);
+                    }
+                });
+                if sent.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Sends one request for older rows, if its watch is still there.
+    pub(super) fn send_ask(&mut self, ask: Ask, cx: &mut Context<'_, Self>) {
+        match ask {
+            Ask::Timeline {
+                account,
+                room,
+                watch,
+            } => self.paginate(account, room, watch, cx),
+            Ask::Event {
+                account,
+                focus,
+                watch,
+            } => self.paginate_focused(focus, account, watch, cx),
         }
     }
 
     /// Sends the one request the watch asked for to the account's actor,
     /// and reports its outcome to that watch, a failure, a dropped answer
-    /// and a command the actor could not take included (TL-12). Nothing is
-    /// stepped on the answer.
+    /// and a command the actor could not take included (TL-12). After a
+    /// loaded page the watch says whether to step again (TL-19). A watch
+    /// that is gone, for a timeline closed or built again, sends nothing.
     fn paginate(
         &mut self,
         account: usize,
@@ -554,12 +959,8 @@ impl Workspace {
         watch: Weak<RefCell<PageWatch>>,
         cx: &mut Context<'_, Self>,
     ) {
-        let report = move |watch: &Weak<RefCell<PageWatch>>, outcome: PageOutcome| {
-            if let Some(watch) = watch.upgrade() {
-                // The watch is not stepped after a loaded page yet (TODO.md,
-                // "The owner's answers to Q158 and Q170").
-                let _again = watch.borrow_mut().answered(outcome);
-            }
+        let Some(alive) = watch.upgrade() else {
+            return;
         };
         let (done, answer) = page_reply();
         let sent = self
@@ -567,17 +968,23 @@ impl Workspace {
             .get(account)
             .is_some_and(|m| m.handle.command(Command::Paginate { room, done }).is_ok());
         if !sent {
-            report(&watch, PageOutcome::Failed);
+            let _again = alive.borrow_mut().answered(PageOutcome::Failed);
             return;
         }
+        drop(alive);
         cx.spawn(async move |this, cx| {
             let outcome = match answer.await {
                 Ok(PageAnswer::Loaded { reached_start }) => PageOutcome::Loaded { reached_start },
                 Ok(PageAnswer::Failed) | Err(_) => PageOutcome::Failed,
             };
-            report(&watch, outcome);
-            let _updated = this.update(cx, |this, cx| {
-                this.data_revision += 1;
+            let _updated = this.update(cx, |ws, cx| {
+                let again = watch
+                    .upgrade()
+                    .is_some_and(|w| w.borrow_mut().answered(outcome));
+                if again {
+                    ws.step_after_answer(account, room, cx);
+                }
+                ws.data_revision += 1;
                 cx.notify();
             });
         })

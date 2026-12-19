@@ -6,7 +6,7 @@
 //!
 //! A row whose event carries an HTML `formatted_body` is drawn from it:
 //! [`crate::html::tokens`] parses it, `kyubi_core::rich_text::sanitize`
-//! decides what is kept (HS-1 to HS-8), and this module draws the answer as
+//! decides what is kept (HS-1 to HS-9), and this module draws the answer as
 //! blocks of styled text, slicing each text run where the core proved a
 //! character boundary. When the sanitizer keeps nothing, or there is no
 //! `formatted_body`, the row shows `body` as plain text.

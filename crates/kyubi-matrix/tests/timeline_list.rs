@@ -459,20 +459,114 @@ fn tl8_tl9_tl10_cases_from_the_stream() {
     assert_eq!(selection_after(&before, &rows(&start), None), None);
 }
 
+/// The rows a panel shows in the runs below, by name: forty messages; the
+/// audit's C-1, twelve membership changes, which the selection may not
+/// rest on, before thirty messages; no row at all; and five messages.
+#[derive(Clone, Copy, Debug)]
+enum Rows {
+    Forty,
+    MembershipFirst,
+    Empty,
+    Five,
+}
+
+impl Rows {
+    fn rows(self) -> Vec<ListRow> {
+        let kinds: Vec<RowKind> = match self {
+            Self::Forty => vec![RowKind::Message; 40],
+            Self::MembershipFirst => {
+                [vec![RowKind::Other; 12], vec![RowKind::Message; 30]].concat()
+            }
+            Self::Empty => Vec::new(),
+            Self::Five => vec![RowKind::Message; 5],
+        };
+        (1..)
+            .zip(kinds)
+            .map(|(key, kind)| ListRow { key, kind })
+            .collect()
+    }
+}
+
 /// One event of a timeline panel's back-pagination, as the tests run them.
 #[derive(Clone, Copy, Debug)]
 enum PageEvent {
-    Look(PageSeen),
+    Look(Rows, PageSeen),
     Answer(PageOutcome),
     Replace,
 }
 
-/// Whether what a panel shows is near the start, by the rule in words: the
-/// first row on screen or the selected row has fewer than ten rows before
-/// it.
-fn near(seen: PageSeen) -> bool {
-    seen.first_visible.is_some_and(|place| place < 10)
-        || seen.selected.is_some_and(|place| place < 10)
+/// Whether a place shown is near the start, by TL-11's words as amended on
+/// 2026-12-19 (the audit's C-1): fewer than ten rows the selection may rest
+/// on stand before it, and a place at or past the list's end has every row
+/// of the list before it.
+fn place_near(rows: &[ListRow], place: usize) -> bool {
+    rows.iter()
+        .take(place)
+        .filter(|row| may_rest(row.kind))
+        .count()
+        < 10
+}
+
+/// Whether what a panel shows is near the start: the list holds a row, and
+/// the first row on screen or the selected row is near it.
+fn near(rows: &[ListRow], seen: PageSeen) -> bool {
+    !rows.is_empty()
+        && (seen
+            .first_visible
+            .is_some_and(|place| place_near(rows, place))
+            || seen.selected.is_some_and(|place| place_near(rows, place)))
+}
+
+/// TL-11 as amended (the audit's C-1): over lists of none, one, and nine to
+/// twelve rows nothing draws, then up to twenty-four messages, then up to
+/// two membership rows, a fresh watch asks exactly where the first row on
+/// screen, or the selected row, has fewer than ten messages before it,
+/// every place up to two past the list's end included; and an empty list
+/// asks for nothing, whatever the panel shows.
+#[test]
+fn tl11_a_fresh_watch_counts_the_rows_the_selection_may_rest_on() {
+    let mut asked = 0_u32;
+    for before in [0, 1, 9, 10, 11, 12] {
+        for messages in 0..=24 {
+            for after in 0..=2 {
+                let kinds = [
+                    vec![SKIPPED; before],
+                    vec![RESTS; messages],
+                    vec![RowKind::Other; after],
+                ]
+                .concat();
+                let rows: Vec<ListRow> = (1..)
+                    .zip(kinds)
+                    .map(|(key, kind)| ListRow { key, kind })
+                    .collect();
+                let places = (0..=rows.len() + 2).map(Some).chain([None]);
+                for first_visible in places.clone() {
+                    for selected in places.clone() {
+                        let seen = PageSeen {
+                            first_visible,
+                            selected,
+                        };
+                        let ask = PageWatch::idle().step(&rows, seen);
+                        assert_eq!(ask, near(&rows, seen), "{rows:?} {seen:?}");
+                        asked += u32::from(ask);
+                    }
+                }
+            }
+        }
+    }
+    assert!(asked > 10_000, "only {asked} steps asked");
+    // C-1 in words: `g g` selects the oldest message, at place 12, and asks.
+    let rows = Rows::MembershipFirst.rows();
+    let to = move_selection(&rows, None, None, Move::Oldest).expect("a message");
+    assert_eq!(to.place, 12);
+    let seen = PageSeen {
+        first_visible: None,
+        selected: Some(to.place),
+    };
+    assert!(
+        PageWatch::idle().step(&rows, seen),
+        "g g asks for older rows"
+    );
 }
 
 /// TL-11, TL-12, TL-13: over every run of up to five events, a page is
@@ -488,11 +582,15 @@ fn tl11_tl12_tl13_one_request_at_a_time_and_none_past_the_start() {
         selected,
     };
     let alphabet = [
-        PageEvent::Look(seen(Some(0), None)),
-        PageEvent::Look(seen(Some(9), Some(40))),
-        PageEvent::Look(seen(Some(10), Some(10))),
-        PageEvent::Look(seen(Some(30), Some(3))),
-        PageEvent::Look(seen(None, None)),
+        PageEvent::Look(Rows::Forty, seen(Some(0), None)),
+        PageEvent::Look(Rows::Forty, seen(Some(9), Some(40))),
+        PageEvent::Look(Rows::Forty, seen(Some(10), Some(10))),
+        PageEvent::Look(Rows::Forty, seen(Some(30), Some(3))),
+        PageEvent::Look(Rows::Forty, seen(None, None)),
+        PageEvent::Look(Rows::MembershipFirst, seen(Some(20), Some(12))),
+        PageEvent::Look(Rows::MembershipFirst, seen(Some(22), None)),
+        PageEvent::Look(Rows::Empty, seen(Some(0), Some(0))),
+        PageEvent::Look(Rows::Five, seen(Some(7), None)),
         PageEvent::Answer(PageOutcome::Loaded {
             reached_start: true,
         }),
@@ -525,9 +623,10 @@ fn tl11_tl12_tl13_one_request_at_a_time_and_none_past_the_start() {
             let mut start = false;
             for (at, event) in run.iter().enumerate() {
                 match *event {
-                    PageEvent::Look(seen) => {
-                        let want = near(seen) && asked_at.is_none() && !start;
-                        assert_eq!(watch.step(seen), want, "{run:?} at {at}");
+                    PageEvent::Look(shown, seen) => {
+                        let rows = shown.rows();
+                        let want = near(&rows, seen) && asked_at.is_none() && !start;
+                        assert_eq!(watch.step(&rows, seen), want, "{run:?} at {at}");
                         if want {
                             asked_at = Some(at);
                         }

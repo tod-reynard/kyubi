@@ -86,6 +86,7 @@ impl Layout {
         let vis = self.arena.dock_visibility(d);
         let size = self.arena.dock_size(d);
         let held = self.arena.region(self.arena.focus()).same(d);
+        let unzoomed = self.arena.zoomed().is_none();
         let left: u64 = match self.arena.dock_visibility(Region::Left) {
             Visibility::Shown => u64::from(self.arena.dock_size(Region::Left)),
             _ => 0,
@@ -105,7 +106,7 @@ impl Layout {
         };
         let yielded = matches!(vis, Visibility::Shown) && too_small;
         let over = matches!(vis, Visibility::AutoHide) || yielded;
-        let drawn = !matches!(vis, Visibility::Hidden) && (!over || held);
+        let drawn = unzoomed && !matches!(vis, Visibility::Hidden) && (!over || held);
         DockExtent {
             size: if drawn {
                 size

@@ -582,8 +582,8 @@ fn segment_byte(b: u8) -> (r: bool)
     ensures
         r == is_segment_byte(b),
 {
-    0x21 <= b && b <= 0x7e && b != b'/' && b != b'?' && b != b'&' && b != b'#' && b != b'<' && b
-        != b'>' && b != b'"' && b != b'\''
+    0x21 <= b && b <= 0x7e && b != b'/' && b != b'?' && b != b'#' && b != b'<' && b != b'>' && b
+        != b'"'
 }
 
 /// Whether `b` is a token byte.
@@ -600,7 +600,148 @@ fn auth_byte(b: u8) -> (r: bool)
     ensures
         r == is_auth_byte(b),
 {
-    0x20 <= b && b <= 0x7e && b != b'<' && b != b'>'
+    ((0x20 <= b && b <= 0x7e) || b == 0x09) && b != b'<' && b != b'>'
+}
+
+/// Whether `b` is optional whitespace.
+fn ows(b: u8) -> (r: bool)
+    ensures
+        r == is_ows(b),
+{
+    b == b' ' || b == 0x09
+}
+
+/// Whether `b` may close a quoted name before its `:`.
+fn name_close(b: u8) -> (r: bool)
+    ensures
+        r == is_name_close(b),
+{
+    b == b'"' || b == b'\'' || b == b'\\' || ows(b)
+}
+
+/// A class of bytes that a match of an unbounded kind runs over to its end:
+/// the segment bytes of an encoded form, the bytes of an `access_token=`
+/// value, and the bytes of an `Authorization` value.
+#[derive(Clone, Copy)]
+pub(crate) enum Class {
+    /// [`is_segment_byte`].
+    Segment,
+    /// [`is_token_byte`].
+    Token,
+    /// [`is_auth_byte`].
+    Auth,
+}
+
+/// `b` is a byte of class `c`.
+pub(crate) open spec fn in_class(c: Class, b: u8) -> bool {
+    match c {
+        Class::Segment => is_segment_byte(b),
+        Class::Token => is_token_byte(b),
+        Class::Auth => is_auth_byte(b),
+    }
+}
+
+/// The run of class `c` that starts at `x` in `s` ends at `r`: every byte
+/// from `x` up to `r` is of the class, and `r` is the end of `s` or a byte
+/// that is not.
+pub(crate) open spec fn run_ends(s: Seq<u8>, c: Class, x: int, r: int) -> bool {
+    &&& 0 <= x <= r <= s.len()
+    &&& forall|t: int| x <= t < r ==> in_class(c, #[trigger] s[t])
+    &&& r == s.len() || !in_class(c, s[r])
+}
+
+/// A run of one class found earlier, from `from` up to `to`.
+#[derive(Clone, Copy)]
+struct Run {
+    from: usize,
+    to: usize,
+}
+
+/// The last run of each class found in a value, so that a position inside it
+/// is answered without reading the run again. A span grows over every match
+/// that starts inside it (LR-10), so the scan asks for the longest match at
+/// every position of a span; without these, a value such as `%40` repeated
+/// would have its run read again at each `%`, in time quadratic in its
+/// length. With them each byte of a run is read a bounded number of times.
+pub(crate) struct Runs {
+    segment: Run,
+    token: Run,
+    auth: Run,
+}
+
+impl Runs {
+    /// Each run recorded is a run of its class in `s`.
+    pub(crate) closed spec fn ok(self, s: Seq<u8>) -> bool {
+        &&& run_ends(s, Class::Segment, self.segment.from as int, self.segment.to as int)
+        &&& run_ends(s, Class::Token, self.token.from as int, self.token.to as int)
+        &&& run_ends(s, Class::Auth, self.auth.from as int, self.auth.to as int)
+    }
+
+    /// No run recorded yet, for the value `b`.
+    pub(crate) fn new(b: &[u8]) -> (r: Runs)
+        ensures
+            r.ok(b@),
+    {
+        let len = b.len();
+        Runs {
+            segment: Run { from: len, to: len },
+            token: Run { from: len, to: len },
+            auth: Run { from: len, to: len },
+        }
+    }
+
+    /// Where the run of class `c` that starts at `x` ends, read from the run
+    /// recorded for the class when `x` lies in it or reaches it.
+    fn end(&mut self, b: &[u8], c: Class, x: usize) -> (r: usize)
+        requires
+            old(self).ok(b@),
+            x <= b@.len(),
+        ensures
+            final(self).ok(b@),
+            run_ends(b@, c, x as int, r as int),
+    {
+        let run = match c {
+            Class::Segment => self.segment,
+            Class::Token => self.token,
+            Class::Auth => self.auth,
+        };
+        if run.from <= x && x <= run.to {
+            return run.to;
+        }
+        let len = b.len();
+        let mut k = x;
+        while k < len && k != run.from && class_byte(c, b[k])
+            invariant
+                x <= k <= len == b@.len(),
+                forall|t: int| x <= t < k ==> in_class(c, #[trigger] b@[t]),
+                run_ends(b@, c, run.from as int, run.to as int),
+            decreases len - k,
+        {
+            k += 1;
+        }
+        if k == run.from {
+            k = run.to;
+        }
+        let found = Run { from: x, to: k };
+        match c {
+            Class::Segment => self.segment = found,
+            Class::Token => self.token = found,
+            Class::Auth => self.auth = found,
+        }
+        k
+    }
+}
+
+/// Whether `b` is a byte of class `c`.
+fn class_byte(c: Class, b: u8) -> (r: bool)
+    ensures
+        r == in_class(c, b),
+{
+    match c {
+        Class::Segment => segment_byte(b),
+        Class::Token => token_byte(b),
+        Class::Auth => auth_byte(b),
+    }
 }
 
 /// The end of the longest text at `i` that is `sigil`, a localpart, `:` and a
@@ -792,10 +933,12 @@ fn longest_opaque(b: &[u8], i: usize, Ghost(sigil): Ghost<u8>) -> (r: Option<usi
 
 /// The end of the longest text at `i` that is `%` `hi` `lo` and segment
 /// bytes.
-fn longest_encoded(b: &[u8], i: usize, hi: u8, lo: u8) -> (r: Option<usize>)
+fn longest_encoded(b: &[u8], i: usize, hi: u8, lo: u8, runs: &mut Runs) -> (r: Option<usize>)
     requires
         i < b@.len(),
+        old(runs).ok(b@),
     ensures
+        final(runs).ok(b@),
         r is None ==> forall|e: int|
             i < e <= b@.len() ==> !encoded_ok(#[trigger] b@.subrange(i as int, e), hi, lo),
         r matches Some(m) ==> i < m <= b@.len() && encoded_ok(
@@ -823,15 +966,7 @@ fn longest_encoded(b: &[u8], i: usize, hi: u8, lo: u8) -> (r: Option<usize>)
         }
         return None;
     }
-    let mut k = i + 3;
-    while k < len && segment_byte(b[k])
-        invariant
-            i + 3 <= k <= len == b@.len(),
-            forall|t: int| i + 3 <= t < k ==> is_segment_byte(#[trigger] b@[t]),
-        decreases len - k,
-    {
-        k += 1;
-    }
+    let k = runs.end(b, Class::Segment, i + 3);
     proof {
         assert forall|e: int| k < e <= b@.len() implies !encoded_ok(
             #[trigger] b@.subrange(i as int, e),
@@ -862,10 +997,12 @@ fn longest_encoded(b: &[u8], i: usize, hi: u8, lo: u8) -> (r: Option<usize>)
 }
 
 /// The end of the longest `access_token=` value with its name at `i`.
-fn longest_token(b: &[u8], i: usize) -> (r: Option<usize>)
+fn longest_token(b: &[u8], i: usize, runs: &mut Runs) -> (r: Option<usize>)
     requires
         i < b@.len(),
+        old(runs).ok(b@),
     ensures
+        final(runs).ok(b@),
         r is None ==> forall|e: int|
             i < e <= b@.len() ==> !token_ok(#[trigger] b@.subrange(i as int, e)),
         r matches Some(m) ==> i < m <= b@.len() && token_ok(b@.subrange(i as int, m as int))
@@ -887,15 +1024,7 @@ fn longest_token(b: &[u8], i: usize) -> (r: Option<usize>)
         }
         return None;
     }
-    let mut k = i + 13;
-    while k < len && token_byte(b[k])
-        invariant
-            i + 13 <= k <= len == b@.len(),
-            forall|t: int| i + 13 <= t < k ==> is_token_byte(#[trigger] b@[t]),
-        decreases len - k,
-    {
-        k += 1;
-    }
+    let k = runs.end(b, Class::Token, i + 13);
     proof {
         assert forall|e: int| k < e <= b@.len() implies !token_ok(
             #[trigger] b@.subrange(i as int, e),
@@ -924,11 +1053,15 @@ fn longest_token(b: &[u8], i: usize) -> (r: Option<usize>)
     Some(k)
 }
 
-/// The end of the longest `Authorization` header at `i`.
-fn longest_auth(b: &[u8], i: usize) -> (r: Option<usize>)
+/// The end of the longest `Authorization` header at `i` (LR-12): the name in
+/// any ASCII case, the bytes that close a quoted name, `:`, optional
+/// whitespace, and the run of header bytes after it.
+fn longest_auth(b: &[u8], i: usize, runs: &mut Runs) -> (r: Option<usize>)
     requires
         i < b@.len(),
+        old(runs).ok(b@),
     ensures
+        final(runs).ok(b@),
         r is None ==> forall|e: int|
             i < e <= b@.len() ==> !auth_ok(#[trigger] b@.subrange(i as int, e)),
         r matches Some(m) ==> i < m <= b@.len() && auth_ok(b@.subrange(i as int, m as int))
@@ -939,71 +1072,122 @@ fn longest_auth(b: &[u8], i: usize) -> (r: Option<usize>)
         || lower(b[i + 3]) != b'h' || lower(b[i + 4]) != b'o' || lower(b[i + 5]) != b'r' || lower(
         b[i + 6],
     ) != b'i' || lower(b[i + 7]) != b'z' || lower(b[i + 8]) != b'a' || lower(b[i + 9]) != b't'
-        || lower(b[i + 10]) != b'i' || lower(b[i + 11]) != b'o' || lower(b[i + 12]) != b'n' || b[i
-        + 13] != b':' {
+        || lower(b[i + 10]) != b'i' || lower(b[i + 11]) != b'o' || lower(b[i + 12]) != b'n' {
         proof {
             assert forall|e: int| i < e <= b@.len() implies !auth_ok(
                 #[trigger] b@.subrange(i as int, e),
             ) by {
                 let x = b@.subrange(i as int, e);
                 if auth_ok(x) {
+                    let value = choose|value: int| auth_value_at(x, value);
                     lemma_key_bytes(b@, i as int, e);
-                    let v = choose|v: int| auth_value_at(x, v);
                 }
             }
         }
         return None;
     }
-    let mut v = i + 14;
-    while v < len && b[v] == b' '
+    // The bytes that close a quoted name run up to `colon`, the `:`.
+
+    let mut colon = i + 13;
+    while colon < len && name_close(b[colon])
         invariant
-            i + 14 <= v <= len == b@.len(),
-            forall|t: int| i + 14 <= t < v ==> #[trigger] b@[t] == b' ',
-        decreases len - v,
+            i + 13 <= colon <= len == b@.len(),
+            forall|t: int| i + 13 <= t < colon ==> is_name_close(#[trigger] b@[t]),
+        decreases len - colon,
     {
-        v += 1;
+        colon += 1;
     }
-    let mut k = v;
-    while k < len && auth_byte(b[k])
+    if colon >= len || b[colon] != b':' {
+        proof {
+            assert forall|e: int| i < e <= b@.len() implies !auth_ok(
+                #[trigger] b@.subrange(i as int, e),
+            ) by {
+                let x = b@.subrange(i as int, e);
+                if auth_ok(x) {
+                    let v2 = choose|v2: int| auth_value_at(x, v2);
+                    let c2 = choose|c2: int| #[trigger] auth_colon_at(x, c2, v2);
+                    lemma_colon_at(b@, i as int, e, colon as int, c2, v2);
+                }
+            }
+        }
+        return None;
+    }
+    let mut value = colon + 1;
+    while value < len && ows(b[value])
         invariant
-            v <= k <= len == b@.len(),
-            forall|t: int| v <= t < k ==> is_auth_byte(#[trigger] b@[t]),
-        decreases len - k,
+            i + 13 <= colon < value <= len == b@.len(),
+            forall|t: int| colon < t < value ==> is_ows(#[trigger] b@[t]),
+        decreases len - value,
     {
-        k += 1;
+        value += 1;
     }
+    let k = runs.end(b, Class::Auth, value);
     proof {
-        // Every header at `i` has its value at `v` and ends by `k`.
+        // Every header at `i` has its `:` at `colon`, its value at `value`,
+        // and ends by `k`.
         assert forall|e: int|
-            i < e <= b@.len() && auth_ok(#[trigger] b@.subrange(i as int, e)) implies v < k && v < e
+            i < e <= b@.len() && auth_ok(#[trigger] b@.subrange(i as int, e)) implies value < e
             <= k by {
             let x = b@.subrange(i as int, e);
             let v2 = choose|v2: int| auth_value_at(x, v2);
+            let c2 = choose|c2: int| #[trigger] auth_colon_at(x, c2, v2);
+            lemma_colon_at(b@, i as int, e, colon as int, c2, v2);
             assert(x[v2] == b@[i + v2]);
-            if v < i + v2 {
-                assert(x[v - i] == b@[v as int]);
+            if value < i + v2 {
+                assert(x[value - i] == b@[value as int]);
             }
             if k < e {
                 assert(x[k - i] == b@[k as int]);
             }
         }
     }
-    if k == v {
+    if k == value {
         return None;
     }
     proof {
         let x = b@.subrange(i as int, k as int);
         lemma_key_bytes(b@, i as int, k as int);
-        assert forall|t: int| 14 <= t < v - i implies #[trigger] x[t] == b' ' by {
+        assert forall|t: int| 13 <= t < colon - i implies is_name_close(#[trigger] x[t]) by {
             assert(x[t] == b@[i + t]);
         }
-        assert forall|t: int| v - i <= t < x.len() implies is_auth_byte(#[trigger] x[t]) by {
+        assert(x[colon - i] == b@[colon as int]);
+        assert forall|t: int| colon - i < t < value - i implies is_ows(#[trigger] x[t]) by {
             assert(x[t] == b@[i + t]);
         }
-        assert(x[v - i] == b@[v as int]);
-        assert(auth_value_at(x, v - i));
+        assert(auth_colon_at(x, colon - i, value - i));
+        assert(x[value - i] == b@[value as int]);
+        assert forall|t: int| value - i <= t < x.len() implies is_auth_byte(#[trigger] x[t]) by {
+            assert(x[t] == b@[i + t]);
+        }
+        assert(auth_value_at(x, value - i));
     }
     Some(k)
+}
+
+/// The `:` of a header at `i` in `s`, which ends at `e`, is where the bytes
+/// that close a quoted name stop: at `c`.
+proof fn lemma_colon_at(s: Seq<u8>, i: int, e: int, c: int, c2: int, v2: int)
+    requires
+        0 <= i < e <= s.len(),
+        i + 13 <= c <= s.len(),
+        forall|t: int| i + 13 <= t < c ==> is_name_close(#[trigger] s[t]),
+        c == s.len() || !is_name_close(s[c]),
+        auth_colon_at(s.subrange(i, e), c2, v2),
+        v2 < e - i,
+    ensures
+        c2 == c - i,
+        c < s.len(),
+        s[c] == b':',
+        forall|t: int| c < t < i + v2 ==> is_ows(#[trigger] s[t]),
+{
+    let x = s.subrange(i, e);
+    assert(x[c2] == s[i + c2]);
+    if i + c2 > c {
+        assert(x[c - i] == s[c]);
+    }
+    assert forall|t: int| c < t < i + v2 implies is_ows(#[trigger] s[t]) by {
+        assert(x[t - i] == s[t]);
+    }
 }
 
 /// The end of the longest match of `kind` at `i`, for a kind other than
@@ -1012,10 +1196,12 @@ fn longest_auth(b: &[u8], i: usize) -> (r: Option<usize>)
     clippy::manual_map,
     reason = "Verus follows a `match` directly; `Option::map` needs the closure's contract"
 )]
-pub(crate) fn longest_free(b: &[u8], i: usize, kind: Kind) -> (r: Option<usize>)
+pub(crate) fn longest_free(b: &[u8], i: usize, kind: Kind, runs: &mut Runs) -> (r: Option<usize>)
     requires
         i < b@.len(),
+        old(runs).ok(b@),
     ensures
+        final(runs).ok(b@),
         r is None ==> forall|e: int| !#[trigger] free_at(b@, i as int, e, kind),
         r matches Some(m) ==> free_at(b@, i as int, m as int, kind) && forall|e: int|
             e > m ==> !#[trigger] free_at(b@, i as int, e, kind),
@@ -1037,7 +1223,7 @@ pub(crate) fn longest_free(b: &[u8], i: usize, kind: Kind) -> (r: Option<usize>)
             if first == b'@' {
                 longest_delimited(b, i, Ghost(b'@'))
             } else {
-                longest_encoded(b, i, b'4', b'0')
+                longest_encoded(b, i, b'4', b'0', runs)
             }
         },
         Kind::Room => {
@@ -1057,21 +1243,21 @@ pub(crate) fn longest_free(b: &[u8], i: usize, kind: Kind) -> (r: Option<usize>)
                     (None, span) => span,
                 }
             } else {
-                longest_encoded(b, i, b'2', b'1')
+                longest_encoded(b, i, b'2', b'1', runs)
             }
         },
         Kind::Alias => {
             if first == b'#' {
                 longest_delimited(b, i, Ghost(b'#'))
             } else {
-                longest_encoded(b, i, b'2', b'3')
+                longest_encoded(b, i, b'2', b'3', runs)
             }
         },
         Kind::Event => {
             if first == b'$' {
                 longest_opaque(b, i, Ghost(b'$'))
             } else {
-                longest_encoded(b, i, b'2', b'4')
+                longest_encoded(b, i, b'2', b'4', runs)
             }
         },
         Kind::Mxc => {
@@ -1081,7 +1267,7 @@ pub(crate) fn longest_free(b: &[u8], i: usize, kind: Kind) -> (r: Option<usize>)
             }
         },
         Kind::Secret => {
-            match longest_token(b, i) {
+            match longest_token(b, i, runs) {
                 Some(end) => {
                     proof {
                         assert forall|e: int| i < e <= b@.len() implies !auth_ok(
@@ -1097,7 +1283,7 @@ pub(crate) fn longest_free(b: &[u8], i: usize, kind: Kind) -> (r: Option<usize>)
                     }
                     Some(end)
                 },
-                None => longest_auth(b, i),
+                None => longest_auth(b, i, runs),
             }
         },
         Kind::Server => None,
@@ -1105,15 +1291,22 @@ pub(crate) fn longest_free(b: &[u8], i: usize, kind: Kind) -> (r: Option<usize>)
 }
 
 /// Whether a match of a kind other than `Server` starts at `j`.
-fn free_starts(b: &[u8], j: usize) -> (r: bool)
+fn free_starts(b: &[u8], j: usize, runs: &mut Runs) -> (r: bool)
     requires
         j < b@.len(),
+        old(runs).ok(b@),
     ensures
+        final(runs).ok(b@),
         r == starts_free(b@, j as int),
 {
-    let found = longest_free(b, j, Kind::User).is_some() || longest_free(b, j, Kind::Room).is_some()
-        || longest_free(b, j, Kind::Alias).is_some() || longest_free(b, j, Kind::Event).is_some()
-        || longest_free(b, j, Kind::Mxc).is_some() || longest_free(b, j, Kind::Secret).is_some();
+    let user = longest_free(b, j, Kind::User, runs);
+    let room = longest_free(b, j, Kind::Room, runs);
+    let alias = longest_free(b, j, Kind::Alias, runs);
+    let event = longest_free(b, j, Kind::Event, runs);
+    let mxc = longest_free(b, j, Kind::Mxc, runs);
+    let secret = longest_free(b, j, Kind::Secret, runs);
+    let found = user.is_some() || room.is_some() || alias.is_some() || event.is_some()
+        || mxc.is_some() || secret.is_some();
     proof {
         if !found {
             assert forall|e: int, kind: Kind| !free_at(b@, j as int, e, kind) by {
@@ -1221,22 +1414,33 @@ fn name_starts(b: &[u8], j: usize, known: &KnownServers) -> (r: bool)
 }
 
 /// Whether a known server name may end at `e`.
-fn right_boundary(b: &[u8], e: usize, known: &KnownServers) -> (r: bool)
+fn right_boundary(b: &[u8], e: usize, known: &KnownServers, runs: &mut Runs) -> (r: bool)
     requires
         e <= b@.len(),
+        old(runs).ok(b@),
     ensures
+        final(runs).ok(b@),
         r == right_ok(b@, known.kept(), e as int),
 {
-    e == b.len() || !dns_char(b[e]) || free_starts(b, e) || name_starts(b, e, known)
+    if e == b.len() || !dns_char(b[e]) {
+        return true;
+    }
+    free_starts(b, e, runs) || name_starts(b, e, known)
 }
 
 /// The end of the longest known server name at `i`.
-pub(crate) fn longest_server(b: &[u8], i: usize, fresh: bool, known: &KnownServers) -> (r: Option<
-    usize,
->)
+pub(crate) fn longest_server(
+    b: &[u8],
+    i: usize,
+    fresh: bool,
+    known: &KnownServers,
+    runs: &mut Runs,
+) -> (r: Option<usize>)
     requires
         i < b@.len(),
+        old(runs).ok(b@),
     ensures
+        final(runs).ok(b@),
         r is None ==> forall|e: int| !#[trigger] server_at(b@, known.kept(), i as int, e, fresh),
         r matches Some(m) ==> server_at(b@, known.kept(), i as int, m as int, fresh) && forall|
             e: int,
@@ -1255,6 +1459,7 @@ pub(crate) fn longest_server(b: &[u8], i: usize, fresh: bool, known: &KnownServe
             i < b.len() == b@.len(),
             left_ok(b@, i as int, fresh),
             all_admissible(known.kept()),
+            runs.ok(b@),
             best matches Some(m) ==> server_at(b@, known.kept(), i as int, m as int, fresh),
             forall|m: int, e: int|
                 0 <= m < n && i < e <= b@.len() && #[trigger] same_folded(
@@ -1274,7 +1479,7 @@ pub(crate) fn longest_server(b: &[u8], i: usize, fresh: bool, known: &KnownServe
         }
         if name_here(b, i, name) {
             let end = i + name.len();
-            if right_boundary(b, end, known) {
+            if right_boundary(b, end, known, runs) {
                 proof {
                     assert(name_at(b@, known.kept(), i as int, end as int));
                 }
@@ -1619,7 +1824,7 @@ pub proof fn lemma_lr9_spans_in_values()
 /// The text from `i` to `m` is the span of an opaque ID with the sigil at
 /// `i`, when it has two to 255 bytes and none after the first is a space or a
 /// control byte.
-proof fn lemma_a_span_of(s: Seq<u8>, i: int, m: int)
+pub(crate) proof fn lemma_a_span_of(s: Seq<u8>, i: int, m: int)
     requires
         0 <= i,
         i + 2 <= m <= s.len(),
@@ -1808,6 +2013,100 @@ pub proof fn lemma_lr12_authorization_as_written_and_as_printed()
             forall|e: int| !#[trigger] free_at(s, 0, e, Kind::Secret)
         }),
 {
+    let s = seq![b'{', b'"'] + authorization_lower() + seq![b'"', b':', b' ', b'"']
+        + bearer_secret() + seq![b'"', b'}'];
+    lemma_auth_value(s, 2, 14, 16);
+    let s = authorization_title() + seq![b':', 0x09u8] + bearer_secret();
+    lemma_auth_value(s, 0, 13, 15);
+    let s = authorization_title() + seq![
+        b':',
+        b' ',
+        b'B',
+        b'e',
+        b'a',
+        b'r',
+        b'e',
+        b'r',
+        0x09u8,
+        b's',
+        b'y',
+        b't',
+        b'_',
+        b's',
+        b'e',
+        b'c',
+        b'r',
+        b'e',
+        b't',
+    ];
+    lemma_auth_value(s, 0, 13, 15);
+    let s = seq![b'"'] + authorization_title() + seq![b'"', b':', b'"'] + bearer_secret() + seq![
+        b'"',
+    ];
+    lemma_auth_value(s, 1, 14, 15);
+    let s = seq![b'\\', b'"'] + authorization_lower() + seq![b'\\', b'"', b':', b' ', b'\\', b'"']
+        + bearer_secret() + seq![b'\\', b'"'];
+    lemma_auth_value(s, 2, 15, 17);
+    let s = authorization_lower() + seq![b's', b':', b' ', b'x'];
+    assert forall|e: int| !#[trigger] free_at(s, 0, e, Kind::Secret) by {
+        if free_at(s, 0, e, Kind::Secret) {
+            let x = s.subrange(0, e);
+            assert(x[1] == b'u');
+            if auth_ok(x) {
+                let v = choose|v: int| auth_value_at(x, v);
+                let c = choose|c: int| #[trigger] auth_colon_at(x, c, v);
+                assert(x[13] == b's');
+            }
+        }
+    }
+    let s = authorization_title() + seq![b':', b' ', 0x09u8];
+    assert forall|e: int| !#[trigger] free_at(s, 0, e, Kind::Secret) by {
+        if free_at(s, 0, e, Kind::Secret) {
+            let x = s.subrange(0, e);
+            assert(x[0] == b'A');
+            if auth_ok(x) {
+                let v = choose|v: int| auth_value_at(x, v);
+                let c = choose|c: int| #[trigger] auth_colon_at(x, c, v);
+                assert(x[13] == b':');
+                assert(x[14] == b' ');
+                assert(x[15] == 0x09u8);
+                assert(c == 13);
+            }
+        }
+    }
+}
+
+/// The text of `s` from `i` to its end is an `Authorization` header with its
+/// `:` at `c` and its value at `v`, counted from `i`, when the name, the
+/// bytes before the `:`, the whitespace after it and the value are as LR-12
+/// writes them.
+pub(crate) proof fn lemma_auth_value(s: Seq<u8>, i: int, c: int, v: int)
+    requires
+        0 <= i,
+        i + 13 <= i + c < i + v < s.len(),
+        auth_name_at(s.subrange(i, s.len() as int)),
+        forall|t: int| i + 13 <= t < i + c ==> is_name_close(#[trigger] s[t]),
+        s[i + c] == b':',
+        forall|t: int| i + c < t < i + v ==> is_ows(#[trigger] s[t]),
+        !is_ows(s[i + v]),
+        forall|t: int| i + v <= t < s.len() ==> is_auth_byte(#[trigger] s[t]),
+    ensures
+        free_at(s, i, s.len() as int, Kind::Secret),
+{
+    let x = s.subrange(i, s.len() as int);
+    assert forall|t: int| 13 <= t < c implies is_name_close(#[trigger] x[t]) by {
+        assert(x[t] == s[i + t]);
+    }
+    assert(x[c] == s[i + c]);
+    assert forall|t: int| c < t < v implies is_ows(#[trigger] x[t]) by {
+        assert(x[t] == s[i + t]);
+    }
+    assert(auth_colon_at(x, c, v));
+    assert(x[v] == s[i + v]);
+    assert forall|t: int| v <= t < x.len() implies is_auth_byte(#[trigger] x[t]) by {
+        assert(x[t] == s[i + t]);
+    }
+    assert(auth_value_at(x, v));
 }
 
 } // verus!

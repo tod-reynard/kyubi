@@ -318,13 +318,20 @@ the event into plain facts (its kind, its type string and, for
 `m.room.message`, its `msgtype`) and calls the core. It calls
 `default_event_filter` itself, because that is a library call. The
 core's side is `kyubi-core::timeline`: `claim_set` and `admits`, with
-the deny table behind `protocol_denied`, properties EF-1 to EF-9 in
+the deny table behind `protocol_denied`, properties EF-1 to EF-11 in
 [verification.md](verification.md#30-timeline-filter), specified on
-2026-12-03. As specified there, `EventFacts` holds the kind and the type
-string and no `msgtype`, because no rule of terms 2 and 3 reads one; the
-deny table lists both names of `m.call.notify` and of `m.encrypted`; and
-a type an active module claims as an item is admitted even when the deny
-table lists it, since the closure tests the claim first (EF-5).
+2026-12-03 (EF-10 and EF-11 added 2026-12-04 and 2026-12-05; EF-1 to
+EF-3 changed 2026-12-19). A type a module only reads
+(`EventRole::Hidden`) registers nothing in the filter either: the first
+entry that declares a type as an item or an aggregation decides its
+role, as the startup check keeps it, and a `Hidden` entry before or
+after it changes no answer (EF-1; [Q380](open-questions.md#for-the-user)
+asks about a type registered twice). As specified there, `EventFacts`
+holds the kind and the type string and no `msgtype`, because no rule of
+terms 2 and 3 reads one; the deny table lists both names of
+`m.call.notify` and of `m.encrypted`; and a type an active module claims
+as an item is admitted even when the deny table lists it, since the
+closure tests the claim first (EF-5).
 
 1. **SDK default.** This term is unchanged, so core behaviour matches
    every other matrix-sdk-ui client.

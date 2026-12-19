@@ -216,10 +216,14 @@ pub closed spec fn spec_after_open(
 /// rows. The rows it counts, and so their number, are passed beside it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct NewerSeen {
-    /// The place after the last row on screen, as the list's latest scroll
-    /// event gave it: the end of its visible range, which may lie past the
-    /// end of the list. `None` before the first such event, and again once
-    /// the list's rows have changed since it: the place is then stale.
+    /// The place after the last row on screen: one past the bottommost row
+    /// the list drew in its view in its latest layout, when that layout
+    /// drew the rows passed beside it, as `PageSeen::first_visible` is read
+    /// for the older rows (verification.md §36, reading 38). `None` while
+    /// the list has not been laid out with those rows. The rule takes any
+    /// value, one past the end of the list included. No caller passes it
+    /// yet; reading 37 kept the end of the latest scroll event's visible
+    /// range, which reading 38 replaced for the older rows.
     pub visible_end: Option<usize>,
     /// The place of the selected row, and of the panel's event until a row
     /// is selected, when the list holds it.
@@ -352,17 +356,19 @@ impl NewerWatch {
     /// Decides whether an event panel asks its account's actor for newer
     /// rows now. `rows` are the panel's rows as they are now, each with its
     /// key and the kind the panel draws it by (KS-35). `seen` is what the
-    /// panel shows: the place after the last row on screen, as the list's
-    /// latest scroll event gave it and only while the rows are as they were
-    /// then, and the place of the selected row as it is now.
+    /// panel shows: the place after the last row on screen, read from the
+    /// list's latest layout while the rows are those it drew, and the place
+    /// of the selected row as it is now.
     ///
-    /// The shell asks after a scroll event, after a move of the selection
-    /// and after a batch of diffs that changed the rows, and at no other
-    /// time: not after an answer, not on a timer and not on a frame. So a
-    /// request goes out only on something the user did or on rows that
-    /// arrived, a failed request is not asked for again by its own answer,
-    /// and a place on screen that the rows have since moved away from asks
-    /// for nothing.
+    /// Nothing calls this step yet. Its caller is to step it as the older
+    /// rows' watch is stepped (verification.md §36, reading 41): after a
+    /// layout that drew other rows on screen, or other rows, than the
+    /// previous step saw, and at once after a move of the selection; but
+    /// not after an answer (reading 25) and not on a timer. So a request
+    /// goes out only on something the user did or on what the panel shows
+    /// changing, a failed request is not asked for again by its own
+    /// answer, and a place on screen that the rows have since moved away
+    /// from asks for nothing.
     ///
     /// - TL-20: a page of newer rows is asked for exactly when no request
     ///   for newer rows is outstanding, the end of the timeline is not
@@ -410,12 +416,29 @@ impl NewerWatch {
             old(self)@.outstanding ==> !ask,
             !ask ==> final(self)@ == old(self)@,
     {
-        // A stub (D71): the verus-prover writes the body. It asks for
-        // nothing and leaves the watch, which the contract refuses
-        // wherever a page is due. It reads the watch and its arguments so
-        // that the build without Verus has none unused.
-        let _ = (&self.outstanding, &self.end_reached, rows, seen);
-        false
+        let len = rows.len();
+        // The last row on screen is the one before `end`, or the list's
+        // last row where `end` lies past the list; the rows counted are
+        // those from `end` on.
+        let screen_near = match seen.visible_end {
+            Some(end) => 0 < end && 0 < len && super::rests_between(rows, end, len)
+                < PAGE_THRESHOLD,
+            None => false,
+        };
+        let selected_near = match seen.selected {
+            Some(place) => place < len && super::rests_between(rows, place + 1, len)
+                < PAGE_THRESHOLD,
+            None => false,
+        };
+        proof {
+            lemma_tl20_newer_rows_are_asked_near_the_end(self@, rows@, seen);
+        }
+        let ask = !self.outstanding && !self.end_reached && (screen_near || selected_near);
+        if ask {
+            self.outstanding = true;
+            self.stale = false;
+        }
+        ask
     }
 
     /// Notes the actor's answer to a request for newer rows.
@@ -708,6 +731,30 @@ pub proof fn lemma_tl20_cases()
             &&& spec_newer_step(ended, rows, at(Some(30), None)) == ended
         }),
 {
+    let message = |i: int| ListRow { key: i as u64, kind: crate::key_pool::RowKind::Message };
+    let rows = Seq::new(30, message);
+    let trailing = Seq::new(
+        30,
+        |i: int|
+            ListRow {
+                key: i as u64,
+                kind: if i < 18 {
+                    crate::key_pool::RowKind::Message
+                } else {
+                    crate::key_pool::RowKind::Other
+                },
+            },
+    );
+    let blank = Seq::new(
+        30,
+        |i: int| ListRow { key: i as u64, kind: crate::key_pool::RowKind::Other },
+    );
+    super::lemma_tl11_count_a_run_everywhere(rows, 0, 30);
+    super::lemma_tl11_count_a_run_everywhere(rows.take(5), 0, 5);
+    super::lemma_tl11_count_a_run_everywhere(rows.take(10), 0, 10);
+    super::lemma_tl11_count_a_run_everywhere(rows.take(11), 0, 11);
+    super::lemma_tl11_count_a_run_everywhere(trailing, 0, 18);
+    super::lemma_tl11_count_a_run_everywhere(blank, 0, 0);
 }
 
 /// TL-20. When a page of newer rows is asked for: exactly when no request
@@ -755,6 +802,27 @@ pub proof fn lemma_tl20_newer_rows_are_asked_near_the_end(
             + 10) || (seen.selected matches Some(place) && place < rows.len() && rows.len() - place
             <= 10)),
 {
+    let len = rows.len() as int;
+    if let Some(end) = seen.visible_end {
+        super::lemma_tl15_none(rows, end as int, len);
+        if end <= len {
+            super::lemma_tl15_all(rows, end as int, len);
+            if 10 <= len && end <= len - 10 {
+                super::lemma_tl15_split(rows, end as int, len - 10, len);
+                super::lemma_tl15_all(rows, len - 10, len);
+            }
+        }
+    }
+    if let Some(place) = seen.selected {
+        if place < len {
+            super::lemma_tl15_none(rows, place + 1, len);
+            super::lemma_tl15_all(rows, place + 1, len);
+            if place + 1 <= len - 10 {
+                super::lemma_tl15_split(rows, place + 1, len - 10, len);
+                super::lemma_tl15_all(rows, len - 10, len);
+            }
+        }
+    }
 }
 
 /// TL-21. One request for newer rows at a time. A step that asks leaves a

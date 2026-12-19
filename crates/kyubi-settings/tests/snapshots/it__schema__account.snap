@@ -61,6 +61,24 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "allow.members": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      },
+      "title": "Members",
+      "description": "The members allowed.",
+      "markdownDescription": "The members allowed.",
+      "default": [],
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "tighten-only",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "privacy"
+      ],
+      "x-kyubi-safe-order": "subset"
+    },
     "composer.confirm_send": {
       "description": "Ask before sending, naming the account the message goes out as. For\naccounts you want to be careful with.",
       "type": "string",
@@ -664,6 +682,30 @@ expression: s
           "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
+        }
+      },
+      "additionalProperties": false
+    },
+    "allow": {
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          },
+          "title": "Members",
+          "description": "The members allowed.",
+          "markdownDescription": "The members allowed.",
+          "default": [],
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "tighten-only",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "privacy"
+          ],
+          "x-kyubi-safe-order": "subset"
         }
       },
       "additionalProperties": false

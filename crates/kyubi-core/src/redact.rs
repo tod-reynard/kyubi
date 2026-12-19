@@ -4,7 +4,7 @@
 //! one value of a log record and replaces each with a placeholder (D22, D33).
 //!
 //! Component 6 of [verification.md](../../../docs/verification.md),
-//! properties LR-1 to LR-9. The logging layer calls [`find`] on each value,
+//! properties LR-1 to LR-12. The logging layer calls [`find`] on each value,
 //! computes one [`Tag`] for each span from [`Found::text`], and calls
 //! [`apply`], which writes `<kind::tag>` in place of each span. The kinds are
 //! `user`, `room`, `alias`, `event`, `mxc`, `secret` and `server`.

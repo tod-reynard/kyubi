@@ -314,9 +314,11 @@ pub closed spec fn spec_first_owned_after(
 /// KT-15. The other binding an ambiguity of `owner` names: where only the
 /// flag shows the ambiguity ([`spec_flag_only`]), the first binding of
 /// `owner`'s in `extending` (which is in the keymap's order) bound after
-/// the first match, so that a finding of the user's points at the user's
-/// binding that set the flag (the verus-auditor's third finding on the
-/// amendment), and never at one bound before the first match, which GPUI
+/// the first match, so that a finding of the user's points at a binding
+/// of the user's that may have set the flag (the verus-auditor's third
+/// finding on the amendment; the probe cannot say which still holds it,
+/// since a later `false` may have cleared it: Q381), and never at one
+/// bound before the first match, which GPUI
 /// skips when it sets the flag (the fourth audit's second finding), and
 /// none when `owner` has no such binding; otherwise the first longer
 /// binding where the keymap holds it; otherwise none.
@@ -908,8 +910,10 @@ pub struct Probe {
     /// before anything is disabled: each binding of the keymap that is not
     /// a `false` or `unbind` entry, whose keystrokes start with the
     /// sequence and are longer, and whose predicate matches the stack (or
-    /// which has none). Among them are the bindings that set `pending`,
-    /// which are those bound after the binding that wins. The places are in
+    /// which has none). The bindings that set `pending` are among those
+    /// of them bound after the binding that wins, less any whose flag a
+    /// later `false` or `unbind` entry of the same keystrokes cleared,
+    /// which the probe does not record (Q381). The places are in
     /// the keymap's order, each once, since the ambiguity names the first
     /// of its owner's bound after the first match.
     pub extending: Vec<usize>,
@@ -1206,24 +1210,49 @@ fn longer_after(bindings: &[BindingSeen], longer: &[usize], after: usize) -> (fo
     found
 }
 
-/// The first place of a list whose binding is `owner`'s.
-fn first_owned(bindings: &[BindingSeen], list: &[usize], owner: Owner) -> (first: Option<usize>)
+/// Whether a binding of `owner` bound after the binding at `after` is among
+/// the places of a list.
+fn owned_after(bindings: &[BindingSeen], list: &[usize], owner: Owner, after: usize) -> (owned:
+    bool)
     ensures
-        first == spec_first_owned(bindings@, list@, owner, 0),
+        owned == spec_owned_after(bindings@, list@, owner, after, list@.len() as int),
+{
+    let mut at: usize = 0;
+    let mut owned = false;
+    while at < list.len()
+        invariant
+            at <= list@.len(),
+            owned == spec_owned_after(bindings@, list@, owner, after, at as int),
+        decreases list.len() - at,
+    {
+        if owned_by(bindings, list[at], owner) && list[at] > after {
+            owned = true;
+        }
+        at += 1;
+    }
+    owned
+}
+
+/// The first place of a list whose binding is `owner`'s and was bound after
+/// the binding at `after`.
+fn first_owned_after(
+    bindings: &[BindingSeen],
+    list: &[usize],
+    owner: Owner,
+    after: usize,
+) -> (first: Option<usize>)
+    ensures
+        first == spec_first_owned_after(bindings@, list@, owner, after, 0),
 {
     let mut at: usize = 0;
     while at < list.len()
         invariant
             at <= list@.len(),
-            spec_first_owned(bindings@, list@, owner, at as int) == spec_first_owned(
-                bindings@,
-                list@,
-                owner,
-                0,
-            ),
+            spec_first_owned_after(bindings@, list@, owner, after, at as int)
+                == spec_first_owned_after(bindings@, list@, owner, after, 0),
         decreases list.len() - at,
     {
-        if owned_by(bindings, list[at], owner) {
+        if owned_by(bindings, list[at], owner) && list[at] > after {
             return Some(list[at]);
         }
         at += 1;
@@ -1253,19 +1282,19 @@ fn ambiguous_at(bindings: &[BindingSeen], probe: &Probe, number: usize) -> (find
         bindings,
         longer,
         Owner::User,
-    ) || (flag_only && longer_owned(bindings, extending, Owner::User)) {
+    ) || (flag_only && owned_after(bindings, extending, Owner::User, first)) {
         Owner::User
     } else if match_owned(bindings, matched, Owner::Shipped) || longer_owned(
         bindings,
         longer,
         Owner::Shipped,
-    ) || (flag_only && longer_owned(bindings, extending, Owner::Shipped)) {
+    ) || (flag_only && owned_after(bindings, extending, Owner::Shipped, first)) {
         Owner::Shipped
     } else {
         return None;
     };
     let other = if flag_only {
-        first_owned(bindings, extending, owner)
+        first_owned_after(bindings, extending, owner, first)
     } else if !longer.is_empty() && layer_of(bindings, longer[0]).is_some() {
         Some(longer[0])
     } else {
@@ -1842,14 +1871,15 @@ pub proof fn lemma_kt15_an_ambiguity_is_a_complete_sequence_that_is_a_prefix(
     lemma_match_owned(bindings, matched, Owner::Shipped, matched.len() as int);
     lemma_longer_owned(bindings, longer, Owner::User, longer.len() as int);
     lemma_longer_owned(bindings, longer, Owner::Shipped, longer.len() as int);
-    lemma_longer_owned(bindings, extending, Owner::User, extending.len() as int);
-    lemma_longer_owned(bindings, extending, Owner::Shipped, extending.len() as int);
     lemma_longer_held(bindings, longer, longer.len() as int);
     if matched.len() > 0 {
-        lemma_longer_after(bindings, longer, matched[0].binding, longer.len() as int);
+        let after = matched[0].binding;
+        lemma_longer_after(bindings, longer, after, longer.len() as int);
+        lemma_owned_after(bindings, extending, Owner::User, after, extending.len() as int);
+        lemma_owned_after(bindings, extending, Owner::Shipped, after, extending.len() as int);
+        lemma_first_owned_after(bindings, extending, Owner::User, after, 0);
+        lemma_first_owned_after(bindings, extending, Owner::Shipped, after, 0);
     }
-    lemma_first_owned(bindings, extending, Owner::User, 0);
-    lemma_first_owned(bindings, extending, Owner::Shipped, 0);
 }
 
 /// KT-15, in the example of the audit of 2026-12-16 (its KT-2) and its
@@ -2315,11 +2345,12 @@ pub proof fn lemma_kt15_a_prefix_is_found_whichever_binding_came_first(probes: S
             )
         }),
 {
-    reveal_with_fuel(spec_match_owned, 2);
-    reveal_with_fuel(spec_longer_owned, 3);
+    reveal_with_fuel(spec_match_owned, 3);
+    reveal_with_fuel(spec_longer_owned, 2);
     reveal_with_fuel(spec_longer_held, 2);
     reveal_with_fuel(spec_longer_after, 2);
-    reveal_with_fuel(spec_first_owned, 3);
+    reveal_with_fuel(spec_owned_after, 3);
+    reveal_with_fuel(spec_first_owned_after, 3);
 }
 
 /// KT-16. In a text input: the site of a match has a finding of the
@@ -2751,25 +2782,61 @@ proof fn lemma_longer_after(bindings: Seq<BindingSeen>, longer: Seq<usize>, afte
     }
 }
 
-/// Where the first place of `owner`'s in a list from `from` on is: one of
-/// `owner`'s, with none of `owner`'s before it from `from` on; and when
-/// there is none, no place from `from` on is `owner`'s.
-proof fn lemma_first_owned(bindings: Seq<BindingSeen>, list: Seq<usize>, owner: Owner, from: int)
+/// One of the first `upto` places of a list is `owner`'s, bound after the
+/// binding at `after`, exactly when some place before `upto` is.
+proof fn lemma_owned_after(
+    bindings: Seq<BindingSeen>,
+    list: Seq<usize>,
+    owner: Owner,
+    after: usize,
+    upto: int,
+)
+    requires
+        0 <= upto <= list.len(),
+    ensures
+        spec_owned_after(bindings, list, owner, after, upto) <==> exists|at: int|
+            0 <= at < upto && (#[trigger] list[at]) > after && spec_owner(bindings, list[at])
+                == Some(owner),
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_owned_after(bindings, list, owner, after, upto - 1);
+    }
+}
+
+/// Where the first place of `owner`'s bound after the binding at `after`
+/// in a list from `from` on is: one such place, with none before it from
+/// `from` on; and when there is none, no place from `from` on is one.
+proof fn lemma_first_owned_after(
+    bindings: Seq<BindingSeen>,
+    list: Seq<usize>,
+    owner: Owner,
+    after: usize,
+    from: int,
+)
     requires
         0 <= from,
     ensures
-        spec_first_owned(bindings, list, owner, from) matches Some(first) ==> exists|at: int|
-            from <= at < list.len() && #[trigger] list[at] == first && spec_owner(bindings, first)
-                == Some(owner) && forall|earlier: int|
-                from <= earlier < at ==> spec_owner(bindings, #[trigger] list[earlier]) != Some(
-                    owner,
-                ),
-        spec_first_owned(bindings, list, owner, from) is None ==> forall|at: int|
-            from <= at < list.len() ==> spec_owner(bindings, #[trigger] list[at]) != Some(owner),
+        spec_first_owned_after(bindings, list, owner, after, from) matches Some(first) ==> exists|
+            at: int,
+        |
+            from <= at < list.len() && #[trigger] list[at] == first && first > after && spec_owner(
+                bindings,
+                first,
+            ) == Some(owner) && forall|earlier: int|
+                from <= earlier < at && (#[trigger] list[earlier]) > after ==> spec_owner(
+                    bindings,
+                    list[earlier],
+                ) != Some(owner),
+        spec_first_owned_after(bindings, list, owner, after, from) is None ==> forall|at: int|
+            from <= at < list.len() && (#[trigger] list[at]) > after ==> spec_owner(
+                bindings,
+                list[at],
+            ) != Some(owner),
     decreases list.len() - from,
 {
     if from < list.len() {
-        lemma_first_owned(bindings, list, owner, from + 1);
+        lemma_first_owned_after(bindings, list, owner, after, from + 1);
     }
 }
 

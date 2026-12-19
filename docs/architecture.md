@@ -2165,7 +2165,7 @@ from the design are cheap next to the proofs, and they are what makes
 are not rewritten for this rule; a change that touches one brings the
 properties it changes up to it.
 
-### D78. The owner's answers of 2026-12-12 to Q114, Q115, Q119, Q135, Q136 and Q160 (accepted)
+### D78. The owner's answers of 2026-12-12 to Q114, Q115, Q119, Q135, Q136 and Q160 (accepted; Q114's span read by D115 on 2026-12-19)
 
 The owner answered on 2026-12-12 (open-questions.md has each answer): an
 opaque ID's span in a log value ends at the first space or control byte
@@ -3440,3 +3440,99 @@ written, and a panic there is a bug in the library, not in the file's
 meaning. Refusing the file keeps kyubi running with the error in view,
 which is what a malformed file gets anyway; stopping at launch leaves
 the user no way to fix the file from inside kyubi.
+
+### D114. The requesting account reads its own client again under an `OwnReadPermit` (proposed)
+
+**Context.** The key pool needs the requesting account's own client's
+current answer for a row it pools: whether it now decrypts it, refuses
+it for sender trust, or still lacks its key (audit findings K-2 and K-3
+of 2026-12-16, and the verus-auditor's findings on the frozen spec of
+2026-12-19). matrix-sdk 0.20.0's event cache keeps the reason of the
+first attempt for an event it fails to decrypt again, and its lookup by
+event ID does not read an event-focused timeline's events (Q371). The
+only call that gives the current answer is `Room::decrypt_event` in the
+account's own client, which D46's sanctioned site confines to the pooled
+decryption under a `KeyPoolPermit` issued to a candidate.
+
+**Decision.** `Room::decrypt_event` has a second sanctioned use: the
+requesting account's own client, on its own room's rows, under an
+`OwnReadPermit` that the core's `own_read(facts, room, keys_live)`
+issues only while `key_pool.enabled` is on for the account's profile,
+another account of that profile is registered, and the account's
+room-key stream is live (KS-45). The read function takes the permit by
+value and lives in `kyubi-matrix/src/key_pool.rs` beside `decrypt_for`.
+Without a permit nothing is decrypted again: a row the pool took keeps
+the answer not known, and a sight of a row is given what the account's
+client already holds, which needs no permit and sends nothing (the
+reason its event cache stored, or for a row the cache does not hold
+whether `Room::get_encryption_info` finds the row's session), so the
+account's own backup fetch never waits for the pool. Each change of
+whether a permit can be had for an account is a lag of its room-key
+stream, and the reads that one change starts for several accounts go out
+one account at a time, in the core's `fan_out_schedule` order (D11).
+Both uses stay in that one module.
+
+**Why.** The own read is the account's own client doing what it did at
+sync, on demand; no key moves and no account decrypts for another (D46
+holds). The permit keeps the read to when its answer can be used, so
+with the pool off or an account alone in its profile kyubi decrypts
+nothing more than the SDK does, and a refusal is never missed for want
+of the key stream. A failed read can queue an `m.room_key_request` from
+the account for the row's session (matrix-sdk-crypto 0.20.0
+`machine/mod.rs` L2513–2527): the SDK refuses one only when a request
+for that session is already stored, and stores one only when it was
+made, which needs a verified own device then (`gossiping/machine.rs`
+L797–818). So where the account's decryption at sync queued one, the
+read sends nothing new; where it could not, the read queues the
+account's first request for that session, the one its client would send
+at its next failed decryption of the session (Q121's reasoning, for the
+requester). Under `BackupDownloadStrategy::AfterDecryptionFailure` a
+failed read would also start a backup download (`room/mod.rs`
+L1981–1986); under the proposed `OneShot` mapping it does not.
+
+**Consequences.** `clippy.toml`'s reason for
+`matrix_sdk::Room::decrypt_event` becomes:
+
+```toml
+{ path = "matrix_sdk::Room::decrypt_event", reason = "only kyubi-matrix's key_pool module: a candidate under a KeyPoolPermit (D46), or the requester in its own client under an OwnReadPermit (D114)" },
+```
+
+and implementation/rust.md's sanctioned site reads:
+
+- **Pooled decryption and the own read**: `Room::decrypt_event` only in
+  `kyubi-matrix/src/key_pool.rs` (proposed): by a candidate under a
+  `KeyPoolPermit`
+  ([accounts-and-crypto.md](accounts-and-crypto.md#which-accounts-are-asked)),
+  and by the requesting account in its own client under an
+  `OwnReadPermit` (KS-45, D114). `clippy.toml` holds the entry since
+  2026-12-02 (path `matrix_sdk::Room::decrypt_event`), with the second
+  use in its reason since D114.
+
+accounts-and-crypto.md's sentence "the clippy entry that confines
+`matrix_sdk::Room::decrypt_event` to `kyubi-matrix/src/key_pool.rs`"
+gains ", where it runs only under a `KeyPoolPermit` or, for the
+requester's own client, an `OwnReadPermit` (D114)".
+
+### D115. A redactor span covers every match that starts inside it (proposed)
+
+Recorded 2026-12-19 for finding R-2 of the audit of 2026-12-16
+([audits/2026-12-16-core-specs/R.md](audits/2026-12-16-core-specs/R.md)).
+The redactor's span starts with the leftmost, longest match (LR-1) and
+grows past the end of every match that starts inside it, for as long as
+one reaches further; it keeps the kind of its first match, and a match
+that starts where a span ends starts a span of its own (LR-10,
+[verification.md §6](verification.md#6-log-redactor)). D78's answer to
+Q114 is read as ending the *match* of an opaque room or event ID at the
+first space or control byte. A span that starts with such a match passes
+a space only where another match that starts inside it does:
+`$a@b c:d.e` is one span of kind `event`, because `@b c:d.e` is a
+historical user ID. `failed! retrying in 5s` keeps its text, as D78
+asks.
+
+Reason: with the scan of LR-1 alone, a match that began inside a span
+kept its rest in clear (`#3:Authorization: Bearer <token>` kept the
+token; a 255-byte opaque span kept the end of an `access_token=` value
+it reached into), against D33 and privacy-and-security.md's "an
+identifier appears as its tag, never in clear". Growing is the smallest
+change under which every byte of every match is redacted, and it changes
+no value whose matches do not overlap.

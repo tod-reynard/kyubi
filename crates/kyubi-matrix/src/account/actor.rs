@@ -45,8 +45,7 @@ use matrix_sdk_ui::room_list_service::{RoomListItem, RoomListLoadingState};
 use matrix_sdk_ui::spaces::{SpaceFilter, SpaceService};
 use matrix_sdk_ui::sync_service::SyncService;
 use matrix_sdk_ui::timeline::{
-    EncryptedMessage, Timeline, TimelineBuilder, TimelineFocus, TimelineItem,
-    TimelineReadReceiptTracking,
+    Timeline, TimelineBuilder, TimelineFocus, TimelineItem, TimelineReadReceiptTracking,
 };
 use secrecy::{ExposeSecret as _, SecretString};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -84,10 +83,12 @@ use super::spaces::{
     SpaceRef, SpaceTarget,
 };
 use super::threads::{self, Roots, ThreadCommand, ThreadEvent, Threads, next_generic};
-use crate::key_pool::{self, Ask, KeyPool, Seat};
+use crate::key_pool::{self, KeyPool, Seat};
 use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
 
+#[cfg(test)]
+mod forward_tests;
 mod gate;
 mod restart;
 mod session;
@@ -1401,11 +1402,12 @@ pub async fn start_prepared(
     sync.start().await;
     span.in_scope(|| tracing::info!(name: log_events::ACCOUNT_STARTED, presence_offline));
     // The key pool: the seat is taken once sync runs, so a candidate that
-    // becomes available is asked for the rows that wait.
-    let seat = options
-        .pool
-        .as_ref()
-        .and_then(|pool| pool.attach(acct, options.receive_from));
+    // becomes available is asked for the rows that wait. Taking it
+    // subscribes the account's room-key stream first.
+    let seat = match &options.pool {
+        Some(pool) => key_pool::take_seat(pool, acct, options.receive_from, &client).await,
+        None => None,
+    };
     let seat = seat.map(|(seat, seat_tasks)| {
         let _entered = span.enter();
         tasks.extend(key_pool::spawn(&seat, seat_tasks, acct, &client, &keys));
@@ -3108,15 +3110,11 @@ impl Actor {
             .find(|i| self.keys.row(room, open.generation, &i.unique_id().0) == row)
             .and_then(|i| i.as_event().cloned())
             .ok_or(SendError::NoSuchRow)?;
-        let own_undecryptable = item.content().is_unable_to_decrypt();
-        let provenance = match (&self.seat, item.event_id()) {
-            (Some(seat), Some(event)) => seat.provenance(event, own_undecryptable),
-            // Outside a pool, or a local echo: the pool holds nothing.
-            _ => kyubi_core::key_pool::row_provenance(
-                own_undecryptable,
-                kyubi_core::key_pool::PoolResult::Nothing,
-            ),
-        };
+        let provenance = key_pool::provenance_of(
+            self.seat.as_ref(),
+            item.event_id(),
+            item.content().is_unable_to_decrypt(),
+        );
         let core_action = match &action {
             RowAction::Reply(_) => kyubi_core::key_pool::RowAction::Reply,
             RowAction::React(_) => kyubi_core::key_pool::RowAction::React,
@@ -3230,11 +3228,11 @@ impl Forward {
     /// Converts an item with what the pool holds for it; whether the item
     /// is undecryptable is read from it now (KS-33).
     fn convert(&self, item: &Arc<TimelineItem>) -> TimelineRow {
-        let mark = self
+        let pool = self
             .seat
             .as_ref()
-            .and_then(|seat| seat.mark(item.as_event()?.event_id()?));
-        let mut row = rows::row(&self.keys, self.room, self.generation, item, mark);
+            .and_then(|seat| seat.entry(item.as_event()?.event_id()?));
+        let mut row = rows::row(&self.keys, self.room, self.generation, item, pool);
         self.polls.attach(&self.room_id, item, &mut row);
         self.roots.attach(&self.room_id, item, &mut row);
         if let Some(id) = item.as_event().and_then(|e| e.event_id()) {
@@ -3269,35 +3267,11 @@ impl Forward {
     }
 
     /// Tells the pool's asker how an event stands in the account's own
-    /// client: undecryptable, with its Megolm session if it names one, or
-    /// not undecryptable (any longer). The asker asks the core which
+    /// client ([`Seat::report`]). The asker asks the core which
     /// undecryptable events the pool takes.
     fn report(&self, item: &Arc<TimelineItem>) {
-        let Some(seat) = &self.seat else { return };
-        let Some(event) = item.as_event() else { return };
-        let Some(event_id) = event.event_id() else {
-            return;
-        };
-        match event.content().as_unable_to_decrypt() {
-            Some(encrypted) => {
-                let session = match encrypted {
-                    EncryptedMessage::MegolmV1AesSha2 { session_id, .. } => {
-                        Some(session_id.clone())
-                    }
-                    _ => None,
-                };
-                let _sent = seat.asks().send(Ask::Seen {
-                    room: self.room_id.clone(),
-                    event: event_id.to_owned(),
-                    session,
-                    sender: event.sender().to_owned(),
-                });
-            }
-            None => {
-                let _sent = seat.asks().send(Ask::Decrypted {
-                    event: event_id.to_owned(),
-                });
-            }
+        if let Some(seat) = &self.seat {
+            seat.report(&self.room_id, item);
         }
     }
 
@@ -3342,6 +3316,12 @@ impl Forward {
         stream: impl futures_util::Stream<Item = Vec<VectorDiff<Arc<TimelineItem>>>>,
         mut resends: mpsc::UnboundedReceiver<()>,
     ) {
+        // Subscribed before the first item is reported: a request to
+        // report again sent after that report and before a later
+        // subscription would be lost, and a change to what the pool holds
+        // sent after a row is converted would leave it stale.
+        let mut changes = self.seat.as_ref().map(Seat::changes);
+        let mut reports = self.seat.as_ref().map(Seat::reports);
         let mut mirror = items;
         let mut shown: eyeball_im::Vector<TimelineRow> =
             mirror.iter().map(|i| self.convert(i)).collect();
@@ -3356,7 +3336,6 @@ impl Forward {
         if !self.refresh_roots(&mirror, &mut shown, false).await {
             return;
         }
-        let mut changes = self.seat.as_ref().map(Seat::changes);
         let mut poll_changes = self.polls.changes();
         let mut pinned = Some(Box::pin(self.sdk_room.pinned_event_ids_stream()));
         // A thread root's facts move with the room's event cache (a new
@@ -3429,6 +3408,15 @@ impl Forward {
                     }
                     if !self.send(self.reconvert(&mirror, &mut shown)) {
                         break;
+                    }
+                }
+                again = key_pool::report_again(&mut reports) => {
+                    // The account's own client may be read again (KS-45):
+                    // every item is reported afresh.
+                    if again {
+                        for item in &mirror {
+                            self.report(item);
+                        }
                     }
                 }
                 change = poll_changes.recv() => {

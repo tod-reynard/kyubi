@@ -818,9 +818,26 @@ pub proof fn lemma_as11_no_network_state_while_the_bridge_is_down(
             start,
             edges,
         ) is Offline || spec_edges(start, edges) is Error),
+    decreases edges.len(),
 {
-    // The verus-prover writes the induction over `edges`, adding its
-    // `decreases edges.len()`, as for the run lemmas above.
+    if edges.len() > 0 {
+        let prev = edges.drop_last();
+        assert forall|i: int| 0 <= i < prev.len() implies !spec_users_start(#[trigger] prev[i])
+            && prev[i] != (EdgeModel::Bridge {
+            policy: NetworkPolicy::Tor,
+            report: BridgeReport::Ready,
+        }) by {
+            assert(prev[i] == edges[i]);
+        }
+        lemma_as11_no_network_state_while_the_bridge_is_down(start, prev);
+        let last = edges[edges.len() - 1];
+        assert(last == edges.last());
+        assert(!spec_users_start(last));
+        assert(last != (EdgeModel::Bridge {
+            policy: NetworkPolicy::Tor,
+            report: BridgeReport::Ready,
+        }));
+    }
 }
 
 /// AS-5 and AS-11 in values (added 2026-12-19 after the audit's V-1): the

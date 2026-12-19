@@ -25,20 +25,21 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use eyeball_im::VectorDiff;
+use eyeball_im::{Vector, VectorDiff};
 use gpui::{
     AnyElement, App, Bounds, Context, Element, ElementId, GlobalElementId, InspectorElementId,
     IntoElement, LayoutId, ParentElement, Pixels, Role, SharedString, Task, Window, div,
 };
 use kyubi_core::announce::{
-    Announcement, Announcer, CarriedRow, Focus, Heard, Politeness, RowOrigin, RowShows,
-    new_messages, politeness,
+    Announcement, Announcer, CarriedRow, Focus, Heard, HeldRow, KeyMove, Politeness, RowDivider,
+    RowOrigin, RowShows, new_messages, politeness,
 };
-use kyubi_core::timeline::DiffKind;
-use kyubi_matrix::account::actor::{AccountEvent, diff_kind};
-use kyubi_matrix::account::rows::{RoomKey, RowContent, SendState, TimelineRow};
+use kyubi_core::timeline_list::ListDiff;
+use kyubi_matrix::account::actor::AccountEvent;
+use kyubi_matrix::account::rows::{Divider, RoomKey, RowContent, SendState, TimelineRow};
 
 use super::{PanelKind, Workspace};
+use crate::accounts::list_diff;
 
 /// The announcer's `accessibility_id`.
 pub(super) const ANNOUNCER_ID: &str = "kyubi.announcer";
@@ -206,11 +207,45 @@ fn carried(diff: &VectorDiff<TimelineRow>) -> Vec<&TimelineRow> {
     }
 }
 
-/// A row as the core's `new_messages` reads it: what it shows and where it
-/// comes from, variant by variant, and the diff that carries it.
+/// A send state as the core's `RowOrigin`, variant for variant.
+fn row_origin(state: SendState) -> RowOrigin {
+    match state {
+        SendState::Remote => RowOrigin::Remote,
+        SendState::Sending => RowOrigin::Sending,
+        SendState::Sent => RowOrigin::Sent,
+        SendState::Failed(_) => RowOrigin::Failed,
+    }
+}
+
+/// A row the mirror held as the core's `new_messages` reads it: its key,
+/// its send state and, for a virtual row, the divider it is, variant for
+/// variant. Which held rows are anchors is the core's decision (AN-9).
+fn held_row(row: &TimelineRow) -> HeldRow {
+    HeldRow {
+        key: row.key.0,
+        origin: row_origin(row.send_state),
+        divider: match &row.content {
+            RowContent::Virtual(Divider::Day(_)) => Some(RowDivider::Day),
+            RowContent::Virtual(Divider::ReadMarker) => Some(RowDivider::ReadMarker),
+            RowContent::Virtual(Divider::Start) => Some(RowDivider::Start),
+            RowContent::Message { .. }
+            | RowContent::Undecryptable
+            | RowContent::Other
+            | RowContent::Typed { .. }
+            | RowContent::OtherMessageLike { .. }
+            | RowContent::OtherState { .. }
+            | RowContent::UnknownMsgType { .. } => None,
+        },
+    }
+}
+
+/// A row a batch carries as the core's `new_messages` reads it: the place
+/// of the diff that carries it, its key, what it shows and where it comes
+/// from, variant by variant.
 fn carried_row(diff: usize, row: &TimelineRow) -> CarriedRow {
     CarriedRow {
         diff,
+        key: row.key.0,
         shows: match &row.content {
             RowContent::Message { .. } => RowShows::Message,
             RowContent::Undecryptable => RowShows::Undecryptable,
@@ -222,29 +257,38 @@ fn carried_row(diff: usize, row: &TimelineRow) -> CarriedRow {
             RowContent::UnknownMsgType { .. } => RowShows::UnknownMsgType,
         },
         own: row.own,
-        origin: match row.send_state {
-            SendState::Remote => RowOrigin::Remote,
-            SendState::Sending => RowOrigin::Sending,
-            SendState::Sent => RowOrigin::Sent,
-            SendState::Failed(_) => RowOrigin::Failed,
-        },
+        origin: row_origin(row.send_state),
         sender: row.sender.map(|sender| sender.0),
     }
 }
 
 /// The new messages of a timeline event, which the announcer hears: the
-/// rows the core's `new_messages` names (AN-9), from the kinds of the
-/// batch's diffs, every row it carries and the number of rows the account
-/// mirror held of the room's timeline before the batch (`held`; `None`
-/// where it holds no such timeline). History is never among them.
+/// rows the core's `new_messages` names (AN-9), from the rows the account
+/// mirror held of the room's timeline before the batch (`timelines`, read
+/// before the batch is applied; none where it holds no such timeline), the
+/// batch's diffs, every row they carry and the batch's key moves. The
+/// shell only converts: which held rows are anchors, where each row lands
+/// and whether it was seen before are the core's. History is never among
+/// the rows heard.
 pub(super) fn added_rows(
     event: &AccountEvent,
-    held: impl Fn(RoomKey) -> Option<usize>,
+    timelines: &HashMap<RoomKey, Vector<TimelineRow>>,
 ) -> Option<(RoomKey, Vec<TimelineRow>)> {
-    let AccountEvent::Timeline { room, diffs, .. } = event else {
+    let AccountEvent::Timeline {
+        room,
+        diffs,
+        carried: moves,
+    } = event
+    else {
         return None;
     };
-    let kinds: Vec<DiffKind> = diffs.iter().map(diff_kind).collect();
+    let held: Vec<HeldRow> = timelines
+        .get(room)
+        .into_iter()
+        .flat_map(Vector::iter)
+        .map(held_row)
+        .collect();
+    let batch: Vec<ListDiff> = diffs.iter().map(list_diff).collect();
     let rows: Vec<(usize, &TimelineRow)> = diffs
         .iter()
         .enumerate()
@@ -254,7 +298,14 @@ pub(super) fn added_rows(
         .iter()
         .map(|(place, row)| carried_row(*place, row))
         .collect();
-    let heard: Vec<TimelineRow> = new_messages(held(*room), &kinds, &facts)
+    let moved: Vec<KeyMove> = moves
+        .iter()
+        .map(|(from, to)| KeyMove {
+            from: from.0,
+            to: to.0,
+        })
+        .collect();
+    let heard: Vec<TimelineRow> = new_messages(&held, &batch, &facts, &moved)
         .into_iter()
         .filter_map(|at| rows.get(at).map(|(_, row)| (*row).clone()))
         .collect();
@@ -349,5 +400,208 @@ impl Workspace {
     /// The live region, always in the tree so a screen reader knows it.
     pub(super) fn render_announcer(&self) -> impl IntoElement {
         LiveRegion::new(self.announcer.text.clone(), self.announcer.assertive)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The conversion around the core's `new_messages` (AN-9), end to end:
+    //! a timeline event and the mirror's rows in, the rows heard out. The
+    //! expected rows are the design's (ui-and-keyboard.md, Live regions: a
+    //! new message from someone else in a loaded timeline is announced;
+    //! verification.md §34: history never is), placed where matrix-sdk-ui
+    //! 0.20.0 puts a new event and the event cache's deduplication.
+
+    use std::collections::HashMap;
+
+    use eyeball_im::{Vector, VectorDiff};
+    use kyubi_matrix::account::actor::AccountEvent;
+    use kyubi_matrix::account::avatars::Face;
+    use kyubi_matrix::account::rows::{
+        Divider, RoomKey, RowContent, RowKey, SendFailure, SendState, TimelineRow, UserKey,
+    };
+
+    use super::added_rows;
+
+    const ROOM: RoomKey = RoomKey(3);
+
+    fn row(key: u64, own: bool, send_state: SendState, content: RowContent) -> TimelineRow {
+        TimelineRow {
+            key: RowKey(key),
+            sender: Some(UserKey(if own { 1 } else { 2 })),
+            sender_name: if own { "Me" } else { "Alice" }.to_owned(),
+            own,
+            send_state,
+            content,
+            pool: None,
+            source: None,
+            fallback: None,
+            poll: None,
+            thread: None,
+            pinned: false,
+            time: None,
+            face: Face::default(),
+            mention: false,
+            edited: false,
+            reply: None,
+            reactions: Vec::new(),
+        }
+    }
+
+    /// A message from Alice, as the server gave it.
+    fn message(key: u64) -> TimelineRow {
+        row(
+            key,
+            false,
+            SendState::Remote,
+            RowContent::Message {
+                body: format!("message {key}"),
+            },
+        )
+    }
+
+    /// The account's own message, whose send failed.
+    fn failed(key: u64) -> TimelineRow {
+        row(
+            key,
+            true,
+            SendState::Failed(SendFailure::Other),
+            RowContent::Message {
+                body: format!("unsent {key}"),
+            },
+        )
+    }
+
+    /// A virtual row, which carries the server's send state.
+    fn divider(key: u64, divider: Divider) -> TimelineRow {
+        TimelineRow {
+            sender: None,
+            sender_name: String::new(),
+            ..row(key, false, SendState::Remote, RowContent::Virtual(divider))
+        }
+    }
+
+    fn timelines(held: &[TimelineRow]) -> HashMap<RoomKey, Vector<TimelineRow>> {
+        HashMap::from([(ROOM, held.iter().cloned().collect())])
+    }
+
+    /// The keys of the rows heard of `diffs`, with the key moves `carried`,
+    /// over the mirror's rows `held`.
+    fn heard(
+        held: &[TimelineRow],
+        diffs: Vec<VectorDiff<TimelineRow>>,
+        carried: &[(u64, u64)],
+    ) -> Vec<u64> {
+        let event = AccountEvent::Timeline {
+            room: ROOM,
+            diffs,
+            carried: carried
+                .iter()
+                .map(|(from, to)| (RowKey(*from), RowKey(*to)))
+                .collect(),
+        };
+        added_rows(&event, &timelines(held)).map_or_else(Vec::new, |(room, rows)| {
+            assert_eq!(room, ROOM);
+            rows.iter().map(|row| row.key.0).collect()
+        })
+    }
+
+    /// P-2: Alice's message arrives while a remote event is shown and the
+    /// account's own message is failed. matrix-sdk-ui inserts it ahead of
+    /// the echo, behind any date divider or read marker after the event.
+    /// Heard.
+    #[test]
+    fn a_message_ahead_of_a_failed_echo_is_heard() {
+        let insert = |index| {
+            vec![VectorDiff::Insert {
+                index,
+                value: message(9),
+            }]
+        };
+        assert_eq!(heard(&[message(1), failed(2)], insert(1), &[]), [9]);
+        let with_dividers = [
+            message(1),
+            divider(3, Divider::Day(0)),
+            divider(6, Divider::ReadMarker),
+            failed(2),
+        ];
+        assert_eq!(heard(&with_dividers, insert(1), &[]), [9]);
+        assert_eq!(heard(&with_dividers, insert(3), &[]), [9]);
+    }
+
+    /// The event cache's deduplication: a sync repeats the held event 5
+    /// with a new one, which arrives as 5 removed, then 5 and 9 pushed at
+    /// the back. Only 9 is new.
+    #[test]
+    fn a_known_message_moved_by_deduplication_is_not_heard() {
+        let diffs = vec![
+            VectorDiff::Remove { index: 1 },
+            VectorDiff::PushBack { value: message(5) },
+            VectorDiff::PushBack { value: message(9) },
+        ];
+        assert_eq!(heard(&[message(1), message(5)], diffs, &[]), [9]);
+    }
+
+    /// A sync that repeats an older event (9) and the one held event (5):
+    /// 5 removed, then 9 and 5 pushed at the back. Both are history.
+    #[test]
+    fn a_sync_repeating_older_events_is_not_heard() {
+        let diffs = vec![
+            VectorDiff::Remove { index: 0 },
+            VectorDiff::PushBack { value: message(9) },
+            VectorDiff::PushBack { value: message(5) },
+        ];
+        assert_eq!(heard(&[message(5)], diffs, &[]), Vec::<u64>::new());
+    }
+
+    /// A key move carries the held event 5 to key 8: the event is still
+    /// shown, so a message pushed after it is heard. The move's direction
+    /// matters: read the other way round, 8 would stand for no event held.
+    #[test]
+    fn a_moved_event_still_counts_as_shown() {
+        let diffs = || {
+            vec![
+                VectorDiff::Remove { index: 0 },
+                VectorDiff::PushBack { value: message(8) },
+                VectorDiff::PushBack { value: message(9) },
+            ]
+        };
+        assert_eq!(heard(&[message(5)], diffs(), &[(5, 8)]), [9]);
+        assert_eq!(heard(&[message(5)], diffs(), &[(8, 5)]), Vec::<u64>::new());
+    }
+
+    /// The timeline's start row stands for the room's first event: a
+    /// message pushed after it alone is heard. A date divider alone is no
+    /// event: the view is still loading.
+    #[test]
+    fn the_start_counts_as_shown_and_a_date_divider_does_not() {
+        let push = || vec![VectorDiff::PushBack { value: message(9) }];
+        assert_eq!(heard(&[divider(4, Divider::Start)], push(), &[]), [9]);
+        assert_eq!(
+            heard(&[divider(3, Divider::Day(0))], push(), &[]),
+            Vec::<u64>::new()
+        );
+    }
+
+    /// Q376's corner: a message pushed at the front of a date divider and
+    /// a failed echo is where history lands too. Not heard; nor anything
+    /// of a timeline the mirror does not hold, or of another event.
+    #[test]
+    fn nothing_is_heard_without_an_event_shown() {
+        let none = Vec::<u64>::new();
+        let front = vec![VectorDiff::PushFront { value: message(9) }];
+        assert_eq!(
+            heard(&[divider(3, Divider::Day(0)), failed(2)], front, &[]),
+            none
+        );
+        let pushed = |room| AccountEvent::Timeline {
+            room,
+            diffs: vec![VectorDiff::PushBack { value: message(9) }],
+            carried: Vec::new(),
+        };
+        assert!(added_rows(&pushed(ROOM), &HashMap::new()).is_none());
+        assert!(added_rows(&pushed(RoomKey(4)), &timelines(&[message(1)])).is_none());
+        // The same push into the held room is heard.
+        assert!(added_rows(&pushed(ROOM), &timelines(&[message(1)])).is_some());
     }
 }

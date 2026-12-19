@@ -12,10 +12,10 @@
 use super::chain::ChainModel;
 #[cfg(verus_only)]
 use super::fold::{
-    Placed, Role, Step, StepKind, VState, active_role, contribution, defines, effective_merge,
-    initial, lemma_steps_concat, lemma_steps_push, lemma_trace_is_the_fold, lemma_vfold_push,
-    locked, spec_report, spec_reports, spec_resolve, spec_role, step_kind, steps, trace, tstep,
-    value_at, vfold, vstep,
+    Placed, Role, Step, StepKind, Trace, VState, active_role, contribution, defines,
+    effective_merge, initial, lemma_steps_concat, lemma_steps_push, lemma_trace_is_the_fold,
+    lemma_vfold_push, locked, meet_gives, spec_report, spec_reports, spec_resolve, spec_role,
+    step_kind, steps, trace, tstep, value_at, vfold, vstep,
 };
 #[cfg(verus_only)]
 use super::layer::{
@@ -38,7 +38,7 @@ use super::stack::{
     spec_trusted, strictly_ordered, trust_derived, well_formed,
 };
 #[cfg(verus_only)]
-use super::value::{ValueModel, is_empty_set};
+use super::value::{ValueModel, index_of, is_empty_set, is_in, list_inter, same_members};
 use vstd::prelude::*;
 
 verus! {
@@ -939,28 +939,40 @@ pub proof fn lemma_sr8_trace_explains_the_result(
             Some(w) => w,
             None => -1,
         };
+        assert forall|i: int| 0 <= i < d.len() implies #[trigger] d[i] == s[i] by {}
         if before.winner is Some {
             assert(d[old_floor] == s[old_floor]);
         }
+        let old_value = match before.winner {
+            Some(w) => value_at(s[w], key),
+            None => meta.default,
+        };
         match contribution(last, key, meta, facts) {
             Some(step) => {
                 assert(t == tstep(meta, before, step, at));
-                assert forall|i: int| #[trigger] t.tightened.contains(i) implies floor < i < s.len()
-                    && contribution(s[i], key, meta, facts) is Some by {
+                assert(step.value == value_at(s[at], key));
+                let kind = step_kind(meta, before.v.anchored, step);
+                let next = vstep(meta, before.v, step);
+                let gives = meet_gives(meta, before.v.acc, next.acc, step.value);
+                if kind is Meet {
+                    lemma_ordered_trace_merges_nothing(d, key, meta, facts);
+                }
+                assert forall|i: int| #[trigger] t.tightened.contains(i) implies 0 <= i && floor
+                    <= i < s.len() && contribution(s[i], key, meta, facts) is Some by {
                     let j = choose|j: int| 0 <= j < t.tightened.len() && t.tightened[j] == i;
-                    if i != at {
+                    if kind is Meet && gives {
+                        assert(t.tightened[j] == at);
+                    } else if i != at {
                         assert(before.tightened[j] == i);
                         assert(before.tightened.contains(i));
-                        assert(d[i] == s[i]);
                     }
                 }
-                assert forall|i: int| #[trigger] t.clamped.contains(i) implies floor < i < s.len()
+                assert forall|i: int| #[trigger] t.clamped.contains(i) implies 0 <= i < s.len()
                     && contribution(s[i], key, meta, facts) is Some by {
                     let j = choose|j: int| 0 <= j < t.clamped.len() && t.clamped[j] == i;
                     if i != at {
                         assert(before.clamped[j] == i);
                         assert(before.clamped.contains(i));
-                        assert(d[i] == s[i]);
                     }
                 }
                 assert forall|i: int| #[trigger] t.merged.contains(i) implies floor < i < s.len()
@@ -969,34 +981,227 @@ pub proof fn lemma_sr8_trace_explains_the_result(
                     if i != at {
                         assert(before.merged[j] == i);
                         assert(before.merged.contains(i));
-                        assert(d[i] == s[i]);
                     }
                 }
-                let kind = step_kind(meta, before.v.anchored, step);
-                if kind is Meet {
-                    if t.tightened.len() == 0 {
-                        assert(before.tightened.len() == 0);
+                if (forall|i: int| #[trigger] t.tightened.contains(i) ==> i <= floor)
+                    && t.merged.len() == 0 {
+                    if kind is Meet && !gives {
+                        if !same_value(meta, next.acc, before.v.acc) {
+                            assert(t.tightened[t.tightened.len() - 1] == at);
+                            assert(t.tightened.contains(at));
+                        }
+                        assert(t.tightened == before.tightened);
+                        assert forall|i: int| #[trigger] before.tightened.contains(i) implies i
+                            <= old_floor by {
+                            assert(t.tightened.contains(i));
+                        }
+                        lemma_same_value_trans(meta, next.acc, before.v.acc, old_value);
+                    } else if kind is Deep || kind is Union {
+                        assert(t.merged[t.merged.len() - 1] == at);
                     }
-                } else if kind is Deep || kind is Union {
-                    assert(t.merged[t.merged.len() - 1] == at);
                 }
             },
             None => {
-                assert forall|i: int| #[trigger] t.tightened.contains(i) implies floor < i < s.len()
-                    && contribution(s[i], key, meta, facts) is Some by {
-                    assert(d[i] == s[i]);
-                }
-                assert forall|i: int| #[trigger] t.clamped.contains(i) implies floor < i < s.len()
-                    && contribution(s[i], key, meta, facts) is Some by {
-                    assert(d[i] == s[i]);
-                }
-                assert forall|i: int| #[trigger] t.merged.contains(i) implies floor < i < s.len()
-                    && contribution(s[i], key, meta, facts) is Some by {
-                    assert(d[i] == s[i]);
+                assert(t == before);
+                if (forall|i: int| #[trigger] t.tightened.contains(i) ==> i <= floor)
+                    && t.merged.len() == 0 {
+                    assert(old_value == match t.winner {
+                        Some(w) => value_at(s[w], key),
+                        None => meta.default,
+                    });
                 }
             },
         }
     }
+}
+
+/// `same_value` is transitive: the same members are an equivalence.
+proof fn lemma_same_value_trans(meta: MetaModel, a: ValueModel, b: ValueModel, c: ValueModel)
+    requires
+        same_value(meta, a, b),
+        same_value(meta, b, c),
+    ensures
+        same_value(meta, a, c),
+{
+    if a != b && b != c {
+        let x = a->List_0;
+        let y = b->List_0;
+        let w = c->List_0;
+        assert forall|e: ValueModel| x.contains(e) <==> w.contains(e) by {
+            assert(x.contains(e) <==> y.contains(e));
+            assert(y.contains(e) <==> w.contains(e));
+        }
+    }
+}
+
+/// A security-ordered setting merges nothing in: its steps meet or set.
+proof fn lemma_ordered_trace_merges_nothing(
+    s: Seq<Placed>,
+    key: Seq<char>,
+    meta: MetaModel,
+    facts: Facts,
+)
+    requires
+        meta.order is Some,
+    ensures
+        trace(s, key, meta, facts).merged.len() == 0,
+    decreases s.len(),
+{
+    if s.len() > 0 {
+        lemma_ordered_trace_merges_nothing(s.drop_last(), key, meta, facts);
+    }
+}
+
+/// The fold with its record over the empty prefix and the whole of a stack.
+proof fn lemma_trace_prefixes(s: Seq<Placed>, key: Seq<char>, meta: MetaModel, facts: Facts)
+    ensures
+        s.take(s.len() as int) == s,
+        trace(s.take(0), key, meta, facts) == (Trace {
+            v: initial(meta),
+            winner: None,
+            tightened: Seq::empty(),
+            clamped: Seq::empty(),
+            merged: Seq::empty(),
+        }),
+{
+    assert(s.take(s.len() as int) =~= s);
+}
+
+/// The fold with its record over a prefix of a stack, one layer longer than
+/// the last.
+proof fn lemma_trace_step(s: Seq<Placed>, key: Seq<char>, meta: MetaModel, facts: Facts, k: int)
+    requires
+        0 < k <= s.len(),
+    ensures
+        trace(s.take(k), key, meta, facts) == match contribution(s[k - 1], key, meta, facts) {
+            Some(step) => tstep(meta, trace(s.take(k - 1), key, meta, facts), step, k - 1),
+            None => trace(s.take(k - 1), key, meta, facts),
+        },
+{
+    assert(s.take(k).drop_last() =~= s.take(k - 1));
+    assert(s.take(k).last() == s[k - 1]);
+}
+
+/// A layer of the worked examples that applies and may set its value
+/// contributes it.
+proof fn lemma_example_contributes(
+    scope: Scope,
+    condition: Option<CondSet>,
+    key: Seq<char>,
+    v: ValueModel,
+    trusted: bool,
+    meta: MetaModel,
+    facts: Facts,
+)
+    ensures
+        ({
+            let p = Placed { layer: example_layer(scope, condition, key, v), trusted };
+            let k = LayerKey { scope, depth: 0, condition, source: Source::File };
+            &&& defines(p, key)
+            &&& value_at(p, key) == v
+            &&& applies(k, facts) && permitted(meta, k, v) ==> contribution(p, key, meta, facts)
+                == Some(Step { value: v, trusted, policy: scope is Policy })
+            &&& !applies(k, facts) ==> contribution(p, key, meta, facts) is None
+        }),
+{
+    let e = seq![(key, v)];
+    assert(e[0] == (key, v));
+    assert(index_of(e, key) == 0);
+}
+
+/// The part a layer played, when it may set any value and applies.
+proof fn lemma_role_is_active(
+    s: Seq<Placed>,
+    key: Seq<char>,
+    meta: MetaModel,
+    facts: Facts,
+    at: int,
+)
+    requires
+        0 <= at < s.len(),
+        spec_permits(meta, s[at].layer.key) == Permit::Any,
+        applies(s[at].layer.key, facts),
+    ensures
+        spec_role(s, key, meta, facts, at) == active_role(trace(s, key, meta, facts), at),
+{
+}
+
+/// Membership in a list of one, two or three elements.
+pub(crate) proof fn lemma_contains_literals<T>(x: T, y: T, z: T, e: T)
+    ensures
+        seq![x].contains(e) <==> e == x,
+        seq![x, y].contains(e) <==> e == x || e == y,
+        seq![x, y, z].contains(e) <==> e == x || e == y || e == z,
+{
+    let s1 = seq![x];
+    let s2 = seq![x, y];
+    let s3 = seq![x, y, z];
+    assert(s1[0] == x);
+    assert(s2[0] == x && s2[1] == y);
+    assert(s3[0] == x && s3[1] == y && s3[2] == z);
+    if s1.contains(e) {
+        let i = choose|i: int| 0 <= i < s1.len() && s1[i] == e;
+        assert(i == 0);
+    }
+    if s2.contains(e) {
+        let i = choose|i: int| 0 <= i < s2.len() && s2[i] == e;
+        if i != 0 {
+            assert(i == 1);
+        }
+    }
+    if s3.contains(e) {
+        let i = choose|i: int| 0 <= i < s3.len() && s3[i] == e;
+        if i != 0 && i != 1 {
+            assert(i == 2);
+        }
+    }
+}
+
+/// `keep` over a list of one, two or three elements.
+proof fn lemma_keep_literals<T>(x: T, y: T, z: T, pred: spec_fn(T) -> bool)
+    ensures
+        keep(seq![x], pred) == if pred(x) {
+            seq![x]
+        } else {
+            Seq::<T>::empty()
+        },
+        keep(seq![x, y], pred) == if pred(y) {
+            keep(seq![x], pred).push(y)
+        } else {
+            keep(seq![x], pred)
+        },
+        keep(seq![x, y, z], pred) == if pred(z) {
+            keep(seq![x, y], pred).push(z)
+        } else {
+            keep(seq![x, y], pred)
+        },
+{
+    assert(seq![x].drop_last() =~= Seq::<T>::empty());
+    assert(seq![x].last() == x);
+    assert(keep(Seq::<T>::empty(), pred) == Seq::<T>::empty());
+    assert(seq![x, y].drop_last() =~= seq![x]);
+    assert(seq![x, y, z].drop_last() =~= seq![x, y]);
+    assert(seq![x, y].last() == y);
+    assert(seq![x, y, z].last() == z);
+}
+
+/// The one-letter texts `a` to `d` are four different values.
+pub(crate) proof fn lemma_letters_differ()
+    ensures
+        ({
+            let a = ValueModel::Str(seq!['a']);
+            let b = ValueModel::Str(seq!['b']);
+            let c = ValueModel::Str(seq!['c']);
+            let d = ValueModel::Str(seq!['d']);
+            &&& a != b && a != c && a != d
+            &&& b != c && b != d
+            &&& c != d
+        }),
+{
+    assert(seq!['a'][0] == 'a');
+    assert(seq!['b'][0] == 'b');
+    assert(seq!['c'][0] == 'c');
+    assert(seq!['d'][0] == 'd');
 }
 
 /// A layer of the worked examples: plain values or a block, from a file, at
@@ -1085,6 +1290,61 @@ pub proof fn lemma_sr8_worked_example_1(key: Seq<char>, meta: MetaModel, facts: 
             &&& spec_role(s, key, meta, facts, 2) == Role::Met { tightened: false, clamped: true }
         }),
 {
+    let s = seq![
+        Placed {
+            layer: example_layer(Scope::Application, None, key, ValueModel::Bool(true)),
+            trusted: true,
+        },
+        Placed {
+            layer: example_layer(Scope::Profile, None, key, ValueModel::Bool(false)),
+            trusted: true,
+        },
+        Placed {
+            layer: example_layer(Scope::Account, None, key, ValueModel::Bool(true)),
+            trusted: true,
+        },
+    ];
+    lemma_example_contributes(
+        Scope::Application,
+        None,
+        key,
+        ValueModel::Bool(true),
+        true,
+        meta,
+        facts,
+    );
+    lemma_example_contributes(
+        Scope::Profile,
+        None,
+        key,
+        ValueModel::Bool(false),
+        true,
+        meta,
+        facts,
+    );
+    lemma_example_contributes(Scope::Account, None, key, ValueModel::Bool(true), true, meta, facts);
+    lemma_trace_prefixes(s, key, meta, facts);
+    lemma_trace_is_the_fold(s, key, meta, facts);
+    lemma_trace_step(s, key, meta, facts, 1);
+    let t1 = trace(s.take(1), key, meta, facts);
+    lemma_trace_step(s, key, meta, facts, 2);
+    let t2 = trace(s.take(2), key, meta, facts);
+    lemma_trace_step(s, key, meta, facts, 3);
+    let t3 = trace(s.take(3), key, meta, facts);
+    assert(t1.v.acc == ValueModel::Bool(true) && t1.v.anchored && t1.winner == Some(0int));
+    assert(t1.clamped.len() == 0);
+    assert(t2.v.acc == ValueModel::Bool(false) && t2.winner == Some(1int));
+    assert(t2.tightened == seq![1int] && t2.clamped.len() == 0);
+    assert(t3.v.acc == ValueModel::Bool(false) && t3.winner == Some(1int));
+    assert(t3.tightened == seq![1int] && t3.clamped == seq![2int] && t3.merged.len() == 0);
+    lemma_contains_literals(1int, 1int, 1int, 1int);
+    lemma_contains_literals(1int, 1int, 1int, 0int);
+    lemma_contains_literals(1int, 1int, 1int, 2int);
+    lemma_contains_literals(2int, 2int, 2int, 0int);
+    lemma_contains_literals(2int, 2int, 2int, 2int);
+    lemma_role_is_active(s, key, meta, facts, 0);
+    lemma_role_is_active(s, key, meta, facts, 1);
+    lemma_role_is_active(s, key, meta, facts, 2);
 }
 
 /// A space layer of plain values saying `true` for `key`, trusted when the
@@ -1140,6 +1400,54 @@ pub proof fn lemma_sr8_worked_example_2(key: Seq<char>, meta: MetaModel, facts: 
             &&& spec_role(y_own, key, meta, facts, 1) == Role::Winner { tightened: false }
         }),
 {
+    let x = seq![example_space(key, false)];
+    let x_own = seq![example_space(key, false), example_room(key)];
+    let y = seq![example_space(key, true)];
+    let y_own = seq![example_space(key, true), example_room(key)];
+    lemma_example_contributes(Scope::Space, None, key, ValueModel::Bool(true), false, meta, facts);
+    lemma_example_contributes(Scope::Space, None, key, ValueModel::Bool(true), true, meta, facts);
+    lemma_example_contributes(Scope::Room, None, key, ValueModel::Bool(false), true, meta, facts);
+    lemma_contains_literals(0int, 0int, 0int, 0int);
+    lemma_contains_literals(1int, 1int, 1int, 0int);
+    // Room X: the untrusted space is met and clamped.
+    lemma_trace_prefixes(x, key, meta, facts);
+    lemma_trace_is_the_fold(x, key, meta, facts);
+    lemma_trace_step(x, key, meta, facts, 1);
+    let x1 = trace(x.take(1), key, meta, facts);
+    assert(x1.v.acc == ValueModel::Bool(false) && x1.winner is None);
+    assert(x1.tightened.len() == 0 && x1.clamped == seq![0int] && x1.merged.len() == 0);
+    lemma_role_is_active(x, key, meta, facts, 0);
+    // X's own table sets the value.
+    lemma_trace_prefixes(x_own, key, meta, facts);
+    lemma_trace_is_the_fold(x_own, key, meta, facts);
+    lemma_trace_step(x_own, key, meta, facts, 1);
+    let xo1 = trace(x_own.take(1), key, meta, facts);
+    lemma_trace_step(x_own, key, meta, facts, 2);
+    let xo2 = trace(x_own.take(2), key, meta, facts);
+    assert(xo1.v.acc == ValueModel::Bool(false) && xo1.winner is None);
+    assert(xo2.v.acc == ValueModel::Bool(false) && xo2.winner == Some(1int));
+    assert(xo2.tightened.len() == 0 && xo2.clamped.len() == 0 && xo2.merged.len() == 0);
+    lemma_role_is_active(x_own, key, meta, facts, 0);
+    lemma_role_is_active(x_own, key, meta, facts, 1);
+    // Room Y: the pinned space sets the value.
+    lemma_trace_prefixes(y, key, meta, facts);
+    lemma_trace_is_the_fold(y, key, meta, facts);
+    lemma_trace_step(y, key, meta, facts, 1);
+    let y1 = trace(y.take(1), key, meta, facts);
+    assert(y1.v.acc == ValueModel::Bool(true) && y1.winner == Some(0int));
+    assert(y1.tightened.len() == 0 && y1.clamped.len() == 0 && y1.merged.len() == 0);
+    lemma_role_is_active(y, key, meta, facts, 0);
+    lemma_trace_prefixes(y_own, key, meta, facts);
+    lemma_trace_is_the_fold(y_own, key, meta, facts);
+    lemma_trace_step(y_own, key, meta, facts, 1);
+    let yo1 = trace(y_own.take(1), key, meta, facts);
+    lemma_trace_step(y_own, key, meta, facts, 2);
+    let yo2 = trace(y_own.take(2), key, meta, facts);
+    assert(yo1.v.acc == ValueModel::Bool(true) && yo1.winner == Some(0int));
+    assert(yo2.v.acc == ValueModel::Bool(false) && yo2.winner == Some(1int));
+    assert(yo2.tightened.len() == 0 && yo2.clamped.len() == 0 && yo2.merged.len() == 0);
+    lemma_role_is_active(y_own, key, meta, facts, 0);
+    lemma_role_is_active(y_own, key, meta, facts, 1);
 }
 
 /// SR-8, S-5, in values: configuration.md's worked example 3.
@@ -1218,6 +1526,114 @@ pub proof fn lemma_sr8_worked_example_3(
             &&& spec_role(own, key, meta, private_dm, 2) == Role::Winner { tightened: false }
         }),
 {
+    let s = seq![
+        Placed {
+            layer: example_layer(
+                Scope::Account,
+                Some(example_block(true)),
+                key,
+                ValueModel::Enum(2),
+            ),
+            trusted: false,
+        },
+        Placed {
+            layer: example_layer(
+                Scope::Account,
+                Some(example_block(false)),
+                key,
+                ValueModel::Enum(0),
+            ),
+            trusted: false,
+        },
+    ];
+    let own = s.push(
+        Placed { layer: example_layer(Scope::Room, None, key, ValueModel::Enum(2)), trusted: true },
+    );
+    lemma_example_contributes(
+        Scope::Account,
+        Some(example_block(true)),
+        key,
+        ValueModel::Enum(2),
+        false,
+        meta,
+        public_dm,
+    );
+    lemma_example_contributes(
+        Scope::Account,
+        Some(example_block(false)),
+        key,
+        ValueModel::Enum(0),
+        false,
+        meta,
+        public_dm,
+    );
+    lemma_example_contributes(
+        Scope::Account,
+        Some(example_block(true)),
+        key,
+        ValueModel::Enum(2),
+        false,
+        meta,
+        private_dm,
+    );
+    lemma_example_contributes(
+        Scope::Account,
+        Some(example_block(false)),
+        key,
+        ValueModel::Enum(0),
+        false,
+        meta,
+        private_dm,
+    );
+    lemma_example_contributes(Scope::Room, None, key, ValueModel::Enum(2), true, meta, private_dm);
+    assert(applies(s[0].layer.key, public_dm));
+    assert(applies(s[1].layer.key, public_dm));
+    assert(applies(s[0].layer.key, private_dm));
+    assert(!applies(s[1].layer.key, private_dm));
+    lemma_contains_literals(0int, 0int, 0int, 0int);
+    lemma_contains_literals(0int, 0int, 0int, 1int);
+    lemma_contains_literals(1int, 1int, 1int, 0int);
+    lemma_contains_literals(1int, 1int, 1int, 1int);
+    // A public direct chat: the `[public]` block's meet gives its own value.
+    lemma_trace_prefixes(s, key, meta, public_dm);
+    lemma_trace_is_the_fold(s, key, meta, public_dm);
+    lemma_trace_step(s, key, meta, public_dm, 1);
+    let p1 = trace(s.take(1), key, meta, public_dm);
+    lemma_trace_step(s, key, meta, public_dm, 2);
+    let p2 = trace(s.take(2), key, meta, public_dm);
+    assert(p1.v.acc == ValueModel::Enum(1) && p1.winner is None);
+    assert(p1.tightened.len() == 0 && p1.clamped == seq![0int]);
+    assert(p2.v.acc == ValueModel::Enum(0) && p2.winner == Some(1int));
+    assert(p2.tightened == seq![1int] && p2.clamped == seq![0int] && p2.merged.len() == 0);
+    lemma_role_is_active(s, key, meta, public_dm, 0);
+    lemma_role_is_active(s, key, meta, public_dm, 1);
+    // A direct chat that is not public: the `[public]` block does not hold.
+    lemma_trace_prefixes(s, key, meta, private_dm);
+    lemma_trace_is_the_fold(s, key, meta, private_dm);
+    lemma_trace_step(s, key, meta, private_dm, 1);
+    let q1 = trace(s.take(1), key, meta, private_dm);
+    lemma_trace_step(s, key, meta, private_dm, 2);
+    let q2 = trace(s.take(2), key, meta, private_dm);
+    assert(q1.v.acc == ValueModel::Enum(1) && q1.winner is None);
+    assert(q1.tightened.len() == 0 && q1.clamped == seq![0int] && q1.merged.len() == 0);
+    assert(q2 == q1);
+    lemma_role_is_active(s, key, meta, private_dm, 0);
+    // The chat's own room table sets the value.
+    assert(own[0] == s[0] && own[1] == s[1]);
+    lemma_trace_prefixes(own, key, meta, private_dm);
+    lemma_trace_is_the_fold(own, key, meta, private_dm);
+    lemma_trace_step(own, key, meta, private_dm, 1);
+    let o1 = trace(own.take(1), key, meta, private_dm);
+    lemma_trace_step(own, key, meta, private_dm, 2);
+    let o2 = trace(own.take(2), key, meta, private_dm);
+    lemma_trace_step(own, key, meta, private_dm, 3);
+    let o3 = trace(own.take(3), key, meta, private_dm);
+    assert(o1.v.acc == ValueModel::Enum(1) && o1.winner is None);
+    assert(o2 == o1);
+    assert(o3.v.acc == ValueModel::Enum(2) && o3.winner == Some(2int));
+    assert(o3.tightened.len() == 0 && o3.clamped.len() == 0 && o3.merged.len() == 0);
+    lemma_role_is_active(own, key, meta, private_dm, 0);
+    lemma_role_is_active(own, key, meta, private_dm, 2);
 }
 
 /// SR-8, S-11, in values: a `subset`-ordered `tighten-only` setting whose
@@ -1257,6 +1673,113 @@ pub proof fn lemma_sr8_a_set_in_another_order(key: Seq<char>, meta: MetaModel, f
             &&& spec_role(own, key, meta, facts, 1) == Role::Winner { tightened: true }
         }),
 {
+    let a = ValueModel::Str(seq!['a']);
+    let b = ValueModel::Str(seq!['b']);
+    let c = ValueModel::Str(seq!['c']);
+    let d = ValueModel::Str(seq!['d']);
+    let ab = seq![a, b];
+    let ba = seq![b, a];
+    let abc = seq![a, b, c];
+    let bcd = seq![b, c, d];
+    let cb = seq![c, b];
+    let bc = seq![b, c];
+    let same = example_pair(key, ab, ba);
+    let fewer = example_pair(key, abc, bcd);
+    let own = example_pair(key, abc, cb);
+    lemma_letters_differ();
+    lemma_example_contributes(
+        Scope::Application,
+        None,
+        key,
+        ValueModel::List(ab),
+        true,
+        meta,
+        facts,
+    );
+    lemma_example_contributes(Scope::Account, None, key, ValueModel::List(ba), true, meta, facts);
+    lemma_example_contributes(
+        Scope::Application,
+        None,
+        key,
+        ValueModel::List(abc),
+        true,
+        meta,
+        facts,
+    );
+    lemma_example_contributes(Scope::Account, None, key, ValueModel::List(bcd), true, meta, facts);
+    lemma_example_contributes(Scope::Account, None, key, ValueModel::List(cb), true, meta, facts);
+    lemma_contains_literals(0int, 0int, 0int, 0int);
+    lemma_contains_literals(1int, 1int, 1int, 0int);
+    lemma_contains_literals(1int, 1int, 1int, 1int);
+    // The meets.
+    lemma_keep_literals(a, b, c, is_in(ba));
+    lemma_keep_literals(a, b, c, is_in(bcd));
+    lemma_keep_literals(a, b, c, is_in(cb));
+    lemma_contains_literals(b, a, a, a);
+    lemma_contains_literals(b, a, a, b);
+    lemma_contains_literals(b, c, d, a);
+    lemma_contains_literals(b, c, d, b);
+    lemma_contains_literals(b, c, d, c);
+    lemma_contains_literals(c, b, b, a);
+    lemma_contains_literals(c, b, b, b);
+    lemma_contains_literals(c, b, b, c);
+    assert(list_inter(ab, ba) =~= ab);
+    assert(list_inter(abc, bcd) =~= bc);
+    assert(list_inter(abc, cb) =~= bc);
+    // Which values are the same sets.
+    assert(same_members(ab, ba)) by {
+        assert forall|e: ValueModel| ab.contains(e) <==> ba.contains(e) by {
+            lemma_contains_literals(a, b, b, e);
+            lemma_contains_literals(b, a, a, e);
+        }
+    }
+    assert(same_members(bc, cb)) by {
+        assert forall|e: ValueModel| bc.contains(e) <==> cb.contains(e) by {
+            lemma_contains_literals(b, c, c, e);
+            lemma_contains_literals(c, b, b, e);
+        }
+    }
+    lemma_contains_literals(b, c, c, a);
+    lemma_contains_literals(b, c, c, d);
+    lemma_contains_literals(a, b, c, a);
+    assert(!same_members(bc, abc));
+    assert(!same_members(bc, bcd));
+    // Same members in another order: the account is overridden.
+    lemma_trace_prefixes(same, key, meta, facts);
+    lemma_trace_is_the_fold(same, key, meta, facts);
+    lemma_trace_step(same, key, meta, facts, 1);
+    let s1 = trace(same.take(1), key, meta, facts);
+    lemma_trace_step(same, key, meta, facts, 2);
+    let s2 = trace(same.take(2), key, meta, facts);
+    assert(s1.v.acc == ValueModel::List(ab) && s1.winner == Some(0int));
+    assert(s2.v.acc == ValueModel::List(ab) && s2.winner == Some(0int));
+    assert(s2.tightened.len() == 0 && s2.clamped.len() == 0 && s2.merged.len() == 0);
+    lemma_role_is_active(same, key, meta, facts, 0);
+    lemma_role_is_active(same, key, meta, facts, 1);
+    // Fewer members: the account limits the result and is clamped.
+    lemma_trace_prefixes(fewer, key, meta, facts);
+    lemma_trace_is_the_fold(fewer, key, meta, facts);
+    lemma_trace_step(fewer, key, meta, facts, 1);
+    let f1 = trace(fewer.take(1), key, meta, facts);
+    lemma_trace_step(fewer, key, meta, facts, 2);
+    let f2 = trace(fewer.take(2), key, meta, facts);
+    assert(f1.v.acc == ValueModel::List(abc) && f1.winner == Some(0int));
+    assert(f2.v.acc == ValueModel::List(bc) && f2.winner == Some(0int));
+    assert(f2.tightened == seq![1int] && f2.clamped == seq![1int] && f2.merged.len() == 0);
+    lemma_role_is_active(fewer, key, meta, facts, 0);
+    lemma_role_is_active(fewer, key, meta, facts, 1);
+    // Its own members in another order: the account is the winner.
+    lemma_trace_prefixes(own, key, meta, facts);
+    lemma_trace_is_the_fold(own, key, meta, facts);
+    lemma_trace_step(own, key, meta, facts, 1);
+    let o1 = trace(own.take(1), key, meta, facts);
+    lemma_trace_step(own, key, meta, facts, 2);
+    let o2 = trace(own.take(2), key, meta, facts);
+    assert(o1.v.acc == ValueModel::List(abc) && o1.winner == Some(0int));
+    assert(o2.v.acc == ValueModel::List(bc) && o2.winner == Some(1int));
+    assert(o2.tightened == seq![1int] && o2.clamped.len() == 0 && o2.merged.len() == 0);
+    lemma_role_is_active(own, key, meta, facts, 0);
+    lemma_role_is_active(own, key, meta, facts, 1);
 }
 
 /// SR-3, SR-8, S-11, in values: the third audit of the spec (2026-12-19,
@@ -1315,6 +1838,90 @@ pub proof fn lemma_sr8_a_clamp_that_limited_stays_clamped(
             &&& spec_role(s, key, meta, facts, 2) == Role::Winner { tightened: true }
         }),
 {
+    let a = ValueModel::Str(seq!['a']);
+    let b = ValueModel::Str(seq!['b']);
+    let c = ValueModel::Str(seq!['c']);
+    let d = ValueModel::Str(seq!['d']);
+    let abc = seq![a, b, c];
+    let bcd = seq![b, c, d];
+    let bc = seq![b, c];
+    let only_b = seq![b];
+    let s = seq![
+        Placed {
+            layer: example_layer(Scope::Application, None, key, ValueModel::List(seq![a, b, c])),
+            trusted: true,
+        },
+        Placed {
+            layer: example_layer(Scope::Profile, None, key, ValueModel::List(seq![b, c, d])),
+            trusted: true,
+        },
+        Placed {
+            layer: example_layer(Scope::Account, None, key, ValueModel::List(seq![b])),
+            trusted: true,
+        },
+    ];
+    lemma_letters_differ();
+    lemma_example_contributes(
+        Scope::Application,
+        None,
+        key,
+        ValueModel::List(abc),
+        true,
+        meta,
+        facts,
+    );
+    lemma_example_contributes(Scope::Profile, None, key, ValueModel::List(bcd), true, meta, facts);
+    lemma_example_contributes(
+        Scope::Account,
+        None,
+        key,
+        ValueModel::List(only_b),
+        true,
+        meta,
+        facts,
+    );
+    // The meets.
+    lemma_keep_literals(a, b, c, is_in(bcd));
+    lemma_keep_literals(b, c, c, is_in(only_b));
+    lemma_contains_literals(b, c, d, a);
+    lemma_contains_literals(b, c, d, b);
+    lemma_contains_literals(b, c, d, c);
+    lemma_contains_literals(b, b, b, b);
+    lemma_contains_literals(b, b, b, c);
+    assert(list_inter(abc, bcd) =~= bc);
+    assert(list_inter(bc, only_b) =~= only_b);
+    // Which values are the same sets.
+    lemma_contains_literals(b, c, c, a);
+    lemma_contains_literals(b, c, c, c);
+    lemma_contains_literals(b, c, c, d);
+    lemma_contains_literals(a, b, c, a);
+    assert(!same_members(bc, abc));
+    assert(!same_members(bc, bcd));
+    assert(!same_members(only_b, bc));
+    lemma_contains_literals(0int, 0int, 0int, 0int);
+    lemma_contains_literals(1int, 1int, 1int, 0int);
+    lemma_contains_literals(1int, 1int, 1int, 1int);
+    lemma_contains_literals(1int, 1int, 1int, 2int);
+    lemma_contains_literals(2int, 2int, 2int, 0int);
+    lemma_contains_literals(2int, 2int, 2int, 1int);
+    lemma_contains_literals(2int, 2int, 2int, 2int);
+    lemma_trace_prefixes(s, key, meta, facts);
+    lemma_trace_is_the_fold(s, key, meta, facts);
+    lemma_trace_step(s, key, meta, facts, 1);
+    let t1 = trace(s.take(1), key, meta, facts);
+    lemma_trace_step(s, key, meta, facts, 2);
+    let t2 = trace(s.take(2), key, meta, facts);
+    lemma_trace_step(s, key, meta, facts, 3);
+    let t3 = trace(s.take(3), key, meta, facts);
+    assert(t1.v.acc == ValueModel::List(abc) && t1.winner == Some(0int));
+    assert(t1.tightened.len() == 0 && t1.clamped.len() == 0 && t1.merged.len() == 0);
+    assert(t2.v.acc == ValueModel::List(bc) && t2.winner == Some(0int));
+    assert(t2.tightened == seq![1int] && t2.clamped == seq![1int]);
+    assert(t3.v.acc == ValueModel::List(only_b) && t3.winner == Some(2int));
+    assert(t3.tightened == seq![2int] && t3.clamped == seq![1int] && t3.merged.len() == 0);
+    lemma_role_is_active(s, key, meta, facts, 0);
+    lemma_role_is_active(s, key, meta, facts, 1);
+    lemma_role_is_active(s, key, meta, facts, 2);
 }
 
 /// Three trusted layers of plain values, application, profile and account,
@@ -1388,6 +1995,93 @@ pub proof fn lemma_sr8_a_clamp_stays_under_a_later_winner(
             &&& spec_role(each_tighter, key, meta, facts, 2) == Role::Winner { tightened: true }
         }),
 {
+    let looser_first = example_three(key, 1, 2, 0);
+    let tighter_first = example_three(key, 1, 0, 2);
+    let each_tighter = example_three(key, 2, 1, 0);
+    lemma_example_contributes(
+        Scope::Application,
+        None,
+        key,
+        ValueModel::Enum(1),
+        true,
+        meta,
+        facts,
+    );
+    lemma_example_contributes(
+        Scope::Application,
+        None,
+        key,
+        ValueModel::Enum(2),
+        true,
+        meta,
+        facts,
+    );
+    lemma_example_contributes(Scope::Profile, None, key, ValueModel::Enum(2), true, meta, facts);
+    lemma_example_contributes(Scope::Profile, None, key, ValueModel::Enum(1), true, meta, facts);
+    lemma_example_contributes(Scope::Profile, None, key, ValueModel::Enum(0), true, meta, facts);
+    lemma_example_contributes(Scope::Account, None, key, ValueModel::Enum(0), true, meta, facts);
+    lemma_example_contributes(Scope::Account, None, key, ValueModel::Enum(2), true, meta, facts);
+    lemma_contains_literals(1int, 1int, 1int, 0int);
+    lemma_contains_literals(1int, 1int, 1int, 1int);
+    lemma_contains_literals(1int, 1int, 1int, 2int);
+    lemma_contains_literals(2int, 2int, 2int, 0int);
+    lemma_contains_literals(2int, 2int, 2int, 1int);
+    lemma_contains_literals(2int, 2int, 2int, 2int);
+    // The application's 1 anchors; the profile's 2 is clamped; the
+    // account's 0 gives its own value.
+    lemma_trace_prefixes(looser_first, key, meta, facts);
+    lemma_trace_is_the_fold(looser_first, key, meta, facts);
+    lemma_trace_step(looser_first, key, meta, facts, 1);
+    let l1 = trace(looser_first.take(1), key, meta, facts);
+    lemma_trace_step(looser_first, key, meta, facts, 2);
+    let l2 = trace(looser_first.take(2), key, meta, facts);
+    lemma_trace_step(looser_first, key, meta, facts, 3);
+    let l3 = trace(looser_first.take(3), key, meta, facts);
+    assert(l1.v.acc == ValueModel::Enum(1) && l1.v.anchored && l1.winner == Some(0int));
+    assert(l1.tightened.len() == 0 && l1.clamped.len() == 0 && l1.merged.len() == 0);
+    assert(l2.v.acc == ValueModel::Enum(1) && l2.winner == Some(0int));
+    assert(l2.tightened.len() == 0 && l2.clamped == seq![1int]);
+    assert(l3.v.acc == ValueModel::Enum(0) && l3.winner == Some(2int));
+    assert(l3.tightened == seq![2int] && l3.clamped == seq![1int] && l3.merged.len() == 0);
+    lemma_role_is_active(looser_first, key, meta, facts, 0);
+    lemma_role_is_active(looser_first, key, meta, facts, 1);
+    lemma_role_is_active(looser_first, key, meta, facts, 2);
+    // The profile's 0 gives its own value; the account's 2 is clamped.
+    lemma_trace_prefixes(tighter_first, key, meta, facts);
+    lemma_trace_is_the_fold(tighter_first, key, meta, facts);
+    lemma_trace_step(tighter_first, key, meta, facts, 1);
+    let t1 = trace(tighter_first.take(1), key, meta, facts);
+    lemma_trace_step(tighter_first, key, meta, facts, 2);
+    let t2 = trace(tighter_first.take(2), key, meta, facts);
+    lemma_trace_step(tighter_first, key, meta, facts, 3);
+    let t3 = trace(tighter_first.take(3), key, meta, facts);
+    assert(t1.v.acc == ValueModel::Enum(1) && t1.v.anchored && t1.winner == Some(0int));
+    assert(t1.tightened.len() == 0 && t1.clamped.len() == 0 && t1.merged.len() == 0);
+    assert(t2.v.acc == ValueModel::Enum(0) && t2.winner == Some(1int));
+    assert(t2.tightened == seq![1int] && t2.clamped.len() == 0);
+    assert(t3.v.acc == ValueModel::Enum(0) && t3.winner == Some(1int));
+    assert(t3.tightened == seq![1int] && t3.clamped == seq![2int] && t3.merged.len() == 0);
+    lemma_role_is_active(tighter_first, key, meta, facts, 0);
+    lemma_role_is_active(tighter_first, key, meta, facts, 1);
+    lemma_role_is_active(tighter_first, key, meta, facts, 2);
+    // Each meet gives its own value: the account is the winner.
+    lemma_trace_prefixes(each_tighter, key, meta, facts);
+    lemma_trace_is_the_fold(each_tighter, key, meta, facts);
+    lemma_trace_step(each_tighter, key, meta, facts, 1);
+    let e1 = trace(each_tighter.take(1), key, meta, facts);
+    lemma_trace_step(each_tighter, key, meta, facts, 2);
+    let e2 = trace(each_tighter.take(2), key, meta, facts);
+    lemma_trace_step(each_tighter, key, meta, facts, 3);
+    let e3 = trace(each_tighter.take(3), key, meta, facts);
+    assert(e1.v.acc == ValueModel::Enum(2) && e1.v.anchored && e1.winner == Some(0int));
+    assert(e1.tightened.len() == 0 && e1.clamped.len() == 0 && e1.merged.len() == 0);
+    assert(e2.v.acc == ValueModel::Enum(1) && e2.winner == Some(1int));
+    assert(e2.tightened == seq![1int] && e2.clamped.len() == 0);
+    assert(e3.v.acc == ValueModel::Enum(0) && e3.winner == Some(2int));
+    assert(e3.tightened == seq![2int] && e3.clamped.len() == 0 && e3.merged.len() == 0);
+    lemma_role_is_active(each_tighter, key, meta, facts, 0);
+    lemma_role_is_active(each_tighter, key, meta, facts, 1);
+    lemma_role_is_active(each_tighter, key, meta, facts, 2);
 }
 
 /// SR-3, SR-8, in values: the third audit of the spec (2026-12-19). A
@@ -1426,6 +2120,58 @@ pub proof fn lemma_sr8_a_clamp_stays_under_every_later_winner(
             &&& spec_role(s, key, meta, facts, 3) == Role::Winner { tightened: true }
         }),
 {
+    let s = seq![
+        Placed {
+            layer: example_layer(Scope::Default, None, key, ValueModel::Enum(2)),
+            trusted: true,
+        },
+    ] + example_three(key, 3, 1, 0);
+    lemma_example_contributes(Scope::Default, None, key, ValueModel::Enum(2), true, meta, facts);
+    lemma_example_contributes(
+        Scope::Application,
+        None,
+        key,
+        ValueModel::Enum(3),
+        true,
+        meta,
+        facts,
+    );
+    lemma_example_contributes(Scope::Profile, None, key, ValueModel::Enum(1), true, meta, facts);
+    lemma_example_contributes(Scope::Account, None, key, ValueModel::Enum(0), true, meta, facts);
+    assert(s.len() == 4);
+    assert(s[1] == example_three(key, 3, 1, 0)[0]);
+    assert(s[2] == example_three(key, 3, 1, 0)[1]);
+    assert(s[3] == example_three(key, 3, 1, 0)[2]);
+    lemma_contains_literals(1int, 1int, 1int, 0int);
+    lemma_contains_literals(1int, 1int, 1int, 1int);
+    lemma_contains_literals(1int, 1int, 1int, 2int);
+    lemma_contains_literals(1int, 1int, 1int, 3int);
+    lemma_contains_literals(3int, 3int, 3int, 0int);
+    lemma_contains_literals(3int, 3int, 3int, 1int);
+    lemma_contains_literals(3int, 3int, 3int, 2int);
+    lemma_contains_literals(3int, 3int, 3int, 3int);
+    lemma_trace_prefixes(s, key, meta, facts);
+    lemma_trace_is_the_fold(s, key, meta, facts);
+    lemma_trace_step(s, key, meta, facts, 1);
+    let t1 = trace(s.take(1), key, meta, facts);
+    lemma_trace_step(s, key, meta, facts, 2);
+    let t2 = trace(s.take(2), key, meta, facts);
+    lemma_trace_step(s, key, meta, facts, 3);
+    let t3 = trace(s.take(3), key, meta, facts);
+    lemma_trace_step(s, key, meta, facts, 4);
+    let t4 = trace(s.take(4), key, meta, facts);
+    assert(t1.v.acc == ValueModel::Enum(2) && t1.v.anchored && t1.winner == Some(0int));
+    assert(t1.tightened.len() == 0 && t1.clamped.len() == 0 && t1.merged.len() == 0);
+    assert(t2.v.acc == ValueModel::Enum(2) && t2.winner == Some(0int));
+    assert(t2.tightened.len() == 0 && t2.clamped == seq![1int]);
+    assert(t3.v.acc == ValueModel::Enum(1) && t3.winner == Some(2int));
+    assert(t3.tightened == seq![2int] && t3.clamped == seq![1int]);
+    assert(t4.v.acc == ValueModel::Enum(0) && t4.winner == Some(3int));
+    assert(t4.tightened == seq![3int] && t4.clamped == seq![1int] && t4.merged.len() == 0);
+    lemma_role_is_active(s, key, meta, facts, 0);
+    lemma_role_is_active(s, key, meta, facts, 1);
+    lemma_role_is_active(s, key, meta, facts, 2);
+    lemma_role_is_active(s, key, meta, facts, 3);
 }
 
 /// SR-8. The reports hold one entry for every layer that defines the key.

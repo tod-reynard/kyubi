@@ -36,8 +36,12 @@ enum Class {
     /// A blocking wait in a process or test with no executor, or on a
     /// blocking thread of the runtime; not network.
     BlockingSleep,
-    /// The one caller of `Room::decrypt_event`, under a `KeyPoolPermit` (D46).
+    /// A candidate's call of `Room::decrypt_event` for another account,
+    /// under a `KeyPoolPermit` (D46).
     PooledDecryption,
+    /// The requesting account's call of `Room::decrypt_event` in its own
+    /// client, under an `OwnReadPermit` (KS-45, D114).
+    OwnRead,
     /// The one upload of an attachment, under its `AttachmentPermit`
     /// (verification.md section 17, AT-7).
     AttachmentUpload,
@@ -74,6 +78,11 @@ const SANCTIONED: &[(&str, &str, Class)] = &[
         "crates/kyubi-matrix/src/key_pool.rs",
         "decrypt_for",
         Class::PooledDecryption,
+    ),
+    (
+        "crates/kyubi-matrix/src/key_pool.rs",
+        "read_own",
+        Class::OwnRead,
     ),
     (
         "crates/kyubi-matrix/src/account/attachments.rs",

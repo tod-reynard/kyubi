@@ -1246,6 +1246,10 @@ pub proof fn lemma_rt_cases_own_children_and_cycles(spaces: Seq<SpaceChildren>)
 /// - 10 folded: 30 has its place under 20, with every row under it, and the
 ///   rows are as many as the bound allows: two entries and six children.
 /// - 10 and 30 folded: 30 stands under 20, folded.
+// At the default rlimit's edge: on 2026-12-19 changes to other modules of
+// the crate, none to this one, tipped it over (on-ci run 50467483052, 167
+// verified and this one failed, where master gave 168).
+#[verifier::rlimit(20)]
 pub proof fn lemma_rt_cases_shared_subspace(spaces: Seq<SpaceChildren>)
     requires
         spaces.len() == 4,

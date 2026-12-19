@@ -131,7 +131,10 @@ impl Workspace {
                         setting,
                         positions: &positions,
                     };
-                    this.render_timeline_row(panel, account, room, ix, &drawn, cx)
+                    let row = this.render_timeline_row(panel, account, room, ix, &drawn, cx);
+                    // The list's latest layout is the source of the rows
+                    // on screen (verification.md §36, reading 38).
+                    this.lists.drawn_row(p, ix, row)
                 }),
             )
             // The feed's column gives the list the height left over

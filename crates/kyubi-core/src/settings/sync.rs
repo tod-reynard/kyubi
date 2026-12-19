@@ -9,10 +9,12 @@
 //! resolver's component so that the rule is proved before the shell exists.
 #[cfg(verus_only)]
 use super::layer::{MetaModel, same_value, set_valued};
-use super::layer::{Scope, SettingMeta};
+use super::layer::{Scope, SettingMeta, same_value_of};
+#[cfg(verus_only)]
+use super::props::{lemma_contains_literals, lemma_letters_differ};
 use super::value::Value;
 #[cfg(verus_only)]
-use super::value::ValueModel;
+use super::value::{ValueModel, same_members};
 use vstd::prelude::*;
 
 verus! {
@@ -154,12 +156,31 @@ pub fn sync_merge(
         ) && !same_side(meta@, opt_value(local), opt_value(remote)),
         merge.take_remote ==> !merge.conflict,
 {
-    // A stub (D71): the verus-prover writes the body. It never takes the
-    // remote value and reports no conflict, which the contract refuses when
-    // the local value is unchanged and the remote one is not. It reads its
-    // arguments so that the build without Verus has none unused.
-    let _ = (base, local, remote, meta, sync, chosen);
-    SyncMerge { take_remote: false, conflict: false }
+    let local_kept = same_side_of(meta, local, base);
+    let remote_kept = same_side_of(meta, remote, base);
+    let remote_same = same_side_of(meta, remote, local);
+    let sides_agree = same_side_of(meta, local, remote);
+    let is_carried = match sync {
+        SyncMode::Default => true,
+        SyncMode::OptIn => chosen,
+        SyncMode::Never => false,
+    };
+    SyncMerge {
+        take_remote: is_carried && !meta.restricted && local_kept && !remote_same,
+        conflict: !local_kept && !remote_kept && !sides_agree,
+    }
+}
+
+/// SR-17. Whether two sides of a merge hold the same value of a setting.
+fn same_side_of(meta: &SettingMeta, a: Option<&Value>, b: Option<&Value>) -> (same: bool)
+    ensures
+        same == same_side(meta@, opt_value(a), opt_value(b)),
+{
+    match (a, b) {
+        (Some(x), Some(y)) => same_value_of(meta, x, y),
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 /// SR-17. The padded size of a blob of `len` bytes: the smallest multiple of
@@ -273,6 +294,36 @@ pub proof fn lemma_sr17_a_set_in_another_order_is_the_same(
             ).conflict
         }),
 {
+    let a = ValueModel::Str(seq!['a']);
+    let b = ValueModel::Str(seq!['b']);
+    let just_a = seq![a];
+    let ab = seq![a, b];
+    let ba = seq![b, a];
+    let twice = seq![a, a];
+    lemma_letters_differ();
+    lemma_contains_literals(a, b, b, a);
+    lemma_contains_literals(a, b, b, b);
+    lemma_contains_literals(b, a, a, a);
+    lemma_contains_literals(b, a, a, b);
+    assert(same_members(ab, ba)) by {
+        assert forall|e: ValueModel| ab.contains(e) <==> ba.contains(e) by {
+            lemma_contains_literals(a, b, b, e);
+            lemma_contains_literals(b, a, a, e);
+        }
+    }
+    assert(same_members(just_a, twice)) by {
+        assert forall|e: ValueModel| just_a.contains(e) <==> twice.contains(e) by {
+            lemma_contains_literals(a, a, a, e);
+        }
+    }
+    assert(!same_members(just_a, ab));
+    assert(!same_members(ba, just_a));
+    assert(!same_members(ab, just_a));
+    assert(!same_members(just_a, ba));
+    assert(ab[0] != ba[0]);
+    assert(ab != ba);
+    assert(ab != just_a);
+    assert(ba != just_a);
 }
 
 /// SR-17. The keys that may be uploaded are exactly those of the account's
