@@ -1738,3 +1738,130 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: open; `TODO.md` "A harness file in a root with real
   accounts sets their registry aside", and its core part in
   "Specifications that Fable's second look found weak".
+
+### B66. 2026-12-19, a panel that takes focus as it opens is drawn without the keys the window names
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  by its stale-frame check, on its first runs (`on-ci` run 50482034286);
+  see the check ledger's entry "the workspace walk's first findings".
+- **Where**: `kyubi-ui::workspace::select` (`read_frame_keys`),
+  unverified shell.
+- **What goes wrong**: `render` reads the key of each bound element (the
+  window bar's palette field, the status line's hints, a rail marker's,
+  a row button's) through its panel's focus handle, and GPUI answers
+  from the last frame drawn. A panel that opens and takes focus, such as
+  the account manager from the start panel, has a handle that frame
+  lacked, so the frame that shows it draws the window bar and the status
+  line without their keys, and they stay missing until something else
+  draws.
+- **Since**: `a25f2c716` ("Give selected elements a named Select action,
+  bound ones their shortcut").
+- **Would have caught it first**: the workspace walk, judged by "the
+  frame drawn equals the frame a forced full redraw draws": random
+  actions, with a forced redraw compared after each. It knows nothing of
+  key hints. It exists since this entry's commit.
+- **Regression test**:
+  `walk_tests::a_panel_opened_names_its_keys_in_the_frame_that_shows_it`,
+  which fails without the fix (`on-ci` run 50525933318).
+- **Fixed by**: this entry's commit: after each frame, `render`'s
+  deferred step reads the keys again from the frame just drawn and asks
+  for one more frame where they differ.
+
+### B67. 2026-12-19, a press in a new-tab panel takes the keys from its filter
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  by "the focused element is drawn and takes keys" (`on-ci` run
+  50486196524, seed 1).
+- **Where**: `kyubi-ui::workspace` (the panel body's press handling),
+  unverified shell.
+- **What goes wrong**: a panel's body tracks its own focus handle, and
+  GPUI ends a press that no focusable child took by focusing that
+  handle. In a new-tab panel the keys belong to the filter (D112), so a
+  press on the panel away from the filter left the keys with an element
+  that takes no typing; a timeline whose member sidebar was active kept
+  the sidebar marked active while the keys went to the list, so the next
+  focus sync sent them back to the sidebar.
+- **Since**: not traced to one commit; it shows wherever a panel's keys
+  belong to an element other than its own, the member sidebar and the
+  new-tab filter (`5c8adc050`).
+- **Would have caught it first**: the workspace walk, judged by "focus
+  that rests on a panel's own handle is where the panel's focus rule
+  puts it", over random presses. It exists since this entry's commit.
+- **Regression test**:
+  `walk_tests::a_press_in_a_new_tab_panel_leaves_the_keys_with_its_filter`,
+  which fails without the fix (`on-ci` run 50525933318).
+- **Fixed by**: this entry's commit: after a press that leaves focus on
+  the panel's own element, the panel's sidebar is no longer active and
+  the keys go where `focus_target` puts them.
+
+### B68. 2026-12-19, hint mode started while it runs leaves the keys nowhere when it ends
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  by "the focused element is drawn" (`on-ci` run 50486196524, seed 9).
+- **Where**: `kyubi-ui::workspace::hints` (`start_hints`), unverified
+  shell.
+- **What goes wrong**: `hint::Start` (or `StartSplit`,
+  `link::SetTarget`, `link::ToggleFilter`) run while hint mode runs,
+  from the palette or `kyubi-ctl do`, recorded hint mode's own element
+  as where focus goes back. A key that ended hint mode then focused that
+  element, which is no longer drawn, and every later key went nowhere
+  until a press.
+- **Since**: `c8a6d0166` ("Add hint mode: label drawn targets and run
+  the typed one").
+- **Would have caught it first**: the workspace walk, judged by "the
+  focused element is in the frame drawn", over random actions and keys.
+  It exists since this entry's commit.
+- **Regression test**:
+  `walk_tests::hint_mode_started_twice_goes_back_where_it_began`, which
+  fails without the fix (`on-ci` run 50525933318).
+- **Fixed by**: this entry's commit: a start while hint mode runs keeps
+  the first start's way back.
+
+### B69. 2026-12-19, a hover style stays drawn after the pointer leaves an element that came under it
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  by its stale-frame check (`on-ci` run 50525926742, seeds 8 and 12).
+- **Where**: `gpui-pre` 0.3.14, `elements/div.rs` (`Interactivity`'s
+  hover listener), a dependency; seen in kyubi's navigator rows and the
+  window bar's palette field.
+- **What goes wrong**: an element's hover style is painted by where the
+  pointer is when the frame is drawn, but repainted only when a pointer
+  move finds the element's hover changed from what earlier moves saw. An
+  element that comes under a resting pointer (a list that reorders or
+  loses an account's rows, a press with no move before it) is drawn
+  hovered while the moves saw it not hovered; when the pointer then
+  leaves, no repaint comes, and the highlight stays until something else
+  draws.
+- **Since**: the pinned `gpui-pre` (D2); not traced upstream.
+- **Would have caught it first**: the workspace walk, judged by "the
+  frame drawn equals the frame a forced full redraw draws", with
+  background events that move content under a resting pointer. It exists
+  since this entry's commit.
+- **Regression test**: none: the bug is upstream, and the walk works
+  around it (a resting pointer reports where it is after each step that
+  did not move it) until it is fixed.
+- **Fixed by**: open; `TODO.md`, "A hover style stays drawn after the
+  pointer leaves".
+
+### B70. 2026-12-19, a press outside the palette leaves it open and the keys with nothing drawn
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  by "the focused element is drawn", with 48 cases from seed 1 (`on-ci`
+  runs 50527467287 and 50528681723, both mutation runs, whose mutants it
+  does not touch).
+- **Where**: `kyubi-ui::palette` (its press handling) and
+  `kyubi-ui::workspace` (`sync_focus`), unverified shell.
+- **What goes wrong**: the palette took no press outside it, so a press
+  on a panel focused that panel and left the palette open, holding no
+  keys. While the palette is open, `sync_focus` gives focus to no panel,
+  so an edit that closed the pressed panel (`secondary-w`) left the keys
+  with the closed panel's element, which no frame draws, until a press.
+- **Since**: `f8e3d6f4b` ("Add the M1 shell: the GPUI workspace,
+  palette, which-key and kyubi-ctl").
+- **Would have caught it first**: the workspace walk, judged by "the
+  focused element is in the frame drawn", over random keys and presses.
+  It exists since this entry's commit.
+- **Regression test**:
+  `walk_tests::a_press_outside_the_palette_closes_it`.
+- **Fixed by**: this entry's commit: a press outside the palette closes
+  it, as `escape` does, and then acts where it fell.

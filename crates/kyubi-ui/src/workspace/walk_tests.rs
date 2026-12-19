@@ -38,8 +38,9 @@
 //! At the end, a save of the workspace, restored and saved again, gives
 //! the same file.
 //!
-//! `WALK_CASES` sets how many walks run (default [`CASES`]); `SEED`
-//! fixes proptest's seed, as for `#[gpui::property_test]`.
+//! `WALK_CASES` sets how many walks run (default [`CASES`]), and `SEED`
+//! proptest's seed (default [`SEED`]), so that every run of the same tree
+//! takes the same walks; another seed explores others.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -79,6 +80,9 @@ use crate::views::ViewKind;
 
 /// Walks per run, unless `WALK_CASES` says otherwise.
 const CASES: u32 = 24;
+
+/// Proptest's seed, unless `SEED` says otherwise.
+const SEED: u64 = 1;
 
 /// The most steps in one walk.
 const STEPS: usize = 40;
@@ -1166,12 +1170,11 @@ fn config() -> ProptestConfig {
         failure_persistence: None,
         ..ProptestConfig::default()
     };
-    if let Some(seed) = std::env::var("SEED")
+    let seed = std::env::var("SEED")
         .ok()
         .and_then(|s| s.parse::<u64>().ok())
-    {
-        config.rng_seed = proptest::test_runner::RngSeed::Fixed(seed);
-    }
+        .unwrap_or(SEED);
+    config.rng_seed = proptest::test_runner::RngSeed::Fixed(seed);
     config
 }
 
@@ -1238,5 +1241,25 @@ fn hint_mode_started_twice_goes_back_where_it_began() {
     act(&mut running, Box::new(super::hints::actions::Start));
     act(&mut running, Box::new(super::hints::actions::Start));
     take(&mut running, &Step::Key("j"));
+    end(running);
+}
+
+/// B70, as the walk found it: a press outside the palette focused a panel
+/// and left the palette open, and while it was open the workspace gave
+/// focus to no panel, so closing the pressed panel left the keys with an
+/// element no frame draws.
+#[test]
+fn a_press_outside_the_palette_closes_it() {
+    let mut running = Running::start(KeymapPreset::Kyubi, 0);
+    take(&mut running, &Step::Key("enter"));
+    take(&mut running, &Step::Press(151, 821));
+    act(&mut running, Box::new(crate::actions::palette::Open));
+    take(&mut running, &Step::Press(1, 35));
+    let workspace = running.workspace.clone();
+    let open = running
+        .cx
+        .update(|_, cx| workspace.read(cx).palette.is_some());
+    assert!(!open, "a press outside the palette closes it");
+    act(&mut running, Box::new(crate::actions::Close));
     end(running);
 }
