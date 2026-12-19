@@ -65,6 +65,7 @@ struct NewTabUi {
     /// is first drawn, which selects its first entry, and after the
     /// filter changes. A `Cell`, since drawing sets it.
     selected: Cell<Option<Offer>>,
+    row: Cell<usize>,
     _subscription: Subscription,
 }
 
@@ -159,6 +160,7 @@ impl Workspace {
                     }
                     if let Some(ui) = this.new_tabs.ui.get(&panel) {
                         ui.selected.set(None);
+                        ui.row.set(0);
                     }
                     cx.notify();
                 },
@@ -168,6 +170,7 @@ impl Workspace {
                 NewTabUi {
                     input,
                     selected: Cell::new(None),
+                    row: Cell::new(0),
                     _subscription: subscription,
                 },
             );
@@ -244,8 +247,9 @@ impl Workspace {
     /// the first row before one is selected, and none when the selected
     /// entry is no longer listed.
     fn selected(&self, panel: u64, offers: &[Offer]) -> Option<usize> {
-        match self.new_tabs.ui.get(&panel)?.selected.get() {
-            Some(chosen) => offers.iter().position(|o| *o == chosen),
+        let ui = self.new_tabs.ui.get(&panel)?;
+        match ui.selected.get() {
+            Some(_) => (ui.row.get() < offers.len()).then_some(ui.row.get()),
             None => (!offers.is_empty()).then_some(0),
         }
     }
@@ -266,6 +270,7 @@ impl Workspace {
         };
         if let Some(ui) = self.new_tabs.ui.get(&panel) {
             ui.selected.set(offers.get(next).copied());
+            ui.row.set(next);
         }
         cx.notify();
     }
@@ -344,8 +349,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        let at = self
+            .ranked(panel.raw(), cx)
+            .iter()
+            .position(|o| *o == offer)
+            .unwrap_or(0);
         if let Some(ui) = self.new_tabs.ui.get(&panel.raw()) {
             ui.selected.set(Some(offer));
+            ui.row.set(at);
         }
         self.new_tab_choose(panel, window, cx);
     }
