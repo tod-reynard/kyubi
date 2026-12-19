@@ -171,3 +171,25 @@ this ledger existed.
 - **Bug**: none.
 - **Follow-up**: the next commit on the branch fixes each site.
 - **Model**: `claude-opus-5-5`, Claude Code.
+
+### 2026-12-19, type check of the log viewer query's proofs, slip
+
+- **Check**: the Verus build of `kyubi-core` (type check of the proof
+  code), on demand: `on-ci.yml` runs 50414201424 and 50415069863
+  (Linux), each
+  `cargo verus focus -p kyubi-core -- --verify-only-module log_filter --expand-errors`.
+- **Change under test**: scratch commits on `ci/log-filter-proof`, built
+  on `fc3928fba` of `t3/log-viewer-panel`: the bodies and proofs of
+  `kyubi-core::log_filter`.
+- **What failed**: first, E0308 twice, `nat` given where `int` was
+  wanted (`t.len() + 1` to `Seq::subrange`, `ws.len() + 1` to
+  `spec_query_of`); then, once those were fixed, "triggers cannot
+  contain array literals" in the `ensures` of the private lemma
+  `lemma_keeps_two`, a quantifier over `seq![a, b]`.
+- **Cause**: proof code written without a local build (D93): a `nat` sum
+  not cast, and a quantifier whose trigger term held a sequence literal.
+- **Bug**: none.
+- **Follow-up**: the commit that records the proof (its entry in
+  verification-ledger.md, 2026-12-19) casts the sums and passes the
+  query to `lemma_keeps_two` as an argument.
+- **Model**: `claude-opus-5-5`, as the verus-prover, Claude Code.

@@ -19,7 +19,9 @@
 //! account's `acct-id`. No other value of a record is in it, so no query can
 //! test a value the viewer hides (LV-13). The keys `1` to `5` replace the text
 //! with [`with_level`], and `a` with [`with_account`].
+use crate::settings::bytes_eq;
 use vstd::prelude::*;
+use vstd::slice::{slice_subrange, slice_to_vec};
 
 verus! {
 
@@ -626,6 +628,111 @@ pub closed spec fn spec_flat(words: Seq<Seq<u8>>) -> Seq<u8>
     }
 }
 
+// Private specification helpers of the proofs.
+/// No byte of `w` is ASCII whitespace.
+spec fn spec_no_space(w: Seq<u8>) -> bool {
+    forall|k: int| 0 <= k < w.len() ==> !spec_is_space(#[trigger] w[k])
+}
+
+/// A term as the split makes it: not empty, and no whitespace.
+spec fn spec_good_word(w: Seq<u8>) -> bool {
+    w.len() > 0 && spec_no_space(w)
+}
+
+/// Every term of `ws` is one the split could make.
+spec fn spec_good_words(ws: Seq<Seq<u8>>) -> bool {
+    forall|i: int| 0 <= i < ws.len() ==> spec_good_word(#[trigger] ws[i])
+}
+
+/// `spec_no_space` written as a recursion, so that `compute` can decide it.
+spec fn spec_spaceless(w: Seq<u8>) -> bool
+    decreases w.len(),
+{
+    if w.len() == 0 {
+        true
+    } else {
+        !spec_is_space(w.last()) && spec_spaceless(w.drop_last())
+    }
+}
+
+/// No byte of `w` is a `:`, as a recursion `compute` can decide.
+spec fn spec_colonless(w: Seq<u8>) -> bool
+    decreases w.len(),
+{
+    if w.len() == 0 {
+        true
+    } else {
+        w.last() != b':' && spec_colonless(w.drop_last())
+    }
+}
+
+/// The bytes of a list of byte vectors.
+spec fn spec_views(ws: Seq<Vec<u8>>) -> Seq<Seq<u8>> {
+    ws.map_values(|w: Vec<u8>| w@)
+}
+
+/// A parsed term or its problem, as a spec value.
+spec fn spec_term_view(r: Result<Term, Problem>) -> Result<TermModel, Problem> {
+    match r {
+        Ok(t) => Ok(t@),
+        Err(p) => Err(p),
+    }
+}
+
+/// A parsed test or its problem, as a spec value.
+spec fn spec_test_view(r: Result<Test, Problem>) -> Result<TestModel, Problem> {
+    match r {
+        Ok(t) => Ok(t@),
+        Err(p) => Err(p),
+    }
+}
+
+/// `w` stands in `text` at `at`, between whitespace or the text's ends.
+spec fn spec_run_at(text: Seq<u8>, w: Seq<u8>, at: int) -> bool {
+    &&& 0 <= at
+    &&& at + w.len() <= text.len()
+    &&& text.subrange(at, at + w.len()) == w
+    &&& (at == 0 || spec_is_space(text[at - 1]))
+    &&& (at + w.len() == text.len() || spec_is_space(text[at + w.len()]))
+}
+
+/// The terms `ws` of `text` stand at the places `starts`, in order, and the
+/// last one ends the text when the text does not end in whitespace.
+spec fn spec_runs(text: Seq<u8>, ws: Seq<Seq<u8>>, starts: Seq<int>) -> bool {
+    &&& starts.len() == ws.len()
+    &&& spec_good_words(ws)
+    &&& forall|i: int| 0 <= i < starts.len() ==> spec_run_at(text, ws[i], #[trigger] starts[i])
+    &&& forall|i: int|
+        #![trigger starts[i]]
+        0 <= i < starts.len() - 1 ==> starts[i] + ws[i].len() < starts[i + 1]
+    &&& (text.len() > 0 && !spec_is_space(text.last())) ==> (starts.len() > 0 && starts.last()
+        + ws.last().len() == text.len())
+}
+
+/// Whether a term holds in the query `q` that holds it.
+spec fn spec_holds_in(q: Seq<TermModel>, x: TermModel, s: Shape, now: u64) -> bool {
+    if x.negated {
+        !spec_test(x.test, s, now)
+    } else {
+        match spec_group(x.test) {
+            Some(g) => spec_group_holds(q, g, s, now),
+            None => spec_test(x.test, s, now),
+        }
+    }
+}
+
+/// Whether `w` occurs in `s` at `at` or later, letters of either case, as a
+/// recursion `compute` can decide.
+spec fn spec_found_from(s: Seq<u8>, w: Seq<u8>, at: int) -> bool
+    decreases s.len() + 1 - at,
+{
+    if at < 0 || at + w.len() > s.len() {
+        false
+    } else {
+        spec_folded(s.subrange(at, at + w.len())) == spec_folded(w) || spec_found_from(s, w, at + 1)
+    }
+}
+
 /// A record's level. `Error` is the most severe, `Trace` the least.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Level {
@@ -839,6 +946,844 @@ impl View for Malformed {
     }
 }
 
+// The exec helpers.
+/// Whether a byte is ASCII whitespace.
+fn is_space(b: u8) -> (space: bool)
+    ensures
+        space == spec_is_space(b),
+{
+    matches!(b, 0x09 | 0x0a | 0x0c | 0x0d | 0x20)
+}
+
+/// Whether a byte is an ASCII digit.
+fn is_digit(b: u8) -> (digit: bool)
+    ensures
+        digit == spec_is_digit(b),
+{
+    matches!(b, 0x30..=0x39)
+}
+
+/// A byte with an ASCII capital made small.
+fn lower(b: u8) -> (small: u8)
+    ensures
+        small == spec_lower(b),
+{
+    match b {
+        0x41..=0x5a => b + 0x20,
+        _ => b,
+    }
+}
+
+/// Whether two byte strings are equal, letters of either case.
+fn eq_folded(a: &[u8], b: &[u8]) -> (same: bool)
+    ensures
+        same == (spec_folded(a@) == spec_folded(b@)),
+{
+    if a.len() != b.len() {
+        proof {
+            assert(spec_folded(a@).len() != spec_folded(b@).len());
+        }
+        return false;
+    }
+    let mut k: usize = 0;
+    while k < a.len()
+        invariant
+            a@.len() == b@.len(),
+            k <= a@.len(),
+            forall|j: int| 0 <= j < k ==> spec_lower(#[trigger] a@[j]) == spec_lower(b@[j]),
+        decreases a@.len() - k,
+    {
+        if lower(a[k]) != lower(b[k]) {
+            proof {
+                assert(spec_folded(a@)[k as int] != spec_folded(b@)[k as int]);
+            }
+            return false;
+        }
+        k += 1;
+    }
+    proof {
+        assert(spec_folded(a@) =~= spec_folded(b@));
+    }
+    true
+}
+
+/// Whether a byte string, its capitals made small, is `lit`.
+fn eq_lit(a: &[u8], lit: &[u8]) -> (same: bool)
+    ensures
+        same == (spec_folded(a@) == lit@),
+{
+    if a.len() != lit.len() {
+        return false;
+    }
+    let mut k: usize = 0;
+    while k < a.len()
+        invariant
+            a@.len() == lit@.len(),
+            k <= a@.len(),
+            forall|j: int| 0 <= j < k ==> spec_lower(#[trigger] a@[j]) == lit@[j],
+        decreases a@.len() - k,
+    {
+        if lower(a[k]) != lit[k] {
+            proof {
+                assert(spec_folded(a@)[k as int] != lit@[k as int]);
+            }
+            return false;
+        }
+        k += 1;
+    }
+    proof {
+        assert(spec_folded(a@) =~= lit@);
+    }
+    true
+}
+
+/// Whether `s` starts with `p`, letters of either case.
+fn starts_folded(s: &[u8], p: &[u8]) -> (starts: bool)
+    ensures
+        starts == spec_starts_folded(s@, p@),
+{
+    if p.len() > s.len() {
+        return false;
+    }
+    eq_folded(slice_subrange(s, 0, p.len()), p)
+}
+
+/// Whether `w` occurs somewhere in `s`, letters of either case.
+fn contains_folded(s: &[u8], w: &[u8]) -> (found: bool)
+    ensures
+        found == spec_contains_folded(s@, w@),
+{
+    if w.len() > s.len() {
+        return false;
+    }
+    if w.is_empty() {
+        proof {
+            let at: int = 0;
+            assert(spec_folded(s@.subrange(at, at + w@.len())) =~= spec_folded(w@));
+        }
+        return true;
+    }
+    let n = s.len();
+    let last = n - w.len();
+    let mut at: usize = 0;
+    while at <= last
+        invariant
+            w@.len() >= 1,
+            n == s@.len(),
+            last == s@.len() - w@.len(),
+            at <= last + 1,
+            forall|a: int|
+                0 <= a < at ==> #[trigger] spec_folded(s@.subrange(a, a + w@.len())) != spec_folded(
+                    w@,
+                ),
+        decreases last + 1 - at,
+    {
+        if eq_folded(slice_subrange(s, at, at + w.len()), w) {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Where the first `:` of `s` stands, or its length.
+fn first_colon(s: &[u8]) -> (p: usize)
+    ensures
+        p == spec_first_colon(s@),
+{
+    let mut i: usize = 0;
+    while i < s.len() && s[i] != b':'
+        invariant
+            i <= s@.len(),
+            forall|k: int| 0 <= k < i ==> s@[k] != b':',
+        decreases s@.len() - i,
+    {
+        i += 1;
+    }
+    proof {
+        lemma_first_colon(s@);
+    }
+    i
+}
+
+/// The key a word names, letters of either case.
+fn key_named(k: &[u8]) -> (key: Option<Key>)
+    ensures
+        key == spec_key_named(k@),
+{
+    let level: [u8; 5] = [b'l', b'e', b'v', b'e', b'l'];
+    let name: [u8; 4] = [b'n', b'a', b'm', b'e'];
+    let target: [u8; 6] = [b't', b'a', b'r', b'g', b'e', b't'];
+    let acct: [u8; 4] = [b'a', b'c', b'c', b't'];
+    let age: [u8; 3] = [b'a', b'g', b'e'];
+    let since: [u8; 5] = [b's', b'i', b'n', b'c', b'e'];
+    let has: [u8; 3] = [b'h', b'a', b's'];
+    if eq_lit(k, level.as_slice()) {
+        Some(Key::Level)
+    } else if eq_lit(k, name.as_slice()) {
+        Some(Key::Name)
+    } else if eq_lit(k, target.as_slice()) {
+        Some(Key::Target)
+    } else if eq_lit(k, acct.as_slice()) {
+        Some(Key::Acct)
+    } else if eq_lit(k, age.as_slice()) {
+        Some(Key::Age)
+    } else if eq_lit(k, since.as_slice()) {
+        Some(Key::Since)
+    } else if eq_lit(k, has.as_slice()) {
+        Some(Key::Has)
+    } else {
+        None
+    }
+}
+
+/// A term proper split into its key and the place of its first `:`.
+fn split_key(proper: &[u8]) -> (split: Option<(Key, usize)>)
+    ensures
+        match split {
+            Some((key, p)) => p < proper@.len() && spec_split_key(proper@) == Some(
+                (key, proper@.subrange(p + 1, proper@.len() as int)),
+            ),
+            None => spec_split_key(proper@) is None,
+        },
+{
+    let p = first_colon(proper);
+    if p >= proper.len() {
+        return None;
+    }
+    let mut split = None;
+    if let Some(key) = key_named(slice_subrange(proper, 0, p)) {
+        split = Some((key, p));
+    }
+    split
+}
+
+/// The level a value names, letters of either case.
+fn level_named(value: &[u8]) -> (level: Option<Level>)
+    ensures
+        level == spec_level_named(value@),
+{
+    let error: [u8; 5] = [b'e', b'r', b'r', b'o', b'r'];
+    let warn: [u8; 4] = [b'w', b'a', b'r', b'n'];
+    let info: [u8; 4] = [b'i', b'n', b'f', b'o'];
+    let debug: [u8; 5] = [b'd', b'e', b'b', b'u', b'g'];
+    let trace: [u8; 5] = [b't', b'r', b'a', b'c', b'e'];
+    if eq_lit(value, error.as_slice()) {
+        Some(Level::Error)
+    } else if eq_lit(value, warn.as_slice()) {
+        Some(Level::Warn)
+    } else if eq_lit(value, info.as_slice()) {
+        Some(Level::Info)
+    } else if eq_lit(value, debug.as_slice()) {
+        Some(Level::Debug)
+    } else if eq_lit(value, trace.as_slice()) {
+        Some(Level::Trace)
+    } else {
+        None
+    }
+}
+
+/// How many ASCII digits `s` starts with.
+fn leading_digits(s: &[u8]) -> (d: usize)
+    ensures
+        d == spec_leading_digits(s@),
+        d <= s@.len(),
+        forall|k: int| 0 <= k < d ==> spec_is_digit(#[trigger] s@[k]),
+{
+    let mut i: usize = 0;
+    proof {
+        assert(s@.subrange(0, s@.len() as int) =~= s@);
+    }
+    while i < s.len() && is_digit(s[i])
+        invariant
+            i <= s@.len(),
+            forall|k: int| 0 <= k < i ==> spec_is_digit(#[trigger] s@[k]),
+            spec_leading_digits(s@) == i + spec_leading_digits(
+                s@.subrange(i as int, s@.len() as int),
+            ),
+        decreases s@.len() - i,
+    {
+        proof {
+            let rest = s@.subrange(i as int, s@.len() as int);
+            assert(rest[0] == s@[i as int]);
+            assert(rest.drop_first() =~= s@.subrange(i + 1, s@.len() as int));
+        }
+        i += 1;
+    }
+    proof {
+        let rest = s@.subrange(i as int, s@.len() as int);
+        if i < s@.len() {
+            assert(rest[0] == s@[i as int]);
+        }
+    }
+    i
+}
+
+/// The number the first `d` bytes of `s`, all digits, write; `None` when it
+/// exceeds `u64::MAX`.
+fn number(s: &[u8], d: usize) -> (n: Option<u64>)
+    requires
+        d <= s@.len(),
+        forall|k: int| 0 <= k < d ==> spec_is_digit(#[trigger] s@[k]),
+    ensures
+        n matches Some(v) ==> v as nat == spec_number(s@.subrange(0, d as int)),
+        n is None ==> spec_number(s@.subrange(0, d as int)) > u64::MAX,
+{
+    let mut v: u64 = 0;
+    let mut big = false;
+    let mut i: usize = 0;
+    proof {
+        assert(s@.subrange(0, 0).len() == 0);
+    }
+    while i < d
+        invariant
+            i <= d <= s@.len(),
+            forall|k: int| 0 <= k < d ==> spec_is_digit(#[trigger] s@[k]),
+            !big ==> v as nat == spec_number(s@.subrange(0, i as int)),
+            big ==> spec_number(s@.subrange(0, i as int)) > u64::MAX,
+        decreases d - i,
+    {
+        proof {
+            let prefix = s@.subrange(0, i + 1);
+            assert(prefix.drop_last() =~= s@.subrange(0, i as int));
+            assert(prefix.last() == s@[i as int]);
+            assert(spec_is_digit(s@[i as int]));
+        }
+        let digit = s[i] - b'0';
+        if !big {
+            if let Some(tenfold) = v.checked_mul(10) {
+                if let Some(next) = tenfold.checked_add(u64::from(digit)) {
+                    v = next;
+                } else {
+                    big = true;
+                }
+            } else {
+                big = true;
+            }
+        }
+        i += 1;
+    }
+    if big {
+        None
+    } else {
+        Some(v)
+    }
+}
+
+/// The milliseconds in one of `age:`'s units.
+fn unit_ms(b: u8) -> (ms: Option<u64>)
+    ensures
+        ms matches Some(u) ==> (spec_unit_ms(b) == Some(u as nat) && u >= 1000),
+        ms is None ==> spec_unit_ms(b) is None,
+{
+    match b {
+        b's' => Some(1000),
+        b'm' => Some(60_000),
+        b'h' => Some(3_600_000),
+        _ => None,
+    }
+}
+
+/// An `age:` value read.
+fn age(value: &[u8]) -> (test: Result<Test, Problem>)
+    ensures
+        spec_test_view(test) == spec_age(value@),
+{
+    let digits = leading_digits(value);
+    if digits == 0 {
+        return Err(Problem::NotANumber);
+    }
+    if value.len() - 1 != digits {
+        return Err(Problem::BadUnit);
+    }
+    let Some(unit) = unit_ms(value[digits]) else {
+        return Err(Problem::BadUnit);
+    };
+    let Some(n) = number(value, digits) else {
+        proof {
+            lemma_mul_grows(spec_number(value@.subrange(0, digits as int)), unit as nat);
+        }
+        return Err(Problem::TooLarge);
+    };
+    let Some(ms) = n.checked_mul(unit) else {
+        return Err(Problem::TooLarge);
+    };
+    Ok(Test::Age(ms))
+}
+
+/// A `since:` value read.
+fn since(value: &[u8]) -> (test: Result<Test, Problem>)
+    ensures
+        spec_test_view(test) == spec_since(value@),
+{
+    let digits = leading_digits(value);
+    if digits == 0 || digits != value.len() {
+        return Err(Problem::NotANumber);
+    }
+    proof {
+        assert(value@.subrange(0, digits as int) =~= value@);
+    }
+    let Some(n) = number(value, digits) else {
+        return Err(Problem::TooLarge);
+    };
+    Ok(Test::Since(n))
+}
+
+/// What a keyed term with a value that is not empty tests.
+fn value_test(key: Key, value: &[u8]) -> (test: Result<Test, Problem>)
+    ensures
+        spec_test_view(test) == spec_value(key, value@),
+{
+    match key {
+        Key::Level => {
+            if let Some(level) = level_named(value) {
+                Ok(Test::Level(level))
+            } else {
+                Err(Problem::UnknownLevel)
+            }
+        },
+        Key::Name => Ok(Test::Name(slice_to_vec(value))),
+        Key::Target => Ok(Test::Target(slice_to_vec(value))),
+        Key::Acct => {
+            let none: [u8; 4] = [b'n', b'o', b'n', b'e'];
+            if eq_lit(value, none.as_slice()) {
+                Ok(Test::NoAccount)
+            } else {
+                Ok(Test::Account(slice_to_vec(value)))
+            }
+        },
+        Key::Age => age(value),
+        Key::Since => since(value),
+        Key::Has => Ok(Test::Has(slice_to_vec(value))),
+    }
+}
+
+/// How one term of the text reads.
+fn parse_term(word: &[u8]) -> (term: Result<Term, Problem>)
+    ensures
+        spec_term_view(term) == spec_term(word@),
+{
+    let negated = !word.is_empty() && word[0] == b'-';
+    let proper = if negated {
+        slice_subrange(word, 1, word.len())
+    } else {
+        word
+    };
+    proof {
+        if negated {
+            assert(proper@ =~= word@.drop_first());
+        }
+    }
+    if proper.is_empty() {
+        return Err(Problem::LoneMinus);
+    }
+    if let Some((key, p)) = split_key(proper) {
+        let value = slice_subrange(proper, p + 1, proper.len());
+        if value.is_empty() {
+            Err(Problem::EmptyValue)
+        } else {
+            match value_test(key, value) {
+                Ok(test) => Ok(Term { negated, test }),
+                Err(problem) => Err(problem),
+            }
+        }
+    } else {
+        Ok(Term { negated, test: Test::Word(slice_to_vec(proper)) })
+    }
+}
+
+/// The terms of a text, as `spec_words` has them.
+fn split(text: &[u8]) -> (words: Vec<Vec<u8>>)
+    ensures
+        spec_views(words@) == spec_words(text@),
+{
+    let mut words: Vec<Vec<u8>> = Vec::new();
+    let mut cur: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    proof {
+        assert(text@.subrange(0, 0) =~= Seq::<u8>::empty());
+        assert(spec_views(words@) =~= Seq::<Seq<u8>>::empty());
+    }
+    while i < text.len()
+        invariant
+            i <= text@.len(),
+            cur@.len() > 0 <==> (i > 0 && !spec_is_space(text@[i - 1])),
+            cur@.len() == 0 ==> spec_views(words@) == spec_words(text@.subrange(0, i as int)),
+            cur@.len() > 0 ==> spec_views(words@).push(cur@) == spec_words(
+                text@.subrange(0, i as int),
+            ),
+        decreases text@.len() - i,
+    {
+        let b = text[i];
+        let ghost before = spec_views(words@);
+        let ghost now = cur@;
+        proof {
+            let head = text@.subrange(0, i as int);
+            assert(text@.subrange(0, i + 1) =~= head.push(b));
+            lemma_words_step(head, b);
+            if i > 0 {
+                assert(head.last() == text@[i - 1]);
+            }
+        }
+        if is_space(b) {
+            if !cur.is_empty() {
+                words.push(cur);
+                cur = Vec::new();
+                proof {
+                    assert(spec_views(words@) =~= before.push(now));
+                }
+            }
+        } else {
+            cur.push(b);
+            proof {
+                if now.len() > 0 {
+                    assert(before.push(now).update(before.len() as int, now.push(b))
+                        =~= before.push(cur@));
+                } else {
+                    assert(cur@ =~= seq![b]);
+                }
+            }
+        }
+        i += 1;
+    }
+    proof {
+        assert(text@.subrange(0, text@.len() as int) =~= text@);
+    }
+    if !cur.is_empty() {
+        let ghost before = spec_views(words@);
+        let ghost now = cur@;
+        words.push(cur);
+        proof {
+            assert(spec_views(words@) =~= before.push(now));
+        }
+    }
+    words
+}
+
+/// The key of a term that is not negated, when it is a keyed term.
+fn positive_key(word: &[u8]) -> (key: Option<Key>)
+    ensures
+        key == spec_positive_key(word@),
+{
+    if !word.is_empty() && word[0] == b'-' {
+        return None;
+    }
+    let mut key = None;
+    if let Some((k, _)) = split_key(word) {
+        key = Some(k);
+    }
+    key
+}
+
+/// Whether two keys are the same.
+fn same_key(a: Key, b: Key) -> (same: bool)
+    ensures
+        same == (a == b),
+{
+    matches!(
+        (a, b),
+        (Key::Level, Key::Level) | (Key::Name, Key::Name) | (Key::Target, Key::Target) | (
+            Key::Acct,
+            Key::Acct,
+        ) | (Key::Age, Key::Age) | (Key::Since, Key::Since) | (Key::Has, Key::Has)
+    )
+}
+
+/// Whether a key that may be missing is `k`.
+fn is_key(a: Option<Key>, k: Key) -> (same: bool)
+    ensures
+        same == (a == Some(k)),
+{
+    match a {
+        Some(x) => same_key(x, k),
+        None => false,
+    }
+}
+
+/// The text's terms without those that are not negated and have the key
+/// `key`, then `last`, joined with one space between two.
+fn rebuild(text: &[u8], key: Key, last: &[u8]) -> (out: Vec<u8>)
+    ensures
+        out@ == spec_join(spec_without(spec_words(text@), key).push(last@)),
+{
+    let words = split(text);
+    let ghost ws = spec_words(text@);
+    let mut out: Vec<u8> = Vec::new();
+    let mut any = false;
+    let ghost mut kept: Seq<Seq<u8>> = Seq::empty();
+    let mut i: usize = 0;
+    proof {
+        assert(ws.take(0) =~= Seq::<Seq<u8>>::empty());
+    }
+    while i < words.len()
+        invariant
+            spec_views(words@) == ws,
+            i <= words@.len(),
+            kept == spec_without(ws.take(i as int), key),
+            out@ == spec_join(kept),
+            any == (kept.len() > 0),
+        decreases words@.len() - i,
+    {
+        let word = words[i].as_slice();
+        proof {
+            assert(word@ == ws[i as int]);
+            assert(ws.take(i + 1).drop_last() =~= ws.take(i as int));
+            assert(ws.take(i + 1).last() == ws[i as int]);
+        }
+        if !is_key(positive_key(word), key) {
+            proof {
+                lemma_join_push(kept, word@);
+            }
+            let ghost joined = out@;
+            if any {
+                out.push(b' ');
+            }
+            let mut copy = slice_to_vec(word);
+            out.append(&mut copy);
+            proof {
+                if kept.len() > 0 {
+                    assert(out@ =~= joined + seq![0x20u8] + word@);
+                } else {
+                    assert(out@ =~= word@);
+                }
+                kept = kept.push(word@);
+            }
+            any = true;
+        }
+        i += 1;
+    }
+    proof {
+        assert(ws.take(ws.len() as int) =~= ws);
+        lemma_join_push(kept, last@);
+    }
+    let ghost joined = out@;
+    if any {
+        out.push(b' ');
+    }
+    let mut copy = slice_to_vec(last);
+    out.append(&mut copy);
+    proof {
+        if kept.len() > 0 {
+            assert(out@ =~= joined + seq![0x20u8] + last@);
+        } else {
+            assert(out@ =~= last@);
+        }
+    }
+    out
+}
+
+/// A keyed term: `key`, a `:` and `value`.
+fn keyed(key: &[u8], value: &[u8]) -> (word: Vec<u8>)
+    ensures
+        word@ == key@ + seq![b':'] + value@,
+{
+    let mut word = slice_to_vec(key);
+    word.push(b':');
+    let mut rest = slice_to_vec(value);
+    word.append(&mut rest);
+    proof {
+        assert(word@ =~= key@ + seq![b':'] + value@);
+    }
+    word
+}
+
+/// The term `level:<l>`.
+fn level_word(level: Level) -> (word: Vec<u8>)
+    ensures
+        word@ == spec_level_word(level),
+{
+    let key: [u8; 5] = [b'l', b'e', b'v', b'e', b'l'];
+    match level {
+        Level::Error => {
+            let name: [u8; 5] = [b'e', b'r', b'r', b'o', b'r'];
+            keyed(key.as_slice(), name.as_slice())
+        },
+        Level::Warn => {
+            let name: [u8; 4] = [b'w', b'a', b'r', b'n'];
+            keyed(key.as_slice(), name.as_slice())
+        },
+        Level::Info => {
+            let name: [u8; 4] = [b'i', b'n', b'f', b'o'];
+            keyed(key.as_slice(), name.as_slice())
+        },
+        Level::Debug => {
+            let name: [u8; 5] = [b'd', b'e', b'b', b'u', b'g'];
+            keyed(key.as_slice(), name.as_slice())
+        },
+        Level::Trace => {
+            let name: [u8; 5] = [b't', b'r', b'a', b'c', b'e'];
+            keyed(key.as_slice(), name.as_slice())
+        },
+    }
+}
+
+/// Whether some byte of `s` is ASCII whitespace.
+fn has_space(s: &[u8]) -> (found: bool)
+    ensures
+        found == exists|k: int| 0 <= k < s@.len() && spec_is_space(#[trigger] s@[k]),
+{
+    let mut i: usize = 0;
+    while i < s.len()
+        invariant
+            i <= s@.len(),
+            forall|k: int| 0 <= k < i ==> !spec_is_space(#[trigger] s@[k]),
+        decreases s@.len() - i,
+    {
+        if is_space(s[i]) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// How severe a level is.
+fn severity(level: Level) -> (rank: u8)
+    ensures
+        rank as int == spec_severity(level),
+{
+    match level {
+        Level::Error => 0,
+        Level::Warn => 1,
+        Level::Info => 2,
+        Level::Debug => 3,
+        Level::Trace => 4,
+    }
+}
+
+/// The group of a test.
+fn group(test: &Test) -> (key: Option<Key>)
+    ensures
+        key == spec_group(test@),
+{
+    match test {
+        Test::Level(_) => Some(Key::Level),
+        Test::Name(_) => Some(Key::Name),
+        Test::Target(_) => Some(Key::Target),
+        Test::Account(_) | Test::NoAccount => Some(Key::Acct),
+        Test::Age(_) => Some(Key::Age),
+        Test::Since(_) => Some(Key::Since),
+        Test::Has(_) => Some(Key::Has),
+        Test::Word(_) => None,
+    }
+}
+
+/// Whether one of `names` is exactly `f`.
+fn named(names: &[Vec<u8>], f: &[u8]) -> (found: bool)
+    ensures
+        found == spec_named(names@, f@),
+{
+    let mut i: usize = 0;
+    while i < names.len()
+        invariant
+            i <= names@.len(),
+            forall|j: int| 0 <= j < i ==> (#[trigger] names@[j])@ != f@,
+        decreases names@.len() - i,
+    {
+        if bytes_eq(names[i].as_slice(), f) {
+            proof {
+                assert(names@[i as int]@ == f@);
+            }
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether an account's value is an `acct-id`.
+fn in_acct(a: &[u8]) -> (is: bool)
+    ensures
+        is == spec_starts_folded(a@, spec_acct_dash()),
+{
+    let dash: [u8; 5] = [b'a', b'c', b'c', b't', b'-'];
+    starts_folded(a, dash.as_slice())
+}
+
+/// Whether an `acct-id` has the tag `t`.
+fn has_tag(a: &[u8], t: &[u8]) -> (has: bool)
+    ensures
+        has == spec_has_tag(a@, t@),
+{
+    let dash: [u8; 5] = [b'a', b'c', b'c', b't', b'-'];
+    if starts_folded(t, dash.as_slice()) {
+        return starts_folded(a, t);
+    }
+    let mut full = slice_to_vec(dash.as_slice());
+    let mut rest = slice_to_vec(t);
+    full.append(&mut rest);
+    starts_folded(a, full.as_slice())
+}
+
+/// Whether one test holds for a record.
+fn test_holds(test: &Test, shape: &Shape, now: u64) -> (holds: bool)
+    ensures
+        holds == spec_test(test@, *shape, now),
+{
+    match test {
+        Test::Level(level) => severity(shape.level) <= severity(*level),
+        Test::Name(p) => starts_folded(shape.name.as_slice(), p.as_slice()),
+        Test::Target(p) => starts_folded(shape.target.as_slice(), p.as_slice()),
+        Test::Account(t) => {
+            if let Some(a) = &shape.account {
+                in_acct(a.as_slice()) && has_tag(a.as_slice(), t.as_slice())
+            } else {
+                false
+            }
+        },
+        Test::NoAccount => {
+            if let Some(a) = &shape.account {
+                !in_acct(a.as_slice())
+            } else {
+                true
+            }
+        },
+        Test::Age(ms) => now <= shape.time_ms || now - shape.time_ms <= *ms,
+        Test::Since(n) => shape.seq > *n,
+        Test::Has(f) => named(shape.span_fields.as_slice(), f.as_slice()) || named(
+            shape.fields.as_slice(),
+            f.as_slice(),
+        ),
+        Test::Word(w) => contains_folded(shape.name.as_slice(), w.as_slice()) || contains_folded(
+            shape.target.as_slice(),
+            w.as_slice(),
+        ),
+    }
+}
+
+/// Whether some term of the query that is not negated is of group `g` and
+/// holds for the record.
+fn group_holds(terms: &[Term], q: Ghost<Seq<TermModel>>, g: Key, shape: &Shape, now: u64) -> (holds:
+    bool)
+    requires
+        q@.len() == terms@.len(),
+        forall|j: int| 0 <= j < terms@.len() ==> q@[j] == (#[trigger] terms@[j])@,
+    ensures
+        holds == spec_group_holds(q@, g, *shape, now),
+{
+    let mut j: usize = 0;
+    while j < terms.len()
+        invariant
+            q@.len() == terms@.len(),
+            forall|k: int| 0 <= k < terms@.len() ==> q@[k] == (#[trigger] terms@[k])@,
+            j <= terms@.len(),
+            forall|k: int|
+                0 <= k < j ==> !(!(#[trigger] q@[k]).negated && spec_group(q@[k].test) == Some(g)
+                    && spec_test(q@[k].test, *shape, now)),
+        decreases terms@.len() - j,
+    {
+        let term = &terms[j];
+        proof {
+            assert(q@[j as int] == terms@[j as int]@);
+        }
+        if !term.negated && is_key(group(&term.test), g) && test_holds(&term.test, shape, now) {
+            return true;
+        }
+        j += 1;
+    }
+    false
+}
+
 /// Parses a query text. LV-1 to LV-3: the text splits on ASCII whitespace
 /// into terms; each well-formed term goes into the query, in order, and each
 /// malformed one is reported with its place, its text and why, and is
@@ -852,10 +1797,57 @@ pub fn parse(text: &[u8]) -> (parsed: Parsed)
         (forall|k: int| 0 <= k < text@.len() ==> spec_is_space(#[trigger] text@[k])) ==> (
         parsed.query@.len() == 0 && parsed.malformed@.len() == 0),
 {
-    // A stub (D71): the verus-prover writes the body. It parses nothing,
-    // which the contract refuses for any text with a term.
-    let _ = text;
-    Parsed { query: Query { terms: Vec::new() }, malformed: Vec::new() }
+    let words = split(text);
+    let ghost ws = spec_words(text@);
+    let mut terms: Vec<Term> = Vec::new();
+    let mut malformed: Vec<Malformed> = Vec::new();
+    let mut i: usize = 0;
+    proof {
+        assert(terms@.map_values(|term: Term| term@) =~= spec_query_of(ws, 0));
+        assert(malformed@.map_values(|m: Malformed| m@) =~= spec_malformed_of(ws, 0));
+    }
+    while i < words.len()
+        invariant
+            spec_views(words@) == ws,
+            ws == spec_words(text@),
+            i <= words@.len(),
+            terms@.map_values(|term: Term| term@) == spec_query_of(ws, i as int),
+            malformed@.map_values(|m: Malformed| m@) == spec_malformed_of(ws, i as int),
+        decreases words@.len() - i,
+    {
+        let word = words[i].as_slice();
+        let ghost kept = terms@.map_values(|term: Term| term@);
+        let ghost reported = malformed@.map_values(|m: Malformed| m@);
+        proof {
+            assert(word@ == ws[i as int]);
+        }
+        match parse_term(word) {
+            Ok(term) => {
+                let ghost model = term@;
+                terms.push(term);
+                proof {
+                    assert(terms@.map_values(|term: Term| term@) =~= kept.push(model));
+                    assert(malformed@.map_values(|m: Malformed| m@) =~= reported);
+                }
+            },
+            Err(problem) => {
+                let bad = Malformed { term: i, text: slice_to_vec(word), problem };
+                let ghost model = bad@;
+                malformed.push(bad);
+                proof {
+                    assert(malformed@.map_values(|m: Malformed| m@) =~= reported.push(model));
+                    assert(terms@.map_values(|term: Term| term@) =~= kept);
+                }
+            },
+        }
+        i += 1;
+    }
+    proof {
+        if forall|k: int| 0 <= k < text@.len() ==> spec_is_space(#[trigger] text@[k]) {
+            lemma_all_space_no_words(text@);
+        }
+    }
+    Parsed { query: Query { terms }, malformed }
 }
 
 /// Whether a query keeps a record of shape `shape`, at the time `now_ms`
@@ -870,9 +1862,44 @@ pub fn keeps(query: &Query, shape: &Shape, now_ms: u64) -> (kept: bool)
         // LV-4 in literal terms.
         query@.len() == 0 ==> kept,
 {
-    // A stub (D71): the verus-prover writes the body. It keeps every record,
-    // which the contract refuses for a query that a record fails.
-    let _ = (&query.terms, shape, now_ms);
+    let terms = query.terms.as_slice();
+    let ghost q = query@;
+    proof {
+        assert(q.len() == terms@.len());
+        assert forall|j: int| 0 <= j < terms@.len() implies q[j] == (#[trigger] terms@[j])@ by {}
+    }
+    let mut i: usize = 0;
+    while i < terms.len()
+        invariant
+            q == query@,
+            q.len() == terms@.len(),
+            forall|j: int| 0 <= j < terms@.len() ==> q[j] == (#[trigger] terms@[j])@,
+            i <= terms@.len(),
+            forall|j: int|
+                0 <= j < i && !(#[trigger] q[j]).negated ==> match spec_group(q[j].test) {
+                    Some(g) => spec_group_holds(q, g, *shape, now_ms),
+                    None => spec_test(q[j].test, *shape, now_ms),
+                },
+            forall|j: int|
+                0 <= j < i && (#[trigger] q[j]).negated ==> !spec_test(q[j].test, *shape, now_ms),
+        decreases terms@.len() - i,
+    {
+        let term = &terms[i];
+        proof {
+            assert(q[i as int] == terms@[i as int]@);
+        }
+        let holds = if term.negated {
+            !test_holds(&term.test, shape, now_ms)
+        } else if let Some(g) = group(&term.test) {
+            group_holds(terms, Ghost(q), g, shape, now_ms)
+        } else {
+            test_holds(&term.test, shape, now_ms)
+        };
+        if !holds {
+            return false;
+        }
+        i += 1;
+    }
     true
 }
 
@@ -889,10 +1916,12 @@ pub fn with_level(text: &[u8], level: Level) -> (edited: Vec<u8>)
             TermModel { negated: false, test: TestModel::Level(level) },
         ),
 {
-    // A stub (D71): the verus-prover writes the body. The empty text is
-    // never the result, which always holds `level:<l>`.
-    let _ = (text, level);
-    Vec::new()
+    let word = level_word(level);
+    proof {
+        lemma_level_word(level);
+        lemma_edit_query(text@, Key::Level, word@);
+    }
+    rebuild(text, Key::Level, word.as_slice())
 }
 
 /// The text with its account set: LV-15. Every `acct:` term that is not
@@ -922,11 +1951,16 @@ pub fn with_account(text: &[u8], tag: &[u8]) -> (edited: Option<Vec<u8>>)
             },
         ),
 {
-    // A stub (D71): the verus-prover writes the body. It refuses every tag,
-    // which the contract allows only for an empty tag or one with
-    // whitespace.
-    let _ = (text, tag);
-    None
+    if tag.is_empty() || has_space(tag) {
+        return None;
+    }
+    let acct: [u8; 4] = [b'a', b'c', b'c', b't'];
+    let word = keyed(acct.as_slice(), tag);
+    proof {
+        lemma_acct_word(tag@);
+        lemma_edit_query(text@, Key::Acct, word@);
+    }
+    Some(rebuild(text, Key::Acct, word.as_slice()))
 }
 
 // The property lemmas. Each states a rule apart from the spec function the
@@ -949,6 +1983,21 @@ pub proof fn lemma_lv1_terms_are_the_runs(text: Seq<u8>)
             ),
         spec_flat(spec_words(text)) == spec_unspaced(text),
 {
+    let starts = lemma_runs(text);
+    let ws = spec_words(text);
+    assert forall|i: int| 0 <= i < ws.len() implies (#[trigger] ws[i]).len() > 0 by {
+        assert(spec_good_word(ws[i]));
+    }
+    assert forall|i: int, k: int| 0 <= i < ws.len() && 0 <= k < ws[i].len() implies !spec_is_space(
+        #[trigger] ws[i][k],
+    ) by {
+        assert(spec_good_word(ws[i]));
+    }
+    assert forall|i: int| 0 <= i < ws.len() implies spec_stands_alone(text, #[trigger] ws[i]) by {
+        assert(spec_run_at(text, ws[i], starts[i]));
+        assert(text.subrange(starts[i], starts[i] + ws[i].len()) == ws[i]);
+    }
+    lemma_flat_unspaced(text);
 }
 
 /// LV-1, second statement: terms that are not empty and hold no whitespace,
@@ -964,6 +2013,12 @@ pub proof fn lemma_lv1_join_splits_back(words: Seq<Seq<u8>>)
     ensures
         spec_words(spec_join(words)) == words,
 {
+    assert forall|i: int| 0 <= i < words.len() implies spec_good_word(#[trigger] words[i]) by {
+        assert forall|k: int| 0 <= k < words[i].len() implies !spec_is_space(
+            #[trigger] words[i][k],
+        ) by {}
+    }
+    lemma_join_back(words);
 }
 
 /// LV-1, worked examples: whitespace alone has no term; runs of whitespace
@@ -979,6 +2034,13 @@ pub proof fn lemma_lv1_examples()
         ],
         spec_words(seq![b'a', 0x0bu8, b'b']) == seq![seq![b'a', 0x0bu8, b'b']],
 {
+    assert(spec_words(seq![0x20u8, 0x09u8]) == Seq::<Seq<u8>>::empty()) by (compute);
+    assert(spec_words(seq![b'a', 0x0cu8, b'b']) == seq![seq![b'a'], seq![b'b']]) by (compute);
+    assert(spec_words(seq![0x20u8, b'a', 0x09u8, 0x0du8, b'b', b'c', 0x0au8]) == seq![
+        seq![b'a'],
+        seq![b'b', b'c'],
+    ]) by (compute);
+    assert(spec_words(seq![b'a', 0x0bu8, b'b']) == seq![seq![b'a', 0x0bu8, b'b']]) by (compute);
 }
 
 /// LV-2, worked examples of terms that are not numbers: a `-` alone, the
@@ -1063,6 +2125,72 @@ pub proof fn lemma_lv2_terms_in_values()
             TermModel { negated: false, test: TestModel::Has(seq![b'E', b'r', b'r']) },
         ),
 {
+    assert(spec_term(seq![b'-']) == Err::<TermModel, Problem>(Problem::LoneMinus)) by (compute);
+    assert(spec_term(seq![b'l', b'e', b'v', b'e', b'l', b':', b'e', b'r', b'r', b'o', b'r'])
+        == Ok::<TermModel, Problem>(
+        TermModel { negated: false, test: TestModel::Level(Level::Error) },
+    )) by (compute);
+    assert(spec_term(seq![b'l', b'e', b'v', b'e', b'l', b':', b'w', b'a', b'r', b'n']) == Ok::<
+        TermModel,
+        Problem,
+    >(TermModel { negated: false, test: TestModel::Level(Level::Warn) })) by (compute);
+    assert(spec_term(seq![b'l', b'e', b'v', b'e', b'l', b':', b'i', b'n', b'f', b'o']) == Ok::<
+        TermModel,
+        Problem,
+    >(TermModel { negated: false, test: TestModel::Level(Level::Info) })) by (compute);
+    assert(spec_term(seq![b'l', b'e', b'v', b'e', b'l', b':', b'd', b'e', b'b', b'u', b'g'])
+        == Ok::<TermModel, Problem>(
+        TermModel { negated: false, test: TestModel::Level(Level::Debug) },
+    )) by (compute);
+    assert(spec_term(seq![b'l', b'e', b'v', b'e', b'l', b':', b't', b'r', b'a', b'c', b'e'])
+        == Ok::<TermModel, Problem>(
+        TermModel { negated: false, test: TestModel::Level(Level::Trace) },
+    )) by (compute);
+    assert(spec_term(seq![b'n', b'm', b'a', b'e', b':', b'n', b'e', b't', b'.']) == Ok::<
+        TermModel,
+        Problem,
+    >(
+        TermModel {
+            negated: false,
+            test: TestModel::Word(seq![b'n', b'm', b'a', b'e', b':', b'n', b'e', b't', b'.']),
+        },
+    )) by (compute);
+    assert(spec_term(seq![b'L', b'E', b'V', b'E', b'L', b':', b'W', b'a', b'r', b'n']) == Ok::<
+        TermModel,
+        Problem,
+    >(TermModel { negated: false, test: TestModel::Level(Level::Warn) })) by (compute);
+    assert(spec_term(
+        seq![b'l', b'e', b'v', b'e', b'l', b':', b'w', b'a', b'r', b'n', b'i', b'n', b'g'],
+    ) == Err::<TermModel, Problem>(Problem::UnknownLevel)) by (compute);
+    assert(spec_term(seq![b'-', b'n', b'a', b'm', b'e', b':', b'a']) == Ok::<TermModel, Problem>(
+        TermModel { negated: true, test: TestModel::Name(seq![b'a']) },
+    )) by (compute);
+    assert(spec_term(seq![b'n', b'a', b'm', b'e', b':']) == Err::<TermModel, Problem>(
+        Problem::EmptyValue,
+    )) by (compute);
+    assert(spec_term(seq![b'x', b':', b'y']) == Ok::<TermModel, Problem>(
+        TermModel { negated: false, test: TestModel::Word(seq![b'x', b':', b'y']) },
+    )) by (compute);
+    assert(spec_term(seq![b'a', b':', b':', b'b']) == Ok::<TermModel, Problem>(
+        TermModel { negated: false, test: TestModel::Word(seq![b'a', b':', b':', b'b']) },
+    )) by (compute);
+    assert(spec_term(seq![b't', b'a', b'r', b'g', b'e', b't', b':', b'a', b':', b':', b'b'])
+        == Ok::<TermModel, Problem>(
+        TermModel { negated: false, test: TestModel::Target(seq![b'a', b':', b':', b'b']) },
+    )) by (compute);
+    assert(spec_term(seq![b'-', b'-', b'x']) == Ok::<TermModel, Problem>(
+        TermModel { negated: true, test: TestModel::Word(seq![b'-', b'x']) },
+    )) by (compute);
+    assert(spec_term(seq![b'a', b'c', b'c', b't', b':', b'N', b'O', b'N', b'E']) == Ok::<
+        TermModel,
+        Problem,
+    >(TermModel { negated: false, test: TestModel::NoAccount })) by (compute);
+    assert(spec_term(seq![b'a', b'c', b'c', b't', b':', b'3', b'F']) == Ok::<TermModel, Problem>(
+        TermModel { negated: false, test: TestModel::Account(seq![b'3', b'F']) },
+    )) by (compute);
+    assert(spec_term(seq![b'h', b'a', b's', b':', b'E', b'r', b'r']) == Ok::<TermModel, Problem>(
+        TermModel { negated: false, test: TestModel::Has(seq![b'E', b'r', b'r']) },
+    )) by (compute);
 }
 
 /// LV-2, worked examples of `age:` and `since:`, the largest values
@@ -1206,6 +2334,141 @@ pub proof fn lemma_lv2_numbers_in_values()
             ],
         ) == Err::<TermModel, Problem>(Problem::TooLarge),
 {
+    assert(spec_term(seq![b'a', b'g', b'e', b':', b'5', b'm']) == Ok::<TermModel, Problem>(
+        TermModel { negated: false, test: TestModel::Age(300_000) },
+    )) by (compute);
+    assert(spec_term(seq![b'a', b'g', b'e', b':', b'0', b'5', b's']) == Ok::<TermModel, Problem>(
+        TermModel { negated: false, test: TestModel::Age(5_000) },
+    )) by (compute);
+    assert(spec_term(seq![b'a', b'g', b'e', b':', b'5']) == Err::<TermModel, Problem>(
+        Problem::BadUnit,
+    )) by (compute);
+    assert(spec_term(seq![b'a', b'g', b'e', b':', b'5', b'M']) == Err::<TermModel, Problem>(
+        Problem::BadUnit,
+    )) by (compute);
+    assert(spec_term(seq![b'a', b'g', b'e', b':', b'5', b'm', b'm']) == Err::<TermModel, Problem>(
+        Problem::BadUnit,
+    )) by (compute);
+    assert(spec_term(seq![b'a', b'g', b'e', b':', b'm']) == Err::<TermModel, Problem>(
+        Problem::NotANumber,
+    )) by (compute);
+    assert(spec_term(seq![b'a', b'g', b'e', b':', b'x', b'5', b'm']) == Err::<TermModel, Problem>(
+        Problem::NotANumber,
+    )) by (compute);
+    assert(spec_term(
+        seq![
+            b'a',
+            b'g',
+            b'e',
+            b':',
+            b'5',
+            b'1',
+            b'2',
+            b'4',
+            b'0',
+            b'9',
+            b'5',
+            b'5',
+            b'7',
+            b'6',
+            b'0',
+            b'3',
+            b'0',
+            b'h',
+        ],
+    ) == Ok::<TermModel, Problem>(
+        TermModel { negated: false, test: TestModel::Age(18_446_744_073_708_000_000) },
+    )) by (compute);
+    assert(spec_term(
+        seq![
+            b'a',
+            b'g',
+            b'e',
+            b':',
+            b'5',
+            b'1',
+            b'2',
+            b'4',
+            b'0',
+            b'9',
+            b'5',
+            b'5',
+            b'7',
+            b'6',
+            b'0',
+            b'3',
+            b'1',
+            b'h',
+        ],
+    ) == Err::<TermModel, Problem>(Problem::TooLarge)) by (compute);
+    assert(spec_term(seq![b's', b'i', b'n', b'c', b'e', b':', b'7']) == Ok::<TermModel, Problem>(
+        TermModel { negated: false, test: TestModel::Since(7) },
+    )) by (compute);
+    assert(spec_term(seq![b's', b'i', b'n', b'c', b'e', b':', b'7', b'a']) == Err::<
+        TermModel,
+        Problem,
+    >(Problem::NotANumber)) by (compute);
+    assert(spec_term(
+        seq![
+            b's',
+            b'i',
+            b'n',
+            b'c',
+            b'e',
+            b':',
+            b'1',
+            b'8',
+            b'4',
+            b'4',
+            b'6',
+            b'7',
+            b'4',
+            b'4',
+            b'0',
+            b'7',
+            b'3',
+            b'7',
+            b'0',
+            b'9',
+            b'5',
+            b'5',
+            b'1',
+            b'6',
+            b'1',
+            b'5',
+        ],
+    ) == Ok::<TermModel, Problem>(TermModel { negated: false, test: TestModel::Since(u64::MAX) }))
+        by (compute);
+    assert(spec_term(
+        seq![
+            b's',
+            b'i',
+            b'n',
+            b'c',
+            b'e',
+            b':',
+            b'1',
+            b'8',
+            b'4',
+            b'4',
+            b'6',
+            b'7',
+            b'4',
+            b'4',
+            b'0',
+            b'7',
+            b'3',
+            b'7',
+            b'0',
+            b'9',
+            b'5',
+            b'5',
+            b'1',
+            b'6',
+            b'1',
+            b'6',
+        ],
+    ) == Err::<TermModel, Problem>(Problem::TooLarge)) by (compute);
 }
 
 /// LV-3, second statement: every term of the text is either in the query or
@@ -1235,6 +2498,8 @@ pub proof fn lemma_lv3_each_term_kept_or_reported(text: Seq<u8>)
                 0 <= i < spec_words(text).len() && (#[trigger] spec_term(spec_words(text)[i]))
                     == Ok::<TermModel, Problem>(t),
 {
+    let ws = spec_words(text);
+    lemma_lv3_of(ws, ws.len() as int);
 }
 
 /// LV-3, worked examples: `level:x y -` keeps the bare word `y` and
@@ -1268,6 +2533,32 @@ pub proof fn lemma_lv3_example()
             },
         ],
 {
+    assert(spec_query(seq![b'l', b'e', b'v', b'e', b'l', b':', b'x', 0x20u8, b'y', 0x20u8, b'-'])
+        == seq![TermModel { negated: false, test: TestModel::Word(seq![b'y']) }]) by (compute);
+    assert(spec_malformed(
+        seq![b'l', b'e', b'v', b'e', b'l', b':', b'x', 0x20u8, b'y', 0x20u8, b'-'],
+    ) == seq![
+        MalformedModel {
+            term: 0,
+            text: seq![b'l', b'e', b'v', b'e', b'l', b':', b'x'],
+            problem: Problem::UnknownLevel,
+        },
+        MalformedModel { term: 2, text: seq![b'-'], problem: Problem::LoneMinus },
+    ]) by (compute);
+    assert(spec_query(seq![b'x', 0x20u8, b'l', b'e', b'v', b'e', b'l', b':', b'y', 0x20u8, b'z'])
+        == seq![
+        TermModel { negated: false, test: TestModel::Word(seq![b'x']) },
+        TermModel { negated: false, test: TestModel::Word(seq![b'z']) },
+    ]) by (compute);
+    assert(spec_malformed(
+        seq![b'x', 0x20u8, b'l', b'e', b'v', b'e', b'l', b':', b'y', 0x20u8, b'z'],
+    ) == seq![
+        MalformedModel {
+            term: 1,
+            text: seq![b'l', b'e', b'v', b'e', b'l', b':', b'y'],
+            problem: Problem::UnknownLevel,
+        },
+    ]) by (compute);
 }
 
 /// LV-4, second statement: a text whose terms are all malformed, or that has
@@ -1280,6 +2571,15 @@ pub proof fn lemma_lv4_no_term_keeps_everything(text: Seq<u8>, s: Shape, now: u6
         spec_query(text).len() == 0,
         spec_keeps(spec_query(text), s, now),
 {
+    let ws = spec_words(text);
+    lemma_lv3_of(ws, ws.len() as int);
+    let q = spec_query(text);
+    if q.len() > 0 {
+        assert(q.contains(q[0]));
+        let i = choose|i: int|
+            0 <= i < ws.len() && (#[trigger] spec_term(ws[i])) == Ok::<TermModel, Problem>(q[0]);
+        assert(spec_term(ws[i]) is Err);
+    }
 }
 
 /// LV-5, second statement, level by level: `level:<l>` keeps exactly the
@@ -1294,6 +2594,11 @@ pub proof fn lemma_lv5_level_keeps_at_or_above(s: Shape, now: u64)
         spec_keeps(spec_only(TestModel::Level(Level::Debug)), s, now) <==> s.level != Level::Trace,
         spec_keeps(spec_only(TestModel::Level(Level::Trace)), s, now),
 {
+    lemma_only(TestModel::Level(Level::Error), s, now);
+    lemma_only(TestModel::Level(Level::Warn), s, now);
+    lemma_only(TestModel::Level(Level::Info), s, now);
+    lemma_only(TestModel::Level(Level::Debug), s, now);
+    lemma_only(TestModel::Level(Level::Trace), s, now);
 }
 
 /// LV-6, second statement: `name:<p>` and `target:<p>` keep exactly the
@@ -1303,6 +2608,10 @@ pub proof fn lemma_lv6_prefixes(s: Shape, now: u64, p: Seq<u8>)
         spec_keeps(spec_only(TestModel::Name(p)), s, now) <==> spec_starts_letters(s.name@, p),
         spec_keeps(spec_only(TestModel::Target(p)), s, now) <==> spec_starts_letters(s.target@, p),
 {
+    lemma_only(TestModel::Name(p), s, now);
+    lemma_only(TestModel::Target(p), s, now);
+    lemma_starts(s.name@, p);
+    lemma_starts(s.target@, p);
 }
 
 /// LV-6 and LV-10, worked examples on a record named `ab.cd` with the target
@@ -1323,6 +2632,41 @@ pub proof fn lemma_lv6_lv10_examples(s: Shape, now: u64)
         !spec_keeps(spec_only(TestModel::Word(seq![b'd', b'x'])), s, now),
         !spec_keeps(spec_only(TestModel::Word(seq![b'a', b'd'])), s, now),
 {
+    lemma_only(TestModel::Name(seq![b'A', b'B']), s, now);
+    assert(spec_starts_folded(seq![b'a', b'b', b'.', b'c', b'd'], seq![b'A', b'B'])) by (compute);
+    lemma_only(TestModel::Name(seq![b'b']), s, now);
+    assert(!spec_starts_folded(seq![b'a', b'b', b'.', b'c', b'd'], seq![b'b'])) by (compute);
+    lemma_only(TestModel::Name(seq![b'a', b'b', b'.', b'c', b'd', b'e']), s, now);
+    assert(!spec_starts_folded(
+        seq![b'a', b'b', b'.', b'c', b'd'],
+        seq![b'a', b'b', b'.', b'c', b'd', b'e'],
+    )) by (compute);
+    lemma_only(TestModel::Target(seq![b'X', b':', b':']), s, now);
+    assert(spec_starts_folded(seq![b'x', b':', b':', b'y'], seq![b'X', b':', b':'])) by (compute);
+    lemma_only(TestModel::Target(seq![b'y']), s, now);
+    assert(!spec_starts_folded(seq![b'x', b':', b':', b'y'], seq![b'y'])) by (compute);
+    lemma_only(TestModel::Word(seq![b'B', b'.', b'C']), s, now);
+    lemma_contains_found(s.name@, seq![b'B', b'.', b'C']);
+    assert(spec_found_from(seq![b'a', b'b', b'.', b'c', b'd'], seq![b'B', b'.', b'C'], 0))
+        by (compute);
+    lemma_only(TestModel::Word(seq![b':', b'y']), s, now);
+    lemma_contains_found(s.target@, seq![b':', b'y']);
+    assert(spec_found_from(seq![b'x', b':', b':', b'y'], seq![b':', b'y'], 0)) by (compute);
+    lemma_only(TestModel::Word(seq![b'a', b'x']), s, now);
+    lemma_contains_found(s.name@, seq![b'a', b'x']);
+    lemma_contains_found(s.target@, seq![b'a', b'x']);
+    assert(!spec_found_from(seq![b'a', b'b', b'.', b'c', b'd'], seq![b'a', b'x'], 0)) by (compute);
+    assert(!spec_found_from(seq![b'x', b':', b':', b'y'], seq![b'a', b'x'], 0)) by (compute);
+    lemma_only(TestModel::Word(seq![b'd', b'x']), s, now);
+    lemma_contains_found(s.name@, seq![b'd', b'x']);
+    lemma_contains_found(s.target@, seq![b'd', b'x']);
+    assert(!spec_found_from(seq![b'a', b'b', b'.', b'c', b'd'], seq![b'd', b'x'], 0)) by (compute);
+    assert(!spec_found_from(seq![b'x', b':', b':', b'y'], seq![b'd', b'x'], 0)) by (compute);
+    lemma_only(TestModel::Word(seq![b'a', b'd']), s, now);
+    lemma_contains_found(s.name@, seq![b'a', b'd']);
+    lemma_contains_found(s.target@, seq![b'a', b'd']);
+    assert(!spec_found_from(seq![b'a', b'b', b'.', b'c', b'd'], seq![b'a', b'd'], 0)) by (compute);
+    assert(!spec_found_from(seq![b'x', b':', b':', b'y'], seq![b'a', b'd'], 0)) by (compute);
 }
 
 /// LV-7, second statement: `acct:<t>` keeps exactly the records in an
@@ -1342,6 +2686,16 @@ pub proof fn lemma_lv7_accounts(s: Shape, now: u64, t: Seq<u8>)
         spec_keeps(spec_only(TestModel::NoAccount), s, now) <==> !(s.account matches Some(a)
             && spec_starts_letters(a@, seq![b'a', b'c', b'c', b't', b'-'])),
 {
+    lemma_only(TestModel::Account(t), s, now);
+    lemma_only(TestModel::NoAccount, s, now);
+    let dash = seq![b'a', b'c', b'c', b't', b'-'];
+    assert(spec_acct_dash() == dash);
+    lemma_starts(t, dash);
+    if let Some(a) = s.account {
+        lemma_starts(a@, dash);
+        lemma_starts(a@, t);
+        lemma_starts(a@, dash + t);
+    }
 }
 
 /// LV-7, worked examples: a record in the account `acct-3F2a`, one in no
@@ -1385,6 +2739,50 @@ pub proof fn lemma_lv7_examples(inside: Shape, outside: Shape, stranger: Shape, 
         !spec_keeps(spec_only(TestModel::Account(seq![b'3', b'f'])), stranger, now),
         spec_keeps(spec_only(TestModel::NoAccount), stranger, now),
 {
+    assert(spec_starts_folded(
+        seq![b'a', b'c', b'c', b't', b'-', b'3', b'F', b'2', b'a'],
+        spec_acct_dash(),
+    )) by (compute);
+    assert(!spec_starts_folded(seq![b'x', b'y', b'-', b'3', b'f'], spec_acct_dash())) by (compute);
+    assert(spec_has_tag(
+        seq![b'a', b'c', b'c', b't', b'-', b'3', b'F', b'2', b'a'],
+        seq![b'3', b'f', b'2', b'a'],
+    )) by (compute);
+    assert(spec_has_tag(
+        seq![b'a', b'c', b'c', b't', b'-', b'3', b'F', b'2', b'a'],
+        seq![b'A', b'C', b'C', b'T', b'-', b'3', b'f'],
+    )) by (compute);
+    assert(spec_has_tag(
+        seq![b'a', b'c', b'c', b't', b'-', b'3', b'F', b'2', b'a'],
+        seq![b'a', b'c', b'c', b't', b'-'],
+    )) by (compute);
+    assert(!spec_has_tag(seq![b'a', b'c', b'c', b't', b'-', b'3', b'F', b'2', b'a'], seq![b'a']))
+        by (compute);
+    assert(!spec_has_tag(
+        seq![b'a', b'c', b'c', b't', b'-', b'3', b'F', b'2', b'a'],
+        seq![b'a', b'c', b'c'],
+    )) by (compute);
+    assert(!spec_has_tag(
+        seq![b'a', b'c', b'c', b't', b'-', b'3', b'F', b'2', b'a'],
+        seq![b'2', b'a'],
+    )) by (compute);
+    lemma_only(TestModel::Account(seq![b'3', b'f', b'2', b'a']), inside, now);
+    lemma_only(TestModel::Account(seq![b'A', b'C', b'C', b'T', b'-', b'3', b'f']), inside, now);
+    lemma_only(TestModel::Account(seq![b'a', b'c', b'c', b't', b'-']), inside, now);
+    lemma_only(TestModel::Account(seq![b'a']), inside, now);
+    lemma_only(TestModel::Account(seq![b'a', b'c', b'c']), inside, now);
+    lemma_only(TestModel::Account(seq![b'2', b'a']), inside, now);
+    lemma_only(TestModel::NoAccount, inside, now);
+    lemma_only(TestModel::Account(seq![b'3', b'f']), outside, now);
+    lemma_only(TestModel::NoAccount, outside, now);
+    lemma_keeps_one(
+        TermModel { negated: true, test: TestModel::Account(seq![b'3', b'f']) },
+        outside,
+        now,
+    );
+    lemma_only(TestModel::Account(seq![b'x']), stranger, now);
+    lemma_only(TestModel::Account(seq![b'3', b'f']), stranger, now);
+    lemma_only(TestModel::NoAccount, stranger, now);
 }
 
 /// LV-8, worked examples: a record of time 1000 and sequence number 5, the
@@ -1404,6 +2802,13 @@ pub proof fn lemma_lv8_examples(s: Shape, last: Shape)
         spec_keeps(spec_only(TestModel::Since(4)), s, 6000),
         !spec_keeps(spec_only(TestModel::Since(5)), s, 6000),
 {
+    lemma_only(TestModel::Age(5000), s, 6000);
+    lemma_only(TestModel::Age(4999), s, 6000);
+    lemma_only(TestModel::Age(0), s, 500);
+    lemma_only(TestModel::Age(u64::MAX), last, u64::MAX);
+    lemma_only(TestModel::Age(0), last, u64::MAX);
+    lemma_only(TestModel::Since(4), s, 6000);
+    lemma_only(TestModel::Since(5), s, 6000);
 }
 
 /// LV-8, second statement in values: `age:` keeps a record exactly when it
@@ -1413,6 +2818,8 @@ pub proof fn lemma_lv8_age_and_since(s: Shape, now: u64, ms: u64, n: u64)
         spec_keeps(spec_only(TestModel::Age(ms)), s, now) <==> now - s.time_ms <= ms,
         spec_keeps(spec_only(TestModel::Since(n)), s, now) <==> n < s.seq,
 {
+    lemma_only(TestModel::Age(ms), s, now);
+    lemma_only(TestModel::Since(n), s, now);
 }
 
 /// LV-9, worked examples: a record with the span field `acct` and the field
@@ -1429,6 +2836,16 @@ pub proof fn lemma_lv9_examples(s: Shape, now: u64)
         !spec_keeps(spec_only(TestModel::Has(seq![b'e', b'r', b'r', b'o', b'r'])), s, now),
         !spec_keeps(spec_only(TestModel::Has(seq![b'E', b'r', b'r'])), s, now),
 {
+    lemma_only(TestModel::Has(seq![b'a', b'c', b'c', b't']), s, now);
+    lemma_only(TestModel::Has(seq![b'E', b'r', b'r', b'o', b'r']), s, now);
+    lemma_only(TestModel::Has(seq![b'e', b'r', b'r', b'o', b'r']), s, now);
+    lemma_only(TestModel::Has(seq![b'E', b'r', b'r']), s, now);
+    assert(s.span_fields@[0]@ == seq![b'a', b'c', b'c', b't']);
+    assert(s.fields@[0]@ == seq![b'E', b'r', b'r', b'o', b'r']);
+    assert(s.span_fields@[0]@.len() == 4);
+    assert(s.fields@[0]@.len() == 5);
+    assert(seq![b'E', b'r', b'r'].len() == 3);
+    assert(seq![b'E', b'r', b'r', b'o', b'r'][0] != seq![b'e', b'r', b'r', b'o', b'r'][0]);
 }
 
 /// LV-10, second statement: a bare word keeps exactly the records where it
@@ -1439,6 +2856,9 @@ pub proof fn lemma_lv10_a_word_by_bytes(s: Shape, now: u64, w: Seq<u8>)
         spec_keeps(spec_only(TestModel::Word(w)), s, now) <==> (spec_occurs_letters(s.name@, w)
             || spec_occurs_letters(s.target@, w)),
 {
+    lemma_only(TestModel::Word(w), s, now);
+    lemma_contains_letters(s.name@, w);
+    lemma_contains_letters(s.target@, w);
 }
 
 /// LV-11, second statement in literal cases: the empty query keeps every
@@ -1467,6 +2887,8 @@ pub proof fn lemma_lv11_combinations(a: TermModel, b: TermModel, s: Shape, now: 
         !a.negated && b.negated ==> (spec_keeps(seq![a, b], s, now) <==> (spec_test(a.test, s, now)
             && !spec_test(b.test, s, now))),
 {
+    lemma_keeps_one(a, s, now);
+    lemma_keeps_two(seq![a, b], a, b, s, now);
 }
 
 /// LV-11, second statement written out by key, apart from `spec_group`: two
@@ -1701,6 +3123,8 @@ pub proof fn lemma_lv11_order_does_not_matter(
     ensures
         spec_keeps(q, s, now) == spec_keeps(r, s, now),
 {
+    lemma_keeps_same_items(q, r, s, now);
+    lemma_keeps_same_items(r, q, s, now);
 }
 
 /// LV-11, second statement as a relation: a term that is not negated, put
@@ -1725,6 +3149,79 @@ pub proof fn lemma_lv11_a_positive_term(q: Seq<TermModel>, t: TermModel, i: int,
                 t.test,
             )) ==> (spec_keeps(q, s, now) ==> spec_keeps(q.insert(i, t), s, now)),
 {
+    let p = q.push(t);
+    lemma_insert_items(q, t, i);
+    lemma_keeps_same_items(q.insert(i, t), p, s, now);
+    lemma_keeps_same_items(p, q.insert(i, t), s, now);
+    lemma_keeps_by_terms(q, s, now);
+    lemma_keeps_by_terms(p, s, now);
+    assert(p[q.len() as int] == t);
+    assert forall|k: int| 0 <= k < q.len() implies #[trigger] p[k] == q[k] by {}
+    assert forall|g: Key| #[trigger]
+        spec_group_holds(p, g, s, now) == (spec_group_holds(q, g, s, now) || (spec_group(t.test)
+            == Some(g) && spec_test(t.test, s, now))) by {
+        lemma_group_holds_push(q, t, g, s, now);
+    }
+    if spec_group(t.test) is None || forall|j: int|
+        0 <= j < q.len() && !(#[trigger] q[j]).negated ==> spec_group(q[j].test) != spec_group(
+            t.test,
+        ) {
+        if let Some(g) = spec_group(t.test) {
+            if spec_group_holds(q, g, s, now) {
+                let j = choose|j: int|
+                    0 <= j < q.len() && !(#[trigger] q[j]).negated && spec_group(q[j].test) == Some(
+                        g,
+                    ) && spec_test(q[j].test, s, now);
+                assert(spec_group(q[j].test) != spec_group(t.test));
+            }
+        }
+        assert forall|k: int| 0 <= k < q.len() implies spec_holds_in(p, #[trigger] q[k], s, now)
+            == spec_holds_in(q, q[k], s, now) by {}
+        if spec_keeps(p, s, now) {
+            assert(spec_holds_in(p, p[q.len() as int], s, now));
+            assert forall|k: int| 0 <= k < q.len() implies spec_holds_in(
+                q,
+                #[trigger] q[k],
+                s,
+                now,
+            ) by {
+                assert(spec_holds_in(p, p[k], s, now));
+            }
+        }
+        if spec_keeps(q, s, now) && spec_test(t.test, s, now) {
+            assert forall|k: int| 0 <= k < p.len() implies spec_holds_in(
+                p,
+                #[trigger] p[k],
+                s,
+                now,
+            ) by {
+                if k < q.len() {
+                    assert(spec_holds_in(q, q[k], s, now));
+                }
+            }
+        }
+    }
+    if spec_group(t.test) is Some && exists|j: int|
+        0 <= j < q.len() && !(#[trigger] q[j]).negated && spec_group(q[j].test) == spec_group(
+            t.test,
+        ) {
+        if spec_keeps(q, s, now) {
+            let j = choose|j: int|
+                0 <= j < q.len() && !(#[trigger] q[j]).negated && spec_group(q[j].test)
+                    == spec_group(t.test);
+            assert(spec_holds_in(q, q[j], s, now));
+            assert forall|k: int| 0 <= k < p.len() implies spec_holds_in(
+                p,
+                #[trigger] p[k],
+                s,
+                now,
+            ) by {
+                if k < q.len() {
+                    assert(spec_holds_in(q, q[k], s, now));
+                }
+            }
+        }
+    }
 }
 
 /// LV-12: a negated term, put anywhere in any query, never widens it: the
@@ -1748,6 +3245,43 @@ pub proof fn lemma_lv12_a_negated_term_never_widens(
             now,
         )),
 {
+    let p = q.push(t);
+    lemma_insert_items(q, t, i);
+    lemma_keeps_same_items(q.insert(i, t), p, s, now);
+    lemma_keeps_same_items(p, q.insert(i, t), s, now);
+    lemma_keeps_by_terms(q, s, now);
+    lemma_keeps_by_terms(p, s, now);
+    assert(p[q.len() as int] == t);
+    assert forall|k: int| 0 <= k < q.len() implies #[trigger] p[k] == q[k] by {}
+    assert forall|g: Key| #[trigger]
+        spec_group_holds(p, g, s, now) == spec_group_holds(q, g, s, now) by {
+        lemma_group_holds_push(q, t, g, s, now);
+    }
+    assert forall|k: int| 0 <= k < q.len() implies spec_holds_in(p, #[trigger] q[k], s, now)
+        == spec_holds_in(q, q[k], s, now) by {}
+    if spec_keeps(p, s, now) {
+        assert(spec_holds_in(p, p[q.len() as int], s, now));
+        assert forall|k: int| 0 <= k < q.len() implies spec_holds_in(
+            q,
+            #[trigger] q[k],
+            s,
+            now,
+        ) by {
+            assert(spec_holds_in(p, p[k], s, now));
+        }
+    }
+    if spec_keeps(q, s, now) && !spec_test(t.test, s, now) {
+        assert forall|k: int| 0 <= k < p.len() implies spec_holds_in(
+            p,
+            #[trigger] p[k],
+            s,
+            now,
+        ) by {
+            if k < q.len() {
+                assert(spec_holds_in(q, q[k], s, now));
+            }
+        }
+    }
 }
 
 /// LV-13: the account is read only by `acct:` terms. Two records of one
@@ -1772,6 +3306,37 @@ pub proof fn lemma_lv13_the_account_only_through_acct(
     ensures
         spec_keeps(q, s, now) == spec_keeps(q, other, now),
 {
+    assert forall|x: TestModel| spec_group(x) != Some(Key::Acct) implies #[trigger] spec_test(
+        x,
+        s,
+        now,
+    ) == spec_test(x, other, now) by {
+        if let TestModel::Has(f) = x {
+            lemma_named_same(s.span_fields@, other.span_fields@, f);
+            lemma_named_same(s.fields@, other.fields@, f);
+        }
+    }
+    assert forall|g: Key| #[trigger]
+        spec_group_holds(q, g, s, now) == spec_group_holds(q, g, other, now) by {
+        if spec_group_holds(q, g, s, now) {
+            let j = choose|j: int|
+                0 <= j < q.len() && !(#[trigger] q[j]).negated && spec_group(q[j].test) == Some(g)
+                    && spec_test(q[j].test, s, now);
+            assert(spec_test(q[j].test, other, now));
+        }
+        if spec_group_holds(q, g, other, now) {
+            let j = choose|j: int|
+                0 <= j < q.len() && !(#[trigger] q[j]).negated && spec_group(q[j].test) == Some(g)
+                    && spec_test(q[j].test, other, now);
+            assert(spec_test(q[j].test, s, now));
+        }
+    }
+    assert forall|k: int| 0 <= k < q.len() implies spec_holds_in(q, #[trigger] q[k], s, now)
+        == spec_holds_in(q, q[k], other, now) by {
+        assert(spec_test(q[k].test, s, now) == spec_test(q[k].test, other, now));
+    }
+    lemma_keeps_by_terms(q, s, now);
+    lemma_keeps_by_terms(q, other, now);
 }
 
 /// LV-13 and LV-10: a bare word reads the event name and the target, and
@@ -1805,6 +3370,12 @@ pub proof fn lemma_lv14_the_second_level_replaces_the_first(
     ensures
         spec_with_level(spec_with_level(text, first), second) == spec_with_level(text, second),
 {
+    let ws = spec_words(text);
+    let kept = spec_without(ws, Key::Level);
+    lemma_level_word(first);
+    lemma_edit_query(text, Key::Level, spec_level_word(first));
+    lemma_without_push_drops(kept, spec_level_word(first), Key::Level);
+    lemma_without_twice(ws, Key::Level);
 }
 
 /// LV-14, worked examples: `level:x a` set to `error` is `a level:error`,
@@ -1877,6 +3448,74 @@ pub proof fn lemma_lv14_example()
             b'e',
         ],
 {
+    assert(spec_with_level(
+        seq![b'l', b'e', b'v', b'e', b'l', b':', b'x', 0x20u8, b'a'],
+        Level::Error,
+    ) == seq![b'a', 0x20u8, b'l', b'e', b'v', b'e', b'l', b':', b'e', b'r', b'r', b'o', b'r'])
+        by (compute);
+    assert(spec_with_level(Seq::empty(), Level::Error) == seq![
+        b'l',
+        b'e',
+        b'v',
+        b'e',
+        b'l',
+        b':',
+        b'e',
+        b'r',
+        b'r',
+        b'o',
+        b'r',
+    ]) by (compute);
+    assert(spec_with_level(Seq::empty(), Level::Warn) == seq![
+        b'l',
+        b'e',
+        b'v',
+        b'e',
+        b'l',
+        b':',
+        b'w',
+        b'a',
+        b'r',
+        b'n',
+    ]) by (compute);
+    assert(spec_with_level(Seq::empty(), Level::Info) == seq![
+        b'l',
+        b'e',
+        b'v',
+        b'e',
+        b'l',
+        b':',
+        b'i',
+        b'n',
+        b'f',
+        b'o',
+    ]) by (compute);
+    assert(spec_with_level(Seq::empty(), Level::Debug) == seq![
+        b'l',
+        b'e',
+        b'v',
+        b'e',
+        b'l',
+        b':',
+        b'd',
+        b'e',
+        b'b',
+        b'u',
+        b'g',
+    ]) by (compute);
+    assert(spec_with_level(Seq::empty(), Level::Trace) == seq![
+        b'l',
+        b'e',
+        b'v',
+        b'e',
+        b'l',
+        b':',
+        b't',
+        b'r',
+        b'a',
+        b'c',
+        b'e',
+    ]) by (compute);
 }
 
 /// LV-15, second statement as a relation: setting the account twice is
@@ -1895,6 +3534,13 @@ pub proof fn lemma_lv15_the_second_account_replaces_the_first(
             second,
         ),
 {
+    let ws = spec_words(text);
+    let kept = spec_without(ws, Key::Acct);
+    let word = spec_key_word(Key::Acct) + seq![b':'] + first;
+    lemma_acct_word(first);
+    lemma_edit_query(text, Key::Acct, word);
+    lemma_without_push_drops(kept, word, Key::Acct);
+    lemma_without_twice(ws, Key::Acct);
 }
 
 /// LV-15, worked example: `-acct:b acct:c` set to `3f` is `-acct:b acct:3f`;
@@ -1937,6 +3583,1232 @@ pub proof fn lemma_lv15_example()
             b'f',
         ],
 {
+    assert(spec_with_account(
+        seq![b'-', b'a', b'c', b'c', b't', b':', b'b', 0x20u8, b'a', b'c', b'c', b't', b':', b'c'],
+        seq![b'3', b'f'],
+    ) == seq![
+        b'-',
+        b'a',
+        b'c',
+        b'c',
+        b't',
+        b':',
+        b'b',
+        0x20u8,
+        b'a',
+        b'c',
+        b'c',
+        b't',
+        b':',
+        b'3',
+        b'f',
+    ]) by (compute);
+}
+
+// Private lemmas of the proofs.
+/// One step of `spec_words`: what a byte appended to a text does to its
+/// terms.
+proof fn lemma_words_step(text: Seq<u8>, b: u8)
+    ensures
+        spec_words(text.push(b)) == if spec_is_space(b) {
+            spec_words(text)
+        } else if text.len() >= 1 && !spec_is_space(text.last()) && spec_words(text).len() > 0 {
+            spec_words(text).update(spec_words(text).len() - 1, spec_words(text).last().push(b))
+        } else {
+            spec_words(text).push(seq![b])
+        },
+{
+    let t = text.push(b);
+    assert(t.drop_last() =~= text);
+    assert(t.last() == b);
+    if t.len() >= 2 {
+        assert(t[t.len() - 2] == text.last());
+    }
+}
+
+/// A run stays a run when a byte that does not touch it is appended.
+proof fn lemma_run_kept(t: Seq<u8>, b: u8, w: Seq<u8>, at: int)
+    requires
+        spec_run_at(t, w, at),
+        at + w.len() < t.len() || spec_is_space(b),
+    ensures
+        spec_run_at(t.push(b), w, at),
+{
+    let text = t.push(b);
+    assert(text.subrange(at, at + w.len()) =~= t.subrange(at, at + w.len()));
+    if at > 0 {
+        assert(text[at - 1] == t[at - 1]);
+    }
+    if at + w.len() < t.len() {
+        assert(text[at + w.len()] == t[at + w.len()]);
+    } else {
+        assert(text[at + w.len()] == b);
+    }
+}
+
+/// The run that ends a text grows by the byte appended to it.
+proof fn lemma_run_extended(t: Seq<u8>, b: u8, w: Seq<u8>, at: int)
+    requires
+        spec_run_at(t, w, at),
+        at + w.len() == t.len(),
+    ensures
+        spec_run_at(t.push(b), w.push(b), at),
+{
+    let text = t.push(b);
+    assert forall|k: int| 0 <= k < w.len() + 1 implies text.subrange(at, at + w.len() + 1)[k]
+        == w.push(b)[k] by {
+        if k < w.len() {
+            assert(t.subrange(at, at + w.len())[k] == w[k]);
+        }
+    }
+    assert(text.subrange(at, at + w.len() + 1) =~= w.push(b));
+    if at > 0 {
+        assert(text[at - 1] == t[at - 1]);
+    }
+}
+
+/// `spec_runs` after a whitespace byte.
+proof fn lemma_runs_space(t: Seq<u8>, b: u8, w0: Seq<Seq<u8>>, s0: Seq<int>)
+    requires
+        spec_runs(t, w0, s0),
+        spec_is_space(b),
+    ensures
+        spec_runs(t.push(b), w0, s0),
+{
+    assert forall|i: int| 0 <= i < s0.len() implies spec_run_at(
+        t.push(b),
+        w0[i],
+        #[trigger] s0[i],
+    ) by {
+        lemma_run_kept(t, b, w0[i], s0[i]);
+    }
+    assert(t.push(b).last() == b);
+}
+
+/// `spec_runs` after a byte that extends the last term.
+proof fn lemma_runs_extend(t: Seq<u8>, b: u8, w0: Seq<Seq<u8>>, s0: Seq<int>)
+    requires
+        spec_runs(t, w0, s0),
+        !spec_is_space(b),
+        t.len() >= 1,
+        !spec_is_space(t.last()),
+        w0.len() > 0,
+    ensures
+        spec_runs(t.push(b), w0.update(w0.len() - 1, w0.last().push(b)), s0),
+{
+    let text = t.push(b);
+    let last = w0.len() - 1;
+    let w = w0.update(last, w0.last().push(b));
+    assert(s0[last] + w0[last].len() == t.len());
+    assert forall|i: int| 0 <= i < s0.len() implies spec_run_at(text, w[i], #[trigger] s0[i]) by {
+        if i < last {
+            assert(spec_run_at(t, w0[i + 1], s0[i + 1]));
+            assert(s0[i] + w0[i].len() < s0[i + 1]);
+            lemma_run_kept(t, b, w0[i], s0[i]);
+        } else {
+            lemma_run_extended(t, b, w0[i], s0[i]);
+        }
+    }
+    assert forall|i: int| 0 <= i < w.len() implies spec_good_word(#[trigger] w[i]) by {
+        assert(spec_good_word(w0[i]));
+        if i == last {
+            assert forall|k: int| 0 <= k < w[i].len() implies !spec_is_space(
+                #[trigger] w[i][k],
+            ) by {
+                if k < w0[i].len() {
+                    assert(w[i][k] == w0[i][k]);
+                }
+            }
+        }
+    }
+    assert forall|i: int| #![trigger s0[i]] 0 <= i < s0.len() - 1 implies s0[i] + w[i].len() < s0[i
+        + 1] by {
+        assert(w[i] == w0[i]);
+    }
+    assert(text.last() == b);
+    assert(w.last() == w0[last].push(b));
+}
+
+/// `spec_runs` after a byte that starts a new term.
+proof fn lemma_runs_new(t: Seq<u8>, b: u8, w0: Seq<Seq<u8>>, s0: Seq<int>)
+    requires
+        spec_runs(t, w0, s0),
+        !spec_is_space(b),
+        !(t.len() >= 1 && !spec_is_space(t.last()) && w0.len() > 0),
+    ensures
+        spec_runs(t.push(b), w0.push(seq![b]), s0.push(t.len() as int)),
+{
+    let text = t.push(b);
+    let n = s0.len();
+    let w = w0.push(seq![b]);
+    let s = s0.push(t.len() as int);
+    assert(n > 0 ==> s0[n - 1] + w0[n - 1].len() < t.len()) by {
+        if n > 0 {
+            assert(spec_run_at(t, w0[0], s0[0]));
+            assert(spec_good_word(w0[0]));
+            assert(t.len() >= 1);
+            assert(spec_is_space(t.last()));
+            let l = n - 1;
+            assert(spec_run_at(t, w0[l], s0[l]));
+            assert(spec_good_word(w0[l]));
+            let e = s0[l] + w0[l].len();
+            if e == t.len() {
+                assert(t.subrange(s0[l], e)[w0[l].len() - 1] == t[e - 1]);
+                assert(w0[l][w0[l].len() - 1] == t.last());
+            }
+        }
+    }
+    assert forall|i: int| 0 <= i < s.len() implies spec_run_at(text, w[i], #[trigger] s[i]) by {
+        if i < n {
+            assert(s[i] == s0[i]);
+            assert(w[i] == w0[i]);
+            if i < n - 1 {
+                assert(spec_run_at(t, w0[i + 1], s0[i + 1]));
+                assert(s0[i] + w0[i].len() < s0[i + 1]);
+            }
+            lemma_run_kept(t, b, w0[i], s0[i]);
+        } else {
+            assert(s[i] == t.len());
+            assert(w[i] == seq![b]);
+            assert(text.subrange(t.len() as int, (t.len() + 1) as int) =~= seq![b]);
+            if t.len() > 0 {
+                assert(text[t.len() - 1] == t.last());
+            }
+        }
+    }
+    assert forall|i: int| 0 <= i < w.len() implies spec_good_word(#[trigger] w[i]) by {
+        if i < n {
+            assert(w[i] == w0[i]);
+        } else {
+            assert(w[i] == seq![b]);
+        }
+    }
+    assert forall|i: int| #![trigger s[i]] 0 <= i < s.len() - 1 implies s[i] + w[i].len() < s[i
+        + 1] by {
+        assert(s[i] == s0[i]);
+        assert(w[i] == w0[i]);
+        if i < n - 1 {
+            assert(s[i + 1] == s0[i + 1]);
+            assert(s0[i] + w0[i].len() < s0[i + 1]);
+        } else {
+            assert(s[i + 1] == t.len());
+        }
+    }
+    assert(text.last() == b);
+    assert(s.last() == t.len());
+    assert(w.last() == seq![b]);
+}
+
+/// Where each term of a text stands in it.
+proof fn lemma_runs(text: Seq<u8>) -> (starts: Seq<int>)
+    ensures
+        spec_runs(text, spec_words(text), starts),
+    decreases text.len(),
+{
+    if text.len() == 0 {
+        assert(spec_words(text) == Seq::<Seq<u8>>::empty());
+        Seq::empty()
+    } else {
+        let t = text.drop_last();
+        let b = text.last();
+        assert(t.push(b) =~= text);
+        let s0 = lemma_runs(t);
+        lemma_words_step(t, b);
+        let w0 = spec_words(t);
+        if spec_is_space(b) {
+            lemma_runs_space(t, b, w0, s0);
+            s0
+        } else if t.len() >= 1 && !spec_is_space(t.last()) && w0.len() > 0 {
+            lemma_runs_extend(t, b, w0, s0);
+            s0
+        } else {
+            lemma_runs_new(t, b, w0, s0);
+            s0.push(t.len() as int)
+        }
+    }
+}
+
+/// The terms of a text are not empty and hold no whitespace.
+proof fn lemma_words_good(text: Seq<u8>)
+    ensures
+        spec_good_words(spec_words(text)),
+{
+    lemma_runs(text);
+}
+
+/// `spec_flat` of a list with one more term.
+proof fn lemma_flat_push(ws: Seq<Seq<u8>>, w: Seq<u8>)
+    ensures
+        spec_flat(ws.push(w)) == spec_flat(ws) + w,
+    decreases ws.len(),
+{
+    if ws.len() == 0 {
+        assert(ws.push(w).drop_first() =~= Seq::<Seq<u8>>::empty());
+        assert(ws.push(w)[0] == w);
+        assert(spec_flat(Seq::<Seq<u8>>::empty()) == Seq::<u8>::empty());
+        assert(w + Seq::<u8>::empty() =~= w);
+        assert(Seq::<u8>::empty() + w =~= w);
+    } else {
+        assert(ws.push(w)[0] == ws[0]);
+        assert(ws.push(w).drop_first() =~= ws.drop_first().push(w));
+        lemma_flat_push(ws.drop_first(), w);
+        assert(ws[0] + (spec_flat(ws.drop_first()) + w) =~= (ws[0] + spec_flat(ws.drop_first()))
+            + w);
+    }
+}
+
+/// `spec_unspaced` of a text with one more byte.
+proof fn lemma_unspaced_push(text: Seq<u8>, b: u8)
+    ensures
+        spec_unspaced(text.push(b)) == spec_unspaced(text) + (if spec_is_space(b) {
+            Seq::<u8>::empty()
+        } else {
+            seq![b]
+        }),
+    decreases text.len(),
+{
+    let tp = text.push(b);
+    if text.len() == 0 {
+        assert(tp.drop_first() =~= Seq::<u8>::empty());
+        assert(tp[0] == b);
+        assert(spec_unspaced(Seq::<u8>::empty()) == Seq::<u8>::empty());
+        assert(Seq::<u8>::empty() + Seq::<u8>::empty() =~= Seq::<u8>::empty());
+        assert(seq![b] + Seq::<u8>::empty() =~= seq![b]);
+        assert(Seq::<u8>::empty() + seq![b] =~= seq![b]);
+    } else {
+        assert(tp[0] == text[0]);
+        assert(tp.drop_first() =~= text.drop_first().push(b));
+        lemma_unspaced_push(text.drop_first(), b);
+        let tail = if spec_is_space(b) {
+            Seq::<u8>::empty()
+        } else {
+            seq![b]
+        };
+        assert(seq![text[0]] + (spec_unspaced(text.drop_first()) + tail) =~= (seq![text[0]]
+            + spec_unspaced(text.drop_first())) + tail);
+    }
+}
+
+/// The terms of a text, written one after the other, are its bytes that
+/// are not whitespace.
+proof fn lemma_flat_unspaced(text: Seq<u8>)
+    ensures
+        spec_flat(spec_words(text)) == spec_unspaced(text),
+    decreases text.len(),
+{
+    if text.len() == 0 {
+        assert(spec_words(text) == Seq::<Seq<u8>>::empty());
+        assert(spec_flat(Seq::<Seq<u8>>::empty()) == Seq::<u8>::empty());
+    } else {
+        let t = text.drop_last();
+        let b = text.last();
+        assert(t.push(b) =~= text);
+        lemma_flat_unspaced(t);
+        lemma_words_step(t, b);
+        lemma_unspaced_push(t, b);
+        let w0 = spec_words(t);
+        if spec_is_space(b) {
+            assert(spec_unspaced(t) + Seq::<u8>::empty() =~= spec_unspaced(t));
+        } else if t.len() >= 1 && !spec_is_space(t.last()) && w0.len() > 0 {
+            let l = w0.last();
+            let a = w0.drop_last();
+            assert(a.push(l) =~= w0);
+            assert(w0.update(w0.len() - 1, l.push(b)) =~= a.push(l.push(b)));
+            lemma_flat_push(a, l);
+            lemma_flat_push(a, l.push(b));
+            assert(spec_flat(a) + l.push(b) =~= (spec_flat(a) + l) + seq![b]);
+        } else {
+            lemma_flat_push(w0, seq![b]);
+        }
+    }
+}
+
+/// A term appended after whitespace, a byte at a time.
+proof fn lemma_words_append_prefix(x: Seq<u8>, w: Seq<u8>, k: int)
+    requires
+        spec_good_word(w),
+        x.len() == 0 || spec_is_space(x.last()),
+        1 <= k <= w.len(),
+    ensures
+        spec_words(x + w.take(k)) == spec_words(x).push(w.take(k)),
+    decreases k,
+{
+    if k == 1 {
+        assert(x + w.take(1) =~= x.push(w[0]));
+        lemma_words_step(x, w[0]);
+        assert(w.take(1) =~= seq![w[0]]);
+    } else {
+        lemma_words_append_prefix(x, w, k - 1);
+        let t = x + w.take(k - 1);
+        assert(x + w.take(k) =~= t.push(w[k - 1]));
+        lemma_words_step(t, w[k - 1]);
+        assert(t.last() == w[k - 2]);
+        assert(w.take(k - 1).push(w[k - 1]) =~= w.take(k));
+        assert(spec_words(x).push(w.take(k - 1)).update(
+            spec_words(x).len() as int,
+            w.take(k - 1).push(w[k - 1]),
+        ) =~= spec_words(x).push(w.take(k)));
+    }
+}
+
+/// Terms the split could make, joined, split back into themselves.
+proof fn lemma_join_back(words: Seq<Seq<u8>>)
+    requires
+        spec_good_words(words),
+    ensures
+        spec_words(spec_join(words)) == words,
+    decreases words.len(),
+{
+    if words.len() == 0 {
+        assert(spec_words(Seq::<u8>::empty()) == Seq::<Seq<u8>>::empty());
+    } else if words.len() == 1 {
+        let w = words[0];
+        assert(spec_good_word(w));
+        assert(Seq::<u8>::empty() + w.take(w.len() as int) =~= w);
+        lemma_words_append_prefix(Seq::<u8>::empty(), w, w.len() as int);
+        assert(spec_words(Seq::<u8>::empty()) == Seq::<Seq<u8>>::empty());
+        assert(w.take(w.len() as int) =~= w);
+        assert(Seq::<Seq<u8>>::empty().push(w) =~= words);
+    } else {
+        let a = words.drop_last();
+        let l = words.last();
+        assert forall|i: int| 0 <= i < a.len() implies spec_good_word(#[trigger] a[i]) by {
+            assert(a[i] == words[i]);
+        }
+        lemma_join_back(a);
+        let x = spec_join(a) + seq![0x20u8];
+        assert(spec_join(a).push(0x20u8) =~= x);
+        lemma_words_step(spec_join(a), 0x20u8);
+        assert(x.last() == 0x20u8);
+        assert(spec_good_word(l));
+        lemma_words_append_prefix(x, l, l.len() as int);
+        assert(l.take(l.len() as int) =~= l);
+        assert(a.push(l) =~= words);
+    }
+}
+
+/// `spec_join` of a list with one more term.
+proof fn lemma_join_push(ws: Seq<Seq<u8>>, w: Seq<u8>)
+    ensures
+        spec_join(ws.push(w)) == if ws.len() == 0 {
+            w
+        } else {
+            spec_join(ws) + seq![0x20u8] + w
+        },
+{
+    assert(ws.push(w).drop_last() =~= ws);
+    assert(ws.push(w).last() == w);
+    if ws.len() == 0 {
+        assert(ws.push(w)[0] == w);
+    }
+}
+
+/// A text of whitespace only has no term.
+proof fn lemma_all_space_no_words(text: Seq<u8>)
+    requires
+        forall|k: int| 0 <= k < text.len() ==> spec_is_space(#[trigger] text[k]),
+    ensures
+        spec_words(text).len() == 0,
+    decreases text.len(),
+{
+    if text.len() > 0 {
+        let t = text.drop_last();
+        assert(t.push(text.last()) =~= text);
+        assert forall|k: int| 0 <= k < t.len() implies spec_is_space(#[trigger] t[k]) by {
+            assert(t[k] == text[k]);
+        }
+        lemma_all_space_no_words(t);
+        lemma_words_step(t, text.last());
+    }
+}
+
+/// What `spec_first_colon` finds.
+proof fn lemma_first_colon(s: Seq<u8>)
+    ensures
+        0 <= spec_first_colon(s) <= s.len(),
+        spec_first_colon(s) < s.len() ==> s[spec_first_colon(s)] == b':',
+        forall|k: int| 0 <= k < spec_first_colon(s) ==> s[k] != b':',
+    decreases s.len(),
+{
+    if s.len() > 0 && s[0] != b':' {
+        let d = s.drop_first();
+        lemma_first_colon(d);
+        if spec_first_colon(d) < d.len() {
+            assert(s[1 + spec_first_colon(d)] == d[spec_first_colon(d)]);
+        }
+        assert forall|k: int| 0 <= k < spec_first_colon(s) implies s[k] != b':' by {
+            if k > 0 {
+                assert(s[k] == d[k - 1]);
+            }
+        }
+    }
+}
+
+/// The first `:` after a prefix without one.
+proof fn lemma_first_colon_prefix(pre: Seq<u8>, rest: Seq<u8>)
+    requires
+        forall|k: int| 0 <= k < pre.len() ==> pre[k] != b':',
+    ensures
+        spec_first_colon(pre + rest) == pre.len() + spec_first_colon(rest),
+    decreases pre.len(),
+{
+    if pre.len() == 0 {
+        assert(pre + rest =~= rest);
+    } else {
+        let d = pre.drop_first();
+        assert((pre + rest)[0] == pre[0]);
+        assert((pre + rest).drop_first() =~= d + rest);
+        assert forall|k: int| 0 <= k < d.len() implies d[k] != b':' by {
+            assert(d[k] == pre[k + 1]);
+        }
+        lemma_first_colon_prefix(d, rest);
+    }
+}
+
+/// `spec_spaceless` is `spec_no_space`.
+proof fn lemma_spaceless(w: Seq<u8>)
+    requires
+        spec_spaceless(w),
+    ensures
+        spec_no_space(w),
+    decreases w.len(),
+{
+    if w.len() > 0 {
+        lemma_spaceless(w.drop_last());
+        assert forall|k: int| 0 <= k < w.len() implies !spec_is_space(#[trigger] w[k]) by {
+            if k < w.len() - 1 {
+                assert(w.drop_last()[k] == w[k]);
+            }
+        }
+    }
+}
+
+/// `spec_colonless` holds no `:`.
+proof fn lemma_colonless(w: Seq<u8>)
+    requires
+        spec_colonless(w),
+    ensures
+        forall|k: int| 0 <= k < w.len() ==> w[k] != b':',
+    decreases w.len(),
+{
+    if w.len() > 0 {
+        lemma_colonless(w.drop_last());
+        assert forall|k: int| 0 <= k < w.len() implies w[k] != b':' by {
+            if k < w.len() - 1 {
+                assert(w.drop_last()[k] == w[k]);
+            }
+        }
+    }
+}
+
+/// A product by a factor of at least one is no smaller.
+proof fn lemma_mul_grows(x: nat, u: nat)
+    requires
+        u >= 1,
+    ensures
+        x * u >= x,
+{
+    assert(x * u >= x) by (nonlinear_arith)
+        requires
+            u >= 1,
+    ;
+}
+
+/// `spec_query_of` reads only the first `n` terms.
+proof fn lemma_of_agree(a: Seq<Seq<u8>>, b: Seq<Seq<u8>>, n: int)
+    requires
+        0 <= n <= a.len(),
+        n <= b.len(),
+        forall|i: int| 0 <= i < n ==> #[trigger] a[i] == b[i],
+    ensures
+        spec_query_of(a, n) == spec_query_of(b, n),
+    decreases n,
+{
+    if n > 0 {
+        lemma_of_agree(a, b, n - 1);
+        assert(a[n - 1] == b[n - 1]);
+    }
+}
+
+/// The query of a list of terms with one more.
+proof fn lemma_query_all_push(ws: Seq<Seq<u8>>, w: Seq<u8>)
+    ensures
+        spec_query_of(ws.push(w), (ws.len() + 1) as int) == match spec_term(w) {
+            Ok(t) => spec_query_of(ws, ws.len() as int).push(t),
+            Err(_) => spec_query_of(ws, ws.len() as int),
+        },
+{
+    assert forall|i: int| 0 <= i < ws.len() implies #[trigger] ws.push(w)[i] == ws[i] by {}
+    lemma_of_agree(ws.push(w), ws, ws.len() as int);
+    assert(ws.push(w)[ws.len() as int] == w);
+}
+
+/// A well-formed term is a positive term of key `key` exactly when its
+/// parse is not negated and of group `key`.
+proof fn lemma_term_key(w: Seq<u8>, key: Key)
+    ensures
+        spec_term(w) matches Ok(t) ==> ((spec_positive_key(w) == Some(key)) <==> (!t.negated
+            && spec_group(t.test) == Some(key))),
+{
+    if let Ok(t) = spec_term(w) {
+        assert(t.negated == spec_negated(w));
+        if !spec_negated(w) {
+            assert(spec_proper(w) == w);
+            if let Some((k, v)) = spec_split_key(w) {
+                assert(spec_value(k, v) == Ok::<TestModel, Problem>(t.test));
+                match k {
+                    Key::Age => {
+                        assert(spec_age(v) == Ok::<TestModel, Problem>(t.test));
+                    },
+                    Key::Since => {
+                        assert(spec_since(v) == Ok::<TestModel, Problem>(t.test));
+                    },
+                    _ => {},
+                }
+                assert(spec_group(t.test) == Some(k));
+            }
+        }
+    }
+}
+
+/// Taking out a key's positive terms before or after the parse is the same.
+proof fn lemma_query_without(ws: Seq<Seq<u8>>, key: Key)
+    ensures
+        spec_query_of(spec_without(ws, key), spec_without(ws, key).len() as int)
+            == spec_drop_positive(spec_query_of(ws, ws.len() as int), key),
+    decreases ws.len(),
+{
+    if ws.len() == 0 {
+        assert(spec_without(ws, key) == Seq::<Seq<u8>>::empty());
+        assert(spec_query_of(ws, 0) == Seq::<TermModel>::empty());
+        assert(spec_query_of(Seq::<Seq<u8>>::empty(), 0) == Seq::<TermModel>::empty());
+    } else {
+        let a = ws.drop_last();
+        let w = ws.last();
+        assert(a.push(w) =~= ws);
+        lemma_query_without(a, key);
+        lemma_query_all_push(a, w);
+        lemma_term_key(w, key);
+        let ka = spec_without(a, key);
+        let qa = spec_query_of(a, a.len() as int);
+        if spec_positive_key(w) != Some(key) {
+            lemma_query_all_push(ka, w);
+        }
+        if let Ok(t) = spec_term(w) {
+            assert(qa.push(t).drop_last() =~= qa);
+            assert(qa.push(t).last() == t);
+        }
+    }
+}
+
+/// Taking terms out keeps every term one the split could make.
+proof fn lemma_without_good(ws: Seq<Seq<u8>>, key: Key)
+    requires
+        spec_good_words(ws),
+    ensures
+        spec_good_words(spec_without(ws, key)),
+    decreases ws.len(),
+{
+    if ws.len() > 0 {
+        let a = ws.drop_last();
+        assert forall|i: int| 0 <= i < a.len() implies spec_good_word(#[trigger] a[i]) by {
+            assert(a[i] == ws[i]);
+        }
+        lemma_without_good(a, key);
+        let ka = spec_without(a, key);
+        assert(spec_good_word(ws.last()));
+        assert forall|i: int| 0 <= i < ka.push(ws.last()).len() implies spec_good_word(
+            #[trigger] ka.push(ws.last())[i],
+        ) by {
+            if i < ka.len() {
+                assert(ka.push(ws.last())[i] == ka[i]);
+            }
+        }
+    }
+}
+
+/// A positive term of the key is taken out.
+proof fn lemma_without_push_drops(ws: Seq<Seq<u8>>, w: Seq<u8>, key: Key)
+    requires
+        spec_positive_key(w) == Some(key),
+    ensures
+        spec_without(ws.push(w), key) == spec_without(ws, key),
+{
+    assert(ws.push(w).drop_last() =~= ws);
+    assert(ws.push(w).last() == w);
+}
+
+/// Taking a key's positive terms out twice is taking them out once.
+proof fn lemma_without_twice(ws: Seq<Seq<u8>>, key: Key)
+    ensures
+        spec_without(spec_without(ws, key), key) == spec_without(ws, key),
+    decreases ws.len(),
+{
+    if ws.len() > 0 {
+        let a = ws.drop_last();
+        let w = ws.last();
+        lemma_without_twice(a, key);
+        let ka = spec_without(a, key);
+        if spec_positive_key(w) != Some(key) {
+            assert(ka.push(w).drop_last() =~= ka);
+            assert(ka.push(w).last() == w);
+        }
+    } else {
+        assert(spec_without(ws, key) == Seq::<Seq<u8>>::empty());
+    }
+}
+
+/// What an edit's text splits into, and its query.
+proof fn lemma_edit_query(text: Seq<u8>, key: Key, w: Seq<u8>)
+    requires
+        spec_good_word(w),
+    ensures
+        spec_words(spec_join(spec_without(spec_words(text), key).push(w))) == spec_without(
+            spec_words(text),
+            key,
+        ).push(w),
+        spec_query(spec_join(spec_without(spec_words(text), key).push(w))) == match spec_term(w) {
+            Ok(t) => spec_drop_positive(spec_query(text), key).push(t),
+            Err(_) => spec_drop_positive(spec_query(text), key),
+        },
+{
+    let ws = spec_words(text);
+    let kept = spec_without(ws, key);
+    let all = kept.push(w);
+    lemma_words_good(text);
+    lemma_without_good(ws, key);
+    assert forall|i: int| 0 <= i < all.len() implies spec_good_word(#[trigger] all[i]) by {
+        if i < kept.len() {
+            assert(all[i] == kept[i]);
+        }
+    }
+    lemma_join_back(all);
+    lemma_query_all_push(kept, w);
+    lemma_query_without(ws, key);
+}
+
+/// The term `level:<l>`.
+proof fn lemma_level_word(level: Level)
+    ensures
+        spec_good_word(spec_level_word(level)),
+        spec_positive_key(spec_level_word(level)) == Some(Key::Level),
+        spec_term(spec_level_word(level)) == Ok::<TermModel, Problem>(
+            TermModel { negated: false, test: TestModel::Level(level) },
+        ),
+{
+    match level {
+        Level::Error => {
+            assert(spec_spaceless(spec_level_word(Level::Error))) by (compute);
+            assert(spec_positive_key(spec_level_word(Level::Error)) == Some(Key::Level))
+                by (compute);
+            assert(spec_term(spec_level_word(Level::Error)) == Ok::<TermModel, Problem>(
+                TermModel { negated: false, test: TestModel::Level(Level::Error) },
+            )) by (compute);
+        },
+        Level::Warn => {
+            assert(spec_spaceless(spec_level_word(Level::Warn))) by (compute);
+            assert(spec_positive_key(spec_level_word(Level::Warn)) == Some(Key::Level))
+                by (compute);
+            assert(spec_term(spec_level_word(Level::Warn)) == Ok::<TermModel, Problem>(
+                TermModel { negated: false, test: TestModel::Level(Level::Warn) },
+            )) by (compute);
+        },
+        Level::Info => {
+            assert(spec_spaceless(spec_level_word(Level::Info))) by (compute);
+            assert(spec_positive_key(spec_level_word(Level::Info)) == Some(Key::Level))
+                by (compute);
+            assert(spec_term(spec_level_word(Level::Info)) == Ok::<TermModel, Problem>(
+                TermModel { negated: false, test: TestModel::Level(Level::Info) },
+            )) by (compute);
+        },
+        Level::Debug => {
+            assert(spec_spaceless(spec_level_word(Level::Debug))) by (compute);
+            assert(spec_positive_key(spec_level_word(Level::Debug)) == Some(Key::Level))
+                by (compute);
+            assert(spec_term(spec_level_word(Level::Debug)) == Ok::<TermModel, Problem>(
+                TermModel { negated: false, test: TestModel::Level(Level::Debug) },
+            )) by (compute);
+        },
+        Level::Trace => {
+            assert(spec_spaceless(spec_level_word(Level::Trace))) by (compute);
+            assert(spec_positive_key(spec_level_word(Level::Trace)) == Some(Key::Level))
+                by (compute);
+            assert(spec_term(spec_level_word(Level::Trace)) == Ok::<TermModel, Problem>(
+                TermModel { negated: false, test: TestModel::Level(Level::Trace) },
+            )) by (compute);
+        },
+    }
+    lemma_spaceless(spec_level_word(level));
+    assert(spec_level_word(level).len() > 0);
+}
+
+/// The term `acct:<tag>` for a tag that is one term.
+proof fn lemma_acct_word(tag: Seq<u8>)
+    requires
+        spec_good_word(tag),
+    ensures
+        spec_good_word(spec_key_word(Key::Acct) + seq![b':'] + tag),
+        spec_positive_key(spec_key_word(Key::Acct) + seq![b':'] + tag) == Some(Key::Acct),
+        spec_term(spec_key_word(Key::Acct) + seq![b':'] + tag) == Ok::<TermModel, Problem>(
+            TermModel {
+                negated: false,
+                test: if spec_folded(tag) == spec_none_word() {
+                    TestModel::NoAccount
+                } else {
+                    TestModel::Account(tag)
+                },
+            },
+        ),
+{
+    assert(spec_colonless(spec_key_word(Key::Acct))) by (compute);
+    assert(spec_spaceless(spec_key_word(Key::Acct))) by (compute);
+    assert(spec_key_named(spec_key_word(Key::Acct)) == Some(Key::Acct)) by (compute);
+    let a = spec_key_word(Key::Acct);
+    let rest = seq![b':'] + tag;
+    let w = a + seq![b':'] + tag;
+    lemma_colonless(a);
+    lemma_spaceless(a);
+    assert(a.len() == 4);
+    assert(a[0] == b'a');
+    assert(w =~= a + rest);
+    lemma_first_colon_prefix(a, rest);
+    assert(rest[0] == b':');
+    assert(spec_first_colon(rest) == 0);
+    assert(spec_first_colon(w) == 4);
+    assert(w.subrange(0, 4) =~= a);
+    assert(w.subrange(5, w.len() as int) =~= tag);
+    assert(w[0] == b'a');
+    assert(!spec_negated(w));
+    assert(spec_proper(w) == w);
+    assert(spec_split_key(w) == Some((Key::Acct, tag)));
+    assert forall|k: int| 0 <= k < w.len() implies !spec_is_space(#[trigger] w[k]) by {
+        if k < 4 {
+            assert(w[k] == a[k]);
+        } else if k == 4 {
+            assert(w[k] == b':');
+        } else {
+            assert(w[k] == tag[k - 5]);
+        }
+    }
+}
+
+/// Two bytes fold to one small letter exactly when they are the same
+/// letter or byte.
+proof fn lemma_same_letter(a: u8, b: u8)
+    ensures
+        (spec_lower(a) == spec_lower(b)) <==> spec_same_letter(a, b),
+{
+}
+
+/// `spec_starts_folded` is `spec_starts_letters`.
+proof fn lemma_starts(s: Seq<u8>, p: Seq<u8>)
+    ensures
+        spec_starts_folded(s, p) <==> spec_starts_letters(s, p),
+{
+    if p.len() <= s.len() {
+        let a = spec_folded(s.subrange(0, p.len() as int));
+        let b = spec_folded(p);
+        if a == b {
+            assert forall|k: int| 0 <= k < p.len() implies spec_same_letter(
+                s[k],
+                #[trigger] p[k],
+            ) by {
+                assert(a[k] == b[k]);
+                lemma_same_letter(s[k], p[k]);
+            }
+        }
+        if spec_starts_letters(s, p) {
+            assert forall|k: int| 0 <= k < p.len() implies a[k] == b[k] by {
+                lemma_same_letter(s[k], p[k]);
+            }
+            assert(a =~= b);
+        }
+    }
+}
+
+/// `spec_found_from` finds an occurrence at `at` or later.
+proof fn lemma_found_from(s: Seq<u8>, w: Seq<u8>, at: int)
+    requires
+        0 <= at,
+    ensures
+        spec_found_from(s, w, at) <==> exists|a: int|
+            at <= a && a + w.len() <= s.len() && (#[trigger] spec_folded(
+                s.subrange(a, a + w.len()),
+            )) == spec_folded(w),
+    decreases s.len() + 1 - at,
+{
+    if at + w.len() <= s.len() {
+        lemma_found_from(s, w, at + 1);
+        if exists|a: int|
+            at <= a && a + w.len() <= s.len() && (#[trigger] spec_folded(
+                s.subrange(a, a + w.len()),
+            )) == spec_folded(w) {
+            let a = choose|a: int|
+                at <= a && a + w.len() <= s.len() && (#[trigger] spec_folded(
+                    s.subrange(a, a + w.len()),
+                )) == spec_folded(w);
+            if a > at {
+                assert(at + 1 <= a);
+            }
+        }
+    }
+}
+
+/// `spec_contains_folded` as the recursion `compute` decides.
+proof fn lemma_contains_found(s: Seq<u8>, w: Seq<u8>)
+    ensures
+        spec_contains_folded(s, w) == spec_found_from(s, w, 0),
+{
+    lemma_found_from(s, w, 0);
+}
+
+/// `spec_contains_folded` is `spec_occurs_letters`.
+proof fn lemma_contains_letters(s: Seq<u8>, w: Seq<u8>)
+    ensures
+        spec_contains_folded(s, w) <==> spec_occurs_letters(s, w),
+{
+    if spec_contains_folded(s, w) {
+        let at = choose|at: int|
+            0 <= at && at + w.len() <= s.len() && (#[trigger] spec_folded(
+                s.subrange(at, at + w.len()),
+            )) == spec_folded(w);
+        let sub = s.subrange(at, at + w.len());
+        assert(sub.subrange(0, w.len() as int) =~= sub);
+        lemma_starts(sub, w);
+        assert(spec_starts_letters(sub, w));
+    }
+    if spec_occurs_letters(s, w) {
+        let at = choose|at: int|
+            0 <= at && at + w.len() <= s.len() && spec_starts_letters(
+                #[trigger] s.subrange(at, at + w.len()),
+                w,
+            );
+        let sub = s.subrange(at, at + w.len());
+        assert(sub.subrange(0, w.len() as int) =~= sub);
+        lemma_starts(sub, w);
+        assert(spec_folded(s.subrange(at, at + w.len())) == spec_folded(w));
+    }
+}
+
+/// A query of one term.
+proof fn lemma_keeps_one(t: TermModel, s: Shape, now: u64)
+    ensures
+        spec_keeps(seq![t], s, now) <==> (spec_test(t.test, s, now) != t.negated),
+{
+    let q = seq![t];
+    assert(q.len() == 1);
+    assert(q[0] == t);
+    if !t.negated {
+        if let Some(g) = spec_group(t.test) {
+            if spec_test(t.test, s, now) {
+                assert(spec_group_holds(q, g, s, now));
+            }
+            if spec_group_holds(q, g, s, now) {
+                let j = choose|j: int|
+                    0 <= j < q.len() && !(#[trigger] q[j]).negated && spec_group(q[j].test) == Some(
+                        g,
+                    ) && spec_test(q[j].test, s, now);
+                assert(j == 0);
+            }
+        }
+    }
+}
+
+/// A query of one term that is not negated keeps by its test.
+proof fn lemma_only(test: TestModel, s: Shape, now: u64)
+    ensures
+        spec_keeps(spec_only(test), s, now) == spec_test(test, s, now),
+{
+    lemma_keeps_one(TermModel { negated: false, test }, s, now);
+}
+
+/// A query of two terms.
+proof fn lemma_keeps_two(q: Seq<TermModel>, a: TermModel, b: TermModel, s: Shape, now: u64)
+    requires
+        q == seq![a, b],
+    ensures
+        forall|g: Key| #[trigger]
+            spec_group_holds(q, g, s, now) <==> ((!a.negated && spec_group(a.test) == Some(g)
+                && spec_test(a.test, s, now)) || (!b.negated && spec_group(b.test) == Some(g)
+                && spec_test(b.test, s, now))),
+        spec_keeps(q, s, now) <==> (spec_holds_in(q, a, s, now) && spec_holds_in(q, b, s, now)),
+{
+    assert(q.len() == 2 && q[0] == a && q[1] == b);
+    assert forall|g: Key| #[trigger]
+        spec_group_holds(q, g, s, now) <==> ((!a.negated && spec_group(a.test) == Some(g)
+            && spec_test(a.test, s, now)) || (!b.negated && spec_group(b.test) == Some(g)
+            && spec_test(b.test, s, now))) by {
+        if spec_group_holds(q, g, s, now) {
+            let j = choose|j: int|
+                0 <= j < q.len() && !(#[trigger] q[j]).negated && spec_group(q[j].test) == Some(g)
+                    && spec_test(q[j].test, s, now);
+            if j != 0 {
+                assert(j == 1);
+            }
+        }
+    }
+    lemma_keeps_by_terms(q, s, now);
+    if spec_holds_in(q, a, s, now) && spec_holds_in(q, b, s, now) {
+        assert forall|i: int| 0 <= i < q.len() implies spec_holds_in(
+            q,
+            #[trigger] q[i],
+            s,
+            now,
+        ) by {
+            if i != 0 {
+                assert(i == 1);
+            }
+        }
+    }
+}
+
+/// `spec_keeps` as each term holding in the query.
+proof fn lemma_keeps_by_terms(q: Seq<TermModel>, s: Shape, now: u64)
+    ensures
+        spec_keeps(q, s, now) == (forall|i: int|
+            0 <= i < q.len() ==> spec_holds_in(q, #[trigger] q[i], s, now)),
+{
+    if forall|i: int| 0 <= i < q.len() ==> spec_holds_in(q, #[trigger] q[i], s, now) {
+        assert forall|i: int|
+            0 <= i < q.len() && !(#[trigger] q[i]).negated implies match spec_group(q[i].test) {
+            Some(g) => spec_group_holds(q, g, s, now),
+            None => spec_test(q[i].test, s, now),
+        } by {
+            assert(spec_holds_in(q, q[i], s, now));
+        }
+        assert forall|i: int| 0 <= i < q.len() && (#[trigger] q[i]).negated implies !spec_test(
+            q[i].test,
+            s,
+            now,
+        ) by {
+            assert(spec_holds_in(q, q[i], s, now));
+        }
+    }
+}
+
+/// A query keeps a record when another with the same terms does.
+proof fn lemma_keeps_same_items(q: Seq<TermModel>, r: Seq<TermModel>, s: Shape, now: u64)
+    requires
+        forall|t: TermModel| (#[trigger] q.contains(t)) <==> r.contains(t),
+    ensures
+        spec_keeps(q, s, now) ==> spec_keeps(r, s, now),
+{
+    if spec_keeps(q, s, now) {
+        assert forall|g: Key| spec_group_holds(q, g, s, now) implies #[trigger] spec_group_holds(
+            r,
+            g,
+            s,
+            now,
+        ) by {
+            let j = choose|j: int|
+                0 <= j < q.len() && !(#[trigger] q[j]).negated && spec_group(q[j].test) == Some(g)
+                    && spec_test(q[j].test, s, now);
+            assert(q.contains(q[j]));
+            assert(r.contains(q[j]));
+            let i = choose|i: int| 0 <= i < r.len() && r[i] == q[j];
+            assert(!r[i].negated);
+        }
+        assert forall|i: int|
+            0 <= i < r.len() && !(#[trigger] r[i]).negated implies match spec_group(r[i].test) {
+            Some(g) => spec_group_holds(r, g, s, now),
+            None => spec_test(r[i].test, s, now),
+        } by {
+            assert(r.contains(r[i]));
+            assert(q.contains(r[i]));
+            let j = choose|j: int| 0 <= j < q.len() && q[j] == r[i];
+            assert(!q[j].negated);
+        }
+        assert forall|i: int| 0 <= i < r.len() && (#[trigger] r[i]).negated implies !spec_test(
+            r[i].test,
+            s,
+            now,
+        ) by {
+            assert(r.contains(r[i]));
+            assert(q.contains(r[i]));
+            let j = choose|j: int| 0 <= j < q.len() && q[j] == r[i];
+            assert(q[j].negated);
+        }
+    }
+}
+
+/// A term inserted anywhere, or pushed, gives the same terms.
+proof fn lemma_insert_items(q: Seq<TermModel>, t: TermModel, i: int)
+    requires
+        0 <= i <= q.len(),
+    ensures
+        forall|x: TermModel| #[trigger] q.insert(i, t).contains(x) <==> q.push(t).contains(x),
+{
+    let ins = q.insert(i, t);
+    let p = q.push(t);
+    q.insert_ensures(i, t);
+    assert forall|x: TermModel| #[trigger] ins.contains(x) <==> p.contains(x) by {
+        if ins.contains(x) {
+            let k = choose|k: int| 0 <= k < ins.len() && ins[k] == x;
+            if k < i {
+                assert(p[k] == x);
+            } else if k == i {
+                assert(p[q.len() as int] == x);
+            } else {
+                assert(ins[k] == q[k - 1]);
+                assert(p[k - 1] == x);
+            }
+        }
+        if p.contains(x) {
+            let k = choose|k: int| 0 <= k < p.len() && p[k] == x;
+            if k == q.len() {
+                assert(ins[i] == x);
+            } else if k < i {
+                assert(ins[k] == x);
+            } else {
+                assert(ins[k + 1] == q[k]);
+                assert(ins[k + 1] == x);
+            }
+        }
+    }
+}
+
+/// `spec_group_holds` of a query with one more term.
+proof fn lemma_group_holds_push(q: Seq<TermModel>, t: TermModel, g: Key, s: Shape, now: u64)
+    ensures
+        spec_group_holds(q.push(t), g, s, now) == (spec_group_holds(q, g, s, now) || (!t.negated
+            && spec_group(t.test) == Some(g) && spec_test(t.test, s, now))),
+{
+    let p = q.push(t);
+    if spec_group_holds(p, g, s, now) {
+        let j = choose|j: int|
+            0 <= j < p.len() && !(#[trigger] p[j]).negated && spec_group(p[j].test) == Some(g)
+                && spec_test(p[j].test, s, now);
+        if j < q.len() {
+            assert(p[j] == q[j]);
+        }
+    }
+    if spec_group_holds(q, g, s, now) {
+        let j = choose|j: int|
+            0 <= j < q.len() && !(#[trigger] q[j]).negated && spec_group(q[j].test) == Some(g)
+                && spec_test(q[j].test, s, now);
+        assert(p[j] == q[j]);
+    }
+    if !t.negated && spec_group(t.test) == Some(g) && spec_test(t.test, s, now) {
+        assert(p[q.len() as int] == t);
+    }
+}
+
+/// Two lists of names with the same bytes name the same fields.
+proof fn lemma_named_same(a: Seq<Vec<u8>>, b: Seq<Vec<u8>>, name: Seq<u8>)
+    requires
+        a.map_values(|f: Vec<u8>| f@) == b.map_values(|f: Vec<u8>| f@),
+    ensures
+        spec_named(a, name) == spec_named(b, name),
+{
+    let ma = a.map_values(|f: Vec<u8>| f@);
+    let mb = b.map_values(|f: Vec<u8>| f@);
+    assert(ma.len() == a.len());
+    assert(mb.len() == b.len());
+    if spec_named(a, name) {
+        let i = choose|i: int| 0 <= i < a.len() && (#[trigger] a[i])@ == name;
+        assert(ma[i] == a[i]@);
+        assert(mb[i] == b[i]@);
+    }
+    if spec_named(b, name) {
+        let i = choose|i: int| 0 <= i < b.len() && (#[trigger] b[i])@ == name;
+        assert(ma[i] == a[i]@);
+        assert(mb[i] == b[i]@);
+    }
+}
+
+/// LV-3 over the first `n` terms of any list.
+proof fn lemma_lv3_of(ws: Seq<Seq<u8>>, n: int)
+    requires
+        0 <= n <= ws.len(),
+    ensures
+        spec_query_of(ws, n).len() + spec_malformed_of(ws, n).len() == n,
+        forall|j: int|
+            0 <= j < spec_malformed_of(ws, n).len() ==> 0 <= (#[trigger] spec_malformed_of(
+                ws,
+                n,
+            )[j]).term < n && spec_malformed_of(ws, n)[j].text == ws[spec_malformed_of(
+                ws,
+                n,
+            )[j].term] && spec_term(ws[spec_malformed_of(ws, n)[j].term]) == Err::<
+                TermModel,
+                Problem,
+            >(spec_malformed_of(ws, n)[j].problem),
+        forall|j: int, k: int|
+            0 <= j < k < spec_malformed_of(ws, n).len() ==> (#[trigger] spec_malformed_of(
+                ws,
+                n,
+            )[j]).term < (#[trigger] spec_malformed_of(ws, n)[k]).term,
+        forall|i: int|
+            0 <= i < n && (#[trigger] spec_term(ws[i])) is Err ==> exists|j: int|
+                0 <= j < spec_malformed_of(ws, n).len() && (#[trigger] spec_malformed_of(
+                    ws,
+                    n,
+                )[j]).term == i,
+        forall|t: TermModel| #[trigger]
+            spec_query_of(ws, n).contains(t) ==> exists|i: int|
+                0 <= i < n && (#[trigger] spec_term(ws[i])) == Ok::<TermModel, Problem>(t),
+    decreases n,
+{
+    if n > 0 {
+        lemma_lv3_of(ws, n - 1);
+        let q0 = spec_query_of(ws, n - 1);
+        let m0 = spec_malformed_of(ws, n - 1);
+        let q = spec_query_of(ws, n);
+        let m = spec_malformed_of(ws, n);
+        match spec_term(ws[n - 1]) {
+            Ok(t0) => {
+                assert(q == q0.push(t0));
+                assert(m == m0);
+                assert forall|t: TermModel| #[trigger] q.contains(t) implies exists|i: int|
+                    0 <= i < n && (#[trigger] spec_term(ws[i])) == Ok::<TermModel, Problem>(t) by {
+                    let k = choose|k: int| 0 <= k < q.len() && q[k] == t;
+                    if k < q0.len() {
+                        assert(q0[k] == t);
+                        assert(q0.contains(t));
+                    } else {
+                        assert(spec_term(ws[n - 1]) == Ok::<TermModel, Problem>(t));
+                    }
+                }
+                assert forall|i: int|
+                    0 <= i < n && (#[trigger] spec_term(ws[i])) is Err implies exists|j: int|
+                    0 <= j < m.len() && (#[trigger] m[j]).term == i by {
+                    assert(i < n - 1);
+                }
+            },
+            Err(p) => {
+                let entry = MalformedModel { term: n - 1, text: ws[n - 1], problem: p };
+                assert(m == m0.push(entry));
+                assert(q == q0);
+                assert(m[m0.len() as int] == entry);
+                assert forall|j: int| 0 <= j < m.len() implies 0 <= (#[trigger] m[j]).term < n
+                    && m[j].text == ws[m[j].term] && spec_term(ws[m[j].term]) == Err::<
+                    TermModel,
+                    Problem,
+                >(m[j].problem) by {
+                    if j < m0.len() {
+                        assert(m[j] == m0[j]);
+                    }
+                }
+                assert forall|j: int, k: int| 0 <= j < k < m.len() implies (#[trigger] m[j]).term
+                    < (#[trigger] m[k]).term by {
+                    assert(m[j] == m0[j]);
+                    if k < m0.len() {
+                        assert(m[k] == m0[k]);
+                    }
+                }
+                assert forall|i: int|
+                    0 <= i < n && (#[trigger] spec_term(ws[i])) is Err implies exists|j: int|
+                    0 <= j < m.len() && (#[trigger] m[j]).term == i by {
+                    if i == n - 1 {
+                        assert(m[m0.len() as int].term == i);
+                    } else {
+                        let j = choose|j: int| 0 <= j < m0.len() && (#[trigger] m0[j]).term == i;
+                        assert(m[j] == m0[j]);
+                    }
+                }
+            },
+        }
+    }
 }
 
 } // verus!
