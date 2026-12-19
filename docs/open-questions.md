@@ -2873,6 +2873,14 @@ document in brackets at the end of an entry is the one that raised it.
   focus after the user has moved on (the audit of NV-6 and NV-7,
   2026-12-18); with no navigator open it is refused too.
 
+  *Answered by the user, 2026-12-18:* the chords act on what is on
+  screen. `secondary` and a digit chooses among the spaces the
+  navigator's strip shows, and `alt` and a digit among the rooms the
+  navigator lists, as D104 says; the focused panel's account does not
+  change either, so the room chord no longer browses another account
+  first (changed 2026-12-19). Still open: the shifted chords on Linux
+  and macOS with non-US layouts, and AZERTY on Windows.
+
 - **Q345. A subspace's chevron in the room tree.** The chevron (12 px
   and a 7 px gap) stands before a subspace's avatar, while each level of
   depth indents by 14 px, so a subspace's avatar sits 19 px right of a
