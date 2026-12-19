@@ -139,8 +139,8 @@ inference or a search snippet say so.
 
 The layers run from cheapest to most expensive. Each one says what it
 catches, which crates use it, and the one command that runs it. Every
-command below exists on 2026-12-18 except `just kani`, a candidate
-([Planned just recipes](#planned-just-recipes)).
+command below exists on 2026-12-18; `just kani` was added that day
+(D105).
 
 | # | Layer | Catches | Crates | Command |
 |---|---|---|---|---|
@@ -152,7 +152,7 @@ command below exists on 2026-12-18 except `just kani`, a candidate
 | 6 | Snapshot tests | Unreviewed changes to large outputs | `kyubi-settings`, `kyubi-ui` | `just test` |
 | 7 | Log event names | A renamed, removed or composed log event; a field that changed name or type; a value in the `kyubi logs` outline | every crate that logs, and `kyubi` | `just test` |
 | 8 | Fuzzing | Panics and hangs on untrusted bytes | `fuzz/` workspace | `just fuzz <target>` |
-| 9 | Kani (candidate) | Panics and overflow on every input up to a bound | shell parsers and conversions left unverified | `just kani` |
+| 9 | Kani (Linux CI, nightly) | Panics and overflow on every input up to a bound | `kyubi-media`, `kyubi-net`, `kyubi-settings`: shell parsers and conversions left unverified | `just kani` |
 | 10 | Fault injection | Wrong behaviour when the helper dies or the server fails | `kyubi-net`, `kyubi-matrix`, `kyubi` | `just test`, `just e2e` |
 | 11 | Network-leak harness | Any connection or DNS lookup outside the SOCKS path; a proxy taken from the environment | `kyubi-net`, `kyubi` | `just leak-test` |
 | 12 | Wire identity (D23) | A User-Agent, header, ClientHello or login body that differs from matrix-sdk's own defaults; a device name, OAuth field or identifier that names kyubi | `kyubi-net`, `kyubi-matrix`, `kyubi-e2e` | `just test`, `just e2e` |
@@ -832,43 +832,127 @@ script's own check began downloading a nightly instead of reporting
 
 ### 9. Bounded model checking with Kani
 
-**Candidate, not proposed**, as
-[dependencies.md](dependencies.md#development-tools) records it.
-kani-verifier 0.68.0 (2026-09-16, MIT OR Apache-2.0; checked on
-[crates.io](https://crates.io/api/v1/crates/kani-verifier) 2026-11-28).
+**Decided** (D105, D109): Kani runs as a Linux CI job, nightly and on
+demand, and agents add harnesses where the criteria below fit. Built
+2026-12-18. kani-verifier 0.68.0 (2026-09-16, MIT OR Apache-2.0;
+[crates.io](https://crates.io/api/v1/crates/kani-verifier), read
+2026-12-18); its toolchain and install are in
+[dependencies.md](dependencies.md#development-tools).
 
 Kani checks every input up to a bound for panics, overflow and failed
 assertions. A passing Kani harness is "model-checked up to a bound", not
 "verified", which the glossary reserves for Verus. Kani never replaces a
 Verus attempt: under [D18](architecture.md#decision-records), code that
 Verus might prove is attempted there first, and Kani is for what is
-left. It would complement fuzzing on code that D15 and D18 leave in the
-shell:
+left.
 
-- the divider drag's pixel-delta rounding from floating point to integer
-  weights in `kyubi-ui` (EX-1);
-- the helper stdout line parser in `kyubi-net` (EX-5);
-- hand-written conversions from matrix-sdk types into core types (index
-  arithmetic, enum mappings) that no island covers, or whose island
-  attempt the [ledger](verification-ledger.md) records as failed;
-- small hand-written readers that do not go through serde (EX-5).
+**When a harness makes sense** (D109). Shell code gets a harness when
+all of these hold:
 
-Proof harnesses (`#[kani::proof]`) live beside the code under
-`#[cfg(kani)]`, so ordinary builds never see them. The workspace's
-`unexpected_cfgs` lint then needs `cfg(kani)` in its `check-cfg` list
-beside `cfg(verus_only)`, or the warnings gate fails.
+- it is outside `kyubi-core` and the verified islands: code under one of
+  the exception classes EX-1 to EX-5
+  ([verification.md](verification.md#exception-classes)), or input
+  conversion at the boundary;
+- it does arithmetic, indexing, slicing, a hand-written parse, a numeric
+  cast or conversion, or holds `unsafe`, on input it does not control;
+- its inputs fit a small bound: integers and floats of any value, byte
+  arrays of a few dozen bytes, a handful of enum or bool fields;
+- it reaches no async code, I/O, FFI, inline assembly, GPUI, hashing
+  with a random state or heavy formatting.
 
-**Platform support.** Kani's
-[install guide](https://model-checking.github.io/kani/install-guide.html)
-(an unversioned page, read 2026-11-28) offers its easy install on
-`x86_64-unknown-linux-gnu`, `x86_64-apple-darwin` and
-`aarch64-apple-darwin`; other platforms "are either not yet supported or
-require instead that you build from source". Windows is therefore not
-supported natively. Kani would run in Linux CI and in WSL.
-`cargo kani setup` downloads Kani's own compiler, which was not checked.
-Adopting Kani is [Q84](open-questions.md#for-the-user).
+Code that decides over plain data is not a harness's place: it moves
+into the core (D15), and a harness is never the reason it stays out. A
+wide input (a whole file, a long string, a collection of many entries)
+is a property test's or the fuzzer's; a harness can still check the same
+code on the inputs that fit the bound. Library code (img-parts, serde,
+url) is not checked: the harness covers kyubi's code around it.
 
-**Command (if adopted):** `just kani`.
+**What each harness states.** At least that the code never panics on any
+input up to the bound, which every harness gets from Kani's automatic
+checks. Better, a property in the code's own terms: a parse covers its
+input in order, a conversion reads back, a clamp stays in range. Each
+harness's doc comment says what it states and its bound.
+
+**Built** (2026-12-18). Harnesses live beside the code in a
+`#[cfg(kani)] mod model_check`, so ordinary builds never see them; the
+workspace's `check-cfg` declares `cfg(kani)`. `scripts/kani.sh` lists
+the crates that hold harnesses.
+
+| Crate | Code (class) | Harnesses: what each states | Bound |
+|---|---|---|---|
+| `kyubi-media` | `sniff` (EX-5) | `sniffing_{3,12,20}_bytes_answers`: no panic; the stem is the one the type gives | inputs of 3, 12 and 20 bytes |
+| `kyubi-media` | the JPEG part walk (EX-5) | `a_jpeg_of_{4,8}_bytes_lists_every_byte_but_fill`: the head first, then parts in order, not empty, in bounds, only fill bytes between, the last ending the file | files of 4 and 8 bytes |
+| `kyubi-media` | the GIF block walk (EX-5) | `a_gif_of_{14,17}_bytes_lists_every_byte`: as for JPEG, with no gap at all; no more images than parts | files of 14 and 17 bytes |
+| `kyubi-media` | the chunks of a WebP animation frame (EX-5), `frame_chunk_spans` | `a_frame_of_{12,24,40}_bytes_reads_as_whole_chunks`: chunks follow the 16-byte header without a gap, each at least 8 bytes and of even length, the last ending the data | frames of 12, 24 and 40 bytes |
+| `kyubi-media` | the avatar's `fit` (pixel sizes) | `fitting_never_panics`; `fitting_shrinks_up_to_{64,255}`: never enlarges a side or leaves one at zero, the shorter side at most `side`, the longer at most eight times that | every `u32` for the first; sides and sizes up to 64 and 255 for the others |
+| `kyubi-net` | the helper's bootstrap `percent` (EX-5) | `every_fraction_is_a_percentage`: at most 100; 0 for NaN and nothing done, 100 for done | every `f32` |
+| `kyubi-settings` | number conversion to and from the core's `Value` | `every_i64_converts_and_back` (each direction alone), `a_larger_integer_is_refused`, `a_fraction_is_refused` | every `i64`, `u64` and finite `f64` |
+
+Condition names to and from `CondSet` are checked by an exhaustive unit
+test of all 128 sets (`every_condition_set_reads_back` in
+`kyubi-settings/tests/convert.rs`), not by Kani: the round trip through
+heap strings grew past half a million steps and lost its runner.
+
+Not covered by Kani, and why:
+
+- `strip` itself: its WebP arm clones img-parts' recursive RIFF chunks,
+  and copying the kept parts made even a 4-byte JPEG check lose its
+  runner. The walks it rests on are checked above, and the `attachment`
+  fuzz target runs `strip` on whole files.
+- `frame_chunks`' wrapping of each span in `Bytes`, whose reference
+  counting Kani did not finish; the spans are checked.
+- GIFs of 18 bytes and more, and any GIF holding an image (26 bytes at
+  least): the 18-byte check lost its runner while solving.
+- The divider drag's pixel rounding and other EX-1 geometry in
+  `kyubi-ui`, and `kyubi-feature-polls`' share of the voters, build
+  GPUI, which Kani has not been tried on; `kyubi-ctl`'s ref parsing
+  builds its platform accessibility stack. Each is worth a harness once
+  a crate split or a trial shows the build fits.
+
+**How it runs.** `just kani [<crate>|all] [<harness>]` runs
+`scripts/kani.sh`, which runs
+`cargo kani -p <crate> --output-format terse` per crate, or with
+`--harness <path> --exact` for one harness, and prints `RAN` or
+`FAILED`; where Kani is not installed (the development machine) it
+prints `SKIPPED`. `.github/workflows/kani.yml` installs kani-verifier
+0.68.0 on `ubuntu-26.04`, outside the tree so that `rust-toolchain.toml`
+does not build the launcher, runs `cargo kani setup`, then `just kani`:
+nightly at 03:17 UTC and on `workflow_dispatch` with an optional crate
+and harness. No push or pull request starts it, so no landing waits for
+it; `just attention` reports a failed nightly on master. `cargo kani`
+builds with Kani's pinned nightly, not 1.100.0
+([dependencies.md](dependencies.md#development-tools)).
+
+**Results** (2026-12-18 and 19). No harness found a bug. Every harness
+above passed alone (temporary trial runs 50413457337, 50418075626,
+50419978863 and 50423750258 on the Kani branch): each job, install and
+build included, took under five minutes, except sniffing 20 bytes at 17
+minutes. The whole suite passed in one job, as `kani.yml` runs it, in 21
+min 38 s (run 50423750258); sniffing 20 bytes took 12 minutes of that,
+the GIF of 14 bytes 3 and the JPEG of 8 bytes 2.4, and every other
+harness under 25 seconds. Getting there took six trials (recorded in
+[check-ledger.md](check-ledger.md)), and taught what a harness here must
+avoid:
+
+- an input of symbolic length when the code pushes to a `Vec` in a loop:
+  fixed-length arrays, one harness per length, finish;
+- recursive drop glue and clones (serde_json's `Value`, the settings
+  `Value`, img-parts' RIFF chunks), which Kani unrolls to the bound
+  whatever the value: call plain-slice code, or hold the value in
+  `ManuallyDrop` and drop by hand what owns heap memory, since Kani
+  checks for leaks;
+- `Bytes` and heap strings;
+- an unwind bound looser than the input allows, which multiplies through
+  nested loops: the 17-byte GIF lost its runner at 19 and passed in
+  under two minutes at 7;
+- 64-bit products of a symbolic quotient: `fit`'s size properties did
+  not finish for sides up to 4096 with CaDiCaL or Kissat.
+
+A harness that loses its runner shows only "The operation was canceled"
+or "The runner has received a shutdown signal", with Kani's last line a
+solver runtime: read it as out of memory.
+
+**Command:** `just kani`.
 
 ### 10. Fault injection
 
@@ -3443,7 +3527,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | `just e2e-up`, `just e2e-down` | the local homeserver stack alone; with `--fetched`, using the seeder `just ctl-fetch` installed, so nothing is built | as above |
 | `just leak-test [--os]` | the [leak harness](#11-the-network-leak-harness) | sudo or admin for `--os` |
 | `just fuzz <target> [seconds]` | `cargo +<pinned nightly> fuzz run` in `fuzz/` | nightly and cargo-fuzz; on Windows, MSVC's AddressSanitizer runtime ([Q94](open-questions.md#settled-by-a-test-or-prototype)) |
-| `just kani` | Kani harnesses, if Kani is adopted | Linux or WSL |
+| `just kani [<crate>] [<harness>]` | the Kani harnesses ([layer 9](#9-bounded-model-checking-with-kani)); prints `SKIPPED` without Kani; exists since 2026-12-18 | Kani 0.68.0, installed on Linux CI only (D105) |
 | `just automation-build [profile]` | `kyubi --features automation` and `kyubi-ctl` under the given profile, `dev` by default or `automation-opt`, with the `kyubi` binary copied to `<target>/kyubi-ctl/bin/<profile>/`, then the build-ID sidecar beside each copy | toolchain |
 | `just ctl <args>` | runs the already built `kyubi-ctl` with the arguments given, without building, and fails with "run `just automation-build`" if it is absent; a convenience for people, since the skill and the other recipes run the binary directly; exists since 2026-12-06 | `just automation-build` |
 | `just release-check [--no-build]` | the [release-artifact check](#gating-dev-builds-only): `cargo build --release -p kyubi`, its dependency graph and binary, and the automation build as the positive control; exists since 2026-12-03 | toolchain, uv; the automation build, which it makes when missing |
@@ -3472,7 +3556,7 @@ an existing one ([Q81](open-questions.md#for-the-user)).
 | leak OS-level (built 2026-12-14; trial jobs `leak-os-windows` and `leak-os-linux`, outside `gate`) | trial, every push: Filtering Platform auditing and a block rule | trial, every push: sudo netns, tcpdump, strace | | every push |
 | fuzz smoke, then long runs | | yes | | PRs touching a parser; nightly |
 | CodeQL code scanning (Actions, Python, Rust; no build) | | yes | | every push to master but documentation; weekly |
-| Kani (if adopted) | | yes | | nightly |
+| Kani (`kani.yml`, built 2026-12-18) | | yes | | nightly; on demand |
 | a11y smoke over AT-SPI | | NixOS VM; built as the GitHub Actions variant in `a11y-linux.yml` (2026-12-03) | | nightly |
 | a11y smoke over UIA (the `a11y` tier) | trial, every push: a step of `gui-windows` since 2026-12-14, expecting UIA's refusal at the divider move until [Q314](open-questions.md#waiting-on-upstream); by hand before (2026-12-03) | | | every push |
 | automation smoke, a shell script over `kyubi-ctl`: `launch`, `snapshot`, one `do`, `wait idle`, `screenshot`, `shutdown`, then `replay` of the recording | Windows desktop runner (unconfirmed) | Xvfb (possible: [Q100](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-07) | | nightly |
@@ -4065,9 +4149,10 @@ raised here.
   [Q156](open-questions.md#for-the-user) (each worktree's `just check`
   builds in a `target/check` of its own, seeded from the main
   checkout's).
-- For the user: [Q84](open-questions.md#for-the-user) (Kani),
-  [Q85](open-questions.md#for-the-user) (a separate Windows session for
-  synthesized keys).
+- Answered by the user on 2026-12-18:
+  [Q84](open-questions.md#for-the-user) (Kani as a Linux CI job, D105).
+- For the user: [Q85](open-questions.md#for-the-user) (a separate
+  Windows session for synthesized keys).
 - Settled by a test or prototype:
   [Q74](open-questions.md#settled-by-a-test-or-prototype) (loopback
   homeservers; answered 2026-11-30 by the harness allowlist, which D26

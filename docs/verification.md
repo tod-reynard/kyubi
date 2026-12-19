@@ -803,6 +803,14 @@ field names the classes of what its attempt left. A commit that adds
 shell code under a class, or moves code out of one into the core or an
 island, updates the table in the same commit (proposed).
 
+Where verification stops, Kani's bounded model checks may take over for
+the code they fit: arithmetic, indexing and hand-written parses under
+EX-1 and EX-5, and conversions at the boundary
+([D109](architecture.md#decision-records);
+[testing-and-automation.md §9](testing-and-automation.md#9-bounded-model-checking-with-kani)
+lists the criteria and the harnesses). Their result is "model-checked up
+to a bound", not verified, and the code they check stays on the map.
+
 ## Toolchain and pinning
 
 ### Pins

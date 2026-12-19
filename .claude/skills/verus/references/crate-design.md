@@ -208,6 +208,15 @@ cannot run without the token, and that it acts on what the token names
 it. A parameter taken as `_permit` and never read passes the type check
 and checks nothing.
 
+Where the proofs stop, in the unverified shell around them, a bounded
+model checker can still cover the arithmetic, indexing, numeric
+conversions and small hand-written parsers that convert inputs for the
+core: the rust skill's
+[Kani section](../../rust/references/testing.md#bounded-model-checking-with-kani)
+says when to choose it over a property test or a fuzzer. A Kani harness
+is a bounded check, not a proof, and never a reason to keep a decision
+out of the verified core.
+
 ## Verified kernels in unverified crates
 
 Verification need not stop at the core. A verified kernel (sometimes

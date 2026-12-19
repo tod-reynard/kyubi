@@ -258,3 +258,60 @@ pub fn file_permits(meta: &SettingMeta, slot: Slot) -> SlotPermit {
     };
     permit(&core_meta, &key)
 }
+
+/// Kani's bounded model checks (docs/testing-and-automation.md, 9. Bounded
+/// model checking with Kani) of the conversions that carry numbers: what
+/// passes is model-checked up to the bound, not verified. The condition
+/// names are checked by an exhaustive test (`tests/convert.rs`) instead:
+/// their heap strings cost Kani more than 128 cases cost a test.
+///
+/// Every value here is held in `ManuallyDrop`. A value's drop glue recurses
+/// through lists and maps, and Kani unrolls that recursion to the unwind
+/// bound whatever the variant: a 2026-12-18 trial spent 40 minutes there.
+/// A number holds no heap memory, so nothing is leaked.
+#[cfg(kani)]
+mod model_check {
+    use std::mem::ManuallyDrop;
+
+    use kyubi_core::settings as core;
+    use serde_json::{Number, Value};
+
+    use super::{ConvertError, plain, plain_back};
+
+    /// Every `i64` converts to the core's integer, and the core's integer
+    /// back to the number it was. Each direction starts from a value whose
+    /// variant is fixed: through `plain`'s answer, Kani also unrolls
+    /// `plain_back`'s arms for lists and maps, which did not finish.
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn every_i64_converts_and_back() {
+        let n: i64 = kani::any();
+        let value = ManuallyDrop::new(Value::Number(Number::from(n)));
+        let converted = ManuallyDrop::new(plain(&value));
+        assert!(matches!(*converted, Ok(core::Value::Int(m)) if m == n));
+        let back = ManuallyDrop::new(plain_back(&core::Value::Int(n)));
+        assert!(*back == *value);
+    }
+
+    /// An integer above `i64::MAX` has no setting form.
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn a_larger_integer_is_refused() {
+        let n: u64 = kani::any_where(|&n| i64::try_from(n).is_err());
+        let value = ManuallyDrop::new(Value::Number(Number::from(n)));
+        let converted = ManuallyDrop::new(plain(&value));
+        assert!(matches!(*converted, Err(ConvertError::Unrepresentable)));
+    }
+
+    /// A finite fraction has no setting form.
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn a_fraction_is_refused() {
+        let x: f64 = kani::any_where(|x: &f64| x.is_finite());
+        if let Some(number) = Number::from_f64(x) {
+            let value = ManuallyDrop::new(Value::Number(number));
+            let converted = ManuallyDrop::new(plain(&value));
+            assert!(matches!(*converted, Err(ConvertError::Unrepresentable)));
+        }
+    }
+}

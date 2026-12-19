@@ -840,6 +840,31 @@ fn held_lines(held: &Held) -> Vec<zeroize::Zeroizing<String>> {
     lines
 }
 
+/// Kani's bounded model check (docs/testing-and-automation.md, 9. Bounded
+/// model checking with Kani) of the bootstrap percentage. It lives here and
+/// not in `line.rs`, which the fuzz workspace includes by path and which
+/// declares no `cfg(kani)`.
+#[cfg(kani)]
+mod model_check {
+    use super::line::percent;
+
+    /// Every `f32` the helper could send, NaN and the infinities included,
+    /// becomes a percentage: never above 100, 0 for nothing done or no
+    /// number, 100 for done.
+    #[kani::proof]
+    fn every_fraction_is_a_percentage() {
+        let frac: f32 = kani::any();
+        let p = percent(frac);
+        assert!(p <= 100);
+        if frac.is_nan() || frac <= 0.0 {
+            assert!(p == 0);
+        }
+        if frac >= 1.0 {
+            assert!(p == 100);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

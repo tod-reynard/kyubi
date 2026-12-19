@@ -4870,25 +4870,6 @@ What M6 built is under Done. What is left of the rules in
       [Q322](docs/open-questions.md#for-the-user) and then a specifier.
       Done when the design says which, and the navigator does it.
 
-- [ ] Kani on the code no proof covers
-      ([testing-and-automation.md §9](docs/testing-and-automation.md),
-      [Q84](docs/open-questions.md#for-the-user)). The owner listed Kani
-      model checking on 2026-12-18. Q84 was answered on 2026-12-18
-      (D105): a Linux CI job, nightly or on demand, with nothing
-      installed on the development machine. §9 still calls Kani a
-      candidate. Intended outcome: §9 updated, the functions worth
-      bounded checks chosen (unverified parsers and conversions in the
-      shell first), and a CI job running the harnesses. Done when the
-      job runs on CI with at least one harness per chosen crate and its
-      findings are recorded.
-
-Dependency work from the audit of 2026-12-18
-([dependencies.md](docs/dependencies.md#the-audit-of-2026-12-18),
-[research](docs/research/2026-12-18-dependency-audit.md)), under the
-acceptance rule that [Q363](docs/open-questions.md#for-the-user) asks
-the owner to accept. Smallest and riskiest first; nothing here is
-started.
-
 - [ ] Move both lockfiles off yanked versions. `serde`, `serde_core`
       and `serde_derive` 1.0.229 and `pin-project-lite` 0.2.18 are
       yanked in `Cargo.lock` and `tor/Cargo.lock` (2026-12-18);
@@ -4992,6 +4973,22 @@ started.
       exemptions for the rest, and a CI step running `cargo vet
       --locked`. *Done when* the step passes on CI and the items above
       record their certifications there.
+
+- [ ] Test the strip of metadata inside a WebP animation frame (the D90
+      review of the Kani branch, 2026-12-19). No test builds an `ANMF`
+      frame whose data holds a chunk the core drops:
+      `tests/corpus/animated.webp` has its EXIF and XMP at the top
+      level, the Kani frame harness checks the spans but not the
+      verdicts, and the `attachment` fuzz target checks only for panics
+      and the type. A strip that kept an inner `EXIF` would pass every
+      check, since the re-parse uses the same walk
+      ([verification.md](docs/verification.md) states that the shell
+      writes exactly the parts `kept_places` names). Intended outcome: a
+      `kyubi-media` test over a hand-built animated WebP whose frame
+      holds `VP8 `, an odd-sized `EXIF` and `XMP `, asserting that
+      `examine` reports the metadata, that the stripped file lacks the
+      seeded bytes, and that the frame's data is its header plus the
+      kept chunk exactly. Done when the test passes on CI.
 
 ## Feature modules
 
@@ -8663,6 +8660,25 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       retired.
 
 ## Done
+
+- [x] Kani on the code no proof covers (the owner, 2026-12-18; done
+      2026-12-19; [D105, D109](docs/architecture.md#decision-records),
+      [testing-and-automation.md §9](docs/testing-and-automation.md#9-bounded-model-checking-with-kani)).
+      Kani 0.68.0 runs as `kani.yml` on Linux CI, nightly and on
+      `workflow_dispatch` for one crate or one harness, never on the
+      development machine (`just kani` prints `SKIPPED` there). 17
+      harnesses: `kyubi-media`'s sniffing, JPEG and GIF part walks, WebP
+      frame chunks and avatar `fit`; `kyubi-net`'s bootstrap percentage;
+      `kyubi-settings`' number conversions. Condition sets got an
+      exhaustive unit test instead. Each harness passed alone in trial
+      runs 50413457337, 50418075626, 50419978863 and 50423750258, and
+      the whole suite in one job in 21 min 38 s (run 50423750258). No
+      bug found. What stays uncovered, and why, is in §9: `strip` itself
+      (fuzzed), `frame_chunks`' `Bytes`, GIFs of 18 bytes and more, and
+      the GPUI and accessibility crates. The failed trials are in
+      [check-ledger.md](docs/check-ledger.md). D109 and an `AGENTS.md`
+      rule have agents add a harness to qualifying shell code in the
+      same change; the rust skill's Kani section says how.
 
 - [x] A log viewer (2026-12-19, [plan](docs/plans/log-viewer.md), Q358
       to Q361 answered as

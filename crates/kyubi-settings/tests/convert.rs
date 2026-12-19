@@ -7,7 +7,7 @@
 //! let an untrusted layer replace them. These tests check the shapes, and
 //! that conversion loses nothing.
 
-use kyubi_core::settings::{SafeOrder, Value as CoreValue};
+use kyubi_core::settings::{CondSet, SafeOrder, Value as CoreValue};
 use kyubi_settings::convert::{
     ConvertError, condition_names, conditions, from_core, meta, to_core,
 };
@@ -110,4 +110,26 @@ fn condition_names_convert_both_ways() {
     assert!(set.dm && set.thread && !set.public);
     assert_eq!(condition_names(set), ["dm", "thread"]);
     assert!(conditions(&["unknown".to_owned()]).is_none());
+}
+
+/// Every one of the 128 condition sets, written as its names and read back,
+/// is the set it was, and its names come out sorted.
+#[test]
+fn every_condition_set_reads_back() {
+    for bits in 0_u8..128 {
+        let on = |bit: u8| bits & (1 << bit) != 0;
+        let set = CondSet {
+            dm: on(0),
+            encrypted: on(1),
+            favourite: on(2),
+            invite: on(3),
+            low_priority: on(4),
+            public: on(5),
+            thread: on(6),
+        };
+        let names = condition_names(set);
+        assert!(names.is_sorted(), "names of set {bits:#09b}");
+        let owned: Vec<String> = names.into_iter().map(str::to_owned).collect();
+        assert!(conditions(&owned) == Some(set), "set {bits:#09b}");
+    }
 }
