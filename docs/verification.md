@@ -17661,9 +17661,10 @@ cannot test a value the viewer hides.
 **Specified** on 2026-12-18 and frozen; audited the same day under
 [D89](architecture.md#decision-records) and amended for its findings (an
 `acct:` tag that every `acct-id` starts with, and bare words now joined
-by and), then frozen again; not proved yet (ledger entry "The log
-viewer's query, not verified"). The readings below that the owner may
-want to decide are [Q363](open-questions.md#for-the-user).
+by and), then frozen again; proved on 2026-12-19 (ledger entry "The log
+viewer's query, verified"; check-verus run 50419087576). The readings
+below that the owner may want to decide are
+[Q363](open-questions.md#for-the-user).
 
 *Sketch (as frozen):*
 
@@ -18083,7 +18084,7 @@ island lands.
 | User colours | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/user_colours.rs`: every seed of two turns over every list of three colours made from six known hues, the nearest round the wheel and the first of two as near; no colour for an empty list; a grey as red |
 | The navigator's sidebar | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `workspace/sidebar_tests.rs`: from each built-in layout, random runs of the shell's layout edits, each `SidebarEdit` asked about and carried out as answered, after each of which the left dock holds the one navigator alone; the two moves, opens, threads, target links, undo, redo, reopening, jumps and a removed account among them. And every answer against a table written from D94, for a left dock that is the sidebar (shown, hidden, zoomed), empty, a split, of two tabs or of another view, with stale IDs |
 | Drops, and previews since D99 (LT-20) | `kyubi-ui` | Not built for either, as open items of [TODO.md](../TODO.md), for neither Verus role ([D77](architecture.md#decision-records)). Drops: `drop_zone` over every point of small panels against a comparison in fractions written from D100; a table of plans for hand-drawn workspaces, with whole groups dragged among them (D102), each carried out by the shell's own steps and compared with the tabs drawn by hand; and random drops, after which the panel set has grown by one only for a room no panel showed, and a dragged group's tabs stand together in their order. Previews: random runs of edits, with the test's own record of which panel is a preview and what ends it by D99 |
-| The log viewer's query | `kyubi-ui` | kyubi-ui log view filter tests (planned by the implementer), by neither Verus role ([D77](architecture.md#decision-records)), written from [plans/log-viewer.md](plans/log-viewer.md) and D106: the plan's example query and each key's cases against records of chosen shapes, negated and malformed terms, case variants, and random queries against a matcher written apart with the standard library; the two edits against a rewriting of the text written apart. Not built yet, an open item of [TODO.md](../TODO.md) |
+| The log viewer's query | `kyubi-ui` | Built 2026-12-18 by neither Verus role ([D77](architecture.md#decision-records)), in `log_filter_tests.rs`, written from [plans/log-viewer.md](plans/log-viewer.md), D106 and the prose of LV-1 to LV-16 and Q363 without reading the specification functions: the plan's example query (LV-5 to LV-9, LV-11, LV-12); malformed terms named with their place and ignored, the terms around them still filtering (LV-2 to LV-4); case variants of keys, level names and `acct:` tags (LV-5 to LV-7, LV-10); `age:` and `since:` at their edges (LV-8, Q363 (d)); terms of one key joined by or, keys and bare words by and (LV-11, LV-12); the quick keys' edits on worked texts (LV-14, LV-15, Q363 (f)); random queries over records of random shapes against a matcher written apart with the standard library (LV-1 to LV-13), and random texts against a rewriting written apart (LV-14, LV-15). The view tests in `workspace/view_tests/log_view.rs` filter through the same calls. All passed against the proved core in `on-ci.yml` run 50420472811 (2026-12-19) |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

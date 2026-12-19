@@ -149,7 +149,8 @@ this ledger existed.
   The other 45 tests in the run passed.
 - **Bug**: none.
 - **Follow-up**: they pass once the `verus-prover` writes the bodies;
-  run again then, before landing.
+  run again then, before landing. They passed against the proved core in
+  `on-ci.yml` run 50420472811.
 - **Model**: `claude-opus-5-5`, Claude Code.
 
 ### 2026-12-18, clippy on the log viewer's `kyubi-ui` code, slip

@@ -8548,20 +8548,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       the document is linked from architecture.md's requirements table
       and its items are here.
 
-- [ ] A log viewer (the owner, 2026-12-18;
-      [plan](docs/plans/log-viewer.md), Q358 to Q361 answered as
-      [D106](docs/architecture.md#decision-records)).
-      `workspace::OpenLog` opens a `Log` panel that shows only "No log
-      records". Intended outcome: a panel, opened in the bottom dock the
-      first time, listing the in-memory records' outline, filtered by
-      level, event name, account (`acct-id`) and time, with values of
-      named fields revealed on request for that panel, "copy selected as
-      JSONL" (outline lines, marked as a secret on the clipboard when a
-      value goes with them), and `log.filter` set for the running
-      session. What it shows and copies follows D22, D74 and D106. Done
-      when a view test filters a session's records and copies two as
-      JSONL lines that hold no Matrix identifier.
-
 - [ ] Context menus (the owner, 2026-12-18). Nothing opens on a right
       click (no `MouseButton::Right` handler in `kyubi-ui`); the
       keybinding item above lists "a context menu" for messages only.
@@ -8654,37 +8640,23 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       a harness test hides a `stop` profile and finds its accounts
       stopped and restarted on the schedule.
 
-- [ ] The log viewer's filter in the core
-      ([plan](docs/plans/log-viewer.md),
-      [Q358 to Q361](docs/open-questions.md#for-the-user)). *Problem:*
-      the viewer's filter decides over plain data (D15).
-      *Intended outcome:* `kyubi_core::log_filter`, a parser for a
-      Logcat-like query (`level:`, `name:`, `target:`, `acct:`, `age:`,
-      `has:`, negation) and a matcher over a record's shape that reads
-      no field value, specified, audited and proved with its ledger
-      entry. *Done when:* the proof passes and the viewer's view test
-      filters through it.
-
-- [ ] The log viewer's query: its second check
-      ([verification.md, 45](docs/verification.md#45-the-log-viewers-query),
-      [D77](docs/architecture.md#decision-records),
-      [Q363](docs/open-questions.md#for-the-user)). *Problem:* LV-1 to
-      LV-16 were frozen on 2026-12-18, then audited and amended the same
-      day (bare words joined by and, the `acct:` tag rule), and are
-      checked only by the agent that wrote them; a proof shows the code
-      meets them, not that they say what the plan means.
-      *Intended outcome:* the kyubi-ui log view filter tests the
-      implementer of the view plans, by neither Verus role, written from
-      plans/log-viewer.md and D106 without reading the specification
-      functions: the plan's example query and each key's cases against
-      records of chosen shapes, negated and malformed terms, case
-      variants, and random queries against a matcher written apart with
-      the standard library; `with_level` and `with_account` against a
-      rewriting of the text written apart. The shell's call builds in
-      Q363's readings (a) to (h); nothing else rests on an unconfirmed
-      reading. *Done when:* the tests exist in `kyubi-ui`, name the LV
-      IDs they exercise, and verification.md's row "The log viewer's
-      query" says so.
+- [ ] What the log viewer left open
+      ([plan](docs/plans/log-viewer.md#work),
+      [D106](docs/architecture.md#decision-records)). *Problem:* the
+      viewer landed without the plan's `kyubi-ctl` e2e test that drives
+      it by actions (work item 6); its poll task, which reads the ring's
+      counter every 250 ms while a log panel is open, runs under no test
+      (GPUI's test clock runs every due timer, so the view tests read
+      the ring by hand); and `kyubi_ui::logs::carries_value`, which
+      decides whether a copy must go to the marked clipboard, decides
+      over plain data outside the core (D15). Wiping the ring's records
+      on eviction and on lock belongs to the D74 item above.
+      *Intended outcome:* the e2e test; a test that the poll picks up a
+      record and stops when the last log panel closes; `carries_value`
+      in `kyubi_core::log_filter` with a contract, or named in
+      verification.md as an exception with its reason. *Done when:* the
+      e2e test passes on CI, the poll has a test, and `carries_value` is
+      proved or recorded as an exception.
 
 - [ ] User-visible words for the window's parts
       ([plan](docs/plans/terminology.md),
@@ -8698,6 +8670,37 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       retired.
 
 ## Done
+
+- [x] A log viewer (2026-12-19, [plan](docs/plans/log-viewer.md), Q358
+      to Q361 answered as
+      [D106](docs/architecture.md#decision-records)).
+      `workspace::OpenLog` opens the `Log` panel in the bottom dock the
+      first time: the ring's records as their outline, filtered by a
+      query the core decides, with values of named fields revealed for
+      that panel alone, outline JSONL copies (marked on the clipboard
+      when a value goes with them) and `log.filter` set for the running
+      session. The done condition's test,
+      `view_tests::log_view::a_range_of_two_records_copies_as_two_outline_lines`,
+      passed with the other log view tests in `on-ci.yml` run
+      50420472811. The shell-reviewer's findings (D90) are answered in
+      `78d292274`. What is left is the open item "What the log viewer
+      left open".
+
+- [x] The log viewer's filter in the core (2026-12-19,
+      [verification.md, 45](docs/verification.md#45-the-log-viewers-query)).
+      `kyubi_core::log_filter` (LV-1 to LV-16) specified, audited and
+      amended (D89), and proved with 0 errors (check-verus run
+      50419087576; `just verify` run 50416784284); the viewer's view
+      tests filter through it (run 50420472811). Q363's readings stay
+      with the owner.
+
+- [x] The log viewer's query: its second check (2026-12-19,
+      [verification.md, 45](docs/verification.md#45-the-log-viewers-query),
+      [D77](docs/architecture.md#decision-records)). `kyubi-ui`'s
+      `log_filter_tests.rs`, by neither Verus role, names the LV IDs
+      each test exercises; it passed against the proved core in run
+      50420472811, and verification.md's row "The log viewer's query"
+      says what it covers.
 
 - [x] The navigator's sidebar (2026-12-17,
       [D94](docs/architecture.md#decision-records),
