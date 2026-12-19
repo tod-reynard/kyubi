@@ -2711,6 +2711,22 @@ fn tab_replaces(cx: &App) -> bool {
 }
 
 #[cfg(test)]
+impl ThreadsUi {
+    /// The panels this keeps state for, by what it keeps, for the
+    /// workspace walk's check that each names a live panel.
+    pub(super) fn panel_keys(&self) -> Vec<(&'static str, Vec<u64>)> {
+        vec![
+            ("ThreadsUi.panels", self.panels.keys().copied().collect()),
+            (
+                "ThreadsUi.composers",
+                self.composers.keys().copied().collect(),
+            ),
+            ("ThreadsUi.shown", self.shown.keys().copied().collect()),
+        ]
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use eyeball_im::VectorDiff;
     use kyubi_core::thread_rules::{Subscription, ThreadMark, UnreadCounts, UnreadMove};

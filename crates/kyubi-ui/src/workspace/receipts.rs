@@ -274,6 +274,15 @@ impl Workspace {
 }
 
 #[cfg(test)]
+impl ReceiptsUi {
+    /// The panels this keeps state for, by what it keeps, for the
+    /// workspace walk's check that each names a live panel.
+    pub(super) fn panel_keys(&self) -> Vec<(&'static str, Vec<u64>)> {
+        vec![("ReceiptsUi.watched", self.watched.keys().copied().collect())]
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use kyubi_core::send::{ReceiptKind, receipt_permit};
 

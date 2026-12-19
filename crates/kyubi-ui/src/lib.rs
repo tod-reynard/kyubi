@@ -33,6 +33,7 @@ pub mod logs;
 mod member_order_tests;
 mod module_rows;
 pub mod notify;
+pub mod paint;
 pub mod palette;
 #[cfg(test)]
 mod rich_text_tests;

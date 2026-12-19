@@ -366,3 +366,15 @@ pub struct PollDraftSnap {
     /// How many answers one user may select.
     pub max_selections: u64,
 }
+
+#[cfg(test)]
+impl PollDialogs {
+    /// The panels this keeps state for, by what it keeps, for the
+    /// workspace walk's check that each names a live panel.
+    pub(super) fn panel_keys(&self) -> Vec<(&'static str, Vec<u64>)> {
+        vec![(
+            "PollDialogs.dialogs",
+            self.dialogs.keys().copied().collect(),
+        )]
+    }
+}

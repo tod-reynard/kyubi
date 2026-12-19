@@ -205,6 +205,7 @@ impl Render for RoomPicker {
             .accessibility_id("kyubi.room_picker")
             .key_context("Palette mode=rooms")
             .absolute()
+            .child(crate::paint::overlay_mark())
             .top(px(48.))
             .left(px(120.))
             .right(px(120.))

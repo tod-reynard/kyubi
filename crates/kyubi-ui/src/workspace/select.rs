@@ -14,7 +14,10 @@
 //!
 //! The frame's shortcuts are read here too: `render` reads, with the window
 //! at hand, the binding in force for each bound element's action, which the
-//! elements then carry as `aria_keyshortcuts`.
+//! elements then carry as `aria_keyshortcuts`. GPUI answers from the last
+//! frame, so an element that frame did not draw, or drew in another key
+//! context, gets the wrong keys: after each frame `render` reads them again
+//! and, where they differ, asks for one more frame (bug B66).
 
 use std::collections::HashMap;
 
@@ -32,7 +35,7 @@ use crate::views::ViewKind;
 /// `render` (the views below it have no window). Every element's action
 /// that a key binding can reach is here; the absolute actions of
 /// `select_handler` take arguments no default binding names.
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 pub(super) struct FrameKeys {
     /// A navigator panel's rail marker `n` (from 1):
     /// `navigator::BrowseAccount { account: n }`'s binding.
@@ -155,9 +158,9 @@ impl FrameKeys {
 }
 
 impl Workspace {
-    /// Reads the bindings in force for the bound elements this frame will
-    /// draw, each from its panel's element in the last frame.
-    pub(super) fn read_frame_keys(&mut self, window: &Window, cx: &App) {
+    /// The bindings in force for the bound elements a frame draws, each
+    /// read from its panel's element in the last frame drawn.
+    pub(super) fn frame_keys_now(&self, window: &Window, cx: &App) -> FrameKeys {
         let mut keys = FrameKeys::default();
         for panel in self.layout.panels() {
             let p = panel.raw();
@@ -212,7 +215,20 @@ impl Workspace {
                 .filter_map(|(action, what)| Some((shortcut(action, handle, window, cx)?, what)))
                 .collect();
         }
-        self.frame_keys = keys;
+        keys
+    }
+
+    /// Reads the frame's bindings, and once the frame is drawn, reads them
+    /// again from it: keys that differ were read from a frame that lacked
+    /// their element or drew it elsewhere, and the next frame shows the
+    /// right ones (B66). Drawn again, the keys agree, so this asks once.
+    pub(super) fn read_frame_keys(&mut self, window: &Window, cx: &mut Context<'_, Self>) {
+        self.frame_keys = self.frame_keys_now(window, cx);
+        cx.defer_in(window, |this, window, cx| {
+            if this.frame_keys_now(window, cx) != this.frame_keys {
+                cx.notify();
+            }
+        });
     }
 
     /// `tab_group::ActivatePanel`: focuses the panel's group and makes the

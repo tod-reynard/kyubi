@@ -5531,6 +5531,106 @@ What M6 built is under Done. What is left of the rules in
       bug-ledger entries, and each of B3, B5, B8, B10 and B12–B15, put
       back in a scratch branch, is found by it.
 
+      Built 2026-12-19 on `t3/workspace-random-walk-test`:
+      `kyubi-ui`'s `workspace/walk_tests.rs` and `paint.rs`, described
+      in layer 5 of
+      [testing-and-automation.md](docs/testing-and-automation.md#5-property-and-model-based-tests).
+      It runs 24 cases from proptest seed 1 in every `kyubi-ui` run
+      (14.4 s on a Linux runner, `on-ci` run 50530809563; 48 cases
+      take 25 to 31 s a seed). Its oracles: the frame drawn equals a
+      forced full redraw's; paint order (below); the focused element is
+      drawn, and focus on a panel's own handle is where its rule puts
+      it; per-panel state names live panels of its kind; drawn agrees
+      with the snapshot; a selection follows its entry across a
+      background event; enter in a new-tab panel opens the entry last
+      drawn selected; the log filter the settings claim runs; save,
+      restore and save gives the same file. It found B66, B67, B68,
+      B70, B71 and B72 (fixed, each with a regression test) and B69
+      (upstream, the next item). Mutants in scratch branches
+      (`ci/walk-mutant-*`), each found by its own signature: B3 (stale
+      frame, a timeline row's hover fill; run 50527460416, seeds 1
+      and 5 of 6 at 48 cases), B14 (focus on a reopened new-tab
+      panel's own handle; 50527483408, seeds 1 to 4), B56 (paint order,
+      the ring's band over the counter; 50527490883, 6 of 6), B12
+      (selection, a new-tab selection kept by row; 50530802693, seeds
+      1 and 3 of 4 at 200 cases) and B13 (focus on a filter no frame
+      draws after a layout load; 50530806327, seeds 1, 3 and 4 of 4 at
+      200 cases). The first B12 and B13 runs at 48 cases found neither:
+      one action among hundreds rarely made a new-tab panel or loaded a
+      layout, so layout edits became a step of their own, and racing
+      events became those that change rows.
+
+      The paint-order check (`paint::checks::crossings`) is an
+      approximation: it judges quads only, as `Window::painted_quads`
+      gives them, with no element identity; glyphs, icons and images
+      are sprites, which only gpui-pre's `bench-support` feature shows,
+      so text is not checked. A border painted after a fill is judged
+      when its band runs at least 2 px along the fill's edge and across
+      the fill's full width, the fill reaches outside the border's own
+      element, no opaque fill painted between them covers the place,
+      and the border is not inside a quad marked by
+      `paint::overlay_mark`. Fills over fills are not judged (siblings
+      overlap by design), rounded corners are taken as square, and an
+      overlay not marked is judged as content. Known false positives,
+      each cleared on the branch: edges that only meet, a fill hidden
+      under an opaque one, an overlay's divider over what lies beneath
+      the overlay, an overlay's own border drawn in strips just outside
+      its mark. Its false negatives are what it cannot see: text,
+      icons, and a fill painted over another element.
+
+      Remains:
+      - Transitions not yet taken: dock and divider drags, window
+        resizes, scroll-wheel events, drag and drop, layout loads with
+        a saved layout's arguments, IME and text selection, the real
+        OS secret clipboard's calls (the walk fakes it), notifications,
+        a full log ring (B5), and the timeline's own keys under
+        account activity.
+      - Oracles not yet judged: a press acts on the entry last drawn
+        under it (only enter is judged, by `opened_as_shown`); "on
+        nothing that is not drawn"; state tied to a selection beyond
+        new-tab and navigator selections.
+      - Mutants of B5, B8, B10 and B15 not yet run. B8 should fall to
+        the claims oracle with the reloader failing; B5 needs a full
+        ring and B10 a wheel scroll, which the walk does not take; B15
+        needs a restore in the middle of a walk, where the walk
+        restores only at its end.
+      - The walk works around B69 (`pointer_rests`); remove the
+        workaround when the next item is done.
+      - Optional: a scheduled run with other seeds and more cases.
+        The first wider runs (200 cases, seeds 1 to 4) found B71, B72,
+        B73 (open, its own item) and
+        two faults of the walk's own (the check-ledger entry "the
+        workspace walk at 200 cases").
+
+- [ ] Keys left with an element not drawn after a zoom and a corner
+      press (B73 in [bug-ledger.md](docs/bug-ledger.md), 2026-12-19).
+      The workspace walk at 200 cases from seed 1 (`on-ci` run
+      50537484100) ended with focus on an element no frame draws after,
+      with the `kyubi` preset on Linux: `workspace::FocusDock`, the keys
+      `space l f`, `space o a`, `tab_group::ToggleZoom`, a press at the
+      window's top-left corner, and `ctrl-c`. Its shrunk input, which
+      replays on the same tree: preset `kyubi`, dispatcher seed 0,
+      `Action(973)`, `Binding(24631)`, `Binding(6455)`, `Action(50406)`,
+      `Press(0, 0)`, `Binding(12244)`. Intended outcome: the element
+      found and the cause fixed, with a regression test in
+      `walk_tests.rs` in the form of the others there. Done when the
+      test fails without the fix and the walk passes at 200 cases from
+      seed 1.
+
+- [ ] A hover style stays drawn after the pointer leaves (B69 in
+      [bug-ledger.md](docs/bug-ledger.md), 2026-12-19). `gpui-pre`
+      0.3.14 paints an element's hover style by where the pointer is
+      when the frame is drawn, but repaints it only when a pointer move
+      finds the hover changed from what earlier moves saw
+      (`elements/div.rs`, `Interactivity`'s hover listener). An element
+      that comes under a resting pointer (a list reordered under it, a
+      press with no move first) stays highlighted after the pointer
+      leaves, until something else draws. Intended outcome: the bug
+      reported upstream with a minimal reproduction (after reading the
+      project's AI policy), or fixed in a patch under a D-record; then
+      the workspace walk's `pointer_rests` workaround removed. Done when
+      the walk passes without the workaround.
+
 - [ ] Random faults and peer orders in end-to-end runs (families N and P
       of
       [bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),
