@@ -162,10 +162,14 @@ enum Step {
     KeyRace(Event, &'static str),
 }
 
-/// What the reference model tracks: which accounts were removed, so that
-/// an account is removed at most once and one always stays.
+/// What the reference model tracks: the key map preset and the test
+/// dispatcher's seed the walk starts with, and which accounts were
+/// removed, so that an account is removed at most once and one always
+/// stays.
 #[derive(Clone, Debug, Default)]
 struct Model {
+    vim: bool,
+    seed: u64,
     removed: [bool; 2],
 }
 
@@ -193,7 +197,13 @@ impl ReferenceStateMachine for Walk {
     type Transition = Step;
 
     fn init_state() -> BoxedStrategy<Model> {
-        Just(Model::default()).boxed()
+        (any::<bool>(), 0..1000u64)
+            .prop_map(|(vim, seed)| Model {
+                vim,
+                seed,
+                removed: [false; 2],
+            })
+            .boxed()
     }
 
     fn transitions(_: &Model) -> BoxedStrategy<Step> {
@@ -416,12 +426,12 @@ fn record(n: u64) -> Record {
 }
 
 impl Running {
-    fn start() -> Self {
+    fn start(preset: KeymapPreset, seed: u64) -> Self {
         let case = CASE.with(|c| {
             c.set(c.get() + 1);
             c.get()
         });
-        let app = TestAppContext::build(TestDispatcher::new(case), None);
+        let app = TestAppContext::build(TestDispatcher::new(seed), None);
         let faults = Rc::new(Faults::default());
         let ring = LogRing::default();
         let mut app_cx = app.clone();
@@ -446,11 +456,6 @@ impl Running {
             copies: Cell::new(0),
         });
         let reload: Rc<dyn FilterReload> = Rc::<Reloader>::clone(&reloader);
-        let preset = if case.is_multiple_of(2) {
-            KeymapPreset::Kyubi
-        } else {
-            KeymapPreset::VimLike
-        };
         app_cx.update(|cx| {
             gpui_component::init(cx);
             crate::keymap::bind_preset(cx, preset);
@@ -1077,8 +1082,13 @@ impl StateMachineTest for Walk {
     type SystemUnderTest = Running;
     type Reference = Self;
 
-    fn init_test(_: &Model) -> Running {
-        Running::start()
+    fn init_test(model: &Model) -> Running {
+        let preset = if model.vim {
+            KeymapPreset::VimLike
+        } else {
+            KeymapPreset::Kyubi
+        };
+        Running::start(preset, model.seed)
     }
 
     fn apply(mut running: Running, _: &Model, step: Step) -> Running {
@@ -1124,4 +1134,26 @@ prop_state_machine! {
     /// Random walks of the workspace, judged after every step.
     #[test]
     fn the_workspace_holds_under_a_random_walk(sequential 1..STEPS => Walk);
+}
+
+/// After any one key, in either preset, the frame drawn is current: the
+/// keys a frame names are read from the frame before it, so a key that
+/// moved focus left the window bar and the status line without their keys
+/// until something else drew (B66).
+#[test]
+fn the_frame_after_one_key_is_current() {
+    for preset in [KeymapPreset::Kyubi, KeymapPreset::VimLike] {
+        for &key in KEYS {
+            let mut running = Running::start(preset, 0);
+            let before = running.before();
+            let step = Step::Key(key);
+            running.step(&step);
+            if let Err(e) = paint::frame_is_current(&mut running.cx) {
+                panic!("{preset:?}, after {key}: {e}");
+            }
+            running.judge(&before, Some(&step));
+            paint::stop_noting();
+            running.app.quit();
+        }
+    }
 }
