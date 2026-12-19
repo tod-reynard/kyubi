@@ -193,3 +193,23 @@ this ledger existed.
   verification-ledger.md, 2026-12-19) casts the sums and passes the
   query to `lemma_keeps_two` as an argument.
 - **Model**: `claude-opus-5-5`, as the verus-prover, Claude Code.
+
+### 2026-12-19, clippy on the log viewer query's proof, slip
+
+- **Check**: clippy with warnings denied, the `clippy` job of
+  `check.yml`, run 50418322922.
+- **Change under test**: `795f75898` on `t3/log-viewer-panel`, the
+  bodies and proofs of `kyubi-core::log_filter`.
+- **What failed**: 28 sites in `log_filter.rs`: `byte_char_slices` on 22
+  arrays of byte literals (`[b'l', b'e', b'v', b'e', b'l']` and the
+  like), `semicolon_if_nothing_returned` on 5 `proof` blocks that end a
+  unit branch, and `unused_variables` on the ghost argument `q` of
+  `group_holds`, read only by its contract and invariants.
+- **Cause**: the exec code was written without a local clippy run (D93),
+  and the module lacked the two `#![expect]`s other verified modules
+  carry for these Verus idioms.
+- **Bug**: none.
+- **Follow-up**: the next commit on the branch adds the two
+  `#![expect]`s of `attachment/keep.rs` and `ids.rs`, with their
+  reasons, and names the argument `_q`.
+- **Model**: `claude-opus-5-5`, as the verus-prover, Claude Code.

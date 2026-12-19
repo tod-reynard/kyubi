@@ -19,6 +19,14 @@
 //! account's `acct-id`. No other value of a record is in it, so no query can
 //! test a value the viewer hides (LV-13). The keys `1` to `5` replace the text
 //! with [`with_level`], and `a` with [`with_account`].
+#![expect(
+    clippy::byte_char_slices,
+    reason = "Verus gives a byte-string literal no value in a specification, and an array of byte literals has one"
+)]
+#![expect(
+    clippy::semicolon_if_nothing_returned,
+    reason = "a `proof` block that ends a unit function or branch is an expression to clippy, and verusfmt puts the semicolon clippy asks for on a line of its own"
+)]
 use crate::settings::bytes_eq;
 use vstd::prelude::*;
 use vstd::slice::{slice_subrange, slice_to_vec};
@@ -1753,28 +1761,33 @@ fn test_holds(test: &Test, shape: &Shape, now: u64) -> (holds: bool)
 
 /// Whether some term of the query that is not negated is of group `g` and
 /// holds for the record.
-fn group_holds(terms: &[Term], q: Ghost<Seq<TermModel>>, g: Key, shape: &Shape, now: u64) -> (holds:
-    bool)
+fn group_holds(
+    terms: &[Term],
+    _q: Ghost<Seq<TermModel>>,
+    g: Key,
+    shape: &Shape,
+    now: u64,
+) -> (holds: bool)
     requires
-        q@.len() == terms@.len(),
-        forall|j: int| 0 <= j < terms@.len() ==> q@[j] == (#[trigger] terms@[j])@,
+        _q@.len() == terms@.len(),
+        forall|j: int| 0 <= j < terms@.len() ==> _q@[j] == (#[trigger] terms@[j])@,
     ensures
-        holds == spec_group_holds(q@, g, *shape, now),
+        holds == spec_group_holds(_q@, g, *shape, now),
 {
     let mut j: usize = 0;
     while j < terms.len()
         invariant
-            q@.len() == terms@.len(),
-            forall|k: int| 0 <= k < terms@.len() ==> q@[k] == (#[trigger] terms@[k])@,
+            _q@.len() == terms@.len(),
+            forall|k: int| 0 <= k < terms@.len() ==> _q@[k] == (#[trigger] terms@[k])@,
             j <= terms@.len(),
             forall|k: int|
-                0 <= k < j ==> !(!(#[trigger] q@[k]).negated && spec_group(q@[k].test) == Some(g)
-                    && spec_test(q@[k].test, *shape, now)),
+                0 <= k < j ==> !(!(#[trigger] _q@[k]).negated && spec_group(_q@[k].test) == Some(g)
+                    && spec_test(_q@[k].test, *shape, now)),
         decreases terms@.len() - j,
     {
         let term = &terms[j];
         proof {
-            assert(q@[j as int] == terms@[j as int]@);
+            assert(_q@[j as int] == terms@[j as int]@);
         }
         if !term.negated && is_key(group(&term.test), g) && test_holds(&term.test, shape, now) {
             return true;

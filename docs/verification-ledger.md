@@ -32840,11 +32840,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   2150 proof lines to 544 exec lines, 4 to 1.
 
 - **Effort**: one agent session, from 23:21:52 UTC (its transcript's
-  first timestamp) to the commit that records this entry, about 00:30
-  UTC; the context was summarised once. Nothing compiled on the machine
-  (D93). The exec bodies, the helpers and every proof were written
-  before the first run, from the frozen file alone, and went to CI as
-  scratch commits on `ci/log-filter-proof`, with focused runs
+  first timestamp) to about 00:40 UTC, with two commits on the branch
+  (`795f75898` at 00:28 UTC and the clippy fix that completes this
+  entry); the context was summarised once. Nothing compiled on the
+  machine (D93). The exec bodies, the helpers and every proof were
+  written before the first run, from the frozen file alone, and went to
+  CI as scratch commits on `ci/log-filter-proof`, with focused runs
   (`cargo verus focus -p kyubi-core -- --verify-only-module log_filter --expand-errors`)
   through `on-ci.yml`:
   1. Run 50414201424 (23:58:56 to 00:00:16 UTC): did not compile, two
@@ -32873,18 +32874,28 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
      the module. The job is marked failed only because the Verus
      driver's own `missing_docs` warnings were denied, as `just verify`
      avoids with `CARGO_BUILD_WARNINGS=warn`.
-  5. Run 50416784284 (00:17:17 to 00:22:09), the gate on the sources of
-     the commit that records this entry, `just verify`:
+  5. Run 50416784284 (00:17:17 to 00:22:09), the gate on the same
+     sources, `just verify`:
      `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`
      gives 4587 verified and 0 errors (the build and verification of the
      crate finished in 2 min 59 s), `kyubi-socks` 124 verified and 0
      errors, and `scripts/verus-api-check.py` 0 findings.
+  6. `check.yml` run 50418322922 on `795f75898`, the first commit of
+     these sources on the branch (00:28:50 UTC): clippy with warnings
+     denied refused 28 sites in `log_filter.rs`: `byte_char_slices` on
+     the arrays of byte literals the exec code compares with,
+     `semicolon_if_nothing_returned` on `proof` blocks that end a unit
+     branch, and the unused ghost argument `q` of `group_holds`. The
+     module now carries the two `#![expect]`s that `attachment/keep.rs`
+     and `ids.rs` carry, with their reasons, and the argument is `_q`. A
+     slip, in the check ledger. No proof changed; the `check-verus` run
+     of the commit that records this entry is the gate on its sources,
+     and is in the prover's report to the thread.
 
   The proof first went through on the fourth run. The proofs were not
   trimmed: no hint was taken out to see whether it is needed. The
-  `check.yml` and `check-verus.yml` runs of the commit itself are in the
-  prover's report to the thread, not here. The shell's tests did not run
-  here; the thread that writes the shell runs them.
+  shell's tests did not run here; the thread that writes the shell runs
+  them.
 
 - **Exec bugs a failed proof exposed**: none.
 
