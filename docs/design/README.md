@@ -126,15 +126,16 @@ applicable surfaces):
 | `focus_ring` across all 4 surfaces | `6.61:1` | `4.46:1` | `9.39:1` | `7.09:1` |
 | `danger` / `warning` / `success` min | `5.86:1` | `5.41:1` | `8.80:1` | `8.73:1` |
 | `account_1..8` on `surface` | `6.23:1` | `5.81:1` | `9.47:1` | `9.91:1` |
-| `user_colors` (24 hues) on `bg` / `surface` | `7.08:1` | `5.15:1` | `10.31:1` | `8.15:1` |
-| `user_colors` across all reading washes | `5.45:1` | `4.98:1` | `7.20:1` | `7.58:1` |
+| `hashed_colors` (24 hues) on `bg` / `surface` | `7.08:1` | `5.15:1` | `10.31:1` | `8.15:1` |
+| `hashed_colors` across all reading washes | `5.45:1` | `4.98:1` | `7.20:1` | `7.58:1` |
 | `hint_label_text` on `hint_label_background` | `15.09:1` | `15.02:1` | `16.61:1` | `17.50:1` |
 
-`[users].user_colors` defines 24 evenly spaced hues (15° HSV steps,
-OKLCH-balanced) hashed deterministically from Matrix IDs
-([ui-and-keyboard.md](../ui-and-keyboard.md#user-colours)). Fallback
+`[hashed].hashed_colors` (`[users].user_colors` until 2026-12-18, D106)
+defines 24 evenly spaced hues (15° HSV steps, OKLCH-balanced) hashed
+deterministically from Matrix IDs, for people, rooms and spaces
+([ui-and-keyboard.md](../ui-and-keyboard.md#hashed-colours)). Fallback
 avatars pick whichever of `background` or `text` gives higher contrast
-over the swatch.
+over the swatch; the build draws them in `background`.
 
 ## Typography and geometry
 
@@ -179,10 +180,11 @@ The navigator occupies the dedicated left dock with three layers:
      Unspaced.
    - **Space avatars:** Each space displays its own pictorial avatar as
      a rounded square (28 px narrow / 22 px wide, radius 7 px / 5 px),
-     or deterministic hue-hashed initials when a space has no avatar.
-     Active spaces carry a 3 px left edge bar and ring in the owning
-     account's colour, a bottom-left live pip when open on screen, and a
-     top-right unread/mention badge.
+     or deterministic hue-hashed initials when a space has no avatar
+     (built 2026-12-18 from `hashed_colors`, D106). Active spaces carry
+     a 3 px left edge bar and ring in the owning account's colour, a
+     bottom-left live pip when open on screen, and a top-right
+     unread/mention badge.
    - **Create or join (`+`):** Placed directly after the last space in
      the space rail (and at the bottom of the G5 space switcher popover)
      in a subtle dashed tile that illuminates on hover or open. Clicking
@@ -197,11 +199,12 @@ The navigator occupies the dedicated left dock with three layers:
    - **Room avatars in the room list:** Every room row leads with a 20
      px avatar — rounded square (radius 5 px) for rooms, circular
      (radius 999 px) for 1:1 direct messages, with deterministic
-     hue-hashed fallback initials when no avatar is set. Subspaces show
-     a 16 px rounded-square avatar beside their fold chevron. Every row
-     has a 12 px chevron column, empty for rooms, so every avatar of one
-     depth lines up and each level of depth indents by one 14 px step
-     (Q345, D105; built 2026-12-18).
+     hue-hashed fallback initials when no avatar is set (built
+     2026-12-18 from `hashed_colors`, D106). Subspaces show a 16 px
+     rounded-square avatar beside their fold chevron. Every row has a 12
+     px chevron column, empty for rooms, so every avatar of one depth
+     lines up and each level of depth indents by one 14 px step (Q345,
+     D105; built 2026-12-18).
    - **Encryption exception:** Encrypted rooms stay visually quiet in
      the list; unencrypted rooms carry a muted open-padlock icon.
    - **Multi-account disambiguation:** When browsing more than one

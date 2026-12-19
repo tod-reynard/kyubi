@@ -103,9 +103,11 @@ dividers; controls have a radius of 5, accounts' avatars 7, overlays 8.
   edge.
 - A **message** is its sender's avatar, name and time over its text. A
   person is round where a room or space is square, and has one colour
-  everywhere ([User colours](ui-and-keyboard.md#user-colours)). Rows use
-  the panel's whole width ([D104](architecture.md#decision-records);
-  until 2026-12-18 lines stopped at 760).
+  everywhere ([Hashed colours](ui-and-keyboard.md#hashed-colours)); a
+  room or space without an avatar takes its colour from the same palette
+  (D106). Rows use the panel's whole width
+  ([D104](architecture.md#decision-records); until 2026-12-18 lines
+  stopped at 760).
 - **One edge at most.** A selected message has the selection's
   background and a teal edge; a mention has an amber one; the account's
   own messages a faint surface. The selection wins, since it says where

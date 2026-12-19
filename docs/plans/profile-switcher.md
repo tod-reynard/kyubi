@@ -44,9 +44,10 @@ What is decided, and what is built:
 - **Notifications** are per account, decided by the core
   (`decide_notification`), posted through GPUI (D62), with one
   notification per event across a profile's accounts (`ProfileIds`).
-- A colour item is open: TODO.md "One hashed palette for people, rooms,
-  spaces and profiles", which renames the theme's `user_colors` and lets
-  the core's `user_colour` choice colour profiles too.
+- The theme's palette is `hashed_colors` since 2026-12-18 (D106,
+  formerly `user_colors`), and the core's `user_colour` choice colours
+  people, rooms and spaces from it; the switcher is to take a profile's
+  colour from it the same way.
 
 ## Prior art
 

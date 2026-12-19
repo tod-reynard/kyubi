@@ -3101,3 +3101,26 @@ keep a record of failed checks and found bugs.
 
 Reason: the owner's choices. The ledgers exist to show which checks
 prevent bugs, so that the effort spent on checks follows evidence.
+
+### D106. One hashed palette for people, rooms and spaces (accepted)
+
+The owner asked on 2026-12-18 that people, rooms, spaces and profiles
+take their colours from one hashed palette.
+
+- **The theme's palette is `hashed_colors`**, in a `[hashed]` table, and
+  the `kyubi-ui` token `Tokens::hashed`. It was `[users].user_colors`
+  and `Tokens::users`, a name that no longer says what it holds. A theme
+  file that still says `user_colors` is to load, with a diagnostic
+  naming the new key, once a theme-file loader exists; none does yet.
+- **One choice colours them all.** The core's `user_colour` (component
+  42, UC-1 to UC-6, unchanged and keeping its name) picks the entry by a
+  seed, which the account's actor makes the same way from a sender's
+  Matrix ID and from a room's ID. A room's or a space's fallback avatar
+  is its initials in `background` on that colour, as a person's is,
+  where it was `link` on `surface_raised`.
+- **Profiles follow** when the profile switcher is built
+  ([Q347](open-questions.md#for-the-user)), by a seed of the profile.
+
+Reason: the owner's choice; the design specification already asked for
+hue-hashed initials for rooms and spaces
+([design/README.md](design/README.md#workspace-chrome-and-avatar-hierarchy)).
