@@ -23,8 +23,12 @@
 //! [`EventTypeEntry`], one entry for each name of each type, in registration
 //! order. [`claim_set`] reads it once for a timeline, with which modules are
 //! active there, and [`admits`] answers for each event from the claim set.
-//! Where a type is declared twice, its first registration decides, as the
-//! registry check keeps it (RG-2). When the gates of an open timeline's
+//! Where a type is declared as an item or an aggregation twice, its first
+//! registration decides, as the registry check keeps it (RG-2). An entry a
+//! module only reads (`EventRole::Hidden`) is not a registration, as the
+//! registry check never sees one: it claims nothing, denies nothing, and
+//! does not decide the role of a type another entry declares (EF-1, finding
+//! G-1 of the 2026-12-16 audit). When the gates of an open timeline's
 //! context are resolved anew, [`rebuild_due`] says whether the timeline is
 //! built again: only when the two terms would answer differently (EF-11).
 //!
@@ -40,17 +44,26 @@ pub closed spec fn spec_declares(entry: EventTypeEntry, kind: EventKind, name: S
     entry.kind == kind && entry.name@ == name
 }
 
+/// EF-1. Whether a table entry registers the type `name` of kind `kind`: it
+/// declares the type as an item or an aggregation. An entry the module only
+/// reads (`Hidden`) registers nothing, since the registry check is never
+/// given one (features-and-mscs.md, "two modules may read the same state").
+pub closed spec fn spec_registers(entry: EventTypeEntry, kind: EventKind, name: Seq<char>) -> bool {
+    spec_declares(entry, kind, name) && !(entry.role is Hidden)
+}
+
 /// EF-1. Whether entry `i` is the first registration of the type `name` of
-/// kind `kind`: it declares the type and no earlier entry does.
-pub closed spec fn spec_first_declaring(
+/// kind `kind`: it registers the type and no earlier entry does. `Hidden`
+/// entries, before it or after it, play no part.
+pub closed spec fn spec_first_registration(
     table: Seq<EventTypeEntry>,
     i: int,
     kind: EventKind,
     name: Seq<char>,
 ) -> bool {
     &&& 0 <= i < table.len()
-    &&& spec_declares(table[i], kind, name)
-    &&& forall|j: int| 0 <= j < i ==> !spec_declares(#[trigger] table[j], kind, name)
+    &&& spec_registers(table[i], kind, name)
+    &&& forall|j: int| 0 <= j < i ==> !spec_registers(#[trigger] table[j], kind, name)
 }
 
 /// EF-2. Whether a module is active for the timeline's context: the list of
@@ -60,7 +73,9 @@ pub closed spec fn spec_module_active(active: Seq<bool>, module: usize) -> bool 
 }
 
 /// EF-2. Term 2, the active claims: the first registration of the type
-/// declares it as an item, and its module is active.
+/// declares it as an item, and its module is active. A `Hidden` entry is no
+/// registration, so it neither claims a type nor stops another module's
+/// item from claiming it.
 pub closed spec fn spec_claimed(
     table: Seq<EventTypeEntry>,
     active: Seq<bool>,
@@ -68,11 +83,9 @@ pub closed spec fn spec_claimed(
     name: Seq<char>,
 ) -> bool {
     exists|i: int|
-        #![trigger spec_first_declaring(table, i, kind, name)]
-        spec_first_declaring(table, i, kind, name) && table[i].role is Item && spec_module_active(
-            active,
-            table[i].module,
-        )
+        #![trigger spec_first_registration(table, i, kind, name)]
+        spec_first_registration(table, i, kind, name) && table[i].role is Item
+            && spec_module_active(active, table[i].module)
 }
 
 /// EF-3. The protocol deny table: the message-like types ruma knows that
@@ -106,11 +119,13 @@ pub closed spec fn spec_protocol_denied(name: Seq<char>) -> bool {
 
 /// EF-3. Whether a compiled module declares a message-like type as an
 /// aggregation: its first registration says so. Which modules are active
-/// plays no part.
+/// plays no part, and a `Hidden` entry of the same type, before or after
+/// it, changes nothing.
 pub closed spec fn spec_module_denied(table: Seq<EventTypeEntry>, name: Seq<char>) -> bool {
     exists|i: int|
-        #![trigger spec_first_declaring(table, i, EventKind::MessageLike, name)]
-        spec_first_declaring(table, i, EventKind::MessageLike, name) && table[i].role is Aggregation
+        #![trigger spec_first_registration(table, i, EventKind::MessageLike, name)]
+        spec_first_registration(table, i, EventKind::MessageLike, name)
+            && table[i].role is Aggregation
 }
 
 /// EF-3. The deny list: the protocol table and the modules' aggregations.
@@ -175,6 +190,10 @@ pub struct EventFacts {
 }
 
 /// A type by kind and name.
+#[expect(
+    dead_code,
+    reason = "frozen spec (D71): `claim_set`'s body, which the verus-prover writes, builds it"
+)]
 struct TypeKey {
     /// The type's kind.
     kind: EventKind,
@@ -369,150 +388,15 @@ pub fn protocol_deny_list() -> (list: Vec<&'static str>)
     list
 }
 
-/// Term 2 over the first `n` entries of the table (EF-2).
-spec fn spec_claimed_upto(
-    table: Seq<EventTypeEntry>,
-    active: Seq<bool>,
-    kind: EventKind,
-    name: Seq<char>,
-    n: int,
-) -> bool {
-    exists|i: int|
-        #![trigger spec_first_declaring(table, i, kind, name)]
-        0 <= i < n && spec_first_declaring(table, i, kind, name) && table[i].role is Item
-            && spec_module_active(active, table[i].module)
-}
-
-/// The modules' aggregations over the first `n` entries of the table (EF-3).
-spec fn spec_module_denied_upto(table: Seq<EventTypeEntry>, name: Seq<char>, n: int) -> bool {
-    exists|i: int|
-        #![trigger spec_first_declaring(table, i, EventKind::MessageLike, name)]
-        0 <= i < n && spec_first_declaring(table, i, EventKind::MessageLike, name)
-            && table[i].role is Aggregation
-}
-
-/// A list of types with one more holds what it held, and the new type.
-proof fn lemma_holds_item_push(items: Seq<TypeKey>, key: TypeKey, kind: EventKind, name: Seq<char>)
-    ensures
-        spec_holds_item(items.push(key), kind, name) <==> spec_holds_item(items, kind, name) || (
-        key.kind == kind && key.name@ == name),
-{
-    let grown = items.push(key);
-    if spec_holds_item(items, kind, name) {
-        let k = choose|k: int|
-            0 <= k < items.len() && (#[trigger] items[k]).kind == kind && items[k].name@ == name;
-        assert(grown[k] == items[k]);
-    }
-    if key.kind == kind && key.name@ == name {
-        assert(grown[items.len() as int] == key);
-    }
-    if spec_holds_item(grown, kind, name) {
-        let k = choose|k: int|
-            0 <= k < grown.len() && (#[trigger] grown[k]).kind == kind && grown[k].name@ == name;
-        if k < items.len() {
-            assert(items[k] == grown[k]);
-        }
-    }
-}
-
-/// A list of names with one more holds what it held, and the new name.
-proof fn lemma_holds_name_push(names: Seq<String>, added: String, name: Seq<char>)
-    ensures
-        spec_holds_name(names.push(added), name) <==> spec_holds_name(names, name) || added@
-            == name,
-{
-    let grown = names.push(added);
-    if spec_holds_name(names, name) {
-        let k = choose|k: int| 0 <= k < names.len() && (#[trigger] names[k])@ == name;
-        assert(grown[k] == names[k]);
-    }
-    if added@ == name {
-        assert(grown[names.len() as int] == added);
-    }
-    if spec_holds_name(grown, name) {
-        let k = choose|k: int| 0 <= k < grown.len() && (#[trigger] grown[k])@ == name;
-        if k < names.len() {
-            assert(names[k] == grown[k]);
-        }
-    }
-}
-
-/// What one more entry adds to term 2 and to the modules' aggregations: the
-/// entry's own type, when it is its first registration.
-proof fn lemma_upto_step(
-    table: Seq<EventTypeEntry>,
-    active: Seq<bool>,
-    kind: EventKind,
-    name: Seq<char>,
-    n: int,
-)
-    requires
-        0 <= n < table.len(),
-    ensures
-        spec_claimed_upto(table, active, kind, name, n + 1) <==> spec_claimed_upto(
-            table,
-            active,
-            kind,
-            name,
-            n,
-        ) || (spec_first_declaring(table, n, kind, name) && table[n].role is Item
-            && spec_module_active(active, table[n].module)),
-        spec_module_denied_upto(table, name, n + 1) <==> spec_module_denied_upto(table, name, n)
-            || (spec_first_declaring(table, n, EventKind::MessageLike, name)
-            && table[n].role is Aggregation),
-        spec_first_declaring(table, n, kind, name) ==> kind == table[n].kind && name
-            == table[n].name@,
-{
-}
-
-/// Whether a module is active for the timeline's context (EF-2).
-fn module_active(active: &[bool], module: usize) -> (is_active: bool)
-    ensures
-        is_active == spec_module_active(active@, module),
-{
-    module < active.len() && active[module]
-}
-
-/// Whether entry `at` is the first registration of its type (EF-1).
-fn first_declaration(table: &[EventTypeEntry], at: usize) -> (first: bool)
-    requires
-        at < table@.len(),
-    ensures
-        first == spec_first_declaring(
-            table@,
-            at as int,
-            table@[at as int].kind,
-            table@[at as int].name@,
-        ),
-{
-    let entry = &table[at];
-    let mut j: usize = 0;
-    while j < at
-        invariant
-            j <= at,
-            at < table@.len(),
-            *entry == table@[at as int],
-            forall|t: int|
-                0 <= t < j ==> !spec_declares(#[trigger] table@[t], entry.kind, entry.name@),
-        decreases at - j,
-    {
-        if same_event_kind(table[j].kind, entry.kind) && same_text(
-            table[j].name.as_str(),
-            entry.name.as_str(),
-        ) {
-            return false;
-        }
-        j += 1;
-    }
-    true
-}
-
 /// Computes the claim set of a timeline from the modules' event-type
 /// entries, in registration order, and the resolved gates of the timeline's
 /// (account, room): `active[m]` says whether module `m` is active there.
 ///
-/// - EF-1: where a type is declared more than once, its first registration
-///   decides its role and its module.
+/// - EF-1: where a type is declared as an item or an aggregation more than
+///   once, its first registration decides its role and its module. An entry
+///   a module only reads (`Hidden`) is no registration: it claims nothing,
+///   denies nothing, and does not decide the role of a type another entry
+///   declares, before it or after it.
 /// - EF-2: the set claims exactly the types whose first registration is an
 ///   item of an active module. A module the gates do not list is not active.
 /// - EF-3: the set denies exactly the message-like types whose first
@@ -530,124 +414,12 @@ pub fn claim_set(table: &[EventTypeEntry], active: &[bool]) -> (claims: ClaimSet
             #![trigger claims.denies(name)]
             claims.denies(name) <==> spec_module_denied(table@, name),
 {
-    let mut items: Vec<TypeKey> = Vec::new();
-    let mut aggregations: Vec<String> = Vec::new();
-    let mut at: usize = 0;
-    while at < table.len()
-        invariant
-            at <= table@.len(),
-            forall|kind: EventKind, name: Seq<char>|
-                #![trigger spec_holds_item(items@, kind, name)]
-                spec_holds_item(items@, kind, name) <==> spec_claimed_upto(
-                    table@,
-                    active@,
-                    kind,
-                    name,
-                    at as int,
-                ),
-            forall|name: Seq<char>|
-                #![trigger spec_holds_name(aggregations@, name)]
-                spec_holds_name(aggregations@, name) <==> spec_module_denied_upto(
-                    table@,
-                    name,
-                    at as int,
-                ),
-        decreases table@.len() - at,
-    {
-        let entry = &table[at];
-        let ghost old_items = items@;
-        let ghost old_aggregations = aggregations@;
-        let first = first_declaration(table, at);
-        let claims_it = first && matches!(entry.role, EventRole::Item) && module_active(
-            active,
-            entry.module,
-        );
-        let denies_it = first && matches!(entry.role, EventRole::Aggregation)
-            && matches!(
-            entry.kind,
-            EventKind::MessageLike
-        );
-        if claims_it {
-            items.push(TypeKey { kind: entry.kind, name: entry.name.as_str().to_owned() });
-        }
-        if denies_it {
-            aggregations.push(entry.name.as_str().to_owned());
-        }
-        proof {
-            let n = at as int;
-            assert forall|kind: EventKind, name: Seq<char>|
-                #![trigger spec_holds_item(items@, kind, name)]
-                spec_holds_item(items@, kind, name) <==> spec_claimed_upto(
-                    table@,
-                    active@,
-                    kind,
-                    name,
-                    n + 1,
-                ) by {
-                lemma_upto_step(table@, active@, kind, name, n);
-                // What the set held before this entry.
-                assert(spec_holds_item(old_items, kind, name) <==> spec_claimed_upto(
-                    table@,
-                    active@,
-                    kind,
-                    name,
-                    n,
-                ));
-                if claims_it {
-                    let key = items@[old_items.len() as int];
-                    assert(items@ =~= old_items.push(key));
-                    lemma_holds_item_push(old_items, key, kind, name);
-                }
-            }
-            assert forall|name: Seq<char>|
-                #![trigger spec_holds_name(aggregations@, name)]
-                spec_holds_name(aggregations@, name) <==> spec_module_denied_upto(
-                    table@,
-                    name,
-                    n + 1,
-                ) by {
-                lemma_upto_step(table@, active@, EventKind::MessageLike, name, n);
-                assert(spec_holds_name(old_aggregations, name) <==> spec_module_denied_upto(
-                    table@,
-                    name,
-                    n,
-                ));
-                if denies_it {
-                    let added = aggregations@[old_aggregations.len() as int];
-                    assert(aggregations@ =~= old_aggregations.push(added));
-                    lemma_holds_name_push(old_aggregations, added, name);
-                }
-            }
-        }
-        at += 1;
-    }
-    let claims = ClaimSet { items, aggregations };
-    proof {
-        // Over the whole table the two are terms 2 and the modules' deny list.
-        assert forall|kind: EventKind, name: Seq<char>|
-            #![trigger claims.claims(kind, name)]
-            #![trigger spec_claimed(table@, active@, kind, name)]
-            claims.claims(kind, name) <==> spec_claimed(table@, active@, kind, name) by {
-            assert(spec_holds_item(claims.items@, kind, name) <==> spec_claimed_upto(
-                table@,
-                active@,
-                kind,
-                name,
-                table@.len() as int,
-            ));
-        }
-        assert forall|name: Seq<char>|
-            #![trigger claims.denies(name)]
-            #![trigger spec_module_denied(table@, name)]
-            claims.denies(name) <==> spec_module_denied(table@, name) by {
-            assert(spec_holds_name(claims.aggregations@, name) <==> spec_module_denied_upto(
-                table@,
-                name,
-                table@.len() as int,
-            ));
-        }
-    }
-    claims
+    // A stub (D71): the verus-prover writes the body. It returns the empty
+    // claim set, which the contract refuses for any table that registers an
+    // aggregation or an item of an active module. It reads its arguments so
+    // that the build without Verus has none unused.
+    let _ = (table, active);
+    ClaimSet { items: Vec::new(), aggregations: Vec::new() }
 }
 
 /// Whether the set holds a type as a claimed item (EF-2).
@@ -705,9 +477,10 @@ fn holds_aggregation(claims: &ClaimSet, name: &str) -> (holds: bool)
 /// - EF-5: the claim is tested first, as the closure is written: a type an
 ///   active module claims is admitted even when the deny table lists it.
 /// - EF-6: an event that is not message-like is admitted only by a claim.
-/// - EF-7: a message-like type no module declares, and one whose module is
-///   inactive, is admitted unless the deny list holds it, and a type a
-///   compiled module declares as an aggregation is never admitted.
+/// - EF-7: a message-like type no module registers (no entry names it, or
+///   only `Hidden` entries do), and one whose item's module is inactive, is
+///   admitted unless the deny list holds it, and a type a compiled module
+///   registers as an aggregation is never admitted.
 /// - EF-9: the function has no precondition, never panics, and its answer
 ///   depends only on the event's kind and type and the claim set.
 pub fn admits(facts: &EventFacts, claims: &ClaimSet) -> (admitted: bool)
@@ -748,8 +521,9 @@ pub fn admits(facts: &EventFacts, claims: &ClaimSet) -> (admitted: bool)
 }
 
 /// EF-1. First registered wins: a type has at most one first registration,
-/// so its role and its module are those of that entry, whatever later
-/// entries say.
+/// the first entry that declares it as an item or an aggregation, so its
+/// role and its module are those of that entry, whatever later entries say.
+/// An entry a module only reads (`Hidden`) is never one.
 pub proof fn lemma_ef1_first_registration_decides(
     table: Seq<EventTypeEntry>,
     i: int,
@@ -758,16 +532,131 @@ pub proof fn lemma_ef1_first_registration_decides(
     name: Seq<char>,
 )
     ensures
-        spec_first_declaring(table, i, kind, name) <==> 0 <= i < table.len() && table[i].kind
-            == kind && table[i].name@ == name && forall|t: int|
-            0 <= t < i ==> !((#[trigger] table[t]).kind == kind && table[t].name@ == name),
-        spec_first_declaring(table, i, kind, name) && spec_first_declaring(table, j, kind, name)
-            ==> i == j,
+        spec_first_registration(table, i, kind, name) <==> 0 <= i < table.len() && table[i].kind
+            == kind && table[i].name@ == name && !(table[i].role is Hidden) && forall|t: int|
+            0 <= t < i ==> !((#[trigger] table[t]).kind == kind && table[t].name@ == name && !(
+            table[t].role is Hidden)),
+        spec_first_registration(table, i, kind, name) && spec_first_registration(
+            table,
+            j,
+            kind,
+            name,
+        ) ==> i == j,
+        0 <= i < table.len() && table[i].role is Hidden ==> !spec_first_registration(
+            table,
+            i,
+            kind,
+            name,
+        ),
+{
+}
+
+/// EF-1, EF-2, EF-3, EF-11 in the literal cases of finding G-1 (2026-12-16
+/// audit): of two entries of one type, one `Hidden` and one that declares
+/// the type, in either order, the declaring entry decides. A message-like
+/// aggregation is never admitted, whichever modules are active; an item is
+/// claimed exactly while its own module is active, and a change of that
+/// module's gate alone makes a rebuild due for a type the fallback does not
+/// admit. A `Hidden` entry alone claims nothing and denies nothing, and its
+/// module's gate makes no rebuild due.
+pub proof fn lemma_ef1_a_read_entry_decides_nothing(
+    hidden: EventTypeEntry,
+    declared: EventTypeEntry,
+    active: Seq<bool>,
+    before: Seq<bool>,
+    after: Seq<bool>,
+)
+    requires
+        hidden.role is Hidden,
+        hidden.kind == declared.kind,
+        hidden.name@ == declared.name@,
+    ensures
+// [(MessageLike, x, Hidden, m0), (MessageLike, x, Aggregation, m1)],
+// any gates, event (MessageLike, x): not admitted. So with the
+// entries the other way round.
+
+        declared.kind is MessageLike && declared.role is Aggregation ==> !spec_admits(
+            seq![hidden, declared],
+            active,
+            EventKind::MessageLike,
+            declared.name@,
+        ) && !spec_admits(seq![declared, hidden], active, EventKind::MessageLike, declared.name@),
+        // [(State, y, Hidden, m0), (State, y, Item, m1)], m1 active: "y" is
+        // claimed and admitted.
+        declared.role is Item && declared.module < active.len() && active[declared.module as int]
+            ==> spec_claimed(seq![hidden, declared], active, declared.kind, declared.name@)
+            && spec_admits(seq![hidden, declared], active, declared.kind, declared.name@)
+            && spec_claimed(seq![declared, hidden], active, declared.kind, declared.name@),
+        // The same with m1 inactive, whatever m0's gate says: not claimed.
+        declared.role is Item && !(declared.module < active.len() && active[declared.module as int])
+            ==> !spec_claimed(seq![hidden, declared], active, declared.kind, declared.name@)
+            && !spec_claimed(seq![declared, hidden], active, declared.kind, declared.name@),
+        // A rebuild: due when only m1's gate changes, for a state item.
+        declared.role is Item && !(declared.kind is MessageLike) && (declared.module < before.len()
+            && before[declared.module as int]) != (declared.module < after.len()
+            && after[declared.module as int]) ==> spec_filter_differs(
+            seq![hidden, declared],
+            before,
+            after,
+        ),
+        // ... and never when m1's gate is the same under both lists.
+        (declared.module < before.len() && before[declared.module as int]) == (declared.module
+            < after.len() && after[declared.module as int]) ==> !spec_filter_differs(
+            seq![hidden, declared],
+            before,
+            after,
+        ),
+        // A `Hidden` entry alone: no claim, no denial, no rebuild.
+        !spec_claimed(seq![hidden], active, hidden.kind, hidden.name@),
+        !spec_module_denied(seq![hidden], hidden.name@),
+        !spec_filter_differs(seq![hidden], before, after),
+{
+}
+
+/// EF-1. The `Hidden` entries of a table change no answer: an entry a
+/// module only reads, put anywhere in the table, leaves term 2, the
+/// modules' deny list and the filter's answer as they were for every type
+/// and every list of gates. And once a type is registered, a later entry of
+/// it, whatever its role and module, changes none of them either.
+pub proof fn lemma_ef1_read_entries_change_no_answer(
+    table: Seq<EventTypeEntry>,
+    k: int,
+    hidden: EventTypeEntry,
+    later: EventTypeEntry,
+    i: int,
+    active: Seq<bool>,
+    kind: EventKind,
+    name: Seq<char>,
+)
+    requires
+        0 <= k <= table.len(),
+        hidden.role is Hidden,
+    ensures
+        spec_claimed(table.insert(k, hidden), active, kind, name) == spec_claimed(
+            table,
+            active,
+            kind,
+            name,
+        ),
+        spec_module_denied(table.insert(k, hidden), name) == spec_module_denied(table, name),
+        spec_admits(table.insert(k, hidden), active, kind, name) == spec_admits(
+            table,
+            active,
+            kind,
+            name,
+        ),
+        // First registered wins: entry i registers the type, so an entry
+        // added after the table changes nothing for it.
+        0 <= i < table.len() && table[i].kind == kind && table[i].name@ == name && !(
+        table[i].role is Hidden) ==> spec_claimed(table.push(later), active, kind, name)
+            == spec_claimed(table, active, kind, name) && (kind is MessageLike ==> (
+        spec_module_denied(table.push(later), name) == spec_module_denied(table, name))),
 {
 }
 
 /// EF-2. Term 2: a type is claimed exactly when its first registration
-/// declares it as an item and that entry's module is active. A module the
+/// declares it as an item and that entry's module is active. A type that
+/// only `Hidden` entries name, or none, is not claimed. A module the
 /// resolved gates do not list is not active, so with no active module
 /// nothing is claimed.
 pub proof fn lemma_ef2_active_claims(
@@ -778,11 +667,12 @@ pub proof fn lemma_ef2_active_claims(
     name: Seq<char>,
 )
     ensures
-        spec_first_declaring(table, i, kind, name) ==> (spec_claimed(table, active, kind, name)
+        spec_first_registration(table, i, kind, name) ==> (spec_claimed(table, active, kind, name)
             <==> table[i].role is Item && table[i].module < active.len()
             && active[table[i].module as int]),
-        (forall|t: int| 0 <= t < table.len() ==> !spec_declares(#[trigger] table[t], kind, name))
-            ==> !spec_claimed(table, active, kind, name),
+        (forall|t: int|
+            0 <= t < table.len() ==> !((#[trigger] table[t]).kind == kind && table[t].name@ == name
+                && !(table[t].role is Hidden))) ==> !spec_claimed(table, active, kind, name),
         (forall|m: int| 0 <= m < active.len() ==> !#[trigger] active[m]) ==> !spec_claimed(
             table,
             active,
@@ -794,20 +684,25 @@ pub proof fn lemma_ef2_active_claims(
 
 /// EF-3. The deny list: the protocol table and the message-like types whose
 /// first registration is an aggregation. Which modules are active plays no
-/// part, and every name of the table is denied.
+/// part, a type that only `Hidden` entries name is not denied by the
+/// modules, and every name of the table is denied.
 pub proof fn lemma_ef3_deny_list(table: Seq<EventTypeEntry>, i: int, name: Seq<char>)
     ensures
         spec_denied(table, name) <==> spec_protocol_denied(name) || spec_module_denied(table, name),
-        spec_first_declaring(table, i, EventKind::MessageLike, name) ==> (spec_module_denied(
+        spec_first_registration(table, i, EventKind::MessageLike, name) ==> (spec_module_denied(
             table,
             name,
         ) <==> table[i].role is Aggregation),
         (forall|t: int|
-            0 <= t < table.len() ==> !spec_declares(
-                #[trigger] table[t],
-                EventKind::MessageLike,
-                name,
-            )) ==> !spec_module_denied(table, name),
+            0 <= t < table.len() ==> !((#[trigger] table[t]).kind is MessageLike && table[t].name@
+                == name && !(table[t].role is Hidden))) ==> !spec_module_denied(table, name),
+        // Every aggregation a compiled module declares, after no earlier
+        // item or aggregation of its type, is denied: `Hidden` entries before
+        // it change nothing.
+        0 <= i < table.len() && table[i].kind is MessageLike && table[i].name@ == name
+            && table[i].role is Aggregation && (forall|t: int|
+            0 <= t < i ==> (#[trigger] table[t]).kind is MessageLike && table[t].name@ == name
+                ==> table[t].role is Hidden) ==> spec_module_denied(table, name),
         spec_protocol_denied("m.key.verification.ready"@),
         spec_protocol_denied("m.key.verification.start"@),
         spec_protocol_denied("m.key.verification.cancel"@),
@@ -857,11 +752,12 @@ pub proof fn lemma_ef4_claim_first_then_fallback(
 }
 
 /// EF-7. What reaches the fallback and what never shows. A message-like
-/// type that no entry declares is admitted exactly when the protocol table
-/// does not deny it. A type whose first registration is an item of an
-/// inactive module is admitted on the same condition, without a claim. A
-/// type whose first registration is an aggregation is never admitted,
-/// whichever modules are active.
+/// type that no entry registers (none names it, or only `Hidden` entries
+/// do) is admitted exactly when the protocol table does not deny it. A
+/// type whose first registration is an item of an inactive module is
+/// admitted on the same condition, without a claim. A type whose first
+/// registration is an aggregation is never admitted, whichever modules are
+/// active.
 pub proof fn lemma_ef7_fallback_and_aggregations(
     table: Seq<EventTypeEntry>,
     active: Seq<bool>,
@@ -870,13 +766,14 @@ pub proof fn lemma_ef7_fallback_and_aggregations(
 )
     ensures
         (forall|t: int|
-            0 <= t < table.len() ==> !spec_declares(
-                #[trigger] table[t],
-                EventKind::MessageLike,
-                name,
-            )) ==> (spec_admits(table, active, EventKind::MessageLike, name)
-            <==> !spec_protocol_denied(name)),
-        spec_first_declaring(table, i, EventKind::MessageLike, name) && table[i].role is Item
+            0 <= t < table.len() ==> !((#[trigger] table[t]).kind is MessageLike && table[t].name@
+                == name && !(table[t].role is Hidden))) ==> (spec_admits(
+            table,
+            active,
+            EventKind::MessageLike,
+            name,
+        ) <==> !spec_protocol_denied(name)),
+        spec_first_registration(table, i, EventKind::MessageLike, name) && table[i].role is Item
             && !spec_module_active(active, table[i].module) ==> !spec_claimed(
             table,
             active,
@@ -1030,59 +927,6 @@ pub closed spec fn spec_filter_differs(
         spec_admits(table, before, kind, name) != spec_admits(table, after, kind, name)
 }
 
-/// EF-11. Whether entry `i` makes the filter answer differently: it is the
-/// first registration of its type, it declares an item, its module is
-/// active under one list of gates and not under the other, and the fallback
-/// does not admit the type whoever claims it.
-spec fn spec_entry_differs(
-    table: Seq<EventTypeEntry>,
-    before: Seq<bool>,
-    after: Seq<bool>,
-    i: int,
-) -> bool {
-    &&& 0 <= i < table.len()
-    &&& spec_first_declaring(table, i, table[i].kind, table[i].name@)
-    &&& table[i].role is Item
-    &&& spec_module_active(before, table[i].module) != spec_module_active(after, table[i].module)
-    &&& !(table[i].kind is MessageLike && !spec_protocol_denied(table[i].name@))
-}
-
-/// The filter answers differently under two lists of gates exactly when
-/// some entry of the table makes it (EF-11).
-proof fn lemma_filter_differs_by_an_entry(
-    table: Seq<EventTypeEntry>,
-    before: Seq<bool>,
-    after: Seq<bool>,
-)
-    ensures
-        spec_filter_differs(table, before, after) <==> exists|i: int|
-            spec_entry_differs(table, before, after, i),
-{
-    if spec_filter_differs(table, before, after) {
-        let (kind, name) = choose|kind: EventKind, name: Seq<char>|
-            #![trigger spec_admits(table, before, kind, name)]
-            spec_admits(table, before, kind, name) != spec_admits(table, after, kind, name);
-        // The fallback term is the same under both lists, so the claim is
-        // what differs, and its first registration is one entry.
-        let gates = if spec_claimed(table, before, kind, name) {
-            before
-        } else {
-            after
-        };
-        let i = choose|i: int|
-            #![trigger spec_first_declaring(table, i, kind, name)]
-            spec_first_declaring(table, i, kind, name) && table[i].role is Item
-                && spec_module_active(gates, table[i].module);
-        assert(spec_entry_differs(table, before, after, i));
-    }
-    if exists|i: int| spec_entry_differs(table, before, after, i) {
-        let i = choose|i: int| spec_entry_differs(table, before, after, i);
-        let kind = table[i].kind;
-        let name = table[i].name@;
-        assert(spec_admits(table, before, kind, name) != spec_admits(table, after, kind, name));
-    }
-}
-
 /// Decides whether an open timeline is built again after its (account,
 /// room)'s gates were resolved anew: `before` holds the resolved gates the
 /// timeline's filter was built with, `after` the new ones, and `table` the
@@ -1102,32 +946,11 @@ pub fn rebuild_due(table: &[EventTypeEntry], before: &[bool], after: &[bool]) ->
             #![trigger spec_admits(table@, before@, kind, name)]
             spec_admits(table@, before@, kind, name) == spec_admits(table@, after@, kind, name),
 {
-    let mut at: usize = 0;
-    while at < table.len()
-        invariant
-            at <= table@.len(),
-            forall|i: int| 0 <= i < at ==> !spec_entry_differs(table@, before@, after@, i),
-        decreases table@.len() - at,
-    {
-        let entry = &table[at];
-        let admitted_anyway = matches!(entry.kind, EventKind::MessageLike) && !protocol_denied(
-            entry.name.as_str(),
-        );
-        if !admitted_anyway && matches!(entry.role, EventRole::Item) && module_active(
-            before,
-            entry.module,
-        ) != module_active(after, entry.module) && first_declaration(table, at) {
-            proof {
-                assert(spec_entry_differs(table@, before@, after@, at as int));
-                lemma_filter_differs_by_an_entry(table@, before@, after@);
-            }
-            return true;
-        }
-        at += 1;
-    }
-    proof {
-        lemma_filter_differs_by_an_entry(table@, before@, after@);
-    }
+    // A stub (D71): the verus-prover writes the body. It never asks for a
+    // rebuild, which the contract refuses when the filter's answer changes.
+    // It reads its arguments so that the build without Verus has none
+    // unused.
+    let _ = (table, before, after);
     false
 }
 

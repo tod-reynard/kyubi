@@ -333,7 +333,9 @@ fn active_role_of(f: &Folded, at: usize) -> (role: Role)
         None => false,
     };
     if winner {
-        return Role::Winner;
+        // A stub (D71): the role's flag was added by the frozen spec of
+        // 2026-12-19; the verus-prover writes how it is found.
+        return Role::Winner { tightened: false };
     }
     let tightened = has_position(&f.tightened, at);
     let clamped = has_position(&f.clamped, at);
@@ -373,9 +375,11 @@ pub fn resolve(stack: &LayerStack, key: &str, meta: &SettingMeta, facts: Facts) 
 ///
 /// `value` and `locked` are those of [`resolve`]. `layers` holds one report
 /// for every layer that defines the key, in application order, with the
-/// layer's trust and its [`Role`]: the winner, whose value the result was
-/// last set to; the layers met with the result, with whether each limited it
-/// and whether its own value was limited; the layers merged in; the layers
+/// layer's trust and its [`Role`]: the winner, the last layer that gave the
+/// result its value, by setting it or by a meet that gave its own value,
+/// with whether it limited the result; the other layers met with the
+/// result, with whether each limited it and whether its own value was
+/// limited; the layers merged in; the layers
 /// that contribute and were overridden; the layers that may not set the
 /// setting, with the reason [`permits`] gives; and the condition blocks that
 /// do not hold.

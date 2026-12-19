@@ -5,7 +5,8 @@
 use super::pattern::{Kind, KnownServers, longest_free, longest_server};
 #[cfg(verus_only)]
 use super::pattern::{
-    all_admissible, free_at, kind_longest, lemma_lr8_no_names_no_server_match, match_at, server_at,
+    all_admissible, authorization_title, bearer_secret, free_at, kind_longest,
+    lemma_lr8_no_names_no_server_match, match_at, server_at,
 };
 use vstd::prelude::*;
 
@@ -81,9 +82,53 @@ pub open spec fn next_match(s: Seq<u8>, known: Seq<Seq<u8>>, i: int, fresh: bool
     }
 }
 
-/// LR-1. The spans the scan finds from `i` on. `fresh` says that a span ends
-/// at `i`. Where a match starts, the scan takes it and goes on after it;
-/// elsewhere it steps over one byte.
+/// LR-10. Where the longest match at `p` ends, for a position inside a span,
+/// where no span ends; `p` itself when no match starts there.
+pub open spec fn end_inside(s: Seq<u8>, known: Seq<Seq<u8>>, p: int) -> int {
+    match next_match(s, known, p, false) {
+        Some(m) => m.end,
+        None => p,
+    }
+}
+
+/// LR-10. The furthest end of a match that starts at `p` or after it and
+/// before `e`, or `e` when none of them ends after `e`.
+pub open spec fn furthest(s: Seq<u8>, known: Seq<Seq<u8>>, p: int, e: int) -> int
+    decreases e - p,
+{
+    if p >= e {
+        e
+    } else {
+        let here = end_inside(s, known, p);
+        let rest = furthest(s, known, p + 1, e);
+        if here > rest {
+            here
+        } else {
+            rest
+        }
+    }
+}
+
+/// LR-10. Where the span ends that starts with the match from `i` up to `e`:
+/// past the end of every match that starts inside it, after its first byte,
+/// for as long as such a match reaches further. A match that starts where the
+/// span ends is not inside it.
+pub open spec fn span_end(s: Seq<u8>, known: Seq<Seq<u8>>, i: int, e: int) -> int
+    decreases s.len() - e,
+{
+    let f = furthest(s, known, i + 1, e);
+    if e < f <= s.len() {
+        span_end(s, known, i, f)
+    } else {
+        e
+    }
+}
+
+/// LR-1, LR-10. The spans the scan finds from `i` on. `fresh` says that a
+/// span ends at `i`. Where a match starts, the scan takes the longest one,
+/// of the first kind that has it, grows it over every match that starts
+/// inside it (`span_end`), and goes on after it; elsewhere it steps over one
+/// byte.
 pub open spec fn scan(s: Seq<u8>, known: Seq<Seq<u8>>, i: int, fresh: bool) -> Seq<SpanModel>
     decreases s.len() - i,
 {
@@ -91,10 +136,13 @@ pub open spec fn scan(s: Seq<u8>, known: Seq<Seq<u8>>, i: int, fresh: bool) -> S
         Seq::empty()
     } else {
         match next_match(s, known, i, fresh) {
-            Some(m) => if i < m.end <= s.len() {
-                seq![m] + scan(s, known, m.end, true)
-            } else {
-                Seq::empty()
+            Some(m) => {
+                let end = span_end(s, known, i, m.end);
+                if i < m.end <= end <= s.len() {
+                    seq![SpanModel { start: i, end, kind: m.kind }] + scan(s, known, end, true)
+                } else {
+                    Seq::empty()
+                }
             },
             None => scan(s, known, i + 1, false),
         }
@@ -129,9 +177,51 @@ pub open spec fn fresh_at(spans: Seq<SpanModel>, from: int, fresh: bool, p: int)
     (p == from && fresh) || ends_at(spans, p)
 }
 
-/// LR-1. What holds of the spans found from `from` on: they lie in the
-/// input, in order and apart; each is the leftmost, longest match where it
-/// starts; and no match starts at a position outside them.
+/// LR-1, LR-10. `span` is what the scan makes of the match it takes at the
+/// span's start: the kind of that match, and the end `span_end` gives it.
+/// `fresh` says that a span ends at the span's start.
+pub open spec fn grown(s: Seq<u8>, known: Seq<Seq<u8>>, span: SpanModel, fresh: bool) -> bool {
+    match next_match(s, known, span.start, fresh) {
+        Some(m) => span.kind == m.kind && span.end == span_end(s, known, span.start, m.end),
+        None => false,
+    }
+}
+
+/// LR-1, LR-10. The match `span` starts with ends at `e`: it is the longest
+/// match at the span's start, of the first kind that has it, and `span` ends
+/// where `span_end` puts the end of that match.
+pub open spec fn first_match_ends(
+    s: Seq<u8>,
+    known: Seq<Seq<u8>>,
+    span: SpanModel,
+    fresh: bool,
+    e: int,
+) -> bool {
+    &&& span.start < e <= span.end
+    &&& match_at(s, known, span.start, e, span.kind, fresh)
+    &&& is_longest(s, known, span.start, e, fresh)
+    &&& span.kind == first_kind(s, known, span.start, e, fresh)
+    &&& span.end == span_end(s, known, span.start, e)
+}
+
+/// LR-10. Byte `p` of `s` lies inside a match: one of any kind, from a start
+/// `i` at or before `p` to an end after `p`, with the boundary before a known
+/// name at `i` read as the scan reads it, which is whether one of `spans`
+/// ends at `i`.
+pub open spec fn in_a_match(
+    s: Seq<u8>,
+    known: Seq<Seq<u8>>,
+    spans: Seq<SpanModel>,
+    p: int,
+) -> bool {
+    exists|i: int, e: int, kind: Kind|
+        i <= p < e && #[trigger] match_at(s, known, i, e, kind, ends_at(spans, i))
+}
+
+/// LR-1, LR-10. What holds of the spans found from `from` on: they lie in the
+/// input, in order and apart; each starts with the leftmost, longest match
+/// where it starts and is grown over every match that starts inside it; and
+/// no match starts at a position outside them.
 pub open spec fn spans_from(
     s: Seq<u8>,
     known: Seq<Seq<u8>>,
@@ -147,12 +237,12 @@ pub open spec fn spans_from(
         0 <= j < k < spans.len() ==> spans[j].end <= spans[k].start
     &&& forall|k: int|
         #![trigger spans[k]]
-        0 <= k < spans.len() ==> next_match(
+        0 <= k < spans.len() ==> grown(
             s,
             known,
-            spans[k].start,
+            spans[k],
             fresh_at(spans, from, fresh, spans[k].start),
-        ) == Some(spans[k])
+        )
     &&& forall|p: int, e: int, kind: Kind|
         from <= p < s.len() && !covered(spans, p) ==> !#[trigger] match_at(
             s,
@@ -482,18 +572,29 @@ fn longest_match(b: &[u8], i: usize, fresh: bool, known: &KnownServers) -> (r: O
 }
 
 /// Finds the spans of one value of a log record: a single scan from left to
-/// right that at each position takes the leftmost, longest match and goes on
-/// after it.
+/// right that at each position takes the leftmost, longest match, grows it
+/// over every match that starts inside it, and goes on after it.
 ///
 /// LR-1: the spans are `spec_find` of the value and the kept names, so they
-/// are in order, do not overlap, and are exactly the leftmost, longest
-/// matches. LR-8: a span of kind `Server` is a kept name, ASCII case ignored,
-/// between two boundaries. LR-7: no precondition and no panic, on any bytes.
+/// are in order, do not overlap, and each starts with the leftmost, longest
+/// match where it starts. LR-10: a byte of the value lies in a span exactly
+/// when it lies in a match of any kind, wherever that match starts, so no
+/// match is cut short by another. LR-8: the match a span of kind `Server`
+/// starts with is a kept name, ASCII case ignored, between two boundaries.
+/// LR-7: no precondition and no panic, on any bytes.
 pub fn find(input: Vec<u8>, known: &KnownServers) -> (found: Found)
     ensures
         found.input() == input@,
         found.known() == known.kept(),
         found.spans() == spec_find(input@, known.kept()),
+        forall|p: int|
+            #![trigger covered(found.spans(), p)]
+            0 <= p < input@.len() ==> (covered(found.spans(), p) <==> in_a_match(
+                input@,
+                known.kept(),
+                found.spans(),
+                p,
+            )),
 {
     let mut spans: Vec<Span> = Vec::new();
     let len = input.len();
@@ -890,20 +991,22 @@ pub proof fn lemma_span_bounds(s: Seq<u8>, known: Seq<Seq<u8>>, k: int)
 }
 
 /// LR-1. Span finding: the spans of a value are in order and do not overlap,
-/// each is the leftmost, longest match where it starts, of the first kind
-/// that has it, and no match starts at a position outside them.
+/// each starts with the leftmost, longest match where it starts, of the first
+/// kind that has it, and ends where `span_end` puts the end of that match
+/// (LR-10), and no match starts at a position outside them.
 pub proof fn lemma_lr1_spans_are_leftmost_longest(s: Seq<u8>, known: Seq<Seq<u8>>)
     ensures
         spans_ok(s, known, spec_find(s, known)),
         forall|k: int|
             #![trigger spec_find(s, known)[k]]
-            0 <= k < spec_find(s, known).len() ==> {
-                let span = spec_find(s, known)[k];
-                let fresh = ends_at(spec_find(s, known), span.start);
-                &&& match_at(s, known, span.start, span.end, span.kind, fresh)
-                &&& is_longest(s, known, span.start, span.end, fresh)
-                &&& span.kind == first_kind(s, known, span.start, span.end, fresh)
-            },
+            0 <= k < spec_find(s, known).len() ==> exists|e: int| #[trigger]
+                first_match_ends(
+                    s,
+                    known,
+                    spec_find(s, known)[k],
+                    ends_at(spec_find(s, known), spec_find(s, known)[k].start),
+                    e,
+                ),
 {
     let spans = spec_find(s, known);
     lemma_scan_spans(s, known, 0, false);
@@ -920,21 +1023,29 @@ pub proof fn lemma_lr1_spans_are_leftmost_longest(s: Seq<u8>, known: Seq<Seq<u8>
     }
 }
 
-/// LR-8. Known server names: a span of kind `Server` is a kept name, ASCII
-/// case ignored, between a boundary before it and a boundary after it, and
-/// with no kept name no span has that kind.
+/// LR-8. Known server names: the match a span of kind `Server` starts with is
+/// a kept name, ASCII case ignored, between a boundary before it and a
+/// boundary after it (LR-10 may grow the span past it), and with no kept name
+/// no span has that kind.
 pub proof fn lemma_lr8_server_spans(s: Seq<u8>, known: Seq<Seq<u8>>, k: int)
     requires
         0 <= k < spec_find(s, known).len(),
         spec_find(s, known)[k].kind is Server,
     ensures
-        server_at(
-            s,
-            known,
-            spec_find(s, known)[k].start,
-            spec_find(s, known)[k].end,
-            ends_at(spec_find(s, known), spec_find(s, known)[k].start),
-        ),
+        exists|e: int| #[trigger]
+            first_match_ends(
+                s,
+                known,
+                spec_find(s, known)[k],
+                ends_at(spec_find(s, known), spec_find(s, known)[k].start),
+                e,
+            ) && server_at(
+                s,
+                known,
+                spec_find(s, known)[k].start,
+                e,
+                ends_at(spec_find(s, known), spec_find(s, known)[k].start),
+            ),
         known.len() > 0,
 {
     lemma_lr1_spans_are_leftmost_longest(s, known);
@@ -964,6 +1075,117 @@ pub proof fn lemma_lr8_other_kinds_ignore_names(
         !(kind is Server),
     ensures
         match_at(s, known, i, e, kind, fresh) == free_at(s, i, e, kind),
+{
+}
+
+/// LR-10, stated apart from `scan` and `span_end`: a byte of a value lies in
+/// one of its spans exactly when it lies in a match of any kind, wherever
+/// that match starts. So no byte of an identifier, a secret or a known name
+/// that the grammars find in the value is copied (LR-3), however the matches
+/// overlap; and no byte outside every match is taken into a span.
+pub proof fn lemma_lr10_a_byte_is_in_a_span_exactly_when_it_is_in_a_match(
+    s: Seq<u8>,
+    known: Seq<Seq<u8>>,
+    p: int,
+)
+    requires
+        0 <= p < s.len(),
+    ensures
+        covered(spec_find(s, known), p) <==> in_a_match(s, known, spec_find(s, known), p),
+{
+}
+
+/// LR-10 in values, with no known server name: the three values of the
+/// audit of 2026-12-16 (R-2), in which a match starts inside another and
+/// ends after it, are each one span from the first byte to the last, of the
+/// kind of the match at the first byte. `#3:Authorization: Bearer syt_secret`
+/// is a room alias (`#3:Authorization`) with a secret starting at its `A`.
+/// `!`, 200 times `a`, `&access_token=` and 100 times `x` is the span of an
+/// opaque room ID, which stops at 255 bytes, with a secret starting at its
+/// 203rd byte. `@a:mxc://example.org/AbCd` is a user ID (`@a:mxc`) with an
+/// `mxc` URI starting at its `m`. Growth goes on for as long as a match
+/// reaches further: `$`, 199 times `a`, `$`, 199 times `b`, `$` and 199 times
+/// `c` is one span of 600 bytes, though the first `$` reaches 255 bytes and
+/// the second 455. A match that starts where a span ends is not inside it:
+/// `@a:b.c$x` is a user ID and an event ID, two spans.
+pub proof fn lemma_lr10_no_match_is_cut_in_values()
+    ensures
+        ({
+            let s = seq![b'#', b'3', b':'] + authorization_title() + seq![b':', b' ']
+                + bearer_secret();
+            spec_find(s, Seq::<Seq<u8>>::empty()) == seq![
+                SpanModel { start: 0, end: s.len() as int, kind: Kind::Alias },
+            ]
+        }),
+        ({
+            let s = seq![b'!'] + Seq::new(200, |_k: int| b'a') + seq![
+                b'&',
+                b'a',
+                b'c',
+                b'c',
+                b'e',
+                b's',
+                b's',
+                b'_',
+                b't',
+                b'o',
+                b'k',
+                b'e',
+                b'n',
+                b'=',
+            ] + Seq::new(100, |_k: int| b'x');
+            spec_find(s, Seq::<Seq<u8>>::empty()) == seq![
+                SpanModel { start: 0, end: 315, kind: Kind::Room },
+            ]
+        }),
+        ({
+            let s = seq![
+                b'@',
+                b'a',
+                b':',
+                b'm',
+                b'x',
+                b'c',
+                b':',
+                b'/',
+                b'/',
+                b'e',
+                b'x',
+                b'a',
+                b'm',
+                b'p',
+                b'l',
+                b'e',
+                b'.',
+                b'o',
+                b'r',
+                b'g',
+                b'/',
+                b'A',
+                b'b',
+                b'C',
+                b'd',
+            ];
+            spec_find(s, Seq::<Seq<u8>>::empty()) == seq![
+                SpanModel { start: 0, end: 25, kind: Kind::User },
+            ]
+        }),
+        ({
+            let s = seq![b'$'] + Seq::new(199, |_k: int| b'a') + seq![b'$'] + Seq::new(
+                199,
+                |_k: int| b'b',
+            ) + seq![b'$'] + Seq::new(199, |_k: int| b'c');
+            spec_find(s, Seq::<Seq<u8>>::empty()) == seq![
+                SpanModel { start: 0, end: 600, kind: Kind::Event },
+            ]
+        }),
+        ({
+            let s = seq![b'@', b'a', b':', b'b', b'.', b'c', b'$', b'x'];
+            spec_find(s, Seq::<Seq<u8>>::empty()) == seq![
+                SpanModel { start: 0, end: 6, kind: Kind::User },
+                SpanModel { start: 6, end: 8, kind: Kind::Event },
+            ]
+        }),
 {
 }
 

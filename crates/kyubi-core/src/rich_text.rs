@@ -4,7 +4,7 @@
 //! rich-text model under an allowlist and limits.
 //!
 //! Component 16 of [verification.md](../../../docs/verification.md),
-//! properties HS-1 to HS-8. Received HTML is never rendered as HTML
+//! properties HS-1 to HS-9. Received HTML is never rendered as HTML
 //! ([ui-and-keyboard.md](../../../docs/ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model)).
 //! An HTML parser in the shell turns `formatted_body` into a tree, the
 //! shell writes that tree out as a flat list of [`HtmlToken`]s in document
@@ -29,6 +29,12 @@
 //! the shell shows as a mention or opens in the app, and no other link does
 //! (HS-3): a `matrix:` target the parser refuses is no link at all, and a
 //! `matrix.to` target it refuses is an ordinary `https` link.
+//!
+//! Text inside a spoiler is never kept outside one (HS-9): the last level
+//! the nesting limit allows is kept for a spoiler, so a spoiler nested as
+//! deep as the limit is still a spoiler. A result with nothing to draw (no
+//! text but white space, no image, no rule) says so, and the shell then
+//! shows `body` (HS-8).
 use crate::ids::{MatrixUri, MxcUri};
 #[cfg(verus_only)]
 use crate::ids::{mxc_uri_ok, spec_parse_link};
@@ -860,11 +866,22 @@ pub closed spec fn spec_language_byte(byte: u8) -> bool {
     ||| byte == 0x5f
 }
 
-/// HS-2. The language a `code` element's class names: the class is
-/// `language-` and a name of 1 to 32 bytes from the language alphabet, and
+/// HS-2, HS-8. Whether a byte is ASCII white space as HTML reads it: tab,
+/// line feed, form feed, carriage return or space (U+0009, U+000A, U+000C,
+/// U+000D, U+0020). It separates the classes of a `class` attribute (HS-2),
+/// and a text of it alone draws nothing (HS-8).
+pub closed spec fn spec_ascii_space(byte: u8) -> bool {
+    ||| byte == 0x09
+    ||| byte == 0x0a
+    ||| byte == 0x0c
+    ||| byte == 0x0d
+    ||| byte == 0x20
+}
+
+/// HS-2. The language one class names: the class is `language-`, in any
+/// ASCII case, and a name of 1 to 32 bytes from the language alphabet, and
 /// nothing else.
-pub closed spec fn spec_language(class: Seq<char>) -> Option<Seq<char>> {
-    let bytes = vstd::utf8::encode_utf8(class);
+pub closed spec fn spec_class_language(bytes: Seq<u8>) -> Option<Seq<char>> {
     let prefix = vstd::utf8::encode_utf8("language-"@);
     if spec_starts_with(bytes, prefix) && 1 <= bytes.len() - prefix.len() <= 32 && forall|k: int|
         prefix.len() <= k < bytes.len() ==> spec_language_byte(#[trigger] bytes[k]) {
@@ -874,6 +891,35 @@ pub closed spec fn spec_language(class: Seq<char>) -> Option<Seq<char>> {
     } else {
         None
     }
+}
+
+/// HS-2. The language of the first class, from the class that starts at
+/// `start` on, that names one. `at` is the position the scan has reached in
+/// that class: a byte of ASCII white space ends it, and so does the end of
+/// the attribute.
+pub closed spec fn spec_language_scan(bytes: Seq<u8>, start: int, at: int) -> Option<Seq<char>>
+    decreases bytes.len() - at,
+{
+    if at < 0 || at >= bytes.len() {
+        spec_class_language(bytes.subrange(start, bytes.len() as int))
+    } else if spec_ascii_space(bytes[at]) {
+        match spec_class_language(bytes.subrange(start, at)) {
+            Some(name) => Some(name),
+            None => spec_language_scan(bytes, at + 1, at + 1),
+        }
+    } else {
+        spec_language_scan(bytes, start, at + 1)
+    }
+}
+
+/// HS-2. The language a `code` element's class names. The attribute is a
+/// list of classes separated by ASCII white space, as HTML reads it, and
+/// Matrix keeps "only classes which start with `language-`" of it: the
+/// language is the name of the first class that is `language-` and a name
+/// of 1 to 32 bytes from the language alphabet, and the other classes are
+/// dropped. A list with no such class names none.
+pub closed spec fn spec_language(class: Seq<char>) -> Option<Seq<char>> {
+    spec_language_scan(vstd::utf8::encode_utf8(class), 0, 0)
 }
 
 /// The value of the first attribute of a name, from a position on.
@@ -1287,17 +1333,30 @@ pub closed spec fn spec_leaf(run: Run, token: RichTokenModel, span: bool, limits
     }
 }
 
-/// HS-1, HS-4, HS-5. The state after one more token of the input, at
+/// HS-4, HS-9. Whether an element of a kind opens a node of the output when
+/// the output is `depth` deep. Every kind opens one while that node would
+/// not be at the last level `max_depth` allows, and a spoiler opens one at
+/// that last level as well: the last level is kept for a spoiler. So the
+/// output's last level, when it is reached, is always a spoiler, and what
+/// is flattened below it is drawn inside that spoiler.
+pub closed spec fn spec_opens(kind: KindModel, depth: nat, limits: Limits) -> bool {
+    ||| depth + 1 < limits.max_depth
+    ||| (kind is Spoiler && depth < limits.max_depth)
+}
+
+/// HS-1, HS-4, HS-5, HS-9. The state after one more token of the input, at
 /// position `at`.
 ///
 /// Inside a dropped element nothing is kept, and only the nesting is
 /// counted. Outside one, an element is classified: it starts dropping, it
-/// keeps only its content, it adds a leaf, or it opens a node, unless the
-/// output is already `max_depth` deep, when it keeps only its content
-/// (HS-4). A text is added whole when it fits, and otherwise cut at the
-/// last character boundary that fits. The run stops, and adds nothing more,
-/// at the first span that would pass `max_spans` or text that would pass
-/// `max_text` (HS-5).
+/// keeps only its content, it adds a leaf, or it opens a node. An element
+/// that `spec_opens` does not let open a node keeps only its content
+/// (HS-4), except a spoiler under limits that allow no level at all, where
+/// no spoiler can be kept: the run stops there, so that no text of it is
+/// kept outside a spoiler (HS-9). A text is added whole when it fits, and
+/// otherwise cut at the last character boundary that fits. The run stops,
+/// and adds nothing more, at the first span that would pass `max_spans` or
+/// text that would pass `max_text` (HS-5).
 pub closed spec fn spec_step(
     run: Run,
     token: HtmlToken,
@@ -1333,8 +1392,12 @@ pub closed spec fn spec_step(
                         true,
                         limits,
                     ),
-                    ClassModel::Element(kind) => if run.depth >= limits.max_depth {
-                        Run { frames: run.frames.push(false), ..run }
+                    ClassModel::Element(kind) => if !spec_opens(kind, run.depth, limits) {
+                        if kind is Spoiler && limits.max_depth == 0 {
+                            Run { stopped: true, ..run }
+                        } else {
+                            Run { frames: run.frames.push(false), ..run }
+                        }
                     } else if spec_is_inline(kind) && run.spans >= limits.max_spans {
                         Run { stopped: true, ..run }
                     } else {
@@ -1652,7 +1715,115 @@ pub closed spec fn spec_is_prefix(start: Seq<u8>, whole: Seq<u8>) -> bool {
     start.len() <= whole.len() && whole.take(start.len() as int) == start
 }
 
-/// HS-1 to HS-7. What holds of a sanitizer's answer, given its input:
+/// HS-9. Whether a token of the input starts a spoiler, read from the
+/// markup alone: a `span` element with a `data-mx-spoiler` attribute,
+/// whatever its value.
+pub closed spec fn spec_spoiler_element(token: HtmlToken) -> bool {
+    token matches HtmlToken::Open { tag, attrs } && tag@ == "span"@ && spec_attr(
+        attrs@,
+        "data-mx-spoiler"@,
+    ) is Some
+}
+
+/// HS-9. The input's elements open before position `upto`, outermost first,
+/// each as whether it is a spoiler: an `Open` adds one, a `Close` ends the
+/// innermost (and is passed over when none is open), and a text changes
+/// nothing. These are the elements that hold the token at `upto`, whatever
+/// the sanitizer made of them.
+pub closed spec fn spec_input_open(input: Seq<HtmlToken>, upto: int) -> Seq<bool>
+    decreases upto,
+{
+    if upto <= 0 {
+        Seq::empty()
+    } else {
+        let before = spec_input_open(input, upto - 1);
+        match input[upto - 1] {
+            HtmlToken::Open { .. } => before.push(spec_spoiler_element(input[upto - 1])),
+            HtmlToken::Close => if before.len() == 0 {
+                before
+            } else {
+                before.drop_last()
+            },
+            HtmlToken::Text(_) => before,
+        }
+    }
+}
+
+/// HS-9. The nodes of the output open after a run of its tokens, outermost
+/// first, each as whether it is a spoiler.
+pub closed spec fn spec_output_open(out: Seq<RichTokenModel>) -> Seq<bool>
+    decreases out.len(),
+{
+    if out.len() == 0 {
+        Seq::empty()
+    } else {
+        let before = spec_output_open(out.drop_last());
+        match out.last() {
+            RichTokenModel::Open { kind, .. } => before.push(kind is Spoiler),
+            RichTokenModel::Close => if before.len() == 0 {
+                before
+            } else {
+                before.drop_last()
+            },
+            _ => before,
+        }
+    }
+}
+
+/// HS-9. The position of the input token an output token comes from: every
+/// token but a `Close` names one.
+pub closed spec fn spec_source(token: RichTokenModel) -> Option<int> {
+    match token {
+        RichTokenModel::Open { source, .. } => Some(source),
+        RichTokenModel::Close => None,
+        RichTokenModel::Text { source, .. } => Some(source),
+        RichTokenModel::Break { source } => Some(source),
+        RichTokenModel::Rule { source } => Some(source),
+        RichTokenModel::Image { source, .. } => Some(source),
+    }
+}
+
+/// HS-9. Whether the token at place `k` of the output, when the input token
+/// it comes from lies inside a spoiler element, lies inside a spoiler node
+/// of the output: a node open before it is a spoiler.
+pub closed spec fn spec_inside_a_spoiler(
+    input: Seq<HtmlToken>,
+    tokens: Seq<RichTokenModel>,
+    k: int,
+) -> bool {
+    match spec_source(tokens[k]) {
+        Some(source) => spec_input_open(input, source).contains(true) ==> spec_output_open(
+            tokens.take(k),
+        ).contains(true),
+        None => true,
+    }
+}
+
+/// HS-8. Whether a token of the output draws something a reader sees: an
+/// image (drawn, or its alternative text, or a placeholder), a rule, or a
+/// text run that shows a byte other than ASCII white space. A node, a line
+/// break and a run of white space alone draw nothing.
+pub closed spec fn spec_draws(input: Seq<HtmlToken>, token: RichTokenModel) -> bool {
+    match token {
+        RichTokenModel::Image { .. } | RichTokenModel::Rule { .. } => true,
+        RichTokenModel::Text { .. } => exists|i: int|
+            0 <= i < spec_token_text(input, token).len() && !spec_ascii_space(
+                #[trigger] spec_token_text(input, token)[i],
+            ),
+        _ => false,
+    }
+}
+
+/// HS-8. Whether an output has nothing to draw, so that the shell shows
+/// `body` as plain text: none of its tokens draws anything.
+pub closed spec fn spec_nothing_to_draw(
+    input: Seq<HtmlToken>,
+    tokens: Seq<RichTokenModel>,
+) -> bool {
+    forall|k: int| 0 <= k < tokens.len() ==> !spec_draws(input, #[trigger] tokens[k])
+}
+
+/// HS-1 to HS-7, HS-9. What holds of a sanitizer's answer, given its input:
 ///
 /// - every token comes from the input token its `source` names, which the
 ///   rules classify as that token (HS-1, HS-2, HS-3, HS-7), and a text run
@@ -1661,6 +1832,8 @@ pub closed spec fn spec_is_prefix(start: Seq<u8>, whole: Seq<u8>) -> bool {
 ///   end none is (HS-4);
 /// - there are at most `max_spans` spans, `max_text` bytes of text and two
 ///   tokens for each token of the input (HS-5);
+/// - every token that comes from inside a spoiler element of the input lies
+///   inside a spoiler node of the output (HS-9), whatever the limits;
 /// - the text is a start of the text of the input outside the dropped
 ///   elements, and all of it unless the answer says it was cut short
 ///   (HS-6, HS-5).
@@ -1677,6 +1850,7 @@ pub closed spec fn spec_sanitized_ok(
     &&& spec_spans(tokens) <= limits.max_spans
     &&& spec_text_len(tokens) <= limits.max_text
     &&& tokens.len() <= 2 * input.len()
+    &&& forall|k: int| 0 <= k < tokens.len() ==> #[trigger] spec_inside_a_spoiler(input, tokens, k)
     &&& spec_is_prefix(
         spec_out_text(input, tokens),
         spec_kept_text(input, theme, input.len() as int),
@@ -2051,13 +2225,18 @@ impl View for RichToken {
     }
 }
 
-/// A sanitized `formatted_body`: the tokens of the rich-text model, and
-/// whether a limit cut them short. Only [`sanitize`] makes one.
+/// A sanitized `formatted_body`: the tokens of the rich-text model, whether
+/// a limit cut them short, and whether they have nothing to draw. Only
+/// [`sanitize`] makes one.
 pub struct RichText {
     /// The tokens, in document order.
     tokens: Vec<RichToken>,
     /// Whether a limit cut the output short.
     shortened: bool,
+    /// Whether the tokens have nothing to draw (HS-8): no text but ASCII
+    /// white space, no image and no rule. The tokens alone cannot say,
+    /// since a text run names the input's text without holding it.
+    blank: bool,
 }
 
 impl RichText {
@@ -2069,6 +2248,12 @@ impl RichText {
     /// Whether a limit cut the output short, as a spec value.
     pub closed spec fn cut_short(&self) -> bool {
         self.shortened
+    }
+
+    /// Whether the output has nothing to draw, as a spec value. `sanitize`
+    /// states what it is: `spec_nothing_to_draw` of its input and tokens.
+    pub closed spec fn nothing_to_draw(&self) -> bool {
+        self.blank
     }
 
     /// The tokens, in document order.
@@ -2088,13 +2273,18 @@ impl RichText {
         self.shortened
     }
 
-    /// Whether the output holds nothing at all, so that the shell shows
-    /// `body` as plain text (HS-8).
+    /// Whether sanitizing left nothing to draw, so that the shell shows
+    /// `body` as plain text (HS-8): no text run shows anything but ASCII
+    /// white space, and there is no image and no rule. An output of empty
+    /// paragraphs, line breaks or white space is empty in this sense, though
+    /// it holds tokens.
     pub fn is_empty(&self) -> (empty: bool)
         ensures
-            empty == (self.models().len() == 0),
+            empty == self.nothing_to_draw(),
     {
-        self.tokens.as_slice().is_empty()
+        // The field is the answer `sanitize` computed (D71: that body is
+        // the verus-prover's).
+        self.blank
     }
 }
 
@@ -2861,6 +3051,9 @@ fn parse_language(class: &str) -> (language: Option<String>)
     ensures
         spec_text_of(language) == spec_language(class@),
 {
+    // A stub (D71) for the frozen spec of a class list: the body is the one
+    // proved for an attribute of one class, which refuses a list such as
+    // `language-rust hljs`. The verus-prover writes the scan over classes.
     let bytes = class.as_bytes();
     let prefix = "language-".as_bytes();
     if !starts_with(bytes, prefix) {
@@ -3232,7 +3425,7 @@ fn cut(bytes: &[u8], at: usize) -> (keep: usize)
 /// - HS-3: a link is a Matrix link exactly when component 4's parser accepts
 ///   its target.
 /// - HS-4: no node is deeper than `limits.max_depth`, and every node is
-///   closed.
+///   closed; the last level is kept for a spoiler.
 /// - HS-5: at most `limits.max_spans` spans and `limits.max_text` bytes of
 ///   text, a text cut only at a character boundary, at most two tokens for
 ///   each token of the input, and the answer says when it was cut short.
@@ -3240,11 +3433,14 @@ fn cut(bytes: &[u8], at: usize) -> (keep: usize)
 ///   elements' and what a limit cut.
 /// - HS-7: a kept colour is readable, and none is kept under a
 ///   high-contrast theme.
-/// - HS-8: no precondition, no panic, on any input.
+/// - HS-8: no precondition, no panic, on any input; the answer says when
+///   it has nothing to draw.
+/// - HS-9: whatever comes from inside a spoiler is drawn inside one.
 pub fn sanitize(input: &[HtmlToken], limits: Limits, theme: Theme) -> (rich: RichText)
     ensures
         (rich.models(), rich.cut_short()) == spec_sanitize(input@, limits, theme),
         spec_sanitized_ok(input@, limits, theme, rich.models(), rich.cut_short()),
+        rich.nothing_to_draw() == spec_nothing_to_draw(input@, rich.models()),
 {
     proof {
         lemma_hs_the_answer_is_sanitized(input@, limits, theme);
@@ -3422,7 +3618,15 @@ pub fn sanitize(input: &[HtmlToken], limits: Limits, theme: Theme) -> (rich: Ric
         }
         left -= 1;
     }
-    RichText { tokens: out, shortened: stopped }
+    // A stub (D71) for the frozen spec of HS-8 and HS-9: the body above is
+    // the one proved before them, flattening every element at the depth
+    // limit, and `blank` keeps the old reading of an empty result (no
+    // token at all), so the shell behaves as before until the proof. The
+    // verus-prover writes the last level kept for a spoiler, the stop under
+    // limits of no level, and the answer to whether there is anything to
+    // draw.
+    let blank = out.is_empty();
+    RichText { tokens: out, shortened: stopped, blank }
 }
 
 /// HS-7. Every linear value is between 0 and 10,000, the value of 0 is 0
@@ -4051,8 +4255,10 @@ pub proof fn lemma_hs4_every_start_is_within_depth(out: Seq<RichTokenModel>, max
 }
 
 /// HS-5. A run stops only at a limit: at a span when the output already
-/// holds `max_spans`, or at a text that does not fit in what is left of
-/// `max_text`. So the content before the first such place is all kept.
+/// holds `max_spans`, at a text that does not fit in what is left of
+/// `max_text`, or, under limits that allow no level at all, at a spoiler,
+/// which cannot be kept there (HS-9). So the content before the first such
+/// place is all kept.
 pub proof fn lemma_hs5_a_run_stops_only_at_a_limit(
     run: Run,
     token: HtmlToken,
@@ -4065,7 +4271,181 @@ pub proof fn lemma_hs5_a_run_stops_only_at_a_limit(
         spec_step(run, token, at, limits, theme).stopped,
     ensures
         run.spans >= limits.max_spans || (token matches HtmlToken::Text(text) && run.text
-            + vstd::utf8::encode_utf8(text@).len() > limits.max_text),
+            + vstd::utf8::encode_utf8(text@).len() > limits.max_text) || (limits.max_depth == 0
+            && spec_spoiler_element(token)),
+{
+}
+
+/// HS-9, second statement: the audit's example (RT-1 of
+/// `docs/audits/2026-12-16-core-specs/RT.md`), in values. Under the
+/// standard limits, a spoiler inside 32 nested `div`s stays a spoiler: 31
+/// paragraphs open, the 32nd `div` keeps only its content, and the spoiler
+/// takes the last level, with its text inside it.
+pub proof fn lemma_hs9_a_spoiler_32_levels_deep_stays_one(input: Seq<HtmlToken>, theme: Theme)
+    requires
+        input.len() == 67,
+        forall|i: int|
+            #![trigger input[i]]
+            0 <= i < 32 ==> (input[i] matches HtmlToken::Open { tag, .. } && tag@ == "div"@),
+        input[32] matches HtmlToken::Open { tag, attrs } && tag@ == "span"@ && attrs@.len() == 1
+            && attrs@[0].name@ == "data-mx-spoiler"@ && attrs@[0].value@.len() == 0,
+        input[33] matches HtmlToken::Text(text) && text@ == "secret"@,
+        forall|i: int| #![trigger input[i]] 34 <= i < 67 ==> input[i] is Close,
+    ensures
+        spec_sanitize(
+            input,
+            Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+            theme,
+        ).0.len() == 65,
+        forall|i: int|
+            #![trigger spec_sanitize(
+                input,
+                Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+                theme,
+            ).0[i]]
+            0 <= i < 31 ==> spec_sanitize(
+                input,
+                Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+                theme,
+            ).0[i] == (RichTokenModel::Open { kind: KindModel::Paragraph, source: i }),
+        spec_sanitize(
+            input,
+            Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+            theme,
+        ).0[31] == (RichTokenModel::Open { kind: KindModel::Spoiler { reason: None }, source: 32 }),
+        spec_sanitize(
+            input,
+            Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+            theme,
+        ).0[32] == (RichTokenModel::Text { source: 33, len: 6 }),
+        forall|i: int|
+            #![trigger spec_sanitize(
+                input,
+                Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+                theme,
+            ).0[i]]
+            33 <= i < 65 ==> spec_sanitize(
+                input,
+                Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+                theme,
+            ).0[i] is Close,
+        !spec_sanitize(input, Limits { max_depth: 32, max_spans: 4096, max_text: 65536 }, theme).1,
+{
+}
+
+/// HS-9, second statement: under limits that allow no level at all, a
+/// spoiler cannot be kept, and nothing from it or after it is kept: the run
+/// stops at it, adding nothing.
+pub proof fn lemma_hs9_no_level_keeps_no_spoiler(
+    run: Run,
+    token: HtmlToken,
+    at: int,
+    limits: Limits,
+    theme: Theme,
+)
+    requires
+        !run.stopped,
+        run.skip == 0,
+        limits.max_depth == 0,
+        spec_spoiler_element(token),
+    ensures
+        spec_step(run, token, at, limits, theme).stopped,
+        spec_step(run, token, at, limits, theme).out == run.out,
+{
+}
+
+/// HS-8, second statement: "nothing to draw" stated over the output's text
+/// joined into one, as HS-6 reads it, and not token by token: the text the
+/// output shows is ASCII white space alone, and the output holds no image
+/// and no rule. A line break and a node draw nothing. The bytes that count
+/// as white space are HTML's five, and no others.
+pub proof fn lemma_hs8_nothing_to_draw_is_blank_text(
+    input: Seq<HtmlToken>,
+    tokens: Seq<RichTokenModel>,
+)
+    ensures
+        spec_nothing_to_draw(input, tokens) <==> ((forall|i: int|
+            0 <= i < spec_out_text(input, tokens).len() ==> spec_ascii_space(
+                #[trigger] spec_out_text(input, tokens)[i],
+            )) && (forall|k: int|
+            #![trigger tokens[k]]
+            0 <= k < tokens.len() ==> !(tokens[k] is Image) && !(tokens[k] is Rule))),
+        spec_ascii_space(0x09) && spec_ascii_space(0x0a) && spec_ascii_space(0x0c)
+            && spec_ascii_space(0x0d) && spec_ascii_space(0x20),
+        !spec_ascii_space(0x0b) && !spec_ascii_space(0x00) && !spec_ascii_space(0x41)
+            && !spec_ascii_space(0xa0) && !spec_ascii_space(0xc2),
+{
+}
+
+/// HS-8, second statement: the audit's example (RT-2 of
+/// `docs/audits/2026-12-16-core-specs/RT.md`), in values.
+/// `<p><img src="https://example.org/cat.png" alt="cat"> </p>` keeps a
+/// paragraph and a space, since a remote image is no image: it has nothing
+/// to draw, so the shell shows `body`. `<p>cat</p>` has.
+pub proof fn lemma_hs8_an_empty_paragraph_has_nothing_to_draw(
+    blank: Seq<HtmlToken>,
+    read: Seq<HtmlToken>,
+    theme: Theme,
+)
+    requires
+        blank.len() == 5,
+        blank[0] matches HtmlToken::Open { tag, .. } && tag@ == "p"@,
+        blank[1] matches HtmlToken::Open { tag, attrs } && tag@ == "img"@ && attrs@.len() == 2
+            && attrs@[0].name@ == "src"@ && attrs@[0].value@ == "https://example.org/cat.png"@
+            && attrs@[1].name@ == "alt"@ && attrs@[1].value@ == "cat"@,
+        blank[2] is Close,
+        blank[3] matches HtmlToken::Text(text) && text@ == " "@,
+        blank[4] is Close,
+        read.len() == 3,
+        read[0] matches HtmlToken::Open { tag, .. } && tag@ == "p"@,
+        read[1] matches HtmlToken::Text(text) && text@ == "cat"@,
+        read[2] is Close,
+    ensures
+        spec_sanitize(blank, Limits { max_depth: 32, max_spans: 4096, max_text: 65536 }, theme).0
+            == seq![
+            RichTokenModel::Open { kind: KindModel::Paragraph, source: 0 },
+            RichTokenModel::Text { source: 3, len: 1 },
+            RichTokenModel::Close,
+        ],
+        spec_nothing_to_draw(
+            blank,
+            spec_sanitize(
+                blank,
+                Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+                theme,
+            ).0,
+        ),
+        !spec_nothing_to_draw(
+            read,
+            spec_sanitize(
+                read,
+                Limits { max_depth: 32, max_spans: 4096, max_text: 65536 },
+                theme,
+            ).0,
+        ),
+{
+}
+
+/// HS-2, second statement: a code's language in the design's and the
+/// audit's examples (RT-6 of `docs/audits/2026-12-16-core-specs/RT.md`),
+/// in values. A `class` is a list of classes; the first that is `language-`
+/// and a name gives the language, and the others are dropped.
+pub proof fn lemma_hs2_the_language_among_the_classes()
+    ensures
+        spec_language("language-rust"@) == Some("rust"@),
+        spec_language("language-c++"@) == Some("c++"@),
+        spec_language("language-rust hljs"@) == Some("rust"@),
+        spec_language("hljs language-rust"@) == Some("rust"@),
+        spec_language("hljs\tlanguage-c++"@) == Some("c++"@),
+        spec_language("language-rust language-go"@) == Some("rust"@),
+        spec_language("language-<x> language-go"@) == Some("go"@),
+        spec_language("language-a b"@) == Some("a"@),
+        spec_language("language-"@) is None,
+        spec_language("language- hljs"@) is None,
+        spec_language("hljs"@) is None,
+        spec_language("rust"@) is None,
+        spec_language("language-<script>"@) is None,
+        spec_language(""@) is None,
 {
 }
 
