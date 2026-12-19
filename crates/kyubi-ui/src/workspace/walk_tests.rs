@@ -7,15 +7,18 @@
 //! the walk did, so that it finds bugs nobody has described.
 //!
 //! A step is an action (any of the key map's, with its arguments, or any
-//! kyubi action that builds without them), a key binding's keystrokes, a
-//! plain key, a pointer move or press at a random point, a turn of the
-//! clock, or a background event: a log record, a room list reordered, a
-//! room's new mention, a new message, an account's state, an account's
-//! removal, or the next call of a fallible dependency failing (the log
-//! filter's reload, the plain and the secret clipboard). An event can also
-//! race a press, both in one update with no frame between them, so that
-//! the press lands on what the last frame drew, or race a key, which GPUI
-//! dispatches after drawing a frame the user has not seen.
+//! kyubi action that builds without them), a layout edit (a new tab, a
+//! layout loaded, a panel reopened, closed or split, a jump), taken more
+//! often than one action among all, a key binding's keystrokes, a plain
+//! key, a pointer move or press at a random point, a turn of the clock, or
+//! a background event: a log record, a room list reordered, a room's new
+//! mention, a new message, an account's state, an account's removal, or
+//! the next call of a fallible dependency failing (the log filter's
+//! reload, the plain and the secret clipboard). An event that changes the
+//! rows a key or press chooses among (a reorder, a mention, a removal) can
+//! also race a press, both in one update with no frame between them, so
+//! that the press lands on what the last frame drew, or race a key, which
+//! GPUI dispatches after drawing a frame the user has not seen.
 //!
 //! After every step, the walk judges:
 //!
@@ -113,6 +116,34 @@ const KEYS: &[&str] = &[
     "2",
 ];
 
+/// Edits of the layout, which the walk takes more often than one action
+/// among all: they move panels, renumber them and move focus, where the
+/// new-tab panel's bugs lived (B12 to B15).
+fn edit(i: u8) -> Box<dyn Action> {
+    use crate::actions as a;
+    let layout = |name: &str| -> Box<dyn Action> {
+        Box::new(a::OpenLayout {
+            name: Some(name.to_owned()),
+        })
+    };
+    match i % 14 {
+        0 => Box::new(a::NewTab),
+        1 => Box::new(a::ResetLayout),
+        2 => layout("two chats"),
+        3 => layout("classic"),
+        4 => Box::new(a::ReopenClosed),
+        5 => Box::new(a::JumpBack),
+        6 => Box::new(a::JumpForward),
+        7 => Box::new(a::Close),
+        8 => Box::new(a::CloseGroup),
+        9 => Box::new(a::SplitRight),
+        10 => Box::new(a::SplitDown),
+        11 => Box::new(a::NextTab),
+        12 => Box::new(a::FocusNext),
+        _ => Box::new(a::OpenNavigator),
+    }
+}
+
 /// Keys a background event races: those that act on a selection.
 const RACING_KEYS: &[&str] = &["enter", "up", "down"];
 
@@ -153,6 +184,8 @@ enum Event {
 #[derive(Clone, Debug)]
 enum Step {
     Action(u16),
+    /// One of the layout edits `edit` names.
+    Edit(u8),
     Binding(u16),
     Key(&'static str),
     Move(u16, u16),
@@ -196,6 +229,16 @@ fn event() -> impl Strategy<Value = Event> {
     ]
 }
 
+/// An event that races an input: one that changes what a key or a press
+/// acts on, by moving, marking or removing the rows it chooses among.
+fn racing_event() -> impl Strategy<Value = Event> {
+    prop_oneof![
+        3 => (0..2usize).prop_map(Event::Reorder),
+        1 => (0..2usize, 1..=3u64).prop_map(|(a, r)| Event::Mention(a, r)),
+        1 => (0..2usize).prop_map(Event::Remove),
+    ]
+}
+
 impl ReferenceStateMachine for Walk {
     type State = Model;
     type Transition = Step;
@@ -214,14 +257,15 @@ impl ReferenceStateMachine for Walk {
         let at = || (0..1000u16, 0..1000u16);
         prop_oneof![
             6 => any::<u16>().prop_map(Step::Action),
+            3 => any::<u8>().prop_map(Step::Edit),
             4 => any::<u16>().prop_map(Step::Binding),
             3 => proptest::sample::select(KEYS).prop_map(Step::Key),
             3 => at().prop_map(|(x, y)| Step::Move(x, y)),
             2 => at().prop_map(|(x, y)| Step::Press(x, y)),
             1 => (0..2000u16).prop_map(Step::Clock),
             4 => event().prop_map(Step::Background),
-            1 => (event(), at()).prop_map(|(e, (x, y))| Step::Race(e, x, y)),
-            1 => (event(), proptest::sample::select(RACING_KEYS))
+            2 => (racing_event(), at()).prop_map(|(e, (x, y))| Step::Race(e, x, y)),
+            2 => (racing_event(), proptest::sample::select(RACING_KEYS))
                 .prop_map(|(e, k)| Step::KeyRace(e, k)),
         ]
         .boxed()
@@ -655,6 +699,15 @@ impl Running {
                 }
                 let action = self.actions[usize::from(*i) % self.actions.len()].boxed_clone();
                 self.done.push(format!("action {}", action.name()));
+                self.cx
+                    .update(|window, cx| window.dispatch_action(action, cx));
+            }
+            Step::Edit(i) => {
+                let action = edit(*i);
+                match action.as_any().downcast_ref::<crate::actions::OpenLayout>() {
+                    Some(open) => self.done.push(format!("edit layout {:?}", open.name)),
+                    None => self.done.push(format!("edit {}", action.name())),
+                }
                 self.cx
                     .update(|window, cx| window.dispatch_action(action, cx));
             }
