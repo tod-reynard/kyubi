@@ -3228,3 +3228,33 @@ shared screens, so values appear only when asked for; one copy format
 serves the user, a bug report and an agent reading it under D22; and a
 session filter catches `debug` records without a restart while leaving
 the saved setting alone.
+
+### D109. Agents add Kani harnesses to shell code where a bounded check fits (accepted)
+
+The owner asked on 2026-12-18, with Q84's answer (D105) in place, that
+agents add Kani harnesses where they make sense, as a rule that binds
+like the ledgers.
+
+- **The rule.** An agent that writes or changes unverified shell code
+  meeting the criteria in
+  [testing-and-automation.md §9](testing-and-automation.md#9-bounded-model-checking-with-kani)
+  adds a `#[kani::proof]` harness for it under `#[cfg(kani)]` in the
+  same change, and lists a crate that gets its first harness in
+  `scripts/kani.sh`. The criteria are, in short: code outside
+  `kyubi-core` and the verified islands that does arithmetic, indexing,
+  slicing, a hand-written parse or a numeric conversion on input it does
+  not control, or holds `unsafe`, and whose inputs fit a small bound
+  without async, I/O, FFI or GPUI.
+- **Never instead of the core.** A harness checks that shell code does
+  not panic, overflow or break a stated property up to a bound. It is
+  not a place for a decision: code that decides over plain data still
+  moves into `kyubi-core` under D15, and Verus is tried first under D18.
+  A harness's result is "model-checked up to a bound", never "verified".
+- **Where it runs.** Harnesses run in `kani.yml` on Linux CI, nightly
+  and on demand, and gate no landing (D105). A harness that fails there
+  is a check-ledger entry, and the defect it shows a bug-ledger entry.
+
+Reason: the owner's request. Kani reaches the panics and overflow that
+property tests and fuzzing sample but cannot exhaust, in the code that
+D15's exception classes leave to the shell, at the cost of one nightly
+job.

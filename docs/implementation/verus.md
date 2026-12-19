@@ -1484,6 +1484,13 @@ it stands.
   listed under its exception class. If no class fits, adding one is the
   user's decision
   ([Verified islands](../verification.md#verified-islands)).
+- **Where verification stops, Kani may start.** Shell code left under an
+  exception class, or an island that did not verify, gets a Kani harness
+  when it meets the criteria in
+  [testing-and-automation.md §9](../testing-and-automation.md#9-bounded-model-checking-with-kani)
+  ([D109](../architecture.md#decision-records)). A harness is
+  "model-checked up to a bound", never "verified", and never a reason to
+  leave a decision outside the core.
 - **Sans-IO steps.** The logic between two awaits is a synchronous step
   function. kyubi's existing examples are `Handshake::feed` (component
   7), `restart_step` (component 13) and `after_unknown_token` (component

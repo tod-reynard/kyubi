@@ -188,7 +188,8 @@ trivial_numeric_casts = "warn"
 non_ascii_idents = "deny"            # homoglyph identifiers in security code
 closure_returning_async_block = "warn"  # write `async || {}`, an async closure
 # Verus sets cfg(verus_only) while verifying; kyubi-core is in this workspace.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_only)"] }
+# `cargo kani` sets cfg(kani) for the Kani proof harnesses (D105).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_only)", "cfg(kani)"] }
 
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"

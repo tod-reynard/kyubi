@@ -21,6 +21,7 @@ proptest <https://github.com/proptest-rs/proptest>, cargo-fuzz
 - [Fakes over mocks](#fakes-over-mocks)
 - [Mock HTTP servers](#mock-http-servers)
 - [Fuzzing](#fuzzing)
+- [Bounded model checking with Kani](#bounded-model-checking-with-kani)
 - [Miri, sanitizers, coverage, benchmarks](#miri-sanitizers-coverage-benchmarks)
 - [Privacy tests](#privacy-tests)
 - [Fixtures and identifiers](#fixtures-and-identifiers)
@@ -256,6 +257,194 @@ sanitizers, keymap or query parsers.
 - Seed corpora from recorded fixtures. Every crash becomes a fixed
   regression test in the ordinary suite.
 - afl.rs 0.19.0 runs on Linux and macOS only.
+
+## Bounded model checking with Kani
+
+Kani (kani-verifier 0.68.0, 2026-09-16, MIT OR Apache-2.0) checks a
+harness for every input up to a bound: panics, arithmetic overflow,
+division by zero, out-of-bounds access, invalid shifts, float-to-int
+conversions, pointer validity, memory leaks and failed `assert!`s, with
+CBMC underneath (6.11.0 with the CaDiCaL 3.0.0 solver in a CI run of
+0.68.0 on 2026-12-18). Facts here were *checked* on 2026-12-18 against
+the `kani-0.68.0` tag of <https://github.com/model-checking/kani> (its
+`docs/src/`, rendered at <https://model-checking.github.io/kani/>) and
+the Kani blog <https://model-checking.github.io/kani-verifier-blog/>,
+unless marked.
+
+**Which tool.** Kani's own comparison (`docs/src/tool-comparison.md`)
+and published experience support this split (*inferred* as a rule):
+
+| Use | When |
+|---|---|
+| A deductive proof (Verus) | The property must hold for every input size, and the logic can live in a verified core. Kani's termination measures are integers on loops only (loop-contracts page). |
+| Kani | Exhaustive checks, up to a bound, of code no proof covers: arithmetic, indexing and slicing, small hand-written parsers, numeric conversions, `unsafe`. Little annotation. |
+| A property test (proptest) | Inputs too large for a bound, code over heavy std collections, async or I/O, and fast `cargo test` feedback. It samples and never proves. |
+| A fuzzer | Long runs over untrusted bytes at sizes Kani cannot reach, assuming nothing about the input's validity. |
+
+They stack: s2n-quic runs the same Bolero harness under fuzzers and
+Kani, and Kani found a counterexample in about 20 s that libFuzzer had
+missed in 16 million inputs (blog, 2023-05-30); Firecracker's harnesses
+found five rate-limiter bugs and a guest-triggerable panic (blog,
+2023-08-31). A harness never stands in for moving a decision into a
+verified core.
+
+**Harness shape.** Put harnesses beside the code under `#[cfg(kani)]`,
+which `cargo kani` sets for the crate and its dependencies
+(`cfg(kani_host)` for build scripts and proc macros), and declare the
+cfg in `[lints.rust] unexpected_cfgs`'s `check-cfg` or every
+`#[cfg(kani)]` warns. The `kani` crate ships with Kani, not crates.io;
+derive with `#[cfg_attr(kani, derive(kani::Arbitrary))]`.
+
+```rust
+// Unchecked sketch.
+#[cfg(kani)]
+mod model_check {
+    /// No panic on any input of exactly N bytes; parts tile the input.
+    fn parse_lists_every_byte<const N: usize>() {
+        let bytes: [u8; N] = kani::any();
+        if let Some(parts) = super::parse(&bytes) {
+            assert!(parts.last().is_some_and(|p| p.end == N));
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn parse_of_8_bytes_lists_every_byte() {
+        parse_lists_every_byte::<8>();
+    }
+}
+```
+
+- `kani::any::<T>()` gives every valid value of `T`; `any_where` and
+  `kani::assume` narrow it. A fixed array plus a symbolic length gives
+  every slice up to a bound (`kani::slice::any_slice_of_array` does the
+  same); `kani::vec::any_vec::<T, MAX>()` and
+  `kani::bounded_any::<T, N>()` give bounded collections. A symbolic
+  length costs far more than a fixed one when the code pushes to a `Vec`
+  in a loop: prefer a fixed-length array and one harness per length
+  (below).
+- `#[kani::unwind(N)]` unrolls every loop N times, where N is the most
+  iterations plus one (a `break` can need two or three more). Too small
+  a bound fails with "unwinding assertion", never a silent pass; without
+  the attribute Kani may unwind forever. `--default-unwind N` sets one
+  for harnesses without it.
+- State a property, not only "no panic": a parse covers its input in
+  order, a conversion reads back, a clamp stays in range. Integers and
+  floats of any value are cheap to check exhaustively; byte arrays of a
+  few dozen are practical.
+- An over-constrained harness passes vacuously: an `assume(false)` path
+  reports its checks UNREACHABLE, which counts as passing. Add
+  `kani::cover!(cond)` for the corner cases the proof must include; it
+  reports SATISFIED, UNSATISFIABLE or UNREACHABLE. The verdict ignores
+  covers (`verification_outcome_from_properties` in
+  `kani-driver/src/call_cbmc.rs` fails only on FAILURE or ERROR), so a
+  CI job that relies on covers checks their lines in the output itself.
+
+**Unstable in 0.68.0.** Each needs `-Z <feature>` on the command line
+(the `UnstableFeature` enum in `kani_metadata/src/unstable.rs`):
+
+- function contracts (`#[kani::requires]`, `#[kani::ensures]`,
+  `#[kani::modifies]`, `#[kani::proof_for_contract(f)]`):
+  `-Z function-contracts`;
+- `#[kani::stub(original, replacement)]`, `stub_set!` and
+  `#[kani::use_stub_set]`: `-Z stubbing`; `#[kani::stub_verified(f)]`,
+  which replaces `f` by its proved contract: both flags, as Kani's own
+  tests pass them;
+- loop contracts (`#[kani::loop_invariant]`, `loop_modifies`,
+  `loop_decreases`): `-Z loop-contracts`, and the crate needs
+  `#![feature(stmt_expr_attributes, proc_macro_hygiene)]`, which a
+  stable-pinned crate can gate with `cfg_attr(kani, ...)` (*inferred*);
+- concrete playback: `-Z concrete-playback --concrete-playback=print`
+  (or `inplace`) writes a `#[test]` that replays a counterexample under
+  `cargo kani playback`. That test needs the `kani` crate, so keep the
+  regression as an ordinary unit test with the printed values written
+  out (*inferred*);
+- `--coverage` (`-Z source-coverage`), autoharness, and the options
+  behind `-Z unstable-options` (`--prove-safety-only`,
+  `--harness-timeout`, `--cbmc-args`).
+
+Stable: `any`, `any_where`, `assume`, `cover!`, `bounded_any`,
+`#[kani::unwind]`, `#[kani::solver]`, `#[kani::should_panic]`, and the
+flags `--harness`, `--exact`, `--unwind`, `--default-unwind`,
+`--solver`, `-j` (with `--output-format terse`), `--fail-fast` and
+`--sarif`.
+
+**What Kani handles poorly.** Unsupported constructs matter only where a
+harness reaches them (`docs/src/rust-feature-support.md`,
+`docs/src/soundness.md`, `docs/src/debugging-slow-proofs.md`):
+
+- `async`/`.await` is unsupported; threads compile as sequential code
+  and data races are not found (use loom or shuttle);
+- inline assembly and FFI (C linking needs `-Z c-ffi`), I/O, clocks,
+  randomness (`getrandom`) and environment reads: stub them or keep them
+  out of reach;
+- `HashMap::new()` with `RandomState` fails (issues
+  [#723](https://github.com/model-checking/kani/issues/723) and
+  [#5101](https://github.com/model-checking/kani/issues/5101), open on
+  2026-12-18): use `BTreeMap`, an array or a deterministic hasher;
+- strings, UTF-8 validation, formatting, large collections and wide
+  multiplication or division are expensive; `sin`, `cos`, `sqrt`, `exp`,
+  `log`, `pow` and `fma` are over-approximated (spurious failures),
+  while `floor`, `ceil`, `round` and `trunc` are exact;
+- panic unwinding is not modelled.
+
+**What a first suite taught** (*tested*: one CI job per harness, 30
+minutes each, on 2026-12-18 and 19; trials of a client's media, settings
+and network code):
+
+- Symbolic lengths with `Vec` pushes in nested loops never finished; the
+  same parsers on fixed `[u8; N]` arrays finished, most in under a
+  minute of solving. Cost grows steeply with N: a format sniffer took 1
+  second at 3 bytes, 17 at 12 and 12 minutes at 20.
+- Drop glue and `Clone` of a recursive enum (`serde_json::Value`, a tree
+  of chunks) are unrolled to the unwind bound whatever variant the value
+  holds, so a value of a fixed, leaf variant still costs the whole tree.
+  Call the code under test on plain slices, refactoring it into a slice
+  function if needed, or hold the value in `ManuallyDrop`. Kani checks
+  for leaks by default, so drop by hand whatever in it owns heap memory,
+  and leave only fields that own none.
+- A function that turns a value into a recursive enum and its inverse is
+  cheaper checked one direction at a time, each from a value of a fixed
+  variant, than as a round trip.
+- `bytes::Bytes` reference counting and heap `String`s are heavy; check
+  the plain-slice code beneath them.
+- Set the unwind to what the input allows, not a round number above it:
+  the bound applies to every loop, so nested loops multiply it. A
+  17-byte walk with 4 bytes after its header lost its runner at 19 and
+  passed in under two minutes at 7. Copying symbolic spans into a `Vec`
+  likewise lost a runner on a 4-byte input.
+- A harness that runs a hosted runner out of memory shows only "The
+  operation was canceled" or "The runner has received a shutdown
+  signal", with a solver runtime as Kani's last line.
+- A 64-bit product of a symbolic quotient did not finish with CaDiCaL or
+  Kissat; bounding the inputs to 255 did.
+- Name-set conversions over strings (sorting, string comparison) were
+  cheaper as an exhaustive unit test of all 128 sets.
+
+**Cost.** Bound every loop, shrink the input, split the input range over
+several harnesses, stub expensive callees, and try another solver per
+harness with `#[kani::solver(kissat)]` (CaDiCaL is the default):
+choosing per harness cut s2n-quic's total from 2 h 20 min to 15 min
+(blog, 2023-08-03). `--harness` selects harnesses and `-j` runs them in
+parallel. Firecracker's 27 harnesses took about 15 minutes in CI;
+schedule a slow suite nightly rather than on every push. Time each new
+harness alone first (`--harness <path> --exact`, one CI job each, with a
+timeout): one harness that never finishes holds the whole crate's run.
+
+**CI.** Kani's prebuilt bundles cover x86_64 and aarch64 Linux and
+macOS, not Windows (the `kani-0.68.0` release's assets). Install with
+`cargo install --locked kani-verifier --version <v>` then
+`cargo kani setup`, which downloads the bundle to `~/.kani/` and
+installs the nightly Kani pins (`nightly-2026-08-21` for 0.68.0). The
+official action `model-checking/kani-github-action` runs the same two
+commands; its newest tag `v1.1` (2024-01-10) predates a fix for reading
+0.68.0's version string on its `v1` branch (2026-09-20), so pin a SHA or
+install by hand. The `cargo-kani` launcher sets `RUSTUP_TOOLCHAIN` to
+its own nightly (`set_kani_rust_toolchain` in `src/lib.rs`), which
+rustup puts above `rust-toolchain.toml`: every crate in the build,
+dependencies included, compiles with Kani's nightly through
+`kani-compiler`, so code under a harness must build on that nightly too.
+`[workspace.metadata.kani.flags]` holds default flags.
 
 ## Miri, sanitizers, coverage, benchmarks
 

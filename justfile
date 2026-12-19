@@ -322,6 +322,14 @@ snapshots:
 fuzz target="all" seconds="60":
     sh scripts/fuzz.sh {{ target }} {{ seconds }}
 
+# Run Kani's proof harnesses: every crate that holds them, or the one named,
+# and in it one harness by its full path (scripts/kani.sh). Linux only;
+# kani.yml runs it nightly and on demand (D105). Prints SKIPPED where Kani is
+# not installed. Not part of `ci`.
+[doc("Model-check the Kani harnesses of one crate, or all, or one harness")]
+kani crate="all" harness="":
+    sh scripts/kani.sh {{ quote(crate) }} {{ quote(harness) }}
+
 # Verus on every crate of `verified` (`just verus`), then the API scan.
 [doc("Run Verus on the verified crates and the light islands, then the API scan")]
 verify:

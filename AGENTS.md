@@ -213,6 +213,12 @@ weekly, arti monthly). Treat recall as stale:
   any means, one to [docs/bug-ledger.md](docs/bug-ledger.md) naming the
   check that would have found it first, in the commit that deals with
   it.
+- **Bounded checks where proofs stop**
+  ([D109](docs/architecture.md#decision-records)). Shell code you write
+  or change that meets the criteria in
+  [testing-and-automation.md §9](docs/testing-and-automation.md#9-bounded-model-checking-with-kani)
+  gets a Kani harness in the same change. A harness never replaces
+  moving a decision into the core (D15).
 - **The verified core stays pure and properly verified.** `kyubi-core`
   has no I/O, no async and only `vstd` as a dependency. `assume`,
   `admit`, `external_body` and `assume_specification` live only in its

@@ -433,3 +433,44 @@ this ledger existed.
   `#![expect]`s of `attachment/keep.rs` and `ids.rs`, with their
   reasons, and names the argument `_q`.
 - **Model**: `claude-opus-5-5`, as the verus-prover, Claude Code.
+
+### 2026-12-18, the first Kani harnesses, wrong check
+
+- **Check**: Kani bounded model checks (`#[kani::proof]` harnesses); CI
+  runs 50394524216 (`kani.yml`, all harnesses in one job, cancelled
+  after 48 minutes), then temporary per-harness trials on
+  `t3/kani-bounded-model-checking`: 50403085880 (40 minutes a job),
+  50413457337, 50418075626, 50419978863 and 50422170661 (30 minutes a
+  job), until 50423750258 passed.
+- **Change under test**: 16aa96368, the first harnesses in
+  `kyubi-media`, `kyubi-net` and `kyubi-settings`, and each rework after
+  it.
+- **What failed**: no harness reported a failed property. The first
+  harness, the avatar `fit` over every `u32`, ran 47 minutes without an
+  answer. In the trials, harnesses ran out their time, or lost their
+  runner ("The operation was canceled", "The runner has received a
+  shutdown signal") two to five minutes in, while solving.
+- **Cause**: harnesses too costly for Kani, not defects in the code: the
+  size properties of `fit` are a 64-bit product over a symbolic quotient
+  (unsolved for sides up to 4096 with CaDiCaL and Kissat); the walks
+  over a file of symbolic length push to a `Vec` in nested loops and
+  never finished symbolic execution; the settings harnesses unrolled the
+  recursive drop glue of the settings `Value` to the unwind bound, and
+  the i64 round trip `plain_back`'s list and map arms; the JPEG and GIF
+  harnesses reached `strip`, whose WebP arm clones img-parts' recursive
+  RIFF chunks, and the frame harness `Bytes` reference counting; with
+  those gone, copying the kept parts, and a GIF unwind of 19 where five
+  iterations were possible, still ran the runners out of memory
+  (*inferred* from the shutdown with the solver running); the
+  condition-set round trip over heap strings grew to 521,225 steps
+  before its runner shut down.
+- **Bug**: none.
+- **Follow-up**: 76de49da4 (fixed lengths, `ManuallyDrop`, smaller
+  bounds for `fit`, an exhaustive test for the condition sets),
+  782d4f575 (the frame spans over a plain slice, each conversion
+  direction alone), 4e9bcd637 (the listings without the copy), 64cdb0e25
+  and d7cc844c0 (GIF lengths and a tight unwind); the criteria and the
+  costs are recorded in
+  [testing-and-automation.md §9](testing-and-automation.md#9-bounded-model-checking-with-kani)
+  and the rust skill's Kani section.
+- **Model**: Claude Opus 5.5 in Claude Code wrote the harnesses.

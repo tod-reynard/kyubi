@@ -165,3 +165,41 @@ fn brand(brand: &[u8]) -> Option<MimeKey> {
         _ => None,
     }
 }
+
+/// Kani's bounded model checks (docs/testing-and-automation.md, 9. Bounded
+/// model checking with Kani): what passes here is model-checked up to the
+/// bound, not verified. Each harness checks every input of one fixed
+/// length, which Kani finishes where one symbolic length did not.
+#[cfg(kani)]
+mod model_check {
+    use super::{sniff, stem_of};
+
+    /// Sniffing every input of `N` bytes answers without a panic, and the
+    /// stem it answers is the one its type gives.
+    fn sniffing_answers<const N: usize>() {
+        let bytes: [u8; N] = kani::any();
+        let sniffed = sniff(&bytes);
+        assert!(sniffed.stem == stem_of(sniffed.mime));
+    }
+
+    /// Shorter than every signature but text and the MPEG sync.
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn sniffing_3_bytes_answers() {
+        sniffing_answers::<3>();
+    }
+
+    /// A RIFF form type or an `ftyp` major brand, and no more.
+    #[kani::proof]
+    #[kani::unwind(14)]
+    fn sniffing_12_bytes_answers() {
+        sniffing_answers::<12>();
+    }
+
+    /// An `ftyp` box with one compatible brand.
+    #[kani::proof]
+    #[kani::unwind(22)]
+    fn sniffing_20_bytes_answers() {
+        sniffing_answers::<20>();
+    }
+}
