@@ -4497,6 +4497,71 @@ What M6 built is under Done. What is left of the rules in
 
 ## Testing and automation
 
+- [ ] A random walk of the workspace (family W of
+      [bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),
+      2026-12-19). Nine of the first seventeen bugs (B3, B5, B8, B9,
+      B10, B12–B15) would have been found before anyone met them by one
+      check that knows none of them: layer 5's planned workspace machine
+      ([testing-and-automation.md](docs/testing-and-automation.md#5-property-and-model-based-tests)),
+      never built. Intended outcome: a proptest-state-machine test in
+      `kyubi-ui` over a fixture workspace of two accounts, whose
+      transitions are actions, keys and pointer moves to random points,
+      with background events (log records, room-list reorders, an
+      account's removal) and failures of fallible dependencies and OS
+      calls (the log reloader, the secret clipboard) allowed between any
+      two steps, a draw and a key dispatch among them. After every step
+      it judges by: the frame drawn equals the frame a forced full
+      redraw draws (`Window::refresh`, then `Window::painted_quads`,
+      with cursor blink and animations stopped); what is drawn agrees
+      with each panel's `Snapshot`; every state kept per panel names a
+      live panel; the focused element is drawn and takes keys; a key or
+      press acts on the entry last drawn selected; what the UI claims is
+      what is running; and, at the end, save then restore gives the same
+      workspace. proptest-state-machine is a new dependency, so its
+      version needs the owner's go-ahead. Done when the test runs on CI
+      with a fixed case count and time, its first run's findings are
+      bug-ledger entries, and each of B3, B5, B8, B10 and B12–B15, put
+      back in a scratch branch, is found by it.
+
+- [ ] Random faults and peer orders in end-to-end runs (families N and P
+      of
+      [bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),
+      2026-12-19). `kyubi-e2e`'s relay cuts a connection on a fixed
+      schedule, and every peer scenario runs in one order; B2 and B4
+      were found by the owner and a review, B1 by a flaky test that was
+      a random order by accident. Intended outcome: a fault plan at the
+      relay that, from a logged seed, cuts, stalls, resets, redirects,
+      cuts bodies short or answers 5xx for random spans, judged by "once
+      the faults stop, every account syncs again within its bound" and
+      "the state shown names the fault's class"; and peer scenarios
+      whose actions come in a seeded random order, judged by "everything
+      a peer sends kyubi is shown". Done when both run in the e2e job
+      with their seeds in the log, and B4, put back in a scratch branch,
+      is found.
+
+- [ ] Interleavings of the shell's shared structures (family C of
+      [bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),
+      2026-12-19). B7, a record kept twice by a scan racing a writer,
+      was found by reading. Intended outcome: a list of the shell's
+      structures that more than one thread writes or reads, and loom or
+      shuttle tests of each that judge every schedule against the same
+      operations run in order. A new dev-dependency needs the owner's
+      go-ahead. Done when the list is in
+      [testing-and-automation.md](docs/testing-and-automation.md) and
+      each item has a test or a reason it needs none.
+
+- [ ] An idle soak with rate budgets (family S of
+      [bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),
+      2026-12-19). B11, a hook that woke accounts on every address
+      refresh, would have shown as a rate in the log of an idle app.
+      Intended outcome: a scheduled CI job per OS that runs the app with
+      fixture accounts idle for an hour, then checks the log outline
+      against budgets per event (wakes, sync restarts, requests a
+      minute), stated in
+      [testing-and-automation.md](docs/testing-and-automation.md). Done
+      when it runs on Linux and Windows and its budgets are recorded
+      with the first runs' counts.
+
 - [ ] What D93's tools have not been seen to do
       ([D93](docs/architecture.md#decision-records), 2026-12-17). Not
       run yet: `just app-install` on Linux with a real build;
