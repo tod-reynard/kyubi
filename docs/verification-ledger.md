@@ -33261,3 +33261,212 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `after_sync_response` moves `Starting`, `Syncing`, `Offline` and
   `Error` to `Syncing`; the lemmas of AS-5, AS-16 and the wider machine
   verified with their empty bodies, as in the specifier's runs.
+
+### 2026-12-18, The log viewer's query, not verified
+
+- **Component and properties**:
+  [46. The log viewer's query](verification.md#46-the-log-viewers-query),
+  in `kyubi-core::log_filter`, a new module and a new component.
+  Attempted: LV-1 to LV-16 (terms, a term's reading, the parse, the
+  empty query, each key's test, combination, negation, what the matcher
+  reads, the two edits, totality). Specified and frozen, audited,
+  amended for the audit and frozen again; none is proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-5`, as the verus-specifier (D71),
+  a subagent of the T3 Code thread that writes the log viewer's shell
+  (Claude Code harness), in that thread's worktree. The harness ran it
+  with a reasoning-effort setting of 15. No switch of model; the advisor
+  tool was not called. The amendment for the audit is the same agent's,
+  at the same setting, after its context was summarised once.
+- **Size**: one file, `log_filter.rs`: three enums and five structs
+  (`Query` with a private field), two ghost types and a ghost enum, four
+  public functions with stub bodies, 51 specification functions and 28
+  lemmas with empty bodies (47 and 27 at the first freeze). Lines are
+  for the prover's entry to count.
+- **Effort**: one session; its first clock reading is 22:05 UTC, after
+  the reading and the specification's first draft. Nothing compiled on
+  the machine (D93). The first push (commit `10cb2c636`, check-verus run
+  50398854269, 22:09 UTC) gave, for `kyubi-core`, 4462 verified and 30
+  errors, every error a postcondition of `log_filter` that its stub or
+  empty lemma body leaves failing, as intended: the four exec functions
+  and 26 of the 27 lemmas. `lemma_lv13_a_word_reads_name_and_target`
+  verified with its empty body, as a statement that the definition gives
+  at once should; it is not counted as an independent second statement.
+  The same push's clippy stage (check run 50398854366) failed on two doc
+  words and the `keeps` stub's `len() == 0`, fixed in the next commit
+  ([check-ledger.md](check-ledger.md)). The audit ran 22:31:55 to
+  22:39:21 UTC; the amendment was written from about 22:40 to 22:51 UTC
+  (commit `271fa26c2`). Its check-verus run 50405628722 gave, for
+  `kyubi-core`, 4463 verified and 30 errors, every error again a
+  postcondition of `log_filter`: the four exec functions and 26 of the
+  28 lemmas. `lemma_lv11_groups_written_out` verified with its empty
+  body, as `lemma_lv13_a_word_reads_name_and_target` does: Verus unfolds
+  `spec_keeps` over a query of two literal terms. It still counts as a
+  second statement, since it states the grouping key by key without
+  `spec_group`, so a wrong `spec_group` or `spec_keeps` fails it. The
+  run was cancelled after that stage. Its check run 50405628931 failed
+  only on `kyubi-ui` clippy findings in the implementer's files;
+  `kyubi-core` gave none.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: LV-1 `lemma_lv1_terms_are_the_runs`,
+  `lemma_lv1_join_splits_back`, `lemma_lv1_examples` and `parse`'s
+  whitespace clause; LV-2 `lemma_lv2_terms_in_values` and
+  `lemma_lv2_numbers_in_values`; LV-3
+  `lemma_lv3_each_term_kept_or_reported` and `lemma_lv3_example`; LV-4
+  `keeps`'s literal clause and `lemma_lv4_no_term_keeps_everything`;
+  LV-5 `lemma_lv5_level_keeps_at_or_above`; LV-6 `lemma_lv6_prefixes`
+  and `lemma_lv6_lv10_examples`; LV-7 `lemma_lv7_accounts` and
+  `lemma_lv7_examples` (both restated after the audit: the tag's two
+  cases spelt out byte by byte, and `a`, `acc`, `acct-` and a value that
+  is no `acct-id`); LV-8 `lemma_lv8_age_and_since` and
+  `lemma_lv8_examples`; LV-9 `lemma_lv9_examples`; LV-10
+  `lemma_lv10_a_word_by_bytes` (both directions, name and target; it
+  replaced `lemma_lv10_a_word_anywhere`, which gave one direction for
+  the name only) and the word cases of `lemma_lv6_lv10_examples`; LV-11
+  `lemma_lv11_combinations`, `lemma_lv11_groups_written_out` (added
+  after the audit: two terms of every pair of kinds written out without
+  `spec_group`), `lemma_lv11_order_does_not_matter` and
+  `lemma_lv11_a_positive_term`; LV-12 is itself a relation between two
+  queries, with one statement, `lemma_lv12_a_negated_term_never_widens`;
+  LV-13 the signature and `Shape`'s fields and
+  `lemma_lv13_the_account_only_through_acct`
+  (`lemma_lv13_a_word_reads_name_and_target` follows from the definition
+  and is not counted, as verification.md now says too); LV-14
+  `with_level`'s clause in parsed terms,
+  `lemma_lv14_the_second_level_replaces_the_first` and
+  `lemma_lv14_example` (all five levels' terms since the audit); LV-15
+  the literal `None` clause, `with_account`'s clause in parsed terms,
+  `lemma_lv15_the_second_account_replaces_the_first` and
+  `lemma_lv15_example`; LV-16 the signatures.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Each misreading is applied to the body and to the specification
+  function it names, together; each slip to a body once it is written.
+  Misreadings: (1) LV-1, the vertical tab is whitespace
+  (`spec_is_space`): `lemma_lv1_examples`; (2) LV-1, only the space
+  separates terms: `lemma_lv1_examples`; (3) LV-2, the key is the text
+  before the last `:` (`spec_first_colon`): the `target:a::b` case of
+  `lemma_lv2_terms_in_values`; (4) LV-2, keys are case-sensitive
+  (`spec_key_named`): the `LEVEL:Warn` case; (5) LV-2, an empty value
+  matches everything (`spec_term`): the `name:` case; (6) LV-2, units in
+  either case (`spec_unit_ms`): the `age:5M` case of
+  `lemma_lv2_numbers_in_values`; (7) LV-2, an age without a unit is in
+  seconds (`spec_age`): the `age:5` case; (8) LV-2, `TooLarge` from
+  `u64::MAX` itself (`spec_since`): the largest `since:` case; (9) LV-3,
+  a malformed term's place counted among the malformed terms only
+  (`spec_malformed_of`): `lemma_lv3_example`; (10) LV-4, a query of
+  malformed terms only keeps nothing: `keeps`'s literal clause and
+  `lemma_lv4_no_term_keeps_everything`; (11) LV-5, `level:` keeps that
+  level or less severe (`spec_test`):
+  `lemma_lv5_level_keeps_at_or_above`; (12) LV-5, strictly more severe:
+  the same lemma; (13) LV-6, `name:` as a substring:
+  `lemma_lv6_prefixes` and the `name:b` case of
+  `lemma_lv6_lv10_examples`; (14) LV-6, case-sensitive
+  (`spec_starts_folded`): the `name:AB` case; (15) LV-7, the tag without
+  `acct-` only: the `3f2a` case of `lemma_lv7_examples`; (16) LV-7, a
+  record in no account matches any tag: the `outside` cases of the same
+  lemma; (17) LV-8, `age:` strictly younger: the `age 5000` case of
+  `lemma_lv8_examples`; (18) LV-8, the age compared in `u64` with a
+  wrapping sum: the `last` cases; (19) LV-8, `since:` at or after: the
+  `since:5` case; (20) LV-9, `has:` without case or as a prefix
+  (`spec_named`): `lemma_lv9_examples`; (21) LV-10, a bare word reads
+  the name only: the `:y` case of `lemma_lv6_lv10_examples`; (22) LV-10,
+  a bare word as a prefix: the `B.C` case; (23) LV-11, every term ANDed
+  (`spec_keeps`): the third clause of `lemma_lv11_combinations`; (24)
+  LV-11, every term ORed: its fourth clause; (25) LV-11, the bare words
+  one group joined by or, as the first freeze read them (`spec_group`,
+  `spec_keeps`): the fourth clause of `lemma_lv11_combinations` with two
+  words and the two-word clause of `lemma_lv11_groups_written_out`; (26)
+  LV-12, a negated term ORed with the positive terms of its key:
+  `lemma_lv12_a_negated_term_never_widens`; (27) LV-13, a bare word also
+  matches the account: `lemma_lv13_the_account_only_through_acct`; (28)
+  LV-14, `with_level` also takes out negated `-level:` terms
+  (`spec_without`): `with_level`'s clause in parsed terms; (29) LV-14,
+  the new term first: `lemma_lv14_example`; (30) LV-14, the old `level:`
+  terms kept: the parsed clause and
+  `lemma_lv14_the_second_level_replaces_the_first`; (31) LV-15, the tag
+  `none` refused, or a tag holding `:`: the literal `None` clause; (32)
+  LV-15, negated `-acct:` terms taken out: the parsed clause and
+  `lemma_lv15_example`. Added after the audit: (45) LV-7, a tag matched
+  against the `acct-id` as given and against it after `acct-`, so
+  `acct:a` matches every account (`spec_has_tag`): the `a` and `acc`
+  cases of `lemma_lv7_examples`; (46) LV-7, an account value that is no
+  `acct-id` read as one (`spec_acct_id`): the `stranger` cases; (47)
+  LV-11, two keys in one group, such as `name:` with `target:`
+  (`spec_group`): the cross clauses of `lemma_lv11_groups_written_out`;
+  (48) LV-2 and LV-14, `debug` and `trace` swapped (`spec_level_named`,
+  `spec_level_name`): the level cases of `lemma_lv2_terms_in_values` and
+  `lemma_lv14_example`; (49) LV-10, a bare word's letters in order but
+  apart (`spec_contains_folded`): the `ad` case of
+  `lemma_lv6_lv10_examples`. Slips: (33) `parse` numbers terms from 1;
+  (34) `parse` lists the malformed terms in reverse; (35) `parse`
+  multiplies `h` by 360 000; (36) `keeps` answers `false` for the empty
+  query; (37) `keeps` swaps the severities of `warn` and `info`; (38)
+  `keeps` reads only the fields for `has:`; (39) `keeps` compares a
+  prefix one byte short; (40) `keeps` puts `acct:none` in a group of its
+  own; (41) `keeps` ignores negated terms after the first; (42)
+  `with_level` writes `level:Error`; (43) `with_level` keeps two spaces
+  where the text had them; (44) `with_account` answers `None` for every
+  tag. Each slip should fail the function's first `ensures` clause.
+- **Second check**: none yet. The row "The log viewer's query" of
+  verification.md's *Property tests in the shell* names the kyubi-ui log
+  view filter tests the implementer of the view plans, by neither Verus
+  role; an open item of [TODO.md](../TODO.md) until they exist.
+- **Human help**: none.
+- **Unsupported features met**: none. Verus accepted every type, trigger
+  and literal of the specification on CI.
+- **Trusted assumptions added**: none.
+- **Spec review**: the specifier checked it against D108, the plan's
+  section "Filters, decided in `kyubi-core::log_filter`", the readings
+  of the implementer's brief, and the shell it serves (`Record` in
+  `crates/kyubi-ui/src/logs.rs` and the account span in
+  `crates/kyubi-matrix/src/account/actor.rs`), and tried the trivial
+  bodies: a `parse` that parses nothing, a `keeps` that keeps every
+  record, a `with_level` that answers nothing and a `with_account` that
+  refuses every tag each fail their contracts, as the CI run below
+  confirmed. The verus-auditor (D89), `claude-fable-5-2` at a harness
+  reasoning-effort setting of 30, audited `10cb2c636` with `5cf903bea`
+  from 22:31:55 to 22:39:21 UTC (about 7.5 minutes). It found no frozen
+  clause false and no exec contract too weak to determine its result,
+  and these findings, each answered by the specifier: (1) must fix,
+  LV-7: `acct:a`, `acct:ac` and `acct:acc` matched every account through
+  its `acct-`. Changed: a tag that starts with `acct-` is a prefix of
+  the whole `acct-id`, any other a prefix of what follows `acct-`; an
+  account value that is no `acct-id` counts as none;
+  `lemma_lv7_accounts` restated and the examples added. (2) Must decide,
+  LV-11: whether bare words are joined by or. Changed to and, each bare
+  word its own conjunct, on the implementer's recommendation; the
+  clauses of `lemma_lv11_combinations` and `lemma_lv11_a_positive_term`
+  that spoke of one group now speak of keyed terms; reading 12 and Q365
+  (a) say so and show the owner that or within a key lets the loosest
+  term win. (3) Should, LV-8: `since:<n>` leaves out `n`. Kept, since a
+  copied line's number then shows what came after it; put to the owner
+  as Q365 (g). (4) Weak, LV-11: the grouping was stated only through
+  `spec_group`. Added `lemma_lv11_groups_written_out`, 38 literal
+  two-term clauses. (5) Weak, LV-2 and LV-14: the level names were not
+  all pinned. Added the five names to `lemma_lv2_terms_in_values` and
+  the five terms to `lemma_lv14_example`. (6) Weak, LV-10: one
+  direction, the name only. Replaced by `lemma_lv10_a_word_by_bytes`,
+  both directions and the target, and the `ad` case added. (7) Notes:
+  LV-3 got `x level:y z`; LV-1 the form feed; the ledger and
+  verification.md now agree that
+  `lemma_lv13_a_word_reads_name_and_target` is no second statement. (8)
+  For the owner: an unknown key such as `nmae:net.` is a bare word, the
+  quick keys set rather than toggle, and a kept `-acct:` beside the new
+  `acct:` keeps nothing; put in reading 3 and 14 and Q365 (h). The
+  amended spec was frozen again for the prover. Not reviewed by a
+  person. The component is not on the high-stakes list: it decides which
+  records' outlines the viewer lists, not what is shown in clear (D108's
+  reveal is the view's, by field name) nor what leaves the machine;
+  LV-13 keeps it from reading any value but the `acct-id`. Its readings
+  for the owner are [Q365](open-questions.md#for-the-user).
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the four bodies and the 27 lemmas, the
+  verus-prover's; and what section 46 lists under "Not proved".
+- **Notes**: the edits rest on `lemma_lv1_join_splits_back`, which the
+  prover may want first. `keeps` replaces the brief's name `matches`,
+  which Verus reads as an operator inside `verus!`; `with_account`
+  answers `Option`, since a public function takes no precondition; and
+  `Malformed` carries its term's text, so that the shell does not split
+  the query itself.

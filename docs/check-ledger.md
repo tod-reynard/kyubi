@@ -311,3 +311,20 @@ this ledger existed.
 - **Follow-up**: the same filter passed, 38 of 38, on run 50412290682
   after the proof (e13846b1c).
 - **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-18, clippy on `kyubi-core`'s log filter spec, slip
+
+- **Check**: clippy with warnings denied, the `clippy` job of
+  `check.yml`, run 50398854366 (job 155495766853).
+- **Change under test**: `10cb2c636` on `t3/log-viewer-panel`, the
+  frozen spec of `kyubi-core::log_filter` (LV-1 to LV-16).
+- **What failed**: `doc_markdown` on the words "ORed" and "ANDed" in the
+  doc comment of `keeps`, and `len_zero` on the stub body
+  `query.terms.len() == 0`.
+- **Cause**: two words clippy reads as code, and a stub written without
+  `is_empty`. The same words in a `spec fn`'s doc comment were not
+  flagged, since the plain build erases spec functions.
+- **Bug**: none.
+- **Follow-up**: the next commit on the branch rewords the comments and
+  makes the stub keep every record.
+- **Model**: `claude-opus-5-5`, as the verus-specifier, Claude Code.

@@ -1392,9 +1392,9 @@ semi-informed EER):
 | B1 | x-vector replacement + neural source-filter vocoder | 6.07 | 2.91 | 42.78 |
 | B2 | McAdams LPC pole shift (DSP, no training) | 4.52 | 9.95 | 53.49 |
 | B3 | ASR phones + GAN pseudo-speaker + TTS | 27.32 | 4.35 | 37.57 |
-| B4 | Neural audio codec language model | 30.26 | 5.90 | 42.78 |
-| B5 | VQ ASR bottleneck + original pitch | 34.34 | 4.37 | 38.17 |
-| B6 | B5 variant | 21.14 | 9.09 | 36.13 |
+| B5 | Neural audio codec language model | 30.26 | 5.90 | 42.78 |
+| B6 | VQ ASR bottleneck + original pitch | 34.34 | 4.37 | 38.17 |
+| B7 | B6 variant | 21.14 | 9.09 | 36.13 |
 
 **2024 results** [V]
 [Third VPC overview, arXiv 2601.11846, 2026-01-21](https://doi.org/10.48550/arxiv.2601.11846):
@@ -1444,8 +1444,8 @@ Sydney** [V]
   | Original | 3.41 | 1.84 |
   | B2 McAdams | 3.72 | 9.11 |
   | B3 | 14.24 | 4.26 |
-  | B4 | 11.13 | 5.90 |
-  | B5 | 17.05 | 4.53 |
+  | B5 | 11.13 | 5.90 |
+  | B6 | 17.05 | 4.53 |
 
 - **Findings stated in the overview slides:**
   - "ASR + SER + TTS cascades achieved the strongest privacy". All
@@ -1486,7 +1486,7 @@ Sydney** [V]
 - **Prosody, pitch contour, timing and speaking rate:** attacks that
   fuse x-vector, prosody and pitch streams were among the strong ones
   [V] [hal-05543730](https://hal.science/hal-05543730). Most VC systems
-  copy F0 contour and phone durations by design; B3 and B5 explicitly
+  copy F0 contour and phone durations by design; B3 and B6 explicitly
   reuse original durations and pitch [V]
   [arXiv 2404.02677](https://arxiv.org/abs/2404.02677).
 - **Accent and dialect:** a known residual. One-to-one VC on a
@@ -1585,7 +1585,7 @@ Sydney** [V]
     % [V-secondary, vendor-authored]
     [HF blog, 2026-11-05](https://huggingface.co/blog/VoxRT/small-cpu-text-to-speech-models-compared-piper-kok).
   - So a 60 s message needs roughly 3–25 s of TTS on the baseline [I].
-- **Heavier offline VC** (kNN-VC, Seed-VC offline, B5-like) keeps
+- **Heavier offline VC** (kNN-VC, Seed-VC offline, B6-like) keeps
   prosody and emotion but protects less (≤ about 22 % EER against the
   2026 attacker) [V].
 - **Licences:**

@@ -8551,15 +8551,18 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       and its items are here.
 
 - [ ] A log viewer (the owner, 2026-12-18;
-      [plan](docs/plans/log-viewer.md), Q358 to Q361).
+      [plan](docs/plans/log-viewer.md), Q358 to Q361 answered as
+      [D108](docs/architecture.md#decision-records)).
       `workspace::OpenLog` opens a `Log` panel that shows only "No log
-      records". Intended outcome: a panel (in the centre or the bottom
-      dock) listing the in-memory records' outline, filtered by level,
-      event name, account (`acct-id`) and time, with "copy selected as
-      JSONL". What it shows and copies follows D22 and D74: event names
-      and field names by default, values only as `kyubi logs` would show
-      them. Done when a view test filters a session's records and copies
-      two as JSONL lines that hold no Matrix identifier.
+      records". Intended outcome: a panel, opened in the bottom dock the
+      first time, listing the in-memory records' outline, filtered by
+      level, event name, account (`acct-id`) and time, with values of
+      named fields revealed on request for that panel, "copy selected as
+      JSONL" (outline lines, marked as a secret on the clipboard when a
+      value goes with them), and `log.filter` set for the running
+      session. What it shows and copies follows D22, D74 and D108. Done
+      when a view test filters a session's records and copies two as
+      JSONL lines that hold no Matrix identifier.
 
 - [ ] Context menus (the owner, 2026-12-18). Nothing opens on a right
       click (no `MouseButton::Right` handler in `kyubi-ui`); the
@@ -8654,6 +8657,27 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       no field value, specified, audited and proved with its ledger
       entry. *Done when:* the proof passes and the viewer's view test
       filters through it.
+
+- [ ] The log viewer's query: its second check
+      ([verification.md, 46](docs/verification.md#46-the-log-viewers-query),
+      [D77](docs/architecture.md#decision-records),
+      [Q365](docs/open-questions.md#for-the-user)). *Problem:* LV-1 to
+      LV-16 were frozen on 2026-12-18, then audited and amended the same
+      day (bare words joined by and, the `acct:` tag rule), and are
+      checked only by the agent that wrote them; a proof shows the code
+      meets them, not that they say what the plan means.
+      *Intended outcome:* the kyubi-ui log view filter tests the
+      implementer of the view plans, by neither Verus role, written from
+      plans/log-viewer.md and D108 without reading the specification
+      functions: the plan's example query and each key's cases against
+      records of chosen shapes, negated and malformed terms, case
+      variants, and random queries against a matcher written apart with
+      the standard library; `with_level` and `with_account` against a
+      rewriting of the text written apart. The shell's call builds in
+      Q365's readings (a) to (h); nothing else rests on an unconfirmed
+      reading. *Done when:* the tests exist in `kyubi-ui`, name the LV
+      IDs they exercise, and verification.md's row "The log viewer's
+      query" says so.
 
 - [ ] User-visible words for the window's parts
       ([plan](docs/plans/terminology.md),
