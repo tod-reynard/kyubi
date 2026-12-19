@@ -3025,23 +3025,31 @@ document in brackets at the end of an entry is the one that raised it.
   D22's outline (event names, field names and types), or let the user
   reveal the redacted values of named fields for the panel, as
   `kyubi logs --show` does (the plan's proposal)? A log on screen shows
-  in screenshots and shared screens. [plans/log-viewer.md]
+  in screenshots and shared screens. *Answered by the user, 2026-12-18:*
+  the outline, with the redacted value of a named field revealed on
+  request, for that panel only (D108). [plans/log-viewer.md]
 
 - **Q359. Where the log viewer opens.** In the bottom dock by default
   (the plan's proposal, beside the work it explains), or in the centre?
-  Either can be moved afterwards (D17). [plans/log-viewer.md]
+  Either can be moved afterwards (D17).
+  *Answered by the user, 2026-12-18:* the bottom dock (D108).
+  [plans/log-viewer.md]
 
 - **Q360. What "copy as JSONL" copies.** The plan proposes the outline
   lines `kyubi logs` prints, with values only of the revealed fields,
   and a clipboard marked like a secret (kept out of clipboard history
   and cloud sync) whenever a value goes with them. Or should a copy
-  always be the full redacted records? [plans/log-viewer.md]
+  always be the full redacted records?
+  *Answered by the user, 2026-12-18:* the outline lines, with values of
+  the revealed fields, and a copy carrying any value is marked as a
+  secret (D108). [plans/log-viewer.md]
 
 - **Q361. Changing the log level from the viewer.** Should the viewer
   set `log.filter` for the running session (a session-scope write and a
   reloaded `tracing` filter), so `debug` records can be caught without a
   restart, or stay a reader of what the filter already keeps?
-  [plans/log-viewer.md; D34]
+  *Answered by the user, 2026-12-18:* yes, at session scope, reloading
+  the filter, gone on restart (D108). [plans/log-viewer.md; D34]
 
 - **Q362. What the docks are called.** Where the user reads them, are
   the docks the "left dock", "right dock" and "bottom dock" (the
@@ -3103,6 +3111,36 @@ document in brackets at the end of an entry is the one that raised it.
   `Terminated` that no stop of the actor's asked for count as a failure
   and arm a restart? [architecture.md, D107; accounts-and-crypto.md,
   States; verification.md §45]
+
+- **Q365. Readings of the log viewer's query.** The frozen spec of
+  `kyubi-core::log_filter` (component 46, LV-1 to LV-16) reads the
+  plan's query as follows where the plan and D108 are silent, as amended
+  after its audit on 2026-12-18. Should any read otherwise? (a) Bare
+  words are joined by and, each its own term, so `sync failed` keeps the
+  records holding both (the first freeze joined them by or; the
+  implementer's recommendation was taken). Keyed terms of one key are
+  joined by or and keys by and, as in Logcat, so the loosest term of a
+  key wins: `level:error level:debug` keeps what `level:debug` keeps,
+  `age:5m age:1h` what `age:1h` keeps, `since:5 since:100` what
+  `since:5` keeps, and `has:a has:b` the records with either field; (b)
+  keys, level names, names, targets, account tags and bare words are
+  compared without ASCII case, `has:` exactly, and `age:`'s units are
+  small letters only; (c) a tag that starts with `acct-` matches the
+  `acct-id` as a prefix, and any other tag matches what follows the
+  `acct-`, so `acct:a` does not match every account; an account value
+  that is not an `acct-id` counts as no account, and a record in no
+  account matches no tag; (d) `age:5m` keeps a record exactly five
+  minutes old, and one dated after the clock; (e) a malformed term is
+  ignored and the rest of the query applies, rather than the whole query
+  being refused; (f) the quick keys rewrite the text with one space
+  between terms, keeping negated `-level:` and `-acct:` terms; (g)
+  `since:<n>` keeps the records after `n`, not `n` itself; (h) a term
+  whose text before its `:` names no key, such as the misspelt
+  `nmae:net.`, is a bare word and not reported; the quick keys set the
+  level or account and never toggle it off; and a kept `-acct:3f` beside
+  the `acct:3f` the `a` key adds gives a query that keeps nothing. The
+  spec reads each as written here; a different answer changes LV-2,
+  LV-7, LV-8, LV-11 or LV-14. [verification.md, 46; plans/log-viewer.md]
 
 ## Settled by a test or prototype
 
