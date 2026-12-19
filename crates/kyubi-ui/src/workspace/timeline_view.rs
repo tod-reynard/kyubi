@@ -1013,7 +1013,6 @@ impl Workspace {
                 // `Interactivity::paint_mouse_listeners`); without it the
                 // background waited for another repaint (bug B3).
                 div()
-                    .id(SharedString::from(format!("{id}-{key}-frame")))
                     .debug_selector(|| format!("{id}-{key}-frame"))
                     .relative()
                     .w_full()
