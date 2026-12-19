@@ -607,7 +607,7 @@ lists the same versions.
 | `schemars` | `1.2.3` | 2026-10-12 | MIT | 1.74 | `kyubi-settings`, `kyubi-feature-api` (action argument schemas), `kyubi-feature-threads` (its settings' value schemas) | defaults `derive`, `std` | API |
 | `jsonschema` | `0.63.2` | 2026-11-26 | MIT | 1.85 | `kyubi-settings` | **`default-features = false`**. Defaults are `resolve-http`, `resolve-file`, `tls-aws-lc-rs` and `idna`. `resolve-http` pulls reqwest and rustls, and the two resolvers let a `$ref` reach the network or the filesystem. Dropping `idna` presumably weakens internationalised hostname formats (inferred from the name; no kyubi setting uses them) | API; [research/config.md](research/config.md#3-crates-versions-from-the-cratesio-api) (R) |
 | `jsonc-parser` | `0.34.0` | 2026-09-27 | MIT | not declared | `kyubi-settings` | `cst` | API |
-| `toml_edit` | `0.25.21+spec-1.1.0` | 2026-11-25 | MIT OR Apache-2.0 | 1.85 | `kyubi-settings` | defaults `parse`, `display` | API |
+| `toml_edit` | `0.25.22+spec-1.1.0` | 2026-12-17 | MIT OR Apache-2.0 | 1.85 | `kyubi-settings` | defaults `parse`, `display` | API. Moved from 0.25.21 on 2026-12-19, inside the publish-age cooldown, because 0.25.21 panics on a malformed file instead of returning an error (the owner's report [toml-rs/toml#1273](https://github.com/toml-rs/toml/issues/1273), filed 2026-12-16, fixed by [toml-rs/toml#1274](https://github.com/toml-rs/toml/pull/1274), merged 2026-12-17 as `b8ed94d1b0ef`; `TODO.md`, the TOML parser item in *Done*). The release changes only `parser/document.rs` (source diff read 2026-12-19). It returns an error for the reproducer, not a document without the header's key (`kyubi-settings` `tests/it/toml.rs`, on-ci run 50467121139) |
 | `toml` | `1.2.3+spec-1.1.0` | 2026-11-25 | MIT OR Apache-2.0 | 1.85 | `kyubi-settings`, only if typed serde reads from TOML are needed. [configuration.md](configuration.md) reads through `toml_edit`'s `Document` | defaults `std`, `serde`, `parse`, `display` | API; **proposed**, not in the crate map |
 | `serde-saphyr` | `2.2.0` (3.0.0-rc.1 exists and is not used) | 2026-11-18 | MIT OR Apache-2.0 | 1.89 | `kyubi-settings` | defaults `serialize`, `deserialize`, `comments` | API |
 | `yaml-edit` | `0.3.6` | 2026-10-31 | Apache-2.0 | 1.70 | `kyubi-settings` | default `binary` (YAML `!!binary` through `base64`) | API. Failed the full round-trip test ([Q8](open-questions.md#settled-by-a-test-or-prototype), 2026-12-01); kept under [D40](architecture.md#decision-records) for YAML edits, whose weaker guarantee has its own property test. Kyubi uses only its lossless lexer (`yaml_edit::lex`), to bound values and find anchors, aliases and merge keys (M3, 2026-12-01) |
@@ -1406,7 +1406,9 @@ Recorded on 2026-11-29 from the M0 workspace commit.
   old), in both lockfiles, because it fixes RUSTSEC-2026-0620, published
   the same day. It was set with
   `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p curve25519-dalek --precise 5.1.0`,
-  the procedure for a security fix.
+  the procedure for a security fix. `toml_edit` 0.25.22 (2 days old on
+  2026-12-19) followed the same procedure in the root and `fuzz/`
+  lockfiles, because 0.25.21 panics on a malformed settings file.
 - **Duplicates.** The root graph has about 110 crates in two or more
   versions, nearly all from upstream requirements (the `windows-*`
   family, `syn` 2 and 3, `notify` 8 and 9, `thiserror` 1 and 2, `rand`,

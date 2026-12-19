@@ -3400,3 +3400,43 @@ one list. Opening in place without the first rule is what a place made
 on purpose asks for (VS Code opens a file in the focused group even when
 another group shows it), and one core edit keeps it a single undo step
 (D15).
+
+### D113. A settings reader whose parser library panics refuses the file as malformed (proposed)
+
+Chosen on 2026-12-19 by the agent fixing bug B17
+([bug-ledger.md](bug-ledger.md)); the owner has not confirmed it.
+toml_edit 0.25.21 panicked on a malformed file instead of returning an
+error, and a settings file is read at launch, so one hand-edited or
+synced file could stop kyubi before a window opens. The fix is upstream
+(0.25.22); this record is the defence for the next such bug, in any of
+the three formats.
+
+- `kyubi_settings::jsonc::guarded` runs the library call of each reader
+  (`parse_to_ast`, `toml_edit::Document::parse`,
+  `serde_saphyr::from_str_multiple_with_options`) under
+  `std::panic::catch_unwind`. A panic becomes a `SyntaxError` over the
+  whole file with the message `PARSER_FAILED`, and the file is treated
+  as any malformed one: its last good parse stays in effect, at launch
+  the scope is empty, and the error is shown
+  ([configuration.md](configuration.md#pipeline)).
+- Only the library call is guarded, with `UnwindSafe` required rather
+  than asserted, so the closure holds nothing but the text. The three
+  libraries keep no state between calls that a panic could leave behind:
+  toml_edit's and toml_parser's statics exist only under their `debug`
+  feature, jsonc-parser has none, and serde-saphyr's thread-locals are
+  each set back by a guard's `Drop`, which unwinding runs (their locked
+  sources, read on 2026-12-19). Kyubi's own conversion of the parsed
+  document stays outside, so a panic of kyubi's is not hidden.
+- Release builds keep `panic = "unwind"` (the root `Cargo.toml`). The
+  panic hook runs before the unwinding, so the panic is still reported.
+  The fuzz targets still find such a panic: libfuzzer-sys's hook aborts
+  the process before any unwinding.
+- Not guarded: the editors' own library calls (`DocumentMut`,
+  jsonc-parser's CST, yaml-edit's lexer), which run only after the
+  guarded reader has accepted the same file in the same edit.
+
+Reason: the parsers are libraries (EX-5) reading files anyone may have
+written, and a panic there is a bug in the library, not in the file's
+meaning. Refusing the file keeps kyubi running with the error in view,
+which is what a malformed file gets anyway; stopping at launch leaves
+the user no way to fix the file from inside kyubi.

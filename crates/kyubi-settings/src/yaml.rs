@@ -26,7 +26,7 @@ use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde_saphyr::{DuplicateKeyPolicy, Spanned};
 
 use crate::edit::split_bom;
-use crate::jsonc::SyntaxError;
+use crate::jsonc::{SyntaxError, guarded};
 use crate::tree::{Entry, Node, NodeValue};
 
 mod editor;
@@ -242,12 +242,17 @@ fn syntax_error(e: &serde_saphyr::Error, offset: usize, text: &str) -> SyntaxErr
 /// `text`, a byte-order mark included.
 pub fn parse(text: &str) -> Result<Parsed, SyntaxError> {
     let (bom, body) = split_bom(text);
-    let mut options = serde_saphyr::Options::default();
-    options.strict_booleans = true;
-    options.duplicate_keys = DuplicateKeyPolicy::PassThrough;
-    options.budget = Some(serde_saphyr::Budget::default());
-    let documents: Vec<Spanned<Raw>> = serde_saphyr::from_str_multiple_with_options(body, options)
-        .map_err(|e| syntax_error(&e, bom.len(), text))?;
+    let documents: Vec<Spanned<Raw>> = guarded(
+        text,
+        move || -> Result<Vec<Spanned<Raw>>, serde_saphyr::Error> {
+            let mut options = serde_saphyr::Options::default();
+            options.strict_booleans = true;
+            options.duplicate_keys = DuplicateKeyPolicy::PassThrough;
+            options.budget = Some(serde_saphyr::Budget::default());
+            serde_saphyr::from_str_multiple_with_options(body, options)
+        },
+    )?
+    .map_err(|e| syntax_error(&e, bom.len(), text))?;
     let mut documents = documents.into_iter();
     let mut root = documents.next().map_or_else(
         || Node {

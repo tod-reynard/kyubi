@@ -30,6 +30,36 @@ pub struct SyntaxError {
     pub message: String,
 }
 
+/// The message of the syntax error a reader gives when its parser library
+/// panicked on the file instead of returning an error.
+pub const PARSER_FAILED: &str = "the file could not be parsed: the parser stopped on it";
+
+/// Runs a parser library on a file's text and turns a panic inside it into
+/// a syntax error over the whole file, so that a file the library cannot
+/// read is refused as any other malformed one is, never stopping kyubi
+/// (D113; `toml_edit` 0.25.21 panicked on some malformed files).
+///
+/// Sound to catch: `parse` may borrow the text and nothing else that
+/// outlives it, since `UnwindSafe` is required here, not asserted, so the
+/// caller can see no value the panic left half-changed, and what the
+/// library built is dropped while unwinding. The libraries keep no other
+/// state between calls that a panic could leave behind: `toml_edit`'s and
+/// `toml_parser`'s statics exist only under their `debug` feature, which is
+/// off; jsonc-parser has none; serde-saphyr's thread-locals are each set
+/// back by a guard's `Drop`, which unwinding runs (their sources read on
+/// 2026-12-19). Release builds unwind (the root `Cargo.toml`). The panic
+/// hook still runs first, so the panic is reported, and the fuzz targets
+/// still stop on it: libfuzzer-sys's hook aborts before any unwinding.
+pub(crate) fn guarded<R>(
+    text: &str,
+    parse: impl FnOnce() -> R + std::panic::UnwindSafe,
+) -> Result<R, SyntaxError> {
+    std::panic::catch_unwind(parse).map_err(|_payload| SyntaxError {
+        range: 0..text.len(),
+        message: PARSER_FAILED.to_owned(),
+    })
+}
+
 /// JSONC writes new keys flat and comments with `//` and `/*`.
 const FORMAT: Format = Format {
     style: DefaultStyle::Flat,
@@ -98,11 +128,14 @@ fn node(value: Ast<'_>, offset: usize) -> Result<Node, SyntaxError> {
 /// `text`, a byte-order mark included.
 pub fn parse(text: &str) -> Result<Node, SyntaxError> {
     let (bom, body) = split_bom(text);
-    let collect = CollectOptions {
-        comments: CommentCollectionStrategy::Off,
-        tokens: false,
-    };
-    let parsed = parse_to_ast(body, &collect, &options()).map_err(|e| SyntaxError {
+    let parsed = guarded(text, move || {
+        let collect = CollectOptions {
+            comments: CommentCollectionStrategy::Off,
+            tokens: false,
+        };
+        parse_to_ast(body, &collect, &options())
+    })?
+    .map_err(|e| SyntaxError {
         range: span(e.range(), bom.len()),
         message: e.kind().to_string(),
     })?;
@@ -210,4 +243,27 @@ pub fn edit(
         }
     }
     Ok(format!("{bom}{root}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PARSER_FAILED, SyntaxError, guarded};
+
+    #[test]
+    fn a_parser_that_panics_gives_a_syntax_error_over_the_whole_file() {
+        let text = "x = 1\n";
+        let result = guarded(text, || -> u8 { panic!("a parser library's own panic") });
+        assert_eq!(
+            result,
+            Err(SyntaxError {
+                range: 0..text.len(),
+                message: PARSER_FAILED.to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_parser_that_returns_is_passed_through() {
+        assert_eq!(guarded("x = 1\n", || 7_u8), Ok(7));
+    }
 }
