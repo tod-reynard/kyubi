@@ -9,6 +9,8 @@
 //! removes it.
 use super::arena::Arena;
 #[cfg(verus_only)]
+use super::drops::lemma_close_unzoomed;
+#[cfg(verus_only)]
 use super::load::fresh;
 #[cfg(verus_only)]
 use super::model::*;
@@ -351,6 +353,7 @@ impl Arena {
                     &&& final(self).repr_ok()
                     &&& final(self)@.wf()
                     &&& blank_post(old(self)@, final(self)@, p, next_panel as nat, start, s)
+                    &&& marks_stay(old(self)@, final(self)@)
                     &&& next_panel < u64::MAX
                     &&& final(self)@.panels_below(next_panel as nat + 1)
                 },
@@ -384,6 +387,17 @@ impl Arena {
         }
         self.finish(old_focus, None, None, true);
         proof {
+            m.lemma_panel(p);
+            lemma_marks_left(m, m1, self@);
+            assert(marks_stay(m, self@)) by {
+                assert forall|q: PanelId| #[trigger]
+                    m.info.contains_key(q) && self@.info.contains_key(
+                        q,
+                    ) implies self@.info[q].opened_by == mark_left(m.info[q].opened_by, self@) by {
+                    assert(q != p && q != s);
+                    assert(m1.info[q] == m.info[q]);
+                }
+            }
             assert(_r.1 == 0);
             assert(m.tabs(g).update(0, s) =~= seq![s]);
             assert(self@.info.dom() =~= m.info.dom().remove(p).insert(s));
@@ -418,6 +432,7 @@ impl Arena {
                         next2 as nat,
                         start_key,
                     )
+                    &&& marks_stay(old(self)@, final(self)@)
                     &&& final(self)@.panels_below(next2 as nat)
                 },
                 Err(e) => e is Exhausted,
@@ -521,6 +536,7 @@ impl Arena {
                         start_key,
                     )
                     &&& final(self)@.panels_below(next2 as nat)
+                    &&& (blank ==> marks_stay(old(self)@, final(self)@))
                     &&& (!blank ==> exists|t: CloseTrace| #[trigger]
                         prunes_in_order(
                             t,
@@ -531,13 +547,37 @@ impl Arena {
                             next2 as nat,
                             start_key,
                         ))
+                    // Without `blank`, a workspace without zoom keeps none,
+                    // and the start panel made is in the centre.
+                    &&& (!blank && old(self)@.zoomed is None ==> final(self)@.zoomed is None)
+                    &&& (!blank ==> next2 as nat <= next_panel as nat + 1)
+                    &&& (!blank && next2 as nat == next_panel as nat + 1 ==> exists|s: PanelId|
+                     #[trigger]
+                        final(self)@.info.contains_key(s) && !old(self)@.info.contains_key(s)
+                            && final(self)@.info[s].facts == start_facts(start_key)
+                            && final(self)@.panel_region(s) is Centre)
                 },
                 Err(e) => e is Exhausted,
             },
+            // Without `blank`, at most one start panel is made, when the
+            // counter is first asked, so a counter below its end suffices.
+            !blank && next_panel < u64::MAX ==> r is Ok,
     {
         let ghost m = self@;
+        let ghost mut first: Option<PanelId> = None;
+        // A prune of a workspace without zoom clears the zoom a close may
+        // leave, so that what it gives has none (LT-50).
+        let unzoomed = !blank && self.zoomed().is_none();
         proof {
             reveal(LayoutModel::links_wf);
+            assert(marks_stay(m, m)) by {
+                reveal(LayoutModel::marks_wf);
+                assert forall|q: PanelId| #[trigger]
+                    m.info.contains_key(q) && m.info.contains_key(q) implies m.info[q].opened_by
+                    == mark_left(m.info[q].opened_by, m) by {
+                    assert(m.mark_ok(q));
+                }
+            }
             assert(links_survive(m, m)) by {
                 assert forall|from: PanelId, to: NodeId| #[trigger]
                     m.links.contains(Link::Target { from, to }) implies m.is_group(to) by {
@@ -587,6 +627,15 @@ impl Arena {
                 survivors_stay(m, self@),
                 self@.dock_size == m.dock_size,
                 blank ==> centre_kept(m, self@),
+                blank ==> marks_stay(m, self@),
+                !blank ==> np <= next_panel + 1,
+                !blank ==> (np == next_panel + 1 <==> first is Some),
+                !blank && first is Some ==> self@.info.contains_key(first.unwrap())
+                    && !m.info.contains_key(first.unwrap()) && self@.panel_region(
+                    first.unwrap(),
+                ) is Centre,
+                unzoomed == (!blank && m.zoomed is None),
+                unzoomed ==> self@.zoomed is None,
                 groups_stable(m, self@),
                 links_survive(m, self@),
             decreases victims@.len() - k,
@@ -641,12 +690,65 @@ impl Arena {
                     Ok(out) => {
                         proof {
                             step_start = out.start;
+                            if !blank {
+                                match first {
+                                    Some(s) => {
+                                        lemma_start_stays(
+                                            m,
+                                            c,
+                                            self@,
+                                            p,
+                                            s,
+                                            np as nat,
+                                            start_key,
+                                            out.start,
+                                        );
+                                    },
+                                    None => {
+                                        if out.start is Some {
+                                            lemma_made_start(
+                                                c,
+                                                self@,
+                                                p,
+                                                np as nat,
+                                                start_key,
+                                                out.start,
+                                            );
+                                            assert(!m.info.contains_key(out.start.unwrap()));
+                                            first = out.start;
+                                        }
+                                    },
+                                }
+                            }
+                        }
+                        if unzoomed {
+                            let ghost c1z = self@;
+                            self.unzoom();
+                            proof {
+                                lemma_close_unzoomed(
+                                    c,
+                                    c1z,
+                                    self@,
+                                    p,
+                                    np as nat,
+                                    start_key,
+                                    out.start,
+                                );
+                            }
                         }
                         if out.start.is_some() {
                             np += 1;
                         }
                     },
                     Err(e) => {
+                        proof {
+                            if !blank && next_panel < u64::MAX {
+                                assert(c.info[p].facts == m.info[p].facts);
+                                if e is Exhausted {
+                                    lemma_no_second_start(c, m, p, first.unwrap());
+                                }
+                            }
+                        }
                         return Err(e);
                     },
                 }
@@ -706,6 +808,15 @@ impl Arena {
                 assert(survivors_stay(m, c2));
                 assert(groups_stable(m, c2));
                 assert(blank ==> centre_kept(m, c2));
+                if blank {
+                    assert forall|q: PanelId|
+                        m.info.contains_key(q) && c2.info.contains_key(
+                            q,
+                        ) implies #[trigger] c.info.contains_key(q) by {
+                        assert((q.spec_raw() as nat) < next_panel as nat);
+                    }
+                    lemma_marks_stay_trans(m, c, c2);
+                }
             }
             let ghost c1 = self@;
             if let Some((s, ws)) = rest {
@@ -726,9 +837,19 @@ impl Arena {
                         }
                     }
                 }
+                proof {
+                    if first is Some {
+                        c1.lemma_panel(first.unwrap());
+                    }
+                }
                 self.renormalize(s, &ws);
                 proof {
                     lemma_reweighed_keeps(m, c1, self@, s);
+                    if first is Some {
+                        let gf = c1.info[first.unwrap()].group;
+                        assert(gf != s);
+                        assert(self@.nodes[gf] == c1.nodes[gf]);
+                    }
                 }
             }
             proof {
@@ -753,6 +874,11 @@ impl Arena {
         }
         proof {
             assert(victims@.take(victims@.len() as int) =~= victims@);
+            if !blank && np as nat == next_panel as nat + 1 {
+                let s = first.unwrap();
+                assert(self@.info.contains_key(s) && !m.info.contains_key(s) && self@.info[s].facts
+                    == start_facts(start_key) && self@.panel_region(s) is Centre);
+            }
             if !blank {
                 assert(prunes_in_order(
                     t,
@@ -825,6 +951,118 @@ impl Layout {
             ),
         }
     }
+}
+
+/// A panel of a centre whose root is the tab group `g` is one of `g`'s.
+pub(crate) proof fn lemma_centre_root_holds(c: LayoutModel, g: NodeId, x: PanelId)
+    requires
+        c.wf(),
+        c.is_group(g),
+        c.nodes[g].parent is None,
+        c.nodes[g].region is Centre,
+        c.info.contains_key(x),
+        c.panel_region(x) is Centre,
+    ensures
+        c.info[x].group == g,
+        c.tabs(g).contains(x),
+{
+    c.lemma_panel(x);
+    c.lemma_root_group_alone(g, c.info[x].group);
+}
+
+/// A panel `p` of `m` is not the centre's last while a panel `s` that
+/// joined since `m` is in the centre too.
+pub(crate) proof fn lemma_no_second_start(c: LayoutModel, m: LayoutModel, p: PanelId, s: PanelId)
+    requires
+        c.wf(),
+        c.info.contains_key(p),
+        m.info.contains_key(p),
+        c.info.contains_key(s),
+        !m.info.contains_key(s),
+        c.panel_region(s) is Centre,
+        last_centre_panel(c, p),
+    ensures
+        false,
+{
+    let g = c.info[p].group;
+    c.lemma_panel(p);
+    lemma_centre_root_holds(c, g, s);
+    let t = c.tabs(g);
+    let i = choose|i: int| 0 <= i < t.len() && t[i] == s;
+    let j = choose|j: int| 0 <= j < t.len() && t[j] == p;
+    assert(i == 0 && j == 0);
+}
+
+/// A close by `close`'s rules of a panel `p` of `m`, while a panel `s`
+/// that joined since `m` is in the centre, makes no start panel and keeps
+/// `s` in the centre.
+pub(crate) proof fn lemma_start_stays(
+    m: LayoutModel,
+    c: LayoutModel,
+    c2: LayoutModel,
+    p: PanelId,
+    s: PanelId,
+    next: nat,
+    key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        c.wf(),
+        c.info.contains_key(p),
+        m.info.contains_key(p),
+        c.info.contains_key(s),
+        !m.info.contains_key(s),
+        c.panel_region(s) is Centre,
+        close_post(c, c2, p, next, key, start),
+    ensures
+        start is None,
+        c2.info.contains_key(s),
+        c2.panel_region(s) is Centre,
+{
+    if last_centre_panel(c, p) {
+        lemma_no_second_start(c, m, p, s);
+    }
+    assert(s != p);
+    let g = c.info[p].group;
+    let gs = c.info[s].group;
+    c.lemma_panel(s);
+    c.lemma_panel(p);
+    assert(c2.info.contains_key(s));
+    assert(c2.info[s].group == gs);
+    if gs == g {
+        if empties_group(c, p) {
+            let t = c.tabs(g);
+            let i = choose|i: int| 0 <= i < t.len() && t[i] == s;
+            let j = choose|j: int| 0 <= j < t.len() && t[j] == p;
+            assert(i == 0 && j == 0);
+        }
+    } else {
+        assert(c.is_group(gs));
+    }
+}
+
+/// A close by `close`'s rules that makes a start panel puts it in the
+/// centre.
+pub(crate) proof fn lemma_made_start(
+    c: LayoutModel,
+    c2: LayoutModel,
+    p: PanelId,
+    next: nat,
+    key: ContextKey,
+    start: Option<PanelId>,
+)
+    requires
+        c.wf(),
+        c.info.contains_key(p),
+        close_post(c, c2, p, next, key, start),
+        start is Some,
+    ensures
+        c2.info.contains_key(start.unwrap()),
+        c2.panel_region(start.unwrap()) is Centre,
+        start.unwrap().spec_raw() == next,
+{
+    assert(last_centre_panel(c, p));
+    assert(!empties_group(c, p));
 }
 
 /// Changing the weights of a split keeps what `close_listed` has

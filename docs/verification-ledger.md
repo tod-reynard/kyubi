@@ -33916,3 +33916,251 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   nothing to drop is `pruned` now needs `prune`'s result to have no
   zoom, which `prune`'s contract does not state; the trace may be built
   with no zoom at every step.
+
+### 2026-12-18, Workspace and layout tree (a restored window shows what was on screen), proved but for one clause
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  LT-12, LT-37, LT-50, LT-51 and LT-53 to LT-55 as amended for
+  [D110](architecture.md#decision-records), on the spec as frozen in
+  `84fb21673` and amended in `b8678ade2`, without changing a public
+  contract, a property lemma or a specification function. Proved: the
+  bodies the specifier left (`Layout::describe` and its marks,
+  `from_nested_within`, `prune_within`, `apply_layout_within`,
+  `restore_session_within`) and the property lemmas of LT-50, LT-51 and
+  LT-53 to LT-55. Not proved: one clause of
+  `lemma_lt50_a_load_drops_exactly_what_it_should`,
+  `dropped.panels == 0 <==> l2 == l`, in its direction `==>`, which is
+  false as frozen (under "Spec review"). Its direction `<==` and every
+  other clause of the lemma are proved, and so is every loader's own
+  clause that a load with nothing to drop gives the plain loader's
+  workspace.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification, audit and amendment: as the two entries before this
+    one say.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), delegated from
+    the T3 Code thread that writes the shell's side, in that thread's
+    worktree and branch. The system turns gave a reasoning-effort
+    setting of 15. One compaction of the context partway through. No
+    switch of model; the advisor tool was not called; no subagent.
+
+- **Size**: from the diff against `b8678ade2`, 1,954 lines added and 91
+  removed in eight files of `layout`, and a new file, `drops.rs`, of
+  1,281 lines. Of these, `profile.rs` takes 980 (the four loaders'
+  bodies, about 60 exec lines, and their helper lemmas), `describe.rs`
+  and `describe_props.rs` about 590 (the save and the lemmas of LT-53 to
+  LT-55), `shape.rs` 238 (`close_listed`'s new clauses and five lemmas).
+  `drops.rs` holds the drops themselves, about 250 lines of exec, and
+  their proofs. Not counted by a script.
+
+- **Effort**: one agent session, from about 20:20 UTC to about 21:55
+  UTC. Nothing compiled on the machine (D93). The runs, each of the
+  whole crate with `--no-cheating` on `ci/save-layout`, from HEAD and
+  the prover's paths:
+  1. Run 50382776938, the save, its lemmas and `close_listed`'s helpers:
+     clippy passes; 4418 verified, 9 errors: an assertion in the focus
+     lemma of LT-53, LT-54's lemma of marks over its resource limit, and
+     the loaders and lemmas not yet written.
+  2. Run 50388472957, the loaders and `drops.rs`: no build. A trailing
+     comma in `final(self,)`, the types `drops.rs`'s exec signatures
+     name imported only under `verus_only`, and an import of a private
+     re-export.
+  3. Run 50389563538: no build. Clippy refused ten warnings (unused
+     bindings read only by proofs, `&Vec` arguments, a ghost tuple's
+     type, field shorthand that the `verus!` macro expands), and Verus
+     refused swapped arguments of `spec_at_home`.
+  4. Run 50390130550: clippy passes; Verus refused a quantifier without
+     a trigger and `prune_parts`'s witness for a start panel, as
+     `close_listed` did not bound its counter from above.
+  5. Run 50390925025: 4464 verified, 3 errors: `drop_victims`'s test of
+     each panel, `close_drops`'s refusal (the loop lost that its ghost
+     arrangement is the argument's), and the clause above.
+  6. Run 50391810396: 4465 verified, 2 errors. Run 50391924489, on the
+     same sources with the shell's commits, ran
+     `cargo nextest run -p kyubi-ui -p kyubi-core`: 375 tests, 374
+     passed, 1 skipped, 1 failed (under "Notes").
+  7. Run 50393489501: clippy passes; 4466 verified, 1 error, the clause
+     above.
+  8. Run 50394767376, the sources of the commit that records this entry,
+     after `just fmt`: clippy passes; 4466 verified, 1 error, the clause
+     above.
+
+  The proofs were not trimmed: no hint was taken out to see whether it
+  is needed.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Exec changed**: the bodies the specifier left. Each checked loader
+  runs its plain loader, then `Layout::drop_on_load` (`drops.rs`): it
+  lists the panels a load drops in ascending order (`drop_victims`),
+  closes them in order on a copy of the arena with `close_op`, putting
+  the focus history back after each close and clearing the zoom
+  (`close_drops`), sets each dock's visibility (`visibility_after`) and
+  counts the panels of another profile (`count_other`). The panels an
+  entry of `unavailable` names are listed by `named_list`, over the
+  session's description or its merge with the fallback, as the case
+  says. `prune` now calls a new `Layout::prune_parts`, which gives the
+  arena and its counter; `prune` wraps them as before.
+
+- **Contracts of private helpers changed**: `restore_session`'s report
+  states `dropped` as zero; `blank_op` and `shape_only_op` state that
+  marks stay; `close_listed` states, without `blank`, that a workspace
+  without zoom keeps none, that the counter grows by at most one, and
+  that the start panel it makes is in the centre (it clears the zoom
+  that a close may leave, so `prune`'s result has none, as the
+  amendment's note asked); `fresh_layout`, `merge` and `region_checks`
+  are `pub(super)`. New: `prune_parts`, `drop_on_load`, `drop_victims`,
+  `close_drops`, `visibility_after`, `count_other`, `insert_ascending`,
+  `named_list`, and the lemmas of `drops.rs` and `profile.rs`. A lemma
+  `lemma_marks_stay_trans` written into `shape.rs` duplicated
+  `repair.rs`'s and was removed.
+
+- **Second statements**: the bodies of
+  `lemma_lt50_an_emptied_centre_gets_a_start_panel` and
+  `lemma_lt51_a_load_that_drops_is_within_its_profile` are proved, and
+  those of `lemma_lt50_a_load_drops_exactly_what_it_should` but for its
+  last clause.
+
+- **Mutants**: planned, not run by the prover (D84). The lists in the
+  two entries before this one stand, for the independent mutation pass.
+
+- **Second check**: none yet; owed by neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: one frozen clause is false. The last clause of
+  `lemma_lt50_a_load_drops_exactly_what_it_should`,
+  `dropped.panels == 0 <==> l2 == l`, fails in its direction `==>`.
+  `LayoutModel::wf` asks of `dock_visibility` only that it hold the
+  left, right and bottom docks (`docks_wf`, `focus_wf`); it may also
+  hold a key for `Region::Centre`. `after_drops` rebuilds the map over
+  the docks alone. So a workspace `l` that meets every `requires`, with
+  a centre key in its visibility map, and a load that drops nothing give
+  `l2.now == after_drops(l.now, l.now)`, which lacks that key: `l2 != l`
+  while `dropped.panels == 0`. The arena's own maps have exactly the
+  docks' keys (`Arena::lemma_dock_domains`), so every loader's result
+  meets the clause, and the four loaders' own clauses for a load with
+  nothing to drop are proved through it. Either change would make the
+  clause true: a `requires` that the dock maps' domains are exactly the
+  docks, or a clause over `after_drops(l.now, l.now)` instead of `l`.
+  This is for the specifier (D71); the prover left the clause as frozen,
+  failing. Nothing here was reviewed by a person. The component is not
+  on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: that clause; the shell's part.
+
+- **Notes**: the failing shell test of run 50391924489,
+  `what_the_file_cannot_name_is_left_to_the_core`, builds a session
+  whose focus path and one filter link name nothing (it asserts that
+  both become `usize::MAX`). That fails `refs_ok`, so `restore_session`
+  rightly restores it as `Plain`, not `AsWritten` as the test's last
+  assertion expects. The test, not the core, is wrong. It is the shell's
+  to fix. The other four tests that waited on these bodies pass:
+  `a_restored_window_shows_what_was_on_screen`,
+  `a_panel_whose_account_or_room_is_gone_is_dropped`, and the two
+  `lt50_*` tests of `kyubi-ui/tests/layout/profiles.rs`.
+
+### 2026-12-18, Workspace and layout tree (a restored window shows what was on screen: one clause amended), verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  LT-50 as frozen in `84fb21673`, amended in `b8678ade2` and proved in
+  `8485fdb44` but for one clause of
+  `lemma_lt50_a_load_drops_exactly_what_it_should`,
+  `dropped.panels == 0 <==> l2 == l`, which the prover showed false in
+  its direction `==>`. Amended by the specifier (D71) and proved here,
+  so the whole spec of D110 is now verified. No public contract, exec
+  body or specification function changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-5` as the verus-specifier,
+  delegated from the T3 Code thread that writes the shell's side, in
+  that thread's worktree and branch; the system turns gave a
+  reasoning-effort setting of 15. No switch of model; the advisor tool
+  was not called; no subagent.
+
+- **Size**: `profile.rs` of `layout`: the lemma's last clause replaced
+  by two (below), its doc comment amended, and ten lines of proof added
+  to its body. Not counted by a script.
+
+- **Effort**: one session, from about 21:55 UTC to about 22:10 UTC.
+  Nothing compiled on the machine (D93). One run on CI
+  (`ci/save-layout`, run 50397104550, HEAD `8485fdb44` with this entry's
+  `profile.rs` and `verification.md`, after `just fmt`):
+  `cargo clippy -p kyubi-core --all-targets` and
+  `cargo doc -p kyubi-core --no-deps` pass with warnings denied (the doc
+  stage also checks the prover's change of four intra-doc links to code
+  spans); Verus on the whole crate with `--no-cheating`: 4467 verified,
+  0 errors. The run's step ends in failure only because it ran Verus
+  under `CARGO_BUILD_WARNINGS=deny`, where `just verus` sets `warn` for
+  the warnings the `verus!` macro adds (Q56).
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: unchanged; the amended clauses are themselves
+  the second statement, in literal terms, of `dropped_on_load`'s rule
+  for a load with nothing to drop.
+
+- **Mutants**: one more misreading for the independent mutation pass
+  (D84), not run: (33) LT-50, a load with nothing to drop rebuilds the
+  arrangement (renumbers panels or groups, resets a dock's visibility or
+  the focus history): the amended clause rejects it for every workspace
+  whose visibility table holds the docks alone, which is every workspace
+  a loader gives.
+
+- **Second check**: none yet; as in the frozen spec's entry.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover's finding (the entry before this one) is
+  right: `LayoutModel::wf` asks `dock_visibility` for the three docks
+  only, so it may also hold `Region::Centre`, and `after_drops` rebuilds
+  the table over the docks, so from such a workspace a load that drops
+  nothing gives a workspace without that entry, and `l2 != l`. The
+  clause now reads:
+
+  - `l2 == l ==> dropped.panels == 0`, for every workspace the lemma
+    admits, as before;
+  - `(forall|r: Region| l.now.dock_visibility.contains_key(r) <==> r !is Centre) ==> (dropped.panels == 0 ==> l2 == l)`.
+
+  Chosen over the two forms the prover offered. A `requires` on the
+  table's domain would have taken every other clause of the lemma away
+  from a workspace with a centre entry, which they hold of; stating the
+  clause over `after_drops(l.now, l.now)` would have put the rule being
+  checked into its own second statement and said nothing in plain terms.
+  The antecedent is what every loader's result meets
+  (`Arena::lemma_dock_domains`), so for every workspace the shell can
+  hold the clause still says that a load that drops nothing changes
+  nothing: not a panel, an ID, a mark, a link, focus, the focus history,
+  a dock's size or visibility, the counter or a history. The centre
+  entry is junk that `wf` tolerates and no view reads; whether `wf`
+  should forbid it is a question of the model, not of D110, and is not
+  raised here. Proved through the prover's `lemma_after_no_drops` and
+  `lemma_drops_keep`. Nothing here was reviewed by a person. The
+  component is not on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the shell's part.
+
+- **Notes**: none.

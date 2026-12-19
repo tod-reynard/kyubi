@@ -207,6 +207,8 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     LT-51): a loader refuses a whole session for one panel of an account
     not at home and drops nothing, the rows stay an argument, and the
     plain edits and loaders stay public beside the checked ones.
+    Answered 2026-12-18 (D110): the loaders drop such panels and restore
+    the rest; specified, audited and proved the same day (LT-50).
 
   Done when each is confirmed or changed, with the change recorded in
   its document and, where a specification changes, in a ledger entry.
@@ -440,6 +442,10 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
         `kyubi-settings`' adapters, the nested file form's parser (a
         fuzz target, EX-5) and its listing beside the presets; until
         then a name that is no preset is refused.
+      - Built 2026-12-19 for the session (D110): each window's layout
+        is saved through `describe` after every edit and at quit, and
+        restored at start; see the items "Saved window layouts" below.
+        Named layouts still wait on everything in this list.
       - The entry "previous" (the workspace replaced, kept for the
         session), which needs the stored workspace cleared of panels of
         an account removed meanwhile.
@@ -546,6 +552,10 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       failures themselves were not reproduced: clones beside the
       original bodies passed too, so that the five no longer tip is
       tested against these three changes, not shown in general.
+
+      The session save below was built 2026-12-19 on D110, which
+      answered Q307 and replaced these readings (a save keeps every
+      preview as a preview); what follows is kept as it was written.
 
       Open for the shell: `kyubi-ui`'s session save and
       `workspace::SaveLayout` call `describe` (after `shape_only` for
@@ -1078,6 +1088,68 @@ What M6 built is under Done. What is left of the rules in
       of D102 after its audit was not audited again
       ([D89](docs/architecture.md#decision-records)). Done when the
       mutants have run and each survivor is fixed or explained.
+
+- [ ] The mutation pass over the D110 loaders and save (D84): the
+      mutants the specifier lists in the
+      [ledger](docs/verification-ledger.md) for the freeze of 2026-12-18
+      and its amendments ((28) to (33) among them), run by neither Verus
+      role. The spec was audited by a fresh Opus auditor, Fable's quota
+      being spent ([D89](docs/architecture.md#decision-records)), and
+      proved the same day. Done when the mutants have run and each
+      survivor is fixed or explained.
+
+- [ ] Property tests for saved window layouts, in `kyubi-ui`, written by
+      neither Verus role (D77): random workspaces with previews, thread
+      marks and links, saved through `describe` and the file form and
+      restored, compared by walking both trees; and random homes and
+      unavailable lists, where exactly the named panels and those of
+      accounts not at home go and everything else stays. Expected values
+      come from [Persistence](docs/ui-and-keyboard.md#persistence) and
+      D110, not from the specification functions. Done when the tests
+      run in CI's test job.
+
+- [ ] Saved window layouts: the shell's decisions into `kyubi-core`
+      ([D15](docs/architecture.md#decision-records), D110). The shell
+      holds them as pure, unit-tested functions, landed that way on
+      2026-12-19 after two D90 reviews: `kyubi-ui`'s
+      `workspace::session_plan` (`classify`, `revive_plan`,
+      `saving_step`, `as_written`, `view_role`), the answer rules and
+      shared keys of `workspace::session`, `roles_by_use` in
+      `workspace::session_file`, and `kyubi-matrix`'s `storage::windows`
+      (`read_plan`, `aside_plan`, `superseded`, `writer_step`,
+      `writer_after`). Done when each is a `verus!` function with
+      meaningful `ensures`, the shell calls it, and the ledger records
+      it.
+
+- [ ] Saved window layouts: a core edit that drops panels by LT-50's
+      rules from a live workspace without recording them. A room its
+      account answers gone is closed through `close` today, which
+      records a closed-list entry and an undo step, so reopening brings
+      back a "no longer here" placeholder; the reading of LT-50 for the
+      owner to confirm is that a dropped panel is not in the
+      closed-panel list. Done when the specifier's edit is proved, the
+      shell drops such panels through it, and a test shows neither the
+      closed list nor undo changes.
+
+- [ ] Saved window layouts: what still restores less than it was (D110,
+  built 2026-12-19). Each item is done when it restores as it was, with
+  a test.
+      - Space browsers, event panels and source panels are saved by view
+      and account only and come back as placeholders. - A panel opened
+      in this run whose room was never named before quit is saved
+      without its room. - A room the user opened while its placeholder
+      waited shows in two panels once the account answers: the core
+      has no edit that gives a panel another context, so the two
+      cannot merge. - Fields above panel level (window, region, tabs,
+      split, child) that this build does not read are not written
+      back. - With saving off for a run (a transient read error at
+      start), a removed account's panels stay in `windows.enc` until a
+      later run saves. - An offline start holds every account's
+      restore question, and its panels wait, until a sync completes
+      the room list. - "Complete" is the room list service running and
+      the store holding the server's count of rooms, since
+      matrix-sdk-ui 0.20.0 keeps the list's own loading state private;
+      replace it when that state is public.
 
 - [ ] Moving a group to a centre that shows only the start panel.
       `workspace::MoveGroupToRegion` puts it beside the start panel,
