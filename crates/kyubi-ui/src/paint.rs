@@ -71,6 +71,7 @@ pub(crate) use checks::*;
 
 #[cfg(test)]
 mod checks {
+    use std::collections::HashMap;
     use std::fmt;
 
     use gpui::{Bounds, Pixels, Quad, ScaledPixels, VisualTestContext};
@@ -282,16 +283,50 @@ mod checks {
         found
     }
 
-    /// The window's last frame, quad by quad, in a form two frames can be
-    /// compared by (`Quad` has no `PartialEq`).
-    pub(crate) fn frame(cx: &mut VisualTestContext) -> Vec<String> {
-        cx.update(|window, _| {
-            window
-                .painted_quads()
-                .iter()
-                .map(|q| format!("{q:?}"))
-                .collect()
-        })
+    /// The window's last frame, quad by quad.
+    pub(crate) fn frame(cx: &mut VisualTestContext) -> Vec<Quad> {
+        cx.update(|window, _| window.painted_quads())
+    }
+
+    /// A quad in a form two frames can be compared by (`Quad` has no
+    /// `PartialEq`).
+    fn key(q: &Quad) -> String {
+        format!("{q:?}")
+    }
+
+    /// A quad in brief, for a report: what it covers, its clip, its fill
+    /// and its border.
+    fn brief(q: &Quad) -> String {
+        let w = &q.border_widths;
+        format!(
+            "{:?} clip {:?} fill {:?} border {:?} {}/{}/{}/{}",
+            Rect::of(&q.bounds),
+            Rect::of(&q.content_mask.bounds),
+            q.background,
+            q.border_color,
+            w.top.as_f32(),
+            w.right.as_f32(),
+            w.bottom.as_f32(),
+            w.left.as_f32(),
+        )
+    }
+
+    /// The quads of `a` that `b` lacks, counted as a multiset.
+    fn missing_from(a: &[Quad], b: &[Quad]) -> Vec<String> {
+        let mut left: HashMap<String, usize> = HashMap::new();
+        for q in b {
+            *left.entry(key(q)).or_default() += 1;
+        }
+        a.iter()
+            .filter(|q| match left.get_mut(&key(q)) {
+                Some(n) if *n > 0 => {
+                    *n -= 1;
+                    false
+                }
+                _ => true,
+            })
+            .map(brief)
+            .collect()
     }
 
     /// Draws the window again with every view rendered afresh
@@ -311,26 +346,32 @@ mod checks {
     }
 
     /// Whether the frame drawn now equals the frame a forced full redraw
-    /// draws: the first quad that differs, if any, with its place.
+    /// draws: the quads in only one of the two, if any.
     pub(crate) fn frame_is_current(cx: &mut VisualTestContext) -> Result<(), String> {
         let drawn = frame(cx);
         let _redrawn = redraw(cx);
         let fresh = frame(cx);
-        if drawn == fresh {
+        if drawn.iter().map(key).eq(fresh.iter().map(key)) {
             return Ok(());
         }
-        let at = drawn
-            .iter()
-            .zip(&fresh)
-            .position(|(a, b)| a != b)
-            .unwrap_or(drawn.len().min(fresh.len()));
+        let only_drawn = missing_from(&drawn, &fresh);
+        let only_fresh = missing_from(&fresh, &drawn);
+        let list = |quads: &[String]| -> String {
+            quads
+                .iter()
+                .take(20)
+                .map(|q| format!("\n    {q}"))
+                .collect()
+        };
         Err(format!(
             "the frame drawn is not what a full redraw draws: {} quads against {}; \
-             first difference at {at}:\n  drawn: {}\n  fresh: {}",
+             {} only in the frame drawn:{}\n  {} only in the redraw:{}",
             drawn.len(),
             fresh.len(),
-            drawn.get(at).map_or("none", String::as_str),
-            fresh.get(at).map_or("none", String::as_str),
+            only_drawn.len(),
+            list(&only_drawn),
+            only_fresh.len(),
+            list(&only_fresh),
         ))
     }
 
