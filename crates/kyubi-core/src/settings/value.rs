@@ -165,6 +165,16 @@ pub open spec fn is_empty_set(v: ValueModel) -> bool {
     }
 }
 
+/// SR-8, SR-17. Whether two lists hold the same members, read as sets: every
+/// member of one is a member of the other, whatever their order and however
+/// often a member repeats.
+pub open spec fn same_members(a: Seq<ValueModel>, b: Seq<ValueModel>) -> bool {
+    forall|e: ValueModel|
+        #![trigger a.contains(e)]
+        #![trigger b.contains(e)]
+        a.contains(e) <==> b.contains(e)
+}
+
 /// A setting's value, as plain data.
 ///
 /// `kyubi-settings` builds one from each value it parsed and validated. A

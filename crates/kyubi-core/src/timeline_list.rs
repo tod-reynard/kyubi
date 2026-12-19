@@ -27,9 +27,10 @@
 //!   changed: on its own row wherever that now is, or on the nearest row
 //!   that is left when its own is gone (TL-8 to TL-10).
 //! - [`PageWatch`] says when the panel asks its account's actor for older
-//!   rows: while the first row on screen or the selected row is among the
-//!   first [`PAGE_THRESHOLD`], one request at a time, and never once the
-//!   start of the timeline is reached (TL-11 to TL-13).
+//!   rows: while fewer than [`PAGE_THRESHOLD`] rows the selection may rest
+//!   on stand before the first row on screen or the selected row, one
+//!   request at a time, and never once the start of the timeline is reached
+//!   (TL-11 to TL-13, TL-19).
 //!
 //! The `event_panel` module holds an event panel's own rules: [`NewerWatch`]
 //! says when it asks for newer rows (TL-20 to TL-22), and [`open_event`]
@@ -527,25 +528,40 @@ pub closed spec fn spec_selection_after(
     }
 }
 
+/// TL-11. Whether a place of a list is near its start: fewer than
+/// [`PAGE_THRESHOLD`] rows on which the selection may rest (KS-35) stand
+/// before it. Rows the selection may not rest on, those nothing draws
+/// among them, are not counted, and a place at or past the list's end has
+/// every row of the list before it.
+pub closed spec fn spec_place_near_start(rows: Seq<ListRow>, place: usize) -> bool {
+    spec_rests_between(rows, 0, place as int) < PAGE_THRESHOLD
+}
+
 /// TL-11. Whether what a panel shows is near the start of its list: the
-/// first row on screen, or the selected row, is among the first
-/// [`PAGE_THRESHOLD`] rows.
-pub closed spec fn spec_near_start(seen: PageSeen) -> bool {
-    (seen.first_visible matches Some(place) && place < PAGE_THRESHOLD) || (
-    seen.selected matches Some(place) && place < PAGE_THRESHOLD)
+/// list holds a row, and the first row on screen, or the selected row, is
+/// near its start.
+pub closed spec fn spec_near_start(rows: Seq<ListRow>, seen: PageSeen) -> bool {
+    0 < rows.len() && ((seen.first_visible matches Some(place) && spec_place_near_start(
+        rows,
+        place,
+    )) || (seen.selected matches Some(place) && spec_place_near_start(rows, place)))
 }
 
 /// TL-11. Whether a page of older rows is asked for: no request is
 /// outstanding, the start of the timeline is not reached, and what the
 /// panel shows is near the start of its list.
-pub closed spec fn spec_page_due(watch: PageModel, seen: PageSeen) -> bool {
-    !watch.outstanding && !watch.start_reached && spec_near_start(seen)
+pub closed spec fn spec_page_due(watch: PageModel, rows: Seq<ListRow>, seen: PageSeen) -> bool {
+    !watch.outstanding && !watch.start_reached && spec_near_start(rows, seen)
 }
 
 /// TL-11, TL-12. A watch after one look at the panel: a request is
 /// outstanding once one is asked for, and the watch is otherwise as it was.
-pub closed spec fn spec_page_step(watch: PageModel, seen: PageSeen) -> PageModel {
-    if spec_page_due(watch, seen) {
+pub closed spec fn spec_page_step(
+    watch: PageModel,
+    rows: Seq<ListRow>,
+    seen: PageSeen,
+) -> PageModel {
+    if spec_page_due(watch, rows, seen) {
         PageModel { outstanding: true, start_reached: false, stale: false }
     } else {
         watch
@@ -584,9 +600,10 @@ pub closed spec fn spec_page_replaced(watch: PageModel) -> PageModel {
     PageModel { outstanding: watch.outstanding, start_reached: false, stale: watch.outstanding }
 }
 
-/// How many rows from the start of its list a panel's first row on screen
-/// or its selected row may stand before the panel asks for older rows
-/// (TL-11): fewer than this many rows stand before it.
+/// How far from the start of its list a panel's first row on screen or its
+/// selected row may stand before the panel asks for older rows (TL-11):
+/// fewer than this many rows on which the selection may rest stand before
+/// it. The event panel reads it from the end for newer rows (TL-20).
 pub const PAGE_THRESHOLD: usize = 10;
 
 /// One row of a timeline's list, as far as the selection reads it.
@@ -705,7 +722,11 @@ pub enum Move {
 /// The rows on screen in a timeline's list, for a paging key (TL-15): the
 /// places from `first` up to `end`, the list's visible range. The places
 /// are the mirror's, rows that nothing draws included, and `end` may lie
-/// past the end of the list.
+/// past the end of the list. The panel takes them from the rows its list
+/// drew in its view in its latest layout of these rows, not from
+/// `gpui-pre` 0.3.14's `logical_scroll_top` and `bounds_for_item`, which
+/// name no row on screen at the end of a list aligned to the bottom
+/// (verification.md §36, reading 38).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Screen {
     /// The place of the first row on screen.
@@ -737,12 +758,19 @@ pub struct Selected {
     pub newest: bool,
 }
 
-/// What a panel shows, for the back-pagination trigger.
+/// What a panel shows, for the back-pagination trigger. The rows it counts
+/// are passed beside it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct PageSeen {
-    /// The place of the first row on screen, as the list's latest scroll
-    /// event gave it. `None` before the first such event, and again once
-    /// the list's rows have changed since it: the place is then stale.
+    /// The place of the first row on screen: the topmost row, whole or in
+    /// part, that the list drew in its view in its latest layout, when
+    /// that layout drew the rows passed beside it; `None` while the list
+    /// has not been laid out with them. A row drawn because it holds focus
+    /// off screen is not in the view (verification.md §36, reading 43).
+    /// Never a place kept from a scroll event, and never `gpui-pre`
+    /// 0.3.14's `ListState::logical_scroll_top` alone, which answers the
+    /// list's length, no row on screen, for a list aligned to the bottom
+    /// that rests at its end (verification.md §36, reading 38).
     pub first_visible: Option<usize>,
     /// The place of the selected row, when one is selected.
     pub selected: Option<usize>,
@@ -1585,55 +1613,76 @@ impl PageWatch {
     }
 
     /// Decides whether a timeline panel asks its account's actor for older
-    /// rows now. `seen` is what the panel shows: the place of the first row
-    /// on screen, as the list's latest scroll event gave it and only while
-    /// the rows are as they were then, and the place of the selected row as
-    /// it is now.
+    /// rows now. `rows` are the mirror's rows as they are now, each with
+    /// its key and the kind the panel draws it by (KS-35), as
+    /// [`move_selection`] takes them. `seen` is what the panel shows: the
+    /// place of the first row on screen, as the list's latest layout of
+    /// these rows drew it, and the place of the selected row as it is now.
     ///
-    /// The shell asks after a scroll event, after a move of the selection,
-    /// after a batch of diffs that changed the rows, and after an answer
-    /// for which [`PageWatch::answered`] says so (TL-19, D82), and at no
-    /// other time: not after a failed page, and not on a timer or a frame.
-    /// So a request goes out only on something the user did, on rows that
-    /// arrived or on a page that was loaded, a failed request is not asked
-    /// for again by its own answer, and a place on screen that the rows
-    /// have since moved away from asks for nothing.
+    /// The shell asks after each layout of a panel's list that drew other
+    /// places or other rows than that panel's previous step saw, its first
+    /// layout included; at once after a move of the selection; and after
+    /// an answer for which [`PageWatch::answered`] says so (TL-19, D82);
+    /// and at no other time: not after a failed page, not on a timer, and
+    /// not on a frame that drew what the previous step saw. So a request
+    /// goes out only when what the panel shows changed, on a move, or on a
+    /// page that was loaded, and a failed request is not asked for again by
+    /// its own answer. The watch belongs to the timeline, not to a panel:
+    /// where several panels show one timeline, a step after an answer is
+    /// taken for each of them, each with what it shows. Each step reads the
+    /// first row on screen as drawn then, so a page whose rows arrived
+    /// before its answer is judged by where those rows put the screen.
+    /// Requests that the steps of one frame ask of several accounts go out
+    /// one after another by `fan_out_schedule` (D11; verification.md §36,
+    /// readings 41 and 42).
     ///
     /// - TL-11: a page is asked for exactly when no request is outstanding,
-    ///   the start of the timeline is not reached, and the first row on
-    ///   screen or the selected row is among the first [`PAGE_THRESHOLD`]
-    ///   rows of the list.
+    ///   the start of the timeline is not reached, the list holds a row,
+    ///   and fewer than [`PAGE_THRESHOLD`] rows on which the selection may
+    ///   rest stand before the first row on screen or before the selected
+    ///   row. Rows the selection may not rest on are not counted, so rows
+    ///   nothing draws in front of the oldest message hold nothing back.
     /// - TL-12: once a page is asked for, a request is outstanding, and
     ///   while one is outstanding none is asked for: one request at a time.
     ///   A step that asks for nothing leaves the watch as it was.
     /// - TL-14: the function has no precondition and never panics.
-    pub fn step(&mut self, seen: PageSeen) -> (ask: bool)
+    pub fn step(&mut self, rows: &[ListRow], seen: PageSeen) -> (ask: bool)
         ensures
-            ask == spec_page_due(old(self)@, seen),
-            final(self)@ == spec_page_step(old(self)@, seen),
-            // TL-11. Only near the start, and never past the start.
-            ask ==> (seen.first_visible matches Some(place) && place < PAGE_THRESHOLD) || (
-            seen.selected matches Some(place) && place < PAGE_THRESHOLD),
+            ask == spec_page_due(old(self)@, rows@, seen),
+            final(self)@ == spec_page_step(old(self)@, rows@, seen),
+            // TL-11 again, over the places. Never for a list with no row,
+            // never for a panel that shows neither, and never past the
+            // start.
+            ask ==> 0 < rows@.len() && (seen.first_visible is Some || seen.selected is Some),
             ask ==> !old(self)@.start_reached,
+            // TL-11. A place with no row the selection may rest on before
+            // it asks: the oldest such row, and a screen above it.
+            !old(self)@.outstanding && !old(self)@.start_reached && 0 < rows@.len() && (
+            seen.selected matches Some(place) && forall|i: int|
+                0 <= i < place ==> !spec_rests(rows@, i)) ==> ask,
+            !old(self)@.outstanding && !old(self)@.start_reached && 0 < rows@.len() && (
+            seen.first_visible matches Some(place) && forall|i: int|
+                0 <= i < place ==> !spec_rests(rows@, i)) ==> ask,
+            // TL-11. Every place among the first ten rows asks.
+            !old(self)@.outstanding && !old(self)@.start_reached && 0 < rows@.len() && ((
+            seen.selected matches Some(place) && place < PAGE_THRESHOLD) || (
+            seen.first_visible matches Some(place) && place < PAGE_THRESHOLD)) ==> ask,
+            // TL-11. Where the selection may rest on each of the first ten
+            // rows, only a place among them asks.
+            ask && (forall|i: int| 0 <= i < PAGE_THRESHOLD ==> spec_rests(rows@, i)) ==> (
+            seen.first_visible matches Some(place) && place < PAGE_THRESHOLD) || (
+            seen.selected matches Some(place) && place < PAGE_THRESHOLD),
             // TL-12. One request at a time.
             ask ==> !old(self)@.outstanding && final(self)@.outstanding,
             old(self)@.outstanding ==> !ask,
             !ask ==> final(self)@ == old(self)@,
     {
-        let visible_near = match seen.first_visible {
-            Some(place) => place < PAGE_THRESHOLD,
-            None => false,
-        };
-        let selected_near = match seen.selected {
-            Some(place) => place < PAGE_THRESHOLD,
-            None => false,
-        };
-        let ask = !self.outstanding && !self.start_reached && (visible_near || selected_near);
-        if ask {
-            self.outstanding = true;
-            self.stale = false;
-        }
-        ask
+        // A stub (D71): the verus-prover writes the body. It asks for
+        // nothing and leaves the watch, which the contract refuses
+        // wherever a page is due. It reads the watch and its arguments so
+        // that the build without Verus has none unused.
+        let _ = (&self.outstanding, &self.start_reached, rows, seen);
+        false
     }
 
     /// Notes the actor's answer to a request for older rows, and says
@@ -1646,8 +1695,12 @@ impl PageWatch {
     ///   for. An answer nobody waits for changes nothing.
     /// - TL-19 (D82): `again` is true exactly when the answer is to the
     ///   outstanding request and says that the page was loaded. The shell
-    ///   then calls [`PageWatch::step`] with what the panel shows, so that
-    ///   loading goes on when the page's rows arrived before its answer.
+    ///   then calls [`PageWatch::step`] once for every panel that shows the
+    ///   timeline, each with the rows and what that panel shows then, with
+    ///   a row selected or none, so that loading goes on when the page's
+    ///   rows arrived before its answer, in whichever panel is near the
+    ///   start. After the first step that asks, the others ask nothing
+    ///   (TL-12).
     ///   After a failed page, and after an answer nobody waits for, it does
     ///   not step: a page that fails is not asked for again at once.
     /// - TL-14: the function has no precondition and never panics.
@@ -2369,49 +2422,319 @@ pub proof fn lemma_tl9_a_vanished_row_gives_way_to_the_nearest_left(
 }
 
 /// TL-11. When a page is asked for: exactly when no request is outstanding,
-/// the start is not reached, and the first row on screen or the selected
-/// row is among the first [`PAGE_THRESHOLD`] rows. A panel that shows
-/// neither asks for nothing.
-pub proof fn lemma_tl11_a_page_is_asked_near_the_start(watch: PageModel, seen: PageSeen)
+/// the start is not reached, and the panel shows something near the start.
+/// Stated over the places, apart from the count the specification function
+/// makes: a list with no row and a panel that shows neither ask for
+/// nothing; the first row on screen and the selected row are read alike,
+/// and either is enough; a place with no row the selection may rest on
+/// before it is near the start, and so is every place among the first ten;
+/// a place nearer the start is near whenever a later one is; past ten rows
+/// the selection may rest on, a place is not near; where the selection may
+/// rest on every row, the rule is the mirror's places, fewer than ten
+/// before it; and a place past the last row has every row before it, so
+/// in a list of fewer than ten rows it is near the start.
+pub proof fn lemma_tl11_a_page_is_asked_near_the_start(
+    watch: PageModel,
+    rows: Seq<ListRow>,
+    seen: PageSeen,
+    place: usize,
+    later: usize,
+)
     ensures
         PAGE_THRESHOLD == 10,
-        spec_near_start(seen) <==> (seen.first_visible matches Some(place) && place < 10) || (
-        seen.selected matches Some(place) && place < 10),
-        spec_page_due(watch, seen) <==> !watch.outstanding && !watch.start_reached
-            && spec_near_start(seen),
-        !spec_near_start(PageSeen { first_visible: None, selected: None }),
+        spec_page_due(watch, rows, seen) <==> !watch.outstanding && !watch.start_reached
+            && spec_near_start(rows, seen),
+        !spec_near_start(rows, PageSeen { first_visible: None, selected: None }),
+        !spec_near_start(Seq::<ListRow>::empty(), seen),
+        // The screen and the selection are read alike, and either is
+        // enough.
+        spec_near_start(rows, PageSeen { first_visible: Some(place), selected: None })
+            == spec_near_start(rows, PageSeen { first_visible: None, selected: Some(place) }),
+        spec_near_start(rows, seen) <==> spec_near_start(
+            rows,
+            PageSeen { first_visible: seen.first_visible, selected: None },
+        ) || spec_near_start(rows, PageSeen { first_visible: None, selected: seen.selected }),
+        // Rows the selection may not rest on are not counted.
+        0 < rows.len() && (forall|i: int| 0 <= i < place ==> !spec_rests(rows, i))
+            ==> spec_near_start(rows, PageSeen { first_visible: None, selected: Some(place) }),
+        // Every place among the first ten is near.
+        0 < rows.len() && place < 10 ==> spec_near_start(
+            rows,
+            PageSeen { first_visible: None, selected: Some(place) },
+        ),
+        // Nearer the start is near.
+        place <= later && spec_near_start(
+            rows,
+            PageSeen { first_visible: None, selected: Some(later) },
+        ) ==> spec_near_start(rows, PageSeen { first_visible: None, selected: Some(place) }),
+        // Ten rows the selection may rest on before it: not near.
+        (forall|i: int| 0 <= i < 10 ==> spec_rests(rows, i)) && 10 <= place ==> !spec_near_start(
+            rows,
+            PageSeen { first_visible: Some(place), selected: None },
+        ),
+        // Where the selection may rest on every row: the mirror's places.
+        (forall|i: int| 0 <= i < rows.len() ==> spec_rests(rows, i)) && place <= rows.len() ==> (
+        spec_near_start(rows, PageSeen { first_visible: Some(place), selected: None }) <==> 0
+            < rows.len() && place < 10),
+        // A short list at its end.
+        0 < rows.len() < 10 && rows.len() <= place ==> spec_near_start(
+            rows,
+            PageSeen { first_visible: Some(place), selected: None },
+        ),
+{
+}
+
+/// TL-11, in values: the cases of the audit of 2026-12-16 (C-1) and the
+/// mirror's places around them. Twelve membership changes, which nothing
+/// draws and the selection may not rest on, stand before twenty messages:
+/// `g g` selects place 12, and a step there asks, as does the screen's top
+/// there; the screen asks while fewer than ten messages stand above it.
+/// A page that brought twenty such rows in front of a selection at place 0
+/// leaves it at place 20, still near the start. A list of thirty such rows
+/// and nothing else asks with its last row or its first on top of the
+/// screen, though nothing can be selected. Forty messages ask at places 0
+/// to 9 and not from 10 on, so a screen of their last eight asks only by a
+/// selected row; twelve that fit the screen ask by their first row on
+/// screen, the oldest (the second audit's finding 1). An empty list asks for
+/// nothing, and neither does a watch with a request out or the start
+/// reached.
+pub proof fn lemma_tl11_cases()
+    ensures
+        ({
+            let idle = PageModel { outstanding: false, start_reached: false, stale: false };
+            let out = PageModel { outstanding: true, start_reached: false, stale: false };
+            let reached = PageModel { outstanding: false, start_reached: true, stale: false };
+            let seen = |first_visible: Option<usize>, selected: Option<usize>|
+                PageSeen { first_visible, selected };
+            let joined = Seq::new(
+                32,
+                |i: int|
+                    ListRow {
+                        key: i as u64,
+                        kind: if i < 12 {
+                            RowKind::Other
+                        } else {
+                            RowKind::Message
+                        },
+                    },
+            );
+            let paged = Seq::new(
+                40,
+                |i: int|
+                    ListRow {
+                        key: i as u64,
+                        kind: if i < 20 {
+                            RowKind::Other
+                        } else {
+                            RowKind::Message
+                        },
+                    },
+            );
+            let blank = Seq::new(30, |i: int| ListRow { key: i as u64, kind: RowKind::Other });
+            let messages = Seq::new(40, |i: int| ListRow { key: i as u64, kind: RowKind::Message });
+            let twelve = Seq::new(12, |i: int| ListRow { key: i as u64, kind: RowKind::Message });
+            // Twelve rows nobody sees before the oldest message.
+            &&& spec_page_due(idle, joined, seen(None, Some(12)))
+            &&& spec_page_due(idle, joined, seen(Some(12), None))
+            &&& spec_page_due(idle, joined, seen(Some(0), None))
+            &&& spec_page_due(idle, joined, seen(Some(21), None))
+            &&& !spec_page_due(idle, joined, seen(Some(22), None))
+            &&& !spec_page_due(idle, joined, seen(None, Some(22)))
+            &&& !spec_page_due(
+                idle,
+                joined,
+                seen(Some(31), Some(25)),
+            )
+            // A page of such rows in front of the selection.
+            &&& spec_page_due(idle, paged, seen(None, Some(20)))
+            &&& !spec_page_due(
+                idle,
+                paged,
+                seen(None, Some(30)),
+            )
+            // Nothing that can be selected.
+            &&& spec_page_due(idle, blank, seen(Some(29), None))
+            &&& spec_page_due(idle, blank, seen(Some(0), None))
+            &&& !spec_page_due(
+                idle,
+                blank,
+                seen(None, None),
+            )
+            // Messages alone: the mirror's places. A screen of the last
+            // eight of forty asks only by a selected row.
+            &&& spec_page_due(idle, messages, seen(Some(9), None))
+            &&& !spec_page_due(idle, messages, seen(Some(10), None))
+            &&& spec_page_due(idle, messages, seen(None, Some(9)))
+            &&& !spec_page_due(idle, messages, seen(None, Some(10)))
+            &&& !spec_page_due(idle, messages, seen(Some(32), None))
+            &&& spec_page_due(
+                idle,
+                messages,
+                seen(Some(32), Some(3)),
+            )
+            // Twelve messages that fit the screen: the first row on screen
+            // is the oldest (the second audit's finding 1).
+            &&& spec_page_due(idle, twelve, seen(Some(0), None))
+            &&& spec_page_due(
+                idle,
+                twelve,
+                seen(Some(0), Some(11)),
+            )
+            // No rows, a request out, the start reached.
+            &&& !spec_page_due(idle, Seq::<ListRow>::empty(), seen(Some(0), Some(0)))
+            &&& !spec_page_due(out, joined, seen(None, Some(12)))
+            &&& !spec_page_due(
+                reached,
+                joined,
+                seen(None, Some(12)),
+            )
+            // The step.
+            &&& spec_page_step(idle, joined, seen(None, Some(12))) == out
+            &&& spec_page_step(idle, joined, seen(None, Some(22))) == idle
+        }),
+{
+}
+
+/// TL-11, beside the moves (relational, against `spec_move`): "`g g` ...
+/// select the oldest loaded event and paginate backwards". Where `Oldest`
+/// goes, a step asks, unless a request is out or the start is reached; `k`
+/// at the oldest row the selection may rest on stays there, and a step
+/// there asks again; and in a list on which the selection may rest
+/// nowhere, `g g` selects nothing, and a step with any place on screen
+/// asks.
+pub proof fn lemma_tl11_the_oldest_row_asks(
+    watch: PageModel,
+    rows: Seq<ListRow>,
+    selected: Option<u64>,
+    screen: Option<Screen>,
+)
+    requires
+        rows.len() <= usize::MAX,
+        !watch.outstanding,
+        !watch.start_reached,
+    ensures
+        spec_move(rows, selected, screen, Move::Oldest) matches Some(at) ==> spec_page_due(
+            watch,
+            rows,
+            PageSeen { first_visible: None, selected: Some(at as usize) },
+        ),
+        spec_selected_place(rows, selected) matches Some(at) ==> (spec_rest_before(rows, at) is None
+            ==> spec_move(rows, selected, screen, Move::Prev) == Some(at) && spec_page_due(
+            watch,
+            rows,
+            PageSeen { first_visible: None, selected: Some(at as usize) },
+        )),
+        0 < rows.len() && (forall|i: int| 0 <= i < rows.len() ==> !spec_rests(rows, i)) ==> (
+        spec_move(rows, selected, screen, Move::Oldest) is None && forall|p: usize| #[trigger]
+            spec_page_due(watch, rows, PageSeen { first_visible: Some(p), selected: None })),
 {
 }
 
 /// TL-12. One request at a time. A step that asks leaves a request
 /// outstanding; while one is outstanding no step asks, whatever the panel
-/// shows; a step that does not ask and a replaced list leave an outstanding
-/// request outstanding; and only an answer ends it. So of two steps with no
-/// answer between them at most one asks.
+/// shows and whatever rows it holds; a step that does not ask and a
+/// replaced list leave an outstanding request outstanding; and only an
+/// answer ends it. So of two steps with no answer between them at most one
+/// asks.
 pub proof fn lemma_tl12_one_request_at_a_time(
     watch: PageModel,
+    rows: Seq<ListRow>,
     seen: PageSeen,
+    later_rows: Seq<ListRow>,
     later: PageSeen,
     outcome: PageOutcome,
 )
     ensures
-        spec_page_due(watch, seen) ==> spec_page_step(watch, seen).outstanding,
-        watch.outstanding ==> !spec_page_due(watch, seen) && spec_page_step(watch, seen) == watch,
+        spec_page_due(watch, rows, seen) ==> spec_page_step(watch, rows, seen).outstanding,
+        watch.outstanding ==> !spec_page_due(watch, rows, seen) && spec_page_step(watch, rows, seen)
+            == watch,
         watch.outstanding ==> spec_page_replaced(watch).outstanding,
         !spec_page_answered(watch, outcome).outstanding,
-        !(spec_page_due(watch, seen) && spec_page_due(spec_page_step(watch, seen), later)),
-        !(spec_page_due(watch, seen) && spec_page_due(
-            spec_page_replaced(spec_page_step(watch, seen)),
+        !(spec_page_due(watch, rows, seen) && spec_page_due(
+            spec_page_step(watch, rows, seen),
+            later_rows,
             later,
         )),
+        !(spec_page_due(watch, rows, seen) && spec_page_due(
+            spec_page_replaced(spec_page_step(watch, rows, seen)),
+            later_rows,
+            later,
+        )),
+{
+}
+
+/// TL-19 (D82), in values: the case of the audit of 2026-12-16 (C-2). No
+/// row is selected, and the panel was wheeled to the top of thirty
+/// messages, so a step asks. The page brings six rows in front. Where they
+/// arrive before its answer, GPUI moves the list's scroll top by six, so
+/// the batch's step finds the request out and asks nothing, and the step
+/// after the answer reads the first row on screen at place 6 and asks for
+/// the next page. Where the answer comes first, its step reads the rows as
+/// they were, and asks too. A page of twenty messages in front puts the
+/// screen at place 20, and the step after its answer asks nothing; a page
+/// of twenty membership changes puts it there too, with no message above
+/// it, and that step asks. A selection far from the start changes none of
+/// it, and a failed page steps nothing.
+pub proof fn lemma_tl19_cases()
+    ensures
+        ({
+            let idle = PageModel { outstanding: false, start_reached: false, stale: false };
+            let seen = |first_visible: Option<usize>, selected: Option<usize>|
+                PageSeen { first_visible, selected };
+            let message = |i: int| ListRow { key: i as u64, kind: RowKind::Message };
+            let before = Seq::new(30, message);
+            let six = Seq::new(36, message);
+            let twenty = Seq::new(50, message);
+            let joins = Seq::new(
+                50,
+                |i: int|
+                    ListRow {
+                        key: i as u64,
+                        kind: if i < 20 {
+                            RowKind::Other
+                        } else {
+                            RowKind::Message
+                        },
+                    },
+            );
+            let loaded = PageOutcome::Loaded { reached_start: false };
+            let asked = spec_page_step(idle, before, seen(Some(0), None));
+            let after = spec_page_answered(asked, loaded);
+            &&& spec_page_due(idle, before, seen(Some(0), None))
+            &&& asked.outstanding
+            // The rows first.
+            &&& !spec_page_due(asked, six, seen(Some(6), None))
+            &&& spec_steps_again(asked, loaded)
+            &&& spec_page_due(
+                after,
+                six,
+                seen(Some(6), None),
+            )
+            // The answer first.
+            &&& spec_page_due(
+                after,
+                before,
+                seen(Some(0), None),
+            )
+            // Pages that move the screen away from the start, or do not.
+            &&& !spec_page_due(after, twenty, seen(Some(20), None))
+            &&& spec_page_due(
+                after,
+                joins,
+                seen(Some(20), None),
+            )
+            // A selection far from the start, and a failed page.
+            &&& spec_page_due(after, six, seen(Some(6), Some(30)))
+            &&& !spec_steps_again(asked, PageOutcome::Failed)
+        }),
 {
 }
 
 /// TL-19 (D82). A loaded page steps the watch again. The answer says so
 /// exactly when it is to the outstanding request and does not say that the
 /// page failed. Traced from a step that asked, for a panel that shows the
-/// same afterwards, which is a page whose rows came before its answer and
-/// a selection still near the start:
+/// same afterwards, with the same rows, which is a page whose rows came
+/// before its answer and a screen or a selection still near the start:
 ///
 /// - a page that was loaded, short of the start: the watch is stepped
 ///   again, and that step asks for the next page;
@@ -2423,6 +2746,7 @@ pub proof fn lemma_tl12_one_request_at_a_time(
 /// An answer nobody waits for steps nothing.
 pub proof fn lemma_tl19_a_loaded_page_steps_again(
     watch: PageModel,
+    rows: Seq<ListRow>,
     seen: PageSeen,
     outcome: PageOutcome,
     reached_start: bool,
@@ -2434,20 +2758,22 @@ pub proof fn lemma_tl19_a_loaded_page_steps_again(
         watch.outstanding ==> spec_steps_again(watch, PageOutcome::Loaded { reached_start }),
         // A second answer to one request steps nothing.
         !spec_steps_again(spec_page_answered(watch, outcome), outcome),
-        spec_page_due(watch, seen) ==> {
-            let asked = spec_page_step(watch, seen);
+        spec_page_due(watch, rows, seen) ==> {
+            let asked = spec_page_step(watch, rows, seen);
             &&& spec_steps_again(asked, PageOutcome::Loaded { reached_start: false })
             &&& spec_page_due(
                 spec_page_answered(asked, PageOutcome::Loaded { reached_start: false }),
+                rows,
                 seen,
             )
             &&& spec_steps_again(asked, PageOutcome::Loaded { reached_start: true })
             &&& !spec_page_due(
                 spec_page_answered(asked, PageOutcome::Loaded { reached_start: true }),
+                rows,
                 seen,
             )
             &&& !spec_steps_again(asked, PageOutcome::Failed)
-            &&& spec_page_due(spec_page_answered(asked, PageOutcome::Failed), seen)
+            &&& spec_page_due(spec_page_answered(asked, PageOutcome::Failed), rows, seen)
             &&& spec_steps_again(
                 spec_page_replaced(asked),
                 PageOutcome::Loaded { reached_start: true },
@@ -2457,6 +2783,7 @@ pub proof fn lemma_tl19_a_loaded_page_steps_again(
                     spec_page_replaced(asked),
                     PageOutcome::Loaded { reached_start: true },
                 ),
+                rows,
                 seen,
             )
         },
@@ -2471,19 +2798,20 @@ pub proof fn lemma_tl19_a_loaded_page_steps_again(
 /// replaced list forgets it.
 pub proof fn lemma_tl13_nothing_is_asked_past_the_start(
     watch: PageModel,
+    rows: Seq<ListRow>,
     seen: PageSeen,
     outcome: PageOutcome,
 )
     ensures
-        watch.start_reached ==> !spec_page_due(watch, seen),
+        watch.start_reached ==> !spec_page_due(watch, rows, seen),
         spec_page_answered(watch, outcome).start_reached <==> watch.start_reached || (
         watch.outstanding && !watch.stale && outcome == (PageOutcome::Loaded {
             reached_start: true,
         })),
         !spec_page_replaced(watch).start_reached,
         watch.outstanding ==> !spec_page_answered(spec_page_replaced(watch), outcome).start_reached,
-        spec_page_due(watch, seen) ==> (spec_page_answered(
-            spec_page_step(watch, seen),
+        spec_page_due(watch, rows, seen) ==> (spec_page_answered(
+            spec_page_step(watch, rows, seen),
             PageOutcome::Loaded { reached_start: true },
         ).start_reached),
 {

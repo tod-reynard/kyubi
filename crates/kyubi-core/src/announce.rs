@@ -36,7 +36,7 @@ mod failed;
 mod rows;
 
 pub use failed::{SendRow, newly_failed};
-pub use rows::{CarriedRow, RowOrigin, RowShows, new_messages};
+pub use rows::{CarriedRow, HeldRow, KeyMove, RowDivider, RowOrigin, RowShows, new_messages};
 
 verus! {
 

@@ -763,7 +763,11 @@ pub proof fn lemma_lt35_focus_is_recorded(jumps: Seq<PanelFacts>, at: nat, now: 
 }
 
 /// LT-23: a dock that `dock_extents` does not draw hides its tab groups,
-/// and one it draws does not hide them: the two reads agree.
+/// and one it draws does not hide them: the two reads agree, with a zoom
+/// too, for every group but the zoomed one (amended 2026-12-19, L2-6: it
+/// required no zoom, and stepped round the disagreement). The zoomed group
+/// is drawn in full and in no dock
+/// ([`lemma_lt23_a_zoom_draws_no_dock`]).
 pub proof fn lemma_lt23_dock_extents_agree_with_draw_state(
     m: LayoutModel,
     g: NodeId,
@@ -774,7 +778,7 @@ pub proof fn lemma_lt23_dock_extents_agree_with_draw_state(
         m.wf(),
         m.is_group(g),
         m.nodes[g].region !is Centre,
-        m.zoomed is None,
+        m.zoomed != Some(g),
     ensures
         dock_extent(m, m.nodes[g].region, win_em, win_lines).size == 0 <==> draw_state(
             m,
@@ -785,9 +789,12 @@ pub proof fn lemma_lt23_dock_extents_agree_with_draw_state(
 {
 }
 
-/// LT-23: an auto-hide dock, and a shown dock that yields, is drawn exactly
-/// when the model's focus is in it, and then as an overlay. A shown dock
-/// that does not yield is drawn beside the centre at its stored size.
+/// LT-23: without a zoom, an auto-hide dock, and a shown dock that yields,
+/// is drawn exactly when the model's focus is in it, and then as an
+/// overlay. A shown dock that does not yield is drawn beside the centre at
+/// its stored size. (Amended 2026-12-19, L2-6: the zoom is now a
+/// condition; with one, no dock is drawn,
+/// [`lemma_lt23_a_zoom_draws_no_dock`].)
 pub proof fn lemma_lt23_overlay_dock_is_drawn_with_focus(
     m: LayoutModel,
     d: Region,
@@ -797,6 +804,7 @@ pub proof fn lemma_lt23_overlay_dock_is_drawn_with_focus(
     requires
         m.wf(),
         d !is Centre,
+        m.zoomed is None,
     ensures
         m.dock_visibility[d] is AutoHide || yields(m, d, win_em, win_lines) ==> (dock_extent(
             m,
@@ -812,6 +820,44 @@ pub proof fn lemma_lt23_overlay_dock_is_drawn_with_focus(
             win_lines,
         ) == (DockExtent { size: m.dock_size[d] as u32, overlay: false }),
         m.dock_visibility[d] is Hidden ==> dock_extent(m, d, win_em, win_lines).size == 0,
+{
+}
+
+/// LT-23, D17: while a group is zoomed, no dock is drawn and none takes
+/// space from the centre, whatever its visibility and wherever focus is;
+/// the zoomed group itself, in the centre or in a dock, is drawn in full
+/// (it fills the window, so it is drawn in no dock's band). Stated in
+/// literal values, apart from `dock_extent`'s own clause.
+pub proof fn lemma_lt23_a_zoom_draws_no_dock(m: LayoutModel, d: Region, win_em: nat, win_lines: nat)
+    requires
+        m.wf(),
+        d !is Centre,
+        m.zoomed is Some,
+    ensures
+        dock_extent(m, d, win_em, win_lines) == (DockExtent { size: 0, overlay: false }),
+        dock_takes(m, d, win_em, win_lines) == 0,
+        draw_state(m, m.zoomed.unwrap(), win_em, win_lines) is Full,
+{
+}
+
+/// LT-23, the case of finding L2-6 of the audit of 2026-12-16, in values:
+/// a left dock shown at 28 em, a centre group zoomed, a window of 200 by
+/// 60. The left dock is not drawn; the same workspace without the zoom
+/// draws it beside the centre at 28 em, since 200 em leaves the centre
+/// more than its 30.
+pub proof fn lemma_lt23_a_zoom_hides_a_shown_dock_in_values(m: LayoutModel)
+    requires
+        m.wf(),
+        m.dock_visibility[Region::Left] is Shown,
+        m.dock_size[Region::Left] == 28,
+        m.zoomed is Some,
+        m.nodes[m.zoomed.unwrap()].region is Centre,
+    ensures
+        dock_extent(m, Region::Left, 200, 60) == (DockExtent { size: 0, overlay: false }),
+        dock_extent(LayoutModel { zoomed: None, ..m }, Region::Left, 200, 60) == (DockExtent {
+            size: 28,
+            overlay: false,
+        }),
 {
 }
 
@@ -1604,6 +1650,121 @@ pub proof fn lemma_lt37_restore_session_reports_what_it_dropped(
     };
     let plain = !(rep.case is Merged);
     lemma_lt37_dropped_lists_what_failed(d.links, link_stays(mask, plain), i);
+}
+
+/// LT-37 (corrected 2026-12-19, L2-5 of the audit of 2026-12-16): when the
+/// session's focus was in a replaced region, the merge's focus is a group
+/// that can hold focus, in the result's own terms: in the centre, or in a
+/// dock the result does not hide (WF-15). It is the first entry of the
+/// remaining focus history that is not in a hidden dock; when every
+/// remaining entry is in a hidden dock, or none remains, it is the first
+/// tab group of the result's centre table. The history begins with it and
+/// then holds every other remaining entry, in order, and every session
+/// link with both ends kept stays. Written apart from `merged`'s
+/// `merge_can_focus` and `first_accepted`: here an entry in a hidden dock
+/// is read from the result's tables, and the history by `filter`. The
+/// centre tables are no longer than a `Vec` can be, as `fallback_focus`
+/// casts an index to `usize` (amended 2026-12-19 after the audit of the
+/// frozen spec: without the bound the statement is false of a ghost table
+/// longer than `usize::MAX`).
+pub proof fn lemma_lt37_focus_falls_back_to_a_group_that_can_hold_it(
+    d: LayoutSpec,
+    f: LayoutSpec,
+    mask: (bool, bool, bool, bool),
+)
+    requires
+        !kept(mask, d.focus.region),
+        merged_mru(d, mask).no_duplicates(),
+        d.centre.nodes.len() <= usize::MAX,
+        f.centre.nodes.len() <= usize::MAX,
+    ensures
+        ({
+            let m = merged(d, f, mask, false);
+            let h = merged_mru(d, mask);
+            &&& m.focus.region is Centre || region_desc(m, m.focus.region).visibility !is Hidden
+            &&& forall|i: int, j: int|
+                0 <= j < i < h.len() && (#[trigger] h[i]) == m.focus ==> {
+                    &&& (#[trigger] h[j]).region !is Centre
+                    &&& region_desc(m, h[j].region).visibility is Hidden
+                }
+            &&& (forall|i: int| 0 <= i < h.len() ==> (#[trigger] h[i]) != m.focus) ==> {
+                &&& m.focus.region is Centre
+                &&& forall|i: int|
+                    0 <= i < h.len() ==> (#[trigger] h[i]).region !is Centre && region_desc(
+                        m,
+                        h[i].region,
+                    ).visibility is Hidden
+                &&& forall|j: int|
+                    0 <= j < m.focus.index ==> !((#[trigger] m.centre.nodes[j]) is Tabs)
+                &&& (exists|j: int|
+                    0 <= j < m.centre.nodes.len() && (#[trigger] m.centre.nodes[j]) is Tabs)
+                    ==> m.focus.index < m.centre.nodes.len()
+                    && m.centre.nodes[m.focus.index as int] is Tabs
+            }
+            &&& h.len() == 0 ==> m.mru is None
+            &&& h.len() > 0 ==> m.mru is Some && m.mru.unwrap()[0] == m.focus
+                && m.mru.unwrap().drop_first() == h.filter(|n: NodeRef| n != m.focus)
+            &&& forall|i: int|
+                0 <= i < d.links.len() && link_kept(#[trigger] d.links[i], mask)
+                    ==> m.links.contains(d.links[i])
+        }),
+{
+}
+
+/// LT-37, the case of finding L2-5 of the audit of 2026-12-16, in literal
+/// terms: the centre fails its check and the left dock passes; focus was in
+/// the centre, and the focus history is a centre group `c`, then a group
+/// `g` of the left dock. With the left dock hidden, focus falls to the
+/// first tab group of the fallback's centre, the history is that group and
+/// then `g`, and a filter link between two panels of the left dock stays.
+/// With the left dock set to auto-hide, focus falls to `g`. With a third
+/// entry `r` in a right dock the merge keeps and does not hide, after `g`
+/// in a hidden left dock, focus falls to `r` and the history is `r`, `g`.
+pub proof fn lemma_lt37_a_hidden_dock_keeps_the_links(
+    d: LayoutSpec,
+    f: LayoutSpec,
+    mask: (bool, bool, bool, bool),
+    c: NodeRef,
+    g: NodeRef,
+    r: NodeRef,
+    from: PanelRef,
+    to: PanelRef,
+)
+    requires
+        !mask.0,
+        mask.1,
+        d.focus.region is Centre,
+        c.region is Centre,
+        g.region is Left,
+        r.region is Right,
+        from.region is Left,
+        to.region is Left,
+    ensures
+        ({
+            let m = merged(d, f, mask, false);
+            let first = NodeRef {
+                region: Region::Centre,
+                index: tabs_from(f.centre.nodes, 0) as usize,
+            };
+            d.mru == Some(seq![c, g]) && d.left.visibility is Hidden ==> {
+                &&& m.focus == first
+                &&& m.mru == Some(seq![first, g])
+                &&& d.links.contains(LinkDesc::Filter { from, to }) ==> m.links.contains(
+                    LinkDesc::Filter { from, to },
+                )
+            }
+        }),
+        ({
+            let m = merged(d, f, mask, false);
+            d.mru == Some(seq![c, g]) && d.left.visibility is AutoHide ==> m.focus == g && m.mru
+                == Some(seq![g])
+        }),
+        ({
+            let m = merged(d, f, mask, false);
+            d.mru == Some(seq![c, g, r]) && d.left.visibility is Hidden && mask.2
+                && d.right.visibility !is Hidden ==> m.focus == r && m.mru == Some(seq![r, g])
+        }),
+{
 }
 
 /// LT-22: collapsing the focused group always moves focus, to another

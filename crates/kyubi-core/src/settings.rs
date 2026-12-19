@@ -77,7 +77,8 @@ pub use media::{
 pub use media::spec_effective_autoload;
 pub use order::SafeOrder;
 pub use profile::{
-    DEFAULT_PROFILE, ProfileDecl, ProfileModel, ProfilePick, pick_profile, profile_chain,
+    DEFAULT_PROFILE, ProfileCut, ProfileDecl, ProfileModel, ProfilePick, pick_profile,
+    profile_chain, profile_chain_cut,
 };
 pub use resolve::{Inspection, Resolved, inspect, resolve};
 // Byte-string equality, shared with the modules that compare text as its

@@ -165,26 +165,206 @@ pub closed spec fn spec_longer_owned(
     }
 }
 
+/// KT-15. Whether one of the first `upto` longer bindings is a binding the
+/// keymap holds that was bound after the binding at `after`.
+pub closed spec fn spec_longer_after(
+    bindings: Seq<BindingSeen>,
+    longer: Seq<usize>,
+    after: usize,
+    upto: int,
+) -> bool
+    decreases upto,
+{
+    if upto <= 0 || upto > longer.len() {
+        false
+    } else {
+        (spec_layer(bindings, longer[upto - 1]) is Some && longer[upto - 1] > after)
+            || spec_longer_after(bindings, longer, after, upto - 1)
+    }
+}
+
+/// KT-15. Whether one of the first `upto` places of `list` is a binding of
+/// `owner` bound after the binding at `after`.
+pub closed spec fn spec_owned_after(
+    bindings: Seq<BindingSeen>,
+    list: Seq<usize>,
+    owner: Owner,
+    after: usize,
+    upto: int,
+) -> bool
+    decreases upto,
+{
+    if upto <= 0 || upto > list.len() {
+        false
+    } else {
+        (spec_owner(bindings, list[upto - 1]) == Some(owner) && list[upto - 1] > after)
+            || spec_owned_after(bindings, list, owner, after, upto - 1)
+    }
+}
+
+/// KT-15. Whether no longer binding of `longer` can have set GPUI's flag,
+/// though the flag is set: the probe has a first match, and `longer` holds
+/// no binding of the keymap bound after it. GPUI sets the flag only for a
+/// longer binding bound after the binding that wins, so a binding of
+/// `longer` bound before the first match did not set it (the
+/// verus-auditor's first finding on the second amendment). The binding
+/// that set the flag is then one that a `false` or `unbind` entry disables
+/// at its full length, bound after the first match, which only `extending`
+/// names.
+pub closed spec fn spec_flag_only(bindings: Seq<BindingSeen>, probe: Probe) -> bool {
+    &&& probe.pending
+    &&& probe.matched@.len() > 0
+    &&& !spec_longer_after(
+        bindings,
+        probe.longer@,
+        probe.matched@[0].binding,
+        probe.longer@.len() as int,
+    )
+}
+
 /// KT-15. Whose the ambiguity of a probe is: the user's when a binding of
-/// the user's is among the matches or the longer bindings, otherwise that
-/// of what kyubi ships when one of its bindings is among them, and
-/// nobody's when all are the component library's.
+/// the user's is among the matches or the longer bindings, or, where only
+/// the flag shows the ambiguity ([`spec_flag_only`]), among the bindings
+/// that extend the sequence and were bound after the first match;
+/// otherwise that of what kyubi ships when one of its bindings is among
+/// those; and nobody's when all are the component library's. `extending`
+/// counts only where the flag alone shows the ambiguity, since elsewhere it
+/// may name a binding disabled at its full length that takes no part
+/// (amended 2026-12-19, for the verus-auditor's first finding on the freeze
+/// and its second on the amendment), and then only its bindings bound after
+/// the first match, since GPUI's flag is set only by those: one bound
+/// before it, and left out of `longer`, is disabled at its full length and
+/// takes no part either (amended again 2026-12-19, for the fourth audit's
+/// second finding and the independent test's keymap of the user's dead
+/// `g g` before the component library's `g` and `g g`).
 pub closed spec fn spec_ambiguity_owner(bindings: Seq<BindingSeen>, probe: Probe) -> Option<Owner> {
     let matched = probe.matched@;
     let longer = probe.longer@;
+    let extending = probe.extending@;
+    let flag_only = spec_flag_only(bindings, probe);
     if spec_match_owned(bindings, matched, Owner::User, matched.len() as int) || spec_longer_owned(
         bindings,
         longer,
         Owner::User,
         longer.len() as int,
-    ) {
+    ) || (flag_only && spec_owned_after(
+        bindings,
+        extending,
+        Owner::User,
+        matched[0].binding,
+        extending.len() as int,
+    )) {
         Some(Owner::User)
     } else if spec_match_owned(bindings, matched, Owner::Shipped, matched.len() as int)
-        || spec_longer_owned(bindings, longer, Owner::Shipped, longer.len() as int) {
+        || spec_longer_owned(bindings, longer, Owner::Shipped, longer.len() as int) || (flag_only
+        && spec_owned_after(
+        bindings,
+        extending,
+        Owner::Shipped,
+        matched[0].binding,
+        extending.len() as int,
+    )) {
         Some(Owner::Shipped)
     } else {
         None
     }
+}
+
+/// KT-15. The first place of `list` from `from` on whose binding is
+/// `owner`'s. Since the amendment of KT-15 that counts only the bindings of
+/// `extending` bound after the first match (2026-12-19), no specification
+/// function reads it; [`spec_first_owned_after`] took its place.
+pub closed spec fn spec_first_owned(
+    bindings: Seq<BindingSeen>,
+    list: Seq<usize>,
+    owner: Owner,
+    from: int,
+) -> Option<usize>
+    decreases list.len() - from,
+{
+    if from < 0 || from >= list.len() {
+        None
+    } else if spec_owner(bindings, list[from]) == Some(owner) {
+        Some(list[from])
+    } else {
+        spec_first_owned(bindings, list, owner, from + 1)
+    }
+}
+
+/// KT-15. The first place of `list` from `from` on whose binding is
+/// `owner`'s and was bound after the binding at `after`.
+pub closed spec fn spec_first_owned_after(
+    bindings: Seq<BindingSeen>,
+    list: Seq<usize>,
+    owner: Owner,
+    after: usize,
+    from: int,
+) -> Option<usize>
+    decreases list.len() - from,
+{
+    if from < 0 || from >= list.len() {
+        None
+    } else if spec_owner(bindings, list[from]) == Some(owner) && list[from] > after {
+        Some(list[from])
+    } else {
+        spec_first_owned_after(bindings, list, owner, after, from + 1)
+    }
+}
+
+/// KT-15. The other binding an ambiguity of `owner` names: where only the
+/// flag shows the ambiguity ([`spec_flag_only`]), the first binding of
+/// `owner`'s in `extending` (which is in the keymap's order) bound after
+/// the first match, so that a finding of the user's points at the user's
+/// binding that set the flag (the verus-auditor's third finding on the
+/// amendment), and never at one bound before the first match, which GPUI
+/// skips when it sets the flag (the fourth audit's second finding), and
+/// none when `owner` has no such binding; otherwise the first longer
+/// binding where the keymap holds it; otherwise none.
+pub closed spec fn spec_ambiguity_other(
+    bindings: Seq<BindingSeen>,
+    probe: Probe,
+    owner: Owner,
+) -> Option<usize> {
+    let longer = probe.longer@;
+    if spec_flag_only(bindings, probe) {
+        spec_first_owned_after(bindings, probe.extending@, owner, probe.matched@[0].binding, 0)
+    } else if longer.len() > 0 && spec_layer(bindings, longer[0]) is Some {
+        Some(longer[0])
+    } else {
+        None
+    }
+}
+
+/// KT-15. Whether one of the first `upto` longer bindings is a binding the
+/// keymap holds, whoever's it is.
+pub closed spec fn spec_longer_held(
+    bindings: Seq<BindingSeen>,
+    longer: Seq<usize>,
+    upto: int,
+) -> bool
+    decreases upto,
+{
+    if upto <= 0 || upto > longer.len() {
+        false
+    } else {
+        spec_layer(bindings, longer[upto - 1]) is Some || spec_longer_held(
+            bindings,
+            longer,
+            upto - 1,
+        )
+    }
+}
+
+/// KT-15. Whether the sequence of a probe is also the start of a longer
+/// binding in its stack: the matcher's flag says so, or a binding the
+/// keymap holds is among the longer bindings the shell gave. The flag alone
+/// is not enough: `gpui-pre` 0.3.14 sets it only for a longer binding bound
+/// after the binding that wins (`Keymap::resolve_bindings_for_input`). For
+/// one bound before it GPUI runs the short binding at once, so the longer
+/// one can never be typed, and only
+/// `Keymap::possible_next_bindings_for_input` lists it.
+pub closed spec fn spec_prefix(bindings: Seq<BindingSeen>, probe: Probe) -> bool {
+    probe.pending || spec_longer_held(bindings, probe.longer@, probe.longer@.len() as int)
 }
 
 /// KT-17. Whether one of the first `upto` matches is the binding at `place`
@@ -214,6 +394,68 @@ pub closed spec fn spec_handled(probes: Seq<Probe>, place: usize, upto: int) -> 
         spec_handled_in(probes[upto - 1].matched@, place, probes[upto - 1].matched@.len() as int)
             || spec_handled(probes, place, upto - 1)
     }
+}
+
+/// KT-17. Whether `place` is one of the first `upto` places of a list.
+pub closed spec fn spec_listed(list: Seq<usize>, place: usize, upto: int) -> bool
+    decreases upto,
+{
+    if upto <= 0 || upto > list.len() {
+        false
+    } else {
+        list[upto - 1] == place || spec_listed(list, place, upto - 1)
+    }
+}
+
+/// KT-17. Whether one of the first `upto` matches is the binding at
+/// `place`, whether a view handles its action or not.
+pub closed spec fn spec_matched_in(matched: Seq<Match>, place: usize, upto: int) -> bool
+    decreases upto,
+{
+    if upto <= 0 || upto > matched.len() {
+        false
+    } else {
+        matched[upto - 1].binding == place || spec_matched_in(matched, place, upto - 1)
+    }
+}
+
+/// KT-17. Whether the binding at `place` is among the matches of one of
+/// the first `upto` probes.
+pub closed spec fn spec_matched(probes: Seq<Probe>, place: usize, upto: int) -> bool
+    decreases upto,
+{
+    if upto <= 0 || upto > probes.len() {
+        false
+    } else {
+        spec_matched_in(probes[upto - 1].matched@, place, probes[upto - 1].matched@.len() as int)
+            || spec_matched(probes, place, upto - 1)
+    }
+}
+
+/// KT-17. Whether the binding at `place` is among the bindings complete for
+/// the sequence of one of the first `upto` probes.
+pub closed spec fn spec_complete(probes: Seq<Probe>, place: usize, upto: int) -> bool
+    decreases upto,
+{
+    if upto <= 0 || upto > probes.len() {
+        false
+    } else {
+        spec_listed(probes[upto - 1].complete@, place, probes[upto - 1].complete@.len() as int)
+            || spec_complete(probes, place, upto - 1)
+    }
+}
+
+/// KT-17. Whether the binding at `place` is disabled wherever it applies:
+/// some probe has it among the bindings complete for its sequence, and no
+/// probe has it among its matches, so a `false` or `unbind` entry took it
+/// out in every stack it applies in (amended 2026-12-19, for the
+/// verus-auditor's second finding).
+pub closed spec fn spec_disabled(probes: Seq<Probe>, place: usize) -> bool {
+    spec_complete(probes, place, probes.len() as int) && !spec_matched(
+        probes,
+        place,
+        probes.len() as int,
+    )
 }
 
 /// KT-13. The clash at a site: the match at `at` of a probe clashes with a
@@ -276,17 +518,19 @@ pub closed spec fn spec_override_at(
 
 /// KT-15. The ambiguity at a probe: its sequence is complete, since a
 /// binding of the keymap matches it, and it is also the start of a longer
-/// binding, as the matcher says. The finding names the first match and,
-/// where the shell gave one that the keymap holds, the first longer
-/// binding.
+/// binding ([`spec_prefix`]), whichever of the two was bound first. The
+/// finding is shown on the first match and names the other binding of
+/// [`spec_ambiguity_other`].
 pub closed spec fn spec_ambiguous_at(
     bindings: Seq<BindingSeen>,
     probe: Probe,
     number: int,
 ) -> Option<Finding> {
     let matched = probe.matched@;
-    let longer = probe.longer@;
-    if probe.pending && matched.len() > 0 && spec_layer(bindings, matched[0].binding) is Some {
+    if spec_prefix(bindings, probe) && matched.len() > 0 && spec_layer(
+        bindings,
+        matched[0].binding,
+    ) is Some {
         match spec_ambiguity_owner(bindings, probe) {
             Some(owner) => Some(
                 Finding {
@@ -294,11 +538,7 @@ pub closed spec fn spec_ambiguous_at(
                     owner,
                     probe: Some(number as usize),
                     binding: matched[0].binding,
-                    other: if longer.len() > 0 && spec_layer(bindings, longer[0]) is Some {
-                        Some(longer[0])
-                    } else {
-                        None
-                    },
+                    other: spec_ambiguity_other(bindings, probe, owner),
                 },
             ),
             None => None,
@@ -344,14 +584,20 @@ pub closed spec fn spec_in_text_at(
 }
 
 /// KT-17. The finding of a binding no view handles: the binding at `place`
-/// is somebody's, and in no probe does it match with a view that handles
-/// its action. A binding that matches in no probe at all is one.
+/// is somebody's, is not a `false` or `unbind` entry, is not disabled
+/// wherever it applies ([`spec_disabled`]), and in no probe does it match
+/// with a view that handles its action. A binding that matches in no probe
+/// and is complete in none, as one with a misspelt context, is one.
 pub closed spec fn spec_unhandled_at(
     bindings: Seq<BindingSeen>,
     probes: Seq<Probe>,
     place: int,
 ) -> Option<Finding> {
-    if 0 <= place < bindings.len() && !spec_handled(probes, place as usize, probes.len() as int) {
+    if 0 <= place < bindings.len() && !bindings[place].disables && !spec_handled(
+        probes,
+        place as usize,
+        probes.len() as int,
+    ) && !spec_disabled(probes, place as usize) {
         match spec_owner(bindings, place as usize) {
             Some(owner) => Some(
                 Finding {
@@ -544,7 +790,9 @@ pub enum Layer {
     Defaults,
     /// A feature module's fragment.
     Module,
-    /// The user's keymap file, a profile's included.
+    /// The user's keymap file, a profile's included (a reading until
+    /// Q366 is answered: a profile's binding over one of the user's file
+    /// at one depth is then a clash, not an override).
     User,
 }
 
@@ -576,8 +824,10 @@ pub enum FindingKind {
     Clash,
     /// A binding of the user's that wins over a binding that is not.
     Override,
-    /// A sequence that is both complete and the start of a longer binding,
-    /// which arms the one-second timeout.
+    /// A sequence that is both complete and the start of a longer binding.
+    /// Where the longer binding was bound after the complete one, it arms
+    /// the one-second timeout; where before, the longer one can never be
+    /// typed.
     Ambiguous,
     /// A binding whose first keystroke is printable, reachable in a stack
     /// that holds `Input`.
@@ -604,6 +854,11 @@ pub struct BindingSeen {
     /// The shell's number for its action with its arguments: two bindings
     /// have one number exactly when their actions are equal.
     pub action: u64,
+    /// Whether the entry is a `false` or an `unbind` entry (GPUI's
+    /// `zed::NoAction` or `zed::Unbind`), which runs nothing and disables
+    /// other bindings. Such an entry is never a match, never among a
+    /// probe's lists, and makes no finding of its own.
+    pub disables: bool,
 }
 
 /// One binding that matches a probe's sequence in its stack.
@@ -631,12 +886,33 @@ pub struct Probe {
     /// The bindings that match the sequence in the stack, in the matcher's
     /// order: the one that wins first.
     pub matched: Vec<Match>,
-    /// Whether the sequence is also the start of a longer binding, as the
-    /// matcher says.
+    /// The matcher's own flag (`Keymap::bindings_for_input`), that the
+    /// sequence is also the start of a longer binding. `gpui-pre` 0.3.14
+    /// sets it only for a longer binding bound after the binding that wins,
+    /// and then arms the one-second timeout.
     pub pending: bool,
-    /// The places of the longer bindings the sequence starts, where the
-    /// shell knows them.
+    /// The places of the longer bindings the sequence starts in the stack:
+    /// every binding `Keymap::possible_next_bindings_for_input` gives for
+    /// the sequence, which lists one bound before the binding that wins as
+    /// well. It leaves out one that a `false` or `unbind` entry disables at
+    /// its full length.
     pub longer: Vec<usize>,
+    /// The places of the bindings complete for the sequence in the stack,
+    /// before the matcher takes out what `false` and `unbind` entries
+    /// disable: each binding of the keymap that is not such an entry, whose
+    /// keystrokes are the sequence, and whose predicate matches the stack
+    /// (or which has none). A place here that is not among `matched` is a
+    /// binding disabled in this stack.
+    pub complete: Vec<usize>,
+    /// The places of the bindings that extend the sequence in the stack,
+    /// before anything is disabled: each binding of the keymap that is not
+    /// a `false` or `unbind` entry, whose keystrokes start with the
+    /// sequence and are longer, and whose predicate matches the stack (or
+    /// which has none). Among them are the bindings that set `pending`,
+    /// which are those bound after the binding that wins. The places are in
+    /// the keymap's order, each once, since the ambiguity names the first
+    /// of its owner's bound after the first match.
+    pub extending: Vec<usize>,
 }
 
 /// One finding of the conflict checker.
@@ -885,6 +1161,76 @@ fn longer_owned(bindings: &[BindingSeen], longer: &[usize], owner: Owner) -> (ow
     owned
 }
 
+/// Whether a binding the keymap holds is among a probe's longer bindings.
+fn longer_held(bindings: &[BindingSeen], longer: &[usize]) -> (held: bool)
+    ensures
+        held == spec_longer_held(bindings@, longer@, longer@.len() as int),
+{
+    // A `while` loop: clippy's `needless_range_loop` refuses a `for` over
+    // `0..longer.len()` that only indexes `longer`.
+    let mut at: usize = 0;
+    let mut held = false;
+    while at < longer.len()
+        invariant
+            at <= longer@.len(),
+            held == spec_longer_held(bindings@, longer@, at as int),
+        decreases longer.len() - at,
+    {
+        if longer[at] < bindings.len() {
+            held = true;
+        }
+        at += 1;
+    }
+    held
+}
+
+/// Whether a binding the keymap holds, bound after the binding at `after`,
+/// is among a probe's longer bindings.
+fn longer_after(bindings: &[BindingSeen], longer: &[usize], after: usize) -> (found: bool)
+    ensures
+        found == spec_longer_after(bindings@, longer@, after, longer@.len() as int),
+{
+    let mut at: usize = 0;
+    let mut found = false;
+    while at < longer.len()
+        invariant
+            at <= longer@.len(),
+            found == spec_longer_after(bindings@, longer@, after, at as int),
+        decreases longer.len() - at,
+    {
+        if longer[at] < bindings.len() && longer[at] > after {
+            found = true;
+        }
+        at += 1;
+    }
+    found
+}
+
+/// The first place of a list whose binding is `owner`'s.
+fn first_owned(bindings: &[BindingSeen], list: &[usize], owner: Owner) -> (first: Option<usize>)
+    ensures
+        first == spec_first_owned(bindings@, list@, owner, 0),
+{
+    let mut at: usize = 0;
+    while at < list.len()
+        invariant
+            at <= list@.len(),
+            spec_first_owned(bindings@, list@, owner, at as int) == spec_first_owned(
+                bindings@,
+                list@,
+                owner,
+                0,
+            ),
+        decreases list.len() - at,
+    {
+        if owned_by(bindings, list[at], owner) {
+            return Some(list[at]);
+        }
+        at += 1;
+    }
+    None
+}
+
 /// The ambiguity at a probe.
 fn ambiguous_at(bindings: &[BindingSeen], probe: &Probe, number: usize) -> (finding: Option<
     Finding,
@@ -894,37 +1240,39 @@ fn ambiguous_at(bindings: &[BindingSeen], probe: &Probe, number: usize) -> (find
 {
     let matched = probe.matched.as_slice();
     let longer = probe.longer.as_slice();
-    if !probe.pending || matched.is_empty() || layer_of(bindings, matched[0].binding).is_none() {
+    let extending = probe.extending.as_slice();
+    if matched.is_empty() || layer_of(bindings, matched[0].binding).is_none() {
         return None;
     }
+    let first = matched[0].binding;
+    if !(probe.pending || longer_held(bindings, longer)) {
+        return None;
+    }
+    let flag_only = probe.pending && !longer_after(bindings, longer, first);
     let owner = if match_owned(bindings, matched, Owner::User) || longer_owned(
         bindings,
         longer,
         Owner::User,
-    ) {
+    ) || (flag_only && longer_owned(bindings, extending, Owner::User)) {
         Owner::User
     } else if match_owned(bindings, matched, Owner::Shipped) || longer_owned(
         bindings,
         longer,
         Owner::Shipped,
-    ) {
+    ) || (flag_only && longer_owned(bindings, extending, Owner::Shipped)) {
         Owner::Shipped
     } else {
         return None;
     };
-    let other = if !longer.is_empty() && layer_of(bindings, longer[0]).is_some() {
+    let other = if flag_only {
+        first_owned(bindings, extending, owner)
+    } else if !longer.is_empty() && layer_of(bindings, longer[0]).is_some() {
         Some(longer[0])
     } else {
         None
     };
     Some(
-        Finding {
-            kind: FindingKind::Ambiguous,
-            owner,
-            probe: Some(number),
-            binding: matched[0].binding,
-            other,
-        },
+        Finding { kind: FindingKind::Ambiguous, owner, probe: Some(number), binding: first, other },
     )
 }
 
@@ -994,6 +1342,81 @@ fn handled(probes: &[Probe], place: usize) -> (found: bool)
     found
 }
 
+/// Whether the binding at `place` is among the matches of some probe.
+fn matched_anywhere(probes: &[Probe], place: usize) -> (found: bool)
+    ensures
+        found == spec_matched(probes@, place, probes@.len() as int),
+{
+    let mut number: usize = 0;
+    let mut found = false;
+    while number < probes.len()
+        invariant
+            number <= probes@.len(),
+            found == spec_matched(probes@, place, number as int),
+        decreases probes.len() - number,
+    {
+        let matched = probes[number].matched.as_slice();
+        let mut at: usize = 0;
+        while at < matched.len()
+            invariant
+                number < probes@.len(),
+                matched@ == probes@[number as int].matched@,
+                at <= matched@.len(),
+                found == (spec_matched(probes@, place, number as int) || spec_matched_in(
+                    matched@,
+                    place,
+                    at as int,
+                )),
+            decreases matched.len() - at,
+        {
+            if matched[at].binding == place {
+                found = true;
+            }
+            at += 1;
+        }
+        number += 1;
+    }
+    found
+}
+
+/// Whether the binding at `place` is among the bindings complete for the
+/// sequence of some probe.
+fn complete_anywhere(probes: &[Probe], place: usize) -> (found: bool)
+    ensures
+        found == spec_complete(probes@, place, probes@.len() as int),
+{
+    let mut number: usize = 0;
+    let mut found = false;
+    while number < probes.len()
+        invariant
+            number <= probes@.len(),
+            found == spec_complete(probes@, place, number as int),
+        decreases probes.len() - number,
+    {
+        let complete = probes[number].complete.as_slice();
+        let mut at: usize = 0;
+        while at < complete.len()
+            invariant
+                number < probes@.len(),
+                complete@ == probes@[number as int].complete@,
+                at <= complete@.len(),
+                found == (spec_complete(probes@, place, number as int) || spec_listed(
+                    complete@,
+                    place,
+                    at as int,
+                )),
+            decreases complete.len() - at,
+        {
+            if complete[at] == place {
+                found = true;
+            }
+            at += 1;
+        }
+        number += 1;
+    }
+    found
+}
+
 /// The finding of a binding no view handles.
 fn unhandled_at(bindings: &[BindingSeen], probes: &[Probe], place: usize) -> (finding: Option<
     Finding,
@@ -1001,7 +1424,10 @@ fn unhandled_at(bindings: &[BindingSeen], probes: &[Probe], place: usize) -> (fi
     ensures
         finding == spec_unhandled_at(bindings@, probes@, place as int),
 {
-    if place >= bindings.len() || handled(probes, place) {
+    if place >= bindings.len() || bindings[place].disables || handled(probes, place) {
+        return None;
+    }
+    if complete_anywhere(probes, place) && !matched_anywhere(probes, place) {
         return None;
     }
     if let Some(owner) = owner_of(bindings, place) {
@@ -1156,12 +1582,15 @@ fn probe_findings(
 /// - KT-14: a binding of the user's that wins a probe over a binding that
 ///   is not the user's, with another action, is an override.
 /// - KT-15: a probe whose sequence is complete and also the start of a
-///   longer binding is an ambiguity.
+///   longer binding is an ambiguity, whether the matcher's flag says so or
+///   a longer binding the keymap holds is listed, so whichever of the two
+///   bindings was bound first.
 /// - KT-16: a binding that matches in a stack that holds `Input` is
 ///   reported when its first keystroke is printable, and when it has two
 ///   keystrokes or more.
 /// - KT-17: a binding that matches in no probe with a view that handles its
-///   action is reported.
+///   action is reported, unless it is a `false` or `unbind` entry or is
+///   disabled in every stack it applies in.
 /// - KT-18: the answer holds exactly these findings, probe by probe and
 ///   then the unhandled bindings, and depends on nothing else. A finding
 ///   that only the component library's bindings take part in is not made.
@@ -1330,12 +1759,21 @@ pub proof fn lemma_kt14_an_override_is_a_user_binding_that_wins(
     lemma_override_of(bindings, probes[probe].matched@, 1);
 }
 
-/// KT-15. An ambiguity: a probe has one exactly when the matcher says its
-/// sequence is also the start of a longer binding, its first match is a
-/// binding of the keymap, and one of its matches or longer bindings is
-/// somebody's. The finding is the user's when a binding of the user's is
-/// among them and otherwise that of what kyubi ships; it is shown on the
-/// first match.
+/// KT-15. An ambiguity: a probe has one exactly when its sequence is also
+/// the start of a longer binding, by the matcher's flag or by a longer
+/// binding of the keymap among those listed, its first match is a binding
+/// of the keymap, and one of its matches or longer bindings, or, where the
+/// flag alone shows it, one of the bindings that extend the sequence and
+/// were bound after the first match, is somebody's. The flag alone shows
+/// it when the flag is set and no longer binding the keymap holds was bound
+/// after the first match. The finding is the user's when a binding of the
+/// user's is among them and otherwise that of what kyubi ships; it is shown
+/// on the first match, and names, where the flag alone shows it, the first
+/// binding of the finding's owner that extends the sequence and was bound
+/// after the first match, or none when there is none, and otherwise the
+/// longer binding at the head of `longer` where the keymap holds it, or
+/// none. A binding of `extending` bound before the first match counts for
+/// nothing (amended 2026-12-19, the fourth audit's second finding).
 pub proof fn lemma_kt15_an_ambiguity_is_a_complete_sequence_that_is_a_prefix(
     bindings: Seq<BindingSeen>,
     probes: Seq<Probe>,
@@ -1347,37 +1785,541 @@ pub proof fn lemma_kt15_an_ambiguity_is_a_complete_sequence_that_is_a_prefix(
         ({
             let matched = probes[probe].matched@;
             let longer = probes[probe].longer@;
+            let extending = probes[probe].extending@;
             let site = Site { kind: FindingKind::Ambiguous, probe, at: 0 };
+            let held = exists|at: int|
+                0 <= at < longer.len() && (#[trigger] longer[at]) < bindings.len();
+            let held_after = exists|at: int|
+                0 <= at < longer.len() && (#[trigger] longer[at]) < bindings.len() && matched.len()
+                    > 0 && longer[at] > matched[0].binding;
+            let flag_only = probes[probe].pending && matched.len() > 0 && !held_after;
             let users = (exists|at: int|
                 0 <= at < matched.len() && spec_owner(bindings, (#[trigger] matched[at]).binding)
                     == Some(Owner::User)) || (exists|at: int|
                 0 <= at < longer.len() && spec_owner(bindings, #[trigger] longer[at]) == Some(
                     Owner::User,
-                ));
+                )) || (flag_only && exists|at: int|
+                0 <= at < extending.len() && (#[trigger] extending[at]) > matched[0].binding
+                    && spec_owner(bindings, extending[at]) == Some(Owner::User));
             let shipped = (exists|at: int|
                 0 <= at < matched.len() && spec_owner(bindings, (#[trigger] matched[at]).binding)
                     == Some(Owner::Shipped)) || (exists|at: int|
                 0 <= at < longer.len() && spec_owner(bindings, #[trigger] longer[at]) == Some(
                     Owner::Shipped,
-                ));
-            &&& spec_finding_at(bindings, probes, site) is Some <==> probes[probe].pending
-                && matched.len() > 0 && spec_layer(bindings, matched[0].binding) is Some && (users
-                || shipped)
+                )) || (flag_only && exists|at: int|
+                0 <= at < extending.len() && (#[trigger] extending[at]) > matched[0].binding
+                    && spec_owner(bindings, extending[at]) == Some(Owner::Shipped));
+            let prefix = probes[probe].pending || held;
+            &&& spec_finding_at(bindings, probes, site) is Some <==> prefix && matched.len() > 0
+                && spec_layer(bindings, matched[0].binding) is Some && (users || shipped)
             &&& spec_finding_at(bindings, probes, site) matches Some(finding) ==> {
                 &&& finding.kind is Ambiguous
                 &&& finding.owner is User <==> users
                 &&& finding.probe == Some(probe as usize)
                 &&& finding.binding == matched[0].binding
-                &&& finding.other matches Some(other) ==> longer.len() > 0 && other == longer[0]
+                &&& !flag_only ==> finding.other == (if longer.len() > 0 && longer[0]
+                    < bindings.len() {
+                    Some(longer[0])
+                } else {
+                    None
+                })
+                &&& flag_only ==> (finding.other matches Some(other) ==> exists|at: int|
+                    0 <= at < extending.len() && #[trigger] extending[at] == other && other
+                        > matched[0].binding && spec_owner(bindings, other) == Some(finding.owner)
+                        && forall|earlier: int|
+                        0 <= earlier < at && (#[trigger] extending[earlier]) > matched[0].binding
+                            ==> spec_owner(bindings, extending[earlier]) != Some(finding.owner))
+                &&& flag_only ==> (finding.other is None ==> forall|at: int|
+                    0 <= at < extending.len() && (#[trigger] extending[at]) > matched[0].binding
+                        ==> spec_owner(bindings, extending[at]) != Some(finding.owner))
             }
         }),
 {
     let matched = probes[probe].matched@;
     let longer = probes[probe].longer@;
+    let extending = probes[probe].extending@;
     lemma_match_owned(bindings, matched, Owner::User, matched.len() as int);
     lemma_match_owned(bindings, matched, Owner::Shipped, matched.len() as int);
     lemma_longer_owned(bindings, longer, Owner::User, longer.len() as int);
     lemma_longer_owned(bindings, longer, Owner::Shipped, longer.len() as int);
+    lemma_longer_owned(bindings, extending, Owner::User, extending.len() as int);
+    lemma_longer_owned(bindings, extending, Owner::Shipped, extending.len() as int);
+    lemma_longer_held(bindings, longer, longer.len() as int);
+    if matched.len() > 0 {
+        lemma_longer_after(bindings, longer, matched[0].binding, longer.len() as int);
+    }
+    lemma_first_owned(bindings, extending, Owner::User, 0);
+    lemma_first_owned(bindings, extending, Owner::Shipped, 0);
+}
+
+/// KT-15, in the example of the audit of 2026-12-16 (its KT-2) and its
+/// neighbours: a complete sequence that is also the start of a longer
+/// binding is an ambiguity whichever of the two was bound first. Each probe
+/// is the sequence `g` in one stack of a keymap that binds `g` and `g g`,
+/// both matching there; the keymaps are written out below, in the order
+/// they are bound in.
+///
+/// - Probe 0: kyubi's defaults bind `g g`, then the user's file binds `g`.
+///   GPUI's flag is not set and GPUI runs `g` at once, so `g g` can never
+///   be typed: the user's ambiguity, shown on `g` and naming `g g`.
+/// - Probe 1: the defaults bind `g`, then the user's file binds `g g`. The
+///   flag is set and the one-second timeout is armed: the user's.
+/// - Probe 2: two defaults, `g g` bound before `g`: kyubi's, which the test
+///   of the shipped keymap fails on.
+/// - Probe 3: two defaults; the flag is set and the shell names no longer
+///   binding: kyubi's, naming no other binding.
+/// - Probe 4: `g` starts nothing: none.
+/// - Probe 5: the only longer place is one the keymap does not hold, and
+///   the flag is not set: none.
+/// - Probe 6: both bindings are the component library's: none.
+/// - Probe 7: the component library binds `g g`, then the user's file `g`:
+///   the user's.
+///
+/// Probes 8 and 9 are the sequence `q` (the verus-auditor's first finding,
+/// 2026-12-19): the short `q` (place 0), then the user's file binds
+/// `"q x": false` in a deeper context (place 1) and `"q x"` to an action in
+/// a shallower one (place 2). GPUI's flag is set by place 2, which the
+/// `false` entry disables at its full length, so `longer` is empty and only
+/// `extending` names it.
+///
+/// - Probe 8: `q` is kyubi's default: the user's ambiguity, not kyubi's,
+///   naming the user's `q x`.
+/// - Probe 9: `q` is the component library's: still the user's, naming the
+///   user's `q x`, and not silent.
+///
+/// Probes 10 and 11 are what `extending` does not do (the verus-auditor's
+/// second and fourth findings on the amendment, 2026-12-19):
+///
+/// - Probe 10: kyubi's default `q` (place 0), then the user's file binds
+///   `"q x"` in a shallow context (place 1) and `"q x": false` deeper
+///   (place 2). The later `false` clears the flag and disables `q x` at its
+///   full length, so nothing waits and nothing is unreachable: no finding,
+///   though `extending` names the user's `q x`.
+/// - Probe 11: the component library binds `g` (place 0) and `g g` (place
+///   1), then the user's file binds `"g x"` shallow (place 2) and
+///   `"g x": false` deeper (place 3). The flag is set by the component
+///   library's `g g`, which `longer` names, and the user's `g x` takes no
+///   part: no finding, though `extending` names it.
+///
+/// Probes 12 to 14 are the verus-auditor's on the second amendment
+/// (2026-12-19):
+///
+/// - Probe 12: in one stack, the component library binds `g g` (place 0)
+///   and then `g` (place 1); the user's file binds `"g x": false` deeper
+///   (place 2) and `"g x"` shallower (place 3). `longer` names the
+///   component library's `g g`, but it was bound before `g`, which wins, so
+///   it did not set the flag: the user's `g x` did, which the `false`
+///   disables at its full length. Before the user's entries `g` ran at
+///   once; with them it waits: the user's ambiguity, naming `g x`.
+/// - Probe 13: the component library binds `q` (place 0), a feature module
+///   `"q y": false` deeper (place 1) and `"q y"` shallower (place 2), the
+///   user's file `"q x": false` deeper (place 3) and `"q x"` shallower
+///   (place 4): the user's ambiguity, naming the user's `q x`, not the
+///   module's `q y` before it in `extending`.
+/// - Probe 14: the same keymap without the user's two entries: kyubi's
+///   ambiguity, naming the module's `q y`.
+///
+/// Probes 15 to 18 are a binding of `extending` bound before the winning
+/// match, which GPUI skips when it sets the flag, and the fourth audit's
+/// keymaps with two matches and with two bindings of one owner in
+/// `extending` (2026-12-19):
+///
+/// - Probe 15: the independent test's keymap, in the stack `A > B`: the
+///   user's file binds `"g g"` in `A` (place 0) and `"g g": false` in `B`
+///   (place 1), and then the component library binds `g` (place 2) and
+///   `g g` (place 3), both in `A`. Typing `g` runs the component library's
+///   `g` and waits for its `g g`, which the user's `false` disables at its
+///   full length, as it does the user's own `g g`: `longer` is empty and
+///   `extending` names both. Only the component library's bindings take
+///   part: no finding, though `extending` names the user's dead `g g`.
+/// - Probe 16: two matches. The component library binds `g` shallow (place
+///   0), `g g` (place 1) and `g` deep (place 2); the user's file binds
+///   `"g x": false` deep (place 3) and `"g x"` shallow (place 4). The deep
+///   `g` wins; the component library's `g g`, bound before it, did not set
+///   the flag, the user's `g x` did: the user's ambiguity, shown on the
+///   deep `g` and naming `g x`. Read against the last match (place 0)
+///   instead of the first, the component library's `g g` would count as
+///   bound after it and there would be no finding.
+/// - Probe 17: two bindings of one owner in `extending`. Over the component
+///   library's `q` (place 0) a feature module binds `"q y": false` deeper
+///   (place 1), `"q y"` shallower (place 2), `"q z": false` deeper (place
+///   3) and `"q z"` shallower (place 4): kyubi's ambiguity, naming the first,
+///   `q y`.
+/// - Probe 18: the user's file binds `g g` (place 0); then the component
+///   library binds `"g x": false` deeper (place 1), `g` (place 2) and
+///   `"g x"` shallower (place 3). The component library's `g x` sets the
+///   flag and is disabled at its full length; the user's `g g`, bound
+///   before `g`, is listed in `longer` and can be typed once GPUI waits:
+///   the user's ambiguity, which names no other binding, since the user
+///   has none in `extending` bound after `g` (a reading of 2026-12-19).
+pub proof fn lemma_kt15_a_prefix_is_found_whichever_binding_came_first(probes: Seq<Probe>)
+    requires
+        probes.len() == 19,
+        probes[0].matched@ == seq![Match { binding: 1, depth: 2, handled: true }],
+        !probes[0].pending,
+        probes[0].longer@ == seq![0usize],
+        probes[0].extending@ == seq![0usize],
+        probes[1].matched@ == seq![Match { binding: 0, depth: 2, handled: true }],
+        probes[1].pending,
+        probes[1].longer@ == seq![1usize],
+        probes[1].extending@ == seq![1usize],
+        probes[2].matched@ == seq![Match { binding: 1, depth: 2, handled: true }],
+        !probes[2].pending,
+        probes[2].longer@ == seq![0usize],
+        probes[2].extending@ == seq![0usize],
+        probes[3].matched@ == seq![Match { binding: 1, depth: 2, handled: true }],
+        probes[3].pending,
+        probes[3].longer@ == Seq::<usize>::empty(),
+        probes[3].extending@ == Seq::<usize>::empty(),
+        probes[4].matched@ == seq![Match { binding: 1, depth: 2, handled: true }],
+        !probes[4].pending,
+        probes[4].longer@ == Seq::<usize>::empty(),
+        probes[4].extending@ == Seq::<usize>::empty(),
+        probes[5].matched@ == seq![Match { binding: 1, depth: 2, handled: true }],
+        !probes[5].pending,
+        probes[5].longer@ == seq![7usize],
+        probes[5].extending@ == Seq::<usize>::empty(),
+        probes[6].matched@ == seq![Match { binding: 1, depth: 2, handled: true }],
+        !probes[6].pending,
+        probes[6].longer@ == seq![0usize],
+        probes[6].extending@ == seq![0usize],
+        probes[7].matched@ == seq![Match { binding: 1, depth: 2, handled: true }],
+        !probes[7].pending,
+        probes[7].longer@ == seq![0usize],
+        probes[7].extending@ == seq![0usize],
+        probes[8].matched@ == seq![Match { binding: 0, depth: 3, handled: true }],
+        probes[8].pending,
+        probes[8].longer@ == Seq::<usize>::empty(),
+        probes[8].extending@ == seq![2usize],
+        probes[9] == probes[8],
+        probes[10].matched@ == seq![Match { binding: 0, depth: 3, handled: true }],
+        !probes[10].pending,
+        probes[10].longer@ == Seq::<usize>::empty(),
+        probes[10].extending@ == seq![1usize],
+        probes[11].matched@ == seq![Match { binding: 0, depth: 3, handled: true }],
+        probes[11].pending,
+        probes[11].longer@ == seq![1usize],
+        probes[11].extending@ == seq![1usize, 2usize],
+        probes[12].matched@ == seq![Match { binding: 1, depth: 2, handled: true }],
+        probes[12].pending,
+        probes[12].longer@ == seq![0usize],
+        probes[12].extending@ == seq![0usize, 3usize],
+        probes[13].matched@ == seq![Match { binding: 0, depth: 3, handled: true }],
+        probes[13].pending,
+        probes[13].longer@ == Seq::<usize>::empty(),
+        probes[13].extending@ == seq![2usize, 4usize],
+        probes[14].matched@ == seq![Match { binding: 0, depth: 3, handled: true }],
+        probes[14].pending,
+        probes[14].longer@ == Seq::<usize>::empty(),
+        probes[14].extending@ == seq![2usize],
+        probes[15].matched@ == seq![Match { binding: 2, depth: 1, handled: true }],
+        probes[15].pending,
+        probes[15].longer@ == Seq::<usize>::empty(),
+        probes[15].extending@ == seq![0usize, 3usize],
+        probes[16].matched@ == seq![
+            Match { binding: 2, depth: 2, handled: true },
+            Match { binding: 0, depth: 1, handled: true },
+        ],
+        probes[16].pending,
+        probes[16].longer@ == seq![1usize],
+        probes[16].extending@ == seq![1usize, 4usize],
+        probes[17].matched@ == seq![Match { binding: 0, depth: 1, handled: true }],
+        probes[17].pending,
+        probes[17].longer@ == Seq::<usize>::empty(),
+        probes[17].extending@ == seq![2usize, 4usize],
+        probes[18].matched@ == seq![Match { binding: 2, depth: 1, handled: true }],
+        probes[18].pending,
+        probes[18].longer@ == seq![0usize],
+        probes[18].extending@ == seq![0usize, 3usize],
+    ensures
+        ({
+            let defaults_then_user = seq![
+                BindingSeen { layer: Layer::Defaults, action: 1, disables: false },
+                BindingSeen { layer: Layer::User, action: 2, disables: false },
+            ];
+            let two_defaults = seq![
+                BindingSeen { layer: Layer::Defaults, action: 1, disables: false },
+                BindingSeen { layer: Layer::Defaults, action: 2, disables: false },
+            ];
+            let components = seq![
+                BindingSeen { layer: Layer::Components, action: 1, disables: false },
+                BindingSeen { layer: Layer::Components, action: 2, disables: false },
+            ];
+            let components_then_user = seq![
+                BindingSeen { layer: Layer::Components, action: 1, disables: false },
+                BindingSeen { layer: Layer::User, action: 2, disables: false },
+            ];
+            let default_then_disabled = seq![
+                BindingSeen { layer: Layer::Defaults, action: 1, disables: false },
+                BindingSeen { layer: Layer::User, action: 0, disables: true },
+                BindingSeen { layer: Layer::User, action: 2, disables: false },
+            ];
+            let components_then_disabled = seq![
+                BindingSeen { layer: Layer::Components, action: 1, disables: false },
+                BindingSeen { layer: Layer::User, action: 0, disables: true },
+                BindingSeen { layer: Layer::User, action: 2, disables: false },
+            ];
+            let default_then_cleared = seq![
+                BindingSeen { layer: Layer::Defaults, action: 1, disables: false },
+                BindingSeen { layer: Layer::User, action: 2, disables: false },
+                BindingSeen { layer: Layer::User, action: 0, disables: true },
+            ];
+            let components_then_dead = seq![
+                BindingSeen { layer: Layer::Components, action: 1, disables: false },
+                BindingSeen { layer: Layer::Components, action: 2, disables: false },
+                BindingSeen { layer: Layer::User, action: 3, disables: false },
+                BindingSeen { layer: Layer::User, action: 0, disables: true },
+            ];
+            let components_long_first = seq![
+                BindingSeen { layer: Layer::Components, action: 1, disables: false },
+                BindingSeen { layer: Layer::Components, action: 2, disables: false },
+                BindingSeen { layer: Layer::User, action: 0, disables: true },
+                BindingSeen { layer: Layer::User, action: 3, disables: false },
+            ];
+            let module_then_user = seq![
+                BindingSeen { layer: Layer::Components, action: 1, disables: false },
+                BindingSeen { layer: Layer::Module, action: 0, disables: true },
+                BindingSeen { layer: Layer::Module, action: 2, disables: false },
+                BindingSeen { layer: Layer::User, action: 0, disables: true },
+                BindingSeen { layer: Layer::User, action: 3, disables: false },
+            ];
+            let module_alone = seq![
+                BindingSeen { layer: Layer::Components, action: 1, disables: false },
+                BindingSeen { layer: Layer::Module, action: 0, disables: true },
+                BindingSeen { layer: Layer::Module, action: 2, disables: false },
+            ];
+            let user_dead_before_components = seq![
+                BindingSeen { layer: Layer::User, action: 1, disables: false },
+                BindingSeen { layer: Layer::User, action: 0, disables: true },
+                BindingSeen { layer: Layer::Components, action: 2, disables: false },
+                BindingSeen { layer: Layer::Components, action: 3, disables: false },
+            ];
+            let components_two_depths = seq![
+                BindingSeen { layer: Layer::Components, action: 1, disables: false },
+                BindingSeen { layer: Layer::Components, action: 2, disables: false },
+                BindingSeen { layer: Layer::Components, action: 3, disables: false },
+                BindingSeen { layer: Layer::User, action: 0, disables: true },
+                BindingSeen { layer: Layer::User, action: 4, disables: false },
+            ];
+            let module_two_pairs = seq![
+                BindingSeen { layer: Layer::Components, action: 1, disables: false },
+                BindingSeen { layer: Layer::Module, action: 0, disables: true },
+                BindingSeen { layer: Layer::Module, action: 2, disables: false },
+                BindingSeen { layer: Layer::Module, action: 0, disables: true },
+                BindingSeen { layer: Layer::Module, action: 3, disables: false },
+            ];
+            let user_long_before_components = seq![
+                BindingSeen { layer: Layer::User, action: 1, disables: false },
+                BindingSeen { layer: Layer::Components, action: 0, disables: true },
+                BindingSeen { layer: Layer::Components, action: 2, disables: false },
+                BindingSeen { layer: Layer::Components, action: 3, disables: false },
+            ];
+            &&& spec_finding_at(
+                user_dead_before_components,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 15, at: 0 },
+            ) is None
+            &&& spec_finding_at(
+                components_two_depths,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 16, at: 0 },
+            ) == Some(
+                Finding {
+                    kind: FindingKind::Ambiguous,
+                    owner: Owner::User,
+                    probe: Some(16usize),
+                    binding: 2usize,
+                    other: Some(4usize),
+                },
+            )
+            &&& spec_finding_at(
+                module_two_pairs,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 17, at: 0 },
+            ) == Some(
+                Finding {
+                    kind: FindingKind::Ambiguous,
+                    owner: Owner::Shipped,
+                    probe: Some(17usize),
+                    binding: 0usize,
+                    other: Some(2usize),
+                },
+            )
+            &&& spec_finding_at(
+                user_long_before_components,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 18, at: 0 },
+            ) == Some(
+                Finding {
+                    kind: FindingKind::Ambiguous,
+                    owner: Owner::User,
+                    probe: Some(18usize),
+                    binding: 2usize,
+                    other: None,
+                },
+            )
+            &&& spec_finding_at(
+                components_long_first,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 12, at: 0 },
+            ) == Some(
+                Finding {
+                    kind: FindingKind::Ambiguous,
+                    owner: Owner::User,
+                    probe: Some(12usize),
+                    binding: 1usize,
+                    other: Some(3usize),
+                },
+            )
+            &&& spec_finding_at(
+                module_then_user,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 13, at: 0 },
+            ) == Some(
+                Finding {
+                    kind: FindingKind::Ambiguous,
+                    owner: Owner::User,
+                    probe: Some(13usize),
+                    binding: 0usize,
+                    other: Some(4usize),
+                },
+            )
+            &&& spec_finding_at(
+                module_alone,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 14, at: 0 },
+            ) == Some(
+                Finding {
+                    kind: FindingKind::Ambiguous,
+                    owner: Owner::Shipped,
+                    probe: Some(14usize),
+                    binding: 0usize,
+                    other: Some(2usize),
+                },
+            )
+            &&& spec_finding_at(
+                default_then_disabled,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 8, at: 0 },
+            ) == Some(
+                Finding {
+                    kind: FindingKind::Ambiguous,
+                    owner: Owner::User,
+                    probe: Some(8usize),
+                    binding: 0usize,
+                    other: Some(2usize),
+                },
+            )
+            &&& spec_finding_at(
+                components_then_disabled,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 9, at: 0 },
+            ) == Some(
+                Finding {
+                    kind: FindingKind::Ambiguous,
+                    owner: Owner::User,
+                    probe: Some(9usize),
+                    binding: 0usize,
+                    other: Some(2usize),
+                },
+            )
+            &&& spec_finding_at(
+                default_then_cleared,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 10, at: 0 },
+            ) is None
+            &&& spec_finding_at(
+                components_then_dead,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 11, at: 0 },
+            ) is None
+            &&& spec_finding_at(
+                defaults_then_user,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 0, at: 0 },
+            ) == Some(
+                Finding {
+                    kind: FindingKind::Ambiguous,
+                    owner: Owner::User,
+                    probe: Some(0usize),
+                    binding: 1usize,
+                    other: Some(0usize),
+                },
+            )
+            &&& spec_finding_at(
+                defaults_then_user,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 1, at: 0 },
+            ) == Some(
+                Finding {
+                    kind: FindingKind::Ambiguous,
+                    owner: Owner::User,
+                    probe: Some(1usize),
+                    binding: 0usize,
+                    other: Some(1usize),
+                },
+            )
+            &&& spec_finding_at(
+                two_defaults,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 2, at: 0 },
+            ) == Some(
+                Finding {
+                    kind: FindingKind::Ambiguous,
+                    owner: Owner::Shipped,
+                    probe: Some(2usize),
+                    binding: 1usize,
+                    other: Some(0usize),
+                },
+            )
+            &&& spec_finding_at(
+                two_defaults,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 3, at: 0 },
+            ) == Some(
+                Finding {
+                    kind: FindingKind::Ambiguous,
+                    owner: Owner::Shipped,
+                    probe: Some(3usize),
+                    binding: 1usize,
+                    other: None,
+                },
+            )
+            &&& spec_finding_at(
+                defaults_then_user,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 4, at: 0 },
+            ) is None
+            &&& spec_finding_at(
+                defaults_then_user,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 5, at: 0 },
+            ) is None
+            &&& spec_finding_at(
+                components,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 6, at: 0 },
+            ) is None
+            &&& spec_finding_at(
+                components_then_user,
+                probes,
+                Site { kind: FindingKind::Ambiguous, probe: 7, at: 0 },
+            ) == Some(
+                Finding {
+                    kind: FindingKind::Ambiguous,
+                    owner: Owner::User,
+                    probe: Some(7usize),
+                    binding: 1usize,
+                    other: Some(0usize),
+                },
+            )
+        }),
+{
+    reveal_with_fuel(spec_match_owned, 2);
+    reveal_with_fuel(spec_longer_owned, 3);
+    reveal_with_fuel(spec_longer_held, 2);
+    reveal_with_fuel(spec_longer_after, 2);
+    reveal_with_fuel(spec_first_owned, 3);
 }
 
 /// KT-16. In a text input: the site of a match has a finding of the
@@ -1436,10 +2378,13 @@ pub proof fn lemma_kt16_a_binding_reachable_in_text_is_found(
 }
 
 /// KT-17. A binding no view handles: the site of a binding of the keymap
-/// has a finding exactly when the binding is somebody's and no probe has it
-/// among its matches with a view that handles its action, which holds of a
-/// binding that matches in no probe at all. The finding is of the
-/// binding's owner and is about no one probe.
+/// has a finding exactly when the binding is somebody's, is not a `false`
+/// or `unbind` entry, no probe has it among its matches with a view that
+/// handles its action, and it is not disabled wherever it applies: some
+/// probe has it among its matches, or none has it among the bindings
+/// complete for its sequence. That holds of a binding that applies in no
+/// probe at all. The finding is of the binding's owner and is about no one
+/// probe.
 ///
 /// The keymap holds no more bindings than a `usize` counts, which holds of
 /// every slice, where `bindings@.len() == bindings.len()`. A match and a
@@ -1461,10 +2406,16 @@ pub proof fn lemma_kt17_a_binding_no_view_handles_is_found(
                 0 <= probe < probes.len() && 0 <= at < probes[probe].matched@.len() && (
                 #[trigger] probes[probe].matched@[at]).binding == place
                     && probes[probe].matched@[at].handled;
+            let matched = exists|probe: int, at: int|
+                0 <= probe < probes.len() && 0 <= at < probes[probe].matched@.len() && (
+                #[trigger] probes[probe].matched@[at]).binding == place;
+            let complete = exists|probe: int, at: int|
+                0 <= probe < probes.len() && 0 <= at < probes[probe].complete@.len() && (
+                #[trigger] probes[probe].complete@[at]) == place;
             &&& spec_finding_at(bindings, probes, site) is Some <==> spec_owner(
                 bindings,
                 place as usize,
-            ) is Some && !handled
+            ) is Some && !bindings[place].disables && !handled && (matched || !complete)
             &&& spec_finding_at(bindings, probes, site) matches Some(finding) ==> finding == (
             Finding {
                 kind: FindingKind::Unhandled,
@@ -1476,6 +2427,80 @@ pub proof fn lemma_kt17_a_binding_no_view_handles_is_found(
         }),
 {
     lemma_handled(probes, place as usize, probes.len() as int);
+    lemma_matched(probes, place as usize, probes.len() as int);
+    lemma_complete(probes, place as usize, probes.len() as int);
+}
+
+/// KT-17, in values (the verus-auditor's second finding, 2026-12-19): a
+/// `false` entry and the default it disables make no finding, while a
+/// binding that applies in no stack, and one disabled in one stack but
+/// matched where no view handles it in another, still do. The keymap is
+/// kyubi's default `q` (place 0), the user's `"q": false` (place 1) and a
+/// default `z` whose context names no registered stack (place 2).
+///
+/// - `one`: a single probe, `q` in the stack where the user disabled it:
+///   the default is complete there and the matcher gives no match.
+/// - `two`: that probe, and `q` in a second stack where nothing disables
+///   it and no view handles its action.
+pub proof fn lemma_kt17_a_disabled_binding_is_not_unhandled(one: Seq<Probe>, two: Seq<Probe>)
+    requires
+        one.len() == 1,
+        one[0].matched@ == Seq::<Match>::empty(),
+        one[0].complete@ == seq![0usize],
+        two.len() == 2,
+        two[0] == one[0],
+        two[1].matched@ == seq![Match { binding: 0, depth: 1, handled: false }],
+        two[1].complete@ == seq![0usize],
+    ensures
+        ({
+            let keymap = seq![
+                BindingSeen { layer: Layer::Defaults, action: 1, disables: false },
+                BindingSeen { layer: Layer::User, action: 0, disables: true },
+                BindingSeen { layer: Layer::Defaults, action: 3, disables: false },
+            ];
+            &&& spec_finding_at(
+                keymap,
+                one,
+                Site { kind: FindingKind::Unhandled, probe: 0, at: 0 },
+            ) is None
+            &&& spec_finding_at(
+                keymap,
+                one,
+                Site { kind: FindingKind::Unhandled, probe: 0, at: 1 },
+            ) is None
+            &&& spec_finding_at(keymap, one, Site { kind: FindingKind::Unhandled, probe: 0, at: 2 })
+                == Some(
+                Finding {
+                    kind: FindingKind::Unhandled,
+                    owner: Owner::Shipped,
+                    probe: None,
+                    binding: 2usize,
+                    other: None,
+                },
+            )
+            &&& spec_finding_at(keymap, two, Site { kind: FindingKind::Unhandled, probe: 0, at: 0 })
+                == Some(
+                Finding {
+                    kind: FindingKind::Unhandled,
+                    owner: Owner::Shipped,
+                    probe: None,
+                    binding: 0usize,
+                    other: None,
+                },
+            )
+            &&& spec_finding_at(
+                keymap,
+                two,
+                Site { kind: FindingKind::Unhandled, probe: 0, at: 1 },
+            ) is None
+        }),
+{
+    reveal_with_fuel(spec_handled, 3);
+    reveal_with_fuel(spec_handled_in, 2);
+    reveal_with_fuel(spec_complete, 3);
+    reveal_with_fuel(spec_listed, 2);
+    reveal_with_fuel(spec_matched, 3);
+    reveal_with_fuel(spec_matched_in, 2);
 }
 
 /// KT-18. Exactly the findings of the sites: a finding is in the answer
@@ -1628,6 +2653,123 @@ proof fn lemma_handled(probes: Seq<Probe>, place: usize, upto: int)
     if upto > 0 {
         lemma_handled(probes, place, upto - 1);
         lemma_handled_in(probes[upto - 1].matched@, place, probes[upto - 1].matched@.len() as int);
+    }
+}
+
+/// The binding at `place` is among the first `upto` matches exactly when
+/// some match before `upto` is it.
+proof fn lemma_matched_in(matched: Seq<Match>, place: usize, upto: int)
+    requires
+        0 <= upto <= matched.len(),
+    ensures
+        spec_matched_in(matched, place, upto) <==> exists|at: int|
+            0 <= at < upto && (#[trigger] matched[at]).binding == place,
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_matched_in(matched, place, upto - 1);
+    }
+}
+
+/// The binding at `place` is among the matches of one of the first `upto`
+/// probes exactly when some match of such a probe is it.
+proof fn lemma_matched(probes: Seq<Probe>, place: usize, upto: int)
+    requires
+        0 <= upto <= probes.len(),
+    ensures
+        spec_matched(probes, place, upto) <==> exists|probe: int, at: int|
+            0 <= probe < upto && 0 <= at < probes[probe].matched@.len() && (
+            #[trigger] probes[probe].matched@[at]).binding == place,
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_matched(probes, place, upto - 1);
+        lemma_matched_in(probes[upto - 1].matched@, place, probes[upto - 1].matched@.len() as int);
+    }
+}
+
+/// `place` is one of the first `upto` places of a list exactly when some
+/// place before `upto` is it.
+proof fn lemma_listed(list: Seq<usize>, place: usize, upto: int)
+    requires
+        0 <= upto <= list.len(),
+    ensures
+        spec_listed(list, place, upto) <==> exists|at: int|
+            0 <= at < upto && #[trigger] list[at] == place,
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_listed(list, place, upto - 1);
+    }
+}
+
+/// The binding at `place` is complete for the sequence of one of the first
+/// `upto` probes exactly when some such probe lists it in `complete`.
+proof fn lemma_complete(probes: Seq<Probe>, place: usize, upto: int)
+    requires
+        0 <= upto <= probes.len(),
+    ensures
+        spec_complete(probes, place, upto) <==> exists|probe: int, at: int|
+            0 <= probe < upto && 0 <= at < probes[probe].complete@.len() && (
+            #[trigger] probes[probe].complete@[at]) == place,
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_complete(probes, place, upto - 1);
+        lemma_listed(probes[upto - 1].complete@, place, probes[upto - 1].complete@.len() as int);
+    }
+}
+
+/// One of the first `upto` longer bindings is one the keymap holds exactly
+/// when some longer binding before `upto` is.
+proof fn lemma_longer_held(bindings: Seq<BindingSeen>, longer: Seq<usize>, upto: int)
+    requires
+        0 <= upto <= longer.len(),
+    ensures
+        spec_longer_held(bindings, longer, upto) <==> exists|at: int|
+            0 <= at < upto && (#[trigger] longer[at]) < bindings.len(),
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_longer_held(bindings, longer, upto - 1);
+    }
+}
+
+/// One of the first `upto` longer bindings is one the keymap holds, bound
+/// after the binding at `after`, exactly when some longer binding before
+/// `upto` is.
+proof fn lemma_longer_after(bindings: Seq<BindingSeen>, longer: Seq<usize>, after: usize, upto: int)
+    requires
+        0 <= upto <= longer.len(),
+    ensures
+        spec_longer_after(bindings, longer, after, upto) <==> exists|at: int|
+            0 <= at < upto && (#[trigger] longer[at]) < bindings.len() && longer[at] > after,
+    decreases upto,
+{
+    if upto > 0 {
+        lemma_longer_after(bindings, longer, after, upto - 1);
+    }
+}
+
+/// Where the first place of `owner`'s in a list from `from` on is: one of
+/// `owner`'s, with none of `owner`'s before it from `from` on; and when
+/// there is none, no place from `from` on is `owner`'s.
+proof fn lemma_first_owned(bindings: Seq<BindingSeen>, list: Seq<usize>, owner: Owner, from: int)
+    requires
+        0 <= from,
+    ensures
+        spec_first_owned(bindings, list, owner, from) matches Some(first) ==> exists|at: int|
+            from <= at < list.len() && #[trigger] list[at] == first && spec_owner(bindings, first)
+                == Some(owner) && forall|earlier: int|
+                from <= earlier < at ==> spec_owner(bindings, #[trigger] list[earlier]) != Some(
+                    owner,
+                ),
+        spec_first_owned(bindings, list, owner, from) is None ==> forall|at: int|
+            from <= at < list.len() ==> spec_owner(bindings, #[trigger] list[at]) != Some(owner),
+    decreases list.len() - from,
+{
+    if from < list.len() {
+        lemma_first_owned(bindings, list, owner, from + 1);
     }
 }
 

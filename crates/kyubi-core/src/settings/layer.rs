@@ -10,7 +10,7 @@
 use super::order::SafeOrder;
 use super::value::{Value, ValueModel};
 #[cfg(verus_only)]
-use super::value::{entries_model, is_empty_set};
+use super::value::{entries_model, is_empty_set, same_members};
 use vstd::prelude::*;
 
 verus! {
@@ -535,6 +535,25 @@ impl View for SettingMeta {
             default: self.default@,
         }
     }
+}
+
+/// SR-8, SR-17. Whether a setting's values are sets: its safety order is
+/// `subset` or `superset`, or its merge kind is `union`. The registry gives
+/// these a set type (configuration.md, *Setting metadata*); a `replace` list
+/// without such an order is one value, whose order counts.
+pub open spec fn set_valued(meta: MetaModel) -> bool {
+    meta.order == Some(SafeOrder::Subset) || meta.order == Some(SafeOrder::Superset)
+        || meta.merge is Union
+}
+
+/// SR-8, SR-17. Whether two values of a setting are the same value: equal,
+/// or, for a setting whose values are sets, two lists with the same members,
+/// in any order and with any repeats (S-11).
+pub open spec fn same_value(meta: MetaModel, a: ValueModel, b: ValueModel) -> bool {
+    a == b || (set_valued(meta) && match (a, b) {
+        (ValueModel::List(x), ValueModel::List(y)) => same_members(x, y),
+        _ => false,
+    })
 }
 
 /// Why a layer's value for a setting is ignored (SR-14).
