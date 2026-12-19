@@ -501,6 +501,95 @@ fn a_room_chord_without_a_navigator_is_refused(cx: &mut TestAppContext) {
     assert_eq!(status.as_deref(), Some("Refused: no navigator is open"));
 }
 
+/// The solid colours painted exactly over the element `selector` names.
+fn painted_over(cx: &mut VisualTestContext, selector: &'static str) -> Vec<gpui::Hsla> {
+    let bounds = cx.debug_bounds(selector);
+    assert!(bounds.is_some(), "{selector} is drawn");
+    cx.update(|window, _| {
+        let Some(bounds) = bounds else {
+            return Vec::new();
+        };
+        let want = bounds.scale(window.scale_factor());
+        let near = |a: gpui::ScaledPixels, b: gpui::ScaledPixels| (a.0 - b.0).abs() < 0.5;
+        window
+            .painted_quads()
+            .into_iter()
+            .filter(|q| {
+                near(q.bounds.origin.x, want.origin.x)
+                    && near(q.bounds.origin.y, want.origin.y)
+                    && near(q.bounds.size.width, want.size.width)
+                    && near(q.bounds.size.height, want.size.height)
+            })
+            .filter_map(|q| q.background.as_solid())
+            .collect()
+    })
+}
+
+/// A room's, a subspace's and a space's avatar without an image are their
+/// initials on the hashed colour the core picks by their seed, as a
+/// person's are (D106).
+#[gpui::test]
+fn fallback_avatars_take_the_hashed_colour_of_their_seed(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    // Seeds are whole degrees: three far apart on the wheel.
+    let seeded = |room: u64| match room {
+        1 => Some(0),
+        11 => Some(120),
+        10 => Some(240),
+        _ => None,
+    };
+    workspace.update(cx, |ws, cx| {
+        if let Some(model) = ws.accounts.get_mut(0) {
+            let entry = |mut e: RoomEntry| {
+                if let Some(seed) = seeded(e.room.0) {
+                    e.face.seed = seed;
+                }
+                e
+            };
+            model.rooms = model.rooms.iter().cloned().map(entry).collect();
+            model.tab_rooms = model.tab_rooms.iter().cloned().map(entry).collect();
+            let tab = |mut s: SpaceTab| {
+                if let Some(seed) = seeded(s.space.0) {
+                    s.face.seed = seed;
+                }
+                s
+            };
+            model.strip = model.strip.iter().cloned().map(tab).collect();
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let (want, selectors) = workspace.update(cx, |ws, _| {
+        let p = ws
+            .layout
+            .panels()
+            .into_iter()
+            .find(|p| {
+                ws.panel_kind(*p)
+                    == super::super::PanelKind::View(crate::views::ViewKind::Navigator)
+            })
+            .map_or(0, |p| p.raw());
+        let room = ws.timeline_context(0, RoomKey(1)).raw();
+        let subspace = ws.timeline_context(0, RoomKey(11)).raw();
+        let want = [0, 120, 240].map(|seed| ws.tokens.hashed(seed));
+        let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+        let selectors = [
+            leak(format!("navigator-{p}-avatar-{room}")),
+            leak(format!("navigator-{p}-avatar-{subspace}")),
+            leak(format!("navigator-{p}-space-0")),
+        ];
+        (want, selectors)
+    });
+    let [room, subspace, space] = want;
+    assert!(room != subspace && subspace != space && room != space);
+    for (selector, colour) in selectors.into_iter().zip(want) {
+        let painted = painted_over(cx, selector);
+        assert!(painted.contains(&colour), "{selector}: {painted:?}");
+    }
+}
+
 /// The filter lists the matching rooms flat, once each and from folded
 /// subspaces too; clearing it gives the tree and its folds back.
 #[gpui::test]

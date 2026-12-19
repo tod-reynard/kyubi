@@ -69,9 +69,10 @@ Q362), and their facts were checked on that date.
   **Performance and responsiveness** for DWIM input composition under
   load; batch delete on multi-selected messages (`s`, `x`) queues
   through the **Background tasks view**.
-- **Runtime theming** carries the theme's `user_colors` list used for
-  MXID-hashed sender display names and fallback avatars
-  ([ui-and-keyboard.md](../ui-and-keyboard.md#user-colours)).
+- **Runtime theming** carries the theme's `hashed_colors` list used for
+  hashed sender display names and the fallback avatars of people, rooms
+  and spaces
+  ([ui-and-keyboard.md](../ui-and-keyboard.md#hashed-colours)).
 - **On-device data security** complements the **Privacy dashboard**
   (which can surface key-storage mode, lock strength and full-DB
   encryption status) and depends on **Performance and responsiveness**

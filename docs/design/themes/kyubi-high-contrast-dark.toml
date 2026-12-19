@@ -57,12 +57,13 @@ account_6 = "#D9B5FF"       # purple (>= 9.42:1)
 account_7 = "#FFD56B"       # gold (>= 11.75:1)
 account_8 = "#B9C0FF"       # slate (>= 9.45:1)
 
-[users]
-# 24 evenly-spaced hues (15° HSV steps, OKLCH-balanced) for MXID-hashed sender
-# display names and fallback avatars (docs/ui-and-keyboard.md#user-colours).
+[hashed]
+# 24 evenly-spaced hues (15° HSV steps, OKLCH-balanced) for hashed sender
+# names and the fallback avatars of people, rooms and spaces, by a seed hashed
+# from the Matrix ID (docs/ui-and-keyboard.md#hashed-colours, D106).
 # Every swatch meets >= 10.31:1 on `background`/`surface` and >= 7.20:1 (AAA)
 # across all reading surfaces, enabling coloured sender names in high contrast.
-user_colors = [
+hashed_colors = [
   "#FFB2B2", #   0° carmine rose
   "#FFB69E", #  15° vermilion coral
   "#FFBA75", #  30° terracotta

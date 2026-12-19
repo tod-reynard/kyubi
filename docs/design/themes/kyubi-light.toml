@@ -59,12 +59,13 @@ account_6 = "#7439AE"       # Royal wisteria / purple (>= 5.99:1)
 account_7 = "#805500"       # Burnished ochre / gold (>= 5.47:1)
 account_8 = "#404DC2"       # Deep periwinkle / slate (>= 5.76:1)
 
-[users]
-# 24 evenly-spaced hues (15° HSV steps, OKLCH-balanced) for MXID-hashed sender
-# display names and fallback avatars (docs/ui-and-keyboard.md#user-colours).
+[hashed]
+# 24 evenly-spaced hues (15° HSV steps, OKLCH-balanced) for hashed sender
+# names and the fallback avatars of people, rooms and spaces, by a seed hashed
+# from the Matrix ID (docs/ui-and-keyboard.md#hashed-colours, D106).
 # Every swatch meets >= 5.15:1 on `background`/`surface` and >= 4.98:1 across
 # all reading surfaces (`own_message`, `hover`, `selection`, `mention_highlight`).
-user_colors = [
+hashed_colors = [
   "#9C3535", #   0° carmine rose
   "#993B1C", #  15° vermilion coral
   "#8F4700", #  30° terracotta

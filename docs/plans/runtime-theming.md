@@ -123,11 +123,13 @@ inherits = "kyubi-light"  # optional; built-in or another local theme name
   `hover`, `danger`, `warning`, `success`, `mention_highlight`,
   `unread_badge`, `highlight_badge`, `own_message`, `spoiler`,
   `shield_warning`, `shield_error`, `account_1..account_8`,
-  `user_colors` (list of sender display-name and fallback-avatar
-  swatches; hashed MXIDs map to the nearest entry in `user_colors`, see
-  [ui-and-keyboard.md](../ui-and-keyboard.md#user-colours)),
-  `hint_label_background`, `hint_label_text`), plus optional
-  `bevel_light` and `bevel_dark` defaults.
+  `hashed_colors` (list of swatches for sender display names and the
+  fallback avatars of people, rooms and spaces; hashed IDs map to the
+  nearest entry, see
+  [ui-and-keyboard.md](../ui-and-keyboard.md#hashed-colours); named
+  `user_colors` until D106), `hint_label_background`,
+  `hint_label_text`), plus optional `bevel_light` and `bevel_dark`
+  defaults.
 - Fill-capable surface slots accept **either** a colour string
   (`"#16191F"`) **or** a 2-stop gradient table
   (`{ gradient = 180, from = "#222731", to = "#16191F" }`).

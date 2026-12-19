@@ -725,7 +725,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - the navigator's folds, filter and browsed space kept between runs
     (D32), and the folds of a removed account dropped;
   - the high-contrast themes, with the sender names' rule for them
-    ([User colours](docs/ui-and-keyboard.md#user-colours));
+    ([Hashed colours](docs/ui-and-keyboard.md#hashed-colours));
   - an account's own avatar and name read again when they change, not
     only when it starts.
 
@@ -752,23 +752,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       taskbar on Windows and the start panel draws the mascot as a
       bundled resource, never fetched
       ([D23, D98](docs/architecture.md#decision-records)).
-
-- [ ] One hashed palette for people, rooms, spaces and profiles (the
-      owner, 2026-12-18). The theme's `user_colors`
-      ([User colours](docs/ui-and-keyboard.md#user-colours),
-      `Tokens.users` in `crates/kyubi-ui/src/theme.rs`, chosen by
-      `kyubi_core::theme::user_colour`) colours sender names and
-      people's fallback avatars, while rooms and spaces without an
-      avatar get one fixed surface colour (`avatars.rs`), and the design
-      asks for hue-hashed initials
-      ([docs/design/README.md](docs/design/README.md)). Intended
-      outcome: the field is renamed for what it is (a palette of hashed
-      colours, not the users'), the same core choice colours rooms',
-      spaces' and people's fallback avatars and the profile switcher's
-      background (Q347), and theme files with the old name still load
-      with a diagnostic. Done when a view test finds a room's and a
-      space's fallback avatar coloured from the palette by their seed,
-      and the theme docs and `docs/design/themes/` use the new name.
 
 ## Accessibility
 
@@ -8264,7 +8247,10 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       schema loads TOML/YAML/JSONC themes at runtime with verified core
       clamping and contrast checks, at least two visually distinct
       themes (flat and bevelled/compact) render cleanly in screenshot
-      tests, and invalid theme files fall back safely with diagnostics.
+      tests, and invalid theme files fall back safely with diagnostics,
+      among them one that still names the palette `[users].user_colors`,
+      which loads with a diagnostic naming `[hashed].hashed_colors`
+      ([D106](docs/architecture.md#decision-records)).
 
 - [ ] Exploratory: sandboxed plugin / extension system ("maybe")
       ([plan](docs/plans/plugin-system.md),
@@ -8691,6 +8677,29 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       retired.
 
 ## Done
+
+- [x] One hashed palette for people, rooms, spaces and profiles (the
+      owner, 2026-12-18; done 2026-12-18,
+      [D106](docs/architecture.md#decision-records)). The theme's
+      `user_colors` is `hashed_colors` in a `[hashed]` table, and
+      `Tokens::users` and `Tokens::user` are `Tokens::hashed`
+      (`crates/kyubi-ui/src/theme.rs`); the core's `user_colour`,
+      unchanged, picks by a seed, and a room's or a space's fallback
+      avatar is its initials in `background` on that colour, as a
+      person's (`workspace/avatars.rs`), where it was `link` on
+      `surface_raised`. The view test
+      `fallback_avatars_take_the_hashed_colour_of_their_seed`
+      (`workspace/view_tests/navigator.rs`) gives a room, a subspace and
+      a space seeds far apart and finds each avatar painted with the
+      colour the core picks for it: passed on CI with all 366 `kyubi-ui`
+      tests, `on-ci.yml` run 50405445507, with `ci` run 50405440765 and
+      `a11y-linux` run 50405440830 on the same commit. The theme TOMLs
+      in `docs/design/themes/`, ui-and-keyboard.md ("Hashed colours",
+      the old anchor kept), the design documents, the plans and
+      verification.md section 42 use the new name. Left: the diagnostic
+      for a theme file with the old key joined the runtime-theming item,
+      since no theme-file loader exists; the profile switcher's colour
+      waits on its own item (Q347).
 
 - [x] Audit the dependencies against a written acceptance rule (the
       owner, 2026-12-18; done 2026-12-18). The owner's leaning: accept a

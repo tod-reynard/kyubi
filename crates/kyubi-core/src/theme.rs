@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Theme contrast: which of a theme's colours do not reach the contrast the
 //! design asks of them.
-//! Also which of its user colours a sender gets.
+//! Also which of its hashed colours a sender, a room or a space gets.
 //!
 //! Component 37 of [verification.md](../../../docs/verification.md),
 //! properties BC-1 to BC-5
@@ -19,9 +19,10 @@
 //! floating point.
 //!
 //! Component 42, properties UC-1 to UC-6: [`user_colour`] picks the colour a
-//! sender's name and fallback avatar take from a theme's `user_colors`, the
-//! one whose hue is nearest to the hue the sender's seed asks for
-//! ([ui-and-keyboard.md](../../../docs/ui-and-keyboard.md#user-colours)).
+//! sender's name and fallback avatar take from a theme's `hashed_colors`
+//! (`user_colors` until D106, which gave it rooms' and spaces' fallback
+//! avatars too), the one whose hue is nearest to the hue the seed asks for
+//! ([ui-and-keyboard.md](../../../docs/ui-and-keyboard.md#hashed-colours)).
 //! Hues are in hundredths of a degree, and again nothing is floating point.
 use crate::rich_text::{Rgb, luminance};
 #[cfg(verus_only)]
@@ -640,9 +641,10 @@ fn hue_distance(one: u32, other: u32) -> (distance: u32)
     }
 }
 
-/// Decides which of a theme's `user_colors` a sender gets, as a place in
+/// Decides which of a theme's `hashed_colors` a sender gets, as a place in
 /// `colours`. `seed` is the number the account's actor makes of the sender's
-/// Matrix ID; the ID itself never comes here.
+/// Matrix ID, or of a room's ID for a room or a space; the ID itself never
+/// comes here.
 ///
 /// The actor sends a whole degree, a `seed` below 360, and not the hash it
 /// made, so that no wider hash of a Matrix ID leaves it: many IDs share a

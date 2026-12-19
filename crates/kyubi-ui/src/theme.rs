@@ -86,9 +86,11 @@ pub struct Tokens {
     /// orange, teal, magenta, green, purple, gold and slate, in palette
     /// order (accounts-and-crypto.md, Account markers).
     pub accounts: [Hsla; 8],
-    /// The sender colours, `user_colors`: 24 hues in steps of 15 degrees.
-    /// [`kyubi_core::theme::user_colour`] picks one for a sender.
-    pub users: [Hsla; 24],
+    /// The hashed colours, `hashed_colors` (D106): 24 hues in steps of 15
+    /// degrees. [`kyubi_core::theme::user_colour`] picks one by a seed, for
+    /// a sender's name and the fallback avatar of a person, a room or a
+    /// space.
+    pub hashed: [Hsla; 24],
 }
 
 /// A built-in theme's values, each `0xRRGGBB`.
@@ -100,7 +102,7 @@ struct Values {
     matrix: [u32; 5],
     hints: [u32; 2],
     accounts: [u32; 8],
-    users: [u32; 24],
+    hashed: [u32; 24],
 }
 
 /// `kyubi-light`.
@@ -142,7 +144,7 @@ const LIGHT: Values = Values {
         0x0080_5500,
         0x0040_4dc2,
     ],
-    users: [
+    hashed: [
         0x009c_3535,
         0x0099_3b1c,
         0x008f_4700,
@@ -209,7 +211,7 @@ const DARK: Values = Values {
         0x00e6_b543,
         0x009f_a6ff,
     ],
-    users: [
+    hashed: [
         0x00ed_8a8a,
         0x00ed_8d6d,
         0x00e3_984d,
@@ -294,7 +296,7 @@ impl Tokens {
             hint_label_background,
             hint_label_text,
             accounts: v.accounts.map(hsla),
-            users: v.users.map(hsla),
+            hashed: v.hashed.map(hsla),
         }
     }
 
@@ -307,12 +309,13 @@ impl Tokens {
             .unwrap_or(self.accent)
     }
 
-    /// The colour of the sender whose seed is `seed`: the palette's entry
-    /// the core picks, or plain text when it picks none.
-    pub fn user(&self, seed: u64) -> Hsla {
-        let colours = self.users.map(to_rgb);
+    /// The hashed colour of the person, room or space whose seed is `seed`:
+    /// the palette's entry the core picks, or plain text when it picks
+    /// none.
+    pub fn hashed(&self, seed: u64) -> Hsla {
+        let colours = self.hashed.map(to_rgb);
         kyubi_core::theme::user_colour(seed, &colours)
-            .and_then(|i| self.users.get(i).copied())
+            .and_then(|i| self.hashed.get(i).copied())
             .unwrap_or(self.text)
     }
 }
@@ -443,7 +446,7 @@ mod tests {
     fn names_and_filled_controls_can_be_read() {
         for mode in MODES {
             let t = Tokens::for_mode(mode);
-            for (at, user) in t.users.into_iter().enumerate() {
+            for (at, user) in t.hashed.into_iter().enumerate() {
                 for (on, back) in [
                     ("surface", t.surface),
                     ("selection", t.selection),
@@ -453,7 +456,7 @@ mod tests {
                 ] {
                     assert!(
                         meets(to_rgb(user), to_rgb(back), Need::Text),
-                        "user colour {at} on {on}"
+                        "hashed colour {at} on {on}"
                     );
                 }
             }
@@ -479,8 +482,8 @@ mod tests {
         let [light, dark] = MODES.map(Tokens::for_mode);
         for seed in 0..360 {
             let place = |t: &Tokens| {
-                let colour = t.user(seed);
-                t.users.iter().position(|c| *c == colour)
+                let colour = t.hashed(seed);
+                t.hashed.iter().position(|c| *c == colour)
             };
             let (a, b) = (place(&light), place(&dark));
             let (Some(a), Some(b)) = (a, b) else {

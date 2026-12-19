@@ -461,7 +461,7 @@ impl Workspace {
                     .when(selected, |d| d.bg(t.selection))
                     .child(
                         div()
-                            .text_color(t.user(r.face.seed))
+                            .text_color(t.hashed(r.face.seed))
                             .child(r.sender_name.clone()),
                     )
                     .child(text)

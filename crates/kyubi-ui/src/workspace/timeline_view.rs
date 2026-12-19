@@ -940,7 +940,7 @@ impl Workspace {
                     .truncate()
                     .text_size(scaled(13.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(t.user(r.face.seed))
+                    .text_color(t.hashed(r.face.seed))
                     .child(r.sender_name.clone()),
             )
             .children(
@@ -1065,7 +1065,7 @@ impl Workspace {
                     div()
                         .flex_none()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(t.user(reply.face.seed))
+                        .text_color(t.hashed(reply.face.seed))
                         .child(reply.sender_name.clone()),
                 )
             })

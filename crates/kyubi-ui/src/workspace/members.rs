@@ -1307,7 +1307,7 @@ impl Workspace {
                     .text_size(scaled(12.5))
                     .line_height(scaled(16.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.user(member.face.seed))
+                    .text_color(t.hashed(member.face.seed))
                     .child(name.clone())
             }))
             .child(
@@ -1319,7 +1319,7 @@ impl Workspace {
                     .text_color(if named {
                         t.text_muted
                     } else {
-                        t.user(member.face.seed)
+                        t.hashed(member.face.seed)
                     })
                     .child(member.user_id.clone()),
             );
