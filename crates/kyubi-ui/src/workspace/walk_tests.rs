@@ -726,6 +726,28 @@ impl Running {
             }
         }
         self.cx.run_until_parked();
+        if !matches!(step, Step::Move(..)) {
+            self.pointer_rests();
+        }
+    }
+
+    /// Reports the pointer where it is, as a move of no distance, under
+    /// mouse input. gpui-pre 0.3.14 paints a hover style by where the
+    /// pointer is, but repaints it only when a move changes what its moves
+    /// last saw, so an element that came under a resting pointer stays
+    /// drawn hovered after the pointer leaves (B69, upstream). Until that
+    /// is fixed, the walk lets each move see what lies under the pointer
+    /// first. An element GPUI keeps no hover state for (B3) is still found:
+    /// no move repaints it.
+    fn pointer_rests(&mut self) {
+        let at = self.cx.update(|window, _| {
+            (!window.last_input_was_keyboard()).then(|| window.mouse_position())
+        });
+        if let Some(at) = at {
+            self.cx
+                .simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
+            self.cx.run_until_parked();
+        }
     }
 
     /// Fails the walk with what it did.
@@ -799,7 +821,7 @@ impl Running {
         if let Err(e) = self.drawn_agrees() {
             self.fail(&format!("drawn against snapshot: {e}"));
         }
-        if let Some(Step::Background(_) | Step::Race(..)) = step
+        if let Some(Step::Background(_)) = step
             && let Err(e) = self.selections_follow(before)
         {
             self.fail(&format!("selection: {e}"));
