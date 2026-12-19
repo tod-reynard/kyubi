@@ -1316,3 +1316,19 @@ fn a_press_outside_the_palette_closes_it() {
     act(&mut running, Box::new(crate::actions::Close));
     end(running);
 }
+
+/// B71, as the walk found it: in a new-tab panel moved to the right dock,
+/// a room's name did not give way, so the account marker hung out of its
+/// row, its border crossing the row's edge.
+#[test]
+fn a_new_tab_row_keeps_its_marker_in_a_narrow_dock() {
+    let mut running = Running::start(KeymapPreset::VimLike, 0);
+    act(&mut running, Box::new(crate::actions::NewTab));
+    act(
+        &mut running,
+        Box::new(crate::actions::MoveGroupToRegion {
+            region: crate::actions::RegionArg::Right,
+        }),
+    );
+    end(running);
+}

@@ -1555,3 +1555,72 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the next commit on the branch clears all seven.
 - **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-19, the workspace walk's first findings, bug
+
+- **Check**: `walk_tests::the_workspace_holds_under_a_random_walk`,
+  property (proptest-state-machine), on CI: `on-ci` runs 50482034286 and
+  50483450340 (stale frame), 50486196524 (focus, seeds 1, 8 and 9), and
+  the mutation runs 50527467287 and 50528681723 at 48 cases from seed 1
+  (focus).
+- **Change under test**: `t3/workspace-random-walk-test`, the walk
+  itself, over the workspace as it stood on master.
+- **What failed**: "stale frame": after `OpenAccountManager` from the
+  start panel, 27 quads only in the forced redraw (the window bar's key
+  chip and the status line's hints); "focus rests on panel 2's own
+  handle, and the panel's rule gives its keys to another element" after
+  a press in a new-tab panel; "the focused element is not in the frame
+  drawn" after `hint::Start` twice and a key, and after a press outside
+  the open palette and `secondary-w`.
+- **Cause**: four bugs in the shell, none described before.
+- **Bug**: B66, B67, B68, B70.
+- **Follow-up**: fixed on the branch, each with a regression test that
+  fails without its fix (`on-ci` runs 50525933318 for B66 to B68,
+  50530284156 for B70).
+- **Model**: the code at fault predates the walk; its authors are not
+  recorded here.
+
+### 2026-12-19, the workspace walk's stale-frame check over hover styles, upstream
+
+- **Check**: `walk_tests::the_workspace_holds_under_a_random_walk`,
+  property, `on-ci` run 50525926742, seeds 8 and 12.
+- **Change under test**: `00d9d87f8` on `t3/workspace-random-walk-test`.
+- **What failed**: "stale frame": four or five quads only in the frame
+  drawn, hover fills of navigator rows and of the window bar's palette
+  field under a pointer that had moved off them.
+- **Cause**: `gpui-pre` 0.3.14 paints a hover style by where the pointer
+  is but repaints only when a move finds the hover changed from what
+  earlier moves saw.
+- **Bug**: B69.
+- **Follow-up**: the walk reports a resting pointer after each step
+  (`pointer_rests`); `TODO.md`, "A hover style stays drawn after the
+  pointer leaves".
+- **Model**: none: upstream code.
+
+### 2026-12-19, the workspace walk's judgements, wrong check
+
+- **Check**: `walk_tests::the_workspace_holds_under_a_random_walk` and
+  `paint.rs`'s paint-order check, property, `on-ci` runs 50481016509 to
+  50484802863 and 50486202916 (seed 8), 50525926742 (seed 11).
+- **Change under test**: `dc0633008` to `00d9d87f8` on
+  `t3/workspace-random-walk-test`, the walk's drafts.
+- **What failed**: "paint order: 78 border(s) painted over a fill" where
+  a border and a fill only met at an edge; a palette's divider judged
+  over a chip under the palette; "stale frame" from gpui-base's
+  scrollbar fading in on the wall clock; "save, restore, save gives
+  another file" after the walk's removal left the account's panels open;
+  "MembersUi.panels keeps panel 2, which is a Timeline" for a timeline's
+  member sidebar; "selection: panel 1 had 1:1 selected, which is still
+  listed, and now has 1:2" after a press racing an event, which rightly
+  moved the selection.
+- **Cause**: the checks, not the code: edges that meet are no crossing
+  (a crossing now needs a run of 2 px along the border and the fill's
+  full width across it); a fill hidden by an opaque fill painted between
+  them is not seen; animations were left running (the walk now sets
+  reduced motion); the walk's removal did less than a removal's end does
+  (it now closes the account's panels); member sidebars keep their state
+  by their timeline panel; a selection is judged only after a background
+  event alone, not after a press.
+- **Bug**: none.
+- **Follow-up**: each corrected on the branch before `108f1d73b`.
+- **Model**: `claude-opus-5-5`, in Claude Code.

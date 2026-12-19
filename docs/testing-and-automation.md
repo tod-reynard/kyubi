@@ -514,6 +514,42 @@ shell. Planned machines:
 | `kyubi-settings` store | edits from the UI, edits from outside, file reloads | The value subscribers see equals the core resolver's value over the parsed layers |
 | `kyubi-net` client recipe | network policies, destination classes, stages (onboarding or a running account), URL shapes | The client's route equals the core's egress decision ([D16](architecture.md#decision-records)); `tor`, `tor-external` and `proxy` clients carry exactly one `Proxy::all` and every other client calls `no_proxy()` ([D20](architecture.md#decision-records)); every client sends the User-Agent `matrix-rust-sdk` ([D23](architecture.md#decision-records), [layer 12](#12-what-kyubi-presents-on-the-wire)) |
 
+**The workspace walk, built 2026-12-19** (`kyubi-ui`'s
+`workspace/walk_tests.rs`,
+[family W](bug-ledger.md#checks-the-entries-call-for)). The first
+machine of the table stands as a walk that judges by rules rather than
+against the core: random walks of up to 40 steps over a workspace of two
+fixture accounts whose actors take every command and answer none. Its
+steps are actions (the key map's, with their arguments, and every action
+that builds without them), layout edits taken more often than one action
+among all, key bindings, plain keys, pointer moves and presses at random
+points, turns of the clock, background events (log records, room-list
+reorders, mentions, messages, account states, an account's removal, the
+next call of the log reloader, the clipboard or the secret clipboard
+failing), and an event racing a press or a key in one update. After
+every step it judges: the frame drawn equals the frame a forced full
+redraw draws; nothing is painted over an element but its descendants and
+marked overlays; the focused element is drawn, and focus on a panel's
+own handle is where its rule puts it; every state kept per panel names a
+live panel of its kind; what is drawn agrees with the snapshot; a
+selection follows its entry across a background event; enter in a
+new-tab panel opens the entry last drawn selected; the log filter the
+settings claim is the one running. At its end, save, restore and save
+again gives the same file. The two frame checks are `kyubi-ui`'s
+`paint::checks` (`frame_is_current`, `paint_order`), which any view test
+can call; the paint-order check judges quads alone and its limits are in
+`paint.rs` and `TODO.md`'s item. The test runs a fixed 24 cases from
+proptest seed 1 in every `kyubi-ui` run (about 17 s on a Linux runner,
+2026-12-19); `WALK_CASES` and `SEED` widen it:
+
+```sh
+just gh workflow run on-ci.yml --ref <branch> -f os=linux -f setup=build \
+  -f run='WALK_CASES=200 SEED=7 cargo nextest run --workspace --locked -E "test(the_workspace_holds)"'
+```
+
+A walk's failure prints the steps it took and proptest's shrunk input;
+each real bug it found is a fixed regression test beside it.
+
 Boundary code under D15's exception classes (floating-point pixel
 geometry, text shaping, library parsing: EX-1, EX-2, EX-3 and EX-5 in
 [verification.md](verification.md#exception-classes)) is covered by

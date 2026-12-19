@@ -1865,3 +1865,26 @@ found is answered under I or V, which would have come before it.
   `walk_tests::a_press_outside_the_palette_closes_it`.
 - **Fixed by**: this entry's commit: a press outside the palette closes
   it, as `escape` does, and then acts where it fell.
+
+### B71. 2026-12-19, a new-tab row's account marker hangs out of its row in a narrow dock
+
+- **Found by**: the workspace walk ([W](#checks-the-entries-call-for)),
+  by its paint-order check, with 200 cases from seed 2 (`on-ci` run
+  50530802693, a mutation run whose mutant it does not touch).
+- **Where**: `kyubi-ui::workspace::new_tab` (the rows' layout),
+  unverified shell.
+- **What goes wrong**: a row lays out its kind, the room's name and the
+  account marker in a line, and the name took its full width. In a panel
+  as narrow as the right dock the row could not hold them, and the
+  marker hung past the row's right edge, its border drawn across the
+  edge of the row's selection fill.
+- **Since**: `6c9e4f481` ("Add the new-tab panel: secondary-t and the
+  splits open it").
+- **Would have caught it first**: the paint-order check ("nothing is
+  painted over an element but its descendants and overlays") over random
+  layout moves, as the walk runs it. It exists since this entry's
+  commit.
+- **Regression test**:
+  `walk_tests::a_new_tab_row_keeps_its_marker_in_a_narrow_dock`.
+- **Fixed by**: this entry's commit: the name gives way and is cut
+  short, as the palette's entries are, and the marker keeps its width.
