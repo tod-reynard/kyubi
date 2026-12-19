@@ -151,6 +151,20 @@ impl Workspace {
     }
 }
 
+/// A log record's time as the log view draws it (D108): `HH:MM:SS.mmm` in
+/// this machine's zone, or none when `ms` is outside jiff's calendar.
+pub(super) fn log_time(ms: u64) -> Option<String> {
+    let at = Timestamp::from_millisecond(i64::try_from(ms).ok()?).ok()?;
+    let t = system_zone().to_datetime(at);
+    Some(format!(
+        "{:02}:{:02}:{:02}.{:03}",
+        t.hour(),
+        t.minute(),
+        t.second(),
+        t.millisecond()
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use jiff::tz::{TimeZone, offset};
