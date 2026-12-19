@@ -566,3 +566,18 @@ impl Workspace {
         }
     }
 }
+
+#[cfg(test)]
+impl ManagerUi {
+    /// The panels this keeps state for, by what it keeps, for the
+    /// workspace walk's check that each names a live panel.
+    pub(super) fn panel_keys(&self) -> Vec<(&'static str, Vec<u64>)> {
+        vec![
+            (
+                "ManagerUi.selected",
+                self.selected.keys().copied().collect(),
+            ),
+            ("ManagerUi.dialogs", self.dialogs.keys().copied().collect()),
+        ]
+    }
+}

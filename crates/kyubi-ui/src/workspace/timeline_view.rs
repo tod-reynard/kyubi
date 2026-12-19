@@ -1178,6 +1178,8 @@ impl Workspace {
                     .border_1()
                     .border_color(edge)
                     .bg(back)
+                    .relative()
+                    .child(crate::paint::overlay_mark())
                     .children(buttons),
             )
         })

@@ -713,3 +713,12 @@ impl Workspace {
         Some(FormRef { panel, id: form.id })
     }
 }
+
+#[cfg(test)]
+impl AddForms {
+    /// The panels this keeps state for, by what it keeps, for the
+    /// workspace walk's check that each names a live panel.
+    pub(super) fn panel_keys(&self) -> Vec<(&'static str, Vec<u64>)> {
+        vec![("AddForms.open", self.open.keys().copied().collect())]
+    }
+}

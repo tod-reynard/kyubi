@@ -2922,3 +2922,19 @@ mod tests {
         assert_eq!(ui.kind(1002), None);
     }
 }
+
+#[cfg(test)]
+impl ThreadsUi {
+    /// The panels this keeps state for, by what it keeps, for the
+    /// workspace walk's check that each names a live panel.
+    pub(super) fn panel_keys(&self) -> Vec<(&'static str, Vec<u64>)> {
+        vec![
+            ("ThreadsUi.panels", self.panels.keys().copied().collect()),
+            (
+                "ThreadsUi.composers",
+                self.composers.keys().copied().collect(),
+            ),
+            ("ThreadsUi.shown", self.shown.keys().copied().collect()),
+        ]
+    }
+}

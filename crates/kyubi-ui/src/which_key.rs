@@ -217,6 +217,7 @@ impl Render for WhichKey {
             .aria_label("Pending keys")
             .accessibility_id("kyubi.which_key")
             .absolute()
+            .child(crate::paint::overlay_mark())
             .bottom(px(33.))
             .left(px(12.))
             .right(px(12.))

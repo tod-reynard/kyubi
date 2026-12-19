@@ -1,0 +1,1103 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The workspace walk (family W of `docs/bug-ledger.md`, layer 5 of
+//! `docs/testing-and-automation.md`): random walks over a workspace of two
+//! fixture accounts, judged after every step by rules that hold whatever
+//! the walk did, so that it finds bugs nobody has described.
+//!
+//! A step is an action (any of the key map's, with its arguments, or any
+//! kyubi action that builds without them), a key binding's keystrokes, a
+//! plain key, a pointer move or press at a random point, a turn of the
+//! clock, or a background event: a log record, a room list reordered, a
+//! room's new mention, a new message, an account's state, an account's
+//! removal, or the next call of a fallible dependency failing (the log
+//! filter's reload, the plain and the secret clipboard). An event can also
+//! race a press, both in one update with no frame between them, so that
+//! the press lands on what the last frame drew.
+//!
+//! After every step, the walk judges:
+//!
+//! 1. the frame drawn equals the frame a forced full redraw draws
+//!    ([`paint::frame_is_current`]);
+//! 2. no border is painted over a fill that overhangs its element
+//!    ([`paint::crossings`]);
+//! 3. the focused element was drawn, and focus that rests on a panel's
+//!    own handle is where the panel's focus rule puts it;
+//! 4. every state kept by `PanelId` names a live panel, of the kind that
+//!    state is for;
+//! 5. what is drawn agrees with the snapshot: a panel drawn is the active
+//!    tab of a group that is not collapsed;
+//! 6. a selection follows its entry across a background event that keeps
+//!    the entry listed;
+//! 7. a key that opens a new-tab panel's choice opens the entry the last
+//!    frame showed selected;
+//! 8. the log filter the settings claim is the one running.
+//!
+//! At the end, a save of the workspace, restored and saved again, gives
+//! the same file.
+//!
+//! `WALK_CASES` sets how many walks run (default [`CASES`]); `SEED`
+//! fixes proptest's seed, as for `#[gpui::property_test]`.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+use eyeball_im::VectorDiff;
+use gpui::{
+    Action, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput,
+    TestAppContext, TestDispatcher, VisualTestContext, point, px,
+};
+use kyubi_core::layout::PanelId;
+use kyubi_matrix::account::actor::{
+    AccountEvent, AccountHandle, AccountState, ActorGone, Command, Tab,
+};
+use kyubi_matrix::account::rows::{RoomKey, TimelineRow};
+use kyubi_matrix::account::saved::{Found, Names, SavedId};
+use kyubi_matrix::storage::AcctId;
+use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::schema::FileFormat;
+use kyubi_settings::store::{Options, Settings};
+use proptest::prelude::*;
+use proptest_state_machine::{ReferenceStateMachine, StateMachineTest, prop_state_machine};
+
+use super::drag_tests::entry;
+use super::view_tests::{message_row, model};
+use super::{PanelKind, Workspace};
+use crate::clipboard::{Clipboard, ClipboardError, ClipboardGlobal, Copied};
+use crate::logs::{FieldValue, FilterReload, FilterReloadGlobal, LogRing, LogRingGlobal, Record};
+use crate::paint;
+use crate::secret_clipboard::{SecretClipboard, SecretClipboardGlobal, SecretCopy};
+use crate::settings::SettingsGlobal;
+use crate::snapshot::{ModelSnap, NodeSnap};
+use crate::views::ViewKind;
+
+/// Walks per run, unless `WALK_CASES` says otherwise.
+const CASES: u32 = 24;
+
+/// The most steps in one walk.
+const STEPS: usize = 40;
+
+/// Actions the walk never takes: quitting ends the app the walk runs in.
+const NEVER: &[&str] = &["app::Quit"];
+
+/// The namespaces of actions only kyubi-ui's own tests declare.
+const TEST_ONLY: &[&str] = &["kyubi_test::", "kyubi_probe::", "polls::Create"];
+
+/// Plain keys a walk presses, beside the key map's bindings.
+const KEYS: &[&str] = &[
+    "enter",
+    "escape",
+    "tab",
+    "shift-tab",
+    "up",
+    "down",
+    "left",
+    "right",
+    "backspace",
+    "space",
+    "a",
+    "j",
+    "k",
+    "g",
+    "1",
+    "2",
+];
+
+/// A fallible dependency whose next call the walk makes fail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Dependency {
+    /// The log filter's reload.
+    Reload,
+    /// The plain clipboard.
+    Clipboard,
+    /// The secret clipboard.
+    SecretClipboard,
+}
+
+/// Something that happens between two inputs, not caused by the user.
+#[derive(Clone, Debug)]
+enum Event {
+    /// A log record is stored.
+    Record,
+    /// An account's first room moves to the end of its list, as a new
+    /// message moves a room in the SDK's order.
+    Reorder(usize),
+    /// A room gains an unread mention.
+    Mention(usize, u64),
+    /// A message arrives at the end of a room's timeline.
+    Message(usize, u64),
+    /// An account's state changes.
+    State(usize, u8),
+    /// An account is removed.
+    Remove(usize),
+    /// The next call of a dependency fails.
+    Fail(Dependency),
+}
+
+/// One step of a walk. Points are in thousandths of the window's size;
+/// actions and bindings index the lists the window offers, modulo their
+/// length.
+#[derive(Clone, Debug)]
+enum Step {
+    Action(u16),
+    Binding(u16),
+    Key(&'static str),
+    Move(u16, u16),
+    Press(u16, u16),
+    Clock(u16),
+    Background(Event),
+    /// An event and a press in one update, with no frame between them.
+    Race(Event, u16, u16),
+}
+
+/// What the reference model tracks: which accounts were removed, so that
+/// an account is removed at most once and one always stays.
+#[derive(Clone, Debug, Default)]
+struct Model {
+    removed: [bool; 2],
+}
+
+struct Walk;
+
+fn event() -> impl Strategy<Value = Event> {
+    prop_oneof![
+        3 => Just(Event::Record),
+        2 => (0..2usize).prop_map(Event::Reorder),
+        2 => (0..2usize, 1..=3u64).prop_map(|(a, r)| Event::Mention(a, r)),
+        2 => (0..2usize, 1..=2u64).prop_map(|(a, r)| Event::Message(a, r)),
+        1 => (0..2usize, 0..3u8).prop_map(|(a, s)| Event::State(a, s)),
+        1 => (0..2usize).prop_map(Event::Remove),
+        2 => prop_oneof![
+            Just(Dependency::Reload),
+            Just(Dependency::Clipboard),
+            Just(Dependency::SecretClipboard)
+        ]
+        .prop_map(Event::Fail),
+    ]
+}
+
+impl ReferenceStateMachine for Walk {
+    type State = Model;
+    type Transition = Step;
+
+    fn init_state() -> BoxedStrategy<Model> {
+        Just(Model::default()).boxed()
+    }
+
+    fn transitions(_: &Model) -> BoxedStrategy<Step> {
+        let at = || (0..1000u16, 0..1000u16);
+        prop_oneof![
+            6 => any::<u16>().prop_map(Step::Action),
+            4 => any::<u16>().prop_map(Step::Binding),
+            3 => proptest::sample::select(KEYS).prop_map(Step::Key),
+            3 => at().prop_map(|(x, y)| Step::Move(x, y)),
+            2 => at().prop_map(|(x, y)| Step::Press(x, y)),
+            1 => (0..2000u16).prop_map(Step::Clock),
+            4 => event().prop_map(Step::Background),
+            1 => (event(), at()).prop_map(|(e, (x, y))| Step::Race(e, x, y)),
+        ]
+        .boxed()
+    }
+
+    fn preconditions(state: &Model, step: &Step) -> bool {
+        match step {
+            Step::Background(Event::Remove(a)) | Step::Race(Event::Remove(a), ..) => {
+                !state.removed[*a] && !state.removed[1 - *a]
+            }
+            _ => true,
+        }
+    }
+
+    fn apply(mut state: Model, step: &Step) -> Model {
+        if let Step::Background(Event::Remove(a)) | Step::Race(Event::Remove(a), ..) = step {
+            state.removed[*a] = true;
+        }
+        state
+    }
+}
+
+/// An account's actor that takes every command and answers none: what the
+/// walk judges is the window, not an account.
+struct Quiet {
+    acct: AcctId,
+}
+
+impl AccountHandle for Quiet {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, _command: Command) -> Result<(), ActorGone> {
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// The fallible dependencies, each failing its next call when told.
+#[derive(Default)]
+struct Faults {
+    reload: Cell<bool>,
+    clipboard: Cell<bool>,
+    secret: Cell<bool>,
+}
+
+/// The log filter's reload: it keeps what is running.
+struct Reloader {
+    faults: Rc<Faults>,
+    running: RefCell<String>,
+    started: String,
+}
+
+impl FilterReload for Reloader {
+    fn check(&self, directives: &str) -> Result<(), String> {
+        if directives.contains('!') {
+            Err("not a filter".to_owned())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn reload(&self, directives: &str) -> Result<(), String> {
+        if self.faults.reload.take() {
+            return Err("the reload failed".to_owned());
+        }
+        directives.clone_into(&mut self.running.borrow_mut());
+        Ok(())
+    }
+
+    fn started_with(&self) -> String {
+        self.started.clone()
+    }
+}
+
+/// The plain clipboard: it keeps what it is given.
+struct Plain {
+    faults: Rc<Faults>,
+    held: RefCell<Option<String>>,
+}
+
+impl Clipboard for Plain {
+    fn copy(&self, text: &str, _cx: &mut gpui::App) -> Result<Copied, ClipboardError> {
+        if self.faults.clipboard.take() {
+            return Err(ClipboardError::Os);
+        }
+        *self.held.borrow_mut() = Some(text.to_owned());
+        Ok(Copied::Made)
+    }
+}
+
+/// The secret clipboard: it keeps what it is given, marked.
+struct Secret {
+    faults: Rc<Faults>,
+    held: RefCell<Option<String>>,
+    copies: Cell<u64>,
+}
+
+impl SecretClipboard for Secret {
+    fn copy(&self, text: &str) -> Result<SecretCopy, ClipboardError> {
+        if self.faults.secret.take() {
+            return Err(ClipboardError::Os);
+        }
+        *self.held.borrow_mut() = Some(text.to_owned());
+        self.copies.set(self.copies.get() + 1);
+        Ok(SecretCopy::new(self.copies.get()))
+    }
+
+    fn clear_if_current(&self, copy: SecretCopy) -> Result<bool, ClipboardError> {
+        if self.faults.secret.take() {
+            return Err(ClipboardError::Os);
+        }
+        let current = copy == SecretCopy::new(self.copies.get());
+        if current {
+            *self.held.borrow_mut() = None;
+        }
+        Ok(current)
+    }
+}
+
+/// A walk in progress: the window, what it offers, the fakes, and what
+/// the last frame showed.
+struct Running {
+    cx: VisualTestContext,
+    app: TestAppContext,
+    workspace: Entity<Workspace>,
+    actions: Vec<Box<dyn Action>>,
+    /// Each binding's keystrokes and the name of its action.
+    bindings: Vec<(String, &'static str)>,
+    faults: Rc<Faults>,
+    reloader: Rc<Reloader>,
+    ring: LogRing,
+    next_row: u64,
+    done: Vec<String>,
+}
+
+impl fmt::Debug for Running {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Running").field("done", &self.done).finish()
+    }
+}
+
+/// Rooms 1 to 3 of each account, in its list and in its outside tab, with
+/// messages in rooms 1 and 2.
+fn fill(account: &mut crate::accounts::AccountModel) {
+    account.rooms.clear();
+    account.tab_rooms.clear();
+    account.tab_rooms_for = Some(Tab::Outside);
+    for key in 1..=3 {
+        account.rooms.push_back(entry(key, false));
+        account.tab_rooms.push_back(entry(key, false));
+    }
+    for key in 1..=2 {
+        let rows = [1, 2].map(|row| message_row(row, false));
+        account
+            .timelines
+            .insert(RoomKey(key), rows.into_iter().collect());
+    }
+}
+
+/// A settings store of its own, in a directory of its own.
+fn settings(case: u64) -> Settings {
+    let dir = std::env::temp_dir().join(format!("kyubi-walk-{}-{case}", std::process::id()));
+    let _clean = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("machine")).expect("the config directory");
+    std::fs::write(dir.join("settings.jsonc"), "{}").expect("the user file");
+    Settings::load(Options {
+        config: dir.clone(),
+        machine_policy: Some(dir.join("machine")),
+        env: kyubi_core::network::EnvFindings {
+            whonix_workstation_file: false,
+            whonix_marker_file: false,
+            tails_version_file: false,
+            tor_socks_vars: false,
+        },
+        new_file_format: FileFormat::Jsonc,
+    })
+    .expect("the settings load")
+}
+
+thread_local! {
+    static CASE: Cell<u64> = const { Cell::new(0) };
+}
+
+/// A record of the walk, at `level`, in no account's span.
+fn record(n: u64) -> Record {
+    let level = ["info", "warn", "error", "debug"][usize::try_from(n % 4).unwrap_or(0)];
+    Record {
+        seq: 0,
+        time_ms: 1_766_000_000_000 + n,
+        level,
+        target: "kyubi_walk".to_owned(),
+        name: "walk.step".to_owned(),
+        spans: Vec::new(),
+        fields: vec![("n".to_owned(), FieldValue::Uint(n))],
+    }
+}
+
+impl Running {
+    fn start() -> Self {
+        let case = CASE.with(|c| {
+            c.set(c.get() + 1);
+            c.get()
+        });
+        let app = TestAppContext::build(TestDispatcher::new(case), None);
+        let faults = Rc::new(Faults::default());
+        let ring = LogRing::default();
+        let mut app_cx = app.clone();
+        app_cx.update(|cx| cx.set_global(SettingsGlobal(settings(case))));
+        // What the run starts with is what the settings resolve to, as in
+        // a session started without a flag (D34).
+        let started = app_cx
+            .update(|cx| Workspace::resolved_log_filter(cx))
+            .expect("the log filter resolves");
+        let reloader = Rc::new(Reloader {
+            faults: Rc::clone(&faults),
+            running: RefCell::new(started.clone()),
+            started,
+        });
+        let plain: Rc<dyn Clipboard> = Rc::new(Plain {
+            faults: Rc::clone(&faults),
+            held: RefCell::default(),
+        });
+        let secret: Rc<dyn SecretClipboard> = Rc::new(Secret {
+            faults: Rc::clone(&faults),
+            held: RefCell::default(),
+            copies: Cell::new(0),
+        });
+        let reload: Rc<dyn FilterReload> = Rc::<Reloader>::clone(&reloader);
+        let preset = if case % 2 == 0 {
+            KeymapPreset::Kyubi
+        } else {
+            KeymapPreset::VimLike
+        };
+        app_cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::keymap::bind_preset(cx, preset);
+            cx.set_global(FilterReloadGlobal(reload));
+            cx.set_global(ClipboardGlobal(plain));
+            cx.set_global(SecretClipboardGlobal(secret));
+            cx.set_global(LogRingGlobal(ring.clone()));
+        });
+        let (workspace, handle) = {
+            let (workspace, cx) = app_cx.add_window_view(Workspace::new);
+            let handle = cx.update(|window, _| window.window_handle());
+            (workspace, handle)
+        };
+        let mut cx = VisualTestContext::from_window(handle, &app_cx);
+        workspace.update(&mut cx, |ws, cx| {
+            for order in 0..2 {
+                let handle: Arc<dyn AccountHandle> = Arc::new(Quiet {
+                    acct: AcctId::new_random(),
+                });
+                let mut account = model(handle, order);
+                fill(&mut account);
+                ws.accounts.push(account);
+            }
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let (actions, bindings) = cx.update(|_, cx| {
+            let mut actions: Vec<Box<dyn Action>> = Vec::new();
+            let mut bindings = Vec::new();
+            let os = cx.platform_info().os;
+            for binding in cx.key_bindings().borrow().bindings() {
+                actions.push(binding.action().boxed_clone());
+                let keys: Vec<String> =
+                    binding.keystrokes().iter().map(|k| k.unparse(os)).collect();
+                bindings.push((keys.join(" "), binding.action().name()));
+            }
+            let mut names: Vec<&'static str> = cx.all_action_names().to_vec();
+            names.sort_unstable();
+            for name in names {
+                if let Ok(action) = cx.build_action(name, None) {
+                    actions.push(action);
+                }
+            }
+            actions.retain(|a| {
+                let name = a.name();
+                !NEVER.contains(&name)
+                    && !TEST_ONLY
+                        .iter()
+                        .any(|t| name == *t || (t.ends_with("::") && name.starts_with(t)))
+            });
+            bindings.sort_unstable();
+            bindings.dedup();
+            (actions, bindings)
+        });
+        let mut running = Self {
+            cx,
+            app,
+            workspace,
+            actions,
+            bindings,
+            faults,
+            reloader,
+            ring,
+            next_row: 100,
+            done: Vec::new(),
+        };
+        running.judge(&Before::default(), None);
+        running
+    }
+
+    /// The window's size.
+    fn size(&mut self) -> (f32, f32) {
+        self.cx.update(|window, _| {
+            let size = window.viewport_size();
+            (f32::from(size.width), f32::from(size.height))
+        })
+    }
+
+    /// The point at thousandths `(x, y)` of the window.
+    fn point(&mut self, x: u16, y: u16) -> gpui::Point<gpui::Pixels> {
+        let (w, h) = self.size();
+        point(px(w * f32::from(x) / 1000.), px(h * f32::from(y) / 1000.))
+    }
+
+    /// Applies `event` inside an update of the workspace.
+    fn happen(&mut self, event: &Event, ws: &mut Workspace, cx: &mut gpui::Context<'_, Workspace>) {
+        match *event {
+            Event::Record => {
+                self.next_row += 1;
+                self.ring.push(record(self.next_row));
+            }
+            Event::Reorder(a) => {
+                let Some(first) = ws.accounts.get(a).and_then(|m| m.rooms.front().cloned()) else {
+                    return;
+                };
+                ws.account_event(
+                    a,
+                    AccountEvent::Rooms(vec![
+                        VectorDiff::PopFront,
+                        VectorDiff::PushBack { value: first },
+                    ]),
+                    cx,
+                );
+            }
+            Event::Mention(a, room) => {
+                let Some((at, mut entry)) = ws.accounts.get(a).and_then(|m| {
+                    m.rooms
+                        .iter()
+                        .position(|r| r.room == RoomKey(room))
+                        .and_then(|at| m.rooms.get(at).map(|r| (at, r.clone())))
+                }) else {
+                    return;
+                };
+                entry.highlights += 1;
+                entry.notifications += 1;
+                ws.account_event(
+                    a,
+                    AccountEvent::Rooms(vec![VectorDiff::Set {
+                        index: at,
+                        value: entry,
+                    }]),
+                    cx,
+                );
+            }
+            Event::Message(a, room) => {
+                if ws.accounts.get(a).is_none_or(|m| m.removed) {
+                    return;
+                }
+                self.next_row += 1;
+                let row: TimelineRow = message_row(self.next_row, false);
+                ws.account_event(
+                    a,
+                    AccountEvent::Timeline {
+                        room: RoomKey(room),
+                        diffs: vec![VectorDiff::PushBack { value: row }],
+                        carried: Vec::new(),
+                    },
+                    cx,
+                );
+            }
+            Event::State(a, s) => {
+                let state = match s {
+                    0 => AccountState::Syncing,
+                    1 => AccountState::Offline,
+                    _ => AccountState::Error,
+                };
+                if ws.accounts.get(a).is_none_or(|m| m.removed) {
+                    return;
+                }
+                ws.account_event(a, AccountEvent::State(state), cx);
+            }
+            Event::Remove(a) => ws.account_removed(a, cx),
+            Event::Fail(Dependency::Reload) => self.faults.reload.set(true),
+            Event::Fail(Dependency::Clipboard) => self.faults.clipboard.set(true),
+            Event::Fail(Dependency::SecretClipboard) => self.faults.secret.set(true),
+        }
+    }
+
+    /// Applies `event` alone.
+    fn background(&mut self, event: &Event) {
+        let workspace = self.workspace.clone();
+        let mut cx = self.cx.clone();
+        workspace.update(&mut cx, |ws, cx| self.happen(event, ws, cx));
+        self.cx.run_until_parked();
+    }
+
+    /// Takes one step.
+    fn step(&mut self, step: &Step) {
+        match step {
+            Step::Action(i) => {
+                if self.actions.is_empty() {
+                    return;
+                }
+                let action = self.actions[usize::from(*i) % self.actions.len()].boxed_clone();
+                self.done.push(format!("action {}", action.name()));
+                self.cx
+                    .update(|window, cx| window.dispatch_action(action, cx));
+            }
+            Step::Binding(i) => {
+                if self.bindings.is_empty() {
+                    return;
+                }
+                let (keys, _) = self.bindings[usize::from(*i) % self.bindings.len()].clone();
+                self.done.push(format!("keys {keys}"));
+                self.cx.simulate_keystrokes(&keys);
+            }
+            Step::Key(key) => {
+                self.done.push(format!("key {key}"));
+                self.cx.simulate_keystrokes(key);
+            }
+            Step::Move(x, y) => {
+                let at = self.point(*x, *y);
+                self.done.push(format!("move {at:?}"));
+                self.cx
+                    .simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
+            }
+            Step::Press(x, y) => {
+                let at = self.point(*x, *y);
+                self.done.push(format!("press {at:?}"));
+                self.cx.simulate_click(at, Modifiers::default());
+            }
+            Step::Clock(ms) => {
+                self.done.push(format!("clock {ms} ms"));
+                self.cx
+                    .background_executor
+                    .advance_clock(Duration::from_millis(u64::from(*ms)));
+            }
+            Step::Background(event) => {
+                self.done.push(format!("event {event:?}"));
+                self.background(event);
+            }
+            Step::Race(event, x, y) => {
+                let at = self.point(*x, *y);
+                self.done
+                    .push(format!("event {event:?} racing a press at {at:?}"));
+                let workspace = self.workspace.clone();
+                let event = event.clone();
+                let mut cx = self.cx.clone();
+                cx.update(|window, app| {
+                    workspace.update(app, |ws, cx| self.happen(&event, ws, cx));
+                    let down = MouseDownEvent {
+                        button: MouseButton::Left,
+                        position: at,
+                        click_count: 1,
+                        ..MouseDownEvent::default()
+                    };
+                    let up = MouseUpEvent {
+                        button: MouseButton::Left,
+                        position: at,
+                        click_count: 1,
+                        ..MouseUpEvent::default()
+                    };
+                    let _down = window.dispatch_event(PlatformInput::MouseDown(down), app);
+                    let _up = window.dispatch_event(PlatformInput::MouseUp(up), app);
+                });
+            }
+        }
+        self.cx.run_until_parked();
+    }
+
+    /// Fails the walk with what it did.
+    fn fail(&self, what: &str) -> ! {
+        let steps: Vec<String> = self
+            .done
+            .iter()
+            .enumerate()
+            .map(|(i, s)| format!("  {}. {s}", i + 1))
+            .collect();
+        panic!("{what}\nafter the steps:\n{}", steps.join("\n"));
+    }
+
+    /// What a step's judgement compares with: the state before it.
+    fn before(&mut self) -> Before {
+        let workspace = self.workspace.clone();
+        self.cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            let mut selections = HashMap::new();
+            let mut new_tab = None;
+            let focused = ws.layout.focused_panel();
+            for panel in ws.layout.panels() {
+                match ws.panel_model(panel, cx) {
+                    Some(ModelSnap::NewTab {
+                        entries, selected, ..
+                    }) => {
+                        let chosen = selected.and_then(|i| entries.get(i)).cloned();
+                        if let Some(chosen) = &chosen {
+                            let all = entries.iter().map(offer).collect();
+                            selections.insert(panel.raw(), (offer(chosen), all));
+                        }
+                        if panel == focused {
+                            new_tab = Some((panel.raw(), chosen));
+                        }
+                    }
+                    Some(ModelSnap::Navigator { entries, .. }) => {
+                        if let Some(e) = entries.iter().find(|e| e.selected) {
+                            let all = entries
+                                .iter()
+                                .map(|e| format!("{}:{}", e.account, e.room))
+                                .collect();
+                            selections
+                                .insert(panel.raw(), (format!("{}:{}", e.account, e.room), all));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Before {
+                panels: ws.layout.panels().iter().map(PanelId::raw).collect(),
+                selections,
+                new_tab,
+            }
+        })
+    }
+
+    /// Judges the state after a step.
+    fn judge(&mut self, before: &Before, step: Option<&Step>) {
+        if let Err(e) = paint::frame_is_current(&mut self.cx) {
+            self.fail(&format!("stale frame: {e}"));
+        }
+        if let Err(e) = paint::paint_order(&mut self.cx) {
+            self.fail(&format!("paint order: {e}"));
+        }
+        if let Err(e) = self.focus() {
+            self.fail(&format!("focus: {e}"));
+        }
+        if let Err(e) = self.panel_state() {
+            self.fail(&format!("per-panel state: {e}"));
+        }
+        if let Err(e) = self.drawn_agrees() {
+            self.fail(&format!("drawn against snapshot: {e}"));
+        }
+        if let Some(Step::Background(_) | Step::Race(..)) = step
+            && let Err(e) = self.selections_follow(before)
+        {
+            self.fail(&format!("selection: {e}"));
+        }
+        if step.is_some_and(|s| self.confirms(s))
+            && let Err(e) = self.opened_as_shown(before)
+        {
+            self.fail(&format!("key on a new tab: {e}"));
+        }
+        if let Err(e) = self.claims() {
+            self.fail(&format!("claims: {e}"));
+        }
+    }
+
+    /// Whether `step` is a confirm: enter, or `palette::Confirm`, which a
+    /// new-tab panel opens its selected entry by.
+    fn confirms(&self, step: &Step) -> bool {
+        const CONFIRM: &str = "palette::Confirm";
+        match step {
+            Step::Key(key) => *key == "enter",
+            Step::Action(i) => {
+                !self.actions.is_empty()
+                    && self.actions[usize::from(*i) % self.actions.len()].name() == CONFIRM
+            }
+            Step::Binding(i) => {
+                !self.bindings.is_empty()
+                    && self.bindings[usize::from(*i) % self.bindings.len()].1 == CONFIRM
+            }
+            _ => false,
+        }
+    }
+
+    /// The focused element was drawn; focus on a panel's own handle is
+    /// where the panel's focus rule puts it.
+    fn focus(&mut self) -> Result<(), String> {
+        let workspace = self.workspace.clone();
+        self.cx.update(|window, cx| {
+            let Some(focused) = window.focused(cx) else {
+                return Ok(());
+            };
+            if !focused.is_rendered(window) {
+                return Err("the focused element is not in the frame drawn".to_owned());
+            }
+            let resting = workspace
+                .read(cx)
+                .focus_handles
+                .iter()
+                .find(|(_, h)| **h == focused)
+                .map(|(p, _)| *p);
+            let Some(raw) = resting else {
+                return Ok(());
+            };
+            let panel = workspace
+                .read(cx)
+                .layout
+                .panels()
+                .into_iter()
+                .find(|p| p.raw() == raw);
+            let Some(panel) = panel else {
+                return Err(format!("focus rests on closed panel {raw}'s handle"));
+            };
+            let target = workspace.update(cx, |ws, cx| ws.focus_target(panel, cx));
+            if target == focused {
+                Ok(())
+            } else {
+                Err(format!(
+                    "focus rests on panel {raw}'s own handle, and the panel's rule \
+                     gives its keys to another element"
+                ))
+            }
+        })
+    }
+
+    /// Every state kept by `PanelId` names a live panel, of its kind.
+    fn panel_state(&mut self) -> Result<(), String> {
+        let workspace = self.workspace.clone();
+        self.cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            let kinds: HashMap<u64, PanelKind> = ws
+                .layout
+                .panels()
+                .into_iter()
+                .map(|p| (p.raw(), ws.panel_kind(p)))
+                .collect();
+            for (what, keys) in ws.panel_state() {
+                for key in keys {
+                    let Some(kind) = kinds.get(&key) else {
+                        return Err(format!("{what} keeps panel {key}, which is closed"));
+                    };
+                    if !kind_fits(what, *kind) {
+                        return Err(format!("{what} keeps panel {key}, which is a {kind:?}"));
+                    }
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// A panel drawn is the active tab of a group that is not collapsed.
+    fn drawn_agrees(&mut self) -> Result<(), String> {
+        let workspace = self.workspace.clone();
+        self.cx.update(|window, cx| {
+            let ws = workspace.read(cx);
+            let snap = ws.snapshot(cx);
+            let mut shown = HashSet::new();
+            for region in &snap.regions {
+                if let Some(tree) = &region.tree {
+                    active_tabs(tree, &mut shown);
+                }
+            }
+            for (raw, handle) in &ws.focus_handles {
+                if handle.is_rendered(window) && !shown.contains(raw) {
+                    return Err(format!(
+                        "panel {raw} is drawn, and the snapshot has it behind another tab \
+                         or in a collapsed group"
+                    ));
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// A selection follows its entry across a background event, while the
+    /// entry stays listed.
+    fn selections_follow(&mut self, before: &Before) -> Result<(), String> {
+        let after = self.before();
+        for (panel, (chosen, _)) in &before.selections {
+            let Some((now, listed)) = after.selections.get(panel) else {
+                continue;
+            };
+            if now != chosen && listed.contains(chosen) {
+                return Err(format!(
+                    "panel {panel} had {chosen} selected, which is still listed, and now \
+                     has {now}"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// A key that replaced a new-tab panel with a room opened the entry the
+    /// last frame showed selected.
+    fn opened_as_shown(&mut self, before: &Before) -> Result<(), String> {
+        let Some((panel, chosen)) = &before.new_tab else {
+            return Ok(());
+        };
+        let workspace = self.workspace.clone();
+        self.cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            let focused = ws.layout.focused_panel();
+            let still = ws.layout.panels().into_iter().any(|p| {
+                p.raw() == *panel && ws.panel_kind(p) == PanelKind::View(ViewKind::NewTab)
+            });
+            if still || before.panels.contains(&focused.raw()) && focused.raw() != *panel {
+                return Ok(());
+            }
+            let PanelKind::Timeline(account, room) = ws.panel_kind(focused) else {
+                return Ok(());
+            };
+            let opened = (Some(account + 1), Some(room.0));
+            match chosen {
+                Some(e) if e.view == "timeline" && (e.account, e.room) == opened => Ok(()),
+                _ => Err(format!(
+                    "new-tab panel {panel} opened account {} room {} where the frame showed \
+                     {chosen:?} selected",
+                    account + 1,
+                    room.0
+                )),
+            }
+        })
+    }
+
+    /// The log filter the settings claim is the one running.
+    fn claims(&mut self) -> Result<(), String> {
+        let claimed = self
+            .cx
+            .update(|_, cx| super::Workspace::resolved_log_filter(cx));
+        let running = self.reloader.running.borrow().clone();
+        match claimed {
+            Ok(claimed) if claimed == running => Ok(()),
+            Ok(claimed) => Err(format!(
+                "the settings say the log filter is {claimed:?}; {running:?} is running"
+            )),
+            Err(e) => Err(format!("the log filter does not resolve: {e}")),
+        }
+    }
+
+    /// Saves the workspace, restores the save and saves again: the two
+    /// saves are the same.
+    fn round_trip(&mut self) {
+        let workspace = self.workspace.clone();
+        let first = workspace.update(&mut self.cx, |ws, _| {
+            for a in 0..ws.accounts.len() {
+                let rooms: Vec<RoomKey> = ws.accounts[a].rooms.iter().map(|r| r.room).collect();
+                let names = Names {
+                    rooms: rooms
+                        .iter()
+                        .map(|r| Some(SavedId::new(format!("!r{}a{a}:hs.test", r.0))))
+                        .collect(),
+                    threads: Vec::new(),
+                };
+                ws.session.named(a, &rooms, &[], names);
+            }
+            ws.session_file()
+        });
+        let Some((first, _, _)) = first else {
+            return;
+        };
+        let Some(window) = first.windows.first().cloned() else {
+            return;
+        };
+        workspace.update_in(&mut self.cx, |ws, window_, cx| {
+            let _restored = ws.restore_window(&window, window_, cx);
+            for ask in ws.find_asks() {
+                let rooms = ask
+                    .rooms
+                    .iter()
+                    .map(|id| {
+                        let id = id.as_str();
+                        let key = id
+                            .strip_prefix("!r")
+                            .and_then(|s| s.split_once('a'))
+                            .and_then(|(k, _)| k.parse::<u64>().ok());
+                        key.map(RoomKey)
+                    })
+                    .collect();
+                let threads = ask.threads.iter().map(|_| None).collect();
+                let _counts = ws.account_found(&ask, &Found { rooms, threads }, window_, cx);
+            }
+        });
+        self.cx.run_until_parked();
+        let second = workspace.update(&mut self.cx, |ws, _| ws.session_file());
+        let Some((second, _, _)) = second else {
+            self.fail("the restored workspace does not save");
+        };
+        if first != second {
+            self.fail(&format!(
+                "save, restore, save gives another file:\nfirst:  {first:?}\nsecond: {second:?}"
+            ));
+        }
+    }
+}
+
+/// What the judgement after a step compares with.
+#[derive(Default)]
+struct Before {
+    panels: Vec<u64>,
+    /// Each list panel's selected entry, by what it is, and every entry it
+    /// lists, named the same way.
+    selections: HashMap<u64, (String, HashSet<String>)>,
+    /// The focused panel, when it is a new-tab panel, and its selected
+    /// entry.
+    new_tab: Option<(u64, Option<crate::snapshot::NewTabEntrySnap>)>,
+}
+
+/// A new-tab entry by what it opens: `account:room` for a room, as the
+/// navigator's entries are named, or the view's name.
+fn offer(e: &crate::snapshot::NewTabEntrySnap) -> String {
+    match (e.account, e.room) {
+        (Some(account), Some(room)) => format!("{account}:{room}"),
+        _ => format!("view:{}", e.view),
+    }
+}
+
+/// The panels of `tree` that are the active tab of a group not collapsed.
+fn active_tabs(tree: &NodeSnap, out: &mut HashSet<u64>) {
+    match tree {
+        NodeSnap::Split { children, .. } => {
+            for child in children {
+                active_tabs(child, out);
+            }
+        }
+        NodeSnap::TabGroup {
+            panels,
+            active,
+            collapsed,
+            ..
+        } => {
+            if !collapsed && let Some(p) = panels.get(*active) {
+                out.insert(p.id);
+            }
+        }
+    }
+}
+
+/// Whether state named `what` may be kept for a panel of `kind`.
+fn kind_fits(what: &str, kind: PanelKind) -> bool {
+    match what {
+        "composers" | "timeline_ui" | "TimelineLists.panels" => {
+            matches!(kind, PanelKind::Timeline(..))
+        }
+        "editors" => matches!(kind, PanelKind::Settings(_)),
+        "NewTabs.ui" => kind == PanelKind::View(ViewKind::NewTab),
+        "LogUi.panels" => kind == PanelKind::View(ViewKind::Log),
+        "MembersUi.panels" | "MembersUi.filters" => matches!(kind, PanelKind::Members(..)),
+        "ThreadsUi.composers" | "ThreadsUi.shown" => matches!(kind, PanelKind::Thread(..)),
+        _ => true,
+    }
+}
+
+impl StateMachineTest for Walk {
+    type SystemUnderTest = Running;
+    type Reference = Self;
+
+    fn init_test(_: &Model) -> Running {
+        Running::start()
+    }
+
+    fn apply(mut running: Running, _: &Model, step: Step) -> Running {
+        let before = running.before();
+        running.step(&step);
+        running.judge(&before, Some(&step));
+        running
+    }
+
+    fn teardown(mut running: Running, _: Model) {
+        running.round_trip();
+        paint::stop_noting();
+        running.app.quit();
+    }
+}
+
+fn cases() -> u32 {
+    std::env::var("WALK_CASES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(CASES)
+}
+
+fn config() -> ProptestConfig {
+    let mut config = ProptestConfig {
+        cases: cases(),
+        max_shrink_iters: 400,
+        failure_persistence: None,
+        ..ProptestConfig::default()
+    };
+    if let Some(seed) = std::env::var("SEED")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+    {
+        config.rng_seed = proptest::test_runner::RngSeed::Fixed(seed);
+    }
+    config
+}
+
+prop_state_machine! {
+    #![proptest_config(config())]
+
+    /// Random walks of the workspace, judged after every step.
+    #[test]
+    fn the_workspace_holds_under_a_random_walk(sequential 1..STEPS => Walk);
+}

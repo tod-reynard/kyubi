@@ -1,0 +1,438 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What a frame paints, checked without knowing any view (family W of
+//! `docs/bug-ledger.md`): the mark an overlay carries, and, under test,
+//! two checks of a drawn frame that any view test can call.
+//!
+//! - **Stale frame.** The frame drawn after an input equals the frame a
+//!   forced full redraw draws ([`frame_is_current`]). A state change that
+//!   asks for no repaint, such as a hover style on an element GPUI keeps
+//!   no state for (bug B3), leaves the two apart.
+//! - **Paint order.** Nothing is painted over an element but its own
+//!   descendants and true overlays ([`crossings`]). GPUI paints an
+//!   element's border after its children, so a mark that overhangs its
+//!   parent's edge, such as a counter on an avatar, is crossed by the
+//!   parent's border unless that border is a layer of its own beneath the
+//!   mark (bug B18).
+//!
+//! What the paint-order check can see: GPUI's test platform gives the
+//! frame's quads (`Window::painted_quads`, gpui-pre 0.3.14 with
+//! `test-support`), each with its place in the drawing order, bounds and
+//! content mask, and nothing that says which element painted it. Glyphs
+//! and icons are sprites, which only `Window::rendered_scene` gives, under
+//! gpui-pre's `bench-support` feature; that feature brings `criterion`,
+//! `bench_metrics` and `hdrhistogram`, two of them new to the lockfile, so
+//! it is not used and text is not checked.
+//!
+//! So the check judges geometry: a border painted after a filled quad,
+//! whose band crosses the fill's edge while the fill reaches outside the
+//! border's own element, is a container's border over a descendant that
+//! overhangs it. A fill painted after a fill is not judged, since siblings
+//! overlap by design (a badge over an avatar), and GPUI never paints a
+//! container's background after its children. A border of a true overlay
+//! (the palette, a picker, a toolbar over a row) does cross what lies
+//! under it, so each overlay carries [`overlay_mark`], whose bounds the
+//! check reads, and a border inside an overlay is not judged against what
+//! lies outside that overlay.
+
+use std::cell::{Cell, RefCell};
+
+use gpui::{Bounds, IntoElement, Pixels, Styled as _, canvas};
+
+thread_local! {
+    /// Whether overlays are noted: only while a test reads them.
+    static NOTING: Cell<bool> = const { Cell::new(false) };
+    /// The overlays painted while noting, since they were last taken.
+    static OVERLAYS: RefCell<Vec<Bounds<Pixels>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// An invisible layer over its parent, which must be positioned
+/// (`relative` or `absolute`), that names the parent as an overlay for the
+/// paint-order check. It paints nothing and takes no input; unless a test
+/// reads the overlays, it notes nothing.
+pub fn overlay_mark() -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        |bounds: Bounds<Pixels>, (), _, _| note(bounds),
+    )
+    .absolute()
+    .inset_0()
+}
+
+fn note(bounds: Bounds<Pixels>) {
+    if NOTING.with(Cell::get) {
+        OVERLAYS.with(|o| o.borrow_mut().push(bounds));
+    }
+}
+
+#[cfg(test)]
+pub(crate) use checks::*;
+
+#[cfg(test)]
+mod checks {
+    use std::fmt;
+
+    use gpui::{Bounds, Pixels, Quad, ScaledPixels, VisualTestContext};
+
+    use super::{NOTING, OVERLAYS};
+
+    /// The overlays painted since the last call, noting from now on.
+    pub(crate) fn take_overlays() -> Vec<Bounds<Pixels>> {
+        NOTING.with(|n| n.set(true));
+        OVERLAYS.with(|o| std::mem::take(&mut *o.borrow_mut()))
+    }
+
+    /// Stops noting overlays, and forgets those noted.
+    pub(crate) fn stop_noting() {
+        NOTING.with(|n| n.set(false));
+        OVERLAYS.with(|o| o.borrow_mut().clear());
+    }
+
+    /// How far, in scaled pixels, one rectangle may stand past another and
+    /// still count as inside it: rounding in layout, not a crossing.
+    const SLACK: f32 = 0.5;
+
+    /// An axis-aligned rectangle in scaled pixels.
+    #[derive(Clone, Copy, PartialEq)]
+    pub(crate) struct Rect {
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+    }
+
+    impl fmt::Debug for Rect {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(
+                f,
+                "({:.1},{:.1})-({:.1},{:.1})",
+                self.x0, self.y0, self.x1, self.y1
+            )
+        }
+    }
+
+    impl Rect {
+        fn of(b: &Bounds<ScaledPixels>) -> Self {
+            Self {
+                x0: b.origin.x.as_f32(),
+                y0: b.origin.y.as_f32(),
+                x1: b.origin.x.as_f32() + b.size.width.as_f32(),
+                y1: b.origin.y.as_f32() + b.size.height.as_f32(),
+            }
+        }
+
+        fn of_pixels(b: &Bounds<Pixels>, scale: f32) -> Self {
+            Self::of(&b.scale(scale))
+        }
+
+        fn meet(self, o: Self) -> Self {
+            Self {
+                x0: self.x0.max(o.x0),
+                y0: self.y0.max(o.y0),
+                x1: self.x1.min(o.x1),
+                y1: self.y1.min(o.y1),
+            }
+        }
+
+        /// Whether the rectangle covers less than [`SLACK`] either way.
+        fn is_thin(self) -> bool {
+            self.x1 - self.x0 < SLACK || self.y1 - self.y0 < SLACK
+        }
+
+        fn within(self, o: Self) -> bool {
+            self.x0 >= o.x0 - SLACK
+                && self.y0 >= o.y0 - SLACK
+                && self.x1 <= o.x1 + SLACK
+                && self.y1 <= o.y1 + SLACK
+        }
+    }
+
+    /// One border painted over a fill it crosses.
+    #[derive(Debug)]
+    pub(crate) struct Crossing {
+        /// The fill's place among the frame's quads, and what it covers.
+        pub(crate) under: (usize, Rect),
+        /// The border's place, its element's bounds and the band that
+        /// crosses the fill.
+        pub(crate) over: (usize, Rect, Rect),
+    }
+
+    /// What a quad fills: its bounds within its content mask, when its
+    /// background shows.
+    fn fill(q: &Quad) -> Option<Rect> {
+        if q.background.is_transparent() {
+            return None;
+        }
+        let r = Rect::of(&q.bounds).meet(Rect::of(&q.content_mask.bounds));
+        (!r.is_thin()).then_some(r)
+    }
+
+    /// The bands a quad's border paints, within its content mask.
+    fn bands(q: &Quad) -> Vec<Rect> {
+        if q.border_color.is_transparent() {
+            return Vec::new();
+        }
+        let b = Rect::of(&q.bounds);
+        let w = &q.border_widths;
+        let mask = Rect::of(&q.content_mask.bounds);
+        [
+            Rect {
+                y1: b.y0 + w.top.as_f32(),
+                ..b
+            },
+            Rect {
+                y0: b.y1 - w.bottom.as_f32(),
+                ..b
+            },
+            Rect {
+                x1: b.x0 + w.left.as_f32(),
+                ..b
+            },
+            Rect {
+                x0: b.x1 - w.right.as_f32(),
+                ..b
+            },
+        ]
+        .into_iter()
+        .map(|band| band.meet(mask))
+        .filter(|band| !band.is_thin())
+        .collect()
+    }
+
+    /// The borders of `quads`, in the order GPUI draws them, that cross a
+    /// fill drawn before them while the fill reaches outside the border's
+    /// own element: a container's border over a descendant that overhangs
+    /// it (B18). A border inside one of `overlays` (in pixels, at `scale`)
+    /// is not judged against a fill outside that overlay.
+    pub(crate) fn crossings(
+        quads: &[Quad],
+        overlays: &[Bounds<Pixels>],
+        scale: f32,
+    ) -> Vec<Crossing> {
+        let overlays: Vec<Rect> = overlays.iter().map(|o| Rect::of_pixels(o, scale)).collect();
+        let fills: Vec<(usize, Rect)> = quads
+            .iter()
+            .enumerate()
+            .filter_map(|(i, q)| fill(q).map(|f| (i, f)))
+            .collect();
+        let mut found = Vec::new();
+        for (j, q) in quads.iter().enumerate() {
+            let bands = bands(q);
+            if bands.is_empty() {
+                continue;
+            }
+            let own = Rect::of(&q.bounds).meet(Rect::of(&q.content_mask.bounds));
+            let inside: Vec<Rect> = overlays
+                .iter()
+                .copied()
+                .filter(|o| own.within(*o))
+                .collect();
+            for &(i, f) in fills.iter().take_while(|(i, _)| *i < j) {
+                if f.within(own) || inside.iter().any(|o| !f.within(*o)) {
+                    continue;
+                }
+                for band in &bands {
+                    if !band.meet(f).is_thin() && !band.within(f) {
+                        found.push(Crossing {
+                            under: (i, f),
+                            over: (j, own, *band),
+                        });
+                        break;
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    /// The window's last frame, quad by quad, in a form two frames can be
+    /// compared by (`Quad` has no `PartialEq`).
+    pub(crate) fn frame(cx: &mut VisualTestContext) -> Vec<String> {
+        cx.update(|window, _| {
+            window
+                .painted_quads()
+                .iter()
+                .map(|q| format!("{q:?}"))
+                .collect()
+        })
+    }
+
+    /// Draws the window again with every view rendered afresh
+    /// (`Window::refresh`, which bypasses view caches), and gives the new
+    /// frame's quads, the overlays it painted and the scale factor.
+    pub(crate) fn redraw(cx: &mut VisualTestContext) -> (Vec<Quad>, Vec<Bounds<Pixels>>, f32) {
+        let _stale = take_overlays();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        cx.update(|window, _| {
+            (
+                window.painted_quads(),
+                take_overlays(),
+                window.scale_factor(),
+            )
+        })
+    }
+
+    /// Whether the frame drawn now equals the frame a forced full redraw
+    /// draws: the first quad that differs, if any, with its place.
+    pub(crate) fn frame_is_current(cx: &mut VisualTestContext) -> Result<(), String> {
+        let drawn = frame(cx);
+        let _ = redraw(cx);
+        let fresh = frame(cx);
+        if drawn == fresh {
+            return Ok(());
+        }
+        let at = drawn
+            .iter()
+            .zip(&fresh)
+            .position(|(a, b)| a != b)
+            .unwrap_or(drawn.len().min(fresh.len()));
+        Err(format!(
+            "the frame drawn is not what a full redraw draws: {} quads against {}; \
+             first difference at {at}:\n  drawn: {}\n  fresh: {}",
+            drawn.len(),
+            fresh.len(),
+            drawn.get(at).map_or("none", String::as_str),
+            fresh.get(at).map_or("none", String::as_str),
+        ))
+    }
+
+    /// The paint-order check on a fresh frame of the window, for any view
+    /// test: the crossings found, described.
+    pub(crate) fn paint_order(cx: &mut VisualTestContext) -> Result<(), String> {
+        let (quads, overlays, scale) = redraw(cx);
+        let found = crossings(&quads, &overlays, scale);
+        if found.is_empty() {
+            return Ok(());
+        }
+        let shown: Vec<String> = found
+            .iter()
+            .take(5)
+            .map(|c| {
+                format!(
+                    "  border {} of element {:?} crosses fill {} {:?} in band {:?}",
+                    c.over.0, c.over.1, c.under.0, c.under.1, c.over.2
+                )
+            })
+            .collect();
+        Err(format!(
+            "{} border(s) painted over a fill that overhangs their element:\n{}",
+            found.len(),
+            shown.join("\n")
+        ))
+    }
+
+    mod tests {
+        use gpui::{
+            Background, Bounds, ContentMask, Corners, Edges, Hsla, Quad, ScaledPixels, point, px,
+            size,
+        };
+
+        use super::crossings;
+
+        fn rect(x: f32, y: f32, w: f32, h: f32) -> Bounds<ScaledPixels> {
+            Bounds {
+                origin: point(ScaledPixels(x), ScaledPixels(y)),
+                size: size(ScaledPixels(w), ScaledPixels(h)),
+            }
+        }
+
+        fn quad(bounds: Bounds<ScaledPixels>, fill: bool, border: f32) -> Quad {
+            Quad {
+                bounds,
+                content_mask: ContentMask {
+                    bounds: rect(0., 0., 1000., 1000.),
+                },
+                background: if fill {
+                    gpui::solid_background(gpui::red())
+                } else {
+                    Background::default()
+                },
+                border_color: if border > 0. {
+                    gpui::blue()
+                } else {
+                    Hsla::transparent_black()
+                },
+                border_widths: Edges::all(ScaledPixels(border)),
+                corner_radii: Corners::default(),
+                ..Quad::default()
+            }
+        }
+
+        /// B18's shape: an avatar's ring, drawn as the avatar's border
+        /// after a counter that overhangs the avatar's corner, crosses the
+        /// counter; the ring as a layer of its own beneath the counter
+        /// crosses nothing.
+        #[test]
+        fn a_ring_over_an_overhanging_counter_is_found() {
+            let avatar = rect(100., 100., 40., 40.);
+            let counter = rect(130., 90., 16., 16.);
+            let wrong = [
+                quad(avatar, true, 0.),
+                quad(counter, true, 0.),
+                quad(avatar, false, 3.),
+            ];
+            let found = crossings(&wrong, &[], 1.);
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!((found[0].under.0, found[0].over.0), (1, 2));
+
+            let right = [
+                quad(avatar, true, 0.),
+                quad(avatar, false, 3.),
+                quad(counter, true, 0.),
+            ];
+            assert!(crossings(&right, &[], 1.).is_empty());
+        }
+
+        /// A bordered button inside a filled panel, and a frame's border
+        /// over a child inside the frame, cross nothing.
+        #[test]
+        fn a_border_inside_a_fill_or_around_it_is_no_crossing() {
+            let panel = rect(0., 0., 400., 300.);
+            let button = rect(10., 10., 80., 20.);
+            let row = rect(0., 40., 400., 30.);
+            let quads = [
+                quad(panel, true, 0.),
+                quad(row, true, 0.),
+                quad(button, true, 1.),
+                quad(panel, false, 1.),
+            ];
+            assert!(crossings(&quads, &[], 1.).is_empty());
+        }
+
+        /// An overlay's border over two panels crosses their fills, unless
+        /// the overlay carries its mark; a border inside the overlay over a
+        /// fill inside it is still judged.
+        #[test]
+        fn an_overlay_s_border_is_judged_only_inside_it() {
+            let left = rect(0., 0., 200., 300.);
+            let right = rect(200., 0., 200., 300.);
+            let palette = rect(100., 20., 200., 100.);
+            let quads = [
+                quad(left, true, 0.),
+                quad(right, true, 0.),
+                quad(palette, true, 2.),
+            ];
+            assert_eq!(crossings(&quads, &[], 1.).len(), 2);
+            let mark = Bounds {
+                origin: point(px(100.), px(20.)),
+                size: size(px(200.), px(100.)),
+            };
+            assert!(crossings(&quads, &[mark], 1.).is_empty());
+
+            let badge = rect(290., 10., 20., 20.);
+            let inner = rect(250., 20., 50., 50.);
+            let wrong = [
+                quad(palette, true, 0.),
+                quad(badge, true, 0.),
+                quad(inner, false, 2.),
+            ];
+            let outer = Bounds {
+                origin: point(px(100.), px(0.)),
+                size: size(px(250.), px(150.)),
+            };
+            assert_eq!(crossings(&wrong, &[outer], 1.).len(), 1);
+        }
+    }
+}

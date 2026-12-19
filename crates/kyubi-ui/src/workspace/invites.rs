@@ -581,3 +581,12 @@ impl Workspace {
         self.invites.dialogs.get(&panel).map(|d| d.input.clone())
     }
 }
+
+#[cfg(test)]
+impl InvitesUi {
+    /// The panels this keeps state for, by what it keeps, for the
+    /// workspace walk's check that each names a live panel.
+    pub(super) fn panel_keys(&self) -> Vec<(&'static str, Vec<u64>)> {
+        vec![("InvitesUi.dialogs", self.dialogs.keys().copied().collect())]
+    }
+}

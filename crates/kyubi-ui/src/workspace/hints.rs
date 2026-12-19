@@ -398,6 +398,7 @@ impl Workspace {
                         .aria_label(format!("hint {text}"))
                         .accessibility_id(format!("kyubi.hint.{text}"))
                         .absolute()
+                        .child(crate::paint::overlay_mark())
                         .left(bounds.origin.x)
                         .top(bounds.origin.y)
                         .px(gpui::px(4.))

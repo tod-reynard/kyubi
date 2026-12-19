@@ -615,6 +615,7 @@ impl Render for Palette {
             .accessibility_id("kyubi.palette")
             .key_context("Palette mode=commands")
             .absolute()
+            .child(crate::paint::overlay_mark())
             .top(px(44.))
             .left(px(120.))
             .right(px(120.))

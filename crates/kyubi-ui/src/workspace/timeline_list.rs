@@ -584,3 +584,15 @@ impl Workspace {
         .detach();
     }
 }
+
+#[cfg(test)]
+impl TimelineLists {
+    /// The panels this keeps state for, by what it keeps, for the
+    /// workspace walk's check that each names a live panel.
+    pub(super) fn panel_keys(&self) -> Vec<(&'static str, Vec<u64>)> {
+        vec![(
+            "TimelineLists.panels",
+            self.panels.keys().copied().collect(),
+        )]
+    }
+}
