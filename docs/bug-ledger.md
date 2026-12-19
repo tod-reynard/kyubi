@@ -49,18 +49,30 @@ family that keeps collecting entries is where checking effort should go
 next; one that never does is a candidate to stop paying for. Rows were
 written on 2026-12-19, when the owner pointed out that the first
 entries' answers named each bug's regression test rather than a general
-check.
+check. B18 to B55 were answered again the same day, which added the rows
+I, T, V, A and E.
+
+Most of B18 to B55 are defects in verified specifications: a proof shows
+that code meets its spec, not that the spec says what the design means.
+The checks that find those are I, V and A. The one-time audit of
+2026-12-16, which found B18 to B37, was A run late; most of what it
+found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys and pointer moves over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace | B3, B5, B8, B9, B10, B12, B13, B14, B15 | no: planned as layer 5's workspace machine in [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests) and never built; `TODO.md`, "A random walk of the workspace" |
-| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans | once the faults stop, every account syncs again within its bound; the state shown names the fault's class | B2, B4 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | B1 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| C. Interleavings | every schedule of the threads that share a structure, through loom or shuttle | the result of the same operations run one after another | B7 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
-| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account) | B6 | no |
-| S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | B11 | no; `TODO.md`, "An idle soak with rate budgets" |
-| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips | B17 | yes, nightly (`fuzz.yml`) |
-| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's) | B16 | nightly only on macOS |
+| W. Workspace walk | random sequences of actions, keys and pointer moves over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace | 10: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38 | no: planned as layer 5's workspace machine in [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests) and never built; `TODO.md`, "A random walk of the workspace" |
+| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 19: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
+| N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 3: B2, B4, B39 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 1: B1 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 2: B7, B51 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
+| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account) | 1: B6 | no |
+| S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
+| T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 4: B52, B53, B54, B55 | no; `TODO.md`, "Account timing under D11's budget" |
+| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 4: B17, B21, B22, B23 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
+| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's) | 1: B16 | nightly only on macOS |
+| V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
+| A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 5: B40, B41, B44, B45, B48 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 1: B49 | yes, with every change |
 
 ## Entries
 
@@ -446,10 +458,17 @@ check.
   writes `&` and `'` raw in a path; matrix-sdk logs reqwest errors,
   whose `Debug` holds the URL, at `error`.
 - **Since**: the redactor's first proof (2026-11-30).
-- **Would have caught it first**: a property test of encoded forms
-  against ruma's path encoding (does not exist; TODO item above), or a
-  second statement relating segment bytes to ruma's set (exists since
-  2026-12-19, `lemma_lr11_a_path_segment_is_one_match`).
+- **Would have caught it first**: an independent test of the redactor
+  ([I](#checks-the-entries-call-for)): random identifiers and secrets
+  drawn from the spec's grammar, printed as the pinned crates print them
+  (in a request path by ruma's encoder, in the `Debug` of a reqwest
+  error) inside random log text, judged by "no byte of a planted value
+  survives the redactor". It needs no list of the bytes ruma leaves raw.
+  It does not exist; the `TODO.md` item "Property tests for LR-10 to
+  LR-12 of the log redactor" plans tests aimed at the audit's findings.
+- **Regression test**: `lemma_lr11_a_path_segment_is_one_match`, a
+  second statement in the frozen spec of 2026-12-19 relating segment
+  bytes to ruma's set, proof pending.
 - **Fixed by**: open; the frozen spec of 2026-12-19 (LR-11), proof
   pending.
 
@@ -466,10 +485,15 @@ check.
   `@a:mxc://example.org/<media>` keeps `://example.org/<media>`.
 - **Since**: the redactor's first proof (2026-11-30); the 255-byte case
   since LR-9 (2026-12-12).
-- **Would have caught it first**: a property stated over bytes rather
-  than over the scan (every byte of every match is in a span; LR-10's
-  relational statement, since 2026-12-19), or a corpus test with
-  overlapping matches (does not exist; TODO item above).
+- **Would have caught it first**: the same independent test
+  ([I](#checks-the-entries-call-for)) with several planted values in one
+  line and no separator between them, judged by "no byte of a planted
+  value survives"; matches that start inside one another then come by
+  chance. It does not exist.
+- **Regression test**: none yet; the `TODO.md` item "Property tests for
+  LR-10 to LR-12 of the log redactor" starts with overlapping matches.
+  LR-10, stated over bytes in the frozen spec of 2026-12-19, is the fix,
+  not a test.
 - **Fixed by**: open; the frozen spec of 2026-12-19 (LR-10), proof
   pending.
 
@@ -483,8 +507,13 @@ check.
   are not matched, so the token would be copied. No pinned crate was
   found logging either; ruma does not mark the header sensitive.
 - **Since**: the redactor's first proof (2026-11-30).
-- **Would have caught it first**: a test feeding the header in the
-  spellings the pinned crates print (does not exist; TODO item above).
+- **Would have caught it first**: the same independent test
+  ([I](#checks-the-entries-call-for)), printing each planted secret
+  through every printer the pinned crates have for its type (an http
+  `HeaderMap`'s `Debug`, JSON, a request line with any whitespace),
+  judged by "no byte of a planted value survives". It does not exist.
+- **Regression test**: none yet; the same `TODO.md` item lists the
+  header's spellings.
 - **Fixed by**: open; the frozen spec of 2026-12-19 (LR-12), proof
   pending.
 
@@ -499,10 +528,17 @@ check.
   drawn, labelled, put in the snapshot and quoted into the composer in
   the clear, and `g h` says the message has no spoilers.
 - **Since**: `c39c1fe16` (the sanitizer).
-- **Would have caught it first**: a property stated apart from the run
-  that text inside a spoiler element stays inside a spoiler node (now
-  HS-9), or a shell test of a spoiler past the nesting limit; neither
-  existed. The test is the `TODO.md` item above.
+- **Would have caught it first**: the fuzzer `formatted_body`
+  ([F](#checks-the-entries-call-for)), which exists, judged by an
+  invariant it does not check: text inside a spoiler element of the
+  input stays inside a spoiler node of the output. It asserts no panic
+  and the sanitizer's limits only; fuzzed nesting reaches the depth
+  limit without anyone choosing 32.
+- **Regression test**: `rich_text_tests::a_spoiler_keeps_the_last_level`
+  (`061f3c0c9`), through `sanitize` only; through html5ever and the
+  row's label, snapshot text and quote it is the `TODO.md` item "Shell
+  tests for HS-9, the new HS-8 and a code's class list". HS-9 in the
+  frozen spec of 2026-12-19 is the fix, not a test.
 - **Fixed by**: open: frozen spec of 2026-12-19, proof to follow.
 
 ### B22. 2026-12-19, a message whose formatted body keeps only empty nodes draws a blank row
@@ -516,8 +552,14 @@ check.
   fallback shows "" where it should say "Formatted text with nothing to
   show".
 - **Since**: `c39c1fe16`.
-- **Would have caught it first**: a shell test of `<p></p>` through
-  `prepare`, written from the Fallback sentence; it did not exist.
+- **Would have caught it first**: the fuzzer `formatted_body`
+  ([F](#checks-the-entries-call-for)), which exists, judged by two
+  outputs that must agree: `is_empty` is true exactly when the sanitized
+  body holds no text or image to draw. It does not check that, and
+  `<p></p>` is among the first inputs a fuzzer tries.
+- **Regression test**: none yet; part (2) of the `TODO.md` item "Shell
+  tests for HS-9, the new HS-8 and a code's class list", `<p></p>` and
+  its kin through `prepare`, is left.
 - **Fixed by**: open: frozen spec of 2026-12-19, proof to follow.
 
 ### B23. 2026-12-19, a code's language is lost when its class names a second class
@@ -529,9 +571,16 @@ check.
   language. No visible effect yet: the renderer does not read the
   language.
 - **Since**: `c39c1fe16`.
-- **Would have caught it first**: a test with a class list taken from
-  what common clients send; `rich_text_tests` had only one-class
+- **Would have caught it first**: the fuzzer `formatted_body`
+  ([F](#checks-the-entries-call-for)), which exists, given a dictionary
+  of the attributes and classes clients send, judged by an oracle
+  written from the design: the language is the suffix of the element's
+  `language-` class, whatever other classes the attribute names. It
+  checks no language. `rich_text_tests` then had only one-class
   attributes and took `language-a b` as no language.
+- **Regression test**: the class lists added to `rich_text_tests` in
+  `061f3c0c9`, part (3) of the `TODO.md` item "Shell tests for HS-9, the
+  new HS-8 and a code's class list".
 - **Fixed by**: open: frozen spec of 2026-12-19, proof to follow.
 
 ### B24. 2026-12-16, the profile `default` takes another profile's values through `extends`
@@ -545,10 +594,14 @@ check.
   takes the base's values, profile layers being trusted;
   configuration.md says `default` may not have `extends`.
 - **Since**: the settings resolver's proof, 2026-12-01.
-- **Would have caught it first**: a second statement of SR-16 in values
-  from the design's sentence (now `lemma_sr16_default_has_no_base`), or
-  a `kyubi-settings` test of a `default` file with `extends`; neither
-  existed.
+- **Would have caught it first**: a second statement of each of the
+  design's sentences in values ([V](#checks-the-entries-call-for)),
+  written from configuration.md rather than from the spec: "`default`
+  may not have `extends`" is one sentence, and a case of a `default`
+  file naming a base fails against the proved spec. D77 asks for such
+  statements for properties specified from 2026-12-12; the resolver was
+  proved on 2026-12-01 and had none.
+- **Regression test**: `lemma_sr16_default_has_no_base`.
 - **Fixed by**: the frozen spec of 2026-12-19 (SR-16, S-3), proved on
   2026-12-19 (`a7af436b9`, `e9f85d90f`, `bd928018e`; the verification
   ledger's entry of that day).
@@ -564,10 +617,16 @@ check.
   winner stays the layer set before it, or none, so the editor says the
   value comes from the application file or from the default.
 - **Since**: the settings resolver's proof, 2026-12-01.
-- **Would have caught it first**: a fixed case of worked example 1 that
-  asserts the winner from configuration.md; it existed
-  (`example_1_a_narrower_scope_cannot_loosen_a_tighten_only_setting`)
-  but its expected roles were the code's answer, not the design's.
+- **Would have caught it first**: a second statement of
+  configuration.md's worked example 1 in values
+  ([V](#checks-the-entries-call-for)), its winner and roles copied from
+  the design. A fixed case of that example existed
+  (`example_1_a_narrower_scope_cannot_loosen_a_tighten_only_setting`),
+  but its expected roles were the code's answer, not the design's, so it
+  agreed with the bug. The resolver predates D77.
+- **Regression test**:
+  `example_1_a_narrower_scope_cannot_loosen_a_tighten_only_setting`,
+  rewritten to configuration.md in `fb51d0588`.
 - **Fixed by**: the frozen spec of 2026-12-19 (SR-8, S-5), proved on
   2026-12-19 (`a7af436b9`, `e9f85d90f`, `bd928018e`; the verification
   ledger's entry of that day), and
@@ -585,9 +644,13 @@ check.
   the sync merge reports a conflict between such lists. The effective
   value is right.
 - **Since**: the settings resolver's proof, 2026-12-01.
-- **Would have caught it first**: a second statement in values with a
-  reordered set (now `lemma_sr8_a_set_in_another_order` and
-  `lemma_sr17_a_set_in_another_order_is_the_same`); none existed.
+- **Would have caught it first**: a relational second statement
+  ([V](#checks-the-entries-call-for)): a set setting whose members come
+  in another order gives the same result, its trace and the sync merge
+  included. A set has no order by definition, so the statement follows
+  from the type alone. The resolver predates D77 and had none.
+- **Regression test**: `lemma_sr8_a_set_in_another_order` and
+  `lemma_sr17_a_set_in_another_order_is_the_same`.
 - **Fixed by**: the frozen spec of 2026-12-19 (SR-8, SR-17, S-11),
   proved on 2026-12-19 (`a7af436b9`, `e9f85d90f`, `bd928018e`; the
   verification ledger's entry of that day).
@@ -609,11 +672,16 @@ check.
   types no other module declares.
 - **Since**: a58bb1d92 (2026-12-03), which specified and verified the
   filter.
-- **Would have caught it first**: a second statement of EF-1 in values
-  over a table with a `Hidden` entry, or the shell's property test with
-  such a table. Neither existed; both are now planned (the lemma
-  `lemma_ef1_a_read_entry_decides_nothing`, and the `TODO.md` item
-  above).
+- **Would have caught it first**: an independent test of the timeline
+  filter ([I](#checks-the-entries-call-for)): random module registries,
+  each type declared by random modules in random roles and orders
+  (`Hidden` readers among them), judged by "every aggregation or item is
+  claimed by the module that declares it, and nothing a module declares
+  reaches the generic fallback". It does not exist; the `TODO.md` item
+  "The timeline filter's second check for a `Hidden` entry of a type
+  another module registers" plans one aimed at this case.
+- **Regression test**: planned: `lemma_ef1_a_read_entry_decides_nothing`
+  in the frozen spec of 2026-12-19, and the `TODO.md` item above.
 - **Fixed by**: the frozen spec of 2026-12-19 and its proof (open until
   the prover lands it).
 
@@ -635,12 +703,17 @@ check.
   default is hit today, and the checker's shell is not built.
 - **Since**: `6373d3f08` ("Freeze the spec of the keymap conflict
   findings (KT-12 to KT-18)", 2026-12-07).
-- **Would have caught it first**: a second statement of KT-15 in values
-  written from the design with both orders of a short and a long binding
-  (now `lemma_kt15_a_prefix_is_found_whichever_binding_came_first`), or
-  a property test whose probes come from GPUI's own matcher rather than
-  hand-made flags. Neither existed; the first exists now, frozen and not
-  yet proved.
+- **Would have caught it first**: an independent test of the conflict
+  findings ([I](#checks-the-entries-call-for)): exhaustive runs over
+  small real `gpui::Keymap`s holding a short and a longer binding in
+  both orders, judged by what GPUI does when the keys are typed rather
+  than by its pending flag alone. It exists now (`conflict_tests`); it
+  did not when the audit found this.
+- **Regression test**:
+  `lemma_kt15_a_prefix_is_found_whichever_binding_came_first`, both
+  orders of a short and a long binding, proved on 2026-12-19; the shell
+  test is the `TODO.md` item "The conflict findings' test after the
+  amendment of 2026-12-19".
 - **Fixed by**: open: the amendment of KT-15 (2026-12-19), proved the
   same day, and the `TODO.md` item "The conflict findings' test after
   the amendment of 2026-12-19".
@@ -660,11 +733,16 @@ check.
   that whole time; a message being sent does the same for its round
   trip.
 - **Since**: `5e9557231` (AN-9, 2026-12-05).
-- **Would have caught it first**: an end-to-end or view test that
-  announces a peer's message while an own message is unsent, through the
-  SDK's real diffs; or reading `add_item` before writing the assumption.
-  Neither existed; the shell's property test took the specification's
-  reading of the SDK.
+- **Would have caught it first**: an independent test of the announcer
+  ([I](#checks-the-entries-call-for)) through matrix-sdk-ui's real
+  timeline: random sync responses and own sends (sending, failed,
+  resent, discarded), judged by "each remote message that arrives while
+  the room is open is announced once, and no other". It takes the SDK's
+  diffs from the SDK, not from the spec's reading of it. It does not
+  exist: the shell's property test took the specification's reading, and
+  `announce_tests.rs` builds its diffs by hand.
+- **Regression test**:
+  `workspace::announcer::tests::a_message_ahead_of_a_failed_echo_is_heard`.
 - **Fixed by**: the frozen spec of 2026-12-19 (`ee833337f`, amended to
   `aadc30e22` after four audits; the first frozen fix let history be
   heard from the second row of a batch into a list with no remote event,
@@ -693,10 +771,16 @@ check.
   the run, even when the room timeline reports it later as lacking a
   key.
 - **Since**: the coordinator's choices moved into the core, 2026-12-02.
-- **Would have caught it first**: a second statement of KS-30 in values
-  with a sight whose reason is not known (now `lemma_ks30_cases`), or an
-  integration test opening an event panel before the room timeline;
-  neither existed.
+- **Would have caught it first**: an independent test of the key pool
+  ([I](#checks-the-entries-call-for)): random runs of sightings of
+  undecryptable rows from each kind of timeline (room, event-focused,
+  thread) in random order, keys arriving and trust changing among them,
+  judged by accounts-and-crypto.md: a row an account lacks the key for
+  is asked of another account, and a row it refuses itself is never
+  pooled. It does not exist; the `TODO.md` item "The key pool passes the
+  account's own answer" plans tests aimed at these cases.
+- **Regression test**: `lemma_ks30_cases`, in the frozen spec of
+  2026-12-19, proof pending.
 - **Fixed by**: open; frozen spec of 2026-12-19, the proof and the shell
   change pending (`TODO.md` "The key pool passes the account's own
   answer").
@@ -716,11 +800,13 @@ check.
   asked for, against "a row R refused itself, above all
   `SenderIdentityNotTrusted`, is never pooled" (accounts-and-crypto.md).
 - **Since**: the coordinator's choices moved into the core, 2026-12-02.
-- **Would have caught it first**: a property stated over the own
-  client's answer rather than a boolean, with the case in values (now
-  `lemma_ks33_cases` and `lemma_ks32_a_refused_row_keeps_no_result`), or
-  an integration test where the requester receives the key of a row from
-  an untrusted device after a pooled result; neither existed.
+- **Would have caught it first**: the same independent test
+  ([I](#checks-the-entries-call-for)), judged at every step, not only
+  the first sight, by "a row R refused itself, above all
+  `SenderIdentityNotTrusted`, is never pooled". It does not exist.
+- **Regression test**: `lemma_ks33_cases` and
+  `lemma_ks32_a_refused_row_keeps_no_result`, in the frozen spec of
+  2026-12-19, proof pending.
 - **Fixed by**: open; frozen spec of 2026-12-19, the proof and the shell
   change pending (`TODO.md` "The key pool passes the account's own
   answer").
@@ -747,10 +833,18 @@ check.
   reached: nothing reports a bridge at run time.
 - **Since**: the specification of AS-11, 2026-12-07 (the edges' frozen
   spec, "Freeze the spec of AS-9 to AS-15").
-- **Would have caught it first**: a second statement in values of the
-  outage run walked through the stepping rule (now
-  `lemma_as11_a_tor_outage_waits_then_starts`), or the shell test of the
-  run; neither existed.
+- **Would have caught it first**: an independent test of the account
+  state ([I](#checks-the-entries-call-for)): random runs of an account's
+  events (the bridge down and up, failed syncs, stale reports, restarts,
+  wakes) fed to the core's steps as verification.md §18's stepping rule
+  feeds them, judged by "once the faults stop, the account syncs again
+  within its bound", the oracle of [N](#checks-the-entries-call-for)
+  applied to the core. It does not exist; the `TODO.md` item "The
+  account state's test for AS-6 as changed and for the audit's runs V-1
+  and V-3" plans one aimed at these runs.
+- **Regression test**: `lemma_as11_a_tor_outage_waits_then_starts`, in
+  the frozen spec of 2026-12-19, proof pending; the shell test is the
+  `TODO.md` item above.
 - **Fixed by**: open; the frozen spec of 2026-12-19, its proof pending,
   and the shell that reports the bridge at run time (the `kyubi-tor`
   helper's `TODO.md` item).
@@ -768,9 +862,15 @@ check.
   no shell path stops a locked or unsupported account's cell today.
 - **Since**: AS-6's proof, 2026-12-05, with AS-12 (2026-12-07), which
   made the pause and resume edges meet it.
-- **Would have caught it first**: a second statement in values of the
-  pause, stop, resume run, or a relational one that a pause and a stop
-  commute (now `lemma_as6_a_stop_keeps_the_pause`); neither existed.
+- **Would have caught it first**: the same independent test
+  ([I](#checks-the-entries-call-for)), with pauses, resumes, stops of
+  the actor, locks, unlocks and a server found unsupported among its
+  events, judged by the states accounts-and-crypto.md names: a resume
+  after a pause brings the account back, and no stop of the actor
+  forgets a state the user must act on. It does not exist.
+- **Regression test**: `lemma_as6_a_stop_keeps_the_pause`, in the frozen
+  spec of 2026-12-19, proof pending; the shell test is the same
+  `TODO.md` item as B32's.
 - **Fixed by**: open; the frozen spec of 2026-12-19, its proof pending.
 
 ### B34. 2026-12-19, a restored session whose history leads to a hidden dock loses every link
@@ -791,13 +891,17 @@ check.
   session file whose history names a hidden dock.
 - **Since**: 6375ea76a (2026-11-30, "Write and verify the rest of the
   layout component").
-- **Would have caught it first**: a second statement of LT-37 in the
-  result's own terms (that the merge's focus is not in a hidden dock),
-  or a shell test with a hand-written damaged session; neither existed.
-  Both are now planned
-  (`lemma_lt37_focus_falls_back_to_a_group_that_can_hold_it`,
-  `lemma_lt37_a_hidden_dock_keeps_the_links`, and the `TODO.md` item for
-  the property tests).
+- **Would have caught it first**: an independent test of the session's
+  restore ([I](#checks-the-entries-call-for)): random workspaces saved,
+  one random region damaged, then restored, judged by "everything
+  outside the damaged region comes back": its links, the focus history
+  and the marks between other regions. It does not exist; the `TODO.md`
+  item "Property tests for a restored session's focus and for the docks
+  under a zoom" plans one aimed at this case.
+- **Regression test**:
+  `lemma_lt37_focus_falls_back_to_a_group_that_can_hold_it` and
+  `lemma_lt37_a_hidden_dock_keeps_the_links`, in the frozen spec of
+  2026-12-19, proof pending.
 - **Fixed by**: the frozen spec of 2026-12-19 and its proof (open until
   the prover lands it).
 
@@ -812,10 +916,16 @@ check.
   would draw an empty band beside the zoomed group. Not reached today:
   the shell does not call `dock_extents` (L2-4).
 - **Since**: 6375ea76a (2026-11-30).
-- **Would have caught it first**: a second statement of LT-23 with a
-  zoom (the agreement lemma required none, and so stepped round it); now
-  `lemma_lt23_a_zoom_draws_no_dock`, the literal clause of
-  `dock_extents` and the property-test item.
+- **Would have caught it first**: an independent test of the layout
+  ([I](#checks-the-entries-call-for)): random layouts with zooms among
+  their actions, judged by "two outputs that describe one layout agree":
+  `dock_extents` gives space only to docks `draw_state` draws. The
+  agreement lemma required no zoom, and so stepped round it; a random
+  test has no such precondition. It does not exist; the same `TODO.md`
+  item as B34's plans one aimed at this case.
+- **Regression test**: `lemma_lt23_a_zoom_draws_no_dock` and the literal
+  clause of `dock_extents`, in the frozen spec of 2026-12-19, proof
+  pending.
 - **Fixed by**: the frozen spec of 2026-12-19 and its proof (open until
   the prover lands it).
 
@@ -833,9 +943,16 @@ check.
   selection, and in a list of such rows alone; and the event panel's
   newer rows from the end.
 - **Since**: `b22d733a9` (TL-11, 2026-12-07); TL-20 since 2026-12-14.
-- **Would have caught it first**: a property test built from the key
-  table's "`g g` ... paginate backwards" with undrawn rows in front, or
-  a value lemma with such rows.
+- **Would have caught it first**: an independent test of the timeline
+  list ([I](#checks-the-entries-call-for)): random timelines mixing
+  messages with rows the selection cannot rest on, in any number and
+  place, with random keys (`g g`, `k`, `j`) and page answers, judged by
+  the key table: moving up from the oldest loaded row asks for older
+  history until the room's start. It does not exist.
+- **Regression test**: none named; the amended TL-11 and TL-20 are the
+  fix, and the shell's tests are to follow them under the `TODO.md` item
+  "The timeline list's property tests follow the amended TL-11, TL-19
+  and TL-20".
 - **Fixed by**: open: the frozen spec of 2026-12-19 (TL-11, TL-20
   amended), its proof and the shell change (TODO.md).
 
@@ -850,8 +967,13 @@ check.
   was selected and asked for nothing. Loading stopped with the screen at
   the top of the history.
 - **Since**: `4892cb91c` (D82's TL-19, 2026-12-12).
-- **Would have caught it first**: a value lemma or shell test of the
-  rows-first order with no selection.
+- **Would have caught it first**: the same independent test
+  ([I](#checks-the-entries-call-for)), with page answers and their rows
+  arriving in either order, with and without a selection, judged by
+  "loading goes on until the screen is filled or the room's start is
+  reached". It does not exist.
+- **Regression test**: none named; the shell's tests are to follow the
+  amended TL-19 under the same `TODO.md` item as B36's.
 - **Fixed by**: open: the frozen spec of 2026-12-19 (the screen read
   from the list at each step), its proof and the shell change.
 
@@ -875,9 +997,13 @@ check.
   click until it is revealed".
 - **Since**: `db838d91f` (2026-12-13), which gave the spoiler ranges to
   the same `on_click` as the links.
-- **Would have caught it first**: a view test that clicks a link inside
-  a masked spoiler, and presses `o` on its row, and expects the reveal
-  alone. It does not exist.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) over fixture rooms whose messages
+  hold spoilers and links, with presses at random points and `o` among
+  its inputs, judged by "a key or press acts on what is drawn": masked
+  text is not drawn, so a press on it or `o` on its row may reveal it
+  and do nothing else. It does not exist.
+- **Regression test**: none; the fix is open.
 - **Fixed by**: open; the `TODO.md` item "A link inside a masked spoiler
   is opened before the reveal".
 
@@ -903,10 +1029,13 @@ check.
   rest of the run. testing-and-automation.md ("Tor helper killed
   mid-request") expects "the message is sent once".
 - **Since**: the first send through the send queue (not bisected).
-- **Would have caught it first**: an end-to-end test that cuts the
-  network (`Relay::cut`, as `tests/outage.rs` does) while a message is
-  being sent and expects it sent after the restore. It does not exist;
-  `tests/outage.rs` checks sync only.
+- **Would have caught it first**: the faulty-network run
+  ([N](#checks-the-entries-call-for)) with messages sent while the
+  faults run, judged by "every message sent meanwhile goes out once"
+  beside "every account syncs again". testing-and-automation.md already
+  expects this of a Tor helper killed mid-request. It does not exist;
+  `tests/outage.rs` cuts on a fixed schedule and checks sync only.
+- **Regression test**: none; the fix is open.
 - **Fixed by**: open; the `TODO.md` item "Re-enable a room's send queue
   once sync is back".
 
@@ -922,10 +1051,15 @@ check.
   ten or more messages that fits its screen could not page by the wheel,
   which it could before.
 - **Since**: `ee833337f` (2026-12-19).
-- **Would have caught it first**: a view test of a timeline that fits
-  its screen, run against GPUI's list, or reading GPUI's source for the
-  case with no anchor (the spec read only the anchored case). Neither
-  was done.
+- **Would have caught it first**: the audit that found it
+  ([A](#checks-the-entries-call-for)), which exists (D89) and ran at the
+  freeze, before any shell used the spec. Nothing general would have
+  come earlier: there was no body or shell to test, and a second
+  statement restates the spec's rule without checking its reading of
+  GPUI. An independent test through GPUI's real `ListState`
+  ([I](#checks-the-entries-call-for)) would have found it once a shell
+  used it.
+- **Regression test**: none; the shell change is open.
 - **Fixed by**: the spec's answer of 2026-12-19 (`0f911c410`, reading
   38: the rows the list prepainted in its latest layout); the shell
   change is open (`TODO.md`, "The timeline panel reads its rows on
@@ -943,8 +1077,11 @@ check.
   would select the newest row, not the oldest on screen. No shell built
   it yet (the panel passes `None`).
 - **Since**: `4892cb91c` (2026-12-12).
-- **Would have caught it first**: a view test of `j` from no selection
-  in a room at its end. It does not exist.
+- **Would have caught it first**: the audit that found it
+  ([A](#checks-the-entries-call-for)), which exists (D89). No shell
+  built the feed, so no test could run it, and nothing general would
+  have come earlier.
+- **Regression test**: none; the shell change is open.
 - **Fixed by**: the design text of 2026-12-19 (reading 38); the shell
   change is open (the same `TODO.md` item as B40).
 
@@ -961,10 +1098,13 @@ check.
   core could not tell a binding disabled in every stack from one bound
   in none. Not reached: the checker's shell is not built.
 - **Since**: `6373d3f08` (2026-12-07).
-- **Would have caught it first**: a second statement of KT-17 in values
-  with a `false` entry in the keymap (now
-  `lemma_kt17_a_disabled_binding_is_not_unhandled`), or a property test
-  whose keymaps include `false` entries; neither existed.
+- **Would have caught it first**: an independent test of the conflict
+  findings ([I](#checks-the-entries-call-for)): exhaustive runs over
+  small real `gpui::Keymap`s with `false` and `unbind` entries among
+  their bindings, judged by what GPUI does when the keys are typed
+  (where a binding runs, and that a disabled one runs nowhere). It
+  exists now (`conflict_tests`); it did not when the audit found this.
+- **Regression test**: `lemma_kt17_a_disabled_binding_is_not_unhandled`.
 - **Fixed by**: open: the amended KT-17 (2026-12-19), its proof, and the
   `TODO.md` item "The conflict findings' test after the amendment of
   2026-12-19".
@@ -982,10 +1122,13 @@ check.
   GPUI makes the user wait a second at every press. Not reached: the
   checker's shell is not built.
 - **Since**: `6373d3f08` (2026-12-07).
-- **Would have caught it first**: a second statement of KT-15 in values
-  with a `false` entry between the short and the long binding (now
-  probes 8 and 9 of
-  `lemma_kt15_a_prefix_is_found_whichever_binding_came_first`).
+- **Would have caught it first**: the same independent test
+  ([I](#checks-the-entries-call-for)), whose keymaps put `false` entries
+  between a short and a long binding among the shapes they enumerate,
+  judged by which binding alone keeps GPUI's wait. It exists now
+  (`conflict_tests`); it did not when the audit found this.
+- **Regression test**: probes 8 and 9 of
+  `lemma_kt15_a_prefix_is_found_whichever_binding_came_first`.
 - **Fixed by**: open: the amended KT-15 (2026-12-19) and its proof.
 
 ### B44. 2026-12-19, a frozen spec loses a layer's clamp when a later layer tightens
@@ -1000,11 +1143,13 @@ check.
   not marked as limiting; and a base `default` that the caller did not
   declare counted as missing.
 - **Since**: `cd45e5e53` (the frozen spec of S-3, S-5 and S-11).
-- **Would have caught it first**: a second statement with a clamp before
-  a later winner, and one with `default` undeclared (now
-  `lemma_sr8_a_clamp_stays_under_a_later_winner` and the undeclared case
-  of `lemma_sr16_default_has_no_base`); the audit found it before any
-  proof.
+- **Would have caught it first**: the audit that found it
+  ([A](#checks-the-entries-call-for)), which exists (D89), at the freeze
+  and before any proof. Nothing general would have come earlier: the
+  second statements written with the spec held no clamp before a later
+  winner and no undeclared `default`.
+- **Regression test**: `lemma_sr8_a_clamp_stays_under_a_later_winner`
+  and the undeclared case of `lemma_sr16_default_has_no_base`.
 - **Fixed by**: the amended spec `d086085df` (2026-12-19), proved the
   same day.
 
@@ -1022,10 +1167,15 @@ check.
   and the rule that a set clears the record had no second statement
   left.
 - **Since**: `d086085df`.
-- **Would have caught it first**: a second statement with two successive
-  meet winners (now `example_three(2, 1, 0)`) and one with a set after a
-  clamp (now `lemma_sr8_worked_example_2`); the re-audit found it before
-  any proof.
+- **Would have caught it first**: the re-audit that found it
+  ([A](#checks-the-entries-call-for)), which exists (D89), before any
+  proof. A second statement of each of configuration.md's worked
+  examples in values ([V](#checks-the-entries-call-for)) would have
+  found the second half at the freeze, worked example 2 being a set
+  after a clamp; for the first, two successive meet winners, nothing
+  general came before the audit.
+- **Regression test**: `example_three(2, 1, 0)` and
+  `lemma_sr8_worked_example_2`.
 - **Fixed by**: the amended spec `0f911c410` (2026-12-19), proved the
   same day.
 
@@ -1042,8 +1192,14 @@ check.
   AN-9 heard it as a new message ("2 new messages" for one).
 - **Since**: `5e9557231` (AN-9, 2026-12-05) for a push at the back;
   `ee833337f` widened it to an insert ahead of local echoes.
-- **Would have caught it first**: a test of `added_rows` on the SDK's
-  diffs of a deduplicated sync; it did not exist.
+- **Would have caught it first**: an independent test of the announcer
+  ([I](#checks-the-entries-call-for)) through matrix-sdk-ui's real
+  timeline and event cache: random sync responses, events the cache
+  already holds among them, judged by "each new remote message is
+  announced once, and no other". It does not exist: `announce_tests.rs`
+  builds its diffs by hand.
+- **Regression test**:
+  `workspace::announcer::tests::a_known_message_moved_by_deduplication_is_not_heard`.
 - **Fixed by**: the frozen spec of 2026-12-19 (`known` in `0f911c410`;
   from `033b392da` the core's own replay, a row seen before when held,
   moved or carried earlier, after the re-audit's F2), its proof
@@ -1064,9 +1220,12 @@ check.
   updates). Each push was judged alone and both were heard: "2 new
   messages" for one.
 - **Since**: `5e9557231` (AN-9, 2026-12-05).
-- **Would have caught it first**: a property test of `added_rows` over
-  random runs of the SDK's diffs that counts distinct keys heard; it did
-  not exist.
+- **Would have caught it first**: the same independent test
+  ([I](#checks-the-entries-call-for)), with the SDK's batches as
+  eyeball-im hands them over, judged by counting the distinct events
+  heard against the new ones sent. It does not exist.
+- **Regression test**: `an9_a_row_is_heard_once` in
+  `crates/kyubi-ui/src/announce_tests.rs`.
 - **Fixed by**: the frozen spec of 2026-12-19 (`033b392da`: `spec_known`
   over earlier rows, the no-key-twice clause), its proof (`5772afd0f`),
   and `8d80c4c4a`. Tested by `an9_a_row_is_heard_once` in
@@ -1084,9 +1243,13 @@ check.
   landed with no anchor before them and were heard; opening a small room
   could announce up to 19 old messages.
 - **Since**: `c4fbee059` (2026-12-19).
-- **Would have caught it first**: the audit that caught it; a test of
-  `added_rows` on the event cache's diffs for a repeated response did
-  not exist.
+- **Would have caught it first**: the audit that found it
+  ([A](#checks-the-entries-call-for)), the fourth of AN-9, which exists
+  (D89). Only the frozen spec existed, with no body to test, so nothing
+  general would have come earlier.
+- **Regression test**:
+  `workspace::announcer::tests::a_sync_repeating_older_events_is_not_heard`
+  and `an9_a_repeated_sync_is_not_heard_again` in `announce_tests.rs`.
 - **Fixed by**: the frozen spec of 2026-12-19 after the fourth audit
   (`aadc30e22`, the exemption withdrawn), its proof (`5772afd0f`), and
   `8d80c4c4a`. Tested by
@@ -1106,9 +1269,14 @@ check.
   screen and selected the newest row instead of waiting and taking the
   oldest row on screen (TL-18, reading 44).
 - **Since**: 513c8cd3f (never landed).
-- **Would have caught it first**: the view test that found it, which
-  exists; a Kani harness over `on_screen`'s order of checks would also
-  have found it.
+- **Would have caught it first**: the view tests written with the change
+  ([E](#checks-the-entries-call-for)), which existed and found it on its
+  CI run, before it landed. Nothing general would have come earlier; a
+  Kani harness over `on_screen`'s order of checks (D109) would have
+  found it at the same point.
+- **Regression test**: the view tests that found it,
+  `the_selection_follows_its_row_across_a_splice` among them; nothing
+  was added.
 - **Fixed by**: 6366dec00.
 
 ### B50. 2026-12-19, a binding the user disabled, bound before the component library's, makes the component library's wait the user's warning
@@ -1136,11 +1304,15 @@ check.
 - **Since**: `d086085df` (the owner from `extending`) and `0f911c410`
   (`other` from `extending`), 2026-12-19; c7ae3ea61 narrowed the gate
   but not these.
-- **Would have caught it first**: a second statement of KT-15 in values
-  with a binding of `extending` bound before the winner (now probes 15
-  and 18 of
-  `lemma_kt15_a_prefix_is_found_whichever_binding_came_first`), or the
-  independent test, which did catch it, before the proof landed.
+- **Would have caught it first**: the independent test `conflict_tests`
+  ([I](#checks-the-entries-call-for)), exhaustive runs over small real
+  `gpui::Keymap`s judged by what GPUI does when the keys are typed,
+  which existed and found it on its first CI run, before the proof
+  landed; the fourth audit ([A](#checks-the-entries-call-for)) found it
+  the same day. Nothing general would have come earlier.
+- **Regression test**: `conflict_tests`' situation
+  `a_binding_bound_before_the_winner_keeps_no_wait`, and probes 15 and
+  18 of `lemma_kt15_a_prefix_is_found_whichever_binding_came_first`.
 - **Fixed by**: `101b10477` (KT-15 amended, 2026-12-19, fifth round) and
   its proof (`b7eef0a2a`, `efe7fda6b`). `conflict_tests` passes on the
   proved body, `a_binding_bound_before_the_winner_keeps_no_wait` and the
@@ -1162,10 +1334,15 @@ check.
   else reported it; a change of what the pool holds sent after a row was
   converted left that row stale.
 - **Since**: aef47cc92.
-- **Would have caught it first**: a test that sends the signal inside
-  the window between a forwarder's first report and its subscription;
-  that needs a seam in `run`, and none exists. The tests added with the
-  fix check that each forwarder reports again when asked, not the order.
+- **Would have caught it first**: every interleaving of a forwarder's
+  start (its first report and its subscriptions) with the asker's
+  report-again signals and the pool's changes, through shuttle
+  ([C](#checks-the-entries-call-for)), judged against the same
+  operations run one after another: in either order the rows end up
+  reported again. It does not exist, and needs a seam in `run` so that
+  its tasks run under the checker's scheduler.
+- **Regression test**: none for the order; the tests added with the fix
+  check that each forwarder reports again when asked.
 - **Fixed by**: 858cc4363 (each forwarder subscribes before it converts
   and reports its first items). Tests: run 50468350860 (`kyubi-matrix`
   lib 65 of 65, `it` 353 of
@@ -1186,11 +1363,17 @@ check.
   second.
 - **Since**: the timeline list's fan-out (verification.md §36 reading
   42) and aef47cc92 for the key pool.
-- **Would have caught it first**: a unit test asserting the gap between
-  two accounts' turns is at least one second. The key pool's test
-  asserted one millisecond; the paging view test asserted `1..=5_000`
-  ms. The key pool's test asserts one second since `858cc4363`, and the
-  paging test since `525197234`.
+- **Would have caught it first**: an account-timing run
+  ([T](#checks-the-entries-call-for)): two or more accounts under random
+  user actions that reach several of them (here a pool toggle and
+  paging), judged by D11's budget read from each account's request
+  instants: no two accounts' requests that one action caused are closer
+  than the least gap. It fails whenever a drawn gap falls under a
+  second. It does not exist; the unit tests then asserted the gap the
+  code gave, one millisecond and `1..=5_000` ms.
+- **Regression test**: the key pool's test and the paging view test,
+  which assert a least gap of one second since `858cc4363` and
+  `525197234`.
 - **Fixed by**: 858cc4363 (`FAN_OUT_MIN_GAP_MS = 1_000` in both). Tests:
   run 50468350860 (`kyubi-matrix` lib 65 of 65, `it` 353 of
   353) and run 50469903689 (clippy clean, lib 65 of 65, the inventory
@@ -1208,10 +1391,12 @@ check.
   first accounts of each could read their own clients within a
   millisecond of each other.
 - **Since**: aef47cc92.
-- **Would have caught it first**: a unit test of one call over two
-  profiles asserting every pair of turns at least the least gap apart;
-  added
-  (`turning_two_profiles_on_at_once_reads_all_their_accounts_on_one_schedule`),
+- **Would have caught it first**: the account-timing run
+  ([T](#checks-the-entries-call-for)) with accounts in two profiles and
+  settings changes among its actions, judged by the same budget. It does
+  not exist.
+- **Regression test**:
+  `turning_two_profiles_on_at_once_reads_all_their_accounts_on_one_schedule`,
   though it fails the old shape only when the two schedules happen to
   come within a second.
 - **Fixed by**: 858cc4363 (`KeyPool::set_enabled_all`, one call). Tests:
@@ -1229,9 +1414,12 @@ check.
   queue (the asker busy with an ask) moved the account's turn later and
   could bring two accounts' turns closer than the schedule's gap.
 - **Since**: aef47cc92.
-- **Would have caught it first**: a test that queues a read due later
-  before the asker runs and checks it is read at its due instant; added
-  (`a_read_due_later_waits_for_its_turn_then_has_the_timelines_report_again`)
+- **Would have caught it first**: the account-timing run
+  ([T](#checks-the-entries-call-for)) with a busy asker, its actions
+  queueing several asks at once, judged by the same budget. It does not
+  exist.
+- **Regression test**:
+  `a_read_due_later_waits_for_its_turn_then_has_the_timelines_report_again`,
   for not-before; the late side is not tested.
 - **Fixed by**: 858cc4363 (`Ask::Read { due: Instant }`). Tests: run
   50468350860 (`kyubi-matrix` lib 65 of 65, `it` 353 of
@@ -1258,8 +1446,12 @@ check.
   spaces those of one frame and leaves these.
 - **Since**: 513c8cd3f (never landed); reading 42 of verification.md §36
   promises the spacing for one frame's steps only.
-- **Would have caught it first**: a core rule for the turns of one kind
-  of timed action across frames, which TM-6 asks for and the shell
-  holds; or a view test with two accounts crossing in different frames.
+- **Would have caught it first**: the account-timing run
+  ([T](#checks-the-entries-call-for)) with gestures that span frames
+  (window and divider drags, a `j` that waits) over panels of two
+  accounts, judged by the same budget. TM-6 leaves the schedule across
+  frames to the shell, so only a check of the requests themselves sees
+  it. It does not exist.
+- **Regression test**: none; the fix is open.
 - **Fixed by**: open: TODO.md "The timeline list's fan-out spans frames
   through one schedule in the core".
