@@ -276,6 +276,18 @@ fn presets(accounts: &[usize]) -> Vec<(Box<dyn Action>, String)> {
             format!("Add or take back reaction {nth}"),
         ));
     }
+    {
+        use crate::workspace::log_actions::{LevelArg, SetLevel};
+        for (level, words) in [
+            (LevelArg::Error, "errors"),
+            (LevelArg::Warn, "warnings and errors"),
+            (LevelArg::Info, "info and above"),
+            (LevelArg::Debug, "debug and above"),
+            (LevelArg::Trace, "every level"),
+        ] {
+            out.push((Box::new(SetLevel { level }), format!("Log: keep {words}")));
+        }
+    }
     for preset in Preset::ALL {
         out.push((
             Box::new(actions::OpenLayout {

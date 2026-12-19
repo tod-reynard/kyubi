@@ -319,15 +319,17 @@ fn the_navigator_stays_alone_in_its_dock(cx: &mut TestAppContext) {
     }
     assert!(cx.update(|_, cx| workspace.read(cx).layout.zoomed().is_none()));
 
-    // Another panel does not move in.
+    // Another panel does not move in. The log opens in the bottom dock
+    // (D108) and stays there.
     cx.dispatch_action(actions::OpenLog);
     cx.run_until_parked();
     let (log, _) = focused(&workspace, cx);
+    assert_eq!(region_of(log, cx), Some(Region::Bottom));
     cx.dispatch_action(actions::MoveToRegion {
         region: actions::RegionArg::Left,
     });
     cx.run_until_parked();
-    assert_eq!(region_of(log, cx), Some(Region::Centre));
+    assert_eq!(region_of(log, cx), Some(Region::Bottom));
 
     // Closing it hides it.
     cx.dispatch_action(actions::OpenNavigator);

@@ -105,7 +105,7 @@ impl ViewKind {
             ViewKind::Navigator => "Navigation Navigator",
             ViewKind::AccountManager => "AccountManager",
             ViewKind::Settings => "SettingsEditor",
-            ViewKind::Log => "Log",
+            ViewKind::Log => "LogViewer",
             ViewKind::Features => "Features",
         }
     }

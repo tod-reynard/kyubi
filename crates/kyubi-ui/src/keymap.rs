@@ -619,6 +619,85 @@ fn rows() -> Vec<Row> {
             all("enter", members::LeaveFilter, FILTER),
         ]);
     }
+    // The log viewer (`workspace/log_view.rs`, D108): its query line
+    // pushes `Input` inside `LogFilter`, and the session filter's field
+    // inside `LogSessionFilter`. `f` and `shift-f` stay hint mode's, so a
+    // field is revealed with `r` and the values hidden with `shift-r`. In
+    // `standard`, the arrows, `home`, `end`, `enter` and `escape` are the
+    // same, the filter and the copy have chords, and the palette reaches
+    // the rest.
+    {
+        use crate::workspace::log_actions as log;
+        const LOG: &str = "LogViewer && !Input";
+        const FILTER: &str = "LogFilter > Input";
+        const SESSION: &str = "LogSessionFilter > Input";
+        rows.extend([
+            bare("j", log::SelectNext, LOG),
+            all("down", log::SelectNext, LOG),
+            bare("k", log::SelectPrev, LOG),
+            all("up", log::SelectPrev, LOG),
+            bare("g g", log::SelectFirst, LOG),
+            all("home", log::SelectFirst, LOG),
+            bare("shift-g", log::ToggleFollow, LOG),
+            all("end", log::ToggleFollow, LOG),
+            bare("/", log::FocusFilter, LOG),
+            standard("secondary-f", log::FocusFilter, LOG),
+            all("escape", log::ClearFilter, LOG),
+            all("escape", log::ClearFilter, FILTER),
+            all("enter", log::LeaveFilter, FILTER),
+            bare(
+                "1",
+                log::SetLevel {
+                    level: log::LevelArg::Error,
+                },
+                LOG,
+            ),
+            bare(
+                "2",
+                log::SetLevel {
+                    level: log::LevelArg::Warn,
+                },
+                LOG,
+            ),
+            bare(
+                "3",
+                log::SetLevel {
+                    level: log::LevelArg::Info,
+                },
+                LOG,
+            ),
+            bare(
+                "4",
+                log::SetLevel {
+                    level: log::LevelArg::Debug,
+                },
+                LOG,
+            ),
+            bare(
+                "5",
+                log::SetLevel {
+                    level: log::LevelArg::Trace,
+                },
+                LOG,
+            ),
+            bare("a", log::FilterFocusedAccount, LOG),
+            all("enter", log::ToggleDetail, LOG),
+            bare("l", log::NextField, LOG),
+            all("right", log::NextField, LOG),
+            bare("h", log::PrevField, LOG),
+            all("left", log::PrevField, LOG),
+            bare("r", log::RevealField::default(), LOG),
+            bare("shift-r", log::HideValues, LOG),
+            bare("v", log::SelectRange, LOG),
+            bare("y", log::CopySelected, LOG),
+            standard("secondary-c", log::CopySelected, LOG),
+            bare("shift-y", log::CopyShown, LOG),
+            bare("shift-l", log::EditSessionFilter, LOG),
+            bare("shift-x", log::ResetSessionFilter, LOG),
+            all("enter", log::ApplySessionFilter::default(), SESSION),
+            all("escape", log::CancelSessionFilter, SESSION),
+        ]);
+    }
     // The verification panel (`workspace/verification.rs`), its recovery
     // key while it is shown (`key_shown`), and the recovery-key field, which
     // pushes `Input` inside `RecoveryEntry`. In `standard`, the arrows select

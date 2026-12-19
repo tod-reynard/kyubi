@@ -23,7 +23,7 @@ use std::path::Path;
 use std::sync::{Arc, RwLock};
 
 use kyubi_core::redact::{KnownServers, Tag};
-use kyubi_ui::logs::{FieldValue, LogRing, Record};
+use kyubi_ui::logs::{FieldValue, LogRing, Record, outline_json};
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record as SpanValues};
 use tracing::{Event, Level, Subscriber};
@@ -271,81 +271,117 @@ where
     }
 }
 
-/// One record as a JSON object, the line format of a log file. Files are
-/// written once `privacy.logs.to_file` exists (M3); until then only the
-/// tests write them.
-#[cfg(test)]
-fn to_json(record: &Record) -> serde_json::Value {
-    let fields = |list: &[(String, FieldValue)]| {
-        serde_json::Value::Object(
-            list.iter()
-                .map(|(k, v)| (k.clone(), value_json(v)))
-                .collect(),
-        )
-    };
-    serde_json::json!({
-        "seq": record.seq,
-        "time_ms": record.time_ms,
-        "level": record.level,
-        "target": record.target,
-        "name": record.name,
-        "spans": fields(&record.spans),
-        "fields": fields(&record.fields),
-    })
-}
+/// The ring layer's filter: `inner`, the `log.filter` directives, except
+/// that an account span is always enabled. A per-layer filter fixes a
+/// span's enablement when the span opens, so without this an account span
+/// opened under a stricter filter would leave every record in it without
+/// its `acct`, even after the log view loosened the filter for the session
+/// (D108). Its fields are the `acct-id` alone; events keep `inner`'s
+/// answer.
+pub(crate) struct AccountSpans<F>(pub(crate) F);
 
-#[cfg(test)]
-fn value_json(value: &FieldValue) -> serde_json::Value {
-    match value {
-        FieldValue::Str(s) => serde_json::Value::from(s.as_str()),
-        FieldValue::Int(n) => serde_json::Value::from(*n),
-        FieldValue::Uint(n) => serde_json::Value::from(*n),
-        FieldValue::Float(n) => serde_json::Value::from(*n),
-        FieldValue::Bool(b) => serde_json::Value::from(*b),
+impl<F> AccountSpans<F> {
+    /// Whether `metadata` is an account span's.
+    fn is_account_span(metadata: &tracing::Metadata<'_>) -> bool {
+        metadata.is_span() && metadata.name() == kyubi_matrix::log_events::ACCOUNT_SPAN
     }
 }
 
-/// The outline of one JSON record (D22): its time, level, target and event
-/// name, and the names and JSON types of its span fields and fields; the
-/// values only of the fields named in `show`.
-pub(crate) fn outline(record: &serde_json::Value, show: &[String]) -> serde_json::Value {
-    let shape = |key: &str| {
-        record
-            .get(key)
-            .and_then(serde_json::Value::as_object)
-            .map_or_else(Vec::new, |map| {
-                map.iter()
-                    .map(|(name, value)| {
-                        let mut entry =
-                            serde_json::json!({ "name": name, "type": json_type(value) });
-                        if show.iter().any(|s| s == name) {
-                            entry["value"] = value.clone();
-                        }
-                        entry
-                    })
-                    .collect()
-            })
-    };
-    serde_json::json!({
-        "seq": record.get("seq"),
-        "time_ms": record.get("time_ms"),
-        "level": record.get("level"),
-        "target": record.get("target"),
-        "name": record.get("name"),
-        "spans": shape("spans"),
-        "fields": shape("fields"),
-    })
+impl<S, F> tracing_subscriber::layer::Filter<S> for AccountSpans<F>
+where
+    F: tracing_subscriber::layer::Filter<S>,
+{
+    fn enabled(&self, metadata: &tracing::Metadata<'_>, cx: &Context<'_, S>) -> bool {
+        Self::is_account_span(metadata) || self.0.enabled(metadata, cx)
+    }
+
+    fn callsite_enabled(
+        &self,
+        metadata: &'static tracing::Metadata<'static>,
+    ) -> tracing::subscriber::Interest {
+        if Self::is_account_span(metadata) {
+            tracing::subscriber::Interest::always()
+        } else {
+            self.0.callsite_enabled(metadata)
+        }
+    }
+
+    fn event_enabled(&self, event: &Event<'_>, cx: &Context<'_, S>) -> bool {
+        self.0.event_enabled(event, cx)
+    }
+
+    fn max_level_hint(&self) -> Option<tracing::level_filters::LevelFilter> {
+        // `inner`'s hint may be below an account span's level; a hint that
+        // low would let `tracing` drop the span before this filter is asked.
+        None
+    }
+
+    fn on_new_span(&self, attrs: &Attributes<'_>, id: &Id, cx: Context<'_, S>) {
+        self.0.on_new_span(attrs, id, cx);
+    }
+
+    fn on_record(&self, id: &Id, values: &SpanValues<'_>, cx: Context<'_, S>) {
+        self.0.on_record(id, values, cx);
+    }
+
+    fn on_enter(&self, id: &Id, cx: Context<'_, S>) {
+        self.0.on_enter(id, cx);
+    }
+
+    fn on_exit(&self, id: &Id, cx: Context<'_, S>) {
+        self.0.on_exit(id, cx);
+    }
+
+    fn on_close(&self, id: Id, cx: Context<'_, S>) {
+        self.0.on_close(id, cx);
+    }
 }
 
-/// The JSON type name of a value.
-pub(crate) fn json_type(value: &serde_json::Value) -> &'static str {
-    match value {
-        serde_json::Value::Null => "null",
-        serde_json::Value::Bool(_) => "boolean",
-        serde_json::Value::Number(_) => "number",
-        serde_json::Value::String(_) => "string",
-        serde_json::Value::Array(_) => "array",
-        serde_json::Value::Object(_) => "object",
+/// The running filter of the ring's layer, behind its reload handle: the
+/// log view sets `log.filter` for the session through it (Q361, D108). A
+/// filter removes records; none turns the redactor off (D34).
+pub(crate) struct Reloader {
+    handle: tracing_subscriber::reload::Handle<
+        tracing_subscriber::filter::Targets,
+        tracing_subscriber::Registry,
+    >,
+    started: String,
+}
+
+impl Reloader {
+    /// A reloader over `handle`, whose run started with `started`.
+    pub(crate) fn new(
+        handle: tracing_subscriber::reload::Handle<
+            tracing_subscriber::filter::Targets,
+            tracing_subscriber::Registry,
+        >,
+        started: String,
+    ) -> Self {
+        Self { handle, started }
+    }
+}
+
+/// `directives` as a filter, or the parser's reason.
+fn parse_filter(directives: &str) -> Result<tracing_subscriber::filter::Targets, String> {
+    directives
+        .parse::<tracing_subscriber::filter::Targets>()
+        .map_err(|e| format!("the log filter does not parse: {e}"))
+}
+
+impl kyubi_ui::logs::FilterReload for Reloader {
+    fn check(&self, directives: &str) -> Result<(), String> {
+        parse_filter(directives).map(|_| ())
+    }
+
+    fn reload(&self, directives: &str) -> Result<(), String> {
+        let filter = parse_filter(directives)?;
+        self.handle
+            .reload(filter)
+            .map_err(|e| format!("the log filter was not replaced: {e}"))
+    }
+
+    fn started_with(&self) -> String {
+        self.started.clone()
     }
 }
 
@@ -356,7 +392,7 @@ pub(crate) fn outline_file(path: &Path, show: &[String]) -> anyhow::Result<Vec<S
     let mut out = Vec::new();
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         let record: serde_json::Value = serde_json::from_str(line)?;
-        out.push(outline(&record, show).to_string());
+        out.push(outline_json(&record, show).to_string());
     }
     Ok(out)
 }
@@ -367,6 +403,7 @@ mod opaque_span_tests;
 #[cfg(test)]
 mod tests {
     use kyubi_matrix::log_events;
+    use kyubi_ui::logs::to_json;
     use tracing_subscriber::layer::SubscriberExt as _;
 
     use super::*;
@@ -423,6 +460,43 @@ mod tests {
                 FieldValue::Str("acct-00000000-0000-4000-8000-000000000000".to_owned())
             )]
         );
+    }
+
+    /// D108: a session filter loosened after an account span opened under
+    /// a stricter one still tags the records in it with the account, and
+    /// going back to the run's own filter drops them again. Through the
+    /// reload handle `main` builds, not a fake.
+    #[test]
+    fn a_reloaded_filter_keeps_the_account_span() {
+        use kyubi_ui::logs::FilterReload as _;
+
+        const ACCT: &str = "acct-00000000-0000-4000-8000-000000000000";
+        let ring = LogRing::default();
+        let redactor = Redactor::new().expect("a key");
+        let (filter, handle) =
+            tracing_subscriber::reload::Layer::new(parse_filter("warn").expect("parses"));
+        let reloader = Reloader::new(handle, "warn".to_owned());
+        let subscriber =
+            tracing_subscriber::registry().with(tracing_subscriber::Layer::with_filter(
+                RingLayer::new(redactor, ring.clone()),
+                AccountSpans(filter),
+            ));
+        tracing::subscriber::with_default(subscriber, || {
+            let span = tracing::span!(Level::INFO, log_events::ACCOUNT_SPAN, acct = ACCT);
+            let _entered = span.enter();
+            tracing::debug!(name: log_events::ACCOUNT_STATE_CHANGED, state = "before");
+            reloader.reload("debug").expect("reloads");
+            tracing::debug!(name: log_events::ACCOUNT_STATE_CHANGED, state = "during");
+            reloader
+                .reload(&reloader.started_with())
+                .expect("reloads back");
+            tracing::debug!(name: log_events::ACCOUNT_STATE_CHANGED, state = "after");
+            tracing::warn!(name: log_events::ACCOUNT_SEND_FAILED, reason = "after");
+        });
+        let records = ring.since(0);
+        let shown: Vec<(&str, Option<&str>)> =
+            records.iter().map(|r| (r.level, r.account())).collect();
+        assert_eq!(shown, [("debug", Some(ACCT)), ("warn", Some(ACCT))]);
     }
 
     /// LR-9 (Q114, D78): through the layer's redactor, a `!` or a `$`
@@ -591,6 +665,14 @@ mod tests {
             "--show state shows it"
         );
         assert!(!shown.contains("424242") && !shown.contains("acct-seeded-span"));
+        // D108: the log view copies, for the same records and revealed
+        // fields, the very lines `kyubi logs --show` prints.
+        let show = ["state".to_owned()];
+        let copied: Vec<String> = records
+            .iter()
+            .map(|r| kyubi_ui::logs::outline(r, &show).to_string())
+            .collect();
+        assert_eq!(copied.join("\n"), shown);
         let _removed = std::fs::remove_file(&file);
     }
 }

@@ -725,6 +725,52 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             .flag("encrypted", *encrypted)
             .attr("shield", shield.clone())
             .attr_opt("shield_code", shield_code.clone()),
+        PanelModel::Log {
+            query,
+            malformed,
+            kept,
+            dropped,
+            rows,
+            selected,
+            range_start,
+            range_end,
+            follow,
+            detail,
+            field,
+            revealed,
+            session_filter,
+            editing_session_filter,
+        } => {
+            let mut panel = panel
+                .attr("query", query.clone())
+                .attr("kept", kept.to_string())
+                .attr("dropped", dropped.to_string())
+                .attr_opt("selected", selected.map(|s| s.to_string()))
+                .attr_opt("range_start", range_start.map(|s| s.to_string()))
+                .attr_opt("range_end", range_end.map(|s| s.to_string()))
+                .flag("follow", *follow)
+                .flag("detail", *detail)
+                .attr_opt("field", field.clone())
+                .flag("session_filter", *session_filter)
+                .flag("editing_session_filter", *editing_session_filter);
+            for term in malformed {
+                panel = panel.child(Node::new("ignored", term.clone()));
+            }
+            for name in revealed {
+                panel = panel.child(Node::new("revealed", name.clone()));
+            }
+            let mut list = Node::new("list", "log records");
+            for row in rows {
+                list = list.child(
+                    Node::new("record", format!("{} {}", row.seq, row.name))
+                        .attr("level", row.level.clone())
+                        .attr_opt("account", row.account.clone())
+                        .attr("target", row.target.clone())
+                        .attr("fields", row.fields.join(" ")),
+                );
+            }
+            panel.child(list)
+        }
         PanelModel::Verification {
             account,
             account_label: _,

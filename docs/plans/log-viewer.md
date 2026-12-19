@@ -210,17 +210,24 @@ files.
 | Action | Key in `LogViewer` | Notes |
 |---|---|---|
 | `workspace::OpenLog` | `space o l` (exists) | opens or focuses the view, in the bottom dock the first time |
-| `log::FocusFilter` | `/` | edits the query; `escape` returns to the list |
+| `log::FocusFilter` | `/` (`secondary-f` in the standard preset) | edits the query; `escape` clears it and `enter` keeps it, each returning to the list |
 | `log::ClearFilter` | `escape` in the list | |
 | `log::SetLevel { level }` | `1` … `5` (error … trace) | rewrites the `level:` term |
 | `log::FilterFocusedAccount` | `a` | the account of the panel focused before the log |
-| `log::RevealField { name }` | `f` on the detail line's field, or palette | per panel, not saved |
-| `log::HideValues` | `shift-f` | hides every revealed field |
-| `log::ToggleFollow` | `shift-g` follows the tail again | as the timeline |
-| `log::CopySelected` | `y` | JSONL as above |
+| `log::SelectNext`, `SelectPrev`, `SelectFirst` | `j`/`down`, `k`/`up`, `g g`/`home` | selecting the newest follows it |
+| `log::Select { seq }` | none (absolute select, palette or `kyubi-ctl do`) | |
+| `log::ToggleFollow` | `shift-g`, `end` | follows the newest record again |
+| `log::SelectRange` | `v` | then `j`/`k`; a range held open stops following |
+| `log::ToggleDetail` | `enter` | the selected record's fields |
+| `log::NextField`, `PrevField` | `l`/`right`, `h`/`left` | the detail's cursor |
+| `log::RevealField { name }` | `r` on the detail's field, or palette | per panel, not saved; `f` stays hint mode's |
+| `log::HideValues` | `shift-r` | hides every revealed field |
+| `log::CopySelected` | `y` (`secondary-c` in the standard preset) | JSONL as above |
 | `log::CopyShown` | `shift-y` | every record the filter keeps |
-| `log::SelectRange` | `v` | then `j`/`k` |
-| `log::ToggleDetail` | `enter` | |
+| `log::EditSessionFilter` | `shift-l` | opens a field holding `log.filter` as it resolves |
+| `log::ApplySessionFilter { directives }` | `enter` in that field | session scope, then the running filter is reloaded (Q361) |
+| `log::CancelSessionFilter` | `escape` in that field | |
+| `log::ResetSessionFilter` | `shift-x` | clears the session's `log.filter` and reloads what the run started with |
 
 Each has a palette entry and works through `kyubi-ctl do`. The view's
 snapshot lists the shown records' `seq`, level, name and field names,

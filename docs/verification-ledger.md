@@ -33470,3 +33470,175 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   answers `Option`, since a public function takes no precondition; and
   `Malformed` carries its term's text, so that the shell does not split
   the query itself.
+
+### 2026-12-19, The log viewer's query, verified
+
+- **Component and properties**:
+  [46. The log viewer's query](verification.md#46-the-log-viewers-query),
+  in `kyubi-core::log_filter`. This entry continues the one before it.
+  Proved, on the spec as frozen in `1fc622c44` and `23612631c` and
+  amended in `3e24d048a`, without changing a public contract, a property
+  lemma's statement or a specification function: LV-1 to LV-16, that is
+  the bodies of `parse`, `keeps`, `with_level` and `with_account` and
+  all 28 property lemmas. Not proved: none of the numbered properties;
+  what section 46 leaves out stays out.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification, audit and second freeze: as the entry before this one
+    says. The specifier got nothing back.
+  - Proof: `claude-opus-5-5`, as the verus-prover (D71), in a Claude
+    Code subagent of the T3 Code thread that writes the log viewer's
+    shell, in its worktree and on its branch. The harness ran the
+    session with a reasoning-effort setting of 15; its context was
+    summarised once, before the proofs were put into the file. No switch
+    of model, and the advisor tool was not called.
+
+- **Size**: `log_filter.rs` grows from 2950 to 4814 lines (3699 added,
+  827 removed by `git diff --numstat` against the frozen commit, most of
+  the removed lines being stubs and lines `verusfmt` wrapped again).
+  Counted by a script over non-blank, non-comment lines: the exec
+  section (helpers and the four public functions) has 544 lines of exec
+  code and 372 of contracts, loop invariants and proof blocks, about 50
+  of these the frozen public contracts; the property lemmas went from
+  888 lines of statements to 1519 with their bodies; the private
+  specification helpers are 78 lines and the private lemmas 1113. About
+  2150 proof lines to 544 exec lines, 4 to 1.
+
+- **Effort**: one agent session, from 23:21:52 UTC (its transcript's
+  first timestamp) to about 00:40 UTC, with two commits on the branch
+  (`795f75898` at 00:28 UTC and the clippy fix that completes this
+  entry); the context was summarised once. Nothing compiled on the
+  machine (D93). The exec bodies, the helpers and every proof were
+  written before the first run, from the frozen file alone, and went to
+  CI as scratch commits on `ci/log-filter-proof`, with focused runs
+  (`cargo verus focus -p kyubi-core -- --verify-only-module log_filter --expand-errors`)
+  through `on-ci.yml`:
+  1. Run 50414201424 (23:58:56 to 00:00:16 UTC): did not compile, two
+     E0308 in proof code, `t.len() + 1` and `ws.len() + 1` passed where
+     `int` was wanted. A slip, in the check ledger.
+  2. Run 50415069863 (00:03:22 to 00:05:13): did not compile, "triggers
+     cannot contain array literals" in the `ensures` of the private
+     `lemma_keeps_two`, which quantified over `seq![a, b]`. The lemma
+     now takes the query as an argument equal to `seq![a, b]`. A slip,
+     in the check ledger.
+  3. Run 50415689414 (00:08:06 to 00:09:48): 132 verified, 6 errors.
+     `eq_folded`'s early `false` on two lengths (the length of a
+     `Seq::new` needed stating); `contains_folded`'s `true` for an empty
+     word (the witness needed the quantifier's own form `at + w.len()`);
+     a possible overflow of `at + w.len()` in `contains_folded` (the
+     loop did not know the slice's length fits a `usize`; it now keeps
+     `n == s@.len()` with `n` a `usize`); `rebuild`'s invariant and
+     `group_holds`'s postcondition and invariant, where the exec `==`
+     and `!=` on `Option<Key>` were not tied to spec equality (replaced
+     by the helpers `same_key` and `is_key`, whose contracts state it;
+     why the derived `PartialEq` did not give it was not isolated); and
+     the last clause of `lemma_lv9_examples`, which needed the lengths
+     of its literals. Hints and one rewritten comparison, no wrong
+     answer.
+  4. Run 50416391468 (00:13:34 to 00:15:41): 140 verified, 0 errors in
+     the module. The job is marked failed only because the Verus
+     driver's own `missing_docs` warnings were denied, as `just verify`
+     avoids with `CARGO_BUILD_WARNINGS=warn`.
+  5. Run 50416784284 (00:17:17 to 00:22:09), the gate on the same
+     sources, `just verify`:
+     `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`
+     gives 4587 verified and 0 errors (the build and verification of the
+     crate finished in 2 min 59 s), `kyubi-socks` 124 verified and 0
+     errors, and `scripts/verus-api-check.py` 0 findings.
+  6. `check.yml` run 50418322922 on `795f75898`, the first commit of
+     these sources on the branch (00:28:50 UTC): clippy with warnings
+     denied refused 28 sites in `log_filter.rs`: `byte_char_slices` on
+     the arrays of byte literals the exec code compares with,
+     `semicolon_if_nothing_returned` on `proof` blocks that end a unit
+     branch, and the unused ghost argument `q` of `group_holds`. The
+     module now carries the two `#![expect]`s that `attachment/keep.rs`
+     and `ids.rs` carry, with their reasons, and the argument is `_q`. A
+     slip, in the check ledger. No proof changed; the `check-verus` run
+     of the commit that records this entry is the gate on its sources,
+     and is in the prover's report to the thread.
+
+  The proof first went through on the fourth run. The proofs were not
+  trimmed: no hint was taken out to see whether it is needed. The
+  shell's tests did not run here; the thread that writes the shell runs
+  them.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Exec changed**: the four stub bodies. `parse` splits the text once
+  (`split`) and reads each term with `parse_term`; `keeps` stops at the
+  first term that does not hold, a keyed term asking `group_holds` over
+  the whole query; `with_level` and `with_account` build their term
+  (`level_word`, `keyed`) and call `rebuild`, which copies every term
+  but the key's positive ones, joined by single spaces, and appends the
+  new one; `with_account` answers `None` for an empty tag or one with
+  whitespace. New private exec helpers, each with a contract in terms of
+  the spec functions: `is_space`, `is_digit`, `lower`, `eq_folded`,
+  `eq_lit`, `starts_folded`, `contains_folded`, `first_colon`,
+  `key_named`, `split_key`, `level_named`, `leading_digits`, `number`
+  (checked arithmetic), `unit_ms`, `age`, `since`, `value_test`,
+  `parse_term`, `split`, `positive_key`, `same_key`, `is_key`,
+  `rebuild`, `keyed`, `level_word`, `has_space`, `severity`, `group`,
+  `named` (through `settings::bytes_eq`), `in_acct`, `has_tag`,
+  `test_holds` and `group_holds`.
+
+- **Contracts of private helpers changed**: none existed. New: the
+  helpers above; private specification functions (`spec_no_space`,
+  `spec_good_word`, `spec_good_words`, `spec_spaceless`,
+  `spec_colonless`, `spec_views`, `spec_term_view`, `spec_test_view`,
+  `spec_run_at`, `spec_runs`, `spec_holds_in`, `spec_found_from`;
+  `spec_spaceless`, `spec_colonless` and `spec_found_from` are
+  recursions so that `compute` can decide examples); and 45 private
+  lemmas, among them `lemma_runs` (where each term of `spec_words`
+  stands in its text), `lemma_join_back`, `lemma_edit_query` (the words
+  and the query of an edited text), `lemma_query_without`,
+  `lemma_term_key`, `lemma_keeps_by_terms`, `lemma_keeps_same_items` and
+  `lemma_lv3_of`.
+
+- **Second statements**: as the entry before this one lists them; all
+  are now proved. The worked examples (`lemma_lv1_examples`,
+  `lemma_lv2_terms_in_values`, `lemma_lv2_numbers_in_values`,
+  `lemma_lv3_example`, `lemma_lv14_example`, `lemma_lv15_example`) are
+  proved clause by clause with `assert(..) by (compute)`;
+  `lemma_lv11_groups_written_out` and
+  `lemma_lv13_a_word_reads_name_and_target` verified with empty bodies.
+
+- **Mutants**: planned, not run by the prover (D84). The specifier's
+  list in the entry before this one stands, for the independent mutation
+  pass.
+
+- **Second check**: none yet, as in the entry before this one; owed by
+  neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: a trigger may not contain a `seq!`
+  literal (run 2); restructured. The exec `==` on `Option<Key>` with
+  `Key`'s derived `PartialEq` did not give spec equality in this module
+  (run 3, inferred from the failures, not isolated); replaced by a
+  `matches!` over the seven keys.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as the entry before this one says; the second freeze
+  was not audited again, nor reviewed by a person. The proof found no
+  statement that is wrong, and the prover noticed no slip or misreading
+  that the spec would let through. The component is not on the
+  high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the shell's part (reading the ring into `Shape`s,
+  the status line, the clock reading) and the rest of "Not proved" in
+  section 46.
+
+- **Notes**: `spec_words` reads a text from its end, so the proofs about
+  where terms stand (LV-1) go through `lemma_runs`, which carries each
+  term's start as a ghost sequence; `with_level` and `with_account`'s
+  parsed clauses and LV-14 and LV-15 rest on `lemma_join_back` (joined
+  terms split back into themselves) and on taking a key's terms out
+  commuting with the parse (`lemma_query_without`).
