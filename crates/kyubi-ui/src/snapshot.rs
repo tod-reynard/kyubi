@@ -378,6 +378,16 @@ pub enum ModelSnap {
         /// One row per (account, module), accounts in order, modules by ID.
         rows: Vec<FeatureRowSnap>,
     },
+    /// A new-tab panel (D104, D112): its filter, what it lists for it in
+    /// the core's order, and the selected entry.
+    NewTab {
+        /// The text in the filter field.
+        filter: String,
+        /// What it offers for the filter, in order.
+        entries: Vec<NewTabEntrySnap>,
+        /// The selected entry's position in `entries`; none when empty.
+        selected: Option<usize>,
+    },
     /// A source panel: which row of which room it shows and how the row
     /// was encrypted. Never the row's JSON, which holds Matrix
     /// identifiers.
@@ -473,6 +483,20 @@ pub struct FeatureRowSnap {
     pub reason: &'static str,
     /// Each service that reported a status, with its last status word.
     pub services: Vec<(&'static str, &'static str)>,
+}
+
+/// One entry of a new-tab panel. No room ID or alias: a room is named by
+/// its account's position and its interned key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewTabEntrySnap {
+    /// The view it opens: `timeline` for a room, else the view's name.
+    pub view: &'static str,
+    /// For a room, its account's position, from 1.
+    pub account: Option<usize>,
+    /// For a room, its interned key.
+    pub room: Option<u64>,
+    /// The room's display name, or the view's title.
+    pub name: String,
 }
 
 /// One member of a members view. No user ID: the member is named by the

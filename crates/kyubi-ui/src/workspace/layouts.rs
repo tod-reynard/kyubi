@@ -244,6 +244,7 @@ impl Workspace {
         self.focus_handles.clear();
         self.composers.clear();
         self.timeline_ui.clear();
+        self.new_tabs.forget_panels();
         self.editors.clear();
         self.lists.forget_panels();
         self.threads.forget_panels();

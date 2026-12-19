@@ -1888,6 +1888,8 @@ mod features;
 /// The log viewer: its filter, copies, revealed values and session filter
 /// (`view_tests/log_view.rs`, D108).
 mod log_view;
+/// The new-tab panel and what the split keys open (`view_tests/new_tab.rs`).
+mod new_tab;
 
 /// The absolute selects of pinned-events entries and event panel rows
 /// (`view_tests/selects.rs`).

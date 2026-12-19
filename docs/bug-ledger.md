@@ -231,3 +231,73 @@ Then these fields, writing "none" rather than leaving one out:
   reports nothing until a source that reports connectivity, or a core
   rule bounding a wake's effect, is chosen (`TODO.md`, "The platform's
   wake hooks beyond Windows").
+
+### B12. 2026-12-19, a new-tab panel can open another entry than the one chosen
+
+- **Found by**: the `shell-reviewer`, reviewing the new-tab panel before
+  it landed (D90).
+- **Where**: `kyubi-ui::workspace::new_tab`, unverified shell.
+- **What goes wrong**: the selection and a press named a row of the
+  list, and the list was ranked again when enter or the press came.
+  Rooms follow the SDK's order, which a new message changes, and GPUI
+  draws a dirty window again before it dispatches a key, so enter could
+  open the room that moved into the selected row, unseen; a press, whose
+  handler kept the row of the last frame, could too, and after an
+  account's removal could open another account's room, whose read
+  receipt would then go out from that account.
+- **Since**: `d2db74ee0`, unlanded.
+- **Would have caught it first**: a view test that changes the list
+  between the selection and enter. It exists now,
+  `the_selected_entry_opens_under_its_own_account`.
+- **Fixed by**: the commit "Choose a new-tab entry by what it is, and
+  give a filter brought back the keys": the selection and each press
+  name the entry; an entry no longer listed is refused.
+
+### B13. 2026-12-19, a loaded layout can give the keys to a filter no longer drawn
+
+- **Found by**: the `shell-reviewer` (D90).
+- **Where**: `kyubi-ui::workspace::layouts` (`forget_panels`) and
+  `new_tab`, unverified shell.
+- **What goes wrong**: loading a layout renumbers the panels, but the
+  new-tab filters kept by panel number stayed, so a room given the
+  number of an old new-tab panel had its keys sent to that panel's
+  filter, which no frame draws; a new-tab panel given an old number
+  inherited the old filter's text.
+- **Since**: `d2db74ee0`, unlanded.
+- **Would have caught it first**: a view test that loads a layout after
+  a new tab. It does not exist; the fix drops the filters with the other
+  state kept by panel number.
+- **Fixed by**: the same commit as B12.
+
+### B14. 2026-12-19, a new-tab panel brought back does not get the keys
+
+- **Found by**: the `shell-reviewer` (D90).
+- **Where**: `kyubi-ui::workspace` (`sync_focus`) and `new_tab`,
+  unverified shell.
+- **What goes wrong**: `workspace::ReopenClosed`, a jump or undo that
+  brings a new-tab panel back gave focus before its filter existed, so
+  the panel's handle took the keys and typing went nowhere.
+- **Since**: `d2db74ee0`, unlanded.
+- **Would have caught it first**: a view test that reopens a closed
+  new-tab panel. It exists now,
+  `a_reopened_new_tab_gives_its_filter_the_keys`.
+- **Fixed by**: the same commit as B12: `sync_focus` makes missing
+  filters before it gives focus.
+
+### B15. 2026-12-19, a restored new-tab panel shares its context with every other
+
+- **Found by**: reading master's restored-window shell (D110) while
+  merging it into the new-tab branch.
+- **Where**: `kyubi-ui::workspace::session` (`load_plan`), unverified
+  shell.
+- **What goes wrong**: a saved new-tab panel came back through
+  `ViewKind::facts()`, with the view kind's fixed context, where
+  `workspace::NewTab` gives each new-tab panel a context of its own; two
+  restored new tabs shared one context, and none was in the set the
+  shell knows new-tab panels by.
+- **Since**: the merge of `fb79c1978` into the new-tab branch, unlanded.
+- **Would have caught it first**: a session test that restores two
+  new-tab panels. It exists now,
+  `a_restored_new_tab_is_a_new_tab_of_its_own`.
+- **Fixed by**: the merge commit: `load_plan` gives a new-tab panel
+  `new_tab_facts()`.

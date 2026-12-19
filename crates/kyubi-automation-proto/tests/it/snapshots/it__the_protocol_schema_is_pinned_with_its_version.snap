@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 29,
+  "protocol_version": 30,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1648,6 +1648,43 @@ expression: schema
             ]
           },
           {
+            "description": "A new-tab panel (D104, D112): what it lists for its filter, in order (protocol 30).",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "new_tab"
+              },
+              "filter": {
+                "description": "The filter's text, or a length marker; none while it is empty.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "entries": {
+                "description": "What it offers for the filter, in order.",
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/NewTabEntrySnapshot"
+                }
+              },
+              "selected": {
+                "description": "The selected entry's position in `entries`; none when it is empty.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "uint",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "kind",
+              "entries"
+            ]
+          },
+          {
             "description": "A source panel (`timeline::ViewSource`): which row of which room\nit shows and how the row was encrypted, never the row's JSON\n(protocol 22).",
             "type": "object",
             "properties": {
@@ -3197,6 +3234,38 @@ expression: schema
         "required": [
           "service",
           "status"
+        ]
+      },
+      "NewTabEntrySnapshot": {
+        "description": "One entry of a new-tab panel (protocol 30).",
+        "type": "object",
+        "properties": {
+          "view": {
+            "description": "The view it opens: `timeline` for a room, else the view's name.",
+            "type": "string"
+          },
+          "account": {
+            "description": "For a room, `acct:<n>`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "room": {
+            "description": "For a room, `room:<k>`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "A room's name, or a length marker; a view's title.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "view",
+          "name"
         ]
       },
       "LogRowSnapshot": {

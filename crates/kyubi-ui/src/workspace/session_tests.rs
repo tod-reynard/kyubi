@@ -1408,6 +1408,40 @@ fn a_room_opened_while_its_panel_waits_is_not_made_a_third_time(cx: &mut TestApp
     assert!(first.is_some_and(|c| contexts(&workspace, cx).contains(&c)));
 }
 
+/// Two saved new-tab panels come back as two new-tab panels, each with a
+/// context of its own as `workspace::NewTab` makes them (D112), and are
+/// saved again as new tabs.
+#[gpui::test]
+fn a_restored_new_tab_is_a_new_tab_of_its_own(cx: &mut TestAppContext) {
+    let window = window_of(vec![vec![panel("new_tab")], vec![panel("new_tab")]]);
+    let (workspace, cx) = workspace_of(cx, vec![quiet(AcctId::new_random())]);
+    let restored = workspace.update_in(cx, |ws, window_, cx| {
+        ws.restore_window(&window, window_, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(restored.unavailable, 0);
+    assert_eq!(
+        showing(&workspace, cx, PanelKind::View(ViewKind::NewTab)),
+        2
+    );
+    let mut keys = contexts(&workspace, cx);
+    let all = keys.len();
+    keys.sort_unstable();
+    keys.dedup();
+    assert_eq!(keys.len(), all, "no two panels share a context");
+    assert!(!keys.contains(&ViewKind::NewTab.key().raw()));
+
+    let (file, _, _) = cx
+        .update(|_, cx| workspace.read(cx).session_file())
+        .expect("a save");
+    let saved = file.windows.first().expect("one window");
+    let new_tabs = file_panels(saved)
+        .iter()
+        .filter(|p| p.view == "new_tab")
+        .count();
+    assert_eq!(new_tabs, 2);
+}
+
 /// An answer that leaves rooms out says nothing of them: their panels wait
 /// on, and are neither shown nor closed; the account is asked about them
 /// again.

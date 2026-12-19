@@ -436,6 +436,9 @@ impl Workspace {
         };
         match plan {
             Plan::Drop { role, per_room } => Loaded::Unavailable(unavailable_facts(role, per_room)),
+            // A new-tab panel comes back with a context of its own, as
+            // `workspace::NewTab` makes one (D112).
+            Plan::View(ViewKind::NewTab) => Loaded::Shown(self.new_tab_facts()),
             Plan::View(kind) => Loaded::Shown(kind.facts()),
             Plan::Settings(a) => match self.settings_facts(a) {
                 Some(facts) => Loaded::Shown(facts),

@@ -914,6 +914,8 @@ fn kyubi_rows() -> Vec<Row> {
         // character, as for `ctrl-w <`.
         kyubi("secondary-\\", actions::SplitRight, "TabGroup"),
         kyubi("secondary-|", actions::SplitDown, "TabGroup"),
+        // A new-tab panel (D104, D112), in text too, as `secondary-w` is.
+        kyubi("secondary-t", actions::NewTab, "Workspace"),
         kyubi("alt-left", actions::JumpBack, WS),
         kyubi("alt-right", actions::JumpForward, WS),
         kyubi("enter", accounts::Reply, ROW),

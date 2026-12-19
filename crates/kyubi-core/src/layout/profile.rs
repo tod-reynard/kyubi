@@ -971,12 +971,13 @@ impl Layout {
             is_other_profile(r) <==> !spec_admits(homes@, old(self)@.profile, facts.accounts),
             final(self)@.profile == old(self)@.profile,
     {
-        // A stub (D71): the verus-prover writes the body, which asks the
-        // profile and then calls `open_in_place`. It refuses every call,
-        // which the contract refuses. It reads its arguments so that the
-        // build without Verus has none unused.
-        let _ = (&*self, panel, facts, homes);
-        Err(ProfileError::OtherProfile)
+        if !admits(homes, self.profile, facts.accounts) {
+            return Err(ProfileError::OtherProfile);
+        }
+        match self.open_in_place(panel, facts) {
+            Ok(n) => Ok(n),
+            Err(e) => Err(ProfileError::Edit(e)),
+        }
     }
 
     /// The workspace a description means, of profile `profile`, as
@@ -2537,6 +2538,35 @@ pub proof fn lemma_lt49_an_in_place_open_names_no_new_account(
     ensures
         forall|a: AcctRef| #[trigger] spec_names(w2, a) ==> spec_names(w, a) || bound_to(facts, a),
 {
+    let m = w.now;
+    lemma_lt57_in_place_in_values(m, w2.now, panel, n, facts, w.next_panel);
+    assert(w2.closed == w.closed);
+    assert forall|a: AcctRef| #[trigger] spec_names(w2, a) implies spec_names(w, a) || bound_to(
+        facts,
+        a,
+    ) by {
+        // Nothing is recorded in the closed list, and the new panel, with
+        // `facts`, takes the place of `panel`; every other panel keeps its
+        // facts (LT-57).
+        if exists|i: int| 0 <= i < w2.undo.len() && arrangement_names(#[trigger] w2.undo[i], a) {
+            let i = choose|i: int|
+                0 <= i < w2.undo.len() && arrangement_names(#[trigger] w2.undo[i], a);
+            lemma_push_bounded_names(w.undo, w.now, a, i);
+        }
+        if exists|i: int| 0 <= i < w2.jumps.len() && bound_to(#[trigger] w2.jumps[i], a) {
+            let i = choose|i: int| 0 <= i < w2.jumps.len() && bound_to(#[trigger] w2.jumps[i], a);
+            lemma_jumps_after_names(w.jumps, w.jump_at, w2.now, a, i);
+        }
+        if arrangement_names(w2.now, a) {
+            let q = choose|q: PanelId| #[trigger]
+                w2.now.info.contains_key(q) && bound_to(w2.now.info[q].facts, a);
+            if q != n {
+                assert(m.info.contains_key(q) && q != panel);
+                assert(m.info[q].facts == w2.now.info[q].facts);
+                assert(arrangement_names(m, a));
+            }
+        }
+    }
 }
 
 /// LT-45. A window stays within its profile through an admitted open: a

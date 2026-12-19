@@ -764,7 +764,7 @@ proof fn lemma_swapped_links(links: ISet<Link>, p: PanelId, n: PanelId)
 
 /// LT-31: the arrangement with `p` replaced by `n` keeps the core of
 /// well-formedness. `m1` is the arrangement after the tree edit alone.
-proof fn lemma_swapped_core(
+pub(crate) proof fn lemma_swapped_core(
     m: LayoutModel,
     m1: LayoutModel,
     p: PanelId,
