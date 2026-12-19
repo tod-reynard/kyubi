@@ -1173,17 +1173,6 @@ What M6 built is under Done. What is left of the rules in
       with expected values written from D112 and ui-and-keyboard.md's
       row for the edit, and pass on the proved body.
 
-- [ ] Fable's second look at the high-stakes specs of the one-time audit
-      ([D89](docs/architecture.md#decision-records)). Every component of
-      verification.md's summary was audited on 2026-12-16 by agents on
-      Opus 5.5 at `high`
-      ([core specs](docs/audits/2026-12-16-core-specs.md), and the
-      ledger's entry of that day). The items below and Q332 to Q340 hold
-      the findings. Left: Fable audits the high-stakes components again.
-      Not started; the owner says when. Done when the ledger names that
-      audit, and each finding of it is fixed, answered, or a `TODO.md`
-      item or Q-number of its own.
-
 - [ ] Specifications that say the wrong thing, from the one-time audit
   ([core specs, 2026-12-16](docs/audits/2026-12-16-core-specs.md), where
   each finding has its input and the sentence of the design it misses).
@@ -1284,6 +1273,112 @@ What M6 built is under Done. What is left of the rules in
   restored session's focus and the docks under a zoom); the owner's
   answers to the questions raised with them (Q366 to Q381); and the
   landing on `origin/master`.
+
+- [ ] Specifications that Fable's second look found weak
+  ([second look, 2026-12-19](docs/audits/2026-12-19-fable-second-look.md),
+  where each finding has its input). No proved statement of the
+  high-stakes components departs from the design; each finding below is
+  a rule stated once, an input the contract lacks, or a decision over
+  plain data that the design gives the core and the shell holds (D15).
+  Each needs the verus-specifier, then the verus-auditor and the
+  verus-prover (D89). Live today:
+  - HS10-1 (bug B63): two events are merged on the event number alone,
+    and the shell interns the event ID alone. "When two local accounts
+    receive the same event (same event ID in a shared room), kyubi shows
+    one notification with both markers" (accounts-and-crypto.md,
+    Deduplication).
+  - HS19-3 (bug B64): homeservers are compared as strings, where the
+    harness file holds "scheme, host and port of each harness
+    homeserver" (testing-and-automation.md); NP-1 compares URL parts.
+  - HS20-1 (bug B65): `state_key_action` reads "no key in the store
+    chosen for this run" as a lost key, and nothing ties AG-1's stored
+    accounts to the registry the root held when the run began. The
+    endpoint starts only when "every account already stored in the root
+    is on that file's allowlist" (testing-and-automation.md, Gating).
+    The shell's part is the item "A harness file in a root with real
+    accounts sets their registry aside".
+  - HS2-1 (bug B61): `homeserver_previews` and
+    `homeserver_invite_avatars` take `Option<&str>`, so "defined, but
+    not text" and "could not be read" cannot reach the core. "The spec's
+    resolution rule, the reading of unrecognised values as `off` ... are
+    `kyubi-core` decisions" (configuration.md,
+    `m.media_preview_config`). The shell's part is the item "A media
+    preview setting the homeserver sets to a value that is not text
+    counts as unset".
+  - HS19-1 (bug B58): `Reveal` has no kind for the status line's text,
+    and §19 has `do` put it in the reply with no permit, while "the
+    reveal decision still checks it on every request"
+    (testing-and-automation.md). The shell's part is the item "The
+    automation endpoint: what Fable's second look found".
+
+  Not reached today:
+  - HS2-2: `LayerStack::new` accepts a policy layer with a depth, and
+    `key_rank` puts the depth above the source, so a machine-file layer
+    at depth 1 outranks the derived values. "The three policy sources
+    rank, from highest: the derived policy values, then the machine
+    policy file, then the user lock file" (SR-4).
+  - HS5-2: `typed_permit` attests neither the public-names warning nor
+    that the dialog passed it. "A name goes out only after the user
+    generated or typed it and saw the spec's warning"
+    (privacy-and-security.md); §5's "Not proved" leaves it out.
+  - HS5-5 (low): what flags a name (`spec_fold`, `spec_occurs_at`,
+    `spec_flags`) is stated once, and DN-12's second statements sit on
+    `spec_flags`. D77 does not require older components to be brought
+    up.
+  - HS7-1: the accepted side of the SOCKS5 subset is stated once: no
+    lemma says that a whole handshake of the subset for a registered
+    pair ends in `Connect`, so a `spec_feed` that closes on some
+    acceptable input passes. "The subset accepted: SOCKS version 5,
+    method `X'02'` username/password only, command `CONNECT` only,
+    address types IPv4, domain name and IPv6" (§7). It fails closed.
+    HS7-3: §7's "Not proved" lacks what the ledger's "Left unverified"
+    names, and the table from slot ID to isolated client (`tor::Slots`).
+  - HS9-2: a receipt permit names an `AcctRef` that the actor cannot
+    compare with itself, so nothing checks that the actor that spends it
+    is the account it names. "The rules below are layered, so that no
+    single bug sends from the wrong account" (accounts-and-crypto.md).
+  - HS10-2: whether a title holds user IDs or labels is chosen in the
+    shell (`notifier.rs`), where D96 says "A notification that several
+    accounts share has their labels"; the doubt about the series of
+    titles is [Q384](docs/open-questions.md#for-the-user) (a). HS10-3:
+    which labels a title shows, where shown and hidden labels mix, is
+    stated once: "The account label appears exactly when
+    `notifications.show_account` is true for the context" (NT-7).
+    HS10-9: §10's "Not proved" leaves out the window's spoiler
+    replacement of the body, that one event number stands for one event
+    of one room, and that `own` holds every local account of the
+    profile.
+  - HS13-1: a gate opening scheduled before `CloseGates` is void, a rule
+    only the shell holds (`close_gates`, `open_due`), unproved and
+    untested. "The decisions in these steps are `kyubi-core`'s, not the
+    supervisor's (D15): ... the per-account gate state after each helper
+    event" (privacy-and-security.md, Restart).
+  - HS17-1: the PNG, WebP and GIF keep lists are allow-lists in their
+    spec functions only, and `lemma_at12_metadata_chunks_are_dropped`
+    admits a deny-list. Original quality "removes metadata by
+    allow-list, never by deny-list" (privacy-and-security.md, Images).
+    Smaller: `spec_class` and `spec_extension` have no lemma in values.
+  - HS20-6 and HS20-7: §20 lists no readings for ST-1 to ST-10 (ACE
+    flags and mask not read, an empty protected DACL acceptable, the
+    owner no input, the least free label reused, a key missing from the
+    chosen store read as lost, the fixture store over `key_storage`,
+    `session_place` blind to the store); "Not proved" omits that
+    `acl_acceptable` and `session_place` have no caller; and ST-13 to
+    ST-15's whole-run sentences are proved a step at a time (a trace
+    lemma; low).
+  - HS25-2: `RequestPermit` names neither the asking account nor the
+    step, and a `Party` can be built by anyone; KV-11's permits name
+    both accounts in their direction. "A permit is not kept across the
+    wait" (§25).
+  - HS25-3: which accounts count, and when the list counts as not read,
+    are folded in the shell (`own_users.rs`, `actor.rs`), since `party`
+    and `request_permit` take a list; whatever
+    [Q258](docs/open-questions.md#for-the-user) (1) and (2) answer
+    cannot be proved with this signature.
+
+  Done when each is corrected and proved, or the design is changed to
+  match it with the owner's word, and for HS2-1, HS19-1 and HS20-1 when
+  the shell's item is done too.
 
 - [ ] Property tests for LR-10 to LR-12 of the log redactor (no match is
       cut, encoded aliases, `Authorization` spellings;
@@ -1968,14 +2063,25 @@ What M6 built is under Done. What is left of the rules in
 - [ ] Encrypted text and keys: where the key pool's shell departs from
       the design (audit batch
       [K](docs/audits/2026-12-16-core-specs/K.md)). K-1: a result that
-      arrives after `key_pool.enabled` is turned off is shown and stays
-      shown, because `settle` checks only that both accounts run. K-4: a
-      pooled event that is not a message, such as a poll or a sticker,
-      disappears from the timeline. Smaller: K-7 (a reply can ask about
-      a root the account decrypted itself) and K-8 (an account is still
-      asked after the row was decrypted). Done when a test turns the
-      pool off during an ask and sees nothing shown, and one pools a
-      poll and a sticker and sees a row for each.
+      arrived after `key_pool.enabled` was turned off was shown and
+      stayed shown, because `settle` checked only that both accounts
+      run; since 2026-12-19 `settle` asks `keeps_result` before
+      `show_pooled` (Fable's second look, HS3-1), and the test below is
+      still to be written. K-4: a pooled event that is not a message,
+      such as a poll or a sticker, disappears from the timeline.
+      Smaller: K-7 (a reply can ask about a root the account decrypted
+      itself) and K-8 (an account is still asked after the row was
+      decrypted). HS9-5 of
+      [Fable's second look](docs/audits/2026-12-19-fable-second-look/HS-9.md)
+      (bug B57): the send paths ask the send-as check before
+      `act_on_row` asks `needs_confirmation`, where
+      accounts-and-crypto.md has the key-pool answer asked first, so
+      under `first-in-session` the user confirms a send that is then
+      refused, and the session counts as confirmed. Done when a test
+      turns the pool off during an ask and sees nothing shown, one pools
+      a poll and a sticker and sees a row for each, and one replies to a
+      row pooled after its target was set and sees the key pool's
+      question come before the send-as question.
 
 - [ ] A public read receipt is sent where the room's settings say not to
       (audit batch [S](docs/audits/2026-12-16-core-specs/S.md)). S-1:
@@ -2127,6 +2233,111 @@ What M6 built is under Done. What is left of the rules in
       defaults, so an edit the server refuses is offered. Done when a
       test with 201 rooms reaches the last, and each of the others has a
       test.
+
+- [ ] The automation endpoint: what Fable's second look found
+      ([HS-19](docs/audits/2026-12-19-fable-second-look/HS-19.md)).
+      HS19-1 (bug B58): a `Refused` or `Failed` reply carries the status
+      line's text in clear in a session that is not a fixture session;
+      the core's part is in "Specifications that Fable's second look
+      found weak". HS19-4 (bug B59): the screenshot path check,
+      `path.starts_with`, admits `..`, so a PNG can be written outside
+      the data root, and the check is a decision over plain data in an
+      `async fn` (D15, D18). HS19-5: `do` without `--panel` dispatches
+      with no availability check, so it answers `dispatched` for an
+      action nothing handled; the `do` row of testing-and-automation.md
+      (proposed) asks for the check, and the companion kyubi-ctl.md
+      claims it for `--panel` only. Done when the reply's text takes a
+      reveal permit, or the owner writes the exception into the
+      endpoint's inventory row; a path with `..`, or outside the
+      screenshot directory once resolved, is refused; and `do` without a
+      panel checks availability, or the design row is corrected; each
+      with a test.
+
+- [ ] The screen-capture notices
+      ([HS-23-24](docs/audits/2026-12-19-fable-second-look/HS-23-24.md),
+      HS23-1, bug B60). At the window's opening a failed read of
+      `privacy.screen_capture.exclude` is reported and then replaced by
+      the first-hidden notice, which tells the user to change the
+      setting that could not be read. On macOS and Linux the failure
+      notice says the window stays hidden while nothing hides it, and
+      "could not be hidden" is shown also when the failed call was the
+      one that shows the window. Which notice shows is a decision over
+      the read's outcome, the call's outcome and the shown-before flag,
+      which D15 would put in the core. Done when each case shows what
+      privacy-and-security.md's Screen capture asks for, with a test of
+      the notices; what a failed call does waits on
+      [Q390](docs/open-questions.md#for-the-user) (b).
+
+- [ ] A media preview setting the homeserver sets to a value that is not
+      text counts as unset
+      ([HS-2-3-6](docs/audits/2026-12-19-fable-second-look/HS-2-3-6.md),
+      HS2-1, bug B61). `kyubi-matrix`'s `room_rules` reads each property
+      with `as_str()` and ends a failed read with `.ok().flatten()`, so
+      `{"media_previews": false}` and a failed read of the room's event
+      both pass as "not set" and media loads, where the Matrix
+      specification treats an unrecognised value as `off`. The core's
+      input changes with it ("Specifications that Fable's second look
+      found weak"). Done when a defined value that is no recognised
+      string reaches the core as such and resolves to `off`, a failed
+      read reaches it as failed, and a test covers both at room and
+      global level.
+
+- [ ] A harness file in a root with real accounts sets their registry
+      aside ([HS-20](docs/audits/2026-12-19-fable-second-look/HS-20.md),
+      HS20-1, bug B65). With `--data-root` naming a root whose registry
+      is sealed under the keyring's state key, a hand-placed
+      `harness.json` makes the run choose the fixture store, set the
+      real registry aside as if its key were lost, and open the endpoint
+      over an empty account list. testing-and-automation.md wants the
+      refusal "stored account outside the allowlist", with the root left
+      as it was. The core's part is in "Specifications that Fable's
+      second look found weak"; the shell's is to read what the root
+      holds before it changes anything. Related:
+      [Q336](docs/open-questions.md#for-the-user) (g). Done when such a
+      start refuses and changes nothing in the root, with a test.
+
+- [ ] Smaller findings of Fable's second look
+  ([2026-12-19](docs/audits/2026-12-19-fable-second-look.md)):
+  - HS7-2: `kyubi-tor`'s `target_host` refuses a domain the core granted
+    and pinned (bytes that are no host name), a decision over plain data
+    in the shell with no exception class named; the slot stays pinned to
+    a host nothing reaches. Name its class at the code, or move the
+    check into `kyubi-socks`.
+  - HS7-4: the frozen `kyubi-socks` sources (`creds.rs`, `handshake.rs`)
+    still call SX-9 to SX-11 "proposed" and "not yet in
+    verification.md", a comment change for the verus-specifier (D71);
+    and privacy-and-security.md marks "The SOCKS5 subset" **Proposed**,
+    though the helper is built on it, which takes the owner's word to
+    become decided. HS7-5: `Debug` of `Slot`, `Authorized` and
+    `Step::Connect` prints a slot's ID and a token's port; no log line
+    formats one today, and the helper's messages "name no host,
+    credential or slot".
+  - HS9-6: every send-as caller builds the relation's context from the
+    command's own account and room, and `confirmed_for` from the
+    command's own account, so SA-5's `CrossContext` and SA-6's "names
+    the account" never refuse; the actor's row lookup in the permit's
+    own room holds the rule. Pass the target row's context, or document
+    `SendFacts.relation` as what it is given.
+  - HS17-4: `kyubi-matrix`'s `account/attachments.rs` says Q141 "asks
+    the owner", and `kyubi-media`'s `inventory.rs` calls Q186 open; both
+    were answered on 2026-12-12. HS17-5: `kyubi-media`'s
+    `sniff::stem_of`, which decides what an item is sent as, is a
+    decision over plain data in the shell (D15), the one Q335 (f) turns
+    on.
+  - HS19-6: D26's record in architecture.md lacks the subject of "They"
+    ("... is a `kyubi-core` decision. the file-backed fixture credential
+    store ..."), as written on 2026-11-29. An accepted record is
+    corrected only with the owner's word or by a record that supersedes
+    it; testing-and-automation.md's Gating has the rule whole.
+  - HS20-6: `kyubi`'s `main.rs` cites `choose_secret_store` as "ST-1 to
+    ST-3"; it is ST-3 to ST-5.
+  - HS23-4: the capture setting is read for the profile `default` only,
+    and a window restored with another profile (D110) does not apply it
+    again. Unreachable until windows choose profiles
+    ([Q347](docs/open-questions.md#for-the-user)), when the shell's
+    "each window's profile" should name capture.
+
+  Done when each is fixed or dropped with a reason.
 
 - [ ] Smaller findings of the one-time audit
       ([core specs, 2026-12-16](docs/audits/2026-12-16-core-specs.md)):
@@ -2494,7 +2705,14 @@ What M6 built is under Done. What is left of the rules in
     actor without settings sends without a confirmation while a failed
     read of `composer.confirm_send` refuses the send; the session counts
     as confirmed when the permit is issued, before the send succeeds; a
-    command refused anyway keeps its reason over the unread setting.
+    command refused anyway keeps its reason over the unread setting; a
+    typing notice in the same room is turned on again without being
+    ended first; a read permit the actor did not take leaves nothing
+    noted; and whether the draft changed is one flag `kyubi-ui` reports.
+    With them, the readings made on 2026-12-07 with D70's change of
+    SA-15: the refused send is handed back and not dropped, who sent
+    which send is not read, and a send that arrives after the waiting
+    one was answered is held.
   - RL-17 and RL-18 of section 14: a banned room counts as left, and a
     space without a level for `m.space.child` is edited by its creators
     only.
@@ -3074,6 +3292,15 @@ What M6 built is under Done. What is left of the rules in
     (the dialog's warning takes no submit; a flagged name is not sent; a
     typed name is what `GET /devices` lists). Neither pins a white-space
     name or the 64-byte bound, which wait on Q261;
+
+  - a late rename answer lands on whatever dialog the panel holds then
+    (Fable's second look,
+    [HS-5](docs/audits/2026-12-19-fable-second-look/HS-5.md), HS5-7, bug
+    B62): `renamed` finds the dialog by panel alone, so account A's
+    `Flagged` answer makes B's dialog flagged and `ctrl-enter` sends the
+    name on B with `confirmed`, past B's own check, and a late `Ok`
+    closes B's dialog. Done when an answer reaches only the dialog, and
+    the account, it was asked for, with a test;
 
   - [Q12](docs/open-questions.md#settled-by-a-test-or-prototype) waits
     for an OAuth login.
@@ -9635,6 +9862,25 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       retired.
 
 ## Done
+
+- [x] Fable's second look at the high-stakes specs of the one-time audit
+      ([D89](docs/architecture.md#decision-records)). Done 2026-12-19:
+      eleven `verus-auditor` agents on Fable 5.2 read the fourteen
+      high-stakes components (2, 3, 5, 6, 7, 9, 10, 13, 17, 19, 20, 23,
+      24 and 25; for 2, 3 and 6 the parts no Fable audit of that day had
+      covered), read only. The record is
+      [audits/2026-12-19-fable-second-look.md](docs/audits/2026-12-19-fable-second-look.md),
+      with the reports beside it, and the ledger's entry "2026-12-19,
+      Fable's second look at the high-stakes specifications, not a proof
+      attempt" names it. Of 68 findings, 4 are WRONG, all in the shell
+      (bugs B57, B58, B60 and B61); 14 WEAK, in "Specifications that
+      Fable's second look found weak", three of them live (bugs B63 to
+      B65); 26 DOUBT, in Q382 to Q392 and in that day's additions to
+      Q159, Q259, Q261, Q265, Q332, Q335 and Q336; and 24 NOTE,
+      corrected in the commit that filed the record or in "Smaller
+      findings of Fable's second look", the shell's items, two bugs
+      (B59, B62) and Q332, Q338 and Q340. No proved statement of these
+      components departs from the design.
 
 - [x] A settings file in TOML could panic the parser instead of being
       reported as a syntax error (bug B17 in
