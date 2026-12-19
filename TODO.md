@@ -5343,6 +5343,22 @@ What M6 built is under Done. What is left of the rules in
       when it runs on Linux and Windows and its budgets are recorded
       with the first runs' counts.
 
+- [ ] Account timing under D11's budget (family T of
+      [bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),
+      2026-12-19). B52 to B55, four ways two accounts' requests came
+      closer than D11's least gap, were found by the D90 review, and
+      B52's unit tests asserted the gap the code gave. Intended outcome:
+      a test over fixture accounts in two profiles, on a virtual clock,
+      whose random user actions reach several accounts (settings changes
+      such as `key_pool.enabled`, undecryptable rows, paging keys,
+      window and divider drags that span frames) while the shell's
+      askers are busy, and which records each account's request
+      instants. It judges by "no two accounts' requests that one action
+      caused are closer than the least gap" (D11; the gap's size waits
+      on [Q378](docs/open-questions.md#for-the-user)). Done when it runs
+      on CI with a fixed case count, and B52 and B55, put back in a
+      scratch branch, are found.
+
 - [ ] **The secret read-back test's second copy failed once on Linux.**
       On 2026-12-19 `secret_clipboard::readback_tests::readback_linux`
       failed in a landing's `test (ubuntu-26.04)` job (155748665697)
