@@ -1263,6 +1263,7 @@ fn take(running: &mut Running, step: &Step) {
 fn end(running: Running) {
     paint::stop_noting();
     running.app.quit();
+    drop(running);
 }
 
 /// B66, as the walk first found it: the account manager opened from the
@@ -1347,6 +1348,20 @@ fn the_palette_over_two_panels_is_an_overlay() {
         Box::new(crate::actions::OpenLayout {
             name: Some("two chats".to_owned()),
         }),
+    );
+    end(running);
+}
+
+/// B72, as the walk found it: `navigator::FocusFilter` from a panel other
+/// than the navigator, here after the navigator closed, took the keys into
+/// its filter field, which no frame drew.
+#[test]
+fn the_navigator_filter_takes_focus_only_from_the_navigator() {
+    let mut running = Running::start(KeymapPreset::VimLike, 0);
+    act(&mut running, Box::new(crate::actions::Close));
+    act(
+        &mut running,
+        Box::new(crate::accounts::navigator::FocusFilter),
     );
     end(running);
 }

@@ -398,7 +398,7 @@ mod checks {
             quads
                 .iter()
                 .take(20)
-                .map(|q| format!("\n    {q}"))
+                .flat_map(|q| ["\n    ", q.as_str()])
                 .collect()
         };
         Err(format!(

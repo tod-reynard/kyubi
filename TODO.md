@@ -5545,7 +5545,7 @@ What M6 built is under Done. What is left of the rules in
       background event; enter in a new-tab panel opens the entry last
       drawn selected; the log filter the settings claim runs; save,
       restore and save gives the same file. It found B66, B67, B68,
-      B70 and B71 (fixed, each with a regression test) and B69
+      B70, B71 and B72 (fixed, each with a regression test) and B69
       (upstream, the next item). Mutants in scratch branches
       (`ci/walk-mutant-*`), each found by its own signature: B3 (stale
       frame, a timeline row's hover fill; run 50527460416, seeds 1
@@ -5597,7 +5597,7 @@ What M6 built is under Done. What is left of the rules in
       - The walk works around B69 (`pointer_rests`); remove the
         workaround when the next item is done.
       - Optional: a scheduled run with other seeds and more cases.
-        The first wider runs (200 cases, seeds 1 to 4) found B71 and
+        The first wider runs (200 cases, seeds 1 to 4) found B71, B72 and
         two faults of the walk's own (the check-ledger entry "the
         workspace walk at 200 cases").
 

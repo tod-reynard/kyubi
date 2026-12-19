@@ -1562,7 +1562,8 @@ Backfilled on 2026-12-19 (issue 2).
   property (proptest-state-machine), on CI: `on-ci` runs 50482034286 and
   50483450340 (stale frame), 50486196524 (focus, seeds 1, 8 and 9), and
   the mutation runs 50527467287 and 50528681723 at 48 cases from seed 1
-  (focus).
+  (focus); later at 200 cases, 50530802693 (paint order, seed 2) and
+  50535500216 (focus, seed 1).
 - **Change under test**: `t3/workspace-random-walk-test`, the walk
   itself, over the workspace as it stood on master.
 - **What failed**: "stale frame": after `OpenAccountManager` from the
@@ -1571,12 +1572,14 @@ Backfilled on 2026-12-19 (issue 2).
   handle, and the panel's rule gives its keys to another element" after
   a press in a new-tab panel; "the focused element is not in the frame
   drawn" after `hint::Start` twice and a key, and after a press outside
-  the open palette and `secondary-w`.
-- **Cause**: four bugs in the shell, none described before.
-- **Bug**: B66, B67, B68, B70.
+  the open palette and `secondary-w`, and after `navigator::FocusFilter`
+  with the navigator closed; "paint order" for a new-tab row's marker in
+  the right dock.
+- **Cause**: six bugs in the shell, none described before.
+- **Bug**: B66, B67, B68, B70, B71, B72.
 - **Follow-up**: fixed on the branch, each with a regression test that
   fails without its fix (`on-ci` runs 50525933318 for B66 to B68,
-  50530284156 for B70).
+  50530284156 for B70, 50531798067 for B71).
 - **Model**: the code at fault predates the walk; its authors are not
   recorded here.
 
@@ -1646,4 +1649,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the next commit on the branch, with
   `walk_tests::the_palette_over_two_panels_is_an_overlay` and the strips
   in `paint`'s unit test.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-19, clippy of the workspace walk's later drafts, slip
+
+- **Check**: clippy with warnings denied, `check` runs 50483447800 to
+  50535499991 on `t3/workspace-random-walk-test`, nine runs in a row.
+- **Change under test**: `a615f4ec9` to `dac35ca0c`, the walk's drafts.
+- **What failed**: `clippy::format_collect` on the stale-frame report's
+  list (`paint.rs`, from `a615f4ec9`), and from `55d124bc2`
+  `clippy::needless_pass_by_value` on the walk's `end` helper.
+- **Cause**: lints the code was not written against; the runs' results
+  went unread while the `on-ci` runs were read, until the ninth.
+- **Bug**: none.
+- **Follow-up**: the next commit on the branch clears both.
 - **Model**: `claude-opus-5-5`, in Claude Code.
