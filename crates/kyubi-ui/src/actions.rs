@@ -33,9 +33,9 @@ actions!(
         ToggleDockFocus,
         /// Focus the region's previous group (its most recent other group).
         FocusPreviousGroup,
-        /// Split right; the new group shows a copy of the active panel.
+        /// Split right; the new group shows a new-tab panel.
         SplitRight,
-        /// Split below; the new group shows a copy of the active panel.
+        /// Split below; the new group shows a new-tab panel.
         SplitDown,
         /// Move the active panel out into a new group to the right.
         SplitOutRight,
@@ -93,6 +93,8 @@ actions!(
         OpenSettings,
         /// Open the log viewer, or focus it if it is open.
         OpenLog,
+        /// Open a new tab: a list of the rooms and views, filtered as typed, whose choice opens in its place.
+        NewTab,
         /// Replace the workspace with the `classic` layout, keeping the room being read.
         ResetLayout,
         /// Open the panel closed last again, where it was.

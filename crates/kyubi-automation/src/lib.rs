@@ -30,12 +30,12 @@ use kyubi_automation_proto::{
     ConfirmSnapshot, DISCOVERY_DIR, Discovery, EmojiSnapshot, EntrySnapshot, ErrorCode,
     FailedInviteSnapshot, FeatureRowSnapshot, FieldOutline, FlowSnapshot, HintSnapshot,
     InviteDialogSnapshot, LinkAskSnapshot, LogOutline, LogRowSnapshot, MemberSnapshot,
-    NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel, PanelSnapshot,
-    PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot, RailSnapshot,
-    RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request, Response,
-    RichSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot,
-    SettingRowSnapshot, SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot,
-    ThreadEntrySnapshot,
+    NewTabEntrySnapshot, NodeSnapshot, NotificationsSnapshot, PROTOCOL_VERSION, PanelModel,
+    PanelSnapshot, PinnedEntrySnapshot, PinnedSnapshot, PollDraftSnapshot, PoolRowSnapshot,
+    RailSnapshot, RegionSnapshot, RemovalSnapshot, RenameSnapshot, Reply, ReportSnapshot, Request,
+    Response, RichSnapshot, RowSnapshot, RowThreadSnapshot, SENTINEL, SendAsSnapshot,
+    ServiceStatusSnapshot, SettingRowSnapshot, SettingsTargetSnapshot, Snapshot,
+    SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1583,6 +1583,29 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                         .collect(),
                 })
                 .collect(),
+        },
+        ModelSnap::NewTab {
+            filter,
+            entries,
+            selected,
+        } => PanelModel::NewTab {
+            filter: (!filter.is_empty()).then(|| shown(filter, clear)),
+            entries: entries
+                .iter()
+                .map(|e| NewTabEntrySnapshot {
+                    view: e.view.to_owned(),
+                    account: e.account.map(|a| format!("acct:{a}")),
+                    room: e.room.map(|r| format!("room:{r}")),
+                    // A view's title is the app's own text; a room's name
+                    // is the room's.
+                    name: if e.room.is_some() {
+                        shown(&e.name, clear)
+                    } else {
+                        e.name.clone()
+                    },
+                })
+                .collect(),
+            selected: *selected,
         },
         ModelSnap::Source {
             account,

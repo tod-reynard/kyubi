@@ -34165,7 +34165,7 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none.
 
-### 2026-12-18, Workspace and layout tree (open in place, D112), not verified
+### 2026-12-18, Workspace and layout tree (open in place, D112), verified
 
 - **Component and properties**:
   [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
@@ -34173,9 +34173,13 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   amended to name it. Specified and frozen, audited, and frozen again
   the same day with what the audit asked for, which also added
   `open_in_place_within` to LT-48, LT-49 and LT-51 and a variant,
-  `EditError::NotInPlace`. Not proved. No other contract changed;
+  `EditError::NotInPlace`. No other contract changed;
   `lemma_lt48_an_adding_edit_keeps_the_profile` gained a clause for the
-  new checked edit.
+  new checked edit. Proved the same day against the second freeze
+  (`05fe6fe55`, amended by `716fc9b47`): both contracts of
+  `open_in_place` and `open_in_place_within`, the four LT-57 lemmas and
+  `lemma_lt49_an_in_place_open_names_no_new_account`. Nothing is left
+  unproved.
 
 - **Kind**: core (`kyubi-core`).
 
@@ -34189,7 +34193,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   session with a reasoning-effort setting of 15. No switch of model, and
   the advisor tool was not called. The second freeze: the same model,
   setting and session, as the verus-specifier, answering the audit with
-  the coordinating thread's decision on each finding.
+  the coordinating thread's decision on each finding. The proof:
+  `claude-opus-5-5`, as the verus-prover, in a fresh Claude Code
+  subagent started by the same T3 Code thread, in its worktree and on
+  its branch; the harness's reasoning-effort setting was 15. No
+  escalation to the specifier, no switch of model, and the advisor tool
+  was not called.
 
 - **Size**: a new module, `layout/in_place.rs`: one public function with
   a stub body (`Layout::open_in_place`), five specification functions
@@ -34198,8 +34207,19 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `profile.rs`, one public function with a stub body
   (`Layout::open_in_place_within`), one specification function
   (`open_in_place_contract`) and one public lemma with an empty body;
-  one enum variant with its `Debug` and `Display` arms in `fmt.rs`.
-  Lines are for the prover's entry to count.
+  one enum variant with its `Debug` and `Display` arms in `fmt.rs`. The
+  proof, from the diff against the frozen commit (456 lines added and 13
+  removed in `in_place.rs`, `profile.rs` and `account.rs`), counted by
+  an awk script that reads blank and comment lines as neither and
+  `proof` blocks, ghost lets, invariants and `decreases` as proof: about
+  80 exec lines (`Arena::open_in_place_op` 56, the bodies of
+  `Layout::open_in_place` 12 and `open_in_place_within` 7, and the role
+  test `opens_in_place_role`) and about 360 lines of contract and proof
+  (92 of proof inside `open_in_place_op`, a private lemma
+  `lemma_placed_in` of 60 lines that tells `placed_in` by its parts, and
+  the bodies of the five public lemmas); so about 4.5 lines of proof to
+  one of exec. `lemma_swapped_core` in `account.rs` became `pub(crate)`
+  so the new edit reuses it; its statement is unchanged.
 
 - **Effort**: one session, from about 21:40 UTC, with the second freeze
   from about 22:20 UTC. Nothing compiled on the machine (D93). CI runs,
@@ -34224,6 +34244,43 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
      of `lemma_lt48_an_adding_edit_keeps_the_profile` verified. No type
      or well-formedness error.
 
+  The proof: one prover session, from 22:58 UTC to the commit, nothing
+  compiled on the machine. The body follows the specifier's note: it is
+  `replace_context_op`'s created branch without the search for an open
+  panel, with the mark loop left out (no mark can name a panel of role
+  `Other` or the start panel, since a mark names a navigation panel or a
+  timeline, WF-12) and, for the start panel, without the mark and the
+  link rewriting, so that what remains is `insert_op`'s `replace_panel`;
+  then `activate` and `finish` on the group. Runs on CI, each of the
+  sources pushed as a probe commit to `ci/lt57-proof` without moving the
+  branch:
+  1. `on-ci.yml` run 50407340412, Verus focused on `layout::in_place`
+     and `layout::profile` (`cargo verus focus`, `--expand-errors`): 62
+     verified, 0 errors, at the first attempt. The run's job failed all
+     the same: on-ci denies warnings, and under Verus `missing_docs`
+     fires on the methods `verus!` adds to public enums (Q56), which
+     `just verus` avoids by setting warnings to warn. Recorded in the
+     check ledger as a wrong check.
+  2. Run 50409413045, the gate (`just verify`), the erasure build of
+     `kyubi-core`, clippy on `kyubi-core` and rustdoc: Verus on
+     `kyubi-core` with `--no-cheating` gave 4458 verified and 0 errors,
+     `kyubi-socks` 124 and 0, the API scan 0 findings, the erasure build
+     and rustdoc passed; clippy refused `if !start { .. } else { .. }`
+     in the new body (`if_not_else`, pedantic) where the `else` branch
+     held only a proof block. Moved that proof after the branch, under
+     `if start`, and dropped the `else`. Recorded in the check ledger as
+     a slip.
+  3. Run 50412262280, the same command on the fixed sources: Verus on
+     `kyubi-core` with `--no-cheating` 4458 verified, 0 errors, in 2 min
+     14 s from the start of the command to its results line (the job's
+     log, 23:42:03 to 23:44:17 UTC, compilation included); `kyubi-socks`
+     124 verified, 0 errors; `kyubi-settings` and `kyubi-media` 0 and 0;
+     `verus-api-check: 394 files, 0 findings`; the erasure build, clippy
+     with warnings denied and rustdoc with warnings denied passed.
+
+  The proof hints were not trimmed: every run costs a CI round trip, and
+  the proof went through at the first attempt.
+
 - **Exec bugs a failed proof exposed**: none.
 
 - **Second statements**: LT-57 the contract's literal clauses, on when
@@ -34243,25 +34300,26 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   by what was asked, as for the other five, and
   `lemma_lt49_an_in_place_open_names_no_new_account`.
 
-- **Mutants**: planned for the independent mutation pass (D84); none was
-  run. Slips, each a change to the body once it is written: (1) it
-  refuses everything; (2) the new panel goes at the end of the group,
-  not at the old panel's index; (3) the old active tab stays active; (4)
-  the group is not focused; (5) the old panel is recorded in `closed`;
-  (6) the links that named the old panel are dropped, not moved; (7) the
-  marks that named it are dropped; (8) it focuses a panel that shows the
-  context already and makes none; (9) it refuses the start panel with
-  `StartPanel`; (10) a zoom on the group is cleared; (11) a hidden dock
-  that holds the group stays hidden; (12) two undo entries are pushed;
-  (13) `Exhausted` is answered before `StartPanel`. Misreadings, each
-  applied to `open_in_place_post` or `placed_in` and the body together:
-  (14) D17's first rule applies, as in `replace_context`:
-  `lemma_lt57_an_open_context_is_opened_again`; (15) the new panel is
-  added after the active tab and the old one closed by `close`'s rules:
-  `lemma_lt57_in_place_in_values` and `lemma_lt57_send_as_but_focused`;
-  (16) the new panel is made but focus stays where it was, as in
-  `replace_context`: `lemma_lt57_in_place_in_values`; (17) links that
-  named the old panel are repaired as for a closed panel, not moved:
+- **Mutants**: planned, not run by the prover (D84). Planned for the
+  independent mutation pass (D84); none was run. Slips, each a change to
+  the body once it is written: (1) it refuses everything; (2) the new
+  panel goes at the end of the group, not at the old panel's index; (3)
+  the old active tab stays active; (4) the group is not focused; (5) the
+  old panel is recorded in `closed`; (6) the links that named the old
+  panel are dropped, not moved; (7) the marks that named it are dropped;
+  (8) it focuses a panel that shows the context already and makes none;
+  (9) it refuses the start panel with `StartPanel`; (10) a zoom on the
+  group is cleared; (11) a hidden dock that holds the group stays
+  hidden; (12) two undo entries are pushed; (13) `Exhausted` is answered
+  before `StartPanel`. Misreadings, each applied to `open_in_place_post`
+  or `placed_in` and the body together: (14) D17's first rule applies,
+  as in `replace_context`: `lemma_lt57_an_open_context_is_opened_again`;
+  (15) the new panel is added after the active tab and the old one
+  closed by `close`'s rules: `lemma_lt57_in_place_in_values` and
+  `lemma_lt57_send_as_but_focused`; (16) the new panel is made but focus
+  stays where it was, as in `replace_context`:
+  `lemma_lt57_in_place_in_values`; (17) links that named the old panel
+  are repaired as for a closed panel, not moved:
   `lemma_lt57_send_as_but_focused`; (18) the new panel is put in the
   focused group, not in the old panel's:
   `lemma_lt57_in_place_in_values`; (19) in place of the start panel the
@@ -34311,7 +34369,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
      profile first, exactly when the facts are not admitted, as
      `replace_context_within` does; `open_in_place_contract` and the
      lemmas of LT-48 and LT-49 take it in, and LT-51's lemma counts six
-     edits. The shell calls this form.
+     edits. The shell calls the plain form until its edits go through
+     the checked ones (the second audit's first finding, below).
   2. Weak: the replaced panel's role was not checked, so a navigation
      panel or a timeline, the sidebar's navigator among them, could be
      replaced. Accepted: the core can tell roles apart (D15) and D112
@@ -34329,10 +34388,10 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
      `insert`'s followed by `refocus`.
   4. Doubt: a room chosen in a new-tab panel in a dock lands in that
      dock. Settled in the shell, not here: `workspace::NewTab` puts a
-     new-tab panel in a centre group or the default target, and a split
-     of a dock group is a deliberate place (D112, amended by the
-     coordinating thread). LT-57 stays blind to regions, as reading 8
-     says.
+     new-tab panel in the focused centre group or where an open from the
+     focused panel lands, and a split of a dock group is a deliberate
+     place (D112, amended by the coordinating thread). LT-57 stays blind
+     to regions, as reading 8 says.
   5. Doubt: views are duplicated as rooms are, and the sidebar's claim
      of one navigator rested on LT-19, which this edit escapes. Settled
      in the shell: a new-tab panel offers a view only while no panel
@@ -34344,16 +34403,42 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   fixed: `lemma_lt57_send_as_but_focused` said the two edits "differ
   only" in focus, where the focus history, the zoom and a dock's
   visibility may differ too and the lemma compares none of them; and
-  `lemma_lt57_in_place_in_values` now says what it leaves out. The
-  second freeze has not been audited. Nothing here was reviewed by a
-  person. Not on the high-stakes list.
+  `lemma_lt57_in_place_in_values` now says what it leaves out.
+
+  The verus-auditor audited the second freeze (commit `716fc9b47`) on
+  2026-12-18, while the prover worked: `claude-fable-5-2`, effort high,
+  in a fresh session. It found findings 2 to 5 above closed, and 1
+  closed in the core, and made three findings:
+  1. Wrong: verification.md, this entry and reading 6 said the shell
+     calls `open_in_place_within`, where `kyubi-ui` calls the plain
+     form, as it does every other plain edit until profiles are interned
+     (LT-44's doors; D112 says "when the shell interns profiles").
+     Accepted as a wrong reading, not a wrong call: the text now says
+     the shell calls the plain form, and the shell's move to the checked
+     forms stays with the item "The owner's answers to Q145 and Q195 in
+     the core and the shell" in TODO.md.
+  2. Weak: `open_in_place_within`'s success arm does not say that a
+     start panel's facts are refused, so a body that made a start panel
+     would meet it; `insert_within` and the other checked forms have the
+     same shape. Not changed here, since the proved body refuses through
+     `open_in_place`, whose contract is exact, and the gap is the
+     checked forms' alike: recorded for all of them in that TODO item.
+  3. Doubt: three sentences said `workspace::NewTab` from a dock puts
+     the panel in "the default target, a centre group", where an open
+     lands in a dock group when a target link names one (LT-16), the
+     sidebar's group included. Accepted: reading 8, the shell's
+     obligations and section 43's sentence now say where an open from
+     the focused panel lands.
+
+  Nothing here was reviewed by a person. Not on the high-stakes list.
 
 - **Upgrade breakage**: none yet.
 
-- **Left unverified**: `Layout::open_in_place` and
-  `Layout::open_in_place_within`, whose bodies refuse everything, and
-  the five lemmas, whose bodies are empty. Until the proof, choosing an
-  entry of a new-tab panel opens nothing.
+- **Left unverified**: nothing of the spec. Before the proof
+  `Layout::open_in_place` and `Layout::open_in_place_within` refused
+  everything and the five lemmas had empty bodies; all are proved. What
+  LT-57's "Not proved" lists stays the shell's: the region a new-tab
+  panel stands in and which views it offers.
 
 - **Notes**: the readings chosen are listed under LT-57 in
   verification.md's readings. `placed_in` is `taken_over` (LT-31's
@@ -34363,3 +34448,38 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the body from `replace_context_op`'s created branch, `insert_op` for
   the start panel, `activate` and the focus step that `jump_existing`
   uses, and `open_in_place_within` as `replace_context_within` is built.
+
+### 2026-12-19, Workspace and layout tree (DP-7 after the merge of D110 and D112), verified
+
+- **Component and properties**:
+  [1. Workspace and layout tree](verification.md#1-workspace-and-layout-tree),
+  DP-7 (`lemma_dp7_a_tab_lands_before_the_one_it_was_dropped_on` in
+  `layout/drop.rs`), re-run after the new-tab branch merged the restored
+  window (D110) beside LT-57 (D112). No statement or body changed.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: `claude-opus-5-5` in Claude Code, the thread
+  building the new-tab panel, not as a Verus role; two `check-verus`
+  runs on CI and no local Verus.
+- **Size**: one attribute, `#[verifier::spinoff_prover]`, and its
+  comment.
+- **Effort**: 15 minutes, 03:14 UTC (the failing run starts) to 03:29
+  UTC (the passing run ends).
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: none.
+- **Mutants**: none.
+- **Second check**: none.
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: none; no spec changed.
+- **Upgrade breakage**: none.
+- **Left unverified**: nothing.
+- **Notes**: `check-verus` run 50436422314 on the merge (`3a8e39002`)
+  verified 4661 and failed one, the lemma above, on the default rlimit,
+  though master's landing run 50433050444 and the branch's run
+  50433438096 had each verified it apart. In a solver of its own (rule 5
+  of the proof rules) it verified in run 50437495118 on `91c078d54`:
+  4662 verified, 0 errors. The failed run is in
+  [check-ledger.md](check-ledger.md).

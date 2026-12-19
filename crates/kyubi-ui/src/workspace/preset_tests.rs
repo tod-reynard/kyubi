@@ -156,7 +156,7 @@ fn each_standard_chord_runs_its_action_from_the_composer(cx: &mut TestAppContext
     });
     cx.run_until_parked();
     let timeline = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
-    // A copy of the timeline in the right dock and another in the bottom
+    // A new-tab panel from a split in the right dock and another in the bottom
     // dock; the navigator is in the left dock from the start.
     for dock in [Region::Right, Region::Bottom] {
         workspace.update_in(cx, |ws, window, cx| {
@@ -166,7 +166,7 @@ fn each_standard_chord_runs_its_action_from_the_composer(cx: &mut TestAppContext
         cx.dispatch_action(actions::SplitRight);
         cx.run_until_parked();
         let copy = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
-        assert_ne!(copy, timeline, "the split focuses its copy");
+        assert_ne!(copy, timeline, "the split focuses its new tab");
         workspace.update_in(cx, |ws, window, cx| {
             ws.edit(window, cx, |l| l.move_panel(copy, Dest::Region(dock)));
         });

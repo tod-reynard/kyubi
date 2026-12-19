@@ -566,4 +566,168 @@ this ledger existed.
 - **Bug**: none.
 - **Follow-up**: commit f8619c83b reads the fake's record through a
   poisoned lock; the next commit drops the expectation.
+
+### 2026-12-18, focused Verus run under `on-ci.yml`, wrong check
+
+- **Check**: CI job, `on-ci.yml` run 50407340412, Linux, with
+  `setup=verus`, running
+  `cargo verus focus -p kyubi-core -- --verify-module layout::in_place --verify-module layout::profile --expand-errors`.
+- **Change under test**: the proof of LT-57 (`open_in_place`,
+  `open_in_place_within`), pushed as a probe commit to `ci/lt57-proof`.
+- **What failed**: Verus reported "62 verified, 0 errors", then cargo
+  stopped: "`kyubi-core` (lib) generated 1907 warnings", "warnings are
+  denied by `build.warnings` configuration", exit code 101.
+- **Cause**: `on-ci.yml` sets `CARGO_BUILD_WARNINGS=deny`, and under
+  Verus `missing_docs` fires on the methods `verus!` adds to public
+  enums (Q56). `just verus` sets warnings to warn for that reason; a
+  hand-written focus command has to as well.
+- **Bug**: none.
+- **Follow-up**: the gate ran through `just verify` in run 50409413045.
+- **Model**: `claude-opus-5-5`, as the verus-prover, in Claude Code.
+
+### 2026-12-18, clippy `if_not_else` on `kyubi-core`, slip
+
+- **Check**: clippy,
+  `cargo clippy -p kyubi-core --all-targets --all-features --locked`
+  with warnings denied; `on-ci.yml` run 50409413045, Linux.
+- **Change under test**: the proof of LT-57, probe commit on
+  `ci/lt57-proof`: the body of `Arena::open_in_place_op`.
+- **What failed**: `clippy::if_not_else` (pedantic) on
+  `if !start { .. } else { .. }` in `layout/in_place.rs`, whose `else`
+  branch held only a proof block.
+- **Cause**: a branch written for the proof, without thinking of the
+  erased build, where it is an empty `else`.
+- **Bug**: none.
+- **Follow-up**: the proof moved after the branch under `if start`, and
+  the `else` went; clippy passed in run 50412262280, in the proof's
+  commit.
+- **Model**: `claude-opus-5-5`, as the verus-prover, in Claude Code.
+
+### 2026-12-18, clippy on `kyubi-ui`, slip
+
+- **Check**: clippy with warnings denied, in `check.yml` run 50405646219
+  on commit `5c8adc050` (and again in run 50413849421 on the proof's
+  commit above it), Linux.
+- **Change under test**: the new-tab panel's shell (D104 to D112),
+  `crates/kyubi-ui/src/workspace.rs` and `workspace/new_tab.rs`.
+- **What failed**: E0599 and E0609 in `workspace.rs`: no method
+  `open_new_tab`, `new_tab_facts` or `settle_new_tabs`, and no field
+  `new_tabs`, on `Workspace`.
+- **Cause**: the commit held only part of the `workspace.rs` edits: the
+  calls into `new_tab.rs`, but not `mod new_tab;`, the `new_tabs` field
+  and its default, nor the arms that make a new-tab panel's kind, model
+  and body, nor the reconcile call in `render`. Whether they were never
+  written or a stale copy of the file was written over them while other
+  sessions formatted the tree was not established; the commit was not
+  compared with the edits made before it.
+- **Bug**: none; the code had not run.
+- **Follow-up**: the missing lines were written again in the next
+  commit; before a commit, the diff of each file is now to be read
+  against what the change needs, not only its line count.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-19, type check of `kyubi-ui`, slip
+
+- **Check**: clippy in `check.yml` run 50415870296 and the build of
+  `on-ci.yml` run 50415888505 (the shell's tests), Linux, on commit
+  `94835372e`.
+- **Change under test**: the new-tab panel's body,
+  `crates/kyubi-ui/src/workspace/new_tab.rs`.
+- **What failed**: E0061 twice: `flex_grow()` takes an `f32` in
+  `gpui-pre` 0.3.14 (`styled.rs`).
+- **Cause**: the zero-argument form was written from memory, not from
+  the pinned source or the crate's own uses (`flex_1()`).
+- **Bug**: none; the code had not run.
+- **Follow-up**: both are `flex_1()`, as elsewhere in `kyubi-ui`.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-19, clippy on `kyubi-ui`, slip
+
+- **Check**: clippy (pedantic, warnings denied), `check.yml` run
+  50417045878, Linux, on commit `a7dccb33c`.
+- **Change under test**: the new-tab panel's shell (D104 to D112).
+- **What failed**: six warnings: `match_same_arms` in
+  `ViewKind::empty_state` (the new `NewTab` arm repeated the navigator's
+  `&[]`), four `map_unwrap_or` (`map(..).unwrap_or_default()`) and one
+  `single_match_else` in `workspace/new_tab.rs`.
+- **Cause**: idioms the crate's lint set rejects, written without
+  checking it.
+- **Bug**: none.
+- **Follow-up**: merged arms, `map_or_default`, and a `let .. else`.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-19, view test `a_split_opens_a_new_tab_whose_room_may_be_a_second_view`, wrong check
+
+- **Check**: `kyubi-ui` view test, `on-ci.yml` run 50417055682
+  (`cargo nextest`, kyubi-ui and the automation crates), Linux: 416 of
+  417 passed.
+- **Change under test**: the split keys opening a new-tab panel (D105).
+- **What failed**: the test's first step asserted that the fixture's
+  focused panel is the start panel, to split it; it is the navigator in
+  the left dock (`left: View(Navigator)`, `right: View(Start)`).
+- **Cause**: the test assumed the fixture's focus without reading
+  `joined`; the sidebar's split is refused anyway (SB-3).
+- **Bug**: none: the code under test was not reached.
+- **Follow-up**: the step went; the test splits a room's timeline, as
+  its name says.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-19, view test `a_second_panel_on_a_room_keeps_the_first_one_s_place`, wrong check
+
+- **Check**: `kyubi-ui` view test, `on-ci.yml` run 50420276786, Linux,
+  on the merge of `origin/master` into the new-tab branch (`81e70efd4`):
+  429 of 430 passed.
+- **Change under test**: D105, the split keys opening a new-tab panel,
+  merged with master's new test of a second panel's list.
+- **What failed**: "a second panel on the room", `left: 1`, `right: 2`:
+  the test made its second panel with `tab_group::SplitRight`, which no
+  longer copies the room.
+- **Cause**: two changes met in the merge: the test was written against
+  the split before D105.
+- **Bug**: none.
+- **Follow-up**: the test chooses the room in the split's new tab
+  (`palette::Confirm`), the way D105 and D112 make a second view.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-19, the landing's `a11y-linux` build, slip
+
+- **Check**: the landing CI of `just land` (D93), job `at-spi-smoke` of
+  `a11y-linux`, run 50427321061, on the landing commit `21567d8c8`.
+- **Change under test**: the new-tab panel, after a merge of
+  `origin/master` that renumbered its decision (then D108, now D112;
+  `28d8393a4`).
+- **What failed**: E0599, no method `open_in_place` on `Layout`, from
+  `open_in_place_within` in `layout/profile.rs`.
+- **Cause**: the renumbering script compared each changed file with
+  master's copy, read with `git show origin/master:<path>`; for the
+  three files master does not have (`layout/in_place.rs`,
+  `workspace/new_tab.rs`, `view_tests/new_tab.rs`) that copy was empty,
+  and an awk program keyed on `NR == FNR` then took the file itself for
+  the list to compare with and printed nothing, so the merge committed
+  them empty. The branch was pushed and landed without waiting for its
+  own check run.
+- **Bug**: none landed; the landing refused the commit.
+- **Follow-up**: the three files were written again from the commit
+  before the merge, renumbered; the branch's check run is read before
+  landing again.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-19, Verus rlimit on `lemma_dp7_a_tab_lands_before_the_one_it_was_dropped_on`, flaky check
+
+- **Check**: Verus on `kyubi-core`, `check-verus` run 50436422314,
+  Linux, on the new-tab branch after its merge of `origin/master` at
+  `c3c767e18` (the restored window, D110): 4661 verified, 1 error.
+- **Change under test**: LT-57 and `open_in_place` (D112), merged with
+  master's restored-window loaders; both verified apart, the branch in
+  run 50433438096 and master in its landing CI run 50433050444.
+- **What failed**: "function body check: resource limit (rlimit)
+  exceeded" on DP-7's lemma in `layout/drop.rs`, a proof neither change
+  touched.
+- **Cause**: the solver's context, not the lemma: the merge changed what
+  else the module's queries carry, the instability the companion records
+  for `lemma_ce9_a_later_reaction_moves_nothing`.
+- **Bug**: none.
+- **Follow-up**: the lemma runs in a solver of its own
+  (`#[verifier::spinoff_prover]`, rule 5 of the proof rules), with no
+  change to its statement or body and no raised rlimit.
 - **Model**: `claude-opus-5-5`, in Claude Code.

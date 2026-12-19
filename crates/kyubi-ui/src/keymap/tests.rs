@@ -316,3 +316,25 @@ fn each_presets_defaults_pass_the_startup_check() {
         }
     }
 }
+
+/// `secondary-t` opens a new-tab panel in the `kyubi` preset alone (D104,
+/// D112), in text too, as `secondary-w` closes a panel there; the other
+/// presets reach `workspace::NewTab` through the palette and the split
+/// keys.
+#[test]
+fn secondary_t_opens_a_new_tab_in_the_kyubi_preset() {
+    for preset in PRESETS {
+        let contexts: Vec<&str> = defaults(preset)
+            .iter()
+            .filter(|d| d.keystrokes == "secondary-t")
+            .inspect(|d| assert_eq!(d.action.name(), "workspace::NewTab", "{preset:?}"))
+            .map(|d| d.context)
+            .collect();
+        let expected: &[&str] = if preset == KeymapPreset::Kyubi {
+            &["Workspace"]
+        } else {
+            &[]
+        };
+        assert_eq!(contexts, expected, "{preset:?}");
+    }
+}

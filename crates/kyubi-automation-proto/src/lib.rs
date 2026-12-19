@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 29;
+pub const PROTOCOL_VERSION: u32 = 30;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -707,6 +707,15 @@ pub enum PanelModel {
         /// One row per (account, module), accounts in order, modules by ID.
         rows: Vec<FeatureRowSnapshot>,
     },
+    /// A new-tab panel (D104, D112): what it lists for its filter, in order (protocol 30).
+    NewTab {
+        /// The filter's text, or a length marker; none while it is empty.
+        filter: Option<String>,
+        /// What it offers for the filter, in order.
+        entries: Vec<NewTabEntrySnapshot>,
+        /// The selected entry's position in `entries`; none when it is empty.
+        selected: Option<usize>,
+    },
     /// A source panel (`timeline::ViewSource`): which row of which room
     /// it shows and how the row was encrypted, never the row's JSON
     /// (protocol 22).
@@ -809,6 +818,19 @@ pub struct FeatureRowSnapshot {
     /// Each service that reported a status, with the status word it
     /// reported last.
     pub services: Vec<ServiceStatusSnapshot>,
+}
+
+/// One entry of a new-tab panel (protocol 30).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct NewTabEntrySnapshot {
+    /// The view it opens: `timeline` for a room, else the view's name.
+    pub view: String,
+    /// For a room, `acct:<n>`.
+    pub account: Option<String>,
+    /// For a room, `room:<k>`.
+    pub room: Option<String>,
+    /// A room's name, or a length marker; a view's title.
+    pub name: String,
 }
 
 /// A module service's last status (protocol 19).

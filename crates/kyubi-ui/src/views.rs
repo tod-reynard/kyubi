@@ -5,6 +5,7 @@
 //! single context: the view kind is the whole context, and its interned
 //! [`ContextKey`] is the kind's number. The core sees only that key and the
 //! facts below ([ui-and-keyboard.md](../../docs/ui-and-keyboard.md#data-model)).
+//! A new-tab panel is the exception: each is made with a key of its own.
 
 use kyubi_core::layout::{ContextKey, PanelAccounts, PanelFacts, PanelRole};
 
@@ -25,15 +26,31 @@ pub enum ViewKind {
     /// The Features view: each account's feature modules and why each is
     /// active or not (features-and-mscs.md, The gate).
     Features,
+    /// A new-tab panel (D104, D112): a filtered list of what opens in a
+    /// tab, opening what is chosen in its place. Each one is made with a
+    /// context key of its own (`Workspace::new_tab_facts`), so that an
+    /// open never finds one by its key; this kind's key names none of them.
+    NewTab,
 }
 
 impl ViewKind {
     /// Every kind, in key order.
-    pub const ALL: [ViewKind; 6] = [
+    pub const ALL: [ViewKind; 7] = [
         ViewKind::Start,
         ViewKind::Navigator,
         ViewKind::AccountManager,
         ViewKind::Settings,
+        ViewKind::Log,
+        ViewKind::Features,
+        ViewKind::NewTab,
+    ];
+
+    /// The views a new-tab panel offers after the rooms, in the order it
+    /// lists them (D112).
+    pub const OFFERED: [ViewKind; 5] = [
+        ViewKind::Navigator,
+        ViewKind::Settings,
+        ViewKind::AccountManager,
         ViewKind::Log,
         ViewKind::Features,
     ];
@@ -47,6 +64,7 @@ impl ViewKind {
             ViewKind::Settings => 4,
             ViewKind::Log => 5,
             ViewKind::Features => 6,
+            ViewKind::NewTab => 7,
         };
         ContextKey::new(raw)
     }
@@ -70,7 +88,9 @@ impl ViewKind {
             ViewKind::Start => (PanelRole::Start, PanelAccounts::NoAccount),
             ViewKind::Navigator => (PanelRole::Navigation, PanelAccounts::All),
             ViewKind::AccountManager | ViewKind::Features => (PanelRole::Other, PanelAccounts::All),
-            ViewKind::Settings | ViewKind::Log => (PanelRole::Other, PanelAccounts::NoAccount),
+            ViewKind::Settings | ViewKind::Log | ViewKind::NewTab => {
+                (PanelRole::Other, PanelAccounts::NoAccount)
+            }
         };
         PanelFacts {
             context: self.key(),
@@ -89,6 +109,7 @@ impl ViewKind {
             ViewKind::Settings => "settings",
             ViewKind::Log => "log",
             ViewKind::Features => "features",
+            ViewKind::NewTab => "new_tab",
         }
     }
 
@@ -101,6 +122,7 @@ impl ViewKind {
             ViewKind::Settings => "Settings",
             ViewKind::Log => "Log",
             ViewKind::Features => "Features",
+            ViewKind::NewTab => "New tab",
         }
     }
 
@@ -113,6 +135,7 @@ impl ViewKind {
             ViewKind::Settings => "SettingsEditor",
             ViewKind::Log => "LogViewer",
             ViewKind::Features => "Features",
+            ViewKind::NewTab => "NewTab",
         }
     }
 
@@ -123,9 +146,10 @@ impl ViewKind {
             // It draws the keys that lead on under this, from the keymap in
             // force (`Workspace::render_start`).
             ViewKind::Start => &["No room open"],
-            // Both draw themselves with no account too, each with its way
-            // to add one.
-            ViewKind::Navigator | ViewKind::AccountManager => &[],
+            // The navigator and the account manager draw themselves with no
+            // account too, each with its way to add one; a new-tab panel
+            // draws its list, which says when nothing matches.
+            ViewKind::Navigator | ViewKind::AccountManager | ViewKind::NewTab => &[],
             ViewKind::Features => &["No accounts"],
             ViewKind::Settings => &["No settings store in this window"],
             ViewKind::Log => &["No log records"],
