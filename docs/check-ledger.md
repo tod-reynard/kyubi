@@ -474,3 +474,96 @@ this ledger existed.
   [testing-and-automation.md §9](testing-and-automation.md#9-bounded-model-checking-with-kani)
   and the rust skill's Kani section.
 - **Model**: Claude Opus 5.5 in Claude Code wrote the harnesses.
+
+### 2026-12-19, clippy and the build of `kyubi-platform`'s wake watch, slip
+
+- **Check**: clippy with warnings denied, CI run 50425898254 (`check`,
+  Linux); the builds of `on-ci.yml` runs 50425917366 (Linux) and
+  50425913062 (Windows), nextest filtered to `kyubi-platform`, the wake
+  and log-event tests of `kyubi-matrix` and `kyubi-e2e`'s `outage`.
+- **Change under test**: commit 56ec82c22 on
+  `t3/wake-sync-on-resume-network`, the platform's wake hooks (D111).
+- **What failed**: five warnings in `kyubi-platform`'s `wake.rs` and
+  `wake/linux.rs`: a field `inner` never read, an unused `self` in the
+  two `reports_*` methods, a binding to an underscored name with no
+  effect, and an unnecessary qualification. No test ran.
+- **Cause**: the watch kept its registrations in a field read only by
+  its drop, and answered what it reports from `cfg!` rather than from
+  itself; written without a compiler on the machine (D93).
+- **Bug**: none.
+- **Follow-up**: the next commit of the branch keeps the registrations
+  in an underscored field, stores what is reported, and drops the Linux
+  module (bug B11).
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-19, clippy of `kyubi-platform`'s wake watch off Windows, slip
+
+- **Check**: clippy with warnings denied, CI runs 50428460924 (`check`,
+  Linux) and 50428482839 (`ci-macos`, its clippy job).
+- **Change under test**: commit 5b4cd8c04 on
+  `t3/wake-sync-on-resume-network`, the answer to the shell review of
+  the wake hooks (D111).
+- **What failed**: `clippy::unnecessary_wraps` on `wake.rs`'s `watch`:
+  off Windows it always returns `Ok`.
+- **Cause**: dropping the Linux module left every platform but Windows
+  with a body that cannot fail, behind a signature that must return
+  Windows's error.
+- **Bug**: none.
+- **Follow-up**: the next commit expects the lint off Windows, with its
+  reason.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-19, clippy of `kyubi-platform`'s wake tests off Windows, slip
+
+- **Check**: clippy with warnings denied, the landing's CI run on
+  `ci/landing` for 14d5fd703 (job 155618293821, Linux).
+- **Change under test**: the branch `t3/wake-sync-on-resume-network`
+  merged with `origin/master` fb79c1978, the platform's wake hooks
+  (D111).
+- **What failed**: `clippy::drop_non_drop` on `drop(watch)` in
+  `wake.rs`'s test `the_watch_registers_and_ends`: off Windows the watch
+  holds nothing with a `Drop`.
+- **Cause**: the same commit's `unnecessary_wraps` failure (the entry
+  above) stopped the earlier clippy run before it reached the crate's
+  tests, so this one was first seen at the landing.
+- **Bug**: none.
+- **Follow-up**: the next commit lets the watch end at the end of its
+  scope.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-19, the build of `kyubi-matrix` after a merge of the log events, slip
+
+- **Check**: the build in the landing's CI run 50435746606 (job
+  `a11y-linux`, the first to compile `kyubi-matrix`) for 4e7aa39ad.
+- **Change under test**: the branch `t3/wake-sync-on-resume-network`
+  merged with `origin/master` fb79c1978, which had added the layout log
+  events beside this branch's wake events.
+- **What failed**: E0062, the fields `name`, `level` and `fields`
+  specified more than once in `log_events.rs`'s `EVENTS`.
+- **Cause**: the conflict resolution kept both sides' entries but cut
+  the boundary between them, so the last layout entry and the first wake
+  entry became one struct; `just lint` does not compile.
+- **Bug**: none.
+- **Follow-up**: the next commit restores the entry's close and opens
+  the next.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-19, clippy of the wake tests at the landing and on Windows, slip
+
+- **Check**: clippy with warnings denied: the landing's CI run for
+  bd513ab3c (job 155621799434, Linux), then `just clippy` on `on-ci.yml`
+  run 50436805371 (Windows); the same on Linux, run 50436801921, passed.
+- **Change under test**: the branch `t3/wake-sync-on-resume-network`,
+  the platform's wake hooks (D111).
+- **What failed**: on Linux, `clippy::unwrap_in_result` on the `expect`
+  in the test fake's `command` in `kyubi-matrix`'s `account/wake.rs`; on
+  Windows, an unfulfilled `#[expect(clippy::panic)]` on
+  `wake/windows.rs`'s test of a panicking sink, since clippy does not
+  apply that lint inside tests here.
+- **Cause**: the tests had never been through clippy: the on-ci runs
+  before ran nextest only, and each earlier clippy failure stopped the
+  build first.
+- **Bug**: none.
+- **Follow-up**: commit 2a7c5340b reads the fake's record through a
+  poisoned lock; the next commit drops the expectation.
+- **Model**: `claude-opus-5-5`, in Claude Code.

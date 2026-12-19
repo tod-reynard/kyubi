@@ -587,9 +587,9 @@ pub enum Command {
     },
     /// The machine resumed from sleep or its network changed: an account
     /// whose sync stopped tries again within a short delay of its own
-    /// (D107, `kyubi_core::sync_restart::after_wake`). What sends it from
-    /// the platform is a `TODO.md` item ("Accounts come back after a lost
-    /// network or a sleep, the platform's hooks").
+    /// (D107, `kyubi_core::sync_restart::after_wake`). The app sends it to
+    /// every account on each report of `kyubi-platform`'s wake watch
+    /// ([`super::wake::wake_all`]).
     Wake,
 }
 

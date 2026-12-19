@@ -1313,25 +1313,36 @@ What M6 built is under Done. What is left of the rules in
       only for findings that were shown, and a partly read item is
       reported as partly read.
 
-- [ ] The platform tells an account to try its sync again on resume and
-      on a network change
-      ([D107](docs/architecture.md#decision-records), bug B2's
-      remainder). The actor takes `Command::Wake`, which arms a restart
-      within 0–5 s of a stopped service (SY-4), and nothing sends it:
-      `kyubi-platform` has no hook for resume from sleep or a network
-      change. Intended outcome: `kyubi-platform`, through the `windows`
-      crate on Windows (and the matching notifications elsewhere), tells
-      the account manager of a resume and of a network change, and the
-      manager sends each account `Command::Wake`; the hook only triggers
-      an early retry and changes no route (D6). From the audit of
-      verification.md §45, 2026-12-18: a wake restarts only a service
-      that stopped, so a service still showing `Running` on a long poll
-      that died with the network waits for that poll's own error; a hook
-      that reports a wake may also need to end such a poll, and a wake
-      reaches every account at once, so each account's restart takes its
-      own delay (D11, SY-4). Done when a test sends the platform's
-      resume and network-change events and an offline account syncs
-      before its armed delay.
+- [ ] The platform's wake hooks beyond Windows
+  ([D111](docs/architecture.md#decision-records), proposed; bug B2's
+  remainder, bug B11). Windows reports a resume and a network change and
+  every account is woken (2026-12-19); what is left:
+      - Linux and macOS report nothing (`kyubi-platform`'s `wake.rs`). A
+      netlink socket on the link and address groups woke accounts on
+      every address-lifetime refresh (B11), so a Linux hook needs a
+      source that reports connectivity (NetworkManager's or
+      systemd-networkd's, over D-Bus, a new dependency) or a rule in
+      the core that bounds how often a wake may cut a failure's delay.
+      A Linux resume needs logind's `PrepareForSleep` over D-Bus.
+      macOS needs IOKit's power notifications and
+      `SCNetworkReachability` or `nw_path_monitor`. - A failure
+      reported after a wake replaces the wake's 0–5 s delay with the
+      failure's longer one (the shell-reviewer's F3, 2026-12-19), and
+      a network change is when attempts in flight die. Whether the
+      sooner of the two should hold is the core's (verification.md
+      §45, a change to SY-4's frozen spec through the specifier,
+      D89). - A wake does nothing to a service still `Running` on a
+      long poll the network took with it (verification.md §45, the
+      audit's reading); ending such a poll on a wake is the core's
+      choice too. - Not tested: that Windows calls the power callback
+      (a resume on a real machine, which no CI runner can do), the
+      app's task in `kyubi`'s `wakes.rs` that reads the window's
+      handles, and the actor's handling of a wake for a healthy,
+      paused, signed-out or `WaitingForTor` account and of two wakes
+      in a row. Done when Linux and macOS report a resume and a
+      connectivity change without waking on anything else, the order
+      above is settled, and a resume was seen to wake the accounts on
+      a real Windows machine.
 
 - [ ] The layout in the shell, what the audit found (audit batches
       [L1](docs/audits/2026-12-16-core-specs/L1.md) and
@@ -8957,6 +8968,28 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       through a debug selector and finds every avatar of one depth at
       one x and a child's one 14 px step right of its subspace's: passed
       on CI, run 50388672923, with the navigator's other view tests.
+
+- [x] Windows tells every account to try its sync again on a resume and
+      on a network change (2026-12-19, bug B2's remainder;
+      [D111](docs/architecture.md#decision-records), proposed). Reviewed
+      by the shell-reviewer (D90); its findings are answered in D111,
+      bug B11 and the open item "The platform's wake hooks beyond
+      Windows", which keeps Linux, macOS and the limits.
+      `kyubi-platform`'s `watch_wakes` registers
+      `RegisterSuspendResumeNotification` (only `PBT_APMRESUMEAUTOMATIC`
+      is a resume, D88) and, looked up at run time,
+      `NotifyNetworkConnectivityHintChange`; the app passes each report
+      to `kyubi_matrix::account::wake::wake_all`, which sends every
+      running account `Command::Wake`, and each actor draws its own 0–5
+      s delay (SY-4, SY-8; D11). Evidence: on-ci run 50428470108
+      (Windows, 29 of 29) and 50428474113 (Linux, 17 of 17), 2026-12-19:
+      `kyubi-platform`'s `wake` tests (registration, an initial
+      connectivity hint reaching the sink on Windows, the pinned
+      literal, the run-time lookup), `kyubi-matrix`'s `account::wake`
+      and pinned log events, and `kyubi-e2e`'s
+      `outage::a_reported_resume_and_network_change_bring_an_offline_account_back`,
+      where a reported resume and a network change each bring an offline
+      account back within seconds of a two-minute delay.
 
 - [x] Accounts come back after a lost network or a sleep, and a network
       outage is shown as an error (2026-12-18, bug B2;
