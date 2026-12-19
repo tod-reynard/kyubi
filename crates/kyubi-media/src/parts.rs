@@ -377,8 +377,21 @@ fn webp(b: &[u8]) -> Option<Listing> {
 /// place, size, duration and flags), then RIFF chunks of an ID, a
 /// little-endian size, the data and a pad byte to an even length.
 fn frame_chunks(data: &Bytes) -> Option<FrameChunks> {
-    let header = data.slice(..16.min(data.len()));
-    if header.len() < 16 {
+    let spans = frame_chunk_spans(data)?;
+    Some(FrameChunks {
+        header: data.slice(..16),
+        chunks: spans
+            .into_iter()
+            .map(|(verdict, span)| (verdict, data.slice(span)))
+            .collect(),
+    })
+}
+
+/// Where each chunk of an `ANMF` chunk's data lies, after its 16-byte
+/// frame header, with the core's verdict on it; `None` when the header is
+/// short or a chunk runs past the end.
+fn frame_chunk_spans(data: &[u8]) -> Option<Vec<(Verdict, Range<usize>)>> {
+    if data.len() < 16 {
         return None;
     }
     let mut at = 16;
@@ -391,10 +404,10 @@ fn frame_chunks(data: &Bytes) -> Option<FrameChunks> {
         if end > data.len() {
             return None;
         }
-        chunks.push((webp_verdict(code), data.slice(at..end)));
+        chunks.push((webp_verdict(code), at..end));
         at = end;
     }
-    Some(FrameChunks { header, chunks })
+    Some(chunks)
 }
 
 fn gif(b: &[u8]) -> Option<Listing> {
@@ -483,5 +496,148 @@ fn sub_blocks(b: &[u8], mut at: usize) -> Option<usize> {
         if at > b.len() {
             return None;
         }
+    }
+}
+
+/// Kani's bounded model checks (docs/testing-and-automation.md, 9. Bounded
+/// model checking with Kani) of the walks written here: what passes is
+/// model-checked up to the bound, not verified. The PNG and WebP walks are
+/// img-parts' own and are not checked; the chunks of a WebP animation frame
+/// are kyubi's.
+///
+/// Each harness checks every file of one fixed length, a few lengths per
+/// walk: a file of symbolic length did not finish in 40 minutes on
+/// 2026-12-18, and an 18-byte GIF lost its runner while solving (probably
+/// to memory). The harnesses check the listings, not `strip`: Kani unrolls
+/// the recursive clone of img-parts' RIFF chunks that `strip` can reach,
+/// which did not finish, and with a copy of the kept parts even the 4-byte
+/// check lost its runner within three minutes. They call
+/// [`frame_chunk_spans`], not `frame_chunks`, whose `Bytes` reference
+/// counting is as costly. A listing is held in `ManuallyDrop` because its drop glue reaches those
+/// chunks too: the harness drops its parts itself, and leaves only its
+/// WebP field, which is `None` for these formats and owns nothing.
+#[cfg(kani)]
+mod model_check {
+    use std::mem::ManuallyDrop;
+
+    use super::{Listing, frame_chunk_spans, gif, jpeg};
+
+    /// Checks that `listing` lists `bytes` in order: the head first, then
+    /// parts that are not empty and do not overlap, the last ending the
+    /// file. With `fill`, only 0xFF fill bytes may lie between two parts;
+    /// without, none.
+    fn lists_in_order(listing: &Listing, bytes: &[u8], fill: bool) {
+        assert!(listing.head.start == 0);
+        assert!(listing.head.end <= bytes.len());
+        assert!(!listing.parts.is_empty());
+        let mut at = listing.head.end;
+        for part in &listing.parts {
+            assert!(at <= part.span.start);
+            assert!(part.span.start < part.span.end);
+            assert!(part.span.end <= bytes.len());
+            if fill {
+                assert!(bytes[at..part.span.start].iter().all(|&b| b == 0xff));
+            } else {
+                assert!(at == part.span.start);
+            }
+            at = part.span.end;
+        }
+        assert!(at == bytes.len());
+    }
+
+    /// Checks `listing` with [`lists_in_order`], then drops its parts. The
+    /// rest of the listing is never dropped (see the module's comment).
+    fn check(listing: Option<Listing>, bytes: &[u8], fill: bool) {
+        let mut listing = ManuallyDrop::new(listing);
+        if let Some(listing) = listing.as_mut() {
+            assert!(listing.webp.is_none());
+            lists_in_order(listing, bytes, fill);
+            drop(std::mem::take(&mut listing.parts));
+        }
+    }
+
+    /// Every JPEG of `N` bytes: the walk never panics or loops, and a
+    /// listing covers every byte but the fill bytes before a marker.
+    fn jpeg_of<const N: usize>() {
+        let file: [u8; N] = kani::any();
+        check(jpeg(&file), &file, true);
+    }
+
+    /// The shortest whole JPEG: start and end of image.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn a_jpeg_of_4_bytes_lists_every_byte_but_fill() {
+        jpeg_of::<4>();
+    }
+
+    /// Room for one segment, a fill byte or a scan.
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn a_jpeg_of_8_bytes_lists_every_byte_but_fill() {
+        jpeg_of::<8>();
+    }
+
+    /// Every GIF of `N` bytes: the walk never panics or loops, and a
+    /// listing covers every byte after its head without a gap.
+    fn gif_of<const N: usize>() {
+        let file: [u8; N] = kani::any();
+        let listing = gif(&file);
+        if let Some(listing) = &listing {
+            assert!(listing.images <= listing.parts.len());
+        }
+        check(listing, &file, false);
+    }
+
+    /// The header with no colour table, then the trailer.
+    #[kani::proof]
+    #[kani::unwind(16)]
+    fn a_gif_of_14_bytes_lists_every_byte() {
+        gif_of::<14>();
+    }
+
+    /// Room for an extension without data sub-blocks. Four bytes follow
+    /// the head, so no loop runs more than five times; an unwind of 19
+    /// lost its runner while solving (probably to memory).
+    #[kani::proof]
+    #[kani::unwind(7)]
+    fn a_gif_of_17_bytes_lists_every_byte() {
+        gif_of::<17>();
+    }
+
+    /// The data of every WebP animation frame of `N` bytes: reading its
+    /// chunks never panics, and the chunks it reads follow the 16-byte
+    /// header without a gap, each a whole chunk of even length.
+    fn frame_of<const N: usize>() {
+        let data: [u8; N] = kani::any();
+        if let Some(chunks) = frame_chunk_spans(&data) {
+            let mut at = 16;
+            for (_, span) in &chunks {
+                assert!(span.start == at);
+                assert!(span.len() >= 8 && span.len() % 2 == 0);
+                at = span.end;
+            }
+            assert!(at == N);
+        }
+    }
+
+    /// A header too short for a frame.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn a_frame_of_12_bytes_reads_as_whole_chunks() {
+        frame_of::<12>();
+    }
+
+    /// A header and one empty chunk.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn a_frame_of_24_bytes_reads_as_whole_chunks() {
+        frame_of::<24>();
+    }
+
+    /// A header and room for two chunks, or one with data and a pad byte.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn a_frame_of_40_bytes_reads_as_whole_chunks() {
+        frame_of::<40>();
     }
 }

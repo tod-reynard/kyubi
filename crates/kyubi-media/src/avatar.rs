@@ -59,6 +59,51 @@ fn fit(width: u32, height: u32, side: u32) -> (u32, u32) {
     (scale(width), scale(height))
 }
 
+/// Kani's bounded model checks (docs/testing-and-automation.md, 9. Bounded
+/// model checking with Kani). `fit` has no loop. Its sizes are a 64-bit
+/// product over a quotient of symbolic numbers, which Kani did not finish
+/// in 40 minutes for sides up to the decoder's limit of 4096 (2026-12-18,
+/// with CaDiCaL and with Kissat), so the sizes are checked up to a smaller
+/// side; panic freedom is checked for every `u32`.
+#[cfg(kani)]
+mod model_check {
+    use super::fit;
+
+    /// Fitting never panics or overflows, for every width, height and side.
+    #[kani::proof]
+    fn fitting_never_panics() {
+        let (width, height, side): (u32, u32, u32) = (kani::any(), kani::any(), kani::any());
+        let _ = fit(width, height, side);
+    }
+
+    /// For every width, height and side up to `LIMIT`, fitting never
+    /// enlarges a side, leaves no side at zero, puts the shorter side at
+    /// most at `side` and the longer at most at eight times that.
+    fn fitting_shrinks_up_to<const LIMIT: u32>() {
+        let width: u32 = kani::any_where(|&w| w <= LIMIT);
+        let height: u32 = kani::any_where(|&h| h <= LIMIT);
+        let side: u32 = kani::any_where(|&s| s <= LIMIT);
+        let (w, h) = fit(width, height, side);
+        let side = side.max(1);
+        assert!(w >= 1 && h >= 1);
+        assert!(w <= width.max(1) && h <= height.max(1));
+        assert!(w.min(h) <= side);
+        assert!(w.max(h) <= side.saturating_mul(8));
+    }
+
+    /// Sides up to 64 pixels.
+    #[kani::proof]
+    fn fitting_shrinks_up_to_64() {
+        fitting_shrinks_up_to::<64>();
+    }
+
+    /// Sides up to 255 pixels.
+    #[kani::proof]
+    fn fitting_shrinks_up_to_255() {
+        fitting_shrinks_up_to::<255>();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use image::{DynamicImage, RgbImage};

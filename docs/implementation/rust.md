@@ -525,11 +525,11 @@ Kyubi's values in that block:
 
 - `unexpected_cfgs` is enabled, not commented out, because both
   workspaces hold a verified crate:
-  `unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_only)"] }`
+  `unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_only)", "cfg(kani)"] }`
   ([verus.md, Crate configuration](verus.md#crate-configuration)).
-  `cfg(kani)` joins the list only if
-  [Q84](../open-questions.md#for-the-user) adopts Kani
-  ([dependencies.md](../dependencies.md#development-tools)).
+  `cfg(kani)` joined the root workspace's list (not `tor/`'s) with the
+  first Kani harnesses on 2026-12-18 (D105;
+  [dependencies.md](../dependencies.md#development-tools)).
 - The block's comments say why in kyubi's terms: `missing_errors_doc` is
   re-enabled in source for `kyubi-core` and `kyubi-feature-api`;
   `print_stdout` because diagnostics go through tracing and the
@@ -1136,8 +1136,8 @@ layers, commands and CI are designed in
 |---|---|---|
 | `kyubi-core` | The consuming shell crate, never `kyubi-core` itself, so `vstd` stays its only dependency, dev-dependencies included ([verification.md](../verification.md#property-tests-in-the-shell)) | `#[test]`, proptest |
 | `kyubi-socks` | `kyubi-tor` | `#[test]`, proptest, a fuzz target on `feed` |
-| `kyubi-settings` | In-crate units; `tests/it/` for file round trips | `#[test]`, proptest, insta, fuzz |
-| `kyubi-net`, `kyubi-matrix` | In-crate; `tests/it/` for mock-homeserver flows | `#[tokio::test]` |
+| `kyubi-settings` | In-crate units; `tests/it/` for file round trips | `#[test]`, proptest, insta, fuzz, Kani |
+| `kyubi-net`, `kyubi-matrix` | In-crate; `tests/it/` for mock-homeserver flows | `#[tokio::test]`; Kani in `kyubi-net` |
 | `kyubi-ui`, feature-module views | In-crate | `#[gpui::test]` with `FakeAccount` (the gpui skill) |
 
 - **`FakeAccount: AccountHandle`** is the model fake: scripted room-list
@@ -1164,6 +1164,26 @@ layers, commands and CI are designed in
 - **Snapshots** redact `acct-` UUIDs and the redactor's keyed-hash tags
   as well as the event IDs, timestamps and ports in
   [layer 6](../testing-and-automation.md#6-snapshot-tests).
+- **Kani harnesses** (D105, D109). Shell code that meets the criteria in
+  [testing-and-automation.md §9](../testing-and-automation.md#9-bounded-model-checking-with-kani)
+  gets a harness in the change that writes or changes it: a
+  `#[cfg(kani)] mod model_check` beside the code (never in a file the
+  fuzz workspace includes by `#[path]`, such as `kyubi-net`'s
+  `tor/line.rs` or `kyubi-ui`'s `html.rs`, whose crate declares no
+  `cfg(kani)`), with each harness's doc comment stating its property and
+  bound. A crate's first harness adds the crate to `scripts/kani.sh`.
+  Kani 0.68.0 runs only on Linux CI (`kani.yml`, nightly and
+  `workflow_dispatch`) with its own pinned nightly, so code under a
+  harness must also build on `nightly-2026-08-21`
+  ([dependencies.md](../dependencies.md#development-tools)); locally
+  `just kani` prints `SKIPPED`. Try a new harness alone first: push the
+  branch and run
+  `just gh workflow run kani.yml --ref <branch> -f crate=<crate> -f harness=<module>::model_check::<name>`,
+  since one harness that runs its runner out of memory ends the whole
+  crate's run without a verdict. Set its unwind to what the input allows
+  (§9's results). The skill's
+  [Kani section](../../.agents/skills/rust/references/testing.md#bounded-model-checking-with-kani)
+  says how to write one.
 - **No loom.** Kyubi plans no hand-written synchronization primitive,
   which is what loom tests.
 - **Isolation.** Every test account gets its own store directory. The

@@ -193,6 +193,12 @@ checks (D25), are in
   through cargo-fuzz on the nightly toolchain, 60 seconds each by
   default
   ([testing-and-automation.md](testing-and-automation.md#8-fuzzing)).
+- `just kani [<crate>|all] [<harness>]` runs the Kani proof harnesses of
+  the crates `scripts/kani.sh` lists, or one harness of one crate. Kani
+  is installed on Linux CI only, so here it prints `SKIPPED`; run it
+  with `kani.yml`'s `workflow_dispatch`
+  ([testing-and-automation.md §9](testing-and-automation.md#9-bounded-model-checking-with-kani),
+  D105).
 
 ## What still runs locally
 
@@ -263,7 +269,8 @@ the pinned Verus release ([D1](architecture.md#decision-records)). Rust
   `cargo +nightly fuzz` uses nightly.
 
 Do not install other versions over them. Installing anything not listed
-here (`kani-verifier`, a second nightly) waits on the user's go-ahead. A
+here (a second nightly) waits on the user's go-ahead. `kani-verifier` is
+never installed here: it runs on Linux CI only (`kani.yml`, D105). A
 dependency change is one commit: the manifest, the lockfile and its row
 in [dependencies.md](dependencies.md). `[patch.crates-io]` entries and
 git dependencies need a D-record. A version bump goes through

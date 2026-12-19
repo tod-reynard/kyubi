@@ -9,7 +9,9 @@ description: >-
   or API against the lockfile; modern idioms and edition 2024 changes;
   error types, panics and API design; tokio tasks, actors, channels,
   locks and cancellation; unit, property, snapshot, mock-server and fuzz
-  tests; tracing, log levels and redaction; unsafe, secrets, build
+  tests and Kani bounded model checking (#[kani::proof] harnesses, and
+  when to pick Kani, proptest, a fuzzer or a proof);
+  tracing, log levels and redaction; unsafe, secrets, build
   scripts and supply chain; Windows builds (MSVC, link.exe, CRLF); and
   reviewing or auditing Rust code. Holds an opinionated
   default stack, house style and lint set that a project may override,
@@ -99,7 +101,7 @@ table: pin from what Cargo resolves.
 | [references/dependencies.md](references/dependencies.md) | Adding, upgrading or removing a crate; features; pins; `deny.toml`; reading locked source; checking an API exists; recalled API forms that changed |
 | [references/errors-and-api.md](references/errors-and-api.md) | Error types, `?`, panics, `expect` messages, signatures, generics, newtypes, conversions, ownership, visibility |
 | [references/async.md](references/async.md) | tokio tasks, actors and sans-IO step functions, channels, `select!`, intervals, locks across `.await`, blocking work, subprocesses, cancellation, a second executor, async tests |
-| [references/testing.md](references/testing.md) | Writing or running tests of any kind, fixtures, snapshots, mock HTTP servers, fuzzing, Miri, coverage, privacy tests |
+| [references/testing.md](references/testing.md) | Writing or running tests of any kind, fixtures, snapshots, mock HTTP servers, fuzzing, Kani bounded model checking and when to choose it, Miri, coverage, privacy tests |
 | [references/tooling.md](references/tooling.md) | Cargo features of 1.82 to 1.100, the publish-age cooldown, `[profile.*]`, a `just` pipeline, CI, tool installs, build speed, rust-analyzer |
 | [references/security.md](references/security.md) | `unsafe`, secrets, a network boundary, proxies, untrusted input, build scripts, supply chain |
 | [references/logging.md](references/logging.md) | `tracing` spans and events, event names, structured records, redaction, `#[instrument]`, levels, the subscriber, panic messages |

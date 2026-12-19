@@ -107,7 +107,7 @@ environment variables. CI installs its own tools
 | Visual Studio 2022 Build Tools | 17.14 (winget package `Microsoft.VisualStudio.2022.BuildTools`) | winget, with the C++ workload | provides `link.exe` and the C compiler ([Windows](#windows-msvc-build-tools-and-native-code)) |
 | NASM | 3.02 (`nasm -v`: "NASM version 3.02 compiled on Jun 28 2026") | Scoop, `main` bucket, on 2026-11-29 ([Q29](open-questions.md#for-the-user)) | assembles aws-lc-sys's x86-64 code ([Windows](#windows-msvc-build-tools-and-native-code)) |
 
-Not installed: kani-verifier, which still needs the user's go-ahead. The
+Not installed: kani-verifier, which runs on Linux CI only (D105). The
 owner approved the nightly toolchain, cargo-fuzz and cargo-insta on
 2026-12-06, for M6's test layers. Q3's record says cargo-binstall
 fetched the first four Cargo tools as prebuilt binaries, so none was
@@ -280,7 +280,7 @@ yet on the development machine still needs the user's go-ahead.
 | `verusfmt` | 0.7.4 | 2026-09-26 | MIT | not declared | cargo-binstall (installed) | formatting inside `verus!` |
 | `cargo-insta` | 1.49.0 | 2026-10-03 | Apache-2.0 | 1.66.0 | cargo-binstall (installed 2026-12-06) | `cargo insta review` for insta snapshots ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)) |
 | `cargo-fuzz` | 0.13.2 | 2026-06-09 | MIT OR Apache-2.0 | not declared | cargo-binstall (installed 2026-12-06); runs on a nightly toolchain | fuzz targets in `fuzz/` ([Errors, tests and fuzzing](#errors-tests-and-fuzzing)); Linux CI, and Windows with MSVC's AddressSanitizer runtime ([Q94](open-questions.md#settled-by-a-test-or-prototype), answered 2026-12-06) |
-| `kani-verifier` | 0.68.0 | 2026-09-16 | MIT OR Apache-2.0 | not declared | `cargo install`, then `cargo kani setup` (not installed) | candidate only: bounded model checking of shell parsers (below; [Q84](open-questions.md#for-the-user)) |
+| `kani-verifier` | 0.68.0 | 2026-09-16 | MIT OR Apache-2.0 | not declared | on Linux CI only (`kani.yml`): `cargo install --locked`, then `cargo kani setup`; never on the development machine (D105) | bounded model checking of unverified shell code (below; [testing-and-automation.md §9](testing-and-automation.md#9-bounded-model-checking-with-kani)) |
 | `rumdl` | 0.3.8 | 2026-11-27 | MIT | 1.98.0 | nothing: the `justfile` pins it and runs `uvx rumdl@0.3.8` | Markdown formatter and linter for every `.md` file (`just fmt`, `just ci`), with settings in `.rumdl.toml` |
 
 All rows are API (crates.io, 2026-11-28; the cargo-insta, cargo-fuzz and
@@ -297,21 +297,35 @@ cargo-nextest is a convenience. `cargo test` remains sufficient, and
 nothing depends on nextest's behaviour. cargo-fuzz needs nightly, a
 second toolchain beside D1's ([fuzzing](#errors-tests-and-fuzzing)).
 
-**Kani** (candidate, not proposed). kani-verifier is a bounded model
-checker for Rust. It could check the parsers that stay in shell crates
-under D15's exception for file and wire formats, where Verus does not
-reach, for panics and overflow on every input up to a bound. That would
-complement fuzzing. Its install guide offers prebuilt binaries for
-x86_64 Linux and x86_64 and aarch64 macOS only, and says other platforms
-are unsupported or need a source build
+**Kani** (adopted for Linux CI, D105; harnesses since 2026-12-18).
+kani-verifier is a bounded model checker for Rust. It checks shell code
+that D15's exception classes leave outside the core for panics, overflow
+and failed assertions on every input up to a bound, which complements
+fuzzing
+([testing-and-automation.md §9](testing-and-automation.md#9-bounded-model-checking-with-kani)).
+0.68.0 is the newest release on crates.io (API, read 2026-12-18), and
+the GitHub release `kani-0.68.0` (published 2026-09-16) carries prebuilt
+bundles for x86_64 and aarch64 Linux and x86_64 and aarch64 macOS only
+(GitHub API, read 2026-12-18); the install guide lists no Windows build
 ([Kani install guide](https://model-checking.github.io/kani/install-guide.html),
-an unversioned page, read 2026-11-28). Windows support is therefore
-unverified. `cargo kani setup` downloads Kani's own compiler, so it
-would run as a separate Linux CI job, as fuzzing does (inferred; the
-toolchain it downloads was not checked). Adopting it is
-[Q84](open-questions.md#for-the-user), and
-[testing-and-automation.md](testing-and-automation.md#9-bounded-model-checking-with-kani)
-lists the targets.
+`docs/src/install-guide.md` at tag `kani-0.68.0`, read 2026-12-18).
+`cargo install --locked kani-verifier --version 0.68.0` builds only the
+launcher; `cargo kani setup` downloads the bundle into `~/.kani/` and
+installs the nightly Kani pins.
+
+**Kani's toolchain beside D1's.** Kani 0.68.0 pins `nightly-2026-08-21`
+with `llvm-tools`, `rustc-dev`, `rust-src` and `rustfmt`
+(`rust-toolchain.toml` at tag `kani-0.68.0`, read 2026-12-18). Its
+launcher sets `RUSTUP_TOOLCHAIN` to that nightly before it runs cargo
+(`set_kani_rust_toolchain` in `src/lib.rs` at `kani-0.68.0`), and rustup
+lets the environment variable win over `rust-toolchain.toml`, so
+`cargo kani` builds kyubi with Kani's nightly and its own compiler,
+`kani-compiler`, and never with 1.100.0. Two consequences: the crates
+with harnesses, and all their dependencies, must also build on that
+nightly (a 1.100.0 nightly, so a feature stabilized after 2026-08-21
+would break the Kani job and nothing else); and a Kani release that
+moves its nightly is a dependency change like any other, made in
+`kani.yml`'s pin and this file together.
 
 **`cfg(kani)` and check-cfg.** Kani needs no entry in any manifest. Its
 [usage page](https://model-checking.github.io/kani/usage.html)
@@ -321,8 +335,7 @@ build scripts and proc macros, and injects the `kani` crate. Harnesses
 therefore live under `#[cfg(kani)]`, so `cargo build` never sees
 `kani::`. The same page recommends declaring the cfg, because since Rust
 1.80 every `#[cfg]` is checked against the expected names. In kyubi the
-workspace lint table declares it beside Verus's cfg (**proposed**, with
-Q84):
+workspace lint table declares it beside Verus's cfg (**decided**, D105):
 
 ```toml
 [workspace.lints.rust]
@@ -336,8 +349,8 @@ Without the entry, every `#[cfg(kani)]` raises `unexpected_cfgs`, and
 `[workspace.lints.rust]` table, and from
 [implementation/rust.md, The workspace block](implementation/rust.md#the-workspace-block),
 which enables the entry the rust skill leaves commented out. The
-`cfg(kani)` entry is added only if Q84 adopts Kani, so the table never
-declares a cfg nothing sets.
+`cfg(kani)` entry was added with the first harnesses on 2026-12-18
+(D105), so the table never declared a cfg nothing set.
 
 ## Planned dependencies
 
@@ -1551,8 +1564,8 @@ source before code depends on it.
 - **GPUI's minimum Rust.** No `gpui-pre*` or gpui-component crate
   declares `rust_version` (API). That 1.100.0 builds them rests on Zed
   pinning 1.100.0 for the commit range the snapshot comes from.
-- **Kani on Windows**, and the compiler `cargo kani setup` downloads.
-  The install guide is unversioned and lists no Windows build.
+- **Kani on Windows.** The `kani-0.68.0` release has no Windows bundle
+  and the install guide lists none; Kani runs on Linux CI only (D105).
 - **Windows resource compiler.** That `windows-manifest`
   (`embed-resource`) needs the Windows SDK's resource compiler is
   inferred.
