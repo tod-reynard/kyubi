@@ -4010,7 +4010,10 @@ document in brackets at the end of an entry is the one that raised it.
   accent's hue out of the palette makes a hole in every theme's wheel.
   The recommendation is neutral, keeping `accent` for chrome that has no
   ID to hash (settings, primary buttons, the navigator's target).
-  [ui-and-keyboard.md, design/README.md]
+  [ui-and-keyboard.md, design/README.md] *Answered by the user,
+  2026-12-20 ([D117](architecture.md#decision-records)):* the colour of
+  the room the panel shows, by default; a setting offers the accent or a
+  neutral border.
 
 - **Q394. Who turns the palette's expansion on, and where does it run?**
   (Raised 2026-12-20, [D116](architecture.md#decision-records).) (a)
@@ -4028,7 +4031,10 @@ document in brackets at the end of an entry is the one that raised it.
   expands in integers over a perceptual proxy, or a build-time tool
   writes the list into the theme, which loses the user's choice. Nothing
   reads theme files yet. [verification.md, ui-and-keyboard.md,
-  design/README.md]
+  design/README.md] *Answered by the user, 2026-12-20
+  ([D117](architecture.md#decision-records)):* (a) both, as recommended,
+  with a gap of 0.04 in the built-in themes. (b) was left to the build:
+  the core expands in integers (proposed in D117).
 
 ## Settled by a test or prototype
 
