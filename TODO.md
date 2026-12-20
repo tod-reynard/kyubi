@@ -1148,6 +1148,37 @@ What M6 built is under Done. What is left of the rules in
 
 ## Verified core
 
+- [ ] Identifier escapes, component 48 (IE-1 to IE-7;
+      [verification.md §48](docs/verification.md#48-identifier-escapes),
+      [D123, D124](docs/architecture.md#decision-records)): the spec was
+      frozen on 2026-12-20 (ledger entry "Identifier escapes"). Left:
+      the audit by the verus-auditor
+      ([D89](docs/architecture.md#decision-records)) and the specifier's
+      answers; the verus-prover's body of `escape_identifier` and the
+      four lemmas (`lemma_ie6_escapes_in_values`,
+      `lemma_ie3_reading_in_values`, `lemma_ie5_pieces_in_values`,
+      `lemma_ie3_what_is_drawn_tells_the_identifier`); the independent
+      mutation pass ([D84](docs/architecture.md#decision-records)) over
+      the misreadings and slips the ledger entry plans; and the shell's
+      call wherever D123 draws an identifier in the monospace face, an
+      escaped piece in a style of its own with a tooltip of its
+      original, no escape in an accessible label or snapshot. Done when
+      Verus accepts the body and lemmas in the gate run, the mutation
+      pass has run with each survivor fixed or explained, and the shell
+      draws every identifier through it.
+
+- [ ] The identifier escapes' property test (IE-1 to IE-6;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), in `kyubi-ui`, written from D124's
+      sentence without reading `id_escape`'s specification functions:
+      code points at the edges of ASCII and of each escape's width,
+      alone and between ASCII, and random identifiers of mixed scripts,
+      against a reference built with the standard library
+      (`char::is_ascii` runs, `format!("U+{:04X}", c as u32)`), each
+      escape read back with `u32::from_str_radix` and `char::from_u32`.
+      Done when the test exists, fails on the frozen spec's stub and
+      passes on the proved body.
+
 - [ ] Layout contracts that a wrong body meets, for the verus-specifier
   ([audit batch L1](docs/audits/2026-12-16-core-specs/L1.md), L1-1 to
   L1-12, and [L2](docs/audits/2026-12-16-core-specs/L2.md), L2-1 to

@@ -161,6 +161,7 @@ attempt, successful or not, is recorded in
 | 45 | Sync restarts | `kyubi-core::sync_restart` | SY-1 to SY-10 | An account whose sync stopped on an error or a lost network starts it again after a delay drawn from its own seed in a window that doubles with each failure since its room list last reported `Running`, from 1–2 s to 30–60 s, never at once for any bounds, and never stops trying; a wake restarts it within 0–5 s; a restart is due only for an account that is syncing, offline or stopped on an error, never one signed out, paused, locked, stopped, unsupported or waiting for its Tor bridge ([D107](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-18, amended after its audit and verified the same day |
 | 46 | The log viewer's query | `kyubi-core::log_filter` | LV-1 to LV-16 | The log viewer's query parses from any text, each malformed term reported with its place and ignored; a record is kept when every key the query names has a term that holds, every bare word holds and no negated term holds, so an empty query keeps every record, `level:` keeps exactly the records at that level or above and a negated term never widens the result; the matcher reads only the record's shape, in which the `acct-id` is the one value; the quick keys' edits replace the query's `level:` or `acct:` terms and keep the rest in order ([D108](architecture.md#decision-records)); specified 2026-12-18, not proved yet |
 | 47 | Palette expansion | `kyubi-core::palette` | PX-1 to PX-8 | A theme's palette grows from its anchors, when the theme allows it and the user's switch is on, by colours of the sRGB grid of step 5 within the theme's bands around the anchors' lightness and chroma at their hue, with at least the anchors' least contrast on each surface, each the farthest from those before it and at least the theme's gap from every other, until no colour could join; the anchors come first and unchanged; OKLab in fixed point with integer roots ([D116](architecture.md#decision-records), [D117](architecture.md#decision-records)); specified and verified 2026-12-20 |
+| 48 | Identifier escapes | `kyubi-core::id_escape` | IE-1 to IE-7 | An identifier is drawn as pieces: each longest run of ASCII as it is, and each character above `0x7F` as an escape of its own, `U+` and its code point in four to six uppercase hexadecimal digits, which reads back as that character; the pieces' originals joined are the identifier, an ASCII identifier is one plain piece, and two identifiers drawn as the same characters in the same styles are one, whatever the parts they are drawn in ([D123](architecture.md#decision-records), [D124](architecture.md#decision-records), [Q397](open-questions.md#for-the-user)); specified 2026-12-20, not proved |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -464,6 +465,7 @@ existing one:
 | Which of a theme's colours lack the contrast the design asks of them, and whether two colours have a given contrast | [37. Theme contrast](#37-theme-contrast) | [ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens) |
 | Which of a room's members the members view lists under a filter, and in which order; where its selection is once the list has changed | [38. Member order and filter](#38-member-order-and-filter) | [ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289 |
 | Which edit of a custom event applies, and whether any does; which reactions a reaction row counts, how it groups them, in which order, and which group holds the account's own | [39. Custom-event edits and reaction rows](#39-custom-event-edits-and-reaction-rows) | [features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19 |
+| Which characters of an identifier the window draws escaped, and how an escape reads | [48. Identifier escapes](#48-identifier-escapes) | [D123, D124](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -21737,6 +21739,154 @@ how long it takes.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
+### 48. Identifier escapes
+
+**Purpose.** Every Matrix identifier the window draws as text, a user
+ID, a room alias or room ID, or a server name, is drawn in the monospace
+face ([D123](architecture.md#decision-records)), which tells look-alikes
+apart only within one script: `#rооm:example.org` with two Cyrillic `о`
+draws as `#room:example.org` in any face
+([Q397](open-questions.md#for-the-user)). The owner answered Q397 on
+2026-12-20 ([D124](architecture.md#decision-records)): a character of an
+identifier outside ASCII, a code point above `0x7F`, is drawn escaped,
+in the monospace face, with a tooltip that shows the original; ASCII
+characters, controls and the backslash among them, are drawn as they
+are. Which characters are escaped and how an escape reads is a choice
+over plain data, so under D15 it is decided in the core. The function is
+`kyubi-core::id_escape::escape_identifier`, specified and frozen on
+2026-12-20 by the verus-specifier (ledger entry "Identifier escapes").
+
+The answer is a list of pieces, not one string. Over a plain string the
+three things asked of it cannot all hold: if every output is ASCII and
+ASCII input is drawn as it is, an identifier that holds `о` and the
+ASCII identifier that spells its escape (`U+043E`) map to one output, so
+the map cannot be read back (pigeonhole). Each piece is a run of ASCII
+drawn as it is or one escaped character, and the shell draws an escaped
+piece in a style of its own; reading back holds over the pieces and
+their styles.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct Piece { pub drawn: String, pub escaped: bool, pub original: String }
+pub fn escape_identifier(id: &str) -> (pieces: Vec<Piece>)
+    ensures spec_view(pieces@) == spec_pieces(id@), /* and the clauses below */;
+```
+
+**What the shell supplies.** The identifier alone, as the `&str` that
+ruma's identifier types give (`as_str()`), not a text it stands in.
+Rust's `&str` is UTF-8, so its characters are Unicode scalar values; no
+other assumption is made of the library.
+
+**Properties.**
+
+- IE-1. ASCII drawn. Every character of every piece's drawn text has a
+  code point below `0x80`. Second statement: the literal clause over
+  each drawn character, apart from `spec_pieces`.
+- IE-2. Round trip. The texts the pieces stand for, joined in order, are
+  the identifier: nothing is dropped, added, doubled or moved. Second
+  statement: the clause over `flatten` of the pieces' originals, apart
+  from `spec_pieces`, and `lemma_ie5_pieces_in_values`.
+- IE-3. Decoding. A plain piece is drawn as the text it stands for. An
+  escaped piece stands for one character, and its drawn text, read by
+  `spec_decodes_to` (`U+`, then uppercase hexadecimal digits and nothing
+  else, read left to right), gives that character's code point. With
+  IE-2 the identifier is read back from the drawn texts and which pieces
+  are escapes. Second statements: `spec_decodes_to` is a reader, written
+  apart from the writer `spec_escape`, in its own clause;
+  `lemma_ie3_reading_in_values`; and
+  `lemma_ie3_what_is_drawn_tells_the_identifier`, the relation that two
+  identifiers whose pieces are drawn alike, the same texts in the same
+  styles, are one identifier; `spec_styled`, the drawn characters with
+  their styles and no boundary between pieces, and over it
+  `lemma_ie3_styled_text_tells_the_identifier`, the same relation as a
+  reader sees it, and `lemma_ie3_styled_text_joins`, that an identifier
+  cut between characters draws as its parts drawn in turn (added on
+  2026-12-20 after the audit).
+- IE-4. ASCII unchanged. An identifier whose every character is ASCII
+  has no pieces when it is empty and otherwise exactly one plain piece,
+  drawn as the identifier. Second statement: the literal clause, and the
+  ASCII cases of `lemma_ie5_pieces_in_values`.
+- IE-5. Only what is outside ASCII is escaped, and the split is the only
+  one. A piece is an escape exactly when it stands for one character
+  above `0x7F`; a plain piece stands for one or more ASCII characters;
+  of two pieces next to each other at least one is an escape, so runs
+  are longest. Second statements: the literal clauses, and
+  `lemma_ie5_pieces_in_values` (`0x7F`, a backslash and a tab inside a
+  plain piece; two escapes for two Cyrillic `о` side by side; escapes at
+  both ends).
+- IE-6. The form of an escape. `U+`, then the code point in uppercase
+  hexadecimal: four digits with leading zeros below `0x10000`, otherwise
+  five or six without a leading zero (`U+0430`, `U+1F600`, `U+10FFFF`).
+  Second statements: the literal clauses (six to eight characters, `U`
+  and `+` first, every later one `0` to `9` or `A` to `F`, a `0` third
+  only in six), which with IE-3's value fix the form without
+  `spec_escape`; and `lemma_ie6_escapes_in_values` (`U+0080`, `U+00E9`,
+  `U+0430`, `U+043E`, `U+FFFF`, `U+10000`, `U+1F600`, `U+FFFFF`,
+  `U+100000`, `U+10FFFF`).
+- IE-7. Totality. `escape_identifier` has no precondition and never
+  panics.
+
+Which clause rejects each wrong rule, as the misreadings and slips of
+the ledger entry plan them: escaping `0x7F`, by IE-5's "exactly when
+above `0x7F`", IE-4 and the `0x7F` case of `lemma_ie5_pieces_in_values`;
+leaving `0x80` plain, by IE-1 (a plain piece is drawn as itself), IE-5
+and the `0x80` case of the same lemma; lowercase hexadecimal, by IE-6's
+digit clause, `spec_decodes_to`, which reads uppercase only, and
+`U+00E9` in `lemma_ie6_escapes_in_values`; dropping or doubling a
+character, by IE-2; splitting an ASCII run, by IE-5's clause on
+neighbours and by IE-4; a three-digit escape (`U+E9`), by IE-6's length
+of six at least and the same lemma; a leading zero past four
+(`U+01F600`) or six digits always, by IE-6's "a `0` third only in six";
+one escape for two characters outside ASCII side by side, by IE-5's one
+character an escape and the `#rооm` case; an escape of the UTF-8 bytes
+(`U+D0BE` for `о`) or in decimal, by IE-3's value and the lemmas'
+values; `\u{43e}` or another form, by IE-6's `U` and `+`.
+
+**Readings chosen**, where D124 and Q397 are silent:
+
+- The escape's form is `U+` and four to six uppercase digits, as the
+  owner's answer gives it (D124), not Q397's `\u{43e}` or the spec's
+  `=d0=be`.
+- A character is a Unicode scalar value, Rust's `char`. A combining
+  mark, a zero-width joiner, a variation selector and each code point of
+  an emoji sequence is escaped on its own: a grapheme of several code
+  points draws several escapes.
+- Characters outside ASCII side by side are escaped one piece each, not
+  one piece for the run, so that each tooltip shows one character and
+  IE-3 reads one character back. Two escapes side by side need no mark
+  between them: every escape starts with `U`, which is no hexadecimal
+  digit, so a tinted run splits one way only
+  (`lemma_ie3_styled_text_tells_the_identifier`).
+- ASCII controls and DEL (`0x00` to `0x1F`, `0x7F`) are drawn as they
+  are, as the owner's answer says; a user ID or server name holds none
+  under the spec's grammar, and a room alias's localpart may. Whether
+  they are escaped too is [Q398](open-questions.md#for-the-user).
+- The empty identifier has no pieces. An identifier of any length is
+  taken; its drawn text is at most eight characters for each of its own.
+- A server name in punycode (`xn--...`) is ASCII and is drawn as it is.
+
+**Cost.** One pass over the identifier's characters; the pieces' texts
+hold at most eight characters for each character of the identifier.
+
+**Not proved.** That the shell draws an escaped piece in a style a
+reader tells from plain text, in the monospace face, with the tooltip
+that shows its `original`, and what that tooltip shows of a format,
+bidirectional or combining character
+([Q399](open-questions.md#for-the-user)); that it passes an identifier
+or its parts cut between characters, and draws the pieces in order;
+which strings it treats as identifiers, and finding identifiers inside a
+larger text (a message, a topic, a label that names one among words:
+D123's "only the identifiers change face"); that D123's ellipsis of a
+long localpart cuts no escape in two (text shaping, EX-2); that the
+monospace face tells ASCII look-alikes apart (D123's font check), which
+covers printable ASCII only, so that two ASCII texts that differ in a
+control or DEL may draw alike ([Q398](open-questions.md#for-the-user));
+that an escape is never in an accessible label or snapshot (D92, D123:
+only the drawn text carries an identifier).
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -21917,6 +22067,7 @@ island lands.
 | Sync restarts | `kyubi-matrix` | Written by the shell's author from D107, not from the spec functions, for neither Verus role ([D77](architecture.md#decision-records)), in `tests/sync_restart.rs` in the same branch: every report against a table of D107 (a failure exactly for `Error` and `Offline`), the windows of D107 for counts 0 to 40 and `u32::MAX` over many seeds, every delay within its window and a seed's place in it, the top without a seed, a delay of at least 1 ms for bounds of none, the count raised, held, reset by the list's `Running` and kept by `SettingUp` and `Recovering`, a wake's delay within 0–5 s, `restart_due` and `responded` over every state through a `match` with no wildcard; and, in `kyubi-e2e`'s `tests/outage.rs`, the actor's restart against the harness's mock homeserver behind the harness relay, an account's network cut and restored, which shows `Offline` and syncs again (the `TODO.md` item's done condition), a refused sync that shows `Error` and comes back, and a wake that comes back before its delay |
 | The log viewer's query | `kyubi-ui` | Built 2026-12-18 by neither Verus role ([D77](architecture.md#decision-records)), in `log_filter_tests.rs`, written from [plans/log-viewer.md](plans/log-viewer.md), D108 and the prose of LV-1 to LV-16 and Q365 without reading the specification functions: the plan's example query (LV-5 to LV-9, LV-11, LV-12); malformed terms named with their place and ignored, the terms around them still filtering (LV-2 to LV-4); case variants of keys, level names and `acct:` tags (LV-5 to LV-7, LV-10); `age:` and `since:` at their edges (LV-8, Q365 (d)); terms of one key joined by or, keys and bare words by and (LV-11, LV-12); the quick keys' edits on worked texts (LV-14, LV-15, Q365 (f)); random queries over records of random shapes against a matcher written apart with the standard library (LV-1 to LV-13), and random texts against a rewriting written apart (LV-14, LV-15). The view tests in `workspace/view_tests/log_view.rs` filter through the same calls. All passed against the proved core in `on-ci.yml` run 50420472811 (2026-12-19) |
 | Palette expansion | `kyubi-ui` | Built 2026-12-20 in `tests/core/identity_colours.rs`, by neither Verus role (D77): PX-2's cases, and the growth of `kyubi-light`'s anchors and of 12 random themes held to PX-3 to PX-6 in floating-point OKLab and WCAG's ratio (the anchors first, the grid, the least chroma, each surface's floor, the gap within 0.002); `theme.rs` holds every grown colour of both built-in themes to 4.5:1 on eight backgrounds. Open in [TODO.md](../TODO.md) ("Property tests of identity colours"): the fixed-point OKLab against the formula over the grid, and the expansion against a floating-point reimplementation of the mockup's `derivedPalette` |
+| Identifier escapes | `kyubi-ui` | Not built: `escape_identifier` is specified and frozen (2026-12-20) and not proved, and the shell does not call it. Its test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The identifier escapes' property test"), for neither Verus role ([D77](architecture.md#decision-records)): every code point at the edges (`0x00`, `0x1F`, `0x7E`, `0x7F`, `0x80`, `0xFF`, `0x7FF`, `0x800`, `0xFFFF`, `0x10000`, `0xFFFFF`, `0x100000`, `0x10FFFF`) alone and between ASCII, and random identifiers mixing ASCII and other scripts, against a reference written with the standard library from D124's sentence: runs split by `char::is_ascii`, each other character as `format!("U+{:04X}", c as u32)`; the drawn texts all ASCII, the originals joined back into the identifier, and each escape read back by `u32::from_str_radix` and `char::from_u32`; the design's `#rооm` example |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
