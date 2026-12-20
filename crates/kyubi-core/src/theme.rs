@@ -576,8 +576,9 @@ pub closed spec fn spec_user_colour(seed: u64, colours: Seq<Rgb>, place: int) ->
             < spec_hue_distance(spec_seed_hue(seed), spec_hue(#[trigger] colours[j]))
 }
 
-/// UC-3. A colour's hue, in hundredths of a degree.
-fn hue_of(colour: Rgb) -> (hue: u32)
+/// UC-3. A colour's hue, in hundredths of a degree. The identity colours
+/// and the palette's expansion read it too (UC-8, PX-4).
+pub(crate) fn hue_of(colour: Rgb) -> (hue: u32)
     ensures
         hue == spec_hue(colour),
         hue < 36_000,
@@ -622,7 +623,7 @@ fn hue_of(colour: Rgb) -> (hue: u32)
 
 /// UC-4. How far apart two hues are, the shorter way round the wheel.
 #[expect(clippy::manual_abs_diff, reason = "vstd does not specify `abs_diff`")]
-fn hue_distance(one: u32, other: u32) -> (distance: u32)
+pub(crate) fn hue_distance(one: u32, other: u32) -> (distance: u32)
     requires
         one < 36_000,
         other < 36_000,
@@ -1431,6 +1432,64 @@ proof fn lemma_hint_labels_last(
             }
         }
     }
+}
+
+/// UC-2, for the identity colours (UC-7): the hue a seed asks for, as its
+/// definition gives it.
+pub proof fn lemma_uc2_the_seed_hue_is(seed: u64)
+    ensures
+        spec_seed_hue(seed) == (seed as int % 360) * 100,
+{
+}
+
+/// UC-4, for the identity colours (UC-9, UC-10): how far apart two hues
+/// are, as its definition gives it.
+pub proof fn lemma_uc4_the_hue_distance_is(one: int, other: int)
+    ensures
+        spec_hue_distance(one, other) == (if (if one >= other {
+            one - other
+        } else {
+            other - one
+        }) <= 18_000 {
+            if one >= other {
+                one - other
+            } else {
+                other - one
+            }
+        } else {
+            36_000 - (if one >= other {
+                one - other
+            } else {
+                other - one
+            })
+        }),
+{
+}
+
+/// UC-4, for the identity colours (UC-10): the colour a seed gets, as its
+/// definition gives it.
+pub proof fn lemma_uc4_the_user_colour_is(seed: u64, colours: Seq<Rgb>, place: int)
+    ensures
+        spec_user_colour(seed, colours, place) == (0 <= place < colours.len() && (forall|j: int|
+            0 <= j < colours.len() ==> spec_hue_distance(
+                spec_seed_hue(seed),
+                spec_hue(colours[place]),
+            ) <= spec_hue_distance(spec_seed_hue(seed), spec_hue(#[trigger] colours[j]))) && (
+        forall|j: int|
+            0 <= j < place ==> spec_hue_distance(spec_seed_hue(seed), spec_hue(colours[place]))
+                < spec_hue_distance(spec_seed_hue(seed), spec_hue(#[trigger] colours[j])))),
+{
+}
+
+/// UC-3, in values, for the identity colours (UC-10): red's hue and a dull
+/// olive's, 45 degrees.
+pub proof fn lemma_uc3_the_hue_of_an_olive()
+    ensures
+        spec_hue(Rgb { red: 255, green: 0, blue: 0 }) == 0,
+        spec_hue(Rgb { red: 128, green: 112, blue: 64 }) == 4_500,
+{
+    assert(spec_hue(Rgb { red: 255, green: 0, blue: 0 }) == 0) by (compute_only);
+    assert(spec_hue(Rgb { red: 128, green: 112, blue: 64 }) == 4500) by (compute_only);
 }
 
 } // verus!

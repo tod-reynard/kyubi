@@ -3599,7 +3599,7 @@ anchors keep its feel where a list made from the background alone would
 not. D106 stands for what it names; its nearest-hue rule and its list of
 24 are what this record widens.
 
-### D117. The owner's answers of 2026-12-20 to Q393 and Q394, round avatars without a ring, and the mockup as the plan (accepted; the core's expansion proposed)
+### D117. The owner's answers of 2026-12-20 to Q393 and Q394, round avatars without a ring, and the mockup as the plan (accepted; the core's expansion proposed, accepted by D120)
 
 The owner tried [the mockup](design/mockups/workspace.html) on
 2026-12-20 and asked for D116 to be built.
@@ -3730,3 +3730,39 @@ Reason: the owner's choice. One modifier per kind of thing makes the
 keys guessable; chords that hold in text work where the focus usually
 is, the composer; and the layouts and platforms rule out the chords that
 would take characters from it.
+
+### D120. The owner's answers of 2026-12-20 to Q396: the palette grown as built, anchors always kept, and the seed's width no privacy boundary (accepted)
+
+The owner read the verified core of D116 and D117 (components 42 and 47
+in [verification.md](verification.md)) and its readings, put to them as
+[Q396](open-questions.md#for-the-user), and asked for it to be landed as
+built.
+
+- **The core grows the palette, in integers, as built**: D117's third
+  point, proposed there, is accepted. The built-in themes use a gap of
+  0.04 in OKLab.
+- **The contrast floor of an added colour is each surface's weakest
+  anchor** (Q396 (b)), not a fixed 4.5:1.
+- **An expanded palette holds at most 512 colours** (Q396 (c)).
+- **A theme's anchors are always kept** (Q396 (e)), even two closer than
+  the gap, as `kyubi-light`'s `#3B6E09` and `#12702A` are; D117's "every
+  pair is at least the gap apart" binds the added colours.
+- **The focus frame keeps the built rule for now** (Q396 (d)): no frame
+  on a lone centre group or on a group in a dock. The proposed
+  [Focus rules](ui-and-keyboard.md#focus-rules), which frame the focused
+  group always, wait on a later decision.
+- **Own accounts keep their hashed identity colour** in the account
+  rail, so that an account has one colour everywhere; there are no
+  assigned account colours.
+- **The seed's width is not a privacy boundary** (Q396 (a)). The seed
+  never leaves the process: it goes from the account's actor to the
+  interface and into no log, snapshot or file, and all anyone outside
+  sees of it is the colour drawn, one of the palette's few dozen
+  whatever the seed's width. It takes as many digest bits as the rule
+  needs, beside the hue, which stays exactly as D106 makes it: four bits
+  each of relative lightness and chroma from the digest's ninth byte, as
+  UC-7 specifies. UC-2's reason for a narrow seed, that no wider hash of
+  an ID should leave the actor, holds for the hash and not for these
+  bits.
+
+Reason: the owner's choice.
