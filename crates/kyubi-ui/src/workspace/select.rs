@@ -76,7 +76,12 @@ fn start_leads(
     [
         (one(&actions::palette::Open), "run a command"),
         (one(&actions::NewTab), "open a room or a view here"),
-        (one(&actions::OpenNavigator), "go to the rooms"),
+        // The `kyubi` preset finds a room in the navigator's filter in
+        // place of a key of its own for opening the navigator (D119).
+        (
+            one(&actions::OpenNavigator).or_else(|| one(&nav_actions::FindRoom)),
+            "go to the rooms",
+        ),
         (one(&actions::OpenAccountManager), "open the accounts"),
         (one(&actions::SplitRight), "split to the right"),
         (together(&around), "move between panels"),

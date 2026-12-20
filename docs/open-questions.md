@@ -1522,7 +1522,9 @@ document in brackets at the end of an entry is the one that raised it.
   whose first keystroke is a bare printable key or `space`, its action
   then reached from the palette (a rule over the keystrokes, so a
   `kyubi-core` function)? Or let a fragment name its presets, each
-  module writing chords for `standard`? [ui-and-keyboard.md,
+  module writing chords for `standard`? Since D119 (2026-12-20) the same
+  holds for the `kyubi` preset, which has no `space` sequence of the
+  core's either but still the modules'. [ui-and-keyboard.md,
   features-and-mscs.md]
 
 - **Q203. Do the `ctrl-w` window commands stay in the `standard`
@@ -4035,6 +4037,18 @@ document in brackets at the end of an entry is the one that raised it.
   ([D117](architecture.md#decision-records)):* (a) both, as recommended,
   with a gap of 0.04 in the built-in themes. (b) was left to the build:
   the core expands in integers (proposed in D117).
+
+- **Q395. Which chord sends as another account in the `kyubi` preset?**
+  (Raised 2026-12-20, [D119](architecture.md#decision-records).) The
+  composer's table plans `secondary-shift-a` in `Composer` for send as
+  (`composer::SwitchAccount`, not built). D119 gives `secondary-shift-a`
+  to the account manager, everywhere and in text too, so in `kyubi` the
+  composer's binding, deeper, would take the chord from the account
+  manager wherever the composer has focus. Give send as another chord in
+  `kyubi` (the recommendation: one that D119 leaves free, such as
+  `secondary-shift-s`, the account's "send as"), keep
+  `secondary-shift-a` for it in the composer alone, or give the account
+  manager another chord? [ui-and-keyboard.md, accounts-and-crypto.md]
 
 ## Settled by a test or prototype
 

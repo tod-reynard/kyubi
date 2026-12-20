@@ -3,15 +3,17 @@
 
 //! Tests of the default keymap's three presets: every row loads, binding a
 //! preset adds exactly its rows, the `standard` preset has no bare-key or
-//! `space` binding and has D50's chords, and each preset's rows are free
-//! of duplicates in the startup check.
+//! `space` binding and has D50's chords, `kyubi` has D119's on each
+//! operating system and no chord that takes a character through `AltGr`,
+//! a chord bound in the whole workspace holds in the composer, and each
+//! preset's rows are free of duplicates in the startup check.
 
-use gpui::{Action as _, App, TestAppContext};
+use gpui::{Action as _, App, OperatingSystem, TestAppContext};
 use kyubi_feature_api::FeatureModule;
 use kyubi_feature_api::registry::Modules;
 use kyubi_settings::groups::KeymapPreset;
 
-use super::{DefaultFailures, bind_preset, defaults, texts};
+use super::{DefaultFailures, bind_preset, defaults, defaults_for, panel_modifier, texts};
 use crate::accounts;
 
 const PRESETS: [KeymapPreset; 3] = [
@@ -95,99 +97,276 @@ fn the_standard_preset_has_the_chords_of_d50() {
     }
 }
 
-/// The `kyubi` preset has D101's chords, with their actions. Closing a panel
-/// is bound in text too, under the input as well as beside it, and no
-/// binding starts with `ctrl-w`, which would make that chord wait for a
-/// second key.
+/// The operating systems a table is written for.
+const SYSTEMS: [OperatingSystem; 3] = [
+    OperatingSystem::Mac,
+    OperatingSystem::Windows,
+    OperatingSystem::Linux,
+];
+
+/// The `kyubi` preset has D119's chords on each operating system, with
+/// their actions: the panel modifier's for panels and docks, `alt` on
+/// Windows and Linux and `ctrl-alt` on macOS, and `secondary`'s that open
+/// things, each bound in the whole workspace so that it holds in text.
+/// Closing a panel is bound in text too, under the input as well as beside
+/// it. No binding starts with `space`, the leader D119 ends, nor with
+/// `ctrl-w`, which would make that chord wait for a second key, and the
+/// chords D119 replaced are gone.
 #[test]
-fn the_kyubi_preset_has_the_chords_of_d101() {
-    let rows = defaults(KeymapPreset::Kyubi);
-    let has = |keys: &str, action: &str| {
-        rows.iter()
-            .any(|d| d.keystrokes == keys && d.action.name() == action)
-    };
-    for (keys, action) in [
-        ("secondary-shift-p", "palette::Open"),
-        ("f4", "workspace::ToggleDock"),
-        ("ctrl-b", "workspace::ToggleDock"),
-        ("secondary-,", "workspace::OpenSettings"),
-        ("secondary-w", "tab_group::Close"),
-        ("secondary-shift-t", "workspace::ReopenClosed"),
-        ("secondary-\\", "tab_group::SplitRight"),
-        ("secondary-|", "tab_group::SplitDown"),
-        ("secondary-1", "navigator::ShowNthTab"),
-        ("secondary-shift-1", "workspace::FocusGroup"),
-        ("secondary-p", "palette::Open"),
-        ("ctrl-tab", "tab_group::NextTab"),
-        ("ctrl-h", "tab_group::FocusLeft"),
-        ("ctrl-shift-l", "tab_group::MovePanel"),
-        ("alt-shift-l", "tab_group::MoveGroup"),
-        ("alt-left", "workspace::JumpBack"),
-        ("alt-right", "workspace::JumpForward"),
-        ("shift-p", "panel::KeepOpen"),
-        ("shift-enter", "navigator::OpenTab"),
-        ("enter", "timeline::Reply"),
-        ("r", "timeline::PickReaction"),
-        ("y", "timeline::CopyText"),
-    ] {
-        assert!(has(keys, action), "{keys}: {action}");
+fn the_kyubi_preset_has_the_chords_of_d119() {
+    for os in SYSTEMS {
+        let rows = defaults_for(KeymapPreset::Kyubi, os);
+        let p = panel_modifier(os);
+        let has = |keys: &str, context: &str, action: &str| {
+            rows.iter()
+                .any(|d| d.keystrokes == keys && d.context == context && d.action.name() == action)
+        };
+        let panel = [
+            ("h", "tab_group::FocusLeft"),
+            ("j", "tab_group::FocusDown"),
+            ("k", "tab_group::FocusUp"),
+            ("l", "tab_group::FocusRight"),
+            ("shift-h", "tab_group::MovePanel"),
+            ("shift-l", "tab_group::MovePanel"),
+            ("shift-left", "tab_group::MoveGroup"),
+            ("shift-down", "tab_group::MoveGroup"),
+            ("v", "tab_group::SplitRight"),
+            ("s", "tab_group::SplitDown"),
+            ("n", "workspace::ToggleDock"),
+            ("r", "workspace::ToggleDock"),
+            ("b", "workspace::ToggleDock"),
+            ("m", "timeline::ToggleMembers"),
+            ("1", "navigator::OpenNthRoom"),
+        ];
+        for (key, action) in panel {
+            let keys = format!("{p}{key}");
+            assert!(has(&keys, "Workspace", action), "{os:?}: {keys}: {action}");
+        }
+        for key in ["shift-left", "shift-right", "shift-up", "shift-down"] {
+            let keys = format!("{p}{key}");
+            let moves = "tab_group::MoveGroup";
+            assert!(has(&keys, "Workspace > Input", moves), "{os:?}: {keys}");
+        }
+        for (keys, action) in [
+            ("secondary-k", "navigator::FindRoom"),
+            ("secondary-p", "palette::Open"),
+            ("secondary-shift-p", "palette::Open"),
+            ("f1", "palette::Open"),
+            ("secondary-,", "workspace::OpenSettings"),
+            ("secondary-shift-a", "workspace::OpenAccountManager"),
+            ("secondary-shift-m", "notifications::Open"),
+            ("secondary-shift-o", "workspace::OpenLayout"),
+            ("secondary-shift-h", "navigator::ShowOutside"),
+            ("secondary-t", "workspace::NewTab"),
+            ("secondary-shift-t", "workspace::ReopenClosed"),
+        ] {
+            assert!(has(keys, "Workspace", action), "{os:?}: {keys}: {action}");
+        }
+        for (keys, action) in [
+            ("ctrl-tab", "tab_group::NextTab"),
+            ("ctrl-shift-tab", "tab_group::PrevTab"),
+            ("secondary-w", "tab_group::Close"),
+        ] {
+            assert!(
+                rows.iter()
+                    .any(|d| d.keystrokes == keys && d.action.name() == action),
+                "{os:?}: {keys}"
+            );
+        }
+        for (keys, action) in [
+            ("alt-left", "workspace::JumpBack"),
+            ("alt-right", "workspace::JumpForward"),
+            ("shift-p", "panel::KeepOpen"),
+            ("shift-enter", "navigator::OpenTab"),
+            ("enter", "timeline::Reply"),
+            ("r", "timeline::PickReaction"),
+            ("y", "timeline::CopyText"),
+        ] {
+            assert!(
+                rows.iter()
+                    .any(|d| d.keystrokes == keys && d.action.name() == action),
+                "{os:?}: {keys}"
+            );
+        }
+        let led: Vec<&str> = rows
+            .iter()
+            .map(|d| d.keystrokes)
+            .filter(|k| k.starts_with("ctrl-w") || k.starts_with("space"))
+            .collect();
+        assert_eq!(led, Vec::<&str>::new(), "{os:?}");
+        let gone = [
+            "f4",
+            "ctrl-b",
+            "ctrl-h",
+            "ctrl-j",
+            "ctrl-k",
+            "ctrl-l",
+            "ctrl-shift-l",
+            "secondary-\\",
+            "secondary-|",
+            "secondary-0",
+        ];
+        let replaced: Vec<&str> = rows
+            .iter()
+            .map(|d| d.keystrokes)
+            .filter(|k| gone.contains(k))
+            .collect();
+        assert_eq!(replaced, Vec::<&str>::new(), "{os:?}");
+        // The whole group moves with the arrows, the panel with the letters.
+        let by_letter = rows.iter().any(|d| {
+            d.action.name() == "tab_group::MoveGroup"
+                && !["left", "down", "up", "right"]
+                    .iter()
+                    .any(|arrow| d.keystrokes.ends_with(arrow))
+        });
+        assert!(!by_letter, "{os:?}");
+        let close: Vec<&str> = rows
+            .iter()
+            .filter(|d| d.keystrokes == "secondary-w")
+            .map(|d| d.context)
+            .collect();
+        assert!(close.iter().any(|c| c.contains("> Input")), "{close:?}");
     }
-    let sequences: Vec<&str> = rows
-        .iter()
-        .map(|d| d.keystrokes)
-        .filter(|k| k.starts_with("ctrl-w"))
-        .collect();
-    assert_eq!(sequences, Vec::<&str>::new());
-    let close: Vec<&str> = rows
-        .iter()
-        .filter(|d| d.keystrokes == "secondary-w")
-        .map(|d| d.context)
-        .collect();
-    assert!(close.iter().any(|c| c.contains("> Input")), "{close:?}");
 }
 
-/// The `kyubi` preset's digit chords (D104, D105), each with its argument:
-/// `secondary` and a digit for a space tab, `alt` for a room, `alt-shift`
-/// for a tab of the focused group and `secondary-shift` for a group of the
-/// centre, the shifted ones also as a US layout types them. Each holds in
-/// text too (Q344). The vim-like and `standard` presets keep `secondary`
-/// and a digit for the groups and have none of the others.
+/// The vim-like preset keeps its `space` sequences, which `kyubi` gave up
+/// (D119), and `standard` has none of them.
 #[test]
-fn the_kyubi_preset_has_the_digit_chords_of_d104() {
+fn only_the_vim_like_preset_has_the_space_sequences() {
+    let led = |preset: KeymapPreset| {
+        defaults(preset)
+            .iter()
+            .filter(|d| d.keystrokes.starts_with("space "))
+            .count()
+    };
+    assert!(led(KeymapPreset::VimLike) > 30);
+    assert_eq!(led(KeymapPreset::Kyubi), 0);
+    assert_eq!(led(KeymapPreset::Standard), 0);
+}
+
+/// The `kyubi` preset's digit chords (D119) on each operating system, each
+/// with its argument and bound in the whole workspace, so in text too:
+/// `secondary` with `1` to `8` for that space and `9` for the last, the
+/// panel modifier for a room of the shown space, and `secondary-shift` for
+/// a tab of the focused group, also as a US layout types it except on
+/// Windows. `secondary-0` is free. The vim-like and `standard` presets keep
+/// `secondary` and a digit for the groups and have none of the others.
+#[test]
+fn the_kyubi_preset_has_the_digit_chords_of_d119() {
     use crate::accounts::navigator;
     use crate::actions;
     let typed = ["!", "@", "#", "$", "%", "^", "&", "*", "("];
-    let bound = |preset: KeymapPreset, keys: &str, action: &dyn gpui::Action| {
-        defaults(preset).iter().any(|d| {
-            d.keystrokes == keys && d.context == "Workspace" && d.action.partial_eq(action)
-        })
-    };
-    for (n, typed) in (1..=9).zip(typed) {
-        let tab = navigator::ShowNthTab { tab: n };
-        let room = navigator::OpenNthRoom { room: n };
-        let group_tab = actions::ActivateTab { tab: n };
-        let group = actions::FocusGroup { group: n };
-        let kyubi: [(String, &dyn gpui::Action); 6] = [
-            (format!("secondary-{n}"), &tab),
-            (format!("alt-{n}"), &room),
-            (format!("alt-shift-{n}"), &group_tab),
-            (format!("alt-{typed}"), &group_tab),
-            (format!("secondary-shift-{n}"), &group),
-            (format!("secondary-{typed}"), &group),
-        ];
-        for (keys, action) in &kyubi {
-            assert!(bound(KeymapPreset::Kyubi, keys, *action), "{keys}");
+    for os in SYSTEMS {
+        let bound = |preset: KeymapPreset, keys: &str, action: &dyn gpui::Action| {
+            defaults_for(preset, os).iter().any(|d| {
+                d.keystrokes == keys && d.context == "Workspace" && d.action.partial_eq(action)
+            })
+        };
+        let p = panel_modifier(os);
+        for (n, typed) in (1..=9).zip(typed) {
+            let space: Box<dyn gpui::Action> = if n == 9 {
+                Box::new(navigator::ShowLastSpace)
+            } else {
+                Box::new(navigator::ShowNthSpace { space: n })
+            };
+            let room = navigator::OpenNthRoom { room: n };
+            let tab = actions::ActivateTab { tab: n };
+            let group = actions::FocusGroup { group: n };
+            let kyubi: [(String, &dyn gpui::Action); 3] = [
+                (format!("secondary-{n}"), space.as_ref()),
+                (format!("{p}{n}"), &room),
+                (format!("secondary-shift-{n}"), &tab),
+            ];
+            for (keys, action) in &kyubi {
+                assert!(bound(KeymapPreset::Kyubi, keys, *action), "{os:?}: {keys}");
+                for preset in [KeymapPreset::VimLike, KeymapPreset::Standard] {
+                    assert!(!bound(preset, keys, *action), "{os:?} {preset:?}: {keys}");
+                }
+            }
+            let as_typed = format!("secondary-{typed}");
+            assert_eq!(
+                bound(KeymapPreset::Kyubi, &as_typed, &tab),
+                os != OperatingSystem::Windows,
+                "{os:?}: {as_typed}"
+            );
+            let classic = format!("secondary-{n}");
+            assert!(!bound(KeymapPreset::Kyubi, &classic, &group), "{os:?}");
             for preset in [KeymapPreset::VimLike, KeymapPreset::Standard] {
-                let classic = keys == &format!("secondary-{n}");
-                assert!(!bound(preset, keys, *action), "{preset:?}: {keys}");
-                assert_eq!(bound(preset, keys, &group), classic, "{preset:?}: {keys}");
+                assert!(bound(preset, &classic, &group), "{os:?} {preset:?}");
             }
         }
+        let zero = defaults_for(KeymapPreset::Kyubi, os)
+            .iter()
+            .any(|d| d.keystrokes == "secondary-0");
+        assert!(!zero, "{os:?}: secondary-0 is free");
     }
     for preset in PRESETS {
-        let palette = bound(preset, "secondary-p", &actions::palette::Open);
+        let palette = defaults(preset)
+            .iter()
+            .any(|d| d.keystrokes == "secondary-p" && d.action.name() == "palette::Open");
         assert_eq!(palette, preset == KeymapPreset::Kyubi, "{preset:?}");
     }
+}
+
+/// Punctuation that common layouts type only through `AltGr`: German,
+/// French, Polish, Nordic and others put these on `AltGr` (D119).
+const ALTGR: [&str; 7] = ["\\", "|", "[", "]", "{", "}", "@"];
+
+/// On Windows and Linux, where `AltGr` is `ctrl-alt` (Windows) or a level
+/// of its own (Linux), no chord of the `kyubi` preset holds `ctrl` with
+/// `alt`, which would take a character such as `@`, `{` or `ł` from the
+/// composer on many layouts, and none holds punctuation that such layouts
+/// reach only through `AltGr`, as GPUI parses each keystroke of each
+/// binding. A bare key is no chord: the navigator's `]` and `[` stay.
+/// The one exception is Linux's `secondary-@`, the US layout's
+/// `secondary-shift-2` as GPUI reports it there; Linux does not report
+/// `AltGr` as `ctrl-alt`, so it takes no character.
+#[test]
+fn no_kyubi_chord_needs_altgr_or_takes_its_characters() {
+    for os in [OperatingSystem::Windows, OperatingSystem::Linux] {
+        let mut found = Vec::new();
+        for d in defaults_for(KeymapPreset::Kyubi, os) {
+            let excepted = os == OperatingSystem::Linux && d.keystrokes == "secondary-@";
+            for keys in d.keystrokes.split_whitespace() {
+                let k = gpui::Keystroke::parse_with_os(keys, os).expect("a keystroke");
+                let m = &k.modifiers;
+                let chord = m.control || m.alt || m.platform || m.function;
+                if m.control && m.alt {
+                    found.push(format!("{os:?}: {} (ctrl-alt)", d.keystrokes));
+                }
+                if chord && ALTGR.contains(&k.key.as_str()) && !excepted {
+                    found.push(format!("{os:?}: {} (AltGr)", d.keystrokes));
+                }
+            }
+        }
+        assert_eq!(found, Vec::<String>::new());
+    }
+}
+
+/// Every chord of the `kyubi` preset that is bound in the whole workspace
+/// runs its action from the composer too, with gpui-base's and
+/// gpui-component's bindings in place as the app binds them, on the
+/// operating system the test runs on: no input binding of the same chord
+/// shadows it.
+#[gpui::test]
+fn every_workspace_chord_of_the_kyubi_preset_holds_in_the_composer(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.clear_key_bindings();
+        gpui_component::init(cx);
+        bind_preset(cx, KeymapPreset::Kyubi);
+        let composer = ["Workspace", "TabGroup", "Timeline", "Composer", "Input"];
+        let mut lost = Vec::new();
+        for d in defaults_for(KeymapPreset::Kyubi, cx.platform_info().os) {
+            if d.context != "Workspace" || d.keystrokes.contains(' ') {
+                continue;
+            }
+            if !runs(cx, &composer, d.keystrokes, d.action.as_ref()) {
+                let won = winner(cx, &composer, d.keystrokes).map(|a| a.name());
+                lost.push(format!("{}: {won:?}", d.keystrokes));
+            }
+        }
+        assert_eq!(lost, Vec::<String>::new());
+    });
 }
 
 /// The action of the binding GPUI picks for `keys`, `secondary-` as the
@@ -235,23 +414,21 @@ fn ctrl_p_in_the_palettes_input_is_the_previous_entry(cx: &mut TestAppContext) {
 /// GPUI's test platform reads a binding's `shift` and digit as written,
 /// which is how Windows' layout mapping makes them match, while Linux and
 /// macOS report the shifted character in their place: the `kyubi` preset
-/// matches both, for a tab of the focused group and for a group of the
-/// centre, in text too.
+/// matches both for a tab of the focused group, in text too, and the typed
+/// form only where the platform reports it (D119).
 #[gpui::test]
 fn a_shifted_digit_chord_matches_as_written_and_as_typed(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.clear_key_bindings();
         bind_preset(cx, KeymapPreset::Kyubi);
         let tab = crate::actions::ActivateTab { tab: 1 };
-        let group = crate::actions::FocusGroup { group: 1 };
+        let typed = cx.platform_info().os != OperatingSystem::Windows;
         for stack in [
             &["Workspace"][..],
             &["Workspace", "TabGroup", "Timeline", "Composer", "Input"],
         ] {
-            assert!(runs(cx, stack, "alt-shift-1", &tab), "{stack:?}");
-            assert!(runs(cx, stack, "alt-!", &tab), "{stack:?}");
-            assert!(runs(cx, stack, "secondary-shift-1", &group), "{stack:?}");
-            assert!(runs(cx, stack, "secondary-!", &group), "{stack:?}");
+            assert!(runs(cx, stack, "secondary-shift-1", &tab), "{stack:?}");
+            assert_eq!(runs(cx, stack, "secondary-!", &tab), typed, "{stack:?}");
         }
     });
 }

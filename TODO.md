@@ -681,6 +681,23 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       n-th room" of verification.md's *Property tests in the shell*
       names it.
 
+- [ ] A quick switcher behind `secondary-k`
+      ([D119](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md, Quick switcher](docs/ui-and-keyboard.md#quick-switcher)).
+      *Problem:* D119 gives `secondary-k` a quick switcher (Element,
+      Slack, Discord), and until one is built the `kyubi` preset binds
+      it to `navigator::FindRoom` (built 2026-12-20), which shows the
+      navigator and puts focus in its room filter: it finds rooms of the
+      browsed account's shown tab only, and no thread, panel or view.
+      *Intended outcome:* `switcher::Open`, a palette mode that lists
+      the rooms of every account, open panels and views (sharing the
+      new-tab panel's entries, D112), ranked by the core's `rank` (KT-9
+      to KT-11), opening the chosen one where the focused panel's opens
+      land. *Done when* `secondary-k` is bound to it in the `kyubi`
+      preset, it is in the palette and `kyubi-ctl do`, and a view test
+      types `secondary-k` from the composer, filters and opens a room of
+      the second account.
+
 - [ ] What the new-tab panel does not list yet
       ([D112](docs/architecture.md#decision-records)). Built 2026-12-18
       (Done, "The new-tab panel"): rooms and the views no panel shows.
@@ -703,7 +720,21 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       running). Done when the switcher has its action, key and palette
       entry, a view test switches profile and back with each layout
       restored, and the switcher's colour comes from the shared palette
-      (see the theme palette item under Design language).
+      (see the theme palette item under Design language). Since
+      2026-12-20 (D118, 5db513b8f) each profile has its own entry in
+      `session/windows.enc`, and `Workspace::switch_profile` saves the
+      window's entry and restores another profile's; the switcher calls
+      it once Q347 says a switch replaces the window's workspace. The
+      D118 review (2026-12-20) left three things for the switch to do
+      before the switcher calls it: a switch asks every account at home
+      in the profile switched to at once, so their answers, and the
+      timelines and member lists (`GET /rooms/{id}/members`) they open,
+      come in the same instant (D11); it must space them with the core's
+      `fan_out_schedule` as `timeline_list.rs` does. A switch leaves
+      `nav.account`, the rail and the per-context state of the old
+      profile (D37). And `others` is a snapshot per window: with a
+      second window, the merge of the entries belongs in the account
+      manager's one writer, not in each window.
 
 ## Design language
 
@@ -724,8 +755,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   - successive messages of one sender under one name;
   - how the account trusts a member's identity, in the member list's
     rows;
-  - the navigator's folds, filter and browsed space kept between runs
-    (D32), and the folds of a removed account dropped;
+  - the navigator's filter kept between runs (its folds and browsed
+    space are kept per account since 2026-12-20, D118, 5db513b8f; a
+    removed account's entry goes with it);
   - the high-contrast themes, with the sender names' rule for them
     ([Hashed colours](docs/ui-and-keyboard.md#hashed-colours));
   - an account's own avatar and name read again when they change, not
@@ -1155,7 +1187,13 @@ What M6 built is under Done. What is left of the rules in
       (`read_plan`, `aside_plan`, `superseded`, `writer_step`,
       `writer_after`). Done when each is a `verus!` function with
       meaningful `ensures`, the shell calls it, and the ledger records
-      it.
+      it. D118 added more shell decisions over plain data in
+      `session.rs` and `session_file.rs`: which entry is a profile's
+      (`OtherWindows::split`), which navigator answer folds and browses
+      (`navigator_found`), when a restored browsing is still the user's,
+      where the window's entry goes among the others
+      (`OtherWindows::joined`) and which entry names a profile
+      (`names_profile`).
 
 - [ ] Saved window layouts: a core edit that drops panels by LT-50's
       rules from a live workspace without recording them. A room its
@@ -1185,7 +1223,13 @@ What M6 built is under Done. What is left of the rules in
       the room list. - "Complete" is the room list service running and
       the store holding the server's count of rooms, since
       matrix-sdk-ui 0.20.0 keeps the list's own loading state private;
-      replace it when that state is public.
+      replace it when that state is public. - A restored browsing of a
+      space is checked against the account's top-level spaces as the
+      window holds them when the account's answer comes (RL-14,
+      `kept_tab`, since 2026-12-20); if that answer comes before the
+      actor's first batch of spaces, the space is no tab yet and the
+      account is browsed outside any space. Untested on a live
+      account.
 
 - [ ] Moving a group to a centre that shows only the start panel.
       `workspace::MoveGroupToRegion` puts it beside the start panel,
@@ -9799,7 +9843,19 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       composer's bold, italic and code chords, and the picker's full
       emoji list. Left of the plan: everything else above. `ctrl-w`'s
       functions without a chord in `kyubi` (zoom, merge, swap, rotate,
-      equal sizes, collapse, resize) are in the palette alone.
+      equal sizes, collapse, resize) are in the palette alone. *Rebuilt
+      (2026-12-20, [D119](docs/architecture.md#decision-records)):* the
+      `kyubi` preset has no `space` leader. Its panel chords take the
+      panel modifier (`alt` on Windows and Linux, `ctrl-alt` on macOS),
+      and its app chords take `secondary`, holding in text. Added for
+      it: finding a room (`secondary-k`), the rooms outside spaces, and
+      the n-th and last space. The `ctrl-h/j/k/l`, `f4` and `ctrl-b`
+      rows above are gone; the n-th group is in the palette alone
+      ([The kyubi preset](docs/ui-and-keyboard.md#the-kyubi-preset)).
+      Tested: `on-ci.yml` runs 50653594426 (Linux, 1344 of 1344) and
+      50653597934 (Windows, 1355 of 1355) on `99a3577fc`, with the
+      keymap tests that walk each system's table for ctrl-alt and AltGr
+      chords. The quick switcher has its own item under Workspace.
 
 - [ ] Configuration ergonomics: XDG directories, CLI path flags, TOML
       default, full schemas and Vim `:make` validation
@@ -9985,7 +10041,25 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       through the core's startup schedule (D11, D73). *Done when:* a
       view test switches profile and back with each layout restored, and
       a harness test hides a `stop` profile and finds its accounts
-      stopped and restarted on the schedule.
+      stopped and restarted on the schedule. Layouts are saved per
+      profile since 2026-12-20 (D118, 5db513b8f; tested by
+      `session_tests::a_profile_switch_saves_one_entry_and_restores_another`).
+      What remains: the off-switch, and what a hidden profile's accounts
+      do.
+
+- [ ] A removed account named in another profile's saved layout
+      ([D118](docs/architecture.md#decision-records)). *Problem:* since
+      D118 a window writes back other profiles' entries as read, so an
+      account removed while no window of its profile is open stays named
+      (acct-id, room IDs) in that entry until that profile's window
+      saves. *Intended outcome:* an account's removal drops its panels
+      and navigator entry from every entry of `session/windows.enc`.
+      *Done when:* a test removes an account of profile B from a
+      profile-A window and finds no B entry naming it. The D118 review
+      (2026-12-20) found the same in the set-aside copies: any set-aside
+      copies the whole file into `windows.enc.rejected-N`, other
+      profiles' stale entries included, against `session_plan.rs`'s
+      reason for not setting aside a removed account's panels.
 
 - [ ] What the log viewer left open
       ([plan](docs/plans/log-viewer.md#work),

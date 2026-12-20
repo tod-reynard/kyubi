@@ -26,6 +26,15 @@
 //! are closed through the core's `close`. Which panel is shown, kept,
 //! waits or is dropped is [`session_plan`]'s, and what is well formed the
 //! core's (D15). The log names counts only (D22).
+//!
+//! The file holds one entry per profile (D118): a window reads its own
+//! profile's entry, writes over it alone, and writes the others back as it
+//! read them. Beside the layout an entry keeps what is open in the window:
+//! each timeline panel's member list, which comes back when its panel is
+//! shown again, and each account's navigator, its folds and the space it
+//! browsed, named by room ID through the same `Name` and `Find` questions
+//! and restored when the account answers. What the file names that the
+//! account no longer has is dropped then.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -33,10 +42,10 @@ use std::time::Duration;
 
 use gpui::{App, AsyncApp, Context, Task, WeakEntity, Window};
 use kyubi_core::layout::{
-    AccountHome, AcctRef, ContextKey, Layout, LayoutDesc, PanelAccounts, PanelFacts, PanelId,
-    PanelRef, PanelRole, ProfileRef, SessionCase,
+    AccountHome, AcctRef, ContextKey, Layout, LayoutDesc, NodeView, PanelAccounts, PanelFacts,
+    PanelId, PanelRef, PanelRole, ProfileRef, Region, SessionCase,
 };
-use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::actor::{Command, Tab};
 use kyubi_matrix::account::manager::{Manager, WindowsRead};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_matrix::account::saved::{Found, Names, SavedCommand, SavedId};
@@ -45,16 +54,16 @@ use kyubi_matrix::log_events;
 use kyubi_matrix::storage::DEFAULT_PROFILE;
 use tokio::sync::oneshot;
 
-use super::layouts::Preset;
+use super::layouts::{self, Preset};
 use super::session_file::{
-    self, Contexts, Extra, Id, Loaded, OtherWindows, PanelFile, RoleFile, WindowFile, WindowsFile,
-    unavailable_facts,
+    self, Contexts, Extra, Id, Loaded, NavFile, NodeFile, OtherWindows, PanelFile, PanelPath,
+    ParseError, RegionName, RoleFile, Unparsed, WindowFile, WindowsFile, unavailable_facts,
 };
 use super::session_plan::{
     self, AccountIs, Held, PanelIn, Plan, Revive, RoomView, SPACE_BROWSER_VIEW, Saving,
     SavingAction, SavingEvent, TIMELINE_VIEW,
 };
-use super::{PanelKind, Workspace, focused, members, source, threads, verification};
+use super::{PanelKind, Workspace, focused, members, nav_tab, source, threads, verification};
 use crate::accounts::AccountsGlobal;
 use crate::views::ViewKind;
 
@@ -93,8 +102,9 @@ pub(super) struct SessionUi {
     /// The threads' room IDs and roots, by (account, thread), from the
     /// same places.
     threads: HashMap<(usize, ThreadKey), (SavedId, SavedId)>,
-    /// The window's profile as the file names it; none for the default.
-    profile: Option<String>,
+    /// The window's profile, whose entry of the file it reads and writes;
+    /// none for the default (D118).
+    pub(super) profile: Option<String>,
     /// The profiles other than the default, interned: a `ProfileRef` is
     /// the place here plus one, and 0 is the default.
     profiles: Vec<String>,
@@ -106,11 +116,31 @@ pub(super) struct SessionUi {
     /// by context key, written back with it: a panel shown again takes
     /// them from its placeholder.
     extras: HashMap<u64, Extra>,
-    /// The file's windows after the first, written back unchanged.
+    /// The file's entries of other profiles, written back unchanged.
     others: OtherWindows,
     /// The accounts asked which rooms they still have, whose answer has
     /// not come.
     asking: HashSet<usize>,
+    /// The folds a restore read for each account here, by room ID, until
+    /// the account answers which of them it still has (D118); a save
+    /// writes them back as read until then.
+    nav_folds: HashMap<usize, Vec<Id>>,
+    /// The browsing a restore read, until its account answers.
+    browse: Option<SavedBrowse>,
+}
+
+/// The navigator's browsing as a restore read it (D118).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct SavedBrowse {
+    /// The account it browsed.
+    pub(super) account: usize,
+    /// The space tab it browsed, by room ID; none for the rooms outside any
+    /// space.
+    pub(super) space: Option<Id>,
+    /// What the navigator browsed when the restore was made: the browsing
+    /// is restored only while it still browses that, so an answer never
+    /// undoes what the user chose meanwhile.
+    pub(super) from: (usize, Tab),
 }
 
 impl SessionUi {
@@ -168,6 +198,16 @@ struct NameAsk {
     threads: Vec<ThreadKey>,
 }
 
+/// The answers to the questions sent, each as it comes; an actor gone
+/// names nothing.
+async fn names_of(pending: Vec<(NameAsk, oneshot::Receiver<Names>)>) -> Vec<(NameAsk, Names)> {
+    let mut answers = Vec::with_capacity(pending.len());
+    for (ask, answer) in pending {
+        answers.push((ask, answer.await.unwrap_or_default()));
+    }
+    answers
+}
+
 /// Account `account`'s entry in `asks`, made on first use.
 fn name_ask(asks: &mut HashMap<usize, NameAsk>, account: usize) -> &mut NameAsk {
     asks.entry(account).or_insert_with(|| NameAsk {
@@ -199,6 +239,12 @@ impl Restored {
         session_plan::as_written(self.case, self.dropped_panels, self.unavailable)
     }
 }
+
+/// A profile switch that was refused, with nothing changed: the window's
+/// entry could not be written, or the other profile's entry is not of the
+/// file's form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SwitchRefused;
 
 /// What one account's answer did, in counts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -417,6 +463,21 @@ impl Workspace {
     /// [`DEBOUNCE`] after the last change.
     pub(super) fn layout_changed(&mut self, cx: &mut Context<'_, Self>) {
         self.revision += 1;
+        self.save_soon(cx);
+    }
+
+    /// What is open in the window changed, not its layout (D118): the user
+    /// folded or unfolded a space, browsed another account or space, or
+    /// showed or hid a timeline's member list. A save is due as after an
+    /// edit, so the spaces it names are named before it; the layout's
+    /// revision stays.
+    pub(super) fn open_state_changed(&mut self, cx: &mut Context<'_, Self>) {
+        self.save_soon(cx);
+    }
+
+    /// Once the saved layout was restored, a save is due [`DEBOUNCE`] after
+    /// the last change.
+    fn save_soon(&mut self, cx: &mut Context<'_, Self>) {
         if self.session.saving != Saving::On {
             return;
         }
@@ -487,6 +548,7 @@ impl Workspace {
                 && k.file.view == file.view
                 && k.file.room == file.room
                 && k.file.thread == file.thread
+                && k.file.members == file.members
         };
         let shared = if why == Held::Waiting && room.is_some() {
             self.session
@@ -598,9 +660,187 @@ impl Workspace {
                 _ => {}
             }
         }
+        // The navigator's folds and browsed space, of each account it saves.
+        for a in self.nav_accounts() {
+            let mut spaces: Vec<RoomKey> = self
+                .navigator
+                .folds(a)
+                .iter()
+                .map(|s| RoomKey(*s))
+                .collect();
+            if self.nav.account == a
+                && let Tab::Space(space) = self.nav.tab
+            {
+                spaces.push(space);
+            }
+            for space in spaces {
+                if self.session.rooms.contains_key(&(a, space)) {
+                    continue;
+                }
+                let rooms = &mut name_ask(&mut asks, a).rooms;
+                if !rooms.contains(&space) {
+                    rooms.push(space);
+                }
+            }
+        }
         let mut asks: Vec<NameAsk> = asks.into_values().collect();
         asks.sort_by_key(|a| a.account);
         asks
+    }
+
+    /// The rooms each account is asked to name for a save, by account.
+    #[cfg(test)]
+    pub(super) fn name_asks(&self) -> Vec<(usize, Vec<RoomKey>)> {
+        self.unnamed()
+            .into_iter()
+            .map(|ask| (ask.account, ask.rooms))
+            .collect()
+    }
+
+    /// The accounts whose navigator a save keeps: those here, at home in
+    /// the window's profile (D118).
+    fn nav_accounts(&self) -> Vec<usize> {
+        let profile = self.session.profile.as_deref();
+        self.accounts
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| !m.removed && session_file::names_profile(Some(&m.profile), profile))
+            .map(|(a, _)| a)
+            .collect()
+    }
+
+    /// The name a save gives space `space` of account `a`, if an actor
+    /// gave one.
+    fn space_id(&self, a: usize, space: RoomKey) -> Option<Id> {
+        self.session
+            .rooms
+            .get(&(a, space))
+            .map(|id| Id(id.as_str().to_owned()))
+    }
+
+    /// What a save writes of each account's navigator (D118): its folds,
+    /// those a restore read and no answer settled yet included, and for the
+    /// account it browses, the space it browses. A restored browsing still
+    /// waiting for its account is written as read. An account with nothing
+    /// to say has no entry.
+    fn nav_files(&self) -> Vec<NavFile> {
+        let pending = self
+            .session
+            .browse
+            .as_ref()
+            .filter(|b| b.from == (self.nav.account, self.nav.tab));
+        let mut files = Vec::new();
+        for a in self.nav_accounts() {
+            let Some(model) = self.accounts.get(a) else {
+                continue;
+            };
+            let mut folded: Vec<Id> = self
+                .navigator
+                .folds(a)
+                .iter()
+                .filter_map(|s| self.space_id(a, RoomKey(*s)))
+                .collect();
+            for id in self.session.nav_folds.get(&a).into_iter().flatten() {
+                if !folded.contains(id) {
+                    folded.push(id.clone());
+                }
+            }
+            let (browsed, space) = match pending {
+                Some(b) => (b.account == a, b.space.clone().filter(|_| b.account == a)),
+                None => (
+                    self.nav.account == a,
+                    match self.nav.tab {
+                        Tab::Space(space) if self.nav.account == a => self.space_id(a, space),
+                        _ => None,
+                    },
+                ),
+            };
+            if folded.is_empty() && !browsed {
+                continue;
+            }
+            files.push(NavFile {
+                account: model.acct.to_string(),
+                folded,
+                browsed,
+                space,
+            });
+        }
+        files
+    }
+
+    /// Each panel of the workspace by its path in the file form. A save's
+    /// description is the workspace up to a renumbering of its nodes and
+    /// panels (LT-54), with the same trees, children and tabs in the same
+    /// order, so a path names the same panel in both.
+    fn panel_paths(&self) -> HashMap<PanelPath, PanelId> {
+        let mut paths = HashMap::new();
+        for (region, name) in [
+            (Region::Centre, RegionName::Centre),
+            (Region::Left, RegionName::Left),
+            (Region::Right, RegionName::Right),
+            (Region::Bottom, RegionName::Bottom),
+        ] {
+            let Some(root) = self.layout.root(region) else {
+                continue;
+            };
+            let mut stack = vec![(root, Vec::new())];
+            while let Some((node, path)) = stack.pop() {
+                match self.layout.node(node) {
+                    Some(NodeView::Split { children, .. }) => {
+                        for (i, child) in children.into_iter().enumerate() {
+                            let mut under = path.clone();
+                            under.push(i);
+                            stack.push((child, under));
+                        }
+                    }
+                    Some(NodeView::TabGroup { panels, .. }) => {
+                        for (tab, panel) in panels.into_iter().enumerate() {
+                            paths.insert(PanelPath(name, path.clone(), tab), panel);
+                        }
+                    }
+                    None => {}
+                }
+            }
+        }
+        paths
+    }
+
+    /// Marks each timeline panel of `w` whose member list is shown (D118).
+    /// A placeholder keeps what its file entry said.
+    fn mark_members(&self, w: &mut WindowFile) {
+        let paths = self.panel_paths();
+        for (name, region) in [
+            (RegionName::Centre, &mut w.regions.centre),
+            (RegionName::Left, &mut w.regions.left),
+            (RegionName::Right, &mut w.regions.right),
+            (RegionName::Bottom, &mut w.regions.bottom),
+        ] {
+            let Some(root) = region.root.as_mut() else {
+                continue;
+            };
+            let mut stack: Vec<(&mut NodeFile, Vec<usize>)> = vec![(root, Vec::new())];
+            while let Some((node, path)) = stack.pop() {
+                match node {
+                    NodeFile::Split(split) => {
+                        for (i, child) in split.children.iter_mut().enumerate() {
+                            let mut under = path.clone();
+                            under.push(i);
+                            stack.push((&mut child.node, under));
+                        }
+                    }
+                    NodeFile::Tabs(tabs) => {
+                        for (tab, panel) in tabs.panels.iter_mut().enumerate() {
+                            let Some(id) = paths.get(&PanelPath(name, path.clone(), tab)) else {
+                                continue;
+                            };
+                            if let PanelKind::Timeline(..) = self.panel_kind(*id) {
+                                panel.members = self.members_shown(id.raw());
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// The file a save writes now, its first window this one, with how
@@ -616,12 +856,15 @@ impl Workspace {
             panels: 0,
             unnamed: 0,
         };
-        let Ok(window) = session_file::to_file(&desc, self.session.profile.clone(), &mut naming)
+        let Ok(mut window) =
+            session_file::to_file(&desc, self.session.profile.clone(), &mut naming)
         else {
             tracing::info!(name: log_events::LAYOUT_SAVE_SKIPPED, reason = "shape");
             return None;
         };
         let (panels, unnamed) = (naming.panels, naming.unnamed);
+        self.mark_members(&mut window);
+        window.navigator = self.nav_files();
         let file = WindowsFile {
             version: session_file::VERSION,
             windows: vec![window],
@@ -629,13 +872,14 @@ impl Workspace {
         Some((file, panels, unnamed))
     }
 
-    /// The plaintext a save writes now: this window first, then the
-    /// file's other windows as they were read.
+    /// The plaintext a save writes now: this window's entry, in its
+    /// profile's place, with the other profiles' entries as they were
+    /// read (D118).
     pub(super) fn session_bytes(&self) -> Option<Vec<u8>> {
         let (file, panels, unnamed) = self.session_file()?;
         tracing::info!(name: log_events::LAYOUT_SAVE_PREPARED, panels, unnamed);
         let window = file.windows.first()?;
-        session_file::write_windows(window, &self.session.others).ok()
+        session_file::write_profile(window, &self.session.others).ok()
     }
 
     /// Saves the layout: asks the actors for the names it lacks, then
@@ -645,10 +889,103 @@ impl Workspace {
         if self.session.saving != Saving::On || manager(cx).is_none() {
             return;
         }
-        let asks = self.unnamed();
-        if asks.is_empty() {
+        let pending = self.ask_names();
+        if pending.is_empty() {
             return self.write_layout(cx);
         }
+        cx.spawn(async move |this, cx| {
+            let answers = names_of(pending).await;
+            let _written = this.update(cx, |this, cx| {
+                this.take_names(answers);
+                this.write_layout(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Switches the window to profile `profile`, none being the default,
+    /// once the actors named what this window's entry lacks: this window's
+    /// entry is saved, and `profile`'s is restored into the window (D118;
+    /// `switch_profile_now`). Nothing in kyubi calls it yet: whether a
+    /// switch replaces the window's workspace or opens another window is
+    /// [Q347](../../../../docs/open-questions.md#for-the-user).
+    pub fn switch_profile(&mut self, profile: Option<String>, cx: &mut Context<'_, Self>) {
+        let pending = self.ask_names();
+        let window = self.window;
+        cx.spawn(async move |this, cx| {
+            let answers = names_of(pending).await;
+            let _switched = in_window(&this, window, cx, |this, window, cx| {
+                this.take_names(answers);
+                this.switch_profile_now(profile, window, cx)
+            });
+        })
+        .detach();
+    }
+
+    /// Switches the window to profile `profile` with the names at hand:
+    /// this window's entry goes among the file's entries in its profile's
+    /// place, `profile`'s entry is taken out of them and restored as a
+    /// start restores it, its accounts asked, and the file saved with both
+    /// (D118). A profile with no entry starts from the default layout.
+    /// What the window kept of its own profile's entry is not carried into
+    /// the other's. As at a start, a restore that is not as written, or a
+    /// later entry of `profile` left out, has the file set aside before the
+    /// first save, so the copy keeps what the save drops. Answers the
+    /// restore, if there was an entry to restore.
+    ///
+    /// # Errors
+    ///
+    /// [`SwitchRefused`], with nothing changed, when the core refuses to
+    /// describe this window or `profile`'s entry is not of the form.
+    pub(super) fn switch_profile_now(
+        &mut self,
+        profile: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<Option<Restored>, SwitchRefused> {
+        let (file, ..) = self.session_file().ok_or(SwitchRefused)?;
+        let own = file.windows.first().ok_or(SwitchRefused)?;
+        let all = self
+            .session
+            .others
+            .joined(own)
+            .map_err(|_unwritten: ParseError| SwitchRefused)?;
+        let (next, others) = OtherWindows::split(all, profile.as_deref())
+            .map_err(|_unparsed: Unparsed| SwitchRefused)?;
+        let duplicates = others.duplicates();
+        self.session.others = others;
+        self.session.profile = profile;
+        // The fields one profile's panels kept are not the other's, though
+        // a view of one context per kind has the same key in both.
+        self.session.extras.clear();
+        let restored = if let Some(file) = next {
+            Some(self.restore_window(&file, window, cx))
+        } else {
+            let name = self.session.profile.clone();
+            let at = self
+                .session
+                .profile_ref(name.as_deref().unwrap_or(DEFAULT_PROFILE));
+            let layout = layouts::classic(at)
+                .unwrap_or_else(|_err| Layout::single(ViewKind::Start.key(), at));
+            self.replace_layout(layout, window, cx);
+            self.session.kept.clear();
+            self.session.nav_folds.clear();
+            self.session.browse = None;
+            None
+        };
+        self.ask_finds(None, cx);
+        if restored.is_none_or(Restored::as_written) && duplicates == 0 {
+            drop(self.save_now(cx));
+        } else {
+            self.set_aside_then_save("not_as_written", cx);
+        }
+        Ok(restored)
+    }
+
+    /// Asks each actor for the names a save lacks, and answers the
+    /// questions sent.
+    fn ask_names(&self) -> Vec<(NameAsk, oneshot::Receiver<Names>)> {
+        let asks = self.unnamed();
         let mut pending = Vec::with_capacity(asks.len());
         for ask in asks {
             let Some(model) = self.accounts.get(ask.account) else {
@@ -664,20 +1001,15 @@ impl Workspace {
                 pending.push((ask, answer));
             }
         }
-        cx.spawn(async move |this, cx| {
-            let mut answers = Vec::with_capacity(pending.len());
-            for (ask, answer) in pending {
-                answers.push((ask, answer.await.unwrap_or_default()));
-            }
-            let _written = this.update(cx, |this, cx| {
-                for (ask, names) in answers {
-                    this.session
-                        .named(ask.account, &ask.rooms, &ask.threads, names);
-                }
-                this.write_layout(cx);
-            });
-        })
-        .detach();
+        pending
+    }
+
+    /// Takes the names the actors gave.
+    fn take_names(&mut self, answers: Vec<(NameAsk, Names)>) {
+        for (ask, names) in answers {
+            self.session
+                .named(ask.account, &ask.rooms, &ask.threads, names);
+        }
     }
 
     /// Writes the layout as it is now, with the names at hand.
@@ -729,18 +1061,33 @@ impl Workspace {
             Some(WindowsRead::None) => SavingEvent::Nothing,
             Some(WindowsRead::SetAside) => SavingEvent::SetAsideAtRead,
             Some(WindowsRead::Failed) => SavingEvent::ReadFailed,
-            Some(WindowsRead::Read(bytes)) => match session_file::parse_first(&bytes) {
-                Err(_unparsed) => SavingEvent::Unparsed,
-                Ok(None) => SavingEvent::Nothing,
-                Ok(Some((file, others))) => {
-                    self.session.others = others;
-                    let done = self.restore_window(&file, window, cx);
-                    restored = Some(done);
-                    SavingEvent::Restored {
-                        as_written: done.as_written(),
+            Some(WindowsRead::Read(bytes)) => {
+                match session_file::parse_profile(&bytes, self.session.profile.as_deref()) {
+                    // The other profiles' entries are written back around
+                    // the entry the save makes (D118).
+                    Err(unparsed) => {
+                        self.session.others = unparsed.others;
+                        SavingEvent::Unparsed
+                    }
+                    // No entry of this profile: it starts from the default
+                    // layout, and its first save adds its entry.
+                    Ok((None, others)) => {
+                        self.session.others = others;
+                        SavingEvent::Nothing
+                    }
+                    Ok((Some(file), others)) => {
+                        // A later entry of the profile is not written back,
+                        // so the file is set aside first, with it.
+                        let duplicates = others.duplicates();
+                        self.session.others = others;
+                        let done = self.restore_window(&file, window, cx);
+                        restored = Some(done);
+                        SavingEvent::Restored {
+                            as_written: done.as_written() && duplicates == 0,
+                        }
                     }
                 }
-            },
+            }
         };
         self.saving_event(event, cx);
         if restored.is_some() {
@@ -796,9 +1143,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Restored {
+        let own = self.session.profile.clone();
         let profile = self
             .session
-            .profile_ref(file.profile.as_deref().unwrap_or(DEFAULT_PROFILE));
+            .profile_ref(own.as_deref().unwrap_or(DEFAULT_PROFILE));
         let mut homes = Vec::new();
         for at in 0..self.accounts.len() {
             let Some(model) = self.accounts.get(at).filter(|m| !m.removed) else {
@@ -823,8 +1171,8 @@ impl Workspace {
             &homes,
             &unavailable,
         );
-        self.session.profile.clone_from(&file.profile);
         self.replace_layout(layout, window, cx);
+        self.read_navigator(file);
         // The kept entries of panels the load did not keep (a region the
         // fallback replaced, a panel dropped) are forgotten.
         let live: HashSet<u64> = self
@@ -905,8 +1253,154 @@ impl Workspace {
                 }
             }
         }
+        // The spaces of each account's navigator a restore read (D118).
+        let mut navs: Vec<(usize, Vec<&Id>)> = self
+            .session
+            .nav_folds
+            .iter()
+            .map(|(a, ids)| (*a, ids.iter().collect()))
+            .collect();
+        if let Some(browse) = &self.session.browse {
+            match navs.iter_mut().find(|(a, _)| *a == browse.account) {
+                Some((_, ids)) => ids.extend(browse.space.iter()),
+                None => navs.push((browse.account, browse.space.iter().collect())),
+            }
+        }
+        navs.sort_by_key(|(a, _)| *a);
+        for (account, ids) in navs {
+            let at = asks
+                .iter()
+                .position(|a| a.account == account)
+                .unwrap_or_else(|| {
+                    asks.push(FindAsk {
+                        account,
+                        rooms: Vec::new(),
+                        threads: Vec::new(),
+                    });
+                    asks.len() - 1
+                });
+            let Some(ask) = asks.get_mut(at) else {
+                continue;
+            };
+            for id in ids {
+                let room = SavedId::new(id.0.clone());
+                if !ask.rooms.contains(&room) {
+                    ask.rooms.push(room);
+                }
+            }
+        }
         asks.sort_by_key(|a| a.account);
         asks
+    }
+
+    /// Takes the navigator's state from a restored entry (D118): the folds
+    /// and browsing of the accounts here, at home in the window's profile,
+    /// held until each answers. An account not here takes its entry along.
+    fn read_navigator(&mut self, file: &WindowFile) {
+        self.session.nav_folds.clear();
+        self.session.browse = None;
+        let here = self.nav_accounts();
+        for nav in &file.navigator {
+            let Some(a) = self
+                .account_named(&nav.account)
+                .filter(|a| here.contains(a))
+            else {
+                continue;
+            };
+            if !nav.folded.is_empty() {
+                let folds = self.session.nav_folds.entry(a).or_default();
+                for id in &nav.folded {
+                    if !folds.contains(id) {
+                        folds.push(id.clone());
+                    }
+                }
+            }
+            if nav.browsed && self.session.browse.is_none() {
+                self.session.browse = Some(SavedBrowse {
+                    account: a,
+                    space: nav.space.clone(),
+                    from: (self.nav.account, self.nav.tab),
+                });
+            }
+        }
+    }
+
+    /// Account `a`'s answer for the navigator (D118): the folds it still
+    /// has are folded again, and the browsing is restored, its space if
+    /// the account still has it, unless the navigator was moved since the
+    /// restore. A space it no longer has is dropped: unfolded, and not
+    /// browsed. A space the question did not name has no answer, and waits.
+    fn navigator_found(
+        &mut self,
+        a: usize,
+        rooms: &HashMap<&str, Option<RoomKey>>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(ids) = self.session.nav_folds.remove(&a) {
+            let mut fold = Vec::new();
+            let mut waiting = Vec::new();
+            for id in ids {
+                match rooms.get(id.0.as_str()) {
+                    Some(Some(space)) => {
+                        self.session
+                            .rooms
+                            .insert((a, *space), SavedId::new(id.0.clone()));
+                        fold.push(*space);
+                    }
+                    Some(None) => {}
+                    None => waiting.push(id),
+                }
+            }
+            self.navigator.fold_too(a, &fold);
+            if !waiting.is_empty() {
+                self.session.nav_folds.insert(a, waiting);
+            }
+        }
+        let Some(browse) = self.session.browse.take_if(|b| b.account == a) else {
+            return;
+        };
+        // None for no space; `Some(None)` for a space with no answer yet.
+        let looked = browse
+            .space
+            .as_ref()
+            .map(|id| rooms.get(id.0.as_str()).copied());
+        let space = match looked {
+            None => None,
+            Some(Some(found)) => found,
+            Some(None) => {
+                self.session.browse = Some(browse);
+                return;
+            }
+        };
+        if browse.from != (self.nav.account, self.nav.tab) {
+            return;
+        }
+        if let (Some(space), Some(id)) = (space, &browse.space) {
+            self.session
+                .rooms
+                .insert((a, space), SavedId::new(id.0.clone()));
+        }
+        if self.nav.account != a {
+            self.browse_account(a, cx);
+        }
+        // A browse refused (the account went away) browses no tab, which
+        // would go to the account the navigator is still on.
+        if self.nav.account != a {
+            return;
+        }
+        let Some(space) = space else {
+            return;
+        };
+        // A space that is no longer one of the account's tabs, such as one
+        // that became a subspace, is browsed outside any space: the core
+        // says which tab stays (RL-14).
+        let tab = self.accounts.get(a).map_or(Tab::Outside, |model| {
+            let spaces: Vec<RoomKey> = model.spaces.iter().map(|s| s.space).collect();
+            nav_tab::kept_space(space, &spaces)
+        });
+        if tab != self.nav.tab {
+            self.browse_tab(tab, cx);
+        }
     }
 
     /// Asks each account with a waiting panel, or account `only`, which of
@@ -1041,6 +1535,7 @@ impl Workspace {
             }
         }
         counts.revived = self.show_contexts(show, cx);
+        self.navigator_found(a, &rooms, cx);
         let focused = self.layout.focused_panel();
         for panel in close {
             if self.layout.close(panel).is_ok() {
@@ -1070,6 +1565,14 @@ impl Workspace {
     fn show_contexts(&mut self, contexts: Vec<u64>, cx: &mut Context<'_, Self>) -> usize {
         let mut shown = 0;
         for context in contexts {
+            // A timeline saved with its member list shown shows it again
+            // (D118).
+            let members = self
+                .session
+                .kept
+                .get(&context)
+                .filter(|k| k.file.members && k.room == Some(RoomView::Timeline))
+                .and_then(|k| k.account.zip(k.found.map(|(room, _)| room)));
             if !self.show_kept(context) {
                 continue;
             }
@@ -1085,6 +1588,9 @@ impl Workspace {
                 .collect();
             for panel in panels {
                 self.revive(panel, cx);
+                if let Some((account, room)) = members {
+                    self.show_member_sidebar(panel.raw(), account, room, cx);
+                }
                 shown += 1;
             }
         }

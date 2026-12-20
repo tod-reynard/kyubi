@@ -286,8 +286,28 @@ pub mod navigator {
             ClearFilter,
             /// Keep the filter and go back to the room tree.
             LeaveFilter,
+            /// Find a room by name: show the navigator, opening it or its
+            /// dock if needed, and put focus in its filter field. What
+            /// `secondary-k` does in the `kyubi` preset until a quick
+            /// switcher is built (D119).
+            FindRoom,
+            /// Show the tab of rooms outside any space, the first of the
+            /// strip (D119).
+            ShowOutside,
+            /// Show the last space tab of the strip (D119).
+            ShowLastSpace,
         ]
     );
+
+    /// Show the browsed account's space at place `space`, from 1, among
+    /// the strip's space tabs, the tab of rooms outside any space not
+    /// counted (D119). The focused panel's account does not change which.
+    #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = navigator)]
+    pub struct ShowNthSpace {
+        /// The space's place among the strip's spaces, from 1.
+        pub space: usize,
+    }
 
     /// Browse one account of the rail, by its position from 1.
     #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]

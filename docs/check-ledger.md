@@ -1706,6 +1706,121 @@ Backfilled on 2026-12-19 (issue 2).
   be treated as real.
 - **Model**: not known for the test (D107).
 
+### 2026-12-20, `just clippy` on `ci/d118`, slip
+
+- **Check**: clippy, the `on-ci.yml` run 50640771476 (`just clippy`
+  before nextest, Linux) and the `clippy` jobs of `ci.yml` run
+  50640759438 (Linux and Windows), on the throwaway commit `6b152128c`.
+- **Change under test**: D118, each profile's own window layout, with
+  each timeline's member list and each account's navigator, in
+  `kyubi-ui`'s `workspace::session` and `session_file`.
+- **What failed**: four warnings, denied by `build.warnings`: two
+  `map_err_ignore` (`map_err(|_: ParseError| …)` in the profile switch),
+  one `single_match_else` (a `match` on an `Option` there), and one
+  `option_option` (`Option<Option<String>>` for an entry's profile).
+- **Cause**: lints of the workspace's set, missed while writing; nothing
+  compiles locally (D93). The same run's tests, end-to-end tests, Verus,
+  fuzzing and GUI jobs passed.
+- **Bug**: none.
+- **Follow-up**: fixed in the D118 commit: named ignored errors, an
+  `if let`, and a predicate in place of the nested option.
+- **Model**: Claude Opus 5.5, in Claude Code.
+
+### 2026-12-20, rustdoc on `ci/d119`, slip
+
+- **Check**: rustdoc with `-D rustdoc::broken-intra-doc-links` and
+  private-link checks, inside `just clippy`, the `on-ci.yml` runs
+  50646648808 (Linux) and 50646678243 (Windows) on `45ccca16c`.
+- **Change under test**: D119, the `kyubi` preset's chords, in
+  `kyubi-ui`'s `keymap.rs`.
+- **What failed**: "public documentation for `keymap` links to private
+  item `digit_rows`" in the module's documentation. Clippy itself
+  passed; the tests did not run, as the recipe stopped first.
+- **Cause**: a link to a private function from a public module's
+  documentation, missed while writing; rustdoc runs only on CI (D93).
+- **Bug**: none.
+- **Follow-up**: the next commit names it as code, not a link.
+- **Model**: Claude Opus 5.5, in Claude Code.
+
+### 2026-12-20, `just clippy` on `ci/d118fix`, slip
+
+- **Check**: `just clippy` with warnings denied, the `on-ci.yml` run
+  50649317304 (Linux) on `a9aea2344`.
+- **Change under test**: the fixes of the D90 review of D118 (B74 to
+  B79), in `kyubi-ui`'s `workspace::session` and its tests.
+- **What failed**: one `redundant_closure_for_method_calls` in
+  `session_tests.rs`, a closure around `Workspace::save_at_quit`.
+  Everything else checked; the tests did not run, as the recipe stopped
+  first.
+- **Cause**: a pedantic lint of the workspace's set, missed while
+  writing; nothing compiles locally (D93).
+- **Bug**: none.
+- **Follow-up**: the next commit passes the method itself.
+- **Model**: Claude Opus 5.5, in Claude Code.
+
+### 2026-12-20, `drag_tests` on `ci/d119`, slip
+
+- **Check**: `cargo nextest run --workspace` after `just clippy`, the
+  `on-ci.yml` runs 50648548837 (Linux, 8 of 1337 failed) and 50648553899
+  (Windows, 8 of 1348 failed) on `8804a070d`.
+- **Change under test**: D119, the `kyubi` preset's chords, in
+  `kyubi-ui`'s `keymap.rs`.
+- **What failed**: eight tests of `workspace::drag_tests`, the same on
+  both systems: the two that move a panel or a group by key, and six
+  whose setup splits the centre by key. Each found one group where it
+  expected two.
+- **Cause**: the tests typed `ctrl-shift-h`/`l`, `ctrl-h` and
+  `alt-shift-h`/`l`, chords of the `kyubi` preset that D119 replaced
+  with the panel modifier's. A search for the removed chords before the
+  commit covered the keymap's own tests and the view tests of the
+  navigator, not this module.
+- **Bug**: none; the tests named the old chords.
+- **Follow-up**: the next commit types D119's chords, `P-` in the
+  module's `press` standing for the host system's panel modifier.
+- **Model**: Claude Opus 5.5, in Claude Code.
+
+### 2026-12-20, `cargo nextest` on `ci/d118fix`, wrong check
+
+- **Check**: `cargo nextest run --workspace`, the `on-ci.yml` run
+  50650174196 (Linux) on `e7c9a8a81`.
+- **Change under test**: the fixes of the D90 review of D118 (B74 to
+  B79).
+- **What failed**:
+  `session_tests::an_unparsed_entry_keeps_the_other_profiles_entries`:
+  GPUI's test scheduler panicked with "Detected activity on thread
+  tokio-rt-worker". The manager's writer, on a blocking thread, answered
+  the set-aside's `oneshot` after the window's task had begun waiting on
+  it, so the wake came from another thread. The same run's eight
+  `drag_tests` failures were D119's chords, fixed in `054be6e05` by that
+  change's author.
+- **Cause**: the test ran the set-aside through a real manager while the
+  window waited on its answer; whether it fails depends on which thread
+  gets there first. `a_read_file_is_restored_set_aside_and_saved` takes
+  the same path and has won that race so far.
+- **Bug**: none.
+- **Follow-up**: the next commit checks the same rule without the
+  manager, through the bytes the save writes, as the other set-aside
+  tests do.
+- **Model**: Claude Opus 5.5, in Claude Code.
+
+### 2026-12-20, `a_panel_moves_by_key` on `ci/d119`, slip
+
+- **Check**: `cargo nextest run --workspace` after `just clippy`, the
+  `on-ci.yml` runs 50650794605 (Linux) and 50650798128 (Windows) on
+  `054be6e05`.
+- **Change under test**: `054be6e05`, which types D119's chords in
+  `workspace::drag_tests`.
+- **What failed**: `drag_tests::a_panel_moves_by_key` on both systems;
+  `secondary-shift-1` left the second room's group focused. (The other
+  failure of these runs is D118's, in the entry above.)
+- **Cause**: the test's end typed `secondary-shift-1` and `-2` for the
+  n-th group, which D119 makes the focused group's n-th tab and leaves
+  the n-th group to the palette. The fix searched for removed chords,
+  not for chords whose action changed.
+- **Bug**: none; the test named the old meaning.
+- **Follow-up**: the next commit dispatches `FocusGroup` there.
+- **Model**: Claude Opus 5.5, in Claude Code.
+
 ### 2026-12-20, clippy of the identity-colour switches, slip
 
 - **Check**: clippy with warnings denied, `check` run 50631513050 on
@@ -1753,3 +1868,22 @@ Backfilled on 2026-12-19 (issue 2).
   reach; a second failure is to be treated as real.
 - **Model**: `claude-opus-5-5`, in Claude Code, for this entry; the
   test's author not known.
+
+### 2026-12-20, the a11y tier on the D118 and D119 landing, slip
+
+- **Check**: `a11y-linux` (`just e2e --tier a11y`), run 50656235848 of
+  `just land` on `5897121b1`, the landing commit of D118 and D119 on
+  master `6bff8f10d`.
+- **Change under test**: the `kyubi` preset without a leader (D119).
+- **What failed**: `a11y::every_view_meets_the_accessibility_contract`:
+  "which-key: no \"Pending keys\" status with hints after `space`".
+  `which_key_in_the_tree` typed `space` to start a sequence, and D119
+  took the `space` sequences out of the default preset.
+- **Cause**: the D119 build searched the nextest tiers for removed
+  chords; the a11y tier runs only in its own workflow and at landing,
+  and no run before the landing held it.
+- **Bug**: none; the test named the old preset.
+- **Follow-up**: the test types `g`, which starts `g t` in the focused
+  tab group in every preset, and the a11y workflow ran on the fix before
+  landing again.
+- **Model**: Claude Opus 5.5, in Claude Code.

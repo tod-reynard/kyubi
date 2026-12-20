@@ -204,6 +204,14 @@ fn presets(accounts: &[usize]) -> Vec<(Box<dyn Action>, String)> {
             format!("Toggle the {word} dock"),
         ));
     }
+    // The `kyubi` preset reaches the docks by direction (D119), so focusing
+    // one by name is the palette's there.
+    for (side, word) in sides {
+        out.push((
+            Box::new(actions::FocusDock { side }),
+            format!("Focus the {word} dock"),
+        ));
+    }
     for (side, word) in sides {
         out.push((
             Box::new(actions::ToggleDockAutoHide { side }),
@@ -262,6 +270,12 @@ fn presets(accounts: &[usize]) -> Vec<(Box<dyn Action>, String)> {
         out.push((
             Box::new(navigator::ShowNthTab { tab }),
             format!("Show space tab {tab}"),
+        ));
+    }
+    for space in 1..=9 {
+        out.push((
+            Box::new(navigator::ShowNthSpace { space }),
+            format!("Show space {space} of the strip"),
         ));
     }
     for room in 1..=9 {

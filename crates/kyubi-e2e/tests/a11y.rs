@@ -386,12 +386,13 @@ fn which_key_hints(dump: &Value) -> Option<Vec<String>> {
     (!hints.is_empty()).then_some(hints)
 }
 
-/// While `space` is pending, which-key's overlay is a `Status` whose items
-/// each name a key and what it does ("o: …"). Polled past the overlay's
-/// show delay; `escape` ends the sequence afterwards.
+/// While `g` is pending in the focused tab group (`g t`, the next tab, in
+/// every preset since D119 took `space` out of `kyubi`), which-key's overlay
+/// is a `Status` whose items each name a key and what it does ("t: …").
+/// Polled past the overlay's show delay; `escape` ends the sequence afterwards.
 fn which_key_in_the_tree(ctl: &Ctl) -> Vec<String> {
     let mut problems = Vec::new();
-    ctl.run(&["keys", "space"]);
+    ctl.run(&["keys", "g"]);
     let started = Instant::now();
     let hints = loop {
         let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
@@ -399,7 +400,7 @@ fn which_key_in_the_tree(ctl: &Ctl) -> Vec<String> {
             break hints;
         }
         if started.elapsed() > Duration::from_secs(10) {
-            problems.push("which-key: no \"Pending keys\" status with hints after `space`".into());
+            problems.push("which-key: no \"Pending keys\" status with hints after `g`".into());
             break Vec::new();
         }
         pause(Duration::from_millis(250));

@@ -18,10 +18,12 @@
 //! keeps the spaces its strip shows and steps them with the core's
 //! `strip_after` (RL-20, `AccountModel::apply`), and the strip, the
 //! navigator's snapshot and the space browser read those, while this file
-//! passes the mirror to `kept_tab_after`. Nothing here decides: the
-//! functions convert, ask and carry out the answer (D15).
+//! passes the mirror to `kept_tab_after`. A restored browsing (D118) asks
+//! the core's `kept_tab` whether its space is still one of the tabs.
+//! Nothing here decides: the functions convert, ask and carry out the
+//! answer (D15).
 
-use kyubi_core::room_list::{self, TabStep, kept_tab_after};
+use kyubi_core::room_list::{self, TabStep, kept_tab, kept_tab_after};
 use kyubi_core::timeline::DiffKind;
 use kyubi_matrix::account::actor::{AccountEvent, Command, Tab, diff_kind};
 use kyubi_matrix::account::rows::RoomKey;
@@ -50,6 +52,18 @@ pub(super) fn tab_to_browse(current: Tab, batch: &[DiffKind], spaces: &[RoomKey]
         TabStep::Wait | TabStep::Keep => None,
         TabStep::Browse(room_list::Tab::Outside) => Some(Tab::Outside),
         TabStep::Browse(room_list::Tab::Space(space)) => Some(Tab::Space(RoomKey(space))),
+    }
+}
+
+/// The tab a restored browsing of `space` browses (D118): the space's tab
+/// while it is one of the account's `spaces`, else the pinned tab, as the
+/// core's `kept_tab` says (RL-14). A space that became a subspace has a
+/// room but no tab.
+pub(super) fn kept_space(space: RoomKey, spaces: &[RoomKey]) -> Tab {
+    let spaces: Vec<u64> = spaces.iter().map(|space| space.0).collect();
+    match kept_tab(room_list::Tab::Space(space.0), &spaces) {
+        room_list::Tab::Outside => Tab::Outside,
+        room_list::Tab::Space(space) => Tab::Space(RoomKey(space)),
     }
 }
 

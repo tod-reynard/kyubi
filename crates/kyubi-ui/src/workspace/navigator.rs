@@ -69,8 +69,9 @@ pub(super) enum OpenRoom {
 /// What the navigator keeps beside what it browses.
 #[derive(Default)]
 pub(super) struct NavUi {
-    /// The spaces the user folded, by account. Nothing keeps them between
-    /// runs yet: the window state file of D32 does not exist.
+    /// The spaces the user folded, by account. A save keeps them by room
+    /// ID, and a restore folds them again once the account answers that it
+    /// still has them (D118, `session.rs`).
     folded: HashMap<usize, Vec<u64>>,
     /// The filter field, once a navigator was drawn.
     pub(super) filter: Option<Filter>,
@@ -79,6 +80,27 @@ pub(super) struct NavUi {
     /// The room `navigator::RevealFocused` selects once the browsed tab's
     /// rooms are here.
     reveal: Option<RoomKey>,
+}
+
+impl NavUi {
+    /// The spaces folded in account `account`'s tree.
+    pub(super) fn folds(&self, account: usize) -> &[u64] {
+        self.folded.get(&account).map_or(&[], Vec::as_slice)
+    }
+
+    /// Folds `spaces` of account `account` as well, as a restore found
+    /// them (D118).
+    pub(super) fn fold_too(&mut self, account: usize, spaces: &[RoomKey]) {
+        if spaces.is_empty() {
+            return;
+        }
+        let folds = self.folded.entry(account).or_default();
+        for space in spaces {
+            if !folds.contains(&space.0) {
+                folds.push(space.0);
+            }
+        }
+    }
 }
 
 /// The navigator's filter field.
@@ -326,7 +348,7 @@ impl Workspace {
     }
 
     /// Asks the browsed account's actor for a tab's rooms, and shows them
-    /// from the first.
+    /// from the first. The tab browsed is saved with the window (D118).
     pub(super) fn browse_tab(&mut self, tab: Tab, cx: &mut Context<'_, Self>) {
         if let Some(model) = self.accounts.get(self.nav.account) {
             let _sent = model.handle.command(Command::BrowseTab { tab });
@@ -334,6 +356,7 @@ impl Workspace {
         self.nav.tab = tab;
         self.navigator.reveal = None;
         self.select_nav_row(0, cx);
+        self.open_state_changed(cx);
     }
 
     /// Moves the room tree's selection by one entry, where the core says
@@ -386,8 +409,9 @@ impl Workspace {
         self.set_fold(row.room, row.open, cx);
     }
 
-    /// Folds `space`, or unfolds it.
-    fn set_fold(&mut self, space: RoomKey, folded: bool, cx: &mut Context<'_, Self>) {
+    /// Folds `space`, or unfolds it. The folds are saved with the window
+    /// (D118).
+    pub(super) fn set_fold(&mut self, space: RoomKey, folded: bool, cx: &mut Context<'_, Self>) {
         let folds = self.navigator.folded.entry(self.nav.account).or_default();
         folds.retain(|s| *s != space.0);
         if folded {
@@ -395,6 +419,7 @@ impl Workspace {
         }
         self.status = None;
         self.data_revision += 1;
+        self.open_state_changed(cx);
         cx.notify();
     }
 
@@ -453,6 +478,7 @@ impl Workspace {
         ));
         let folded = self.navigator.folded.entry(account).or_default();
         *folded = room_tree::opened_for(folded, room.0, &model.space_children);
+        self.open_state_changed(cx);
         if self.nav.tab != tab {
             self.browse_tab(tab, cx);
         }

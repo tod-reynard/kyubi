@@ -61,7 +61,7 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys and pointer moves over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace | 19: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take |
+| W. Workspace walk | random sequences of actions, keys and pointer moves over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace | 24: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 23: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 3: B2, B4, B39 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 1: B1 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
@@ -69,7 +69,7 @@ found is answered under I or V, which would have come before it.
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account) | 1: B6 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 4: B52, B53, B54, B55 | no; `TODO.md`, "Account timing under D11's budget" |
-| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 5: B17, B21, B22, B23, B59 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
+| F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 6: B17, B21, B22, B23, B59, B74 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's) | 1: B16 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 5: B40, B41, B44, B45, B48 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
@@ -1930,3 +1930,140 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: none yet.
 - **Fixed by**: open; `TODO.md`, "Keys left with an element not drawn
   after a zoom and a corner press".
+
+### B74. 2026-12-20, an entry of the window's profile that does not parse drops every other profile's entry
+
+- **Found by**: the `shell-reviewer` (D90), reviewing D118's 5db513b8f
+  on 2026-12-20.
+- **Where**: `kyubi-ui::workspace::session_file` (`OtherWindows::split`)
+  and `workspace::session` (`layout_read`), unverified shell.
+- **What goes wrong**: when the entry of the window's profile in
+  `session/windows.enc` is not of the form, the parse returned only the
+  error and dropped the other profiles' entries it had collected; the
+  file was set aside and the save after it wrote the window's entry
+  alone, so every other profile's layout was left only in a rejected
+  copy, of which three are kept.
+- **Since**: 5db513b8f.
+- **Would have caught it first**: a fuzzer
+  ([F](#checks-the-entries-call-for)) over files of several profiles'
+  entries, some not of the form, judged by "every entry that does not
+  name the window's profile is in the file the next save writes, as it
+  was read". It exists in part: the `session_file` fuzz target judges
+  that only for a file whose own entry parses.
+- **Regression test**:
+  `session_tests::an_unparsed_entry_keeps_the_other_profiles_entries`.
+- **Fixed by**: this entry's commit: the error carries the other entries
+  (`Unparsed`), and the save writes them back.
+
+### B75. 2026-12-20, a profile switch saves over what it could not load, with nothing set aside
+
+- **Found by**: the `shell-reviewer` (D90), reviewing 5db513b8f on
+  2026-12-20.
+- **Where**: `kyubi-ui::workspace::session` (`switch_profile_now`),
+  unverified shell.
+- **What goes wrong**: a switch to a profile whose entry did not load as
+  written (a panel dropped, a region replaced), or that had a later
+  entry of the same profile, saved at once; the dropped panels and the
+  later entry were gone from the file, though a start that loses the
+  same sets the file aside first (Persistence).
+- **Since**: 5db513b8f.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with profile switches among its
+  steps, over random saved files, judged by "everything the file held is
+  in the file written or in a set-aside copy". It does not exist: the
+  walk neither switches profiles nor starts from a file.
+- **Regression test**:
+  `session_tests::a_switch_sets_aside_what_its_save_would_lose`.
+- **Fixed by**: this entry's commit: a switch whose restore is not as
+  written, or that left a later entry out, sets the file aside before
+  its save, as a start does.
+
+### B76. 2026-12-20, folds, the browsed account or space and member lists are not saved without a layout edit
+
+- **Found by**: the `shell-reviewer` (D90), reviewing 5db513b8f on
+  2026-12-20.
+- **Where**: `kyubi-ui::workspace::navigator` (`set_fold`, `browse_tab`,
+  `reveal_focused`), `workspace::members` (`toggle_members`) and
+  `workspace` (`browse_account`), unverified shell.
+- **What goes wrong**: none of these changes scheduled a save, so only a
+  later layout edit, the window's close or the quit saved them; a space
+  folded or browsed in this run was never named by its actor before the
+  quit's save, which takes the names at hand, so the next start lost it.
+- **Since**: 5db513b8f.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) ending in a quit at a random step,
+  through the debounced save and its Name questions, judged by "save
+  then restore gives the same workspace". It exists in part: the walk
+  saves, restores and saves again at its end, but through `session_file`
+  with every room named by hand, so it could not see this.
+- **Regression test**:
+  `session_tests::what_is_open_is_saved_without_a_layout_edit`.
+- **Fixed by**: this entry's commit: each of them schedules the
+  debounced save an edit does (`open_state_changed`), without moving the
+  layout's revision.
+
+### B77. 2026-12-20, a restored browsing of a removed account browses a tab of another account
+
+- **Found by**: the `shell-reviewer` (D90), reviewing 5db513b8f on
+  2026-12-20.
+- **Where**: `kyubi-ui::workspace::session` (`navigator_found`),
+  unverified shell.
+- **What goes wrong**: when the account a restore browsed was removed
+  between its question and its answer, `browse_account` refused, and the
+  space tab was browsed anyway on the account the navigator was still
+  on, whose actor was sent another account's room key.
+- **Since**: 5db513b8f.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with restore answers among its
+  background events beside account removals, judged by "the navigator
+  browses one of the tabs of the account it browses". It exists in part:
+  the walk removes accounts between steps, but neither restores nor
+  answers a restore's questions, and has no such rule.
+- **Regression test**:
+  `session_tests::a_restored_browsing_of_an_account_gone_browses_nothing`.
+- **Fixed by**: this entry's commit: a tab is browsed only when the
+  navigator is on the account afterwards.
+
+### B78. 2026-12-20, a profile switch writes one profile's unread panel fields into another's entry
+
+- **Found by**: the `shell-reviewer` (D90), reviewing 5db513b8f on
+  2026-12-20.
+- **Where**: `kyubi-ui::workspace::session` (`switch_profile_now`),
+  unverified shell.
+- **What goes wrong**: the fields this build does not read of each
+  restored panel are kept by context key, and a view of one context per
+  kind (the log, the navigator) has the same key in every profile; a
+  switch kept them, so the next save wrote the first profile's fields
+  into the second profile's panel of that view.
+- **Since**: 5db513b8f.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with profile switches over files
+  whose panels carry random unknown fields, judged by "save then restore
+  gives the same workspace", each entry holding only what it was read
+  with. It does not exist.
+- **Regression test**:
+  `session_tests::a_switch_carries_no_unread_fields_across`.
+- **Fixed by**: this entry's commit: a switch clears them before the
+  other profile's entry is restored.
+
+### B79. 2026-12-20, a restored browsed space that is no longer a tab is browsed
+
+- **Found by**: the `shell-reviewer` (D90), reviewing 5db513b8f on
+  2026-12-20.
+- **Where**: `kyubi-ui::workspace::session` (`navigator_found`),
+  unverified shell.
+- **What goes wrong**: a restored browsing was checked only for the
+  account still having the room, so a space that had become a subspace,
+  or that the account knows but not among its top-level joined spaces,
+  was browsed as a tab the strip does not show, against RL-14.
+- **Since**: 5db513b8f.
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with restore answers among its
+  background events, judged by RL-14 stated again in the shell: "the tab
+  browsed is one of the browsed account's tabs" after every step. It
+  does not exist.
+- **Regression test**:
+  `session_tests::a_restored_space_that_is_no_tab_is_not_browsed`.
+- **Fixed by**: this entry's commit: the shell asks the core's
+  `kept_tab` (`nav_tab::kept_space`), and a space that is no tab is
+  browsed outside any space.

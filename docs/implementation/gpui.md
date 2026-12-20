@@ -375,10 +375,15 @@ keyboard ([Q344](../open-questions.md#for-the-user)):
   `simulate_keystrokes` parses what it is given, so a test proves that a
   binding is there for both forms, not what a platform reports.
 
-So `kyubi`'s shifted digit chords are bound twice, as written and with
-the US layout's shifted character (`keymap.rs`, `digit_rows`), as
-`secondary-|` already stands for `secondary-shift-\`. Linux and macOS on
-other layouts report other characters, which neither form matches.
+So `kyubi`'s shifted digit chords are bound as written and, on Linux and
+macOS, again with the US layout's shifted character (`keymap.rs`,
+`digit_rows`). Linux and macOS on other layouts report other characters,
+which neither form matches. Since D119 (2026-12-20) Windows has the
+written form alone: the layout mapping already makes it match, and a
+typed form such as `ctrl-@` would map to the key that types `@`, which
+is `AltGr` (`ctrl-alt`) on German and other layouts. The keymap is built
+for the system `cx.platform_info().os` names (`keymap::defaults_for`),
+so a test can walk each system's table.
 
 ### Which-key
 
