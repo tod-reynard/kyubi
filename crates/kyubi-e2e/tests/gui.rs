@@ -1903,28 +1903,38 @@ fn matrix_link(ctl: &Ctl) {
     );
 }
 
-/// Hint mode (ui-and-keyboard.md, Hint mode; KT-4 to KT-8). In account 1's
-/// `general` timeline, `f` labels the drawn tab groups and rows, as the
-/// snapshot lists them; typing the label of the row `see planning` through
-/// the real keymap ends hint mode and selects that row.
+/// Hint mode (ui-and-keyboard.md, Hint mode; KT-4 to KT-8, D122). In
+/// account 1's `general` timeline, `secondary-j` labels the drawn tab
+/// groups, rows and the other elements that can be pressed, the composer
+/// among them, as the snapshot lists them by `accessibility_id`; typing
+/// the label of the row `see planning` through the real keymap ends hint
+/// mode and selects that row.
 fn hint_mode(ctl: &Ctl) {
     let panel = focus_room(ctl, 1, "general");
     let reference = ctl.until("general's link row", Duration::from_secs(30), |s| {
         let general = focused_timeline(s, "acct:1", "general")?;
         Some(row(general, "see planning")?["ref"].as_str()?.to_owned())
     });
-    ctl.run(&["keys", "f"]);
+    ctl.run(&["keys", "secondary-j"]);
     let hints = ctl.until("the hint labels", Duration::from_secs(10), |s| {
         let hints = s["hints"].as_array()?;
         (!hints.is_empty()).then(|| hints.clone())
     });
+    let labelled = |wanted: &str| hints.iter().any(|h| h["target"] == wanted);
     assert!(
         hints.iter().any(|h| h["target"]
             .as_str()
-            .is_some_and(|t| t.starts_with("group:"))),
+            .is_some_and(|t| t.starts_with("kyubi.group."))),
         "a tab group is labelled"
     );
-    let wanted = format!("row:{panel}:{reference}");
+    assert!(
+        labelled(&format!("kyubi.panel.timeline.{panel}.composer")),
+        "the composer is labelled"
+    );
+    let key = reference
+        .strip_prefix("msg:")
+        .expect("a row's reference is msg:<key>");
+    let wanted = format!("kyubi.panel.timeline.{panel}.row.{key}");
     let label = hints
         .iter()
         .find(|h| h["target"] == wanted.as_str())

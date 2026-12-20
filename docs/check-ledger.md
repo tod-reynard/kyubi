@@ -2114,3 +2114,139 @@ Backfilled on 2026-12-19 (issue 2).
   (`#[verifier::spinoff_prover]` or a raised rlimit on the lemma) are
   the prover's to choose.
 - **Model**: `claude-opus-5-5`, in Claude Code (the mutation pass).
+
+### 2026-12-20, clippy of the saved window geometry, slip
+
+- **Check**: `just clippy` with warnings denied, on-ci runs 50666932690
+  (Linux) and 50666936635 (Windows) and the push's `ci` run 50666927735,
+  on `ci/d120`, `2576e513f`.
+- **Change under test**: D121, the window's size, place and state saved
+  per profile.
+- **What failed**: `clippy::assertions_on_result_states` on
+  `assert!(switched.is_ok())` in
+  `session_tests::the_windows_state_and_bounds_are_saved_per_profile`.
+- **Cause**: a lint the test was not written against; the file's other
+  switch tests already use `is_ok_and`.
+- **Bug**: none.
+- **Follow-up**: the test asserts the switch restored something, with
+  `is_ok_and`, in the commit holding this entry.
+- **Model**: Claude Opus 5.5, in Claude Code.
+
+### 2026-12-20, the `session_file` fuzz build on `ci/d120`, slip
+
+- **Check**: the `fuzz` workflow's build of `session_file`, run
+  50666927662 on `ci/d120`, `2576e513f`.
+- **Change under test**: D121; the target includes `kyubi-ui`'s
+  `window_place.rs` through `#[path]`.
+- **What failed**: `unexpected_cfgs` on `cfg(kani)`, twice, denied as
+  warnings: the fuzz workspace declared no `check-cfg` for it.
+- **Cause**: the first included file holding Kani harnesses; the root
+  workspace declares `cfg(kani)`, the fuzz workspace did not.
+- **Bug**: none.
+- **Follow-up**: `fuzz/Cargo.toml` declares `cfg(kani)` in
+  `[lints.rust]`, in the commit holding this entry.
+- **Model**: Claude Opus 5.5, in Claude Code.
+
+### 2026-12-20, Kani on `kyubi-ui`, upstream
+
+- **Check**: `kani.yml` dispatched with crate `kyubi-ui`, run
+  50666940293 on `ci/d120`, `2576e513f`: the first try of Kani on a
+  crate that builds GPUI (testing-and-automation.md §9).
+- **Change under test**: D121's `window_place` harnesses.
+- **What failed**: the build, before any harness ran: Kani 0.68.0's
+  nightly rejects `backtrace` 0.3.77 (`src/types.rs:74`, E0659, an
+  `unreachable!` ambiguous between the std prelude glob and the crate's
+  `#[macro_use]`), which `gpui-pre` and `gpui-pre-scheduler` depend on.
+- **Cause**: a dependency that does not build on Kani's nightly; it
+  stands for every crate that builds GPUI.
+- **Bug**: none in kyubi.
+- **Follow-up**: `kyubi-ui` is left out of `scripts/kani.sh`, and
+  `kyubi-media` includes `window_place.rs` under `cfg(kani)` through
+  `#[path]`, so its harnesses run with that crate's; §9 records why.
+- **Model**: Claude Opus 5.5, in Claude Code.
+
+### 2026-12-20, `session_tests::a_read_file_is_restored_set_aside_and_saved` again, flake
+
+- **Check**: the same view test as the entry of 2026-12-20 above, in the
+  push's `ci` run 50666927735, `test-ui (windows-2025)`, on `ci/d120`,
+  `2576e513f`.
+- **Change under test**: D121; it changes the save this test reaches
+  (the debounced save reads the window first), not the writer.
+- **What failed**: the same panic, "Detected activity on thread
+  tokio-rt-worker ... Your test is not deterministic", from
+  `TestScheduler::schedule_local`.
+- **Cause**: shown in gpui-pre-scheduler 0.3.14's `test_scheduler.rs`:
+  `assert_correct_thread` records an error whenever a task is scheduled
+  from a thread other than the test's, unless parking was allowed. The
+  layouts writer completes its oneshot on a tokio thread; when a GPUI
+  task already waits on it, the wake schedules that task from there.
+  Whether it does depends on whether the write finishes before the task
+  first polls, hence the seed.
+- **Bug**: none in kyubi's behaviour; the test mixed real I/O into a
+  deterministic run without saying so.
+- **Follow-up**: the test, and D121's end-to-end test through the
+  manager, call `allow_parking`, GPUI's switch for a test that mixes I/O
+  into the test scheduler; the `TODO.md` item stays open until the
+  50-seed runs it asks for pass.
+- **Model**: Claude Opus 5.5, in Claude Code.
+
+### 2026-12-20, the hint mode build of D122 on `ci/d121`, slip
+
+- **Check**: the build of `kyubi-ui` in on-ci runs 50674587847 (Linux,
+  `just clippy && cargo nextest run`), 50674595543 (Windows, the same),
+  50674608945 (Linux, the gui tier) and a11y-linux run 50674603362, on
+  `ci/d121`, `7ec91c352`.
+- **Change under test**: D122's hint mode over every element that can be
+  pressed (`a11y::Pressable`, `workspace/hints.rs`).
+- **What failed**: E0631 in `hints.rs`, `Option::map(PanelId::raw)`
+  where `raw` takes `&self`; with it, `unused_qualifications` on
+  `gpui::ClickEvent` and `gpui::px` where both were imported, and an
+  unused `self` in the `a11y` import of `workspace.rs`.
+- **Cause**: code written without a compiler (D93): a method path passed
+  as a function without checking its receiver, and qualified paths left
+  after the imports grew.
+- **Bug**: none; nothing ran.
+- **Follow-up**: a closure, the paths unqualified and the import
+  narrowed, in the next commit on `ci/d121`.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-20, clippy and three hint view tests of D122 on `ci/d121`, slip
+
+- **Check**: the push's `ci` run 50676001465 on `ci/d121`, `72aa8d92a`:
+  the `clippy` jobs on Linux and Windows, and `test`/`test-ui` on both.
+- **Change under test**: D122's hint mode over every element that can be
+  pressed, with its new view tests (`workspace/hint_tests.rs`).
+- **What failed**: clippy denied `single_match_else` in `hints.rs`,
+  `case_sensitive_file_extension_comparisons` in the click-handler guard
+  test of `a11y.rs`, and `map(..).unwrap_or_else(..)` in two tests.
+  `a_tabs_label_focuses_its_panel`,
+  `every_kind_of_pressable_element_is_labelled` and
+  `the_label_reaches_nothing_but_its_target` found no `kyubi.tab.<p>`:
+  the second `open_room(.., OpenKind::Target, ..)` opened a group of its
+  own, and a group of one room draws the lone room's header, not a tab
+  bar. The other new tests passed, as did gui-linux, gui-windows and
+  a11y-linux.
+- **Cause**: lints not checked before pushing (the memory note names
+  `single_match_else`), and a fixture that assumed where a second room
+  opens instead of reading the existing tests' way of making two tabs
+  (`shift-enter` twice from the navigator, `drag_tests.rs`).
+- **Bug**: none in the shell; the tests' fixture was wrong.
+- **Follow-up**: the lints fixed, and the fixture keeps both rooms by
+  `shift-enter` in the navigator, in the next commit on `ci/d121`.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-20, `outage::a_wake_brings_an_offline_account_back_before_its_delay` again, flake
+
+- **Check**: the same end-to-end test, the `e2e` job (mock tier) of the
+  push's `ci` run 50676001465 on `ci/d121`, `72aa8d92a`: 29 of 30
+  passed.
+- **Change under test**: D122's hint mode, in `kyubi-ui`, the settings
+  default and the automation protocol's version; none of it runs in the
+  account actor this test drives.
+- **What failed**: "no Syncing within 20s: []" at `outage.rs:135`, the
+  message of both entries of 2026-12-19.
+- **Cause**: inferred, as there: the order D111 leaves open.
+- **Bug**: none new; the open limit of B2's remainder.
+- **Follow-up**: run again with the next push; a second failure on this
+  branch would be treated as real.
+- **Model**: `claude-opus-5-5`, in Claude Code.

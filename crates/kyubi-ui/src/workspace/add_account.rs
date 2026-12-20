@@ -45,6 +45,7 @@ use kyubi_matrix::account::manager::AddFailure;
 
 use super::timeline_view::click_all;
 use super::{Workspace, move_in};
+use crate::a11y::Pressable as _;
 use crate::accounts::AddPassword;
 use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::views::ViewKind;
@@ -520,8 +521,7 @@ impl Workspace {
             .id(SharedString::from(accessibility_id.clone()))
             .role(Role::Button)
             .aria_label(label)
-            .accessibility_id(accessibility_id)
-            .on_click(click_all(panel, actions))
+            .pressable(accessibility_id, click_all(panel, actions))
             .cursor_pointer()
             .flex_none()
             .px(px(12.))

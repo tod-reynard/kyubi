@@ -62,6 +62,7 @@ use super::identity::Element;
 use super::link_opener::{LinkAsk, facts};
 use super::navigator_view::tip;
 use super::{PanelKind, Workspace};
+use crate::a11y::Pressable as _;
 use crate::snapshot::RichSnap;
 use crate::theme::Tokens;
 
@@ -735,6 +736,84 @@ fn pill_pieces(layout: &TextLayout, text: &str, range: &Range<usize>) -> Vec<Bou
         .collect()
 }
 
+/// One part of a message's text that a click acts on, as hint mode presses
+/// it (D122): its `accessibility_id`, its range in the block's text and
+/// what a click on it dispatches.
+type RichPress = (String, Range<usize>, Box<dyn gpui::Action>);
+
+/// The parts of block `at` of row `key` in panel `p` that a click acts on,
+/// in the order its click handler takes them: each masked spoiler, which
+/// a click reveals, then each link and mention a spoiler does not still
+/// hide, which a click opens. None names a Matrix identifier.
+fn rich_pressables(
+    (p, key, at): (u64, RowKey, usize),
+    block: &Block,
+    revealed: bool,
+    masked: &dyn Fn(&Range<usize>) -> bool,
+) -> Vec<RichPress> {
+    let row = format!("kyubi.panel.timeline.{p}.row.{}", key.0);
+    let mut parts: Vec<RichPress> = Vec::new();
+    if !revealed {
+        for (n, range) in block.spoilers.iter().enumerate() {
+            parts.push((
+                format!("{row}.spoiler.{at}.{n}"),
+                range.clone(),
+                Box::new(actions::ToggleSpoilers {
+                    panel: Some(p),
+                    row: Some(key.0),
+                }),
+            ));
+        }
+    }
+    for (range, place) in block.links.iter().filter(|(r, _)| !masked(r)) {
+        parts.push((
+            format!("{row}.link.{place}"),
+            range.clone(),
+            Box::new(actions::OpenLink {
+                panel: Some(p),
+                row: Some(key.0),
+                link: *place,
+            }),
+        ));
+    }
+    parts
+}
+
+/// An invisible element that records, during prepaint, each link, mention
+/// and masked spoiler of a block's text as a pressable element at the
+/// first piece of its text the layout places, which a click on it acts on
+/// as the text's own click handler does. It comes after the text, whose
+/// layout is placed by then.
+fn rich_targets(layout: TextLayout, text: String, parts: Vec<RichPress>) -> impl IntoElement {
+    canvas(
+        move |_, window, cx| {
+            for (id, range, action) in parts {
+                let Some(first) = pill_pieces(&layout, &text, &range).into_iter().next() else {
+                    continue;
+                };
+                let press: crate::a11y::Press = std::rc::Rc::new(move |_, window, cx| {
+                    // The click is the part's, and not the row's too.
+                    cx.stop_propagation();
+                    window.dispatch_action(action.boxed_clone(), cx);
+                });
+                crate::a11y::Pressables::record(
+                    window,
+                    cx,
+                    crate::a11y::Pressed {
+                        id: id.into(),
+                        bounds: first,
+                        press,
+                        split: None,
+                    },
+                );
+            }
+        },
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .inset_0()
+}
+
 /// The parsed and sanitized rich text of one HTML body, against one
 /// background, or `None` when the sanitizer keeps nothing.
 pub(super) fn prepare(html: &str, background: Rgb) -> Option<Prepared> {
@@ -1001,6 +1080,8 @@ impl Workspace {
                 .collect();
             let layout = styled.layout().clone();
             let text = block.text.clone();
+            let pressables = rich_pressables((p, key, at), block, revealed, &masked);
+            let pressed = rich_targets(styled.layout().clone(), block.text.clone(), pressables);
             let under = (!pills.is_empty()).then(|| {
                 canvas(
                     |_, _, _| (),
@@ -1061,7 +1142,12 @@ impl Workspace {
                 let (_, said) = named.iter().find(|(r, _)| r.contains(&ix))?;
                 Some(tip(said.clone())(window, cx))
             });
-            let mut line = div().relative().ml(left).children(under).child(interactive);
+            let mut line = div()
+                .relative()
+                .ml(left)
+                .children(under)
+                .child(interactive)
+                .child(pressed);
             line = match block.kind {
                 BlockKind::Heading => line.font_weight(FontWeight::BOLD),
                 BlockKind::Quote => line
@@ -1098,11 +1184,13 @@ impl Workspace {
                     .id(SharedString::from(format!("shortened-{p}-{}", key.0)))
                     .role(Role::Button)
                     .aria_label("Message shortened: show its source")
-                    .accessibility_id(format!("kyubi.panel.timeline.{p}.row.{}.shortened", key.0))
                     .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
                         show(window, cx);
                     })
-                    .on_click(move |_, window, cx| show(window, cx))
+                    .pressable(
+                        format!("kyubi.panel.timeline.{p}.row.{}.shortened", key.0),
+                        move |_, window, cx| show(window, cx),
+                    )
                     .cursor_pointer()
                     .text_sm()
                     .text_color(t.text_muted)

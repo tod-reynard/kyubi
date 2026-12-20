@@ -97,7 +97,7 @@ fn defaults_are_the_documented_ones() {
         ),
         ("appearance.identity_colours.timeline_mentions", json!(true)),
         ("keymap.preset", json!("kyubi")),
-        ("keyboard.hint_alphabet", json!("asdfghjkl")),
+        ("keyboard.hint_alphabet", json!("asdfghjklqwertyuiop")),
         ("accounts.marker_color", json!("auto")),
         ("accounts.marker_tag", json!("")),
         ("window.default_profile", json!("default")),

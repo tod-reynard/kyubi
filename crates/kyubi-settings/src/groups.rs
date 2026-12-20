@@ -251,9 +251,9 @@ pub struct Keymap {
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "keyboard", order = 120)]
 pub struct Keyboard {
-    /// The letters hint mode (`f`) labels targets with, in the order it uses
-    /// them. It needs at least two different letters; with fewer, hint mode
-    /// does not start.
+    /// The letters hint mode (`secondary-j`) labels targets with, in the
+    /// order it uses them. It needs at least two different letters; with
+    /// fewer, hint mode does not start.
     #[setting(max_scope = "profile", keywords = ["hint", "labels", "vimium"])]
     pub hint_alphabet: String,
 }
@@ -261,7 +261,7 @@ pub struct Keyboard {
 impl Default for Keyboard {
     fn default() -> Self {
         Self {
-            hint_alphabet: "asdfghjkl".to_owned(),
+            hint_alphabet: "asdfghjklqwertyuiop".to_owned(),
         }
     }
 }

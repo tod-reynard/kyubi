@@ -3766,3 +3766,68 @@ built.
   bits.
 
 Reason: the owner's choice.
+
+### D121. A saved layout keeps its window's size, place and state (accepted)
+
+The owner asked on 2026-12-20 that the window's size and maximized state
+be saved as part of the layout (D110, D118).
+
+- **What is kept.** Each profile's entry in `session/windows.enc` holds
+  its window's state, windowed, maximized or full screen, and its
+  restored (windowed) bounds: size and position, in logical pixels, with
+  the display they were on where the platform names it. A maximized or
+  full-screen window keeps the bounds it returns to.
+- **When.** It is saved with the rest of the entry: debounced after the
+  window is moved, resized, maximized or restored, and at exit. A
+  minimized window saves the state it had before; kyubi never starts
+  minimized from a save.
+- **Restoring.** The window opens in its profile's saved state and
+  bounds. Bounds that no current display shows enough of to grab the
+  window bar are placed centred on the main display, at the saved size
+  shrunk to fit it. A profile with no saved window opens at the default
+  size, centred, as before. Automation sessions (`WindowPresence` other
+  than `Shown`) keep the default size, so screenshots stay comparable.
+- **Where it lives.** View state, like D118's open state: outside
+  `kyubi-core`'s `LayoutDesc` (D8, D17), sealed with the rest of the
+  file (D32). It never leaves the machine (D16).
+
+Reason: the owner's choice. A layout restored into a window of another
+size is not the layout that was saved, and the size belongs with the
+profile whose layout it frames.
+
+### D122. Hint mode on `secondary-j`, over everything that can be pressed (accepted)
+
+The owner asked on 2026-12-20 that hint mode start from a chord rather
+than the bare `f`, and label everything on screen: each visible space,
+room, member and so on. The chord was chosen with the owner the same
+day. This amends D119's table and the hint mode of
+[ui-and-keyboard.md](ui-and-keyboard.md#hint-mode).
+
+- **The chord.** `secondary-j` (`ctrl-j`, `cmd-j` on macOS; "jump",
+  after Emacs's ace-jump) starts hint mode in every preset's place of
+  `f`, in the `kyubi` preset from anywhere, text included. The bare `f`
+  and `shift-f` leave the `kyubi` preset. `ctrl-space` was weighed and
+  left: it switches the input method on all three systems, and KT-20
+  reserves it.
+- **One chord.** Typing a label's last letter with `shift` runs the
+  target's alternative (open in a split) where it has one, in place of
+  `shift-f`; elsewhere it runs the plain action.
+- **Targets: everything that can be pressed and is drawn.** Every
+  element that carries a role, a label and a press action (D25) and is
+  visible in the last frame is a target, so a new control gets a hint
+  with no further work: the space rail's spaces and buttons, the
+  navigator's account and space tabs, rooms and folds, tabs and tab
+  groups, docks' controls, the member list's members, timeline rows,
+  links and mentions inside messages, reactions, the composer, the title
+  bar's buttons, and the buttons of dialogs and settings. A target's
+  action is what a click on it does.
+- **Labels.** `keyboard.hint_alphabet`'s default widens from the home
+  row to the home and top rows, `asdfghjklqwertyuiop` (19 letters, 361
+  two-letter labels), since KT-4 gives every label of one screen the
+  same length. Assignment and narrowing stay the core's (KT-4 to KT-8,
+  KT-19).
+
+Reason: the owner's choice. A chord works from the composer, where the
+focus usually is; one modifier and a home-row key is the cheapest one
+free on every system; and labelling whatever can be pressed keeps hint
+mode and the accessibility contract describing the same set.

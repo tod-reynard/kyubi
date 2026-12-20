@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 30,
+  "protocol_version": 31,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -3371,7 +3371,7 @@ expression: schema
             "type": "string"
           },
           "target": {
-            "description": "The target: `group:<index.generation>` or\n`row:<panel>:msg:<row key>`.",
+            "description": "The target, by its `accessibility_id`: `kyubi.group.<index.generation>`\nfor a tab group, and for any other element that can be pressed the\nid it carries in the accessibility tree (protocol 31, D122).",
             "type": "string"
           }
         },

@@ -14,6 +14,7 @@ use gpui::{
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 
+use crate::a11y::Pressable as _;
 use crate::accounts::{self, navigator};
 use crate::actions::{self, RegionArg, Side, Towards};
 use crate::assets::{Icon, MONO, icon};
@@ -559,13 +560,15 @@ impl Render for Palette {
                         .aria_position_in_set(row + 1)
                         .aria_size_of_set(shown)
                         .when_some(keys.clone(), StatefulInteractiveElement::aria_keyshortcuts)
-                        .accessibility_id(entry.accessibility_id())
                         // A click runs the entry as enter does: the palette
                         // closes and the action is dispatched.
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.selected = row;
-                            this.confirm(window, cx);
-                        }))
+                        .pressable(
+                            entry.accessibility_id(),
+                            cx.listener(move |this, _, window, cx| {
+                                this.selected = row;
+                                this.confirm(window, cx);
+                            }),
+                        )
                         // So does the accessibility Click (UIA SelectionItem
                         // Select on an unselected entry, AT-SPI `click`).
                         // Without a handler of its own GPUI turns it into a

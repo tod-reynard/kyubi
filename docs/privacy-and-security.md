@@ -3182,7 +3182,14 @@ is proposed:*
   IDs and fields this build does not read included, in the file until it
   is closed. Reads, writes and renames run off the UI thread through one
   writer, and their log lines carry outcomes and counts only. Nothing of
-  the file leaves the machine.
+  the file leaves the machine. Since 2026-12-20 (D121) each profile's
+  entry also holds its window's state (windowed, maximized or full
+  screen), its restored position and size in logical pixels, and the
+  uuid the operating system reports for the display it was on. These
+  stay in the sealed file: no log line, span or error carries a
+  coordinate, a size or a display's name or uuid; the one line about
+  them, `layout.window_placed`, carries the state's name and whether the
+  window had to be moved onto a display.
 - **Tests** check that a second save writes a fresh nonce, and that
   neither the homeserver, the label nor the `acct-` prefix appears in
   `accounts.enc`.

@@ -25,7 +25,7 @@ use kyubi_matrix::account::crypto::{
 };
 
 use super::{AccountCrypto, CryptoMark, FLOW_ACTIONS, FlowRow, VERIFICATION_VIEW, actions};
-use crate::a11y;
+use crate::a11y::Pressable as _;
 use crate::assets::{Icon, MONO, icon};
 use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::workspace::Workspace;
@@ -361,12 +361,7 @@ impl Workspace {
                     .aria_selected(selected)
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(count)
-                    .accessibility_id(part(p, &format!("flow.{k}")))
-                    .on_a11y_action(
-                        gpui::AccessibleAction::Click,
-                        a11y::select_handler(Some(p), Box::new(select.clone())),
-                    )
-                    .on_click(a11y::click_handler(Some(p), Box::new(select)))
+                    .selectable(part(p, &format!("flow.{k}")), Some(p), Box::new(select))
                     .flex()
                     .flex_col()
                     .gap(px(10.))

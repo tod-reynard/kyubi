@@ -743,6 +743,16 @@ impl Manager {
         rx
     }
 
+    /// Reads the windows' saved layouts as [`Self::load_window_layouts`]
+    /// does, on the calling thread: what a start reads before its window
+    /// opens, so that the window opens at its profile's saved bounds
+    /// (D121). Blocking, but brief: the registry and one small file are
+    /// read and opened under the state key, which is already in memory, and
+    /// no write can be queued before the window exists.
+    pub fn read_window_layouts(&self) -> WindowsRead {
+        self.windows.read(&self.shared.book)
+    }
+
     /// Seals `plaintext` under the state key and writes it as the windows'
     /// saved layouts, after every operation queued before it; answers
     /// whether it was written. Of consecutive writes only the latest is

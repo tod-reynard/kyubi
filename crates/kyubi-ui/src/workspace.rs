@@ -35,7 +35,7 @@ use kyubi_matrix::account::actor::{AccountState, Command, Tab};
 use kyubi_matrix::account::manager::{AddFailure, PasswordLogin};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState};
 
-use crate::a11y;
+use crate::a11y::Pressable as _;
 use crate::accounts::navigator as nav_actions;
 use crate::accounts::{
     self, AccountModel, AccountsGlobal, Marker, Reader, Text, composer, pooled_row,
@@ -78,6 +78,8 @@ mod golden_tests;
 #[cfg(test)]
 mod guard_tests;
 mod held_keys;
+#[cfg(test)]
+mod hint_tests;
 mod hints;
 mod history;
 mod identity;
@@ -143,6 +145,8 @@ mod verification_tests;
 mod view_tests;
 #[cfg(test)]
 mod walk_tests;
+pub(crate) mod window_geometry;
+mod window_place;
 
 pub use account_manager::manager_actions as account_manager_actions;
 pub use account_manager::rename_actions as device_rename_actions;
@@ -417,9 +421,18 @@ impl Workspace {
         // workspace is gone before kyubi quits then.
         let quit = cx.on_app_quit(|this: &mut Self, cx| this.save_at_quit(cx));
         let closing = cx.entity().downgrade();
-        window.on_window_should_close(cx, move |_, cx| {
-            let _saved = closing.update(cx, |this, cx| this.save_now(cx));
+        window.on_window_should_close(cx, move |window, cx| {
+            let _saved = closing.update(cx, |this, cx| {
+                this.see_window(window, cx);
+                this.save_now(cx)
+            });
             true
+        });
+        // The window's size, place and state are saved as the layout is
+        // (D121): a move, a resize, a maximize or a restore schedules a
+        // save, which reads them once they have settled.
+        let moved = cx.observe_window_bounds(window, |this: &mut Self, _, cx| {
+            this.window_bounds_changed(cx);
         });
         let mut this = Self {
             layout,
@@ -486,7 +499,7 @@ impl Workspace {
             title: None,
             window: window.window_handle().window_id(),
             session: session::SessionUi::default(),
-            _subscriptions: vec![appearance, dnd_end, keystrokes, quit],
+            _subscriptions: vec![appearance, dnd_end, keystrokes, quit, moved],
         };
         threads::register_host(window, cx.entity().downgrade(), cx);
         this.apply_appearance(window, cx);
@@ -796,15 +809,21 @@ impl Workspace {
     /// account's state and user ID follow once its keys were read; each
     /// account's actor starts after its own delay, and its handle takes
     /// commands from the start. The listing counts as a login in flight
-    /// until the keys were read.
-    pub(crate) fn restore_accounts(&mut self, cx: &mut Context<'_, Self>) {
+    /// until the keys were read. `read` is the windows' saved layouts as a
+    /// start read them before the window opened (D121); without it they
+    /// are read beside the listing.
+    pub(crate) fn restore_accounts(
+        &mut self,
+        read: Option<kyubi_matrix::account::manager::WindowsRead>,
+        cx: &mut Context<'_, Self>,
+    ) {
         let Some(manager) = cx.try_global::<AccountsGlobal>().map(|g| Arc::clone(&g.0)) else {
             return;
         };
         let listing = manager.restore_listing();
-        // Read beside the listing, so the window's layout is restored in
-        // the turn the accounts are known (D110).
-        let layouts = manager.load_window_layouts();
+        // Read beside the listing, unless read already, so the window's
+        // layout is restored in the turn the accounts are known (D110).
+        let layouts = read.is_none().then(|| manager.load_window_layouts());
         let window = self.window;
         self.pending_logins += 1;
         cx.notify();
@@ -812,9 +831,12 @@ impl Workspace {
             // No answer is no listing, not an empty registry: nothing of
             // the saved layout is restored or saved in this run.
             let rows = listing.rows.await.ok();
-            let read = layouts
-                .await
-                .unwrap_or(kyubi_matrix::account::manager::WindowsRead::Failed);
+            let failed = kyubi_matrix::account::manager::WindowsRead::Failed;
+            let read = match (read, layouts) {
+                (Some(read), _) => read,
+                (None, Some(layouts)) => layouts.await.unwrap_or(failed),
+                (None, None) => failed,
+            };
             let read = rows.is_some().then_some(read);
             let listed = rows.is_some();
             let drained = this.update(cx, |this, cx| {
@@ -2390,7 +2412,7 @@ impl Workspace {
             .accessibility_id(format!("kyubi.group.{group_name}"))
             .key_context("TabGroup")
             .relative()
-            .child(self.hint_target(hints::HintAction::Group(id)))
+            .child(self.group_target(id))
             .flex()
             .flex_col()
             .size_full()
@@ -2481,6 +2503,10 @@ impl Workspace {
                         .unwrap_or_default(),
                 )
                 .track_focus(&handle)
+                // Where a completed hint inside the panel focuses it, as a
+                // press there does (D122).
+                .relative()
+                .child(self.panel_area(panel))
                 .flex()
                 .flex_col()
                 // The navigator, a timeline and the members run to the
@@ -2639,7 +2665,6 @@ impl Workspace {
             .id(SharedString::from(format!("start-accounts-{p}")))
             .role(Role::Button)
             .aria_label("Open accounts")
-            .accessibility_id(format!("kyubi.panel.start.{p}.accounts"))
             .when_some(
                 self.frame_keys.start_accounts(p),
                 StatefulInteractiveElement::aria_keyshortcuts,
@@ -2654,9 +2679,12 @@ impl Workspace {
             .hover(|d| d.border_color(self.tokens.border))
             .cursor_pointer()
             .font_weight(gpui::FontWeight::SEMIBOLD)
-            .on_click(|_, window, cx| {
-                window.dispatch_action(Box::new(actions::OpenAccountManager), cx);
-            })
+            .pressable(
+                format!("kyubi.panel.start.{p}.accounts"),
+                |_, window, cx| {
+                    window.dispatch_action(Box::new(actions::OpenAccountManager), cx);
+                },
+            )
             .child("Open accounts")
             .into_any_element()
     }
@@ -2803,10 +2831,6 @@ impl Workspace {
                         .aria_selected(chosen)
                         .aria_position_in_set(place + 1)
                         .aria_size_of_set(live.len())
-                        .accessibility_id(format!(
-                            "kyubi.panel.account_manager.{p}.entry.{}",
-                            i + 1
-                        ))
                         .flex()
                         .flex_row()
                         .items_center()
@@ -2815,14 +2839,10 @@ impl Workspace {
                         .py(gpui::px(6.))
                         .rounded(crate::theme::RADIUS_CONTROL)
                         .when(chosen, |d| d.bg(t.selection))
-                        .on_a11y_action(
-                            gpui::AccessibleAction::Click,
-                            a11y::select_handler(
-                                Some(p),
-                                Box::new(account_manager::manager_actions::Select {
-                                    account: i + 1,
-                                }),
-                            ),
+                        .selectable(
+                            format!("kyubi.panel.account_manager.{p}.entry.{}", i + 1),
+                            Some(p),
+                            Box::new(account_manager::manager_actions::Select { account: i + 1 }),
                         )
                         .child(self.account_avatar(i, 28.))
                         .child(
@@ -3004,7 +3024,7 @@ impl Render for Workspace {
         self.reconcile_log(window, cx);
         self.update_receipts(window, cx);
         self.update_title(window);
-        self.hints.begin_frame();
+        self.hints.begin_frame(window, cx);
         self.update_announcer(cx);
         self.read_frame_keys(window, cx);
         self.list_keys = self.read_list_keys(window);

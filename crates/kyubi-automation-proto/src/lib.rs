@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 30;
+pub const PROTOCOL_VERSION: u32 = 31;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -330,8 +330,9 @@ pub struct NotificationsSnapshot {
 pub struct HintSnapshot {
     /// The label's letters.
     pub label: String,
-    /// The target: `group:<index.generation>` or
-    /// `row:<panel>:msg:<row key>`.
+    /// The target, by its `accessibility_id`: `kyubi.group.<index.generation>`
+    /// for a tab group, and for any other element that can be pressed the
+    /// id it carries in the accessibility tree (protocol 31, D122).
     pub target: String,
 }
 

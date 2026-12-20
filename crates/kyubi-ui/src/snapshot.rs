@@ -63,8 +63,9 @@ pub struct NotificationsSnap {
 pub struct HintSnap {
     /// The label's letters.
     pub label: String,
-    /// The target: `group:<index.generation>` or
-    /// `row:<panel>:msg:<row key>`.
+    /// The target, by its `accessibility_id`: `kyubi.group.<index.generation>`
+    /// for a tab group, and for any other element that can be pressed the
+    /// id it carries in the accessibility tree (D122).
     pub target: String,
 }
 

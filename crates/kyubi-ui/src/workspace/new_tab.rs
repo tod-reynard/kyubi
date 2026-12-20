@@ -28,6 +28,7 @@ use kyubi_core::layout::{ContextKey, NodeView, OpenKind, PanelFacts, PanelId, Re
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::{PanelKind, Workspace};
+use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::actions;
 use crate::palette::fold;
@@ -429,10 +430,12 @@ impl Workspace {
                     .aria_selected(is_selected)
                     .aria_position_in_set(row + 1)
                     .aria_size_of_set(count)
-                    .accessibility_id(format!("kyubi.panel.new_tab.{p}.item.{item}"))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.new_tab_pick(panel, offer, window, cx);
-                    }))
+                    .pressable(
+                        format!("kyubi.panel.new_tab.{p}.item.{item}"),
+                        cx.listener(move |this, _, window, cx| {
+                            this.new_tab_pick(panel, offer, window, cx);
+                        }),
+                    )
                     // The accessibility Click chooses it as enter does,
                     // without hit-testing the last frame (as the palette's
                     // entries do).

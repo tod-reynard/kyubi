@@ -9,9 +9,9 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, px, transparent_black, uniform_list,
+    AnyElement, App, Context, Focusable as _, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px, transparent_black, uniform_list,
 };
 use gpui_base::input::Input;
 use gpui_component::tooltip::Tooltip;
@@ -25,7 +25,7 @@ use super::add_account::actions as add_account;
 use super::identity::Element;
 use super::navigator::NavRow;
 use super::{PanelKind, Workspace, labels, notifier};
-use crate::a11y;
+use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, navigator};
 use crate::actions;
 use crate::actions::panel::What;
@@ -107,7 +107,7 @@ impl Workspace {
                             .bg(t.surface)
                             .child(self.render_tree_head(p))
                             .children(self.render_verify_banner(p))
-                            .children(self.render_nav_filter(p))
+                            .children(self.render_nav_filter(p, cx))
                             .child(self.render_tree(p, &label, cx))
                             .children(self.render_on_screen(p))
                             .children(self.render_navigator_report(p)),
@@ -239,7 +239,6 @@ impl Workspace {
             .role(Role::Tab)
             .aria_label(label)
             .aria_selected(selected)
-            .accessibility_id(format!("kyubi.panel.navigator.{p}.account.{}", i + 1))
             .when_some(
                 self.frame_keys.rail(p, i + 1),
                 gpui::StatefulInteractiveElement::aria_keyshortcuts,
@@ -248,7 +247,10 @@ impl Workspace {
                 gpui::AccessibleAction::Click,
                 a11y::select_handler(Some(p), Box::new(browse.clone())),
             )
-            .on_click(a11y::click_handler(None, Box::new(browse)))
+            .pressable(
+                format!("kyubi.panel.navigator.{p}.account.{}", i + 1),
+                a11y::click_handler(None, Box::new(browse)),
+            )
             .tooltip(tip(said))
             .cursor_pointer()
             .relative()
@@ -483,12 +485,14 @@ impl Workspace {
             .role(Role::Tab)
             .aria_label(name.to_owned())
             .aria_selected(selected)
-            .accessibility_id(format!("kyubi.panel.navigator.{p}.tab.{key}"))
             .on_a11y_action(
                 gpui::AccessibleAction::Click,
                 a11y::select_handler(Some(p), Box::new(show.clone())),
             )
-            .on_click(a11y::click_handler(None, Box::new(show)))
+            .pressable(
+                format!("kyubi.panel.navigator.{p}.tab.{key}"),
+                a11y::click_handler(None, Box::new(show)),
+            )
             .tooltip(tip(name.to_owned()))
             .cursor_pointer()
             .relative()
@@ -595,12 +599,18 @@ impl Workspace {
     }
 
     /// The filter field, with the key that reaches it.
-    fn render_nav_filter(&self, p: u64) -> Option<AnyElement> {
+    fn render_nav_filter(&self, p: u64, cx: &App) -> Option<AnyElement> {
         let t = &self.tokens;
         let filter = self.navigator.filter.as_ref()?;
+        let focus = filter.input.read(cx).focus_handle(cx);
         Some(
             div()
                 .key_context("NavigatorFilter")
+                .relative()
+                .child(a11y::field_target(
+                    format!("kyubi.panel.navigator.{p}.filter"),
+                    focus,
+                ))
                 .flex_none()
                 .mx(px(8.))
                 .mt(px(8.))
@@ -798,22 +808,36 @@ impl Workspace {
             .aria_position_in_set(i + 1)
             .aria_size_of_set(count)
             .when(space, |d| d.aria_expanded(row.open))
-            .accessibility_id(format!("kyubi.panel.navigator.{p}.entry.{place}"))
             .on_a11y_action(
                 gpui::AccessibleAction::Click,
                 a11y::select_handler(Some(p), Box::new(select.clone())),
             )
-            // A click shows the room as a preview, as `p` does, and a
-            // second keeps it, as `shift-enter` does (D99). A subspace
-            // folds at once.
-            .on_click(move |event, window, cx| {
-                window.dispatch_action(Box::new(select.clone()), cx);
+            .map(|entry| {
+                let id = format!("kyubi.panel.navigator.{p}.entry.{place}");
+                let pick = select.clone();
+                // A click shows the room as a preview, as `p` does, and a
+                // second keeps it, as `shift-enter` does (D99). A subspace
+                // folds at once.
+                let click = move |event: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
+                    window.dispatch_action(Box::new(pick.clone()), cx);
+                    if space {
+                        window.dispatch_action(Box::new(navigator::ToggleFold), cx);
+                    } else if event.click_count() > 1 {
+                        window.dispatch_action(Box::new(navigator::OpenTab), cx);
+                    } else {
+                        window.dispatch_action(Box::new(navigator::Preview), cx);
+                    }
+                };
                 if space {
-                    window.dispatch_action(Box::new(navigator::ToggleFold), cx);
-                } else if event.click_count() > 1 {
-                    window.dispatch_action(Box::new(navigator::OpenTab), cx);
+                    entry.pressable(id, click)
                 } else {
-                    window.dispatch_action(Box::new(navigator::Preview), cx);
+                    // A room opens in a split right of the target, as `v`
+                    // does: hint mode's label finished with `shift` (D122).
+                    let pick = select.clone();
+                    entry.pressable_or_split(id, click, move |window, cx| {
+                        window.dispatch_action(Box::new(pick.clone()), cx);
+                        window.dispatch_action(Box::new(navigator::OpenRight), cx);
+                    })
                 }
             })
             // Focus stays on the panel while j and k move the selection, so
@@ -943,11 +967,10 @@ impl Workspace {
         self.draggable(row, What::Panel(raw), name.clone())
             .role(Role::Button)
             .aria_label(self.marked_title(panel))
-            .accessibility_id(format!("kyubi.panel.navigator.{p}.shown.{raw}"))
-            .on_click(a11y::click_handler(
-                None,
-                Box::new(actions::ActivatePanel { panel: raw }),
-            ))
+            .pressable(
+                format!("kyubi.panel.navigator.{p}.shown.{raw}"),
+                a11y::click_handler(None, Box::new(actions::ActivatePanel { panel: raw })),
+            )
             .cursor_pointer()
             .flex_none()
             .h(scaled(25.))

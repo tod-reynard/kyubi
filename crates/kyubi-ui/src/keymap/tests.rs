@@ -515,3 +515,41 @@ fn secondary_t_opens_a_new_tab_in_the_kyubi_preset() {
         assert_eq!(contexts, expected, "{preset:?}");
     }
 }
+
+/// `secondary-j` starts hint mode in every preset, in text too, with
+/// gpui-base's and gpui-component's bindings in place, and in hint mode's
+/// own overlay, where it starts again; the bare `f` and `shift-f` are the
+/// vim-like preset's alone (D122).
+#[gpui::test]
+fn secondary_j_starts_hint_mode_in_every_preset(cx: &mut TestAppContext) {
+    use crate::workspace::hint_actions as hint;
+    for preset in PRESETS {
+        cx.update(|cx| {
+            cx.clear_key_bindings();
+            gpui_component::init(cx);
+            bind_preset(cx, preset);
+            for stack in [
+                &["Workspace", "TabGroup", "Timeline", "Composer", "Input"][..],
+                &["Workspace", "TabGroup", "Navigator"][..],
+                &["Workspace", "HintMode"][..],
+            ] {
+                assert!(
+                    runs(cx, stack, "secondary-j", &hint::Start),
+                    "{preset:?}: {stack:?}"
+                );
+            }
+        });
+        let bare: Vec<(&str, &str)> = defaults(preset)
+            .iter()
+            .filter(|d| d.keystrokes == "f" || d.keystrokes == "shift-f")
+            .filter(|d| d.action.name().starts_with("hint::"))
+            .map(|d| (d.keystrokes, d.action.name()))
+            .collect();
+        let expected: &[(&str, &str)] = if preset == KeymapPreset::VimLike {
+            &[("f", "hint::Start"), ("shift-f", "hint::StartSplit")]
+        } else {
+            &[]
+        };
+        assert_eq!(bare, expected, "{preset:?}");
+    }
+}

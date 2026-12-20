@@ -58,6 +58,7 @@ use super::send_as::{PendingSend, SEND_WAITS};
 use super::status::StatusLine;
 use super::timeline_view::RowFrame;
 use super::{PanelKind, Workspace, move_in};
+use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{ModelSnap, RowSnap, SendAsSnap, ThreadEntrySnap};
@@ -2216,7 +2217,12 @@ impl Workspace {
                         .child("Replying in thread as")
                         .child(self.marker(&model.marker, model.drawn_name(), true)),
                 )
-                .child(self.hinted_input(model, room, state, cx))
+                .child(self.hinted_input(
+                    model,
+                    (room, format!("kyubi.panel.{THREAD_VIEW}.{p}.composer")),
+                    state,
+                    cx,
+                ))
         });
         div()
             .flex()
@@ -2435,16 +2441,10 @@ impl Workspace {
                     .aria_selected(is_selected)
                     .aria_position_in_set(at + 1)
                     .aria_size_of_set(count)
-                    .accessibility_id(format!(
-                        "kyubi.panel.{THREAD_LIST_VIEW}.{p}.entry.{}",
-                        e.thread.0
-                    ))
-                    .on_a11y_action(
-                        gpui::AccessibleAction::Click,
-                        crate::a11y::select_handler(
-                            Some(p),
-                            Box::new(actions::Select { thread: e.thread.0 }),
-                        ),
+                    .selectable(
+                        format!("kyubi.panel.{THREAD_LIST_VIEW}.{p}.entry.{}", e.thread.0),
+                        Some(p),
+                        Box::new(actions::Select { thread: e.thread.0 }),
                     )
                     .flex()
                     .flex_row()

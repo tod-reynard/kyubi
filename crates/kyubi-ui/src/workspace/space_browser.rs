@@ -66,6 +66,7 @@ use kyubi_matrix::account::spaces::{
 
 use super::space_edit::EditUi;
 use super::{PanelKind, Workspace, move_in};
+use crate::a11y::Pressable as _;
 use crate::accounts::{Marker, Reader, Text};
 use crate::features::ModulesGlobal;
 use crate::snapshot::{LeaveRoomSnap, ModelSnap, SpaceEntrySnap, SpaceLeaveSnap, SpacePreviewSnap};
@@ -2105,19 +2106,16 @@ impl Workspace {
                     // A row shown in place adds the number its
                     // expansion pages under, which does not move when
                     // rows above it change.
-                    .accessibility_id(match list {
-                        None => format!("kyubi.panel.space_browser.{p}.entry.{k}"),
-                        Some(list) => {
-                            format!("kyubi.panel.space_browser.{p}.entry.{k}.{list}")
-                        }
-                    })
                     .when(selected, StatefulInteractiveElement::aria_active_descendant)
-                    .on_a11y_action(
-                        gpui::AccessibleAction::Click,
-                        crate::a11y::select_handler(
-                            Some(p),
-                            Box::new(actions::Select { entry: k, list }),
-                        ),
+                    .selectable(
+                        match list {
+                            None => format!("kyubi.panel.space_browser.{p}.entry.{k}"),
+                            Some(list) => {
+                                format!("kyubi.panel.space_browser.{p}.entry.{k}.{list}")
+                            }
+                        },
+                        Some(p),
+                        Box::new(actions::Select { entry: k, list }),
                     )
                     .px_1()
                     .pl(gpui::px(4.0 + 16.0 * indent))
@@ -2217,13 +2215,10 @@ impl Workspace {
                         .aria_selected(selected)
                         .aria_position_in_set(i + 1)
                         .aria_size_of_set(size)
-                        .accessibility_id(format!("kyubi.panel.space_browser.{p}.leave.{k}"))
-                        .on_a11y_action(
-                            gpui::AccessibleAction::Click,
-                            crate::a11y::select_handler(
-                                Some(p),
-                                Box::new(actions::SelectLeaveRoom { room: k }),
-                            ),
+                        .selectable(
+                            format!("kyubi.panel.space_browser.{p}.leave.{k}"),
+                            Some(p),
+                            Box::new(actions::SelectLeaveRoom { room: k }),
                         )
                         .px_1()
                         .when(selected, |d| d.bg(t.selection))

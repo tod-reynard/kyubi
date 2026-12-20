@@ -44,6 +44,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, TimelineRow};
 
 use super::row_actions::{Act, UNDECRYPTABLE_TEXT};
 use super::{PanelKind, Workspace, move_in};
+use crate::a11y::Pressable as _;
 use crate::snapshot::{PinnedEntrySnap, PinnedSnap};
 
 /// The ID of the module whose resolution enables the list and the actions.
@@ -447,13 +448,10 @@ impl Workspace {
                     .aria_selected(selected)
                     .aria_position_in_set(at + 1)
                     .aria_size_of_set(count)
-                    .accessibility_id(format!("kyubi.panel.timeline.{p}.pinned.entry.{}", r.key.0))
-                    .on_a11y_action(
-                        gpui::AccessibleAction::Click,
-                        crate::a11y::select_handler(
-                            Some(p),
-                            Box::new(actions::SelectPinned { entry: r.key.0 }),
-                        ),
+                    .selectable(
+                        format!("kyubi.panel.timeline.{p}.pinned.entry.{}", r.key.0),
+                        Some(p),
+                        Box::new(actions::SelectPinned { entry: r.key.0 }),
                     )
                     .flex()
                     .flex_row()

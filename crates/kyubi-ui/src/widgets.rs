@@ -24,6 +24,7 @@ use gpui::{
 };
 use kyubi_feature_api::widgets::{ButtonAction, Choice, WidgetKit};
 
+use crate::a11y::Pressable as _;
 use crate::assets::MONO;
 use crate::theme::{RADIUS_CONTROL, Tokens, scaled};
 
@@ -184,7 +185,6 @@ impl WidgetKit for RowKit {
             .id(self.id(&format!("button-{part}")))
             .role(gpui::Role::Button)
             .aria_label(label.clone())
-            .accessibility_id(self.a11y(part))
             .flex_none()
             .px(px(10.))
             .py(px(3.))
@@ -196,10 +196,13 @@ impl WidgetKit for RowKit {
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .hover(move |s| s.border_color(tokens.border))
             .cursor_pointer()
-            .on_click(move |_, window: &mut Window, cx: &mut App| {
-                cx.stop_propagation();
-                dispatch(&action, window, cx);
-            })
+            .pressable(
+                self.a11y(part),
+                move |_, window: &mut Window, cx: &mut App| {
+                    cx.stop_propagation();
+                    dispatch(&action, window, cx);
+                },
+            )
             .child(label)
             .into_any_element()
     }
@@ -237,7 +240,7 @@ impl WidgetKit for RowKit {
                 gpui::Role::ListItem
             })
             .aria_label(label)
-            .accessibility_id(self.a11y(part))
+            .when(action.is_none(), |d| d.accessibility_id(self.a11y(part)))
             .relative()
             .w_full()
             .overflow_hidden()
@@ -248,10 +251,13 @@ impl WidgetKit for RowKit {
             .when_some(action, |d, action| {
                 d.cursor_pointer()
                     .hover(move |d| d.border_color(hover))
-                    .on_click(move |_, window: &mut Window, cx: &mut App| {
-                        cx.stop_propagation();
-                        dispatch(&action, window, cx);
-                    })
+                    .pressable(
+                        self.a11y(part),
+                        move |_, window: &mut Window, cx: &mut App| {
+                            cx.stop_propagation();
+                            dispatch(&action, window, cx);
+                        },
+                    )
             })
             .children(share.map(|share| {
                 div()

@@ -38,6 +38,11 @@ jsonschema = { version = "0.63.2", default-features = false }
 [workspace]
 members = ["."]
 
+# A file a target includes may hold Kani harnesses under `cfg(kani)`, as
+# `session_file`'s `window_place` does; the root workspace declares it too.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
 [[bin]]
 name = "matrix_uri"
 path = "fuzz_targets/matrix_uri.rs"

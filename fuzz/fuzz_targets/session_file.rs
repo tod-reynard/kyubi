@@ -12,7 +12,10 @@
 //! the other profiles' entries kept (their values compared by key, as a
 //! float may move by its last bit); and that each loaded workspace
 //! describes itself, goes back to the file form, and is written as a file
-//! that parses to that form.
+//! that parses to that form, the window's geometry with it (D121). A
+//! window's saved geometry is placed among two displays by kyubi-ui's
+//! `window_place`, also included: kept as saved, or moved within the main
+//! display and no larger than it.
 
 #![no_main]
 
@@ -23,6 +26,8 @@ use libfuzzer_sys::fuzz_target;
 
 #[path = "../../crates/kyubi-ui/src/workspace/session_file.rs"]
 mod session_file;
+#[path = "../../crates/kyubi-ui/src/workspace/window_place.rs"]
+mod window_place;
 
 use session_file::{
     Contexts, LinksFile, Loaded, NodeFile, NodePath, OtherWindows, PanelFile, RegionFile,
@@ -119,8 +124,66 @@ fn fallback() -> kyubi_core::layout::LayoutDesc {
         focus: NodePath(RegionName::Centre, Vec::new()),
         mru: None,
         navigator: Vec::new(),
+        window: None,
     };
     session_file::to_desc(&start, &mut Views).0
+}
+
+/// Whether `inner` lies wholly within `outer`.
+fn within(outer: window_place::Rect, inner: window_place::Rect) -> bool {
+    let right = |r: window_place::Rect| i64::from(r.x) + i64::from(r.width);
+    let bottom = |r: window_place::Rect| i64::from(r.y) + i64::from(r.height);
+    inner.x >= outer.x
+        && inner.y >= outer.y
+        && right(inner) <= right(outer)
+        && bottom(inner) <= bottom(outer)
+}
+
+/// Where a window of the saved geometry `g` opens among two displays, for
+/// each main and named display (D121): its saved bounds kept, or moved to
+/// lie within the main display, no larger than it or than they were.
+fn placed_within_a_display(g: &session_file::GeometryFile) {
+    use window_place::{Grab, Rect, place};
+    let saved = Rect {
+        x: g.x,
+        y: g.y,
+        width: g.width,
+        height: g.height,
+    };
+    let displays = [
+        Rect {
+            x: 0,
+            y: 0,
+            width: 1600,
+            height: 900,
+        },
+        Rect {
+            x: 1600,
+            y: -200,
+            width: 1280,
+            height: 1000,
+        },
+    ];
+    let grab = Grab {
+        width: 120,
+        height: 36,
+    };
+    for main in 0..3 {
+        for named in [None, Some(0), Some(1), Some(5)] {
+            let Some(p) = place(saved, &displays, main, named, grab) else {
+                assert!(saved.width < grab.width || saved.height < grab.height);
+                continue;
+            };
+            let on = displays[p.display];
+            if p.moved {
+                assert_eq!(p.display, if main < displays.len() { main } else { 0 });
+                assert!(within(on, p.rect), "a moved window lies within its display");
+                assert!(p.rect.width <= saved.width && p.rect.height <= saved.height);
+            } else {
+                assert_eq!(p.rect, saved, "a kept window keeps its bounds");
+            }
+        }
+    }
 }
 
 /// `w` with the value of every field it does not read made null: what a
@@ -189,8 +252,13 @@ fuzz_target!(|data: &[u8]| {
     let described = layout
         .describe()
         .expect("a loaded workspace describes itself");
-    let written = session_file::to_file(&described, first.profile.clone(), &mut Views)
+    let mut written = session_file::to_file(&described, first.profile.clone(), &mut Views)
         .expect("a description goes to the file form");
+    // The window's geometry is the shell's, beside the layout (D121).
+    written.window.clone_from(&first.window);
+    if let Some(geometry) = &first.window {
+        placed_within_a_display(geometry);
+    }
     let bytes = session_file::write_profile(&written, &others).expect("a window is written");
     let (read, _) = session_file::parse_profile(&bytes, None).expect("the written file parses");
     assert_eq!(read.as_ref(), Some(&written), "and reads back as written");

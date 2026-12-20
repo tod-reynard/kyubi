@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, Context, Div, FontWeight, HighlightStyle, Hsla,
+    Action, AnyElement, App, Context, Div, Focusable as _, FontWeight, HighlightStyle, Hsla,
     InteractiveElement as _, IntoElement as _, ParentElement as _, Role, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, StyledText, Window, container_query, div, list,
     px, relative,
@@ -33,8 +33,8 @@ use kyubi_matrix::account::rows::{
 
 use super::identity::Element;
 use super::navigator_view::tip;
-use super::{DrawnRows, Workspace, hints, labels, row_actions, send_as, send_status, thread_rows};
-use crate::a11y;
+use super::{DrawnRows, Workspace, labels, row_actions, send_as, send_status, thread_rows};
+use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, Reader, Text, composer};
 use crate::actions;
 use crate::actions::panel::What;
@@ -454,14 +454,16 @@ impl Workspace {
                 .id(SharedString::from(format!("timeline-threads-{p}")))
                 .role(Role::Button)
                 .aria_label("Threads")
-                .accessibility_id(format!("kyubi.panel.timeline.{p}.threads"))
                 .tooltip(tip("Threads"))
-                .on_click(move |_, window, cx| {
-                    window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
-                    if let Ok(open) = cx.build_action(OPEN_THREADS, None) {
-                        window.dispatch_action(open, cx);
-                    }
-                })
+                .pressable(
+                    format!("kyubi.panel.timeline.{p}.threads"),
+                    move |_, window, cx| {
+                        window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
+                        if let Ok(open) = cx.build_action(OPEN_THREADS, None) {
+                            window.dispatch_action(open, cx);
+                        }
+                    },
+                )
                 .cursor_pointer()
                 .flex_none()
                 .size(px(26.))
@@ -519,18 +521,21 @@ impl Workspace {
     /// smaller and fainter than any other text, so it is never taken for a
     /// draft, and on a second line in a narrow panel, where the input's own
     /// placeholder would cut off the room. The hint has no role, so it is
-    /// not in the accessibility tree.
+    /// not in the accessibility tree. `id` is the input's
+    /// `accessibility_id`, which hint mode names its target by (D122).
     pub(super) fn hinted_input(
         &self,
         model: &AccountModel,
-        room: RoomKey,
+        (room, id): (RoomKey, String),
         state: &gpui::Entity<TextareaState>,
         cx: &App,
     ) -> Div {
         let empty = state.read(cx).value().is_empty();
+        let focus = state.read(cx).focus_handle(cx);
         div()
             .relative()
             .child(Textarea::new(state))
+            .child(a11y::field_target(id, focus))
             .when(empty, |d| {
                 d.child(
                     div()
@@ -735,9 +740,11 @@ impl Workspace {
                 .id(SharedString::from(format!("composer-{name}-{p}")))
                 .role(Role::Button)
                 .aria_label(label)
-                .accessibility_id(format!("kyubi.panel.timeline.{p}.{name}"))
                 .tooltip(tip(label))
-                .on_click(click_all(p, then))
+                .pressable(
+                    format!("kyubi.panel.timeline.{p}.{name}"),
+                    click_all(p, then),
+                )
                 .cursor_pointer()
                 .flex_none()
                 .size(px(26.))
@@ -793,11 +800,16 @@ impl Workspace {
                             )
                             .children(self.crypto_marks(account, format!("composer-{p}-crypto")))
                             .child(
-                                self.hinted_input(model, room, state, cx)
-                                    .debug_selector(|| format!("composer-input-{p}"))
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(scaled(13.5)),
+                                self.hinted_input(
+                                    model,
+                                    (room, format!("kyubi.panel.timeline.{p}.composer")),
+                                    state,
+                                    cx,
+                                )
+                                .debug_selector(|| format!("composer-input-{p}"))
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(scaled(13.5)),
                             )
                             .child(button(
                                 "attach",
@@ -962,7 +974,6 @@ impl Workspace {
         below.extend(self.render_row_thread(p, r));
         below.extend(self.render_reactions(p, r));
         self.row_frame(frame, below)
-            .child(self.hint_target(hints::HintAction::Row(panel, r.key)))
             .when(
                 selected,
                 gpui::StatefulInteractiveElement::aria_active_descendant,
@@ -1080,12 +1091,7 @@ impl Workspace {
             .when_some(at, |d, (at, of)| {
                 d.aria_position_in_set(at + 1).aria_size_of_set(of)
             })
-            .accessibility_id(format!("kyubi.panel.{view}.{p}.row.{key}"))
-            .on_a11y_action(
-                gpui::AccessibleAction::Click,
-                a11y::select_handler(Some(p), select.boxed_clone()),
-            )
-            .on_click(a11y::click_handler(Some(p), select))
+            .selectable(format!("kyubi.panel.{view}.{p}.row.{key}"), Some(p), select)
             .relative()
             .w_full()
             .px(px(10.))
@@ -1201,17 +1207,16 @@ impl Workspace {
                 .aria_toggled(own.into())
                 .aria_position_in_set(i + 1)
                 .aria_size_of_set(count)
-                .accessibility_id(format!(
-                    "kyubi.panel.timeline.{p}.row.{row}.reaction.{}",
-                    i + 1
-                ))
-                .on_click(click_all(
-                    p,
-                    vec![
-                        Box::new(accounts::SelectRow { row }),
-                        Box::new(accounts::React { key: key.clone() }),
-                    ],
-                ))
+                .pressable(
+                    format!("kyubi.panel.timeline.{p}.row.{row}.reaction.{}", i + 1),
+                    click_all(
+                        p,
+                        vec![
+                            Box::new(accounts::SelectRow { row }),
+                            Box::new(accounts::React { key: key.clone() }),
+                        ],
+                    ),
+                )
                 .cursor_pointer()
                 .h(px(21.))
                 .px(px(8.))
@@ -1305,15 +1310,17 @@ impl Workspace {
                 .role(Role::Button)
                 .aria_label(label)
                 .tooltip(tip(label))
-                .accessibility_id(format!("kyubi.panel.timeline.{p}.row.{row}.{name}"))
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
-                    window.dispatch_action(Box::new(accounts::SelectRow { row }), cx);
-                    if let Some(action) = act.action(cx) {
-                        window.dispatch_action(action, cx);
-                    }
-                })
+                .pressable(
+                    format!("kyubi.panel.timeline.{p}.row.{row}.{name}"),
+                    move |_, window, cx| {
+                        cx.stop_propagation();
+                        window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
+                        window.dispatch_action(Box::new(accounts::SelectRow { row }), cx);
+                        if let Some(action) = act.action(cx) {
+                            window.dispatch_action(action, cx);
+                        }
+                    },
+                )
                 .cursor_pointer()
                 .px(px(6.))
                 .py(px(2.))

@@ -56,14 +56,17 @@ use tokio::sync::oneshot;
 
 use super::layouts::{self, Preset};
 use super::session_file::{
-    self, Contexts, Extra, Id, Loaded, NavFile, NodeFile, OtherWindows, PanelFile, PanelPath,
-    ParseError, RegionName, RoleFile, Unparsed, WindowFile, WindowsFile, unavailable_facts,
+    self, Contexts, Extra, GeometryFile, Id, Loaded, NavFile, NodeFile, OtherWindows, PanelFile,
+    PanelPath, ParseError, RegionName, RoleFile, Unparsed, WindowFile, WindowsFile,
+    unavailable_facts,
 };
 use super::session_plan::{
     self, AccountIs, Held, PanelIn, Plan, Revive, RoomView, SPACE_BROWSER_VIEW, Saving,
     SavingAction, SavingEvent, TIMELINE_VIEW,
 };
-use super::{PanelKind, Workspace, focused, members, nav_tab, source, threads, verification};
+use super::{
+    PanelKind, Workspace, focused, members, nav_tab, source, threads, verification, window_geometry,
+};
 use crate::accounts::AccountsGlobal;
 use crate::views::ViewKind;
 
@@ -127,6 +130,14 @@ pub(super) struct SessionUi {
     nav_folds: HashMap<usize, Vec<Id>>,
     /// The browsing a restore read, until its account answers.
     browse: Option<SavedBrowse>,
+    /// The window's state and restored bounds a save writes (D121): what
+    /// its profile's entry held when the window opened, then what the
+    /// window was last seen with while it was shown.
+    pub(super) geometry: Option<GeometryFile>,
+    /// Whether the window keeps its geometry up to date: it opened
+    /// `Shown`. An automation window keeps the default size and writes the
+    /// saved geometry back as it was read (D121).
+    pub(super) tracks_window: bool,
 }
 
 /// The navigator's browsing as a restore read it (D118).
@@ -481,11 +492,64 @@ impl Workspace {
         if self.session.saving != Saving::On {
             return;
         }
-        // The task this replaces is dropped, and with it its timer.
+        let window = self.window;
+        // The task this replaces is dropped, and with it its timer. The
+        // window's geometry is read when the timer ends, once a move or a
+        // minimize has settled (D121).
         self.session.timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(DEBOUNCE).await;
+            let _seen = in_window(&this, window, cx, |this, window, cx| {
+                this.see_window(window, cx);
+            });
             let _saved = this.update(cx, Self::save_layout);
         }));
+    }
+
+    /// The window moved, was resized, or changed state (D121): a save is
+    /// due, which reads the window's geometry when it is made.
+    pub(super) fn window_bounds_changed(&mut self, cx: &mut Context<'_, Self>) {
+        self.save_soon(cx);
+    }
+
+    /// The window opened, `tracks` whether it keeps its geometry (it was
+    /// `Shown`), with `saved` the geometry its profile's entry held: what a
+    /// save writes until the window is seen (D121).
+    pub(crate) fn window_opened(&mut self, saved: Option<GeometryFile>, tracks: bool) {
+        self.session.geometry = saved;
+        self.session.tracks_window = tracks;
+    }
+
+    /// Reads the window's geometry for the next save (D121): kept only
+    /// while the window tracks it and is shown, so that a minimized window
+    /// saves the state it had before ([`session_plan::window_seen`]).
+    pub(super) fn see_window(&mut self, window: &Window, cx: &App) {
+        let (seen, visible) = window_geometry::read(window, cx);
+        self.window_seen(seen, visible);
+    }
+
+    /// Takes the window's geometry as it was read, `visible` whether the
+    /// window was shown then.
+    pub(super) fn window_seen(&mut self, seen: GeometryFile, visible: bool) {
+        self.session.geometry = session_plan::window_seen(
+            self.session.tracks_window,
+            visible,
+            seen,
+            self.session.geometry.take(),
+        );
+    }
+
+    /// Reads the window's geometry from outside its window, as the save
+    /// at quit must; nothing when the window is gone.
+    pub(super) fn see_window_from_app(&mut self, cx: &mut Context<'_, Self>) {
+        let window = self.window;
+        let Some(handle) = cx.windows().into_iter().find(|w| w.window_id() == window) else {
+            return;
+        };
+        if let Ok((seen, visible)) =
+            handle.update(cx, |_, window, cx| window_geometry::read(window, cx))
+        {
+            self.window_seen(seen, visible);
+        }
     }
 
     /// Carries out `plan` for the saved panel `file`: its facts, its
@@ -865,6 +929,7 @@ impl Workspace {
         let (panels, unnamed) = (naming.panels, naming.unnamed);
         self.mark_members(&mut window);
         window.navigator = self.nav_files();
+        window.window.clone_from(&self.session.geometry);
         let file = WindowsFile {
             version: session_file::VERSION,
             windows: vec![window],
@@ -955,6 +1020,13 @@ impl Workspace {
         let duplicates = others.duplicates();
         self.session.others = others;
         self.session.profile = profile;
+        // The window stays where it is, and a shown window's geometry is
+        // the other profile's from now on; a window that does not track
+        // its geometry writes back the other profile's as it was read
+        // (D121).
+        if !self.session.tracks_window {
+            self.session.geometry = next.as_ref().and_then(|w| w.window.clone());
+        }
         // The fields one profile's panels kept are not the other's, though
         // a view of one context per kind has the same key in both.
         self.session.extras.clear();
@@ -1031,12 +1103,14 @@ impl Workspace {
         Some(manager.save_window_layouts(bytes))
     }
 
-    /// The save at quit: the layout as it is, with the names at hand,
-    /// written before the app ends if GPUI waits long enough.
+    /// The save at quit: the layout as it is, with the names at hand and
+    /// the window's geometry read once more, written before the app ends
+    /// if GPUI waits long enough.
     pub(super) fn save_at_quit(
         &mut self,
         cx: &mut Context<'_, Self>,
     ) -> impl Future<Output = ()> + use<> {
+        self.see_window_from_app(cx);
         let written = self.save_now(cx);
         async move {
             if let Some(written) = written {
