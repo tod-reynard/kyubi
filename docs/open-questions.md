@@ -4058,12 +4058,8 @@ document in brackets at the end of an entry is the one that raised it.
   much of an ID's digest the seed carries: four bits each of relative
   lightness and chroma beside the hue's whole degree, 92,160 values
   (about 16.5 bits) where D106's seed had 360 (about 8.5); the mockup
-  takes a byte each, 23.6 million values. More values tell a guessed ID
-  from others more surely to whoever sees a seed: at 92,160 values over
-  an unkeyed BLAKE3, a seed picks an ID out of a known list of about
-  1,000 with about one false match in a hundred, so a seed is treated as
-  an identifier either way (never logged or shown); fewer levels place a
-  seed less finely between a hue's few lightnesses. The recommendation
+  takes a byte each, 23.6 million values. More levels place a seed more
+  finely between a hue's few lightnesses and chromas; the recommendation
   is four bits each, as specified. (b) The contrast floor of an added
   colour: on each of the four surfaces, the least contrast any anchor
   has there (the mockup's floor, which it takes on the background only).
@@ -4090,7 +4086,14 @@ document in brackets at the end of an entry is the one that raised it.
   those anchors in the theme or to read D117's rule as binding the added
   colours only; the recommendation is the latter, as specified, with the
   theme's anchors left to its author. [verification.md, architecture.md
-  D116 and D117]
+  D116 and D117] *Answered by the user, 2026-12-20
+  ([D120](architecture.md#decision-records)):* (a) the seed's width is
+  no privacy boundary, since the seed stays in the process and only the
+  palette colour drawn shows; it takes the digest bits the rule needs,
+  with the hue exactly as today, so four bits each as specified. (b)
+  each surface's weakest anchor. (c) the cap of 512 stays. (d) the built
+  rule for now: no frame on a lone centre group or in a dock. (e)
+  anchors are always kept, and the gap binds the added colours.
 
 ## Settled by a test or prototype
 

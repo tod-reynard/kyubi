@@ -851,7 +851,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       an accessible label or a `Debug` (UC-7); `Tokens::hashed` calls
       `identity_colour`; `group_frame` calls `focus_frame` and
       `Workspace::identity` and `fallback_tile` call `element_paint`.
-      Readings for the owner:
+      Readings put to the owner and answered (D120):
       [Q396](docs/open-questions.md#for-the-user). The new functions are
       in `kyubi-core::identity`, apart from `theme.rs`, because the
       proved `lemma_uc3_turning_the_channels_turns_the_hue` failed when
@@ -864,7 +864,16 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       `lemma_uc7_the_seed_counts_by_its_remainder` (whose unexpanded
       case goes through `spec_user_colour`) the closed
       `theme::spec_seed_hue`, each as a lemma exported from its proved
-      module.
+      module. Proved 2026-12-20 (ledger entry "Identity colours,
+      verified"; `bc68b9f78`, `check-verus` 50664010155, 5,127 verified
+      and 0 errors with `--no-cheating`): every exec body and lemma of
+      UC-7 to UC-13 and PX-1 to PX-8, with lemmas added to `theme.rs`
+      and `rich_text.rs` and
+      `lemma_uc3_turning_the_channels_turns_the_hue` still verifying.
+      Left: the shell above, the mutation pass (D84) and the property
+      tests below. None of `Palette::new`, `identity_colour`,
+      `focus_frame`, `element_paint` and `expand_palette` has a
+      `requires`.
 
 - [ ] Property tests of identity colours (UC-7 to UC-13, PX-1 to PX-8;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),

@@ -38787,3 +38787,143 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `lemma_uc7_the_seed_in_values` were worked by hand from the
   definitions; the OKLab reference values are the floating-point
   formula's, and the integer model was within 0.00005 of each of them.
+
+### 2026-12-20, Identity colours, verified
+
+- **Component and properties**:
+  [42. User colours](verification.md#42-user-colours), UC-7 to UC-13 in
+  `kyubi-core::identity`, and
+  [47. Palette expansion](verification.md#47-palette-expansion), PX-1 to
+  PX-8 in `kyubi-core::palette`, against the spec frozen in `33f072f31`
+  (entry above). Every exec body written and every property lemma
+  proved; no frozen statement changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-5` as the
+  verus-specifier, harness reasoning-effort setting 15 (entry above).
+  The proof, `claude-opus-5-5` as the verus-prover, a Claude Code
+  subagent started by the coordinating session, harness reasoning-effort
+  setting 15, the first of at most two prover rounds; its context was
+  summarised once, before the first proof commit. No escalation to the
+  specifier, no switch of model, no advisor call and no subagent.
+
+- **Size**: `identity.rs` 2,407 lines and `palette.rs` 2,485, without
+  blank and comment lines (789 and 444 frozen). Exec: `Palette::new`,
+  `identity_colour`, `focus_frame`, `element_paint` and
+  `expand_palette`, with private helpers: the chord table's twelve parts
+  and its dispatch, `chord`, `seed_point`, `score`, `range_of` and
+  `relative` in `identity.rs`; integer cube and square roots by
+  bisection, `oklab`, `lightness_and_chroma` (`pub(crate)`, which
+  `Palette::new` calls), the grid, the band check, the contrast and
+  floor checks, the candidate filter and the farthest-point pick in
+  `palette.rs`. 79 proof functions in the two modules, the 17 frozen
+  lemmas among them. In proved modules, visibility and lemmas only:
+  `rich_text::linear` became `pub(crate)` and
+  `lemma_hs7_linear_in_values` was added; `theme::hue_of` and
+  `theme::hue_distance` became `pub(crate)` and
+  `lemma_uc2_the_seed_hue_is`, `lemma_uc4_the_hue_distance_is`,
+  `lemma_uc4_the_user_colour_is` and `lemma_uc3_the_hue_of_an_olive`
+  were added, each unfolding a closed specification function there
+  without changing it. `palette::lemma_px1_red_and_olive` is new and
+  public, for UC-10's values.
+
+- **Effort**: one session, after the frozen commit at 16:59 UTC; the
+  first proof commit `5c8f7b3dc` at 17:48 UTC and the last `bc68b9f78`
+  at 18:35 UTC, each pushed to `t3/identity-colours-per-element` for
+  `check` and `check-verus`. Before any Verus text, a Python model of
+  the integer Oklab, outside the repository, for the worked values of
+  PX-1 and UC-10 (red, the olive, the primaries, the mid grey). Runs:
+  - `5c8f7b3dc`: `check` 50658973168 and `check-verus` 50658973185
+    failed to compile: `Palette::new` read `points` after moving it into
+    the struct, and five arguments read only by contracts were unused
+    (check ledger). Fixed by ghost arguments in `fd4de2074`.
+  - `fd4de2074`: `check-verus` 50659929242, 5,104 verified and 12
+    errors: the bounds `lemma_least_most_within` needs in
+    `Palette::new`, stated over the exec vectors and not over the ghost
+    sequences it reads; the chord at whole degrees, a product with a
+    zero remainder the solver did not reduce
+    (`lemma_uc9_chord_in_values`, the chord at 42 degrees that
+    `lemma_uc9_hue_counts_most` uses, `lemma_uc9_cases` and
+    `lemma_uc10_an_unexpanded_palette_in_values`); the square of the gap
+    in `i128`, a product of two bounded numbers; the rlimit of
+    `lemma_px1_red_and_olive` and of `lemma_px4_band_cases`; and a
+    contrast of three known luminances in
+    `lemma_px4_floor_is_the_least_anchor`. `check` 50659929160 failed
+    clippy (check ledger).
+    `lemma_uc3_turning_the_channels_turns_the_hue` verified, and in
+    every run after.
+  - `0e4007d05`: `check-verus` 50661625456, 5,119 verified and 5 errors:
+    the worked scores of the UC-9 and UC-10 cases; two cube roots of
+    `lemma_px1_roots_in_values`, which had verified the run before; and
+    the band cases half way between two anchors, now apart from the
+    others. `check` 50661625468 failed clippy (check ledger).
+  - `78ef482c4`: `check-verus` 50662821647, 5,122 verified and 4 errors:
+    the scores again, where the point reached the helper as a tuple
+    whose fields the solver sees boxed, and the band cases at the
+    anchors' own hues out of rlimit, which had verified the run before.
+    `check` 50662821710 passed.
+  - `bc68b9f78`: `check-verus` 50664010155,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    5,127 verified, 0 errors; the erasure stage of `kyubi-core` passed.
+    `check` 50664010129 passed.
+  - `just verify` on CI, `on-ci.yml` 50664716119 on `bc68b9f78`: passed:
+    `kyubi-core` 5,127 verified and 0 errors, `kyubi-socks` 124 and 0,
+    each with `--no-cheating`, and `verus-api-check` 0 findings in 423
+    files. One pattern took four of the five rounds: products whose
+    factors the solver knows only through a function's value, a tuple's
+    field or a sequence's element (a chord's remainder, a score's
+    levels, a band's ways round, a contrast's luminances) are not
+    multiplied out. The fix each time was a helper whose arguments are
+    the numbers.
+
+- **Exec bugs a failed proof exposed**: none. Every failed run was a
+  compile slip or a proof hint; no run showed a body computing a wrong
+  answer.
+
+- **Second statements**: as the entry above lists; each now verifies.
+  The exec bodies were written from the spec functions, not from the
+  mockup's code.
+
+- **Mutants**: planned, not run by the prover (D84); the plan of 38 in
+  the entry above stands as written.
+
+- **Second check**: none yet (entry above; `TODO.md`, "Property tests of
+  identity colours").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. Notes for the next proof of
+  integer arithmetic: a literal product in a lemma is reduced, but a
+  product of a function's value, a tuple's field or a sequence's element
+  is not, even when the solver knows the value; pass the numbers to a
+  helper. `#[verifier::opaque]` tables are revealed per part.
+
+- **Trusted assumptions added**: none. No `assume`, `admit`,
+  `external_body`, `assume_specification`, rlimit attribute or
+  `spinoff_prover`.
+
+- **Spec review**: the frozen spec of the entry above, unchanged. While
+  proving, no statement looked wrong and none was escalated. The exec
+  behaviour chosen where the spec leaves room: `relative` and
+  `identity_colour` compute in integers exactly as their specification
+  functions; `expand_palette` keeps a list of every candidate's distance
+  to the nearest colour so far and rebuilds it after each pick, which is
+  linear in candidates times picks, as the brief asked.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the shell's calls and the seed's byte (TODO.md,
+  "Identity colours on every element"); the mutation pass (D84); the
+  property tests. The expansion's time at theme load is not measured: it
+  walks the 140,608 grid colours once (Oklab by three bisected cube
+  roots of 21 steps, the band over the anchors, up to four contrast
+  floors over the anchors), then each of at most 512 picks walks the
+  candidates (8,770 and 13,113 for the built-in themes in the
+  specifier's model) twice.
+
+- **Notes**: none of the five public exec functions has a `requires`,
+  and none panics.

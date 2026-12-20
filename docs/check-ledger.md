@@ -2003,3 +2003,47 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the stub reads `palette.grown`, as the verus companion
   asks of a frozen spec's stubs (every private field read).
 - **Model**: `claude-opus-5-5`, in Claude Code, as the verus-specifier.
+
+### 2026-12-20, `kyubi-core` with the identity colours' proof, slip
+
+- **Check**: rustc with warnings denied, `check` run 50658973168 and
+  `check-verus` 50658973185 on `t3/identity-colours-per-element`,
+  `5c8f7b3dc`.
+- **Change under test**: the first proof of UC-7 to UC-13 and PX-1 to
+  PX-8: the exec bodies of `identity.rs` and `palette.rs`.
+- **What failed**: E0382, `points` borrowed after it moved into the
+  `Palette` it built (`grown: anchors < points.len()`); and
+  `unused_variables` on five arguments that only contracts read
+  (`score`'s seed, the colours and surfaces of the contrast checks, the
+  colour of `nearest_to`).
+- **Cause**: Verus checks the body before erasure, so neither showed
+  until rustc ran; arguments read only by `requires` and `ensures` are
+  erased.
+- **Bug**: none.
+- **Follow-up**: `grown` computed before the move; the five arguments
+  passed as `Ghost`, in `fd4de2074`.
+- **Model**: `claude-opus-5-5`, in Claude Code, as the verus-prover.
+
+### 2026-12-20, clippy of the identity colours' proof, slip
+
+- **Check**: clippy with warnings denied, `check` runs 50659929160 on
+  `fd4de2074` and 50661625468 on `0e4007d05`,
+  `t3/identity-colours-per-element`.
+- **Change under test**: the exec bodies of `identity.rs` and
+  `palette.rs`.
+- **What failed**: first, 15 warnings: `ptr_arg` on seven `&Vec`
+  arguments, `manual_unwrap_or_default`, `comparison_chain` in `ahead`,
+  `if_same_then_else` in the chord table's last part, four
+  `semicolon_if_nothing_returned` on `proof` blocks that end a branch,
+  and `theme` unused in `is_candidate` once its uses were ghost. Then 2:
+  `theme` unused in `candidates` for the same reason, and
+  `manual_unwrap_or`.
+- **Cause**: clippy reads the erased code, where a `proof` block is an
+  expression and a ghost-only argument is unused; Verus does not run
+  clippy.
+- **Bug**: none.
+- **Follow-up**: slices for the `&Vec` arguments, `unwrap_or`, ghost
+  `theme` arguments, one branch less in the table, a module-level
+  `expect` of `semicolon_if_nothing_returned` with the reason `layout`
+  gives, and an `expect` of `comparison_chain` on `ahead`.
+- **Model**: `claude-opus-5-5`, in Claude Code, as the verus-prover.

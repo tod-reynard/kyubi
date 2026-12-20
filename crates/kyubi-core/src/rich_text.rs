@@ -2744,8 +2744,9 @@ fn linear_15(c: u8) -> (value: u32)
     }
 }
 
-/// The linear-light value of an 8-bit sRGB channel value.
-fn linear(c: u8) -> (value: u32)
+/// The linear-light value of an 8-bit sRGB channel value. The palette's
+/// Oklab reads it too (PX-1).
+pub(crate) fn linear(c: u8) -> (value: u32)
     ensures
         value == spec_linear(c as int),
         value <= 10000,
@@ -3804,6 +3805,37 @@ pub proof fn lemma_hs7_luminance_lies_between_black_and_white(colour: Rgb)
     lemma_linear_is_bounded(colour.red as int);
     lemma_linear_is_bounded(colour.green as int);
     lemma_linear_is_bounded(colour.blue as int);
+}
+
+/// HS-7, in values: the linear values of the channels that the Oklab and
+/// contrast lemmas of `crate::palette` and `crate::identity` reach, every
+/// linear value between 0 and 10,000, and the luminance of the mid grey.
+pub proof fn lemma_hs7_linear_in_values(c: int)
+    ensures
+        0 <= spec_linear(c) <= 10000,
+        spec_linear(0) == 0,
+        spec_linear(30) == 130,
+        spec_linear(50) == 319,
+        spec_linear(60) == 452,
+        spec_linear(64) == 513,
+        spec_linear(90) == 1022,
+        spec_linear(100) == 1274,
+        spec_linear(112) == 1620,
+        spec_linear(128) == 2159,
+        spec_linear(200) == 5776,
+        spec_linear(255) == 10000,
+        spec_luminance(Rgb { red: 128, green: 128, blue: 128 }) == 21_590_000,
+{
+    lemma_linear_is_bounded(c);
+    reveal(spec_linear);
+    reveal(spec_linear_1);
+    reveal(spec_linear_3);
+    reveal(spec_linear_4);
+    reveal(spec_linear_5);
+    reveal(spec_linear_6);
+    reveal(spec_linear_7);
+    reveal(spec_linear_8);
+    reveal(spec_linear_12);
 }
 
 /// HS-7. What the contrast check computes: two colours have a contrast of

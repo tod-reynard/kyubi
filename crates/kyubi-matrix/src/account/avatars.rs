@@ -112,8 +112,11 @@ impl std::fmt::Debug for Face {
 
 /// The colour seed of a Matrix ID: a whole degree of the colour circle,
 /// from the first eight bytes of the ID's BLAKE3 hash. The colour depends on
-/// no more than the degree (UC-2), so no more of the hash leaves the actor:
-/// all of it would let whoever saw a seed confirm a guessed ID. Public for
+/// no more than the degree (UC-2). The seed's width is no privacy boundary
+/// (D120): it never leaves the process, going from the account's actor to
+/// the interface and into no log, snapshot or file, and all anyone outside
+/// sees of it is the colour drawn, one of the palette's few dozen whatever
+/// the seed's width. Public for
 /// the interface, which colours an @-mention's pill by the ID its link
 /// names (D116).
 pub fn seed(id: &str) -> u64 {
