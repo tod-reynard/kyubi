@@ -5140,6 +5140,7 @@ dependencies = [
  "anyhow",
  "blake3",
  "directories",
+ "embed-resource",
  "getrandom 0.4.3",
  "gpui-pre",
  "gpui-pre-platform",

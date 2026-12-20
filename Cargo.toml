@@ -145,6 +145,9 @@ proptest-state-machine = "0.9.0"
 # dev-dependency only, run through `cargo insta test` in `just test`.
 insta = { version = "1.49.0", features = ["json", "yaml"] }
 directories = "6.0.0"
+# The Windows icon resource of the kyubi binary (its build script): the
+# version gpui-pre already locks for its manifest. A build-dependency only.
+embed-resource = "3.0.12"
 thiserror = "2.0.21"
 # The connect gate is a reqwest connector_layer: tower's Layer and Service
 # traits, at the versions reqwest 0.13.5 already locks.
