@@ -2085,3 +2085,32 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: `assert_eq!` against an empty `Vec`; the next landing's
   CI checks it.
 - **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-20, Verus rlimit on `lemma_expansion_says` in a mutation pass's copy, environment
+
+- **Check**: Verus on `kyubi-core`'s `palette` module, on-demand runs
+  50676793043 and 50677474118 (`on-ci.yml`, Linux, `setup=verus`,
+  `cargo verus focus ... --verify-only-module palette`), on scratch
+  commits of the identity colours' mutation pass on
+  `ci/identity-mutants` (`b606369db`, `fad56007f`): `master`'s
+  `palette.rs` at `9887d4dd3` with mutant clones, controls and a
+  refutation appended to its `verus!` block.
+- **Change under test**: none to `lemma_expansion_says` or anything it
+  calls; the module gained functions only.
+- **What failed**: "function body check: resource limit (rlimit)
+  exceeded" on `lemma_expansion_says`, the prover's private lemma that
+  gives `expand_palette`'s literal clauses of PX-2 to PX-7 from
+  `spec_expansion`, in both runs at the default rlimit. The same copy
+  verified it with `--rlimit 60` (run 50677474118, third command), and
+  `master`'s gate verified it unchanged (run 50664716119 of the proof's
+  entry).
+- **Cause**: the solver's context, not the lemma, as in the two rlimit
+  entries of 2026-12-19: functions added to the module moved a proof at
+  the default rlimit's edge over it.
+- **Bug**: none.
+- **Follow-up**: none in the tree, since the copy is scratch. Noted in
+  the pass's verification-ledger entry; a change to `palette.rs` may
+  meet it, and the fixes those entries used
+  (`#[verifier::spinoff_prover]` or a raised rlimit on the lemma) are
+  the prover's to choose.
+- **Model**: `claude-opus-5-5`, in Claude Code (the mutation pass).

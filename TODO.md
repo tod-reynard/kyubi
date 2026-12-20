@@ -794,102 +794,25 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       the taskbar. Left: the `.icns` and the Linux desktop file's PNGs,
       and the mascots on the start panel.
 
-- [ ] Identity colours on every element that names an account, room or
-      space ([D116](docs/architecture.md#decision-records),
-      [Hashed colours](docs/ui-and-keyboard.md#hashed-colours),
-      [the mockup](docs/design/mockups/workspace.html), `?hc=1`).
-      Decided ([D117](docs/architecture.md#decision-records) answers
-      Q393 and Q394). Done when each element of D116 takes its identity
-      colour behind its own setting with D116's defaults; the seed
-      carries D116's point (hue, relative lightness and chroma) and the
-      core's choice of colour is specified and proved for it; themes
-      carry anchors and bounds, and the core expands them in integers
-      with D117's `ensures` proved; the focused panel's border takes its
-      room's colour (D117); round avatars carry no ring; and view tests
-      cover each setting on and off. Built 2026-12-20 (phase 1, the
-      shell): the 26 switches `appearance.identity_colours.<element>`
-      with D116's defaults and `appearance.focus_border` (`kyubi-ui`
-      `workspace/identity.rs`, wired into the rails, the room tree and
-      its head, the tabs, the title bar, the composer and the timeline's
-      names, avatars and @-mention pills), a ring on the chosen space,
-      the space's avatar at the tree's head, and both in the semantic
-      snapshot
-      ([ui-and-keyboard.md](docs/ui-and-keyboard.md#hashed-colours)).
-      Tests: `view_tests/identity.rs` draws each tile, bar and ring
-      element with its switch alone on and with every switch but its
-      own, checks the text elements through their switch, the defaults
-      and the snapshot, the focused frame under each `focus_border`, and
-      a person's avatar without a border; `theme.rs` checks the hashed
-      colours on the background and the raised surface too. Left (phase
-      2, the verified core, D15, D71, D89): the seed's relative
-      lightness and chroma (`kyubi-matrix`'s `avatars::seed` gives a
-      whole degree today), the nearest-colour rule widened for them
-      (component 42, UC-1 to UC-6), themes' anchors and gap bound, the
-      integer OKLab expansion with D117's `ensures`, the user's
-      expansion switch, and the two choices phase 1 makes in the shell
-      that are the core's under D15: the focused frame's colour by
-      `focus_border` and the shown room, and an element's colour by its
-      switch and seed. Specified and frozen 2026-12-20 (phase 2's spec,
-      D71, not proved; ledger entry "Identity colours"):
-      [verification.md §42](docs/verification.md#42-user-colours) UC-7
-      to UC-13 (`kyubi_core::identity::identity_colour` over a
-      `Palette`, the seed's point, the score, the reduction to
-      `user_colour`, `focus_frame` and `element_paint`) and the new
-      [§47](docs/verification.md#47-palette-expansion) PX-1 to PX-8
-      (`kyubi_core::palette::expand_palette`). Left after the proof, for
-      the shell: `avatars::seed` sends `hue + 360 * byte`, the hue as
-      today and the byte the digest's ninth (UC-7); themes carry anchors
-      and an `Expansion` (allowed, bands of 70,000 and 50,000, gap
-      40,000, in millionths), the loader calls `expand_palette` with the
-      theme's `ThemeColours` and the user's switch, and `Palette::new`
-      on the result with the number of anchors (a palette that did not
-      grow takes the nearest hue, UC-10); the expanded palette is cached
-      per anchors, surfaces, `Expansion` and switch, and not rebuilt on
-      every `Tokens::for_mode` call (a debug build runs the expansion
-      about ten times slower than a release one), and its time at theme
-      load is measured on CI; a seed is never put in a log, a snapshot,
-      an accessible label or a `Debug` (UC-7); `Tokens::hashed` calls
-      `identity_colour`; `group_frame` calls `focus_frame` and
-      `Workspace::identity` and `fallback_tile` call `element_paint`.
-      Readings put to the owner and answered (D120):
-      [Q396](docs/open-questions.md#for-the-user). The new functions are
-      in `kyubi-core::identity`, apart from `theme.rs`, because the
-      proved `lemma_uc3_turning_the_channels_turns_the_hue` failed when
-      they sat in that module (docs/check-ledger.md, 2026-12-20): a
-      proof that adds a lemma to `theme.rs` (UC-10 needs
-      `spec_user_colour` and `spec_hue_distance` unfolded) rechecks it.
-      For the prover: `lemma_px1_the_primaries_in_values` needs values
-      of the closed `rich_text::spec_linear`, and
-      `lemma_uc7_the_seed_in_values` and
-      `lemma_uc7_the_seed_counts_by_its_remainder` (whose unexpanded
-      case goes through `spec_user_colour`) the closed
-      `theme::spec_seed_hue`, each as a lemma exported from its proved
-      module. Proved 2026-12-20 (ledger entry "Identity colours,
-      verified"; `bc68b9f78`, `check-verus` 50664010155, 5,127 verified
-      and 0 errors with `--no-cheating`): every exec body and lemma of
-      UC-7 to UC-13 and PX-1 to PX-8, with lemmas added to `theme.rs`
-      and `rich_text.rs` and
-      `lemma_uc3_turning_the_channels_turns_the_hue` still verifying.
-      None of `Palette::new`, `identity_colour`, `focus_frame`,
-      `element_paint` and `expand_palette` has a `requires`. Shell built
-      2026-12-20 (D120 records the owner's answers): `avatars::seed`
-      sends `hue + 360 * byte`; the built-in themes carry eight anchors
-      (every third of their 24 `hashed_colors`) and
-      `kyubi_ui::theme::EXPANSION`; `Tokens::with_expansion` grows the
-      palette once per process for each theme and switch
-      (`appearance.expand_palette`, on by default) and `Tokens::hashed`
-      calls `identity_colour`; `group_frame` calls `focus_frame`, and
-      `Workspace::identity`, `account_identity`, `room_identity` and
-      `fallback_tile` call `element_paint`; the theme files in
-      `docs/design/themes/` carry `anchors` and `[hashed.expansion]`.
-      Tests: `theme.rs` holds every colour, grown or not, to 4.5:1 on
-      eight backgrounds, the anchors to one place per hue in both
-      themes, and every seed of a grown palette to within 25 degrees of
-      its hue (22.7 and 20.6 at most in the audit's model), with 76 and
-      80 colours; `kyubi-matrix` pins the seed's layout. Left: the
-      mutation pass (D84), the property tests below, and timing the
-      growth at theme load on CI (a debug build pays it once per process
-      for each theme and switch).
+- [ ] Identity colours: follow-ups
+      ([D116, D117, D120](docs/architecture.md#decision-records),
+      [verification.md §47](docs/verification.md#47-palette-expansion)).
+      (1) Time the palette's growth at theme load on CI, in a release
+      and a debug build (`kyubi_ui::theme::Tokens::with_expansion`, once
+      per process for each theme and switch; the `kyubi-ui` lib tests
+      that grow both built-in themes ran in 1.75 s on CI, 2026-12-20).
+      (2) A second statement of PX-4 with anchors at uneven hues: the
+      mutation pass found that `lemma_px4_band_cases` cannot tell the
+      anchors' curve by hue from one by place in the list, since its
+      anchors are 180 degrees apart, alone, or at one hue (anchors at 0
+      and 9,000 would tell them apart at 4,500); a verus-prover lemma
+      closes it. (3) `lemma_expansion_says` in `palette.rs` exceeded the
+      default rlimit beside the mutation pass's clones (check ledger,
+      2026-12-20) and verifies on master, so it sits near its limit: the
+      next proof edit to `palette.rs` gives it room (`spinoff_prover` or
+      an rlimit). Done when the time is recorded in
+      [verification.md §47](docs/verification.md#47-palette-expansion),
+      the lemma is proved and the margin is restored.
 
 - [ ] Property tests of identity colours (UC-7 to UC-13, PX-1 to PX-8;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
@@ -10192,6 +10115,109 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       retired.
 
 ## Done
+
+- [x] Identity colours on every element that names an account, room or
+      space ([D116](docs/architecture.md#decision-records),
+      [Hashed colours](docs/ui-and-keyboard.md#hashed-colours),
+      [the mockup](docs/design/mockups/workspace.html), `?hc=1`).
+      Decided ([D117](docs/architecture.md#decision-records) answers
+      Q393 and Q394). Done when each element of D116 takes its identity
+      colour behind its own setting with D116's defaults; the seed
+      carries D116's point (hue, relative lightness and chroma) and the
+      core's choice of colour is specified and proved for it; themes
+      carry anchors and bounds, and the core expands them in integers
+      with D117's `ensures` proved; the focused panel's border takes its
+      room's colour (D117); round avatars carry no ring; and view tests
+      cover each setting on and off. Built 2026-12-20 (phase 1, the
+      shell): the 26 switches `appearance.identity_colours.<element>`
+      with D116's defaults and `appearance.focus_border` (`kyubi-ui`
+      `workspace/identity.rs`, wired into the rails, the room tree and
+      its head, the tabs, the title bar, the composer and the timeline's
+      names, avatars and @-mention pills), a ring on the chosen space,
+      the space's avatar at the tree's head, and both in the semantic
+      snapshot
+      ([ui-and-keyboard.md](docs/ui-and-keyboard.md#hashed-colours)).
+      Tests: `view_tests/identity.rs` draws each tile, bar and ring
+      element with its switch alone on and with every switch but its
+      own, checks the text elements through their switch, the defaults
+      and the snapshot, the focused frame under each `focus_border`, and
+      a person's avatar without a border; `theme.rs` checks the hashed
+      colours on the background and the raised surface too. Left (phase
+      2, the verified core, D15, D71, D89): the seed's relative
+      lightness and chroma (`kyubi-matrix`'s `avatars::seed` gives a
+      whole degree today), the nearest-colour rule widened for them
+      (component 42, UC-1 to UC-6), themes' anchors and gap bound, the
+      integer OKLab expansion with D117's `ensures`, the user's
+      expansion switch, and the two choices phase 1 makes in the shell
+      that are the core's under D15: the focused frame's colour by
+      `focus_border` and the shown room, and an element's colour by its
+      switch and seed. Specified and frozen 2026-12-20 (phase 2's spec,
+      D71, not proved; ledger entry "Identity colours"):
+      [verification.md §42](docs/verification.md#42-user-colours) UC-7
+      to UC-13 (`kyubi_core::identity::identity_colour` over a
+      `Palette`, the seed's point, the score, the reduction to
+      `user_colour`, `focus_frame` and `element_paint`) and the new
+      [§47](docs/verification.md#47-palette-expansion) PX-1 to PX-8
+      (`kyubi_core::palette::expand_palette`). Left after the proof, for
+      the shell: `avatars::seed` sends `hue + 360 * byte`, the hue as
+      today and the byte the digest's ninth (UC-7); themes carry anchors
+      and an `Expansion` (allowed, bands of 70,000 and 50,000, gap
+      40,000, in millionths), the loader calls `expand_palette` with the
+      theme's `ThemeColours` and the user's switch, and `Palette::new`
+      on the result with the number of anchors (a palette that did not
+      grow takes the nearest hue, UC-10); the expanded palette is cached
+      per anchors, surfaces, `Expansion` and switch, and not rebuilt on
+      every `Tokens::for_mode` call (a debug build runs the expansion
+      about ten times slower than a release one), and its time at theme
+      load is measured on CI; a seed is never put in a log, a snapshot,
+      an accessible label or a `Debug` (UC-7); `Tokens::hashed` calls
+      `identity_colour`; `group_frame` calls `focus_frame` and
+      `Workspace::identity` and `fallback_tile` call `element_paint`.
+      Readings put to the owner and answered (D120):
+      [Q396](docs/open-questions.md#for-the-user). The new functions are
+      in `kyubi-core::identity`, apart from `theme.rs`, because the
+      proved `lemma_uc3_turning_the_channels_turns_the_hue` failed when
+      they sat in that module (docs/check-ledger.md, 2026-12-20): a
+      proof that adds a lemma to `theme.rs` (UC-10 needs
+      `spec_user_colour` and `spec_hue_distance` unfolded) rechecks it.
+      For the prover: `lemma_px1_the_primaries_in_values` needs values
+      of the closed `rich_text::spec_linear`, and
+      `lemma_uc7_the_seed_in_values` and
+      `lemma_uc7_the_seed_counts_by_its_remainder` (whose unexpanded
+      case goes through `spec_user_colour`) the closed
+      `theme::spec_seed_hue`, each as a lemma exported from its proved
+      module. Proved 2026-12-20 (ledger entry "Identity colours,
+      verified"; `bc68b9f78`, `check-verus` 50664010155, 5,127 verified
+      and 0 errors with `--no-cheating`): every exec body and lemma of
+      UC-7 to UC-13 and PX-1 to PX-8, with lemmas added to `theme.rs`
+      and `rich_text.rs` and
+      `lemma_uc3_turning_the_channels_turns_the_hue` still verifying.
+      None of `Palette::new`, `identity_colour`, `focus_frame`,
+      `element_paint` and `expand_palette` has a `requires`. Shell built
+      2026-12-20 (D120 records the owner's answers): `avatars::seed`
+      sends `hue + 360 * byte`; the built-in themes carry eight anchors
+      (every third of their 24 `hashed_colors`) and
+      `kyubi_ui::theme::EXPANSION`; `Tokens::with_expansion` grows the
+      palette once per process for each theme and switch
+      (`appearance.expand_palette`, on by default) and `Tokens::hashed`
+      calls `identity_colour`; `group_frame` calls `focus_frame`, and
+      `Workspace::identity`, `account_identity`, `room_identity` and
+      `fallback_tile` call `element_paint`; the theme files in
+      `docs/design/themes/` carry `anchors` and `[hashed.expansion]`.
+      Tests: `theme.rs` holds every colour, grown or not, to 4.5:1 on
+      eight backgrounds, the anchors to one place per hue in both
+      themes, and every seed of a grown palette to within 25 degrees of
+      its hue (22.7 and 20.6 at most in the audit's model), with 76 and
+      80 colours; `kyubi-matrix` pins the seed's layout. Left: the
+      mutation pass (D84), the property tests below, and timing the
+      growth at theme load on CI (a debug build pays it once per process
+      for each theme and switch). Done 2026-12-20: landed as `ba809a3c7`
+      (the frozen spec), `b2d85970d` (the proof and D120) and
+      `9887d4dd3` (the shell), each through `just land` with CI whole,
+      and installed; the mutation pass (D84) rejected 38 of 38 planned
+      mutants (`77b0938ea`, ledger entry "Identity colours, the mutation
+      pass"). What is left is in "Identity colours: follow-ups" and
+      "Property tests of identity colours".
 
 - [x] Every room is listed (RL-1 of audit batch
       [RL](docs/audits/2026-12-16-core-specs/RL.md); bug B80 in

@@ -38889,7 +38889,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   mockup's code.
 
 - **Mutants**: planned, not run by the prover (D84); the plan of 38 in
-  the entry above stands as written.
+  the entry above stands as written. Run since by the mutation pass of
+  the entry below: all 38 rejected.
 
 - **Second check**: none yet (entry above; `TODO.md`, "Property tests of
   identity colours").
@@ -38927,3 +38928,283 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: none of the five public exec functions has a `requires`,
   and none panics.
+
+### 2026-12-20, Identity colours, the mutation pass (D84), not verified
+
+- **Component and properties**: no proof. The independent mutation pass
+  ([D84](architecture.md#decision-records)) over the identity colours as
+  landed on `master` at `9887d4dd3`:
+  [42. User colours](verification.md#42-user-colours), UC-7 to UC-13 in
+  `kyubi-core::identity`, and
+  [47. Palette expansion](verification.md#47-palette-expansion), PX-1 to
+  PX-8 in `kyubi-core::palette`. It ran the 38 planned mutants of the
+  entry "Identity colours, not verified" above (36 at the freeze, 37 and
+  38 after the audit) and none of its own. All 38 are rejected; no
+  planned mutant survives. The frozen statements were read at the
+  freezing commit `ba809a3c7`: no `spec fn`, `requires`, `ensures` or
+  type invariant of the two modules differs between it and `9887d4dd3`,
+  where only bodies, proofs and doc comments changed.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-5`, a Claude Code subagent
+  started by the coordinating session, under the verus-prover's agent
+  definition but in a session apart from the prover's and the
+  specifier's; harness reasoning-effort setting 15. No advisor call, no
+  subagent, no switch of model. It departs from verus.md's rule that the
+  pass never reads the proofs, as the brief's method asks: a mutant of a
+  body is a clone of the function as proved, so the clones carry the
+  exec bodies with their `proof` blocks and loop invariants, copied by a
+  script, and those were read. The proofs of the lemmas were not read;
+  their statements were, at `ba809a3c7`.
+
+- **Size**: no line of `master` changed. The clones lived in scratch
+  copies of `identity.rs` and `palette.rs`, appended inside each
+  module's `verus!` block, on the branch `ci/identity-mutants` only: 15
+  mutant clones of exec functions (the 13 slips, and misreadings 23 and
+  24, which change a body alone), one helper for slip 5, ten unchanged
+  clones as a control (`identity_colour`, `score`, `relative`,
+  `focus_frame`, `element_paint`, `Palette::new`, `cube_root`,
+  `within_band`, `is_candidate`, `expand_palette`), and 12 refutations:
+  for a misreading, a copy of the spec function as misread and a lemma
+  that proves the frozen second statement false of it. A Python model of
+  the integer rules, outside the repository and written from the spec
+  functions (the HS-7 and chord tables parsed from the sources), checked
+  every mutant against the frozen statements on concrete inputs. It
+  gives the built-in themes 76 and 80 colours, as the shell's test says,
+  and the worked Oklab values of `lemma_px1_the_primaries_in_values`
+  within 48 millionths.
+
+- **Effort**: one session, from about 20:11 UTC (the task's start) to
+  the commit that holds this entry. Three Verus runs on CI (`on-ci.yml`,
+  Linux, `setup=verus`), each
+  `cargo verus focus -p kyubi-core -- --verify-only-module <module> --expand-errors`
+  with `CARGO_BUILD_WARNINGS=warn`, on a scratch commit pushed to
+  `ci/identity-mutants`:
+  - 50676793043 on `b606369db`, 20:36 to 20:39 UTC: `identity` 89
+    verified and 15 errors, `palette` 101 and 7. Every mutant clone
+    failed and every control verified. The refutations of 13 to 16
+    verified; those of 18 to 22 and 27 failed on products the solver did
+    not multiply out (factors known through a tuple's field or a
+    sequence's element, the pattern of the prover's entry above): proof
+    slips of the pass, not results. The unchanged `lemma_expansion_says`
+    exceeded the resource limit (check ledger).
+  - 50677474118 on `fad56007f`, 20:43 to 20:49 UTC, the refutations
+    written with literal tuples, `nonlinear_arith` and `by (compute)`:
+    `identity` 106 verified and 10 errors, every error in a mutant
+    clone; `palette` 102 and 6 at the default rlimit, again with
+    `lemma_expansion_says`, and 103 and 5 with `--rlimit 60`, where that
+    lemma verified and slip 7's failure became an assertion.
+  - 50678226012 on `37aac59af`, 20:50 to 20:52 UTC, with the refutations
+    of 17 and 37 added: `identity` 108 verified and 10 errors, the same
+    ten clones.
+
+  The model's runs took 20 s to 2 minutes each; one, started from a
+  here-document, hung and was stopped.
+
+- **Exec bugs a failed proof exposed**: none. Of `master`'s bodies only
+  the controls ran, and they verified.
+
+- **Second statements**: not this entry's to give; *Mutants* says which
+  statement rejected each misreading.
+
+- **Mutants**: 38 run, 38 rejected:
+  - 5 by a frozen contract clause that Verus names: slips 10, 11 and 38,
+    misreadings 23 and 24;
+  - 12 misreadings by a refutation that Verus proves: 13 to 22, 27 and
+    37;
+  - 10 slips refused by the gate in a private helper's contract (the
+    prover's, not frozen: the helpers came with the proof commit
+    `b2d85970d`), in a loop invariant of the prover's, or by the
+    resource limit, each with an input from the model on which a frozen
+    statement is false: 1 to 9 and 12;
+  - 11 misreadings by an argument alone, an input from the model on
+    which the named frozen statement is false: 25, 26 and 28 to 36.
+
+  "The light palette" below is `kyubi-light`'s eight anchors and four
+  surfaces with the built-in bounds (bands 70,000 and 50,000, gap
+  40,000), grown to 76 colours.
+
+  Slips (exec bodies):
+  - (1) `identity_colour` takes the last of several as near: the clone's
+    loop invariant that every point before the pick scores more (the
+    prover's). Frozen: UC-9's contract, the first of those as near; in
+    the light palette the seed 82,245 scores places 4 and 69 the same,
+    and the mutant gives 69.
+  - (2) The score without the factor 100: `score`'s contract (the
+    prover's). Frozen: `identity_colour`'s contract; the light palette,
+    seed 3, gives 48 where the rule gives 10.
+  - (3) A narrow range puts colours at 0: `relative`'s contract (the
+    prover's). Frozen: `Palette`'s type invariant `placed`; a palette of
+    red alone is placed (0, 255, 255), and the mutant stores (0, 0, 0).
+    No answer of `identity_colour` changes: a narrow range gives every
+    colour the same level, which adds the same to every score.
+  - (4) The relative value rounds up: `relative`'s contract, both
+    clauses. Frozen: `placed` (in black, the grey 128 and white, the
+    grey's relative lightness is 305 and the mutant stores 306), and
+    `identity_colour`'s contract (the light palette, seed 269: 13 where
+    the rule gives 54).
+  - (5) `expand_palette` adds the first candidate at the gap in grid
+    order: the resource limit in the clone's loop, at the default rlimit
+    and at 60; no clause named. Frozen: PX-6, the pick in
+    `spec_expansion` and the literal clause that no added colour is
+    farther than the one before; the light palette grows 100 colours,
+    the first different at place 8, and at place 10 the next is farther
+    (1,701,452,597 then 3,401,789,926 millionths squared).
+  - (6) It stops at 511 colours: the resource limit, at both. Frozen:
+    PX-7; with `kyubi-light`'s anchors and surfaces, bands of 4,000,000
+    and a gap of 0, the 31,741 candidates all differ in Oklab, so the
+    rule fills 512 and the mutant stops at 511 with candidates beyond
+    the gap of every colour.
+  - (7) It checks three surfaces, leaving out `overlay`: the resource
+    limit at the default rlimit; at 60, the overlay case of the prover's
+    proof of `is_candidate`'s contract. Frozen: PX-4 in
+    `spec_expansion`; with `kyubi-light`'s overlay set to black the rule
+    grows 39 colours and the mutant 76, adding (75, 45, 165) at place 8,
+    whose luminance (0.061) is below every anchor's (0.099 the least),
+    so on black it has less contrast than every anchor. Neither built-in
+    theme tells the two apart: `kyubi-light`'s overlay is its
+    `surface_raised`, and `kyubi-dark` grows the same 80 colours.
+  - (8) The cube root rounds up: `cube_root`'s contract (the prover's,
+    over the frozen `spec_is_cube_root`). Frozen: `placed`; in black,
+    (35, 90, 220) and white, the middle colour's relative lightness is
+    262 and the mutant stores 263. `kyubi-dark`'s grown palette, and the
+    answers of all 92,160 seeds in the light palette, are the same
+    either way.
+  - (9) The band check is strict: `within_band`'s contract (the
+    prover's). Frozen: `spec_expansion`; with `kyubi-light`'s first
+    anchor alone, a lightness band of 426,950 (the farthest candidate's
+    offset), a chroma band of 4,000,000 and a gap of 40,000, (0, 0, 5)
+    lies on the band's edge: the rule adds it second, the mutant (0, 0,
+    10).
+  - (10) `focus_frame` frames the focused group of a centre of one
+    group: UC-12's clause
+    `frame is Clear <==> !(in_centre && centre_groups >= 2 && focused)`.
+  - (11) `element_paint` ignores the switch: UC-13's clause
+    `paint is Theme <==> (!on || seed is None)`.
+  - (12) `Palette::new` stores the hue in whole degrees: the prover's
+    loop invariant that each hue is `spec_hue`. Frozen: `placed`; (255,
+    1, 0), of hue 23 hundredths, is stored at 0.
+  - (38) `Palette::new` counts a palette of exactly its anchors as
+    grown: the clause `palette.grown() == (anchors < colours@.len())`.
+
+  Misreadings of a body alone, run as clones:
+  - (23) UC-12, no room gives the neutral border: the clause
+    `... && border is Room && room is None ==> frame is Accent`.
+  - (24) UC-13, an unknown seed gives seed 0's colour: the clause
+    `paint is Theme <==> (!on || seed is None)`.
+
+  Misreadings by a refutation that verified:
+  - (13) Levels from `seed % 256`: the seed 360 asks for (0, 204, 272),
+    where `lemma_uc7_the_seed_in_values` says (0, 0, 34).
+  - (14) Lightness and chroma swapped: the seed 5,760 asks for (0, 0,
+    34), where the lemma says (0, 34, 0).
+  - (15) 255ths: 600,000 in 400,000 to 600,000 is 255, where
+    `lemma_uc8_relative_in_values` says 510.
+  - (16) A range of exactly 0.03 is narrow: 430,000 in 400,000 to
+    430,000 is 255, where the lemma says 510.
+  - (17) Least and most swapped: in the olive (128, 112, 64) and red,
+    the olive has the least lightness (548,843 against 627,955, from
+    `lemma_px1_red_and_olive`) and a relative lightness of 255, where
+    `lemma_uc8_points_of_a_palette` says 0.
+  - (18) The arc's square: the chord at 60 degrees is 114,092,600, where
+    `lemma_uc9_chord_in_values` says 104,040,000.
+  - (19) No quarter: for the seed 0, (0, 510, 510) scores 208,080,000
+    and (4,200, 0, 0) 53,446,400, where `lemma_uc9_hue_counts_most` says
+    the first scores less.
+  - (20) A tie to the last: for the seed 86,400, (0, 0, 0) and (0, 510,
+    510) score the same, so place 0 is not the misread rule's pick,
+    where `lemma_uc9_cases` says it is.
+  - (21) Entries 30 and 31 of the table exchanged: the chord at 30
+    degrees (29,720,600) exceeds the one at 31 (27,877,400), where
+    `lemma_uc9_the_chord_grows` says it is less.
+  - (22) Levels on the seed's own scale: the seed 48,960 (levels 8 and
+    8) does not get place 1, where `lemma_uc9_cases` says it does; and
+    the seed 360 asks for (0, 0, 1), where
+    `lemma_uc7_the_seed_in_values` says (0, 0, 34).
+  - (27) The cube root to the nearest: that of 26 is not 2 (it is 3),
+    where `lemma_px1_roots_in_values` says 2. In the model 7 and
+    999,999,999,999,999,999 fail too, and the primaries stay within
+    1,000.
+  - (37) The wide rule unexpanded: the seed 20 does not get red from the
+    red and olive, where `lemma_uc10_an_unexpanded_palette_in_values`
+    says it does (the refutation reads that lemma's grown clauses).
+
+  Misreadings by an argument alone:
+  - (25) M2's rows for `a` and `b` swapped:
+    `lemma_px1_the_primaries_in_values` at (30, 60, 90), whose `a` comes
+    out -60,065 for -21,718 ± 1,000, and at each primary's `a` and `b`.
+    (200, 100, 50), whose `a` and `b` lie 291 millionths apart, does not
+    catch it.
+  - (26) No transfer function: the same lemma at the mid grey, lightness
+    794,704 for 599,871 ± 1,000.
+  - (28) PX-2, growth regardless of the switch: the light palette with
+    the switch off grows to 76, where the literal clause
+    `!(bounds.allowed && on) ==> out@ == anchors@` keeps 8.
+  - (29) PX-3, the anchors after the added colours: the light palette's
+    first colour is (75, 45, 165), where the literal clause
+    `out@[k] == anchors@[k]` wants the first anchor.
+  - (30) PX-4, the curve from the anchor after toward the one before:
+    `lemma_px4_band_cases` at the hues 0, 4,500 and 18,000, where the
+    curve's ends exchange (at 0 it is 700,000, not 500,000).
+  - (31) PX-4, the floor from the anchor with the most contrast:
+    `lemma_px4_floor_is_the_least_anchor`'s first clause; the grey 128
+    on white has less contrast than black there.
+  - (32) PX-4, interpolation by place in the list, read as: the anchor
+    after is the next in the list, not the next by hue, and the last has
+    none after it: `lemma_px4_band_cases` at 27,000, where the curve
+    stays at 700,000. The finding below gives a reading it does not
+    catch.
+  - (33) PX-5, the gap kept from the anchors only (the distances never
+    updated): the light palette adds grid place 41,061, (75, 45, 165),
+    again and again up to 512 colours, so the pairwise clause fails at
+    distance 0.
+  - (34) PX-6, the nearest candidate at the gap first: the light palette
+    grows 78 colours, and at place 8 the next is farther (1,600,097,915
+    then 1,600,281,941): the clause that distances do not grow.
+  - (35) PX-6, the distance to the farthest colour: the light palette
+    fills 512 with 126,756 pairs closer than the gap, the first at
+    places 2 and 9 (1,284,050,565 millionths squared): the pairwise
+    clause.
+  - (36) PX-7, the loop stops when the first candidate in grid order is
+    within the gap: the light palette stops at 17 colours with 4,734
+    candidates beyond the gap of all, (0, 70, 155) the first: the
+    `exists` clause.
+
+  Finding for the verus-specifier, of a reading the plan does not hold
+  and not run: `lemma_px4_band_cases` has anchors 180 degrees apart, one
+  anchor, and two at one hue. A reading of PX-4 that weighs by place in
+  the list over equal arcs (with n anchors, the one before at place
+  `⌊h · n / 36,000⌋`, the one after the next place round the list, and
+  the weight the hue's way into that place's arc of 36,000 / n) gives
+  the same curve as the rule in every case there, and for the built-in
+  themes, whose anchors are listed in hue order 45 degrees apart, so by
+  argument no frozen statement rejects it. Anchors at uneven hues tell
+  the two apart: with anchors at 0 and 9,000 the hue 4,500 lies half way
+  by hue and a quarter of the way by place. A band case with uneven
+  anchors would catch it.
+
+- **Second check**: none here (`TODO.md`, "Property tests of identity
+  colours", for the shell).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. For the next pass: the refutations
+  needed products of literals written out, as the prover found; and a
+  mutant of `expand_palette` that breaks its loop's proof exceeds the
+  resource limit rather than naming a clause, even at `--rlimit 60`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the frozen spec, unchanged, read at `ba809a3c7`.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing new; the pass proves nothing.
+
+- **Notes**: the scratch commits on `ci/identity-mutants` are on no
+  branch that lands. The model's inputs are synthetic, and its numbers
+  are Oklab in millionths, as the spec's.
