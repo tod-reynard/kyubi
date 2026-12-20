@@ -215,7 +215,7 @@ impl Workspace {
                         div()
                             .text_size(scaled(13.5))
                             .font_weight(FontWeight::BOLD)
-                            .child("kyubi"),
+                            .child("Kyubi"),
                     ),
             )
             .child(

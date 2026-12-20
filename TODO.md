@@ -714,10 +714,9 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   pass of 2026-12-16, which put looks and navigation first. Each part is
   done with its action, binding, palette entry and view test:
   - the space rail's `+` button directly after the spaces and its Create
-    / Join popover (`navigator::OpenCreateJoin`, `space n c`), plus
-    sentence-cased `Kyubi` and the nine-tails monochrome mark
-    ([design/brand/kyubi-icon-mono.svg](docs/design/brand/kyubi-icon-mono.svg))
-    in the window titlebar;
+    / Join popover (`navigator::OpenCreateJoin`, `space n c`) (the
+    window titlebar's sentence-cased `Kyubi` and nine-tails mark were
+    done on 2026-12-20, under the item below);
   - a timeline's member sidebar gives way, or lies over the messages,
     when the panel is too narrow for both;
   - the space rail's buttons for direct messages, threads and invites,
@@ -755,6 +754,13 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       taskbar on Windows and the start panel draws the mascot as a
       bundled resource, never fetched
       ([D23, D98](docs/architecture.md#decision-records)).
+      *Done 2026-12-20 for Windows and the window bar:* `kamon.svg` is
+      the nine-tails mark and the window bar reads `Kyubi`; the `kyubi`
+      binary's build script embeds `crates/kyubi/resources/kyubi.ico` (9
+      sizes, 16 to 256 px, made by `scripts/make-windows-icon.py`) as
+      icon resource 1, which `gpui-pre-windows` loads for the window and
+      the taskbar. Left: the `.icns` and the Linux desktop file's PNGs,
+      and the mascots on the start panel.
 
 - [ ] Identity colours on every element that names an account, room or
       space ([D116](docs/architecture.md#decision-records),

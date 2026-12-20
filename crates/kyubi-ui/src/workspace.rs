@@ -3009,7 +3009,7 @@ impl Render for Workspace {
                 this.held_keys.borrow_mut().forget();
             }))
             .role(Role::Application)
-            .aria_label("kyubi")
+            .aria_label("Kyubi")
             .key_context("Workspace")
             .size_full()
             .flex()
