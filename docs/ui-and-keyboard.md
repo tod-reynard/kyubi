@@ -3843,7 +3843,7 @@ kyubi's themes follow R7's three formats.
 | State | `accent`, `on_accent` (text on `accent` and `highlight_badge`; D91), `focus_ring`, `selection`, `hover`, `danger`, `warning`, `success` |
 | Matrix | `mention_highlight`, `unread_badge`, `highlight_badge`, `own_message`, `spoiler`, `shield_warning`, `shield_error` |
 | Accounts | `account_1` … `account_8`: accent colours for identity markers |
-| Hashed | `hashed_colors`: ordered list of colours picked by a seed, for senders' display names and the fallback avatars of people, rooms and spaces ([Hashed colours](#hashed-colours); `user_colors` until 2026-12-18, D106) |
+| Hashed | `anchors`: the identity palette's few anchors, which `[hashed.expansion]` (`allowed`, `lightness_band`, `chroma_band`, `gap`, in OKLab) lets the core grow from; a seed picks one of the palette's colours for everything that names a person, room or space ([Hashed colours](#hashed-colours); D116, D117, D120; a list of 24 `hashed_colors` until 2026-12-20, `user_colors` until 2026-12-18, D106) |
 | Hints | `hint_label_background`, `hint_label_text` |
 
 Built-in themes: `kyubi-light`, `kyubi-dark`,
@@ -3862,9 +3862,10 @@ sRGB linearization, so it needs no floating point. It is specified since
 [verification.md](verification.md#37-theme-contrast), and a test runs it
 over the two built-in themes since 2026-12-16: the only pairs it finds
 are those of `text_disabled`, which WCAG asks nothing of and the design
-keeps faint. The same test file holds every `hashed_colors` entry to
-4.5:1 on each background a message can have. Which pairs of tokens it
-holds to which ratio, where the sentence above leaves that open, is
+keeps faint. The same test file holds every identity colour, grown or
+not, to 4.5:1 on each background a message can have. Which pairs of
+tokens it holds to which ratio, where the sentence above leaves that
+open, is
 [Q177](open-questions.md#for-the-user).
 
 ### High contrast
@@ -4033,13 +4034,29 @@ the room its active tab shows, or the accent where it shows none
 (`appearance.focus_border`, `room` by default; `accent` or a neutral
 grey instead, D117). Round avatars, a person's, carry no ring. The
 semantic snapshot lists the switches that are on (`identity_colours`)
-and `focus_border`. Not built: the seed's lightness and chroma, a
-theme's anchors and the palette's expansion (D117, the core's,
-`TODO.md`); until then the seed is D106's whole degree and the palette
-the 24 `hashed_colors`. The core's part is specified, not yet proved
-(2026-12-20, [verification.md §42](verification.md#42-user-colours) UC-7
-to UC-13 and [§47](verification.md#47-palette-expansion)), with the
-frame's colour and an element's colour by its switch.
+and `focus_border`.
+
+*Built (2026-12-20, the core's part)*, by
+[D116, D117 and D120](architecture.md#decision-records), verified
+([verification.md §42](verification.md#42-user-colours) UC-7 to UC-13
+and [§47](verification.md#47-palette-expansion) PX-1 to PX-8): the seed
+is D106's whole degree plus 360 times the digest's ninth byte, whose two
+halves are levels of relative lightness and chroma
+(`kyubi_matrix::account::avatars::seed`). A built-in theme carries eight
+anchors, every third of its former 24 `hashed_colors`, and bounds its
+palette's growth (`kyubi_ui::theme::EXPANSION`: lightness within 0.07
+and chroma within 0.05 of the anchors' at a colour's hue, 0.04 apart in
+OKLab); `kyubi_core::palette::expand_palette` grows it once per theme
+and switch, to 76 colours in `kyubi-light` and 80 in `kyubi-dark`, where
+`appearance.expand_palette` is on (the default); off, the anchors are
+the palette. `kyubi_core::identity::identity_colour` picks a seed's
+colour: the nearest point, hue counting most, in a grown palette, and
+the nearest hue in the anchors alone. The core also decides whether an
+element takes its colour (`element_paint`) and the focused group's frame
+(`focus_frame`), which the shell draws. Own accounts keep their identity
+colour in the account rail; no account is assigned one (D120). The theme
+files in [design/themes](design/themes/) carry the anchors and a
+`[hashed.expansion]` table; nothing reads them yet.
 
 Since 2026-12-18 ([D106](architecture.md#decision-records)) the list is
 `hashed_colors`, named for what it is, where it was `user_colors`, and

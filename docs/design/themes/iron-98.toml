@@ -30,33 +30,30 @@ focus_ring = "#0A246A"
 selection = "#C7D8EE"
 
 [hashed]
-# Tuned for classic grey chrome (`#B8B5AD` / `#D4D0C8`), >= 4.77:1 on all surfaces.
-hashed_colors = [
+# The identity palette's anchors: eight hues 45 degrees apart, every third
+# of Suzuri's 24 `hashed_colors` (D116). The core grows the palette from
+# them, where `[hashed.expansion]` allows it and the user's
+# `appearance.expand_palette` is on, with colours near the anchors' OKLab
+# lightness and chroma at their hue, at least the anchors' contrast on each
+# surface, and at least `gap` apart (D117, D120).
+# Unexpanded, the anchors are the palette. A seed hashed from a Matrix ID or
+# room ID picks one (docs/ui-and-keyboard.md#hashed-colours).
+anchors = [
   "#781D1D", #   0° carmine rose
-  "#752105", #  15° vermilion coral
-  "#663300", #  30° terracotta
   "#543F00", #  45° amber ochre
-  "#454500", #  60° citrine gold
-  "#374A00", #  75° olive chartreuse
   "#264C00", #  90° moss meadow
-  "#144F00", # 105° leaf green
-  "#024F02", # 120° fern green
   "#004F14", # 135° emerald pine
-  "#004F28", # 150° jade sage
-  "#004C39", # 165° mint viridian
   "#004C4C", # 180° seafoam teal
-  "#004961", # 195° glacier cyan
-  "#004182", # 210° cerulean sky
   "#223B85", # 225° azure cobalt
-  "#373782", # 240° periwinkle
-  "#45327D", # 255° iris indigo
   "#512B78", # 270° amethyst violet
-  "#5C276E", # 285° wisteria purple
-  "#632463", # 300° orchid plum
   "#6B2058", # 315° magenta berry
-  "#701D47", # 330° camellia pink
-  "#751A31", # 345° crimson blush
 ]
+
+[hashed.expansion]
+allowed = true        # The palette may grow from the anchors.
+lightness_band = 0.07 # OKLab lightness an added colour may lie from the anchors' at its hue.
+chroma_band = 0.05    # OKLab chroma likewise.
+gap = 0.04            # Least OKLab distance between an added colour and every other.
 
 [radii]
 panel = 0

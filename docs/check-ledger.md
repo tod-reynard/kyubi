@@ -2047,3 +2047,41 @@ Backfilled on 2026-12-19 (issue 2).
   `expect` of `semicolon_if_nothing_returned` with the reason `layout`
   gives, and an `expect` of `comparison_chain` on `ahead`.
 - **Model**: `claude-opus-5-5`, in Claude Code, as the verus-prover.
+
+### 2026-12-20, clippy of the identity palette's shell, slip
+
+- **Check**: clippy with warnings denied, `ci` run 50670083165's
+  `clippy` jobs on Linux and Windows, on `ci/identity-colours-shell`
+  (`cd1bd5687`), the shell's calls into the verified identity colours.
+- **Change under test**: the built-in themes' anchors and grown palette
+  in `kyubi-ui`'s `theme.rs`, the seed's ninth byte,
+  `appearance.expand_palette`, and the calls of `focus_frame` and
+  `element_paint`.
+- **What failed**: `clippy::doc_markdown` on "OKLab" in a doc comment,
+  and `clippy::clone_on_ref_ptr` on `.clone()` of the cached palette's
+  `Arc`.
+- **Cause**: lints the code was not written against: the mixed-case
+  spelling reads as an identifier, and the workspace asks for
+  `Arc::clone`.
+- **Bug**: none.
+- **Follow-up**: `Oklab`, Ottosson's spelling, and `Arc::clone`, in the
+  next commit; the landing's CI checks it.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-20, clippy of the identity palette's property tests, slip
+
+- **Check**: clippy with warnings denied on the test target
+  `layout_props`, the landing's `clippy` jobs on Linux and Windows
+  (156356357934, 156356357954) on landing commit `ecb6c5080` over master
+  `b2d85970d`.
+- **Change under test**: the shell's calls into the verified identity
+  colours, with the new `tests/core/identity_colours.rs`.
+- **What failed**: `clippy::assert_is_empty` on
+  `assert!(expand_palette(&[], ..).is_empty())`. The run of the entry
+  above was cancelled before its clippy reached the test targets.
+- **Cause**: the lint the phase 1 entry above names ("used `assert!` to
+  check that a value is empty"), written again in a new file.
+- **Bug**: none.
+- **Follow-up**: `assert_eq!` against an empty `Vec`; the next landing's
+  CI checks it.
+- **Model**: `claude-opus-5-5`, in Claude Code.

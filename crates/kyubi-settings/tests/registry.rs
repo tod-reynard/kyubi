@@ -84,6 +84,7 @@ fn defaults_are_the_documented_ones() {
         ("log.filter", json!("warn,kyubi=info")),
         ("appearance.mode", json!("system")),
         ("appearance.focus_border", json!("room")),
+        ("appearance.expand_palette", json!(true)),
         (
             "appearance.identity_colours.account_rail_avatar",
             json!(true),

@@ -7,9 +7,14 @@
 //! applies is the core's answer (AP-1); theme files come later
 //! ([ui-and-keyboard.md](../../docs/ui-and-keyboard.md#theme-files-and-tokens)).
 
+use std::sync::{Arc, OnceLock};
+
 use gpui::{App, Hsla, Pixels, Rems, Rgba, Window, px, rems, rgb};
 use kyubi_core::appearance::ThemeMode;
+use kyubi_core::identity::{Palette, identity_colour};
+use kyubi_core::palette::{Expansion, expand_palette};
 use kyubi_core::rich_text::Rgb;
+use kyubi_core::theme::ThemeColours;
 
 use crate::assets::{MONO, SANS};
 
@@ -86,12 +91,34 @@ pub struct Tokens {
     /// orange, teal, magenta, green, purple, gold and slate, in palette
     /// order (accounts-and-crypto.md, Account markers).
     pub accounts: [Hsla; 8],
-    /// The hashed colours, `hashed_colors` (D106): 24 hues in steps of 15
-    /// degrees. [`kyubi_core::theme::user_colour`] picks one by a seed, for
-    /// a sender's name and the fallback avatar of a person, a room or a
+    /// The identity palette (D116, D117): the theme's anchors, grown from
+    /// them by the core when the theme allows it and the user's
+    /// `appearance.expand_palette` is on. [`Tokens::hashed`] picks one of its
+    /// colours by a seed, for everything that names a person, a room or a
     /// space.
-    pub hashed: [Hsla; 24],
+    pub identity: Arc<IdentityPalette>,
 }
+
+/// A theme's identity palette: its colours, the anchors first, and the
+/// core's [`Palette`] of their points, made once per theme and switch.
+pub struct IdentityPalette {
+    /// The colours, as drawn: the anchors, then those the core added.
+    pub colours: Vec<Hsla>,
+    /// How many of them are the theme's anchors.
+    pub anchors: usize,
+    /// The colours' points, which a seed's colour is chosen over (UC-8).
+    palette: Palette,
+}
+
+/// How the built-in themes bound their palettes' growth (D117, D120): an
+/// added colour lies within 0.07 of the anchors' Oklab lightness and 0.05 of
+/// their chroma at its hue, and at least 0.04 from every other colour.
+pub const EXPANSION: Expansion = Expansion {
+    allowed: true,
+    lightness_band: 70_000,
+    chroma_band: 50_000,
+    gap: 40_000,
+};
 
 /// A built-in theme's values, each `0xRRGGBB`.
 struct Values {
@@ -102,7 +129,9 @@ struct Values {
     matrix: [u32; 5],
     hints: [u32; 2],
     accounts: [u32; 8],
-    hashed: [u32; 24],
+    /// The identity palette's anchors (D116): eight hues 45 degrees apart,
+    /// every third of Suzuri's 24 `hashed_colors`.
+    anchors: [u32; 8],
 }
 
 /// `kyubi-light`.
@@ -144,31 +173,15 @@ const LIGHT: Values = Values {
         0x0080_5500,
         0x0040_4dc2,
     ],
-    hashed: [
+    anchors: [
         0x009c_3535,
-        0x0099_3b1c,
-        0x008f_4700,
         0x0075_5902,
-        0x0063_6300,
-        0x004e_6900,
         0x003b_6e09,
-        0x002e_6e18,
-        0x0022_7022,
         0x0012_702a,
-        0x0000_7038,
-        0x0000_6e52,
         0x0000_6b6b,
-        0x0000_678a,
-        0x0017_5ea6,
         0x003d_58a8,
-        0x0051_51a8,
-        0x0061_4ba3,
         0x0070_4699,
-        0x007c_428f,
-        0x0085_3d85,
         0x008c_3b78,
-        0x0094_3565,
-        0x0099_344d,
     ],
 };
 
@@ -211,37 +224,28 @@ const DARK: Values = Values {
         0x00e6_b543,
         0x009f_a6ff,
     ],
-    hashed: [
+    anchors: [
         0x00ed_8a8a,
-        0x00ed_8d6d,
-        0x00e3_984d,
         0x00c9_a740,
-        0x00b2_b24b,
-        0x00a0_b858,
         0x008f_ba65,
-        0x0081_bd6d,
-        0x0077_bf77,
         0x006d_c282,
-        0x0059_c28d,
-        0x003f_c4a3,
         0x0008_c2c2,
-        0x0037_bae6,
-        0x0068_b0f7,
         0x008c_a7fa,
-        0x00a0_a0fa,
-        0x00b1_9bf2,
         0x00be_95e8,
-        0x00cc_90e0,
-        0x00d6_8dd6,
         0x00db_8cc8,
-        0x00e6_8ab8,
-        0x00eb_88a1,
     ],
 };
 
 impl Tokens {
-    /// The tokens of the theme for `mode`.
+    /// The tokens of the theme for `mode`, with its identity palette grown
+    /// (`appearance.expand_palette`'s default).
     pub fn for_mode(mode: ThemeMode) -> Self {
+        Self::with_expansion(mode, true)
+    }
+
+    /// The tokens of the theme for `mode`, with its identity palette grown
+    /// from its anchors when `expand` is on and the theme allows it.
+    pub fn with_expansion(mode: ThemeMode, expand: bool) -> Self {
         let v = match mode {
             ThemeMode::Light => &LIGHT,
             ThemeMode::Dark => &DARK,
@@ -268,7 +272,7 @@ impl Tokens {
             spoiler,
         ] = v.matrix.map(hsla);
         let [hint_label_background, hint_label_text] = v.hints.map(hsla);
-        Self {
+        let mut tokens = Self {
             background,
             surface,
             surface_raised,
@@ -296,7 +300,31 @@ impl Tokens {
             hint_label_background,
             hint_label_text,
             accounts: v.accounts.map(hsla),
-            hashed: v.hashed.map(hsla),
+            identity: Arc::new(IdentityPalette::of(Vec::new())),
+        };
+        tokens.identity = grown(mode, expand, || {
+            IdentityPalette::grown(&v.anchors.map(hex_rgb), &tokens.contrast_colours(), expand)
+        });
+        tokens
+    }
+
+    /// The colours the contrast validator and the palette's growth read.
+    pub fn contrast_colours(&self) -> ThemeColours {
+        ThemeColours {
+            background: to_rgb(self.background),
+            surface: to_rgb(self.surface),
+            surface_raised: to_rgb(self.surface_raised),
+            overlay: to_rgb(self.overlay),
+            text: to_rgb(self.text),
+            text_muted: to_rgb(self.text_muted),
+            text_disabled: to_rgb(self.text_disabled),
+            link: to_rgb(self.link),
+            focus_ring: to_rgb(self.focus_ring),
+            border: to_rgb(self.border),
+            accent: to_rgb(self.accent),
+            accounts: self.accounts.map(to_rgb).to_vec(),
+            hint_label_text: to_rgb(self.hint_label_text),
+            hint_label_background: to_rgb(self.hint_label_background),
         }
     }
 
@@ -309,15 +337,74 @@ impl Tokens {
             .unwrap_or(self.accent)
     }
 
-    /// The hashed colour of the person, room or space whose seed is `seed`:
-    /// the palette's entry the core picks, or plain text when it picks
-    /// none.
+    /// The identity colour of the person, room or space whose seed is
+    /// `seed`: the palette's colour the core picks (UC-7 to UC-11), or plain
+    /// text when it picks none.
     pub fn hashed(&self, seed: u64) -> Hsla {
-        let colours = self.hashed.map(to_rgb);
-        kyubi_core::theme::user_colour(seed, &colours)
-            .and_then(|i| self.hashed.get(i).copied())
+        identity_colour(seed, &self.identity.palette)
+            .and_then(|i| self.identity.colours.get(i).copied())
             .unwrap_or(self.text)
     }
+}
+
+impl IdentityPalette {
+    /// A palette of `colours`, all of them anchors.
+    fn of(colours: Vec<Rgb>) -> Self {
+        let anchors = colours.len();
+        Self::made(colours, anchors)
+    }
+
+    /// The palette the core grows from `anchors` on the theme's surfaces,
+    /// within the built-in themes' bounds, when `expand` is on (PX-1 to
+    /// PX-8).
+    fn grown(anchors: &[Rgb], theme: &ThemeColours, expand: bool) -> Self {
+        Self::made(
+            expand_palette(anchors, theme, EXPANSION, expand),
+            anchors.len(),
+        )
+    }
+
+    fn made(colours: Vec<Rgb>, anchors: usize) -> Self {
+        let drawn = colours
+            .iter()
+            .map(|c| Hsla::from(rgb(rgb_hex(*c))))
+            .collect();
+        Self {
+            colours: drawn,
+            anchors,
+            palette: Palette::new(colours, anchors),
+        }
+    }
+}
+
+/// A built-in theme's identity palette, grown once per process for each
+/// theme and switch: the growth walks the sRGB grid, which a theme change or
+/// a new view should not pay again.
+fn grown(
+    mode: ThemeMode,
+    expand: bool,
+    make: impl FnOnce() -> IdentityPalette,
+) -> Arc<IdentityPalette> {
+    static PALETTES: [OnceLock<Arc<IdentityPalette>>; 4] = [const { OnceLock::new() }; 4];
+    let [light, light_grown, dark, dark_grown] = &PALETTES;
+    let cell = match (mode, expand) {
+        (ThemeMode::Light, false) => light,
+        (ThemeMode::Light, true) => light_grown,
+        (ThemeMode::Dark, false) => dark,
+        (ThemeMode::Dark, true) => dark_grown,
+    };
+    Arc::clone(cell.get_or_init(|| Arc::new(make())))
+}
+
+/// A colour `0xRRGGBB` as the core reads it.
+const fn hex_rgb(hex: u32) -> Rgb {
+    let [_, red, green, blue] = hex.to_be_bytes();
+    Rgb { red, green, blue }
+}
+
+/// A colour as `0xRRGGBB`.
+fn rgb_hex(colour: Rgb) -> u32 {
+    u32::from_be_bytes([0, colour.red, colour.green, colour.blue])
 }
 
 /// A colour as the core reads it.
@@ -403,7 +490,7 @@ pub fn apply_to_components(mode: ThemeMode, window: &mut Window, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use kyubi_core::appearance::ThemeMode;
-    use kyubi_core::theme::{Need, ThemeColours, Token, contrast_findings, meets};
+    use kyubi_core::theme::{Need, Token, contrast_findings, meets};
 
     use super::{Tokens, to_rgb};
 
@@ -415,23 +502,7 @@ mod tests {
     #[test]
     fn the_built_in_themes_have_their_contrast() {
         for mode in MODES {
-            let t = Tokens::for_mode(mode);
-            let found = contrast_findings(&ThemeColours {
-                background: to_rgb(t.background),
-                surface: to_rgb(t.surface),
-                surface_raised: to_rgb(t.surface_raised),
-                overlay: to_rgb(t.overlay),
-                text: to_rgb(t.text),
-                text_muted: to_rgb(t.text_muted),
-                text_disabled: to_rgb(t.text_disabled),
-                link: to_rgb(t.link),
-                focus_ring: to_rgb(t.focus_ring),
-                border: to_rgb(t.border),
-                accent: to_rgb(t.accent),
-                accounts: t.accounts.map(to_rgb).to_vec(),
-                hint_label_text: to_rgb(t.hint_label_text),
-                hint_label_background: to_rgb(t.hint_label_background),
-            });
+            let found = contrast_findings(&Tokens::for_mode(mode).contrast_colours());
             assert!(
                 found.iter().all(|f| f.fore == Token::TextDisabled),
                 "{} pairs lack their contrast",
@@ -440,30 +511,36 @@ mod tests {
         }
     }
 
-    /// What the validator does not check: a sender's name on every
-    /// background a message has, a room's or a space's name on the rails,
-    /// the room list, the tabs and the composer (D116), and text on the
-    /// filled controls.
+    /// What the validator does not check: every identity colour, grown or
+    /// not, as a sender's name on every background a message has, a room's
+    /// or a space's name on the rails, the room list, the tabs and the
+    /// composer (D116), and text on the filled controls. The core holds an
+    /// added colour only to the anchors' floor on the four surfaces (PX-4,
+    /// D120); this checks 4.5:1 on all eight backgrounds.
     #[test]
     fn names_and_filled_controls_can_be_read() {
         for mode in MODES {
-            let t = Tokens::for_mode(mode);
-            for (at, user) in t.hashed.into_iter().enumerate() {
-                for (on, back) in [
-                    ("background", t.background),
-                    ("raised", t.surface_raised),
-                    ("surface", t.surface),
-                    ("selection", t.selection),
-                    ("mention", t.mention_highlight),
-                    ("own", t.own_message),
-                    ("hover", t.hover),
-                ] {
-                    assert!(
-                        meets(to_rgb(user), to_rgb(back), Need::Text),
-                        "hashed colour {at} on {on}"
-                    );
+            for expand in [false, true] {
+                let t = Tokens::with_expansion(mode, expand);
+                for (at, user) in t.identity.colours.iter().enumerate() {
+                    for (on, back) in [
+                        ("background", t.background),
+                        ("raised", t.surface_raised),
+                        ("surface", t.surface),
+                        ("overlay", t.overlay),
+                        ("selection", t.selection),
+                        ("mention", t.mention_highlight),
+                        ("own", t.own_message),
+                        ("hover", t.hover),
+                    ] {
+                        assert!(
+                            meets(to_rgb(*user), to_rgb(back), Need::Text),
+                            "identity colour {at} on {on}, expanded {expand}"
+                        );
+                    }
                 }
             }
+            let t = Tokens::for_mode(mode);
             for (name, fore, back) in [
                 ("accent", t.on_accent, t.accent),
                 ("mentions", t.on_accent, t.highlight_badge),
@@ -479,22 +556,53 @@ mod tests {
         }
     }
 
-    /// Every sender's seed has a colour, and the two themes give one seed
-    /// the same place, so a person keeps their hue across a theme change.
+    /// Unexpanded, the anchors are the palette and a seed takes the nearest
+    /// hue (UC-10), and the two themes give every hue the same anchor, so a
+    /// person keeps their colour's place across a theme change.
     #[test]
-    fn a_senders_hue_stays_across_themes() {
-        let [light, dark] = MODES.map(Tokens::for_mode);
+    fn the_anchors_give_a_hue_one_place_in_both_themes() {
+        let [light, dark] = MODES.map(|mode| Tokens::with_expansion(mode, false));
+        for t in [&light, &dark] {
+            assert_eq!((t.identity.colours.len(), t.identity.anchors), (8, 8));
+        }
+        let place = |t: &Tokens, seed: u64| {
+            let colour = t.hashed(seed);
+            t.identity.colours.iter().position(|c| *c == colour)
+        };
         for seed in 0..360 {
-            let place = |t: &Tokens| {
-                let colour = t.hashed(seed);
-                t.hashed.iter().position(|c| *c == colour)
-            };
-            let (a, b) = (place(&light), place(&dark));
-            let (Some(a), Some(b)) = (a, b) else {
-                panic!("seed {seed} has no colour")
-            };
-            let apart = a.abs_diff(b);
-            assert!(apart.min(24 - apart) <= 1, "seed {seed}: {a} and {b}");
+            let a = place(&light, seed);
+            assert!(a.is_some(), "seed {seed} has no colour");
+            assert_eq!(a, place(&dark, seed), "seed {seed}");
+        }
+    }
+
+    /// Grown, the palettes hold the anchors first and 76 and 80 colours in
+    /// all (the specifier's and the auditor's models of the core agreed on
+    /// these, 2026-12-20), and every seed's colour lies within 25 degrees of
+    /// the hue it asks for: at most 22.7 in `kyubi-light` and 20.6 in
+    /// `kyubi-dark` in the auditor's model, so an orange room stays orange in
+    /// both themes (D116).
+    #[test]
+    fn a_grown_palette_keeps_each_seed_near_its_hue() {
+        for (mode, size) in [(ThemeMode::Light, 76), (ThemeMode::Dark, 80)] {
+            let grown = Tokens::for_mode(mode);
+            let anchors = Tokens::with_expansion(mode, false);
+            assert_eq!(grown.identity.colours.len(), size, "{mode:?}");
+            assert_eq!(grown.identity.anchors, 8);
+            assert_eq!(
+                grown.identity.colours.get(..8),
+                Some(anchors.identity.colours.as_slice())
+            );
+            for seed in 0..92_160_u32 {
+                let hue = grown.hashed(seed.into()).h * 360.;
+                #[expect(clippy::cast_precision_loss, reason = "below 360, exact")]
+                let asked = (seed % 360) as f32;
+                let apart = (hue - asked).abs();
+                assert!(
+                    apart.min(360. - apart) <= 25.,
+                    "{mode:?} seed {seed}: hue {hue} for {asked}"
+                );
+            }
         }
     }
 }

@@ -870,10 +870,26 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       UC-7 to UC-13 and PX-1 to PX-8, with lemmas added to `theme.rs`
       and `rich_text.rs` and
       `lemma_uc3_turning_the_channels_turns_the_hue` still verifying.
-      Left: the shell above, the mutation pass (D84) and the property
-      tests below. None of `Palette::new`, `identity_colour`,
-      `focus_frame`, `element_paint` and `expand_palette` has a
-      `requires`.
+      None of `Palette::new`, `identity_colour`, `focus_frame`,
+      `element_paint` and `expand_palette` has a `requires`. Shell built
+      2026-12-20 (D120 records the owner's answers): `avatars::seed`
+      sends `hue + 360 * byte`; the built-in themes carry eight anchors
+      (every third of their 24 `hashed_colors`) and
+      `kyubi_ui::theme::EXPANSION`; `Tokens::with_expansion` grows the
+      palette once per process for each theme and switch
+      (`appearance.expand_palette`, on by default) and `Tokens::hashed`
+      calls `identity_colour`; `group_frame` calls `focus_frame`, and
+      `Workspace::identity`, `account_identity`, `room_identity` and
+      `fallback_tile` call `element_paint`; the theme files in
+      `docs/design/themes/` carry `anchors` and `[hashed.expansion]`.
+      Tests: `theme.rs` holds every colour, grown or not, to 4.5:1 on
+      eight backgrounds, the anchors to one place per hue in both
+      themes, and every seed of a grown palette to within 25 degrees of
+      its hue (22.7 and 20.6 at most in the audit's model), with 76 and
+      80 colours; `kyubi-matrix` pins the seed's layout. Left: the
+      mutation pass (D84), the property tests below, and timing the
+      growth at theme load on CI (a debug build pays it once per process
+      for each theme and switch).
 
 - [ ] Property tests of identity colours (UC-7 to UC-13, PX-1 to PX-8;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
@@ -893,7 +909,17 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       grown (the mockup's `userColorFor` in floating point, allowing a
       different answer only where two scores are within rounding);
       `focus_frame` and `element_paint` exhaustively over their inputs,
-      built through a `match` with no wildcard.
+      built through a `match` with no wildcard. Built 2026-12-20, in
+      `tests/core/identity_colours.rs`: `focus_frame` and
+      `element_paint` over every input; an unexpanded palette as
+      `user_colour` over every seventh seed; PX-2's cases; and the
+      growth of `kyubi-light` and of 12 random themes held, in floating
+      point OKLab and WCAG's ratio written there, to PX-3 to PX-6 (the
+      anchors first, the grid, the least chroma, each surface's floor,
+      the gap within 0.002). Left: the fixed-point OKLab against the
+      formula over the grid (the core's `oklab` is private: a test needs
+      it public or a test-only export), the reference `derivedPalette`,
+      and a grown palette's choice against `userColorFor`.
 
 ## Accessibility
 

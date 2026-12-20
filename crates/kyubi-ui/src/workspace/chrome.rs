@@ -16,6 +16,7 @@ use gpui::{
 };
 use gpui_component::TitleBar;
 use kyubi_core::egress::NetworkPolicy;
+use kyubi_core::identity::{FocusBorder, Frame, focus_frame};
 use kyubi_core::layout::{NodeId, PanelId, Region, Visibility};
 use kyubi_matrix::account::actor::AccountState;
 
@@ -593,25 +594,32 @@ impl Workspace {
         }
     }
 
-    /// The colour of a group's frame: for the focused one of several, the
-    /// colour of the room its `active` panel shows, or the theme's accent
-    /// where it shows none, or the accent or a neutral grey as
-    /// `appearance.focus_border` says (D117); nothing otherwise, since a
-    /// lone group needs no telling.
+    /// The colour of a group's frame, as the core decides it (UC-12, D117,
+    /// D120): for the focused one of a split centre, the colour of the room
+    /// its `active` panel shows, or the theme's accent where it shows none,
+    /// or the accent or a neutral grey as `appearance.focus_border` says;
+    /// nothing for a lone centre group or a group in a dock.
     pub(super) fn group_frame(&self, id: NodeId, active: Option<PanelId>) -> gpui::Hsla {
-        let several = self.layout.reading_order(Region::Centre).len() > 1;
-        let centre = self.layout.region_of(id) == Some(Region::Centre);
-        if !(centre && several && self.layout.focus() == id) {
-            return transparent_black();
-        }
+        let border = match self.focus_border {
+            kyubi_settings::groups::FocusBorder::Room => FocusBorder::Room,
+            kyubi_settings::groups::FocusBorder::Accent => FocusBorder::Accent,
+            kyubi_settings::groups::FocusBorder::Neutral => FocusBorder::Neutral,
+        };
+        let room = active
+            .and_then(|panel| self.panel_room(panel))
+            .and_then(|(account, room)| self.room_seed(account, room));
         let t = &self.tokens;
-        match self.focus_border {
-            kyubi_settings::groups::FocusBorder::Accent => t.accent,
-            kyubi_settings::groups::FocusBorder::Neutral => t.text.opacity(NEUTRAL_FRAME),
-            kyubi_settings::groups::FocusBorder::Room => active
-                .and_then(|panel| self.panel_room(panel))
-                .and_then(|(account, room)| self.room_seed(account, room))
-                .map_or(t.accent, |seed| t.hashed(seed)),
+        match focus_frame(
+            self.layout.region_of(id) == Some(Region::Centre),
+            self.layout.reading_order(Region::Centre).len(),
+            self.layout.focus() == id,
+            border,
+            room,
+        ) {
+            Frame::Clear => transparent_black(),
+            Frame::Accent => t.accent,
+            Frame::Neutral => t.text.opacity(NEUTRAL_FRAME),
+            Frame::Identity(seed) => t.hashed(seed),
         }
     }
 }
