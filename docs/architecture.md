@@ -3598,3 +3598,38 @@ told apart at a glance whatever the size; hand-written lists drift
 anchors keep its feel where a list made from the background alone would
 not. D106 stands for what it names; its nearest-hue rule and its list of
 24 are what this record widens.
+
+### D117. The owner's answers of 2026-12-20 to Q393 and Q394, round avatars without a ring, and the mockup as the plan (accepted; the core's expansion proposed)
+
+The owner tried [the mockup](design/mockups/workspace.html) on
+2026-12-20 and asked for D116 to be built.
+
+- **The focused panel's border takes the colour of the room it shows**
+  ([Q393](open-questions.md#for-the-user)): its active tab's room, as
+  the tab's selection indicator and the title bar's accent bar do. A
+  panel that shows no room (the start panel, the new-tab panel,
+  settings) keeps the theme's `accent`. A setting offers the accent or a
+  neutral border instead.
+- **The theme bounds the palette's expansion and the user turns it on**
+  ([Q394](open-questions.md#for-the-user) (a)): the theme says whether
+  it may expand, how far an added colour may lie from the anchors'
+  lightness and chroma at its hue, and the minimum gap; the built-in
+  themes use 0.04 in OKLab, which the owner tried. The user's setting is
+  on by default where the theme allows.
+- **The core expands the palette, in integers** (Q394 (b), *proposed*:
+  chosen when building it, since the question offered three ways and
+  recommended none). `kyubi-core` computes OKLab in fixed point with an
+  integer cube root, so every machine gets the same palette and nothing
+  new falls outside the core; its `ensures` say that the result keeps
+  the anchors, that every colour meets the contrast floor on every
+  surface (BC-1) and lies within the theme's band at its hue, and that
+  every pair is at least the gap apart.
+- **A round avatar carries no ring or border**: a person's and a direct
+  room's. A selected one is marked by its row's selection indicator.
+- **The mockup is the plan.** Its markers of what is built are gone; its
+  defaults are D116's and this record's.
+
+Reason: the owner's choice for the first two and the last two. For the
+third, integers keep the choice of colours in the verified core (D15)
+and make it the same on every platform, where floating-point cube roots
+from different libraries could move a seed to a neighbouring colour.

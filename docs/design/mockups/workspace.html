@@ -1214,6 +1214,8 @@ html[data-style="iron98"] .acct-av {
   user-select: none;
 }
 .room-av svg { display: block; width: 100%; height: 100%; }
+/* A round avatar, a person's or a direct room's, carries no ring (D117). */
+.room-av[style*="border-radius:999px"] { box-shadow: none; }
 .room-unenc {
   display: inline-flex;
   align-items: center;
@@ -2401,7 +2403,6 @@ html[data-style="irc"] .msg-body { display: inline; }
 #hc-root .hc-group-title { font-weight: 650; color: #F2F5F5; margin-bottom: 3px; display: flex; justify-content: space-between; }
 #hc-root .hc-group-title button { color: #93A1A7; font-size: 10.5px; }
 #hc-root label { display: flex; gap: 7px; align-items: center; padding: 2px 0; cursor: pointer; }
-#hc-root label .hc-today { margin-left: auto; font-size: 9.5px; color: #6F7F86; font-family: var(--font-mono); }
 #hc-root input[type="checkbox"], #hc-root input[type="radio"] { accent-color: #EA742E; }
 #hc-root .hc-swatches { display: flex; flex-wrap: wrap; padding: 3px; border-radius: 4px; margin: 4px 0 3px; }
 #hc-root .hc-swatches span { width: calc(100% / 32); height: 7px; }
@@ -3586,8 +3587,7 @@ const THEME_USER_PALETTES = {
 function activeUserPalette() {
   const key = state.style === 'iron98' ? 'iron98' : state.theme;
   const base = THEME_USER_PALETTES[key] || THEME_USER_PALETTES.dark;
-  const mode = state.hcPalette || '24';
-  return mode === '24' ? base : derivedPalette(base, mode);
+  return derivedPalette(base, state.hcPalette || 'max');
 }
 
 function hexToRgbTuple(hex) {
@@ -3639,7 +3639,7 @@ function pickAvatarInk(swatch, bg, text) {
 function userColorFor(mxid) {
   const pal = activeUserPalette();
   if (pal.spread) {
-    // The seed is a point the same in every theme: the hue today's rule uses,
+    // The seed is a point the same in every theme: D106's hue,
     // and a relative lightness and chroma from other bits of the hash. Each
     // palette colour sits at its hue and at its lightness and chroma relative
     // to the palette's range; the nearest wins, hue counting most.
@@ -3674,9 +3674,9 @@ function userColorFor(mxid) {
 /* --------------------------------------------------------------------------
    IDENTITY COLOURS. Every element below can take the colour hashed from the
    ID of what it names: an account's user ID, a room's ID, a space's ID. Each
-   is a toggle (the "Identity colours" control); `today` marks what the app
-   draws as of 2026-12-20 (D106: fallback avatars and timeline names). An
-   item's fourth field, when present, is its proposed default (else on).
+   is a toggle (the "Identity colours" control): [key, label, unused, default].
+   The fourth field, when present, is the item's default (else on), as D116
+   and D117 decide.
    -------------------------------------------------------------------------- */
 const HC_GROUPS = [
   { title: 'Account rail', items: [
@@ -3735,7 +3735,7 @@ function hcProposed() {
    anchors have at its hue (interpolated between the two anchors either
    side), and have the contrast on the background the anchors have. Each
    new colour is the candidate farthest from every colour already in. A
-   seed asks for a hue (as today), a relative lightness and a relative
+   seed asks for a hue (D106's whole degree), a relative lightness and a relative
    chroma, and gets the nearest colour (see userColorFor), so it keeps its
    hue family whether the palette is expanded or not, in every theme.
    -------------------------------------------------------------------------- */
@@ -3864,16 +3864,15 @@ function renderHcPanel() {
   root.innerHTML = `
     <div class="hc-panel" role="dialog" aria-label="Identity colours">
       <h3>Identity colours</h3>
-      <p>Each element takes the colour hashed from the ID of what it names: an account's user ID, a room's or space's room ID. Unticked, it keeps today's colour. <span class="mono">today</span> marks what the app draws now; the opening ticks are the proposed defaults.</p>
+      <p>Each element takes the colour hashed from the ID of what it names: an account's user ID, a room's or space's room ID. Unticked, it keeps the theme's own colour. The opening ticks are the defaults (D116, D117).</p>
       <div class="hc-presets">
-        <button class="btn btn-sm" data-act="hc-proposed">Proposed</button>
+        <button class="btn btn-sm" data-act="hc-proposed">Defaults</button>
         <button class="btn btn-sm" data-act="hc-all">All on</button>
-        <button class="btn btn-sm" data-act="hc-today">As built today</button>
         <button class="btn btn-sm" data-act="hc-none">All off</button>
       </div>
       <div class="hc-group">
         <div class="hc-group-title"><span>Palette</span></div>
-        ${[['24', '24 hues (today)'], ['anchors', 'Theme anchors only (8)'], ['max', 'Expanded from the anchors']].map(([v, label]) => `
+        ${[['max', 'Expanded from the anchors'], ['anchors', 'Theme anchors only (8)']].map(([v, label]) => `
           <label><input type="radio" name="hc-palette" data-hc-palette="${v}" ${state.hcPalette === v ? 'checked' : ''}> ${label}</label>
         `).join('')}
         ${(() => {
@@ -3897,7 +3896,7 @@ function renderHcPanel() {
       </div>
       <div class="hc-group">
         <div class="hc-group-title"><span>Focused panel border</span></div>
-        ${[['accent', 'Theme accent (today)'], ['neutral', 'Neutral'], ['room', "The shown room's colour"]].map(([v, label]) => `
+        ${[['room', "The shown room's colour"], ['neutral', 'Neutral'], ['accent', 'Theme accent']].map(([v, label]) => `
           <label><input type="radio" name="hc-focus" data-focus-style="${v}" ${state.focusStyle === v ? 'checked' : ''}> ${label}</label>
         `).join('')}
         <div class="hc-note">Drawn only when the stage is split (Splits &amp; Nav).</div>
@@ -3905,8 +3904,8 @@ function renderHcPanel() {
       ${HC_GROUPS.map((g, gi) => `
         <div class="hc-group">
           <div class="hc-group-title"><span>${esc(g.title)}</span><button data-act="hc-group" data-hc-group="${gi}">toggle all</button></div>
-          ${g.items.map(([k, label, today]) => `
-            <label><input type="checkbox" data-hc="${k}" ${hcOn(k) ? 'checked' : ''}> ${esc(label)}${today ? '<span class="hc-today">today</span>' : ''}</label>
+          ${g.items.map(([k, label]) => `
+            <label><input type="checkbox" data-hc="${k}" ${hcOn(k) ? 'checked' : ''}> ${esc(label)}</label>
           `).join('')}
         </div>
       `).join('')}
@@ -4092,9 +4091,9 @@ const state = {
   scene: 'single',
   hcPanelOpen: false,
   hc: hcProposed(),
-  hcPalette: '24',
+  hcPalette: 'max',
   hcGap: '0.04',
-  focusStyle: 'accent',
+  focusStyle: 'room',
   theme: 'dark',
   style: 'flush',
   overlay: 'none',
@@ -4449,7 +4448,7 @@ function hydrateFromQuery() {
   if (q.get('polmenu') === '0') state.policyMenuOpen = false;
   if (q.get('dock') === '0') state.leftDockOpen = false;
   if (q.get('hc') === '1') state.hcPanelOpen = true;
-  if (['24', 'anchors', 'max'].includes(q.get('palette'))) state.hcPalette = q.get('palette');
+  if (['anchors', 'max'].includes(q.get('palette'))) state.hcPalette = q.get('palette');
   if (GAPS.includes(q.get('gap'))) state.hcGap = q.get('gap');
   if (['accent', 'neutral', 'room'].includes(q.get('focus'))) state.focusStyle = q.get('focus');
   if (q.get('nav') === '1') state.navEngaged = true;
@@ -7053,8 +7052,8 @@ document.addEventListener('click', (e) => {
   else if (act === 'toggle-g5') { state.g5Open = !state.g5Open; state.createJoinOpen = false; render(); }
   else if (act === 'toggle-hc-panel') { state.hcPanelOpen = !state.hcPanelOpen; render(); }
   else if (act === 'hc-proposed') { state.hc = hcProposed(); render(); }
-  else if (act === 'hc-all' || act === 'hc-none' || act === 'hc-today') {
-    HC_GROUPS.forEach(g => g.items.forEach(([k, , today]) => { state.hc[k] = act === 'hc-all' ? true : (act === 'hc-none' ? false : today); }));
+  else if (act === 'hc-all' || act === 'hc-none') {
+    HC_GROUPS.forEach(g => g.items.forEach(([k]) => { state.hc[k] = act === 'hc-all'; }));
     render();
   }
   else if (act === 'hc-group') {
