@@ -1783,18 +1783,24 @@ html[data-style="iron98"] .tab-group {
   z-index: 2;
 }
 
-/* Live target beacon when navigator hovers / targets a group. Drawn over the
-   panel's children: an inset shadow on the group itself is painted under the
-   tab bar's and header's backgrounds, which left only its sides and foot. */
+/* Target beacon: where a room picked in the navigator opens. Shown only while
+   the navigator is hovered or holds focus (html.nav-engaged), as a dashed
+   frame set 3px inside the panel so it never sits on the focused panel's
+   border. Drawn over the panel's children: an inset shadow on the group
+   itself is painted under the tab bar's and header's backgrounds. */
 .tab-group.target-beacon::after {
   content: '';
   position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 2px var(--focus-ring);
+  inset: 3px;
+  border-radius: calc(var(--r-panel) - 2px);
+  border: 1.5px dashed var(--focus-ring);
   pointer-events: none;
   z-index: 20;
+  display: none;
 }
+html.nav-engaged .tab-group.target-beacon::after { display: block; }
+.beacon-tag { display: none; }
+html.nav-engaged .beacon-tag { display: block; }
 .beacon-tag {
   position: absolute;
   right: 10px;
@@ -4404,6 +4410,7 @@ function hydrateFromQuery() {
   if (q.get('hc') === '1') state.hcPanelOpen = true;
   if (['24', '48', '256'].includes(q.get('palette'))) state.hcPalette = q.get('palette');
   if (['accent', 'neutral', 'room'].includes(q.get('focus'))) state.focusStyle = q.get('focus');
+  if (q.get('nav') === '1') state.navEngaged = true;
 }
 
 const acctById = (id) => ACCOUNTS.find(a => a.id === id) || ACCOUNTS[0];
@@ -6589,6 +6596,7 @@ function render() {
   renderOverlays();
   renderHcPanel();
   document.documentElement.dataset.focus = state.focusStyle;
+  if (typeof syncNavEngaged === 'function') syncNavEngaged();
   document.querySelectorAll('.tab-group.focused').forEach(g => {
     const h = g.querySelector('.panel-header[data-room-colour]');
     if (h) g.style.setProperty('--focus-room', h.dataset.roomColour);
@@ -7397,6 +7405,14 @@ document.addEventListener('input', (e) => {
     renderI18nScene();
   }
 });
+
+/* The navigator is engaged while the pointer is over it or focus is in it. */
+function syncNavEngaged() {
+  const dock = document.getElementById('left-dock');
+  const on = !!dock && (dock.matches(':hover') || dock.contains(document.activeElement) || state.navEngaged === true);
+  document.documentElement.classList.toggle('nav-engaged', on);
+}
+['mouseover', 'mouseout', 'focusin', 'focusout'].forEach(ev => document.addEventListener(ev, () => setTimeout(syncNavEngaged, 0)));
 
 document.addEventListener('change', (e) => {
   if (e.target.dataset && e.target.dataset.hc) { state.hc[e.target.dataset.hc] = e.target.checked; render(); return; }
