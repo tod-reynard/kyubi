@@ -66,7 +66,7 @@ found is answered under I or V, which would have come before it.
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 3: B2, B4, B39 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 1: B1 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 2: B7, B51 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
-| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account) | 1: B6 | no |
+| R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed) | 2: B6, B80 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 4: B52, B53, B54, B55 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 6: B17, B21, B22, B23, B59, B74 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
@@ -2067,3 +2067,29 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: the shell asks the core's
   `kept_tab` (`nav_tab::kept_space`), and a space that is no tab is
   browsed outside any space.
+
+### B80. 2026-12-20, an account's least recent rooms are on no list past the first 200
+
+- **Found by**: the one-time audit of 2026-12-16 (RL-1), filed only as a
+  `TODO.md` item; the owner using the app saw it on 2026-12-20, when a
+  space showed two of its rooms and none of its subspaces, and the room
+  picker did not find a joined room.
+- **Where**: `kyubi-matrix::account::actor` (the room list and
+  `browse_tabs`), unverified shell.
+- **What goes wrong**: both room-list views took matrix-sdk-ui's dynamic
+  adapters with a page of 200 and never asked for another, so an account
+  with more rooms lost the least recent ones from the whole list and
+  from the tabs. The navigator's tree draws a space's children only from
+  the listed rooms, so a quiet space lost most of its rooms and
+  subspaces, though the space itself was listed.
+- **Since**: 430fb1e29.
+- **Would have caught it first**: library sequences
+  ([R](#checks-the-entries-call-for)) over accounts of random size, some
+  past the library's page and batch sizes, judged by an invariant kyubi
+  relies on: every room the client holds and has not left is on the
+  actor's whole list, and every child the space graph names is on it
+  too. It does not exist.
+- **Regression test**:
+  `room_list_whole::every_room_is_listed_past_one_page`.
+- **Fixed by**: this entry's commit: the views take a page no list fills
+  (`WHOLE_LIST`).

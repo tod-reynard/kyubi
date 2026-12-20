@@ -125,8 +125,8 @@ impl Respond for History {
 /// be listed. So the room goes, once, to the first request of the room
 /// list's connection, read from the request's body; every other request
 /// is answered with nothing new after a short wait, as a long poll would.
-struct Syncs {
-    first: std::sync::Mutex<Option<Value>>,
+pub(crate) struct Syncs {
+    pub(crate) first: std::sync::Mutex<Option<Value>>,
 }
 
 impl Respond for Syncs {
@@ -169,7 +169,7 @@ fn first_sync(history: u64, synced: u64) -> Value {
 /// A restored client of `@alice:hs.test` on `server`, built through
 /// `build_client` with its stores in a temporary directory, and the session
 /// writer its actor is started with.
-async fn client_and_writer(
+pub(crate) async fn client_and_writer(
     server: &MatrixMockServer,
     name: &str,
 ) -> (Client, std::path::PathBuf, SessionWriter) {

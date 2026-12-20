@@ -1242,7 +1242,7 @@ pub async fn start_prepared(
     let list_keys = keys.clone();
     tasks.push(tokio::spawn(
         async move {
-            let (stream, controller) = room_list.entries_with_dynamic_adapters(200);
+            let (stream, controller) = room_list.entries_with_dynamic_adapters(WHOLE_LIST);
             controller.set_filter(Box::new(new_filter_non_left()));
             let mut stream = std::pin::pin!(stream);
             while let Some(diffs) = stream.next().await {
@@ -1592,7 +1592,7 @@ async fn browse_tabs(
     events: mpsc::UnboundedSender<AccountEvent>,
     mut choices: mpsc::UnboundedReceiver<Tab>,
 ) {
-    let (stream, controller) = list.entries_with_dynamic_adapters(200);
+    let (stream, controller) = list.entries_with_dynamic_adapters(WHOLE_LIST);
     let mut stream = std::pin::pin!(stream);
     let (initial, filter_stream) = spaces.subscribe_to_space_filters().await;
     let mut filters = initial;
@@ -2326,6 +2326,19 @@ async fn serve(mut actor: Actor) {
         let _answered = done.send(());
     }
 }
+
+/// The page size of the actor's room-list views: every room. The UI needs
+/// the whole list, since the navigator's tree draws a space's children only
+/// from the rooms listed and the room picker searches the list.
+/// matrix-sdk-ui's dynamic adapters show only the first `page_size` rooms
+/// of the sorted list until `add_one_page` is called (matrix-sdk-ui
+/// 0.20.0, `RoomList::entries_with_dynamic_adapters`); a page of 200 hid
+/// the least recent rooms of a larger account, and with them a space's
+/// quiet children (audit finding RL-1). The SDK already filters and sorts
+/// every room it holds; the page only cuts what it sends on. Paging by
+/// viewport is the performance plan's item 6
+/// (performance-and-responsiveness.md).
+const WHOLE_LIST: usize = usize::MAX;
 
 /// How long [`stop_sync`] waits before it asks the room list's sync loop
 /// to stop again.

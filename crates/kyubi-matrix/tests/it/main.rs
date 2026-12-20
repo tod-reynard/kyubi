@@ -75,6 +75,8 @@ mod reporting;
 mod restore;
 #[path = "../room_list.rs"]
 mod room_list;
+#[path = "../room_list_whole.rs"]
+mod room_list_whole;
 #[path = "../saved_find.rs"]
 mod saved_find;
 #[path = "../send.rs"]
