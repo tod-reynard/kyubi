@@ -1705,3 +1705,51 @@ Backfilled on 2026-12-19 (issue 2).
   allows once for a test the change cannot reach; a second failure is to
   be treated as real.
 - **Model**: not known for the test (D107).
+
+### 2026-12-20, clippy of the identity-colour switches, slip
+
+- **Check**: clippy with warnings denied, `check` run 50631513050 on
+  `t3/identity-colours-per-element`, `0ebd1c2e5`.
+- **Change under test**: the first draft of D116's and D117's shell (the
+  per-element switches, `appearance.focus_border`).
+- **What failed**: `dead_code` on `composer_hint`, which only tests
+  called once the drawing code took `composer_hint_parts`;
+  `clippy::single_match_else` on two avatar functions and the hint's
+  builder; and in the test build `private_interfaces` and "type `Said`
+  is private", a test module's helper made `pub(super)` while returning
+  a private type, and the lint against an `assert!` on `is_empty` ("used
+  `assert!` to check that a value is empty").
+- **Cause**: lints the code was not written against, and a helper's
+  visibility widened without its return type's.
+- **Bug**: none.
+- **Follow-up**: `1c9309a95` clears them; the next `check` run,
+  50632975374, passed.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-20, `session_tests::a_read_file_is_restored_set_aside_and_saved`, unknown
+
+- **Check**: the view test
+  `kyubi-ui workspace::session_tests::a_read_file_is_restored_set_aside_and_saved`,
+  the landing's `test-ui (windows-2025)` job 156242169825 on
+  `0a01cdfcc`, the landing commit of the identity-colour switches on
+  master `314bf7f7a`: it failed at seed 18 of the 50-seed run.
+- **Change under test**: per-element identity-colour switches and the
+  focused frame's colour (D116, D117), drawing code and settings, none
+  of which this test reaches: it restores, sets aside and saves a
+  session file.
+- **What failed**: GPUI's test scheduler panicked, "Detected activity on
+  thread tokio-rt-worker ... Your test is not deterministic": the
+  layouts writer's `WindowsWriter::drain`, on a tokio blocking thread
+  (`manager.rs` `windows_op`), completed a oneshot whose waker scheduled
+  a GPUI foreground task off the test's thread.
+- **Cause**: not known beyond the trace. Inferred, not shown: the test
+  lets a blocking write finish while the scheduler runs, and at some
+  seeds the write's answer arrives during a step instead of before the
+  test waits for it.
+- **Bug**: none known in kyubi's behaviour; the test's determinism is in
+  doubt.
+- **Follow-up**: landed again unchanged but for this entry and its
+  `TODO.md` item, as AGENTS.md allows once for a test the change cannot
+  reach; a second failure is to be treated as real.
+- **Model**: `claude-opus-5-5`, in Claude Code, for this entry; the
+  test's author not known.

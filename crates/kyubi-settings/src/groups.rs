@@ -53,6 +53,20 @@ pub enum AppearanceMode {
     Dark,
 }
 
+/// The colour of the focused panel's border, while the centre is split.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum FocusBorder {
+    /// The colour of the room the panel shows, or the theme's accent where
+    /// it shows none.
+    #[default]
+    Room,
+    /// The theme's accent.
+    Accent,
+    /// A neutral grey.
+    Neutral,
+}
+
 /// # Appearance
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "appearance", order = 100)]
@@ -60,6 +74,135 @@ pub struct Appearance {
     /// Whether kyubi is light, dark, or follows the system.
     #[setting(max_scope = "application", keywords = ["theme", "dark", "light"])]
     pub mode: AppearanceMode,
+
+    /// The colour of the focused panel's border while the centre is split:
+    /// the colour of the room it shows, the theme's accent, or a neutral
+    /// grey.
+    #[setting(max_scope = "application", keywords = ["focus", "border", "frame", "colour"])]
+    pub focus_border: FocusBorder,
+}
+
+/// # Identity colours
+/// Which elements take the colour kyubi gives the account, room or space
+/// they name, the same in every theme. Off, an element keeps the theme's
+/// colour, and a fallback avatar its initials on a plain tile.
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
+#[setting(group = "appearance.identity_colours", order = 105)]
+pub struct IdentityColours {
+    /// An account's fallback avatar in the account rail.
+    #[setting(max_scope = "application", keywords = ["account", "avatar", "colour"])]
+    pub account_rail_avatar: bool,
+    /// The ring round the chosen account in the account rail.
+    #[setting(max_scope = "application", keywords = ["account", "ring", "colour"])]
+    pub account_rail_ring: bool,
+    /// The mark under the chosen account in the account rail.
+    #[setting(max_scope = "application", keywords = ["account", "indicator", "colour"])]
+    pub account_rail_indicator: bool,
+    /// A space's fallback avatar in the space rail.
+    #[setting(max_scope = "application", keywords = ["space", "avatar", "colour"])]
+    pub space_rail_avatar: bool,
+    /// The ring round the chosen space in the space rail.
+    #[setting(max_scope = "application", keywords = ["space", "ring", "colour"])]
+    pub space_rail_ring: bool,
+    /// The mark beside the chosen space in the space rail.
+    #[setting(max_scope = "application", keywords = ["space", "indicator", "colour"])]
+    pub space_rail_indicator: bool,
+    /// The space's name at the top of the room list.
+    #[setting(max_scope = "application", keywords = ["space", "name", "colour"])]
+    pub room_list_space_name: bool,
+    /// The space's fallback avatar at the top of the room list.
+    #[setting(max_scope = "application", keywords = ["space", "avatar", "colour"])]
+    pub room_list_space_avatar: bool,
+    /// A subspace's name in the room list.
+    #[setting(max_scope = "application", keywords = ["subspace", "name", "colour"])]
+    pub room_list_subspace_name: bool,
+    /// A subspace's fallback avatar in the room list.
+    #[setting(max_scope = "application", keywords = ["subspace", "avatar", "colour"])]
+    pub room_list_subspace_avatar: bool,
+    /// A room's name in the room list.
+    #[setting(max_scope = "application", keywords = ["room", "name", "colour"])]
+    pub room_list_name: bool,
+    /// A room's fallback avatar in the room list.
+    #[setting(max_scope = "application", keywords = ["room", "avatar", "colour"])]
+    pub room_list_avatar: bool,
+    /// The mark beside the open room in the room list.
+    #[setting(max_scope = "application", keywords = ["room", "indicator", "colour"])]
+    pub room_list_indicator: bool,
+    /// A room's name on its tab.
+    #[setting(max_scope = "application", keywords = ["tab", "name", "colour"])]
+    pub tab_name: bool,
+    /// A room's fallback avatar on its tab.
+    #[setting(max_scope = "application", keywords = ["tab", "avatar", "colour"])]
+    pub tab_avatar: bool,
+    /// The mark over the active tab.
+    #[setting(max_scope = "application", keywords = ["tab", "indicator", "colour"])]
+    pub tab_indicator: bool,
+    /// The room's name in its title bar.
+    #[setting(max_scope = "application", keywords = ["title", "name", "colour"])]
+    pub title_bar_name: bool,
+    /// The room's fallback avatar in its title bar.
+    #[setting(max_scope = "application", keywords = ["title", "avatar", "colour"])]
+    pub title_bar_avatar: bool,
+    /// The accent bar down the left of the room's title bar.
+    #[setting(max_scope = "application", keywords = ["title", "accent", "bar", "colour"])]
+    pub title_bar_accent: bool,
+    /// The accent bar down the left of the composer, in the account's
+    /// colour.
+    #[setting(max_scope = "application", keywords = ["composer", "accent", "bar", "colour"])]
+    pub composer_accent: bool,
+    /// The account's fallback avatar in the composer.
+    #[setting(max_scope = "application", keywords = ["composer", "avatar", "colour"])]
+    pub composer_avatar: bool,
+    /// The account's user ID in the composer's placeholder text.
+    #[setting(max_scope = "application", keywords = ["composer", "placeholder", "colour"])]
+    pub composer_user_id: bool,
+    /// The room's address in the composer's placeholder text.
+    #[setting(max_scope = "application", keywords = ["composer", "placeholder", "alias", "colour"])]
+    pub composer_room_alias: bool,
+    /// People's display names in the timeline.
+    #[setting(max_scope = "application", keywords = ["sender", "name", "colour"])]
+    pub timeline_names: bool,
+    /// People's fallback avatars in the timeline.
+    #[setting(max_scope = "application", keywords = ["sender", "avatar", "colour"])]
+    pub timeline_avatars: bool,
+    /// The pills of @-mentions in messages.
+    #[setting(max_scope = "application", keywords = ["mention", "pill", "colour"])]
+    pub timeline_mentions: bool,
+}
+
+impl Default for IdentityColours {
+    /// Everything but the composer's placeholder text, which keeps its dim
+    /// grey (D116).
+    fn default() -> Self {
+        Self {
+            account_rail_avatar: true,
+            account_rail_ring: true,
+            account_rail_indicator: true,
+            space_rail_avatar: true,
+            space_rail_ring: true,
+            space_rail_indicator: true,
+            room_list_space_name: true,
+            room_list_space_avatar: true,
+            room_list_subspace_name: true,
+            room_list_subspace_avatar: true,
+            room_list_name: true,
+            room_list_avatar: true,
+            room_list_indicator: true,
+            tab_name: true,
+            tab_avatar: true,
+            tab_indicator: true,
+            title_bar_name: true,
+            title_bar_avatar: true,
+            title_bar_accent: true,
+            composer_accent: true,
+            composer_avatar: true,
+            composer_user_id: false,
+            composer_room_alias: false,
+            timeline_names: true,
+            timeline_avatars: true,
+            timeline_mentions: true,
+        }
+    }
 }
 
 /// The default keymap's preset.

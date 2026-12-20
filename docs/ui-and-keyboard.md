@@ -3904,15 +3904,41 @@ the active theme's `hashed_colors` list and used for both their display
 name and their fallback avatar (initials when no avatar is set or
 `privacy.media.autoload` holds it back) in the timeline and member list.
 
-*Decided (2026-12-20, [D116](architecture.md#decision-records)), not
-built:* every element that names an account, room or space takes its
-identity colour from its ID, each on its own setting; a seed is a hue
-plus a relative lightness and chroma, matched to the nearest palette
-colour; and a theme carries a few anchors that the palette can be
-expanded from ([Q393, Q394](open-questions.md#for-the-user) open).
-Because the account rail then takes an account's colour from its user
-ID, the rule below that keeps `hashed_colors` apart from `account_1` …
-`account_8` applies only where those settings are off.
+*Decided (2026-12-20, [D116](architecture.md#decision-records),
+[D117](architecture.md#decision-records)):* every element that names an
+account, room or space takes its identity colour from its ID, each on
+its own setting; a seed is a hue plus a relative lightness and chroma,
+matched to the nearest palette colour; and a theme carries a few anchors
+that the palette can be expanded from. Because the account rail then
+takes an account's colour from its user ID, the rule below that keeps
+`hashed_colors` apart from `account_1` … `account_8` applies only where
+those settings are off.
+
+*Built (2026-12-20)* of that, in `kyubi-ui`'s `workspace/identity.rs`:
+each element of D116 has its switch,
+`appearance.identity_colours.<element>`
+([configuration.md](configuration.md#initial-registry-outline)), all on
+but the composer hint's user ID and room address, which keep the hint's
+grey. With a switch on, the element takes the colour the core picks for
+its seed (`user_colour`, as below): an account's elements by its user ID
+once its own profile is in (until then, and with the switch off, the
+marker's colour); a space's, a subspace's and a room's by the room ID; a
+person's name, fallback avatar and @-mention pill (its text and its
+wash) by their user ID. With it off, a name keeps the theme's text
+colour, a bar or a ring its accent, link or marker colour, and a
+fallback avatar its initials in muted ink on a plain raised tile. The
+member list's avatars are no element of D116 and always take their
+colour. A chosen space in the space rail is now ringed, in its colour or
+the account's, and the head of the room tree shows the space's avatar.
+While the centre is split, the focused group's frame takes the colour of
+the room its active tab shows, or the accent where it shows none
+(`appearance.focus_border`, `room` by default; `accent` or a neutral
+grey instead, D117). Round avatars, a person's, carry no ring. The
+semantic snapshot lists the switches that are on (`identity_colours`)
+and `focus_border`. Not built: the seed's lightness and chroma, a
+theme's anchors and the palette's expansion (D117, the core's,
+`TODO.md`); until then the seed is D106's whole degree and the palette
+the 24 `hashed_colors`.
 
 Since 2026-12-18 ([D106](architecture.md#decision-records)) the list is
 `hashed_colors`, named for what it is, where it was `user_colors`, and

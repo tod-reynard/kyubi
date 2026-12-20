@@ -31,13 +31,13 @@ use crate::snapshot::ModelSnap;
 
 /// What the fake heard that these tests are about.
 #[derive(Debug, PartialEq, Eq, Clone)]
-enum Said {
+pub(super) enum Said {
     Browse(Tab),
     Avatars(Vec<AvatarWant>),
     Members(&'static str, u64),
 }
 
-type Heard = Arc<Mutex<Vec<Said>>>;
+pub(super) type Heard = Arc<Mutex<Vec<Said>>>;
 
 struct Hearing {
     acct: AcctId,
@@ -68,7 +68,7 @@ impl AccountHandle for Hearing {
     }
 }
 
-fn hearing() -> (Arc<dyn AccountHandle>, Heard) {
+pub(super) fn hearing() -> (Arc<dyn AccountHandle>, Heard) {
     let heard = Heard::default();
     let handle = Arc::new(Hearing {
         acct: AcctId::new_random(),
@@ -161,7 +161,7 @@ fn fill(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
 }
 
 /// A workspace whose navigator is focused and browses space 10.
-fn browsing(
+pub(super) fn browsing(
     cx: &mut TestAppContext,
     handle: Arc<dyn AccountHandle>,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
@@ -510,7 +510,7 @@ fn a_room_chord_without_a_navigator_is_refused(cx: &mut TestAppContext) {
 }
 
 /// The solid colours painted exactly over the element `selector` names.
-fn painted_over(cx: &mut VisualTestContext, selector: &'static str) -> Vec<gpui::Hsla> {
+pub(super) fn painted_over(cx: &mut VisualTestContext, selector: &'static str) -> Vec<gpui::Hsla> {
     let bounds = cx.debug_bounds(selector);
     assert!(bounds.is_some(), "{selector} is drawn");
     cx.update(|window, _| {

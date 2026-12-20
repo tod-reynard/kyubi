@@ -80,6 +80,7 @@ mod guard_tests;
 mod held_keys;
 mod hints;
 mod history;
+mod identity;
 mod invites;
 pub use invites::{FailedInviteSnap, InviteSnap};
 #[cfg(test)]
@@ -253,6 +254,11 @@ pub struct Workspace {
     /// The resolved theme mode (AP-1).
     mode: ThemeMode,
     tokens: Tokens,
+    /// Which elements take identity colours (`appearance.identity_colours`,
+    /// D116), as of the last read.
+    identity_colours: kyubi_settings::groups::IdentityColours,
+    /// `appearance.focus_border` (D117), as of the last read.
+    focus_border: kyubi_settings::groups::FocusBorder,
     /// What the last action said, refused or not, shown in the status line.
     status: Option<StatusLine>,
     /// A notice that is not a refusal (the screen-capture notice, D42),
@@ -421,6 +427,8 @@ impl Workspace {
             frames: 0,
             mode: ThemeMode::Light,
             tokens: Tokens::for_mode(ThemeMode::Light),
+            identity_colours: kyubi_settings::groups::IdentityColours::default(),
+            focus_border: kyubi_settings::groups::FocusBorder::default(),
             status,
             notice: None,
             revision: 0,
@@ -531,24 +539,40 @@ impl Workspace {
     /// Asks the core which theme mode to use and applies it (AP-1). The
     /// conversions of `WindowAppearance` and `appearance.mode` are the only
     /// shell part. Without a settings store, or where the setting cannot be
-    /// read, the window follows the system, the setting's default.
+    /// read, the window follows the system, the setting's default. Reads
+    /// the identity colours' switches and the focused panel's border too
+    /// (D116, D117), each its default where it cannot be read.
     fn apply_appearance(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let os = match window.appearance() {
             WindowAppearance::Light | WindowAppearance::VibrantLight => OsAppearance::Light,
             WindowAppearance::Dark | WindowAppearance::VibrantDark => OsAppearance::Dark,
         };
-        let setting = cx
-            .try_global::<SettingsGlobal>()
-            .and_then(|settings| {
+        let (setting, identity) = {
+            let stack = cx.try_global::<SettingsGlobal>().and_then(|settings| {
                 settings
                     .0
                     .stack(&kyubi_settings::store::Context::Window {
                         profile: kyubi_core::settings::DEFAULT_PROFILE,
                     })
-                    .and_then(|stack| stack.group::<kyubi_settings::groups::Appearance>())
                     .ok()
-            })
-            .unwrap_or_default();
+            });
+            (
+                stack
+                    .as_ref()
+                    .and_then(|stack| stack.group::<kyubi_settings::groups::Appearance>().ok())
+                    .unwrap_or_default(),
+                stack
+                    .as_ref()
+                    .and_then(|stack| {
+                        stack
+                            .group::<kyubi_settings::groups::IdentityColours>()
+                            .ok()
+                    })
+                    .unwrap_or_default(),
+            )
+        };
+        self.identity_colours = identity;
+        self.focus_border = setting.focus_border;
         let setting = match setting.mode {
             kyubi_settings::groups::AppearanceMode::System => AppearanceMode::System,
             kyubi_settings::groups::AppearanceMode::Light => AppearanceMode::Light,
@@ -1918,6 +1942,12 @@ impl Workspace {
                 ThemeMode::Light => "light",
                 ThemeMode::Dark => "dark",
             },
+            identity_colours: identity::Element::ALL
+                .into_iter()
+                .filter(|e| e.on(&self.identity_colours))
+                .map(identity::Element::key)
+                .collect(),
+            focus_border: identity::focus_border_name(self.focus_border),
             regions,
             focus_group: node_name(self.layout.focus()),
             focus_panel: self.layout.focused_panel().raw(),
@@ -2361,7 +2391,7 @@ impl Workspace {
             .flex_col()
             .size_full()
             .border_1()
-            .border_color(self.group_frame(id))
+            .border_color(self.group_frame(id, panels.get(active).copied()))
             .when(self.drags_group(panels), |d| {
                 d.opacity(drag::SOURCE_OPACITY)
             });

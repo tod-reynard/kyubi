@@ -1377,6 +1377,7 @@ impl Workspace {
                 member.face,
                 member.display_name.as_deref().unwrap_or(&member.user_id),
                 24.,
+                None,
             ))
             .child(names)
             .when(wide, |d| {

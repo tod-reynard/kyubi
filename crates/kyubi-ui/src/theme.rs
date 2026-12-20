@@ -441,13 +441,17 @@ mod tests {
     }
 
     /// What the validator does not check: a sender's name on every
-    /// background a message has, and text on the filled controls.
+    /// background a message has, a room's or a space's name on the rails,
+    /// the room list, the tabs and the composer (D116), and text on the
+    /// filled controls.
     #[test]
     fn names_and_filled_controls_can_be_read() {
         for mode in MODES {
             let t = Tokens::for_mode(mode);
             for (at, user) in t.hashed.into_iter().enumerate() {
                 for (on, back) in [
+                    ("background", t.background),
+                    ("raised", t.surface_raised),
                     ("surface", t.surface),
                     ("selection", t.selection),
                     ("mention", t.mention_highlight),

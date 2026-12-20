@@ -83,6 +83,18 @@ fn defaults_are_the_documented_ones() {
     let expect = [
         ("log.filter", json!("warn,kyubi=info")),
         ("appearance.mode", json!("system")),
+        ("appearance.focus_border", json!("room")),
+        (
+            "appearance.identity_colours.account_rail_avatar",
+            json!(true),
+        ),
+        ("appearance.identity_colours.room_list_name", json!(true)),
+        ("appearance.identity_colours.composer_user_id", json!(false)),
+        (
+            "appearance.identity_colours.composer_room_alias",
+            json!(false),
+        ),
+        ("appearance.identity_colours.timeline_mentions", json!(true)),
         ("keymap.preset", json!("kyubi")),
         ("keyboard.hint_alphabet", json!("asdfghjkl")),
         ("accounts.marker_color", json!("auto")),

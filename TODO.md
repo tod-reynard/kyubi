@@ -767,15 +767,37 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       [Hashed colours](docs/ui-and-keyboard.md#hashed-colours),
       [the mockup](docs/design/mockups/workspace.html), `?hc=1`).
       Decided ([D117](docs/architecture.md#decision-records) answers
-      Q393 and Q394), nothing built beyond D106's fallback avatars and
-      timeline names. Done when each element of D116 takes its identity
+      Q393 and Q394). Done when each element of D116 takes its identity
       colour behind its own setting with D116's defaults; the seed
       carries D116's point (hue, relative lightness and chroma) and the
       core's choice of colour is specified and proved for it; themes
       carry anchors and bounds, and the core expands them in integers
       with D117's `ensures` proved; the focused panel's border takes its
       room's colour (D117); round avatars carry no ring; and view tests
-      cover each setting on and off.
+      cover each setting on and off. Built 2026-12-20 (phase 1, the
+      shell): the 26 switches `appearance.identity_colours.<element>`
+      with D116's defaults and `appearance.focus_border` (`kyubi-ui`
+      `workspace/identity.rs`, wired into the rails, the room tree and
+      its head, the tabs, the title bar, the composer and the timeline's
+      names, avatars and @-mention pills), a ring on the chosen space,
+      the space's avatar at the tree's head, and both in the semantic
+      snapshot
+      ([ui-and-keyboard.md](docs/ui-and-keyboard.md#hashed-colours)).
+      Tests: `view_tests/identity.rs` draws each tile, bar and ring
+      element with its switch alone on and with every switch but its
+      own, checks the text elements through their switch, the defaults
+      and the snapshot, the focused frame under each `focus_border`, and
+      a person's avatar without a border; `theme.rs` checks the hashed
+      colours on the background and the raised surface too. Left (phase
+      2, the verified core, D15, D71, D89): the seed's relative
+      lightness and chroma (`kyubi-matrix`'s `avatars::seed` gives a
+      whole degree today), the nearest-colour rule widened for them
+      (component 42, UC-1 to UC-6), themes' anchors and gap bound, the
+      integer OKLab expansion with D117's `ensures`, the user's
+      expansion switch, and the two choices phase 1 makes in the shell
+      that are the core's under D15: the focused frame's colour by
+      `focus_border` and the shown room, and an element's colour by its
+      switch and seed.
 
 ## Accessibility
 
@@ -5525,6 +5547,18 @@ What M6 built is under Done. What is left of the rules in
       the list of those kept and why.
 
 ## Testing and automation
+
+- [ ] The session test
+      `session_tests::a_read_file_is_restored_set_aside_and_saved`
+      failed once at seed 18 on Windows (landing job 156242169825,
+      2026-12-20, [check-ledger.md](docs/check-ledger.md)): the layouts
+      writer's answer, sent from a tokio blocking thread, woke a GPUI
+      task during the test scheduler's step ("not deterministic").
+      Intended outcome: the test waits for the write's answer through
+      the test dispatcher, or the writer is faked, so that no tokio
+      thread wakes a GPUI task. Done when the cause is shown and the
+      test passes the 50-seed `just test-ui` on Windows and Linux three
+      times running.
 
 - [ ] A random walk of the workspace (family W of
       [bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),

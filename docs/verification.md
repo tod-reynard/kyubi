@@ -20405,13 +20405,16 @@ two entries of one hue give every sender to the first.
 
 **Not proved.** That the seed is made from the sender's Matrix ID in the
 account's actor, the same way each time, that it is below 360, and that
-the ID and any wider hash of it go no further; that seeds spread evenly
-over the 360 degrees; that the colours can be told apart or read on
-their background: `contrast_findings` does not check `hashed_colors`
-(finding RT-4 of the audit of 2026-12-16, whose item stays open in
-[TODO.md](../TODO.md)). In the proposal's high-contrast dark theme a
-colour gets 14 to 16 degrees and not exactly 15 (computed outside Verus,
-2026-12-16), so a sender near a boundary may change places there.
+the ID and any wider hash of it go no further (since 2026-12-20 the
+interface also makes, with the same `kyubi-matrix` function, the seed of
+the user an @-mention pill's link names, from the link it already holds,
+D116); that seeds spread evenly over the 360 degrees; that the colours
+can be told apart or read on their background: `contrast_findings` does
+not check `hashed_colors` (finding RT-4 of the audit of 2026-12-16,
+whose item stays open in [TODO.md](../TODO.md)). In the proposal's
+high-contrast dark theme a colour gets 14 to 16 degrees and not exactly
+15 (computed outside Verus, 2026-12-16), so a sender near a boundary may
+change places there.
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 

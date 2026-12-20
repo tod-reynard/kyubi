@@ -1846,6 +1846,10 @@ mod members;
 /// sidebar (`view_tests/navigator.rs`).
 mod navigator;
 
+/// Identity colours: each element's switch, the focused panel's border
+/// and round avatars without a ring (`view_tests/identity.rs`, D116, D117).
+mod identity;
+
 /// The link opener's tests (`view_tests/links.rs`).
 mod links;
 

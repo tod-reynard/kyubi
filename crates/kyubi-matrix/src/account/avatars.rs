@@ -113,8 +113,10 @@ impl std::fmt::Debug for Face {
 /// The colour seed of a Matrix ID: a whole degree of the colour circle,
 /// from the first eight bytes of the ID's BLAKE3 hash. The colour depends on
 /// no more than the degree (UC-2), so no more of the hash leaves the actor:
-/// all of it would let whoever saw a seed confirm a guessed ID.
-pub(crate) fn seed(id: &str) -> u64 {
+/// all of it would let whoever saw a seed confirm a guessed ID. Public for
+/// the interface, which colours an @-mention's pill by the ID its link
+/// names (D116).
+pub fn seed(id: &str) -> u64 {
     let hash = blake3::hash(id.as_bytes());
     let mut first = [0_u8; 8];
     first.copy_from_slice(&hash.as_bytes()[..8]);
