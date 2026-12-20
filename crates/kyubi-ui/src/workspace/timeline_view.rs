@@ -32,7 +32,7 @@ use kyubi_matrix::account::rows::{
 };
 
 use super::identity::Element;
-use super::navigator_view::tip;
+use super::navigator_view::{id_text, id_tip, tip};
 use super::{DrawnRows, Workspace, labels, row_actions, send_as, send_status, thread_rows};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, Reader, Text, composer};
@@ -67,6 +67,67 @@ pub(super) struct HintParts {
     /// The room's address, or the people of a direct room, where the room
     /// is known.
     pub(super) room: Option<std::ops::Range<usize>>,
+    /// Each identifier's bytes in it, in order, drawn in the monospace face
+    /// (D123): the user ID, unless the account is named by its label while
+    /// its ID is not known, and the room's address or each person's ID.
+    pub(super) ids: Vec<std::ops::Range<usize>>,
+}
+
+/// A part of a row's sender line (D123), in the order
+/// [`sender_parts`] gives them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SenderPart<'a> {
+    /// The sender's display name, in the text face and their colour.
+    Name(&'a str),
+    /// A user ID, in the monospace face: after the display name and muted,
+    /// or `alone` in the name's place for a sender who set none.
+    Id {
+        /// The user ID.
+        id: &'a str,
+        /// Whether it stands for a name the sender did not set.
+        alone: bool,
+    },
+}
+
+impl SenderPart<'_> {
+    /// The face the part is drawn in: `None` for the theme's text face.
+    /// Every user ID is drawn in the monospace face, so a look-alike ID
+    /// shows as one (D123).
+    pub(super) const fn family(self) -> Option<&'static str> {
+        match self {
+            Self::Name(_) => None,
+            Self::Id { .. } => Some(MONO),
+        }
+    }
+}
+
+/// A user ID's localpart with its sigil, and its server part from the
+/// colon on: the first gives way in a narrow line, and the second, which
+/// a look-alike on another server changes, stays whole (D123). An ID with
+/// no colon is all localpart.
+pub(super) fn id_halves(id: &str) -> (&str, &str) {
+    match id.get(1..).and_then(|rest| rest.find(':')) {
+        // The colon is ASCII, so the place before it is a boundary.
+        Some(at) => id.split_at(at + 1),
+        None => (id, ""),
+    }
+}
+
+/// What a row's sender line draws: the display name and then the user ID,
+/// or the user ID alone for a sender who set no display name (D123). Text
+/// to draw only (D92): labels take [`accounts::sender_label`].
+pub(super) fn sender_parts(r: &TimelineRow) -> Vec<SenderPart<'_>> {
+    match (&r.sender_id, r.named_by_id()) {
+        (_, true) => vec![SenderPart::Id {
+            id: &r.sender_name,
+            alone: true,
+        }],
+        (Some(id), false) => vec![
+            SenderPart::Name(&r.sender_name),
+            SenderPart::Id { id, alone: false },
+        ],
+        (None, false) => vec![SenderPart::Name(&r.sender_name)],
+    }
 }
 
 /// One row as its panel draws it: what [`Workspace::row_frame`] needs
@@ -265,6 +326,13 @@ impl Workspace {
             ),
             None => format!("{room_name} \u{b7} as {}", model.drawn_name()),
         };
+        // The room's address and the account's user ID, in the monospace
+        // face (D123).
+        let header_ids: Vec<&str> = entry
+            .map(|e| e.address.as_str())
+            .into_iter()
+            .chain(model.drawn_id())
+            .collect();
         let state = accounts::state_name(model.state);
         let syncing = model.state == AccountState::Syncing;
         let button = |name: &str, which, label, on, action| {
@@ -312,7 +380,7 @@ impl Workspace {
                 self.crypto_marks_label(account),
                 if preview { ", preview" } else { "" }
             ))
-            .tooltip(tip(tooltip))
+            .tooltip(id_tip(tooltip, &header_ids))
             .flex_shrink(1.)
             .min_w_0()
             .flex()
@@ -501,20 +569,32 @@ impl Workspace {
             if entry.direct && !entry.direct_with.is_empty() {
                 people(&entry.direct_with)
             } else {
-                entry.address.clone()
+                let address = entry.address.clone();
+                let whole = std::iter::once(0..address.len()).collect();
+                (address, whole)
             }
         });
         let mut text = format!("Send {how}as ");
         let from = text.len();
         text.push_str(model.drawn_name());
         let user = from..text.len();
-        let room = to.map(|to| {
+        let mut ids = Vec::new();
+        if model.drawn_id().is_some() {
+            ids.push(user.clone());
+        }
+        let room = to.map(|(to, within)| {
             text.push_str(" to ");
             let from = text.len();
             text.push_str(&to);
+            ids.extend(within.into_iter().map(|r| r.start + from..r.end + from));
             from..text.len()
         });
-        HintParts { text, user, room }
+        HintParts {
+            text,
+            user,
+            room,
+            ids,
+        }
     }
 
     /// A composer's input, with its hint drawn over it while it is empty:
@@ -578,7 +658,10 @@ impl Workspace {
                 Some((range?, style))
             })
             .collect::<Vec<_>>();
-        StyledText::new(SharedString::from(parts.text)).with_highlights(highlights)
+        let mono = SharedString::from(MONO);
+        StyledText::new(SharedString::from(parts.text))
+            .with_highlights(highlights)
+            .with_font_family_overrides(parts.ids.into_iter().map(|r| (r, mono.clone())))
     }
 
     /// Whether the room is encrypted, in words and a lock. A room whose
@@ -636,6 +719,7 @@ impl Workspace {
                     format!("o: open as {by}"),
                     "escape: cancel".to_owned(),
                 ],
+                model.drawn_id().as_slice(),
             ));
         }
         // It names the account the send goes out as.
@@ -648,19 +732,22 @@ impl Workspace {
                     format!("enter: send as {}", model.drawn_name()),
                     "escape: cancel".to_owned(),
                 ],
+                model.drawn_id().as_slice(),
             ));
         }
         asked
     }
 
     /// A question in a panel: an `AlertDialog` labelled with it, and the
-    /// keys that answer it.
+    /// keys that answer it. `ids` are the identifiers its drawn text names,
+    /// drawn in the monospace face (D123).
     pub(super) fn dialog(
         &self,
         id: String,
         accessibility_id: String,
         text: impl Into<Text>,
         answers: Vec<String>,
+        ids: &[&str],
     ) -> AnyElement {
         let t = &self.tokens;
         let text = text.into();
@@ -679,7 +766,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap(px(5.))
-            .child(text.drawn)
+            .child(id_text(text.drawn, ids))
             .child(
                 div()
                     .flex()
@@ -688,7 +775,7 @@ impl Workspace {
                     .gap(px(12.))
                     .text_size(scaled(12.))
                     .text_color(t.text_muted)
-                    .children(answers),
+                    .children(answers.into_iter().map(|answer| id_text(answer, ids))),
             )
             .into_any_element()
     }
@@ -717,23 +804,36 @@ impl Workspace {
             .get(&p)
             .and_then(|u| u.reply_to)
             .map(|(row, _, _)| {
-                let sender = model
+                let replied = model
                     .timelines
                     .get(&room)
-                    .and_then(|rows| rows.iter().find(|r| r.key == row))
-                    .map_or_else(String::new, |r| r.sender_name.clone());
-                let text = format!("Replying to {sender}");
+                    .and_then(|rows| rows.iter().find(|r| r.key == row));
+                // The label names a sender without a display name without
+                // their user ID, which only the drawn text carries (D92), in
+                // the monospace face (D123).
+                let said = replied.map_or("", accounts::sender_label);
+                let (drawn, by_id) = replied.map_or((String::new(), false), |r| {
+                    (r.sender_name.clone(), r.named_by_id())
+                });
+                let text = "Replying to ";
+                let mut styled = StyledText::new(SharedString::from(format!("{text}{drawn}")));
+                if by_id {
+                    styled = styled.with_font_family_overrides([(
+                        text.len()..text.len() + drawn.len(),
+                        SharedString::from(MONO),
+                    )]);
+                }
                 div()
                     .id(SharedString::from(format!("reply-{p}")))
                     .role(Role::Status)
-                    .aria_label(text.clone())
+                    .aria_label(format!("{text}{said}"))
                     .accessibility_id(format!("kyubi.panel.timeline.{p}.reply"))
                     .pl(px(8.))
                     .border_l_2()
                     .border_color(t.link)
                     .text_size(scaled(12.))
                     .text_color(t.text_muted)
-                    .child(text)
+                    .child(styled)
             });
         let button = |name: &str, which, label, then: Vec<Box<dyn Action>>| {
             div()
@@ -931,7 +1031,7 @@ impl Workspace {
             };
             let muted = muted || matches!(r.send_state, SendState::Sending | SendState::Failed(_));
             // "sender, time, text", then the badge and the send state.
-            let mut label = labels::row_head(&r.sender_name, r.time, &text.label);
+            let mut label = labels::row_head(accounts::sender_label(r), r.time, &text.label);
             if let Some(badge) = self.pool_badge(Reader::Tree, r) {
                 label.push_str(", ");
                 label.push_str(&badge);
@@ -995,9 +1095,70 @@ impl Workspace {
         }
     }
 
+    /// A row's sender line (D123): the display name in the sender's colour,
+    /// which gives way first in a narrow panel, then the user ID in the
+    /// monospace face, muted and smaller, as the member list draws it. The
+    /// ID takes at most three fifths of the line; past that its localpart
+    /// ends in an ellipsis and its server part stays whole. A sender
+    /// without a display name has the user ID alone, in their colour.
+    fn sender_line(&self, p: u64, r: &TimelineRow) -> Div {
+        let t = &self.tokens;
+        let key = r.key.0;
+        let colour = self
+            .identity(Element::TimelineNames, r.face.seed)
+            .unwrap_or(t.text);
+        div()
+            .min_w_0()
+            .flex()
+            .flex_row()
+            .items_baseline()
+            .gap(px(6.))
+            .children(sender_parts(r).into_iter().map(|part| {
+                let drawn = match part {
+                    SenderPart::Name(name) => div()
+                        .min_w(scaled(40.))
+                        .truncate()
+                        .text_size(scaled(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(colour)
+                        .child(name.to_owned())
+                        .debug_selector(|| format!("row-{p}-{key}-name")),
+                    SenderPart::Id { id, alone } => {
+                        let (local, server) = id_halves(id);
+                        div()
+                            .min_w_0()
+                            .flex()
+                            .flex_row()
+                            .map(|d| {
+                                if alone {
+                                    d.text_size(scaled(12.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(colour)
+                                } else {
+                                    d.flex_shrink_0()
+                                        .max_w(relative(0.6))
+                                        .text_size(scaled(10.))
+                                        .text_color(t.text_muted)
+                                }
+                            })
+                            .child(div().min_w_0().truncate().child(local.to_owned()))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .whitespace_nowrap()
+                                    .child(server.to_owned()),
+                            )
+                            .debug_selector(|| format!("row-{p}-{key}-user-id"))
+                    }
+                };
+                drawn.when_some(part.family(), gpui::Styled::font_family)
+            }))
+    }
+
     /// A message as every panel draws it: the sender's avatar, then their
-    /// name in their colour with the time and the row's marks, what it
-    /// replies to, and `below`. A click selects the row.
+    /// name in their colour and their user ID (D123) with the time and the
+    /// row's marks, what it replies to, and `below`. A click selects the
+    /// row.
     pub(super) fn row_frame(&self, frame: RowFrame<'_>, below: Vec<AnyElement>) -> Stateful<Div> {
         let t = &self.tokens;
         let RowFrame {
@@ -1029,18 +1190,7 @@ impl Workspace {
             .flex_wrap()
             .items_center()
             .gap_x(px(8.))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(scaled(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(
-                        self.identity(Element::TimelineNames, r.face.seed)
-                            .unwrap_or(t.text),
-                    )
-                    .child(r.sender_name.clone()),
-            )
+            .child(self.sender_line(p, r))
             .children(
                 r.time
                     .and_then(labels::clock)
@@ -1397,20 +1547,25 @@ const NAMED_PEOPLE: usize = 3;
 
 /// The people of a direct room as its hint names them: up to
 /// [`NAMED_PEOPLE`] user IDs, "a, b and c", and past that "a, b, c and 2
-/// more".
-fn people(ids: &[String]) -> String {
-    match ids {
-        [] => String::new(),
-        [only] => only.clone(),
-        [before @ .., last] if ids.len() <= NAMED_PEOPLE => {
-            format!("{} and {last}", before.join(", "))
+/// more"; with where each user ID stands in it, for the monospace face
+/// (D123).
+fn people(ids: &[String]) -> (String, Vec<std::ops::Range<usize>>) {
+    let named = ids.len().min(NAMED_PEOPLE);
+    let mut text = String::new();
+    let mut at = Vec::with_capacity(named);
+    for (i, id) in ids.iter().take(named).enumerate() {
+        if i > 0 {
+            text.push_str(if i + 1 == ids.len() { " and " } else { ", " });
         }
-        _ => {
-            let named: Vec<&str> = ids.iter().take(NAMED_PEOPLE).map(String::as_str).collect();
-            let rest = ids.len().saturating_sub(NAMED_PEOPLE);
-            format!("{} and {rest} more", named.join(", "))
-        }
+        let from = text.len();
+        text.push_str(id);
+        at.push(from..text.len());
     }
+    let rest = ids.len() - named;
+    if rest > 0 {
+        text = format!("{text} and {rest} more");
+    }
+    (text, at)
 }
 
 /// A bar down the left edge of what it is put in, which is `relative`.

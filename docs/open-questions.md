@@ -4095,6 +4095,24 @@ document in brackets at the end of an entry is the one that raised it.
   rule for now: no frame on a lone centre group or in a dock. (e)
   anchors are always kept, and the gap binds the added colours.
 
+- **Q397. How are identifiers with characters outside ASCII shown?**
+  (Raised 2026-12-20, [D123](architecture.md#decision-records).) The
+  monospace face tells look-alikes apart only within one script. The
+  spec (v1.17, Appendices, Identifier Grammar, read 2026-12-20) limits a
+  user ID's localpart to `a-z`, `0-9` and `.`, `_`, `=`, `-`, `/`, `+`,
+  and a server name to ASCII, but clients must still accept historical
+  user IDs whose localparts hold any Unicode but `:` and NUL, and a room
+  alias's localpart may hold any Unicode but those two. So
+  `#rооm:server` with Cyrillic `о` draws as `#room:server` in any face.
+  Should kyubi mark an identifier that holds characters outside
+  printable ASCII (a badge, or the characters in another colour), show
+  those characters escaped (as `\u{43e}`, or the spec's `=d0=be`
+  mapping), or both? The recommendation is to draw such characters
+  escaped in the monospace face, with a tooltip that says the identifier
+  holds characters outside ASCII, as browsers show a mixed-script domain
+  as punycode; the escape is drawn text only (D92). [architecture.md
+  D123, design-language.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

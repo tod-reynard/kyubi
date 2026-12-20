@@ -2249,4 +2249,69 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none new; the open limit of B2's remainder.
 - **Follow-up**: run again with the next push; a second failure on this
   branch would be treated as real.
+
+### 2026-12-20, clippy of the monospace identifiers' shell, slip
+
+- **Check**: clippy with warnings denied, `check.yml` run 50683165828 on
+  `t3/monospace-matrix-ids-timeline` at `f0d3eecca`.
+- **Change under test**: D123's identifiers in the monospace face, in
+  the space browser, tab chrome and timeline rows.
+- **What failed**: two `E0500` ("closure requires unique access to
+  `*self` but it is already borrowed") in `space_browser.rs`: the
+  account's drawn user ID was an `Option<&str>` borrowed from
+  `self.accounts` and captured by the row closures, which call
+  `self.timeline_context` and so borrow `self` uniquely. Two
+  `unused_qualifications` warnings followed (`crate::accounts::` where
+  `accounts` was imported) in `chrome.rs` and `timeline_view.rs`.
+- **Cause**: a borrow written without compiling, in a function whose
+  closures take `&mut self`; and a path written for files that do not
+  import `accounts`, copied into two that do.
+- **Bug**: none.
+- **Follow-up**: the ID is now an owned `Option<String>`; the paths are
+  shortened. The next push's check confirms both.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-20, clippy of the monospace identifiers' shell and tests, slip
+
+- **Check**: clippy with warnings denied, `check.yml` run 50684060646 on
+  `t3/monospace-matrix-ids-timeline` at `b6679fdf7`, the first run past
+  the borrow errors of the entry above.
+- **Change under test**: D123's identifiers in the monospace face, with
+  the font check, the colour separation property test and the sender
+  line's view tests.
+- **What failed**: `single_range_in_vec_init` on the composer hint's
+  `vec![0..address.len()]`, `redundant_closure_for_method_calls` on the
+  sender line's `|d, family| d.font_family(family)`,
+  `trivially_copy_pass_by_ref` on the property test's `oklab(&Rgb)`, and
+  `assert_is_empty` on a view test, which had been turned from
+  `assert_eq!` to `assert!(.. .is_empty())` to pre-empt the opposite
+  lint.
+- **Cause**: pedantic lints the code was not written against, unseen
+  while the borrow errors stopped clippy; one of them written in by a
+  wrong guess at the lint's direction.
+- **Bug**: none.
+- **Follow-up**: each written as the lint asks; the next push's check
+  confirms it. The kyubi-ui and polls tests passed on the same commit
+  (`on-ci.yml` run 50684069917).
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-20, `cargo deny` on the monospace identifiers' landing, slip
+
+- **Check**: `cargo deny` in the clippy job of the landing CI run of
+  `ecb4620a6` (the branch's one commit on master `28e86a99c`).
+- **Change under test**: D123's font check, which made `ttf-parser`
+  0.25.1 a dev-dependency of `kyubi-ui`.
+- **What failed**: `error[unmaintained]`, RUSTSEC-2026-0192, on
+  `ttf-parser`. The crate was locked already, through `gpui-pre`, and
+  passes there; the advisory fails only a crate the workspace names
+  itself.
+- **Cause**: the crate was picked because it was locked and its
+  advisories were not read;
+  `docs/research/2026-12-18-dependency-audit.md` lists this advisory.
+  `check.yml` does not run `just deny`, which builds nothing and passes
+  locally with `skrifa` (2026-12-20).
+- **Bug**: none.
+- **Follow-up**: the check reads the face with `skrifa` 0.44.0, the
+  advisory's named alternative, locked through `swash`; the next
+  landing's CI checks it.
 - **Model**: `claude-opus-5-5`, in Claude Code.

@@ -78,6 +78,8 @@ pub struct AccountLines<'a> {
     pub label: &'a str,
     /// Its name to draw (D96).
     pub drawn: &'a str,
+    /// Whether `drawn` is its user ID, drawn in the monospace face (D123).
+    pub drawn_is_id: bool,
     /// Its modules' lines.
     pub lines: Vec<FeatureLine>,
 }
@@ -139,6 +141,7 @@ pub fn render(accounts: &[AccountLines<'_>], panel: u64, t: &Tokens) -> AnyEleme
                     .role(Role::Heading)
                     .aria_label(a.label.to_owned())
                     .text_color(t.text)
+                    .when(a.drawn_is_id, |d| d.font_family(crate::assets::MONO))
                     .child(a.drawn.to_owned()),
             )
             .child(

@@ -104,6 +104,7 @@ fn row(content: RowContent, json: Option<&str>, poll: Option<PollRelations>) -> 
         key: RowKey(4),
         sender: Some(UserKey(CREATOR)),
         sender_name: "Carol".to_owned(),
+        sender_id: Some("@carol:example.org".to_owned()),
         own: true,
         send_state: SendState::Remote,
         content,

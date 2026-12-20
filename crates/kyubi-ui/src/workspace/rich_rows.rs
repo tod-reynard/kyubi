@@ -1695,6 +1695,7 @@ mod tests {
             key: RowKey(1),
             sender: None,
             sender_name: "Carol".to_owned(),
+            sender_id: None,
             own: false,
             send_state: SendState::Remote,
             content: RowContent::Message {
@@ -1789,6 +1790,7 @@ mod tests {
             key: RowKey(1),
             sender: None,
             sender_name: "Carol".to_owned(),
+            sender_id: None,
             own: false,
             send_state: SendState::Remote,
             content: RowContent::Message {

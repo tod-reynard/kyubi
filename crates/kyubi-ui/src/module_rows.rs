@@ -79,7 +79,8 @@ pub(crate) fn fallback_text(
 ) -> Option<(String, String)> {
     let kind = type_name(row);
     let extracted = row.fallback.as_deref();
-    let sender = &row.sender_name;
+    // A stub's text is also its label and its snapshot text (D92).
+    let sender = crate::accounts::sender_label(row);
     let tag = format!("unsupported: {kind}");
     let text = match fallback.row {
         FallbackRow::Hidden => return None,
@@ -143,7 +144,7 @@ fn draw_fallback(row: &TimelineRow, lines: FallbackLines, tokens: &Tokens) -> Dr
     let mut label = if stub {
         text.clone()
     } else {
-        format!("{}, {text}", row.sender_name)
+        format!("{}, {text}", crate::accounts::sender_label(row))
     };
     label.push_str(", ");
     label.push_str(&tag);
@@ -271,7 +272,7 @@ pub(crate) fn prepare_in(
                 formatted,
             );
             Some(DrawnRow {
-                label: format!("{}, {what}", row.sender_name),
+                label: format!("{}, {what}", crate::accounts::sender_label(row)),
                 body: RendererRow {
                     row: row.clone(),
                     entry: *entry,

@@ -3831,3 +3831,64 @@ Reason: the owner's choice. A chord works from the composer, where the
 focus usually is; one modifier and a home-row key is the cheapest one
 free on every system; and labelling whatever can be pressed keeps hint
 mode and the accessibility contract describing the same set.
+
+### D123. Every Matrix identifier drawn as text is in the monospace face, and a sender's line shows their user ID (accepted)
+
+The owner decided it on 2026-12-20.
+
+- **The rule.** Every Matrix identifier the window draws as text, a user
+  ID, a room alias or room ID, or a server name, is drawn in the theme's
+  monospace face, wherever it stands: the member list, a timeline's
+  sender line, the composer's hint, the room header's tooltip, the
+  account rail's tooltip and every other tooltip that names one, tab
+  titles and titles that name an account, the account manager, the
+  verification and Features views, the space browser's prompts and the
+  confirmations that name the sending account. Display names and room
+  names stay in the text face. Where words and identifiers share one
+  string, only the identifiers change face.
+- **Why.** A look-alike ID on another homeserver must not pass as the
+  original. In a face of one width, `rn` against `m` and `vv` against
+  `w` show as a change of length, and a code face gives `0 O o`,
+  `1 l I |`, `5 S` and `2 Z` shapes of their own. The identity colour
+  (D116) is no defence on its own: its seed is an unkeyed hash of the
+  ID, so an attacker can grind candidate IDs offline until one takes the
+  original's colour, one of some 80.
+- **The face is checked.** The built-in themes use Source Code Pro (D97;
+  `kyubi_ui::assets::MONO`). A test reads each bundled file of it and
+  checks that it says it is monospaced, that every printable ASCII
+  character, all that a user ID or a server name holds, has one advance,
+  and that each character of `0 O o`, `1 l I |`, `5 S` and `2 Z` has a
+  glyph and an outline of its own. Both files pass. A theme or a user
+  that changes the monospace face must pass the same check before it is
+  used; nothing can change it yet, and the check at that point is open
+  in [TODO.md](../TODO.md).
+- **A sender's line shows their user ID.** In a timeline, an event panel
+  and a thread, the sender's display name is followed by their user ID,
+  muted and at the member list's 10 px, in the monospace face. The name
+  gives way first: it keeps at least 40 px while the ID takes at most
+  three fifths of the line. Past that the ID's localpart ends in an
+  ellipsis and its server part, from the first colon on, stays whole,
+  since that is the part a look-alike on another server changes. A
+  sender who set no display name has the ID alone in the name's place,
+  in their identity colour. [The mockup](design/mockups/workspace.html)
+  shows the same (D117).
+- **Only the drawn text carries the ID** (D92, D25). It is in no
+  accessible label, `accessibility_id` or snapshot. A sender who set no
+  display name is "A sender without a display name" in a row's label, in
+  what the announcer says and in a fallback row's stub, which until now
+  took the user ID that stood for the name (bug B81).
+- **The colour seed is tested for separation.** A property test draws
+  random user IDs and, for each, a look-alike by one edit (`m` to `rn`,
+  `l` to `1`, `o` to `0`, `w` to `vv`, a changed or an added top-level
+  domain, an extra hyphen), and checks over each built-in palette, grown
+  and not, that a look-alike lands on its original's colour, and on one
+  of the two colours nearest it in Oklab, as often as an unrelated ID
+  would, within Chernoff's two-sided bound at odds of about one in a
+  billion a check. The chance is `Σ p²` over the colours' shares of the
+  seeds, not one in the palette's size, since the rule gives the colours
+  unequal shares.
+
+Reason: the owner's choice, for the reason above. Splitting the ID at
+its colon, where the owner asked that the server part stay visible where
+possible, was chosen when building it: a middle ellipsis would cut a
+long server name too, and CSS, in which the mockup is drawn, has none.

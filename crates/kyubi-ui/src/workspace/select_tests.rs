@@ -107,6 +107,7 @@ fn message(key: u64) -> TimelineRow {
         key: RowKey(key),
         sender: None,
         sender_name: "Carol".to_owned(),
+        sender_id: None,
         own: false,
         send_state: SendState::Remote,
         content: RowContent::Message {

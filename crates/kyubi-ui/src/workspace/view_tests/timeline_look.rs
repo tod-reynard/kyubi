@@ -5,8 +5,9 @@
 //! `chrome.rs`): a row's hover background, drawn as soon as the pointer
 //! reaches it (bug B3); rows as wide as their panel; the selection drawn
 //! only while the list holds the keys; the composer's draft and a direct
-//! room's hint (D104); the room avatars on tabs; and a second panel on a
-//! room, which leaves the first where it was scrolled to.
+//! room's hint (D104); the room avatars on tabs; a second panel on a
+//! room, which leaves the first where it was scrolled to; and the
+//! identifiers drawn in the monospace face (D123).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -463,4 +464,138 @@ fn tabs_lead_with_their_room_s_avatar(cx: &mut TestAppContext) {
             "and its account's, as tabs mix accounts"
         );
     }
+}
+
+/// A row from a sender whose display name is `name` and whose user ID is
+/// `id`, or who set no display name where `name` is `None`.
+fn sent_by(key: u64, name: Option<&str>, id: &str) -> TimelineRow {
+    let mut row = message_row(key, false);
+    row.sender = Some(kyubi_matrix::account::rows::UserKey(40 + key));
+    row.sender_name = name.unwrap_or(id).to_owned();
+    row.sender_id = name.map(|_| id.to_owned());
+    row
+}
+
+/// D123: a sender line draws the display name and then the user ID in the
+/// monospace face, on the name's line; a sender who set no display name
+/// has the user ID alone, in the monospace face too. Only the drawn text
+/// carries the ID (D92, D25): a label names that sender as having no
+/// display name, and the panel's snapshot holds no user ID. The test
+/// platform draws every face alike, so the face is read from the parts the
+/// line is drawn from, and the order from where they are drawn.
+#[gpui::test]
+fn a_sender_line_draws_the_user_id_after_the_name_in_monospace(cx: &mut TestAppContext) {
+    use super::super::timeline_view::{SenderPart, sender_parts};
+    use crate::accounts::{UNNAMED_SENDER, sender_label};
+    use crate::assets::MONO;
+    let named = sent_by(1, Some("Carol"), "@carol:example.org");
+    let unnamed = sent_by(2, None, "@rn0:example.org");
+    assert_eq!(
+        sender_parts(&named),
+        [
+            SenderPart::Name("Carol"),
+            SenderPart::Id {
+                id: "@carol:example.org",
+                alone: false
+            }
+        ]
+    );
+    assert_eq!(
+        sender_parts(&unnamed),
+        [SenderPart::Id {
+            id: "@rn0:example.org",
+            alone: true
+        }]
+    );
+    let faces: Vec<Option<&str>> = sender_parts(&named)
+        .into_iter()
+        .chain(sender_parts(&unnamed))
+        .map(SenderPart::family)
+        .collect();
+    assert_eq!(faces, [None, Some(MONO), Some(MONO)]);
+    assert_eq!(sender_label(&named), "Carol");
+    assert_eq!(sender_label(&unnamed), UNNAMED_SENDER);
+
+    let (workspace, cx, panel) = shown(cx, vec![named, unnamed]);
+    let drawn = |cx: &mut VisualTestContext, what: &str| {
+        let selector: &'static str = format!("row-{panel}-{what}").leak();
+        cx.debug_bounds(selector)
+    };
+    let name = drawn(cx, "1-name").expect("the name is drawn");
+    let id = drawn(cx, "1-user-id").expect("the user ID is drawn");
+    assert!(
+        id.left() >= name.right(),
+        "the user ID {id:?} stands after the name {name:?}"
+    );
+    assert!(
+        id.top() < name.bottom() && name.top() < id.bottom(),
+        "the user ID {id:?} is on the name's line {name:?}"
+    );
+    assert!(
+        drawn(cx, "2-user-id").is_some(),
+        "the lone user ID is drawn"
+    );
+    assert!(drawn(cx, "2-name").is_none(), "no display name is drawn");
+    let snapshot = cx.update(|_, cx| format!("{:?}", workspace.read(cx).snapshot(cx)));
+    for id in ["@carol", "@rn0", "example.org"] {
+        assert!(!snapshot.contains(id), "{id} in {snapshot}");
+    }
+}
+
+/// D123: the composer's hint draws each identifier it names in the
+/// monospace face and nothing else: the room's address, the account's user
+/// ID once it is known but not its label, and each person of a direct room
+/// but not the words between them.
+#[gpui::test]
+fn the_composer_s_hint_draws_its_identifiers_in_monospace(cx: &mut TestAppContext) {
+    let (workspace, cx, _panel) = shown(cx, vec![message_row(1, false)]);
+    let mono = |cx: &mut VisualTestContext| {
+        workspace.update(cx, |ws, _| {
+            let model = ws.accounts.get_mut(0).expect("the account");
+            let parts = Workspace::composer_hint_parts(model, RoomKey(1));
+            parts
+                .ids
+                .iter()
+                .filter_map(|r| parts.text.get(r.clone()))
+                .map(ToOwned::to_owned)
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(mono(cx), ["#room:example.org"]);
+    workspace.update(cx, |ws, _| {
+        let model = ws.accounts.get_mut(0).expect("the account");
+        model.user_id = Some("@ada:example.org".to_owned());
+        let entry = model.rooms.get_mut(0).expect("room 1");
+        entry.direct = true;
+        entry.direct_with = vec!["@bob:example.org".to_owned(), "@eve:example.org".to_owned()];
+    });
+    assert_eq!(
+        mono(cx),
+        ["@ada:example.org", "@bob:example.org", "@eve:example.org"]
+    );
+}
+
+/// D123: where identifiers stand in a drawn text, for the monospace face:
+/// every place each stands, in order, and of two that overlap the one that
+/// starts first, or the longer, so a longer look-alike is drawn whole. A
+/// sender line's user ID parts at its first colon, so the server part
+/// stays whole where the localpart gives way.
+#[test]
+fn identifiers_are_found_where_they_stand_in_a_text() {
+    use super::super::navigator_view::id_ranges;
+    use super::super::timeline_view::id_halves;
+    assert_eq!(
+        id_halves("@carol:example.org:8448"),
+        ("@carol", ":example.org:8448")
+    );
+    assert_eq!(id_halves("@carol"), ("@carol", ""));
+    let text = "as @a:x.org, not @a:x.org.evil";
+    assert_eq!(
+        id_ranges(text, &["@a:x.org", "@a:x.org.evil", ""]),
+        [3..11, 17..30]
+    );
+    assert_eq!(
+        id_ranges("Account 1", &[]),
+        Vec::<std::ops::Range<usize>>::new()
+    );
 }

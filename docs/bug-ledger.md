@@ -74,7 +74,7 @@ found is answered under I or V, which would have come before it.
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 5: B40, B41, B44, B45, B48 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 1: B49 | yes, with every change |
-| L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 1: B58 | no |
+| L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 2: B58, B81 | no |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background | 2: B56, B71 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace") |
 
@@ -2093,3 +2093,35 @@ found is answered under I or V, which would have come before it.
   `room_list_whole::every_room_is_listed_past_one_page`.
 - **Fixed by**: this entry's commit: the views take a page no list fills
   (`WHOLE_LIST`).
+
+### B81. 2026-12-20, a sender without a display name is labelled and announced by their user ID
+
+- **Found by**: reading the code while building D123's sender line,
+  which needed to know whether a row's `sender_name` was a display name.
+- **Where**: `kyubi-ui`'s row labels (`timeline_view.rs`, `focused.rs`,
+  `threads.rs`, `pins.rs`, `module_rows.rs`), the announcer and the
+  reply bar, over `kyubi-matrix::account::rows::person`, unverified
+  shell.
+- **What goes wrong**: a row's `sender_name` is the sender's user ID
+  when they set no display name, and every label, the announcer and a
+  fallback row's stub text (also its `RowSnap::text`) took `sender_name`
+  as it was. The user ID went into the accessibility tree, what the
+  announcer says and the semantic snapshot, all of which D92 keeps free
+  of identifiers.
+- **Since**: D92 (2026-12-17), which took user IDs out of every label
+  while rows kept naming such a sender by their ID (180f62839 and
+  earlier).
+- **Would have caught it first**: planted data
+  ([L](#checks-the-entries-call-for)): fixture accounts and senders
+  without display names whose user IDs are planted, judged by no planted
+  byte in an accessible label, an announcement or a snapshot. It does
+  not exist.
+- **Regression test**:
+  `view_tests::timeline_look::a_sender_line_draws_the_user_id_after_the_name_in_monospace`
+  (the label's name for such a sender, and no ID in the snapshot).
+- **Fixed by**: this entry's commit, for timeline rows:
+  `TimelineRow::sender_id` says whether the name is a display name, and
+  labels take `accounts::sender_label`. The thread list's root and
+  latest senders (`ThreadEntrySnap::root_sender`) and a reply preview's
+  sender still fall back to the ID; `TODO.md`, "Identifiers in the
+  monospace face: what D123 leaves open".

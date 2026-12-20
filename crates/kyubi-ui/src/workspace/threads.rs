@@ -2192,7 +2192,10 @@ impl Workspace {
                             .flex_row()
                             .gap_2()
                             .text_color(t.text_muted)
-                            .child(format!("enter: send as {}", model.drawn_name()))
+                            .child(super::navigator_view::id_text(
+                                format!("enter: send as {}", model.drawn_name()),
+                                model.drawn_id().as_slice(),
+                            ))
                             .child("escape: cancel"),
                     )
             });
@@ -2215,7 +2218,12 @@ impl Workspace {
                         .gap_2()
                         .text_color(t.text_muted)
                         .child("Replying in thread as")
-                        .child(self.marker(&model.marker, model.drawn_name(), true)),
+                        .child(self.marker(
+                            &model.marker,
+                            model.drawn_name(),
+                            true,
+                            model.drawn_id().as_slice(),
+                        )),
                 )
                 .child(self.hinted_input(
                     model,
@@ -2237,7 +2245,12 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .gap_2()
-                    .child(self.marker(&model.marker, model.drawn_name(), true))
+                    .child(self.marker(
+                        &model.marker,
+                        model.drawn_name(),
+                        true,
+                        model.drawn_id().as_slice(),
+                    ))
                     .child(div().text_color(t.text_muted).child(header_text)),
             )
             .child(
@@ -2359,7 +2372,7 @@ impl Workspace {
             }
             _ => None,
         };
-        let mut label = format!("{}, {text}", r.sender_name);
+        let mut label = format!("{}, {text}", crate::accounts::sender_label(r));
         if let Some(badge) = &badge {
             label.push_str(", ");
             label.push_str(badge);
@@ -2487,7 +2500,12 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .gap_2()
-                    .child(self.marker(&model.marker, model.drawn_name(), true))
+                    .child(self.marker(
+                        &model.marker,
+                        model.drawn_name(),
+                        true,
+                        model.drawn_id().as_slice(),
+                    ))
                     .child(
                         div()
                             .text_color(t.text_muted)

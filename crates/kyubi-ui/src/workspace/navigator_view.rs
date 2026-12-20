@@ -11,7 +11,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Focusable as _, FontWeight, Hsla, InteractiveElement as _,
     IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px, transparent_black, uniform_list,
+    Styled as _, StyledText, Window, div, px, transparent_black, uniform_list,
 };
 use gpui_base::input::Input;
 use gpui_component::tooltip::Tooltip;
@@ -51,6 +51,48 @@ pub(super) fn tip(
 ) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
     let text = text.into();
     move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+}
+
+/// Where each of `ids` stands in `text`, in order and without overlaps:
+/// the identifiers a drawn text names (D123). An empty one stands nowhere.
+pub(super) fn id_ranges(text: &str, ids: &[&str]) -> Vec<Range<usize>> {
+    let mut at: Vec<Range<usize>> = ids
+        .iter()
+        .filter(|id| !id.is_empty())
+        .flat_map(|id| text.match_indices(*id).map(|(i, m)| i..i + m.len()))
+        .collect();
+    at.sort_by_key(|r| (r.start, std::cmp::Reverse(r.end)));
+    // Of two that overlap, the one that starts first, or the longer.
+    at.dedup_by(|later, kept| later.start < kept.end);
+    at
+}
+
+/// `text` as drawn, with each of `ids` in it in the monospace face, so a
+/// look-alike identifier shows as one (D123). Text to draw only (D92).
+pub(super) fn id_text(text: impl Into<SharedString>, ids: &[&str]) -> StyledText {
+    let text = text.into();
+    let mono = SharedString::from(MONO);
+    let at = id_ranges(&text, ids);
+    StyledText::new(text).with_font_family_overrides(at.into_iter().map(|r| (r, mono.clone())))
+}
+
+/// A tooltip that says `text`, with each of `ids` in it in the monospace
+/// face (D123).
+pub(super) fn id_tip(
+    text: impl Into<SharedString>,
+    ids: &[&str],
+) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
+    let text = text.into();
+    let at = id_ranges(&text, ids);
+    move |window, cx| {
+        let (text, at) = (text.clone(), at.clone());
+        Tooltip::element(move |_, _| {
+            let mono = SharedString::from(MONO);
+            StyledText::new(text.clone())
+                .with_font_family_overrides(at.iter().map(|r| (r.clone(), mono.clone())))
+        })
+        .build(window, cx)
+    }
 }
 
 /// A count as a badge has room for it.
@@ -251,7 +293,7 @@ impl Workspace {
                 format!("kyubi.panel.navigator.{p}.account.{}", i + 1),
                 a11y::click_handler(None, Box::new(browse)),
             )
-            .tooltip(tip(said))
+            .tooltip(id_tip(said, a.drawn_id().as_slice()))
             .cursor_pointer()
             .relative()
             .flex_none()

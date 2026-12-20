@@ -844,6 +844,38 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       it public or a test-only export), the reference `derivedPalette`,
       and a grown palette's choice against `userColorFor`.
 
+- [ ] Identifiers in the monospace face: what D123 leaves open
+      ([D123](docs/architecture.md#decision-records), bug B81 in
+      [bug-ledger.md](docs/bug-ledger.md)). Built 2026-12-20: user IDs,
+      room addresses and account IDs in `MONO` in the member list, a
+      sender's line (with the user ID after the name), the composer's
+      hint, tooltips, tab titles, the account manager, the verification
+      and Features views, the space browser's prompts and the send
+      confirmations; the font check on the bundled Source Code Pro; the
+      colour-separation property test; labels that name a sender without
+      a display name without their ID. Left: (1) the thread list's root
+      and latest senders (`ThreadEntrySnap::root_sender`,
+      `kyubi-matrix::account::threads::sender_name`) and a reply
+      preview's sender still stand for a sender without a display name
+      by their user ID, which reaches the thread list's labels and
+      snapshot (B81): they need what `TimelineRow::sender_id` gives
+      rows, and the reply quote and pinned list then draw such an ID in
+      `MONO`; (2) the status line's last message and OS notifications
+      draw text the window cannot set a face in, and a status message
+      that names an ID stays in the text face; (3) once a theme or a
+      setting can change the monospace face, the face is checked when it
+      is loaded, as
+      `assets::tests::the_monospace_face_tells_look_alike_characters_apart`
+      checks the bundled one, and one that fails is refused with a
+      message rather than used; (4) a room alias may hold characters
+      outside ASCII, whose look-alikes in other scripts no face tells
+      apart ([Q397](docs/open-questions.md#for-the-user)); (5) see the
+      sender line drawn in a screenshot on CI at a narrow width, where
+      the view tests' text system gives every glyph one width. Done when
+      (1) carries no ID into a label or snapshot and draws it in `MONO`,
+      (3) is built or its setting does not exist, Q397 is answered and
+      built, and (5) is recorded with its date.
+
 ## Accessibility
 
 What M6 built is under Done. What is left of the rules in

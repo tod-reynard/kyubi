@@ -17,8 +17,17 @@ use kyubi_matrix::log_events;
 
 /// The family name of the bundled sans-serif face.
 pub const SANS: &str = "Source Sans 3";
-/// The family name of the bundled monospace face.
+/// The family name of the bundled monospace face, which every Matrix
+/// identifier drawn as text is drawn in (D123): a face that tells
+/// look-alike characters apart and gives every character one width, which
+/// `tests::the_monospace_face_tells_look_alike_characters_apart` checks.
 pub const MONO: &str = "Source Code Pro";
+
+/// The monospace face's files, regular and semibold.
+const MONO_FACES: [&[u8]; 2] = [
+    include_bytes!("../assets/fonts/SourceCodePro-Regular.ttf"),
+    include_bytes!("../assets/fonts/SourceCodePro-Semibold.ttf"),
+];
 
 /// The bundled faces.
 const FONTS: [&[u8]; 7] = [
@@ -27,8 +36,8 @@ const FONTS: [&[u8]; 7] = [
     include_bytes!("../assets/fonts/SourceSans3-Semibold.ttf"),
     include_bytes!("../assets/fonts/SourceSans3-SemiboldIt.ttf"),
     include_bytes!("../assets/fonts/SourceSans3-Bold.ttf"),
-    include_bytes!("../assets/fonts/SourceCodePro-Regular.ttf"),
-    include_bytes!("../assets/fonts/SourceCodePro-Semibold.ttf"),
+    MONO_FACES[0],
+    MONO_FACES[1],
 ];
 
 /// Declares the icons: a variant, and the file it is drawn from.
@@ -190,8 +199,100 @@ pub(crate) fn add_fonts(cx: &App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Assets, COMPONENT_ICONS, Icon};
+    use std::collections::BTreeSet;
+
+    use super::{Assets, COMPONENT_ICONS, Icon, MONO_FACES};
     use gpui::AssetSource as _;
+    use skrifa::outline::{DrawSettings, OutlinePen};
+    use skrifa::prelude::{FontRef, LocationRef, MetadataProvider as _, Size};
+
+    /// The characters a look-alike Matrix ID swaps for one another, each
+    /// set of which the monospace face must draw as glyphs of their own
+    /// (D123). Pairs of letters for one, such as `rn` for `m` and `vv` for
+    /// `w`, show as a change of length in a face of one width.
+    const CONFUSABLE: [&str; 4] = ["0Oo", "1lI|", "5S", "2Z"];
+
+    /// A glyph's outline as the commands that draw it, each a tag and the
+    /// bits of its coordinates, so two outlines compare exactly.
+    #[derive(Debug, Default, PartialEq, Eq)]
+    struct Outline(Vec<u32>);
+
+    impl Outline {
+        fn push(&mut self, tag: u8, at: &[f32]) {
+            self.0.push(u32::from(tag));
+            self.0.extend(at.iter().map(|v| v.to_bits()));
+        }
+    }
+
+    impl OutlinePen for Outline {
+        fn move_to(&mut self, x: f32, y: f32) {
+            self.push(b'M', &[x, y]);
+        }
+
+        fn line_to(&mut self, x: f32, y: f32) {
+            self.push(b'L', &[x, y]);
+        }
+
+        fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
+            self.push(b'Q', &[cx0, cy0, x, y]);
+        }
+
+        fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+            self.push(b'C', &[cx0, cy0, cx1, cy1, x, y]);
+        }
+
+        fn close(&mut self) {
+            self.push(b'Z', &[]);
+        }
+    }
+
+    /// D123: each file of the bundled monospace face says it is monospaced
+    /// and gives every printable ASCII character, all that a user ID or a
+    /// server name holds, one advance; and it draws each character of a
+    /// set of look-alikes as a glyph of its own with an outline of its own.
+    /// A face that fails is reported, never let through by a weaker check.
+    #[test]
+    fn the_monospace_face_tells_look_alike_characters_apart() {
+        for (at, bytes) in MONO_FACES.iter().enumerate() {
+            let face = FontRef::new(bytes).expect("the face parses");
+            let (size, location) = (Size::unscaled(), LocationRef::default());
+            assert!(
+                face.metrics(size, location).is_monospace,
+                "face {at} says it is monospaced"
+            );
+            let (charmap, metrics) = (face.charmap(), face.glyph_metrics(size, location));
+            let outlines = face.outline_glyphs();
+            // Advances in font units, compared by their bits.
+            let advances: BTreeSet<u32> = (' '..='~')
+                .map(|c| {
+                    let glyph = charmap.map(c).expect("every ASCII character is drawn");
+                    metrics.advance_width(glyph).expect("an advance").to_bits()
+                })
+                .collect();
+            assert_eq!(advances.len(), 1, "face {at} has advances {advances:?}");
+            for set in CONFUSABLE {
+                let drawn: Vec<_> = set
+                    .chars()
+                    .map(|c| {
+                        let glyph = charmap.map(c).expect("a confusable is drawn");
+                        let mut outline = Outline::default();
+                        outlines
+                            .get(glyph)
+                            .expect("an outline")
+                            .draw(DrawSettings::unhinted(size, location), &mut outline)
+                            .expect("the outline draws");
+                        (c, glyph, outline)
+                    })
+                    .collect();
+                for (i, (a, glyph_a, outline_a)) in drawn.iter().enumerate() {
+                    for (b, glyph_b, outline_b) in drawn.iter().skip(i + 1) {
+                        assert_ne!(glyph_a, glyph_b, "face {at}: {a} and {b} share a glyph");
+                        assert_ne!(outline_a, outline_b, "face {at}: {a} and {b} look alike");
+                    }
+                }
+            }
+        }
+    }
 
     /// Every icon, and every path gpui-component's title bar asks for, is
     /// built in; any other path has no asset and no error.

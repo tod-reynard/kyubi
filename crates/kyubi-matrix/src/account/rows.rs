@@ -499,7 +499,13 @@ pub struct TimelineRow {
     /// The sender, for event rows.
     pub sender: Option<UserKey>,
     /// The sender's display name, or the user ID when there is none.
+    /// Labels take [`Self::display_name`], which is never a user ID (D92).
     pub sender_name: String,
+    /// The sender's user ID, drawn after a display name (D123): `None` for
+    /// a row without a sender, and where `sender_name` is the user ID
+    /// itself for want of a display name. Text to draw only (D92): in no
+    /// label, snapshot, log or `Debug` output.
+    pub sender_id: Option<String>,
     /// Whether the account itself sent it.
     pub own: bool,
     /// The send state.
@@ -594,6 +600,18 @@ impl TimelineRow {
     /// The row's latest JSON, for a module's renderer.
     pub fn json(&self) -> Option<&str> {
         self.source.as_deref().and_then(RowSource::latest)
+    }
+
+    /// The sender's display name, for a label: `None` where `sender_name`
+    /// is the sender's user ID, which no label carries (D92, D25).
+    pub fn display_name(&self) -> Option<&str> {
+        (self.sender.is_none() || self.sender_id.is_some()).then_some(self.sender_name.as_str())
+    }
+
+    /// Whether `sender_name` is the sender's user ID, for want of a display
+    /// name, and so drawn as an identifier (D123).
+    pub fn named_by_id(&self) -> bool {
+        self.display_name().is_none()
     }
 }
 
@@ -1014,6 +1032,7 @@ pub fn row(
             key,
             sender: None,
             sender_name: String::new(),
+            sender_id: None,
             own: false,
             send_state: SendState::Remote,
             content: RowContent::Virtual(divider(item)),
@@ -1031,7 +1050,7 @@ pub fn row(
             reactions: Vec::new(),
         };
     };
-    let (sender_name, face) = person(keys, event.sender(), event.sender_profile());
+    let (sender_name, sender_id, face) = person(keys, event.sender(), event.sender_profile());
     let send_state = match event.send_state() {
         None => SendState::Remote,
         Some(EventSendState::NotSentYet { .. }) => SendState::Sending,
@@ -1083,6 +1102,7 @@ pub fn row(
         key,
         sender: Some(keys.user(event.sender())),
         sender_name,
+        sender_id,
         own: event.is_own(),
         send_state,
         content,
@@ -1110,19 +1130,22 @@ fn divider(item: &TimelineItem) -> Divider {
     }
 }
 
-/// A sender's name, or the user ID when no profile gives one, and what
-/// stands for them.
-fn person(keys: &Keys, user: &UserId, profile: &TimelineDetails<Profile>) -> (String, Face) {
+/// A sender's name, or the user ID when no profile gives one; the user ID
+/// to draw after a name that is not it (D123); and what stands for them.
+fn person(
+    keys: &Keys,
+    user: &UserId,
+    profile: &TimelineDetails<Profile>,
+) -> (String, Option<String>, Face) {
     let profile = match profile {
         TimelineDetails::Ready(profile) => Some(profile),
         _ => None,
     };
-    (
-        profile
-            .and_then(|p| p.display_name.clone())
-            .unwrap_or_else(|| user.to_string()),
-        keys.user_face(user, profile.and_then(|p| p.avatar_url.as_deref())),
-    )
+    let face = keys.user_face(user, profile.and_then(|p| p.avatar_url.as_deref()));
+    match profile.and_then(|p| p.display_name.clone()) {
+        Some(name) => (name, Some(user.to_string()), face),
+        None => (user.to_string(), None, face),
+    }
 }
 
 /// Whether a message was edited, as the SDK aggregated it.
@@ -1145,7 +1168,7 @@ fn reply(keys: &Keys, content: &TimelineItemContent) -> Option<ReplyPreview> {
             body: None,
         });
     };
-    let (sender_name, face) = person(keys, &event.sender, &event.sender_profile);
+    let (sender_name, _, face) = person(keys, &event.sender, &event.sender_profile);
     let body = match own_content(&event.content) {
         RowContent::Message { body } | RowContent::UnknownMsgType { body, .. } => Some(body),
         _ => None,

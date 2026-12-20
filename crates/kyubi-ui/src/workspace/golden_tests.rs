@@ -46,6 +46,7 @@ fn message(key: u64, sender: &str, own: bool, body: &str) -> TimelineRow {
         key: RowKey(key),
         sender: None,
         sender_name: sender.to_owned(),
+        sender_id: None,
         own,
         send_state: SendState::Remote,
         content: RowContent::Message {

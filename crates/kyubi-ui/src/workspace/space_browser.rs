@@ -2047,93 +2047,107 @@ impl Workspace {
                 )
             },
         );
+        // The account's user ID where it is drawn by it (D123), owned so
+        // that the row closures below may borrow `self` uniquely.
+        let own_id: Option<String> = self
+            .accounts
+            .get(account)
+            .and_then(crate::accounts::AccountModel::drawn_id)
+            .map(str::to_owned);
         let count = rows.len();
-        let entries: Vec<AnyElement> = rows
-            .iter()
-            .enumerate()
-            .map(|(i, c)| {
-                let selected = i == selection;
-                let k = self.timeline_context(account, c.room).raw();
-                let kind = if c.is_space { "space" } else { "room" };
-                let state = match c.membership {
-                    Membership::Joined => "joined",
-                    Membership::Invited => "invited",
-                    _ => c.join_rule.name(),
-                };
-                // The local accounts that have joined it, as the core's
-                // `joined_by` names them (SH-7).
-                let joined = Text::new(|reader| {
-                    let by: Vec<String> = marks.get(i).map_or_else(Vec::new, |m| {
+        let entries: Vec<AnyElement> =
+            rows.iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    let selected = i == selection;
+                    let k = self.timeline_context(account, c.room).raw();
+                    let kind = if c.is_space { "space" } else { "room" };
+                    let state = match c.membership {
+                        Membership::Joined => "joined",
+                        Membership::Invited => "invited",
+                        _ => c.join_rule.name(),
+                    };
+                    // The local accounts that have joined it, as the core's
+                    // `joined_by` names them (SH-7).
+                    let joined_ids: Vec<&str> = marks.get(i).map_or_else(Vec::new, |m| {
                         m.iter()
                             .filter_map(|a| self.accounts.get(*a))
-                            .map(|a| Self::marker_text(reader, a))
+                            .filter_map(crate::accounts::AccountModel::drawn_id)
                             .collect()
                     });
-                    if by.is_empty() {
-                        String::new()
-                    } else {
-                        format!(", joined by {}", by.join(" "))
-                    }
-                });
-                let (depth, open, list) = shown.get(i).copied().unwrap_or((0, None, None));
-                // Drawn indentation stops deepening past 16 levels.
-                let indent = f32::from(u8::try_from(depth.min(16)).unwrap_or(16));
-                let open_text = match open {
-                    Some(true) => ", expanded",
-                    Some(false) => ", collapsed",
-                    None => "",
-                };
-                let twisty = match open {
-                    Some(true) => "v",
-                    Some(false) => ">",
-                    None => " ",
-                };
-                div()
-                    .id(SharedString::from(match list {
-                        None => format!("sbentry-{p}-{k}"),
-                        Some(list) => format!("sbentry-{p}-{k}-{list}"),
-                    }))
-                    .role(Role::ListBoxOption)
-                    .aria_label(format!(
-                        "{}, {kind}, {} members, {state}{}{open_text}, as {label}",
-                        c.name, c.members, joined.label
-                    ))
-                    .aria_selected(selected)
-                    .aria_level(depth + 1)
-                    .when_some(open, StatefulInteractiveElement::aria_expanded)
-                    .aria_position_in_set(i + 1)
-                    .aria_size_of_set(count)
-                    // A row shown in place adds the number its
-                    // expansion pages under, which does not move when
-                    // rows above it change.
-                    .when(selected, StatefulInteractiveElement::aria_active_descendant)
-                    .selectable(
-                        match list {
-                            None => format!("kyubi.panel.space_browser.{p}.entry.{k}"),
-                            Some(list) => {
-                                format!("kyubi.panel.space_browser.{p}.entry.{k}.{list}")
-                            }
-                        },
-                        Some(p),
-                        Box::new(actions::Select { entry: k, list }),
-                    )
-                    .px_1()
-                    .pl(gpui::px(4.0 + 16.0 * indent))
-                    .flex()
-                    .flex_row()
-                    .gap_2()
-                    .when(selected, |d| d.bg(t.selection))
-                    .child(div().text_color(t.text_muted).child(twisty))
-                    .child(div().text_color(t.text_muted).child(kind))
-                    .child(c.name.clone())
-                    .child(
-                        div()
-                            .text_color(t.text_muted)
-                            .child(format!("{} members, {state}{}", c.members, joined.drawn)),
-                    )
-                    .into_any_element()
-            })
-            .collect();
+                    let joined = Text::new(|reader| {
+                        let by: Vec<String> = marks.get(i).map_or_else(Vec::new, |m| {
+                            m.iter()
+                                .filter_map(|a| self.accounts.get(*a))
+                                .map(|a| Self::marker_text(reader, a))
+                                .collect()
+                        });
+                        if by.is_empty() {
+                            String::new()
+                        } else {
+                            format!(", joined by {}", by.join(" "))
+                        }
+                    });
+                    let (depth, open, list) = shown.get(i).copied().unwrap_or((0, None, None));
+                    // Drawn indentation stops deepening past 16 levels.
+                    let indent = f32::from(u8::try_from(depth.min(16)).unwrap_or(16));
+                    let open_text = match open {
+                        Some(true) => ", expanded",
+                        Some(false) => ", collapsed",
+                        None => "",
+                    };
+                    let twisty = match open {
+                        Some(true) => "v",
+                        Some(false) => ">",
+                        None => " ",
+                    };
+                    div()
+                        .id(SharedString::from(match list {
+                            None => format!("sbentry-{p}-{k}"),
+                            Some(list) => format!("sbentry-{p}-{k}-{list}"),
+                        }))
+                        .role(Role::ListBoxOption)
+                        .aria_label(format!(
+                            "{}, {kind}, {} members, {state}{}{open_text}, as {label}",
+                            c.name, c.members, joined.label
+                        ))
+                        .aria_selected(selected)
+                        .aria_level(depth + 1)
+                        .when_some(open, StatefulInteractiveElement::aria_expanded)
+                        .aria_position_in_set(i + 1)
+                        .aria_size_of_set(count)
+                        // A row shown in place adds the number its
+                        // expansion pages under, which does not move when
+                        // rows above it change.
+                        .when(selected, StatefulInteractiveElement::aria_active_descendant)
+                        .selectable(
+                            match list {
+                                None => format!("kyubi.panel.space_browser.{p}.entry.{k}"),
+                                Some(list) => {
+                                    format!("kyubi.panel.space_browser.{p}.entry.{k}.{list}")
+                                }
+                            },
+                            Some(p),
+                            Box::new(actions::Select { entry: k, list }),
+                        )
+                        .px_1()
+                        .pl(gpui::px(4.0 + 16.0 * indent))
+                        .flex()
+                        .flex_row()
+                        .gap_2()
+                        .when(selected, |d| d.bg(t.selection))
+                        .child(div().text_color(t.text_muted).child(twisty))
+                        .child(div().text_color(t.text_muted).child(kind))
+                        .child(c.name.clone())
+                        .child(div().text_color(t.text_muted).child(
+                            super::navigator_view::id_text(
+                                format!("{} members, {state}{}", c.members, joined.drawn),
+                                &joined_ids,
+                            ),
+                        ))
+                        .into_any_element()
+                })
+                .collect();
         let question = confirm.and_then(|room| {
             rows.iter().find(|c| c.room == room).map(|c| {
                 div()
@@ -2144,10 +2158,10 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .gap_2()
-                    .child(self.marker(&marker, &short, true))
-                    .child(format!(
-                        "Join {} as {drawn}?  y join  escape cancel",
-                        c.name
+                    .child(self.marker(&marker, &short, true, own_id.as_deref().as_slice()))
+                    .child(super::navigator_view::id_text(
+                        format!("Join {} as {drawn}?  y join  escape cancel", c.name),
+                        own_id.as_deref().as_slice(),
                     ))
             })
         });
@@ -2245,8 +2259,11 @@ impl Workspace {
                         .flex()
                         .flex_row()
                         .gap_2()
-                        .child(self.marker(&marker, &short, true))
-                        .child(prompt),
+                        .child(self.marker(&marker, &short, true, own_id.as_deref().as_slice()))
+                        .child(super::navigator_view::id_text(
+                            prompt,
+                            own_id.as_deref().as_slice(),
+                        )),
                 )
                 .children(items)
         });
@@ -2265,7 +2282,12 @@ impl Workspace {
                     .accessibility_id(format!("kyubi.panel.space_browser.{p}.edit"))
                     .border_t_1()
                     .border_color(t.divider)
-                    .child(prompt.drawn)
+                    .child(super::navigator_view::id_text(
+                        prompt.drawn,
+                        editor
+                            .and_then(crate::accounts::AccountModel::drawn_id)
+                            .as_slice(),
+                    ))
             });
         let footer = match paging {
             "more" => "m  load more",
@@ -2291,7 +2313,7 @@ impl Workspace {
                     .gap_2()
                     .border_b_1()
                     .border_color(t.divider)
-                    .child(self.marker(&marker, &short, true))
+                    .child(self.marker(&marker, &short, true, own_id.as_deref().as_slice()))
                     .child(space_name.clone()),
             )
             .child(

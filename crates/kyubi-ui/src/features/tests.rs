@@ -1026,6 +1026,7 @@ fn note_row(content: &serde_json::Value) -> TimelineRow {
         key: RowKey(9),
         sender: None,
         sender_name: "Alice".to_owned(),
+        sender_id: None,
         own: false,
         send_state: SendState::Remote,
         content: RowContent::OtherMessageLike {
