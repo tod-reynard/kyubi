@@ -1887,3 +1887,45 @@ Backfilled on 2026-12-19 (issue 2).
   tab group in every preset, and the a11y workflow ran on the fix before
   landing again.
 - **Model**: Claude Opus 5.5, in Claude Code.
+
+### 2026-12-20, clippy on the whole-list branch, slip
+
+- **Check**: `check.yml`'s clippy stage, run 50660021133 on `62c84a3e7`,
+  pushed for feedback.
+- **Change under test**: the room-list views send every room (bug B80).
+- **What failed**: `clippy::needless_pass_by_value` on the new test
+  module `room_list_whole`: its `state` helper took a JSON value by
+  value and only read it inside `json!`.
+- **Cause**: `json!` serialises an interpolated value by reference, so
+  the helper never consumed its argument; nothing compiles locally
+  (D93).
+- **Bug**: none.
+- **Follow-up**: the helper moves the value into the event.
+- **Model**: Claude Opus 5.5, in Claude Code.
+
+### 2026-12-20, `outage::a_recovered_account_starts_its_delays_over` again, unknown
+
+- **Check**: the end-to-end test
+  `kyubi-e2e::it outage::a_recovered_account_starts_its_delays_over`,
+  mock tier, the landing's `test (windows-2025)` job 156327104355 on
+  `d39227f86`, the landing commit of bug B80's fix on master
+  `eef2dc4b6`: 1 of 1362 failed.
+- **Change under test**: the page size of the account actor's room-list
+  views (`WHOLE_LIST`), which this test does not reach: its account
+  holds one room, so the entry streams are the same under either page
+  size, and D107's count reads the room list service's state, not the
+  entries.
+- **What failed**: "back after 1.7259242s, as from a count that did not
+  start over" at `outage.rs:472`, where the test allows 1.2 s. The same
+  test failed the same way on an earlier landing the same day (4.0 s,
+  entry "2026-12-20,
+  `outage::a_recovered_account_starts_its_delays_over`, unknown").
+- **Cause**: not known; the inference of the earlier entry (a fixed 500
+  ms wait for the room list's `Running`) stands, unshown.
+- **Bug**: none known.
+- **Follow-up**: `TODO.md`, "The end-to-end test
+  `outage::a_recovered_account_starts_its_delays_over` failed twice";
+  landed again unchanged but for this entry and that item, once, as
+  AGENTS.md allows for a test the change cannot reach.
+- **Model**: Claude Opus 5.5, in Claude Code, for this entry; not known
+  for the test (D107).

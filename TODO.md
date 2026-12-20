@@ -2310,16 +2310,13 @@ What M6 built is under Done. What is left of the rules in
       a test holds `publish` back, toggles twice and sees both answers.
 
 - [ ] Rooms the navigator and the space browser show wrongly (audit
-      batch [RL](docs/audits/2026-12-16-core-specs/RL.md)). RL-1: each
-      tab, and the account's whole room list, stops at 200 rooms, since
-      nothing asks matrix-sdk-ui for another page; the rest cannot be
-      reached from the navigator. RL-6: while the SDK replaces the space
-      lists, the browsed tab shows every room of every space, or none.
-      RL-5: a removed account stays marked as joined on the browser's
-      rows. RL-8: a failed read of the power levels becomes Matrix's
-      defaults, so an edit the server refuses is offered. Done when a
-      test with 201 rooms reaches the last, and each of the others has a
-      test.
+      batch [RL](docs/audits/2026-12-16-core-specs/RL.md)). RL-6: while
+      the SDK replaces the space lists, the browsed tab shows every room
+      of every space, or none. RL-5: a removed account stays marked as
+      joined on the browser's rows. RL-8: a failed read of the power
+      levels becomes Matrix's defaults, so an edit the server refuses is
+      offered. RL-1 is done (below, "Every room is listed"). Done when
+      each of the three has a test.
 
 - [ ] The automation endpoint: what Fable's second look found
       ([HS-19](docs/audits/2026-12-19-fable-second-look/HS-19.md)).
@@ -5591,6 +5588,19 @@ What M6 built is under Done. What is left of the rules in
       the list of those kept and why.
 
 ## Testing and automation
+
+- [ ] The end-to-end test
+      `outage::a_recovered_account_starts_its_delays_over` failed twice
+      on Windows landings of changes it cannot reach (2026-12-20, jobs
+      156212282895 and 156327104355,
+      [check-ledger.md](docs/check-ledger.md)): the account came back
+      after 4.0 s and 1.7 s where the test allows 1.2 s. Inferred, not
+      shown: the test waits a fixed 500 ms after `Syncing` for the room
+      list's `Running`, which starts D107's delays over, and a slow
+      runner reports it later. Intended outcome: the test waits for the
+      reset itself (an event or log line saying the count started over)
+      rather than a fixed span. Done when the cause is shown and the
+      test passes 20 Windows runs in a row.
 
 - [ ] The session test
       `session_tests::a_read_file_is_restored_set_aside_and_saved`
@@ -9766,7 +9776,8 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       (`kyubi-matrix/src/account/members.rs`), O(N^2) `keys::rank`
       (`kyubi-core/src/keys.rs:982-1065`), one `Workspace::notify` per
       `AccountEvent` (`kyubi-ui/src/workspace.rs:3499`), unbounded actor
-      channels and a fixed 200-room dynamic adapter window, plus no CI
+      channels and room-list views that send every room (the 200-room
+      window hid rooms, B80, and was dropped 2026-12-20), plus no CI
       benchmarks or explicit rule for composing fast keyboard sequences
       under load without blocking UI frames. *Intended outcome:* add
       deterministic Linux CI benchmarks (`gungraun` 0.20.1 in
@@ -10091,6 +10102,21 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       retired.
 
 ## Done
+
+- [x] Every room is listed (RL-1 of audit batch
+      [RL](docs/audits/2026-12-16-core-specs/RL.md); bug B80 in
+      [bug-ledger.md](docs/bug-ledger.md)). Done 2026-12-20: both of the
+      actor's room-list views stopped at the 200 most recent rooms,
+      since nothing asked matrix-sdk-ui for another page, so a larger
+      account's quiet rooms were on no tab, the room picker did not find
+      them, and the navigator's tree drew a quiet space with most of its
+      children and subspaces missing. The views now take a page no list
+      fills (`WHOLE_LIST` in `kyubi-matrix::account::actor`). The T0
+      test `room_list_whole::every_room_is_listed_past_one_page`, 240
+      busy rooms beside a quieter space, subspace and their rooms, waits
+      for the whole list, the pinned tab and the space's children to
+      name every room; it passes on CI with the change and fails with a
+      page of 200 (`on-ci` run 50660029589).
 
 - [x] Fable's second look at the high-stakes specs of the one-time audit
       ([D89](docs/architecture.md#decision-records)). Done 2026-12-19:

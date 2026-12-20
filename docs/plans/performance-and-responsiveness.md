@@ -60,11 +60,13 @@ Goals:
    `kyubi-ui`. If UI frames fall behind a sync burst or historical
    backfill, memory grows without bound and stale intermediate diffs
    keep queueing.
-6. **Fixed 200-room dynamic adapter page size
-   (`crates/kyubi-matrix/src/account/actor.rs:1088,1390`):**
-   `entries_with_dynamic_adapters(200)` needs viewport-driven pagination
-   and local indexed filtering to scale cleanly to 5,000+ rooms without
-   either hiding rooms beyond 200 or loading every room eagerly.
+6. **Room-list views send every room
+   (`crates/kyubi-matrix/src/account/actor.rs`, `WHOLE_LIST`):** the
+   fixed page of 200 hid every room past it (bug B80 in
+   [bug-ledger.md](../bug-ledger.md)), so since 2026-12-20 the views
+   take a page no list fills. Scaling cleanly to 5,000+ rooms needs
+   viewport-driven pagination and local indexed filtering that hide no
+   room the navigator's tree, its tabs or the room picker need.
 
 ## Architecture for high scale
 
