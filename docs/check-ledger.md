@@ -1929,3 +1929,77 @@ Backfilled on 2026-12-19 (issue 2).
   AGENTS.md allows for a test the change cannot reach.
 - **Model**: Claude Opus 5.5, in Claude Code, for this entry; not known
   for the test (D107).
+
+### 2026-12-20, `check-verus` of the identity colours' spec, slip
+
+- **Check**: the Verus stage of `check-verus` on
+  `t3/identity-colours-per-element`, runs 50642678001 (`db64d9c9a`) and
+  50643024298 (`0e41e1fa0`), type check of the spec before verification.
+- **Change under test**: the first drafts of the frozen spec of UC-7 to
+  UC-13 and PX-1 to PX-8 (D116, D117).
+- **What failed**: in the first, nine "mismatched types: expected `u64`,
+  found `nat`" where a lemma passed a product of literals such as
+  `360 * 16` as a `u64` seed; in the second, "in `ensures` clause of
+  public function, cannot refer to private function", two public lemmas
+  naming private specification functions that hold their literal points.
+- **Cause**: arithmetic on literals in a specification is of type `nat`,
+  and the `ensures` of a public function may name only public functions.
+- **Bug**: none.
+- **Follow-up**: the seeds written as their values and the helpers made
+  public, in the frozen spec; run 50644786539.
+- **Model**: `claude-opus-5-5`, in Claude Code, as the verus-specifier.
+
+### 2026-12-20, clippy of the identity colours' spec, slip
+
+- **Check**: clippy with warnings denied, `check` run 50642677870 on
+  `t3/identity-colours-per-element`, `db64d9c9a`.
+- **Change under test**: the first draft of the frozen spec of UC-7 to
+  UC-13 and PX-1 to PX-8.
+- **What failed**: `clippy::doc_markdown`, "item in documentation is
+  missing backticks", seven times, on "OKLab" in doc comments.
+- **Cause**: the lint reads a word with a capital inside as an
+  identifier.
+- **Bug**: none.
+- **Follow-up**: the doc comments write Ottosson's own spelling,
+  "Oklab"; the next `check` run, 50643024321, passed.
+- **Model**: `claude-opus-5-5`, in Claude Code, as the verus-specifier.
+
+### 2026-12-20, `lemma_uc3_turning_the_channels_turns_the_hue` beside the identity colours' spec, unknown
+
+- **Check**: the Verus stage of `check-verus`, run 50643734437 on
+  `t3/identity-colours-per-element`, `cb2264489`, of `kyubi-core` whole.
+- **Change under test**: the frozen spec's new functions and lemmas of
+  UC-7 to UC-13 added to `kyubi-core::theme`, whose own items did not
+  change.
+- **What failed**: "postcondition not satisfied" for the turned hue,
+  `spec_hue` of the turned colour equal to the hue plus a third of the
+  wheel, in that proved lemma of UC-3, beside the expected failures of
+  the new stubs and lemmas.
+- **Cause**: not found; the lemma's own text and the functions it
+  reaches did not change, so what changed is the module's context for
+  the solver, as in the verus companion's finding of 2026-12-17 that a
+  heavy lemma passes alone and fails in the module.
+- **Bug**: none.
+- **Follow-up**: the new items moved to their own module,
+  `kyubi-core::identity`, and `theme.rs` is as it was (run 50644786539);
+  the `TODO.md` item "Identity colours on every element" tells the
+  prover to recheck the lemma if a proof adds to `theme.rs`.
+- **Model**: `claude-opus-5-5`, in Claude Code, as the verus-specifier.
+
+### 2026-12-20, `kyubi-core` with the audited identity-colours spec, slip
+
+- **Check**: rustc with warnings denied, `check` run 50650492712 and the
+  erasure stage of `check-verus` 50650492663 on
+  `t3/identity-colours-per-element`, `003491e9e`.
+- **Change under test**: the audit's changes to the frozen spec of UC-7
+  to UC-13: `Palette` gained a private field `grown`, read only by the
+  specification.
+- **What failed**: `dead_code`, "field `grown` is never read", in
+  `kyubi-core` (lib and lib test).
+- **Cause**: the stub of `identity_colour` read `points` but not the new
+  field, and the type's only reader, the spec function `grown`, is
+  erased.
+- **Bug**: none.
+- **Follow-up**: the stub reads `palette.grown`, as the verus companion
+  asks of a frozen spec's stubs (every private field read).
+- **Model**: `claude-opus-5-5`, in Claude Code, as the verus-specifier.

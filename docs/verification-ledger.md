@@ -38564,3 +38564,226 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   its path whatever its directory's DACL says, under "Bypass traverse
   checking" (HS20-4, Q159); and matrix-sdk 0.20.0's `is_last_device`
   counts every device of the user (HS20-5, Q336 (h)).
+
+### 2026-12-20, Identity colours, not verified
+
+- **Component and properties**:
+  [42. User colours](verification.md#42-user-colours), widened by D116
+  with UC-7 to UC-13 in a new module, `kyubi-core::identity`
+  (`identity_colour` over a `Palette`, `focus_frame`, `element_paint`);
+  UC-1 to UC-6 and `kyubi-core::theme` unchanged. And a new component,
+  [47. Palette expansion](verification.md#47-palette-expansion), PX-1 to
+  PX-8, in `kyubi-core::palette` (`expand_palette`). Specified and
+  frozen, audited, and frozen again with the audit's changes; not
+  proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-5`, as the
+  verus-specifier, a Claude Code subagent of the session that built
+  phase 1 of the identity colours, told to read the agent definition;
+  the harness ran it with a reasoning-effort setting of 15. No switch of
+  model; the advisor tool was not called and no subagent was started.
+  The audit's changes, the same agent at the same setting.
+
+- **Size**: `palette.rs` 444 lines and `identity.rs` 789, without blank
+  and comment lines; 60 specification functions (181 lines of them the
+  chord table), 17 lemmas with empty bodies, and six exec functions,
+  five of them stubs of one to three lines and `Palette::colours`
+  written whole.
+
+- **Effort**: one session. First commit of the spec for a check, 15:16
+  UTC; the frozen commit, which holds this entry, about 16:10 UTC.
+  Before any Verus text, a Python model of the integer rules outside the
+  repository: the fixed-point OKLab against the floating-point formula
+  over the grid with every red value, within 0.0006 (the worst at (11,
+  10, 10)); the expansion of the built-in themes' eight anchors each, 76
+  and 80 colours at a gap of 0.04 (Notes). Runs on CI, `check-verus` on
+  the branch: 50642678001, nine type errors, arithmetic on literals as a
+  `u64` argument (check ledger); 50643024298, two refusals of a private
+  specification function in the `ensures` of a public lemma;
+  50643734437, well formed, 4,976 verified and 18 errors, every one in
+  the new code but one: the proved
+  `lemma_uc3_turning_the_channels_turns_the_hue` of `theme.rs` failed
+  beside the new functions in that module, which then moved to
+  `identity.rs`, leaving `theme.rs` as it was; 50644786539, of
+  `5c67f3972`, whose `kyubi-core` is the frozen commit's: well formed,
+  4,976 verified and 18 errors, every one in a stub or lemma of
+  `identity.rs` or `palette.rs`, and the UC-3 lemma passing again.
+  `check` 50642677870 failed on `clippy::doc_markdown` for "OKLab" in
+  doc comments, written "Oklab" since. The first frozen commit,
+  `cba550a69` at 16:12 UTC, ran `check-verus` 50646664224 with the same
+  result. The audit's changes, from about 17:00 UTC, are frozen in the
+  commit that holds this entry as it now reads. `check-verus`
+  50650492663, of the first draft of them (`003491e9e`), failed its
+  erasure stage on an unread field (check ledger); 50652006946, of
+  `afb8e76d5`, whose `kyubi-core` is the refrozen commit's: well formed,
+  4,975 verified and 20 errors, every one in a stub or lemma of
+  `identity.rs` or `palette.rs`: the two more are the new
+  `lemma_uc10_an_unexpanded_palette_in_values` and
+  `lemma_uc7_the_seed_counts_by_its_remainder`, which verified with an
+  empty body before and now needs the closed `spec_seed_hue` for an
+  unexpanded palette (TODO.md, for the prover). `check` 50652006872
+  passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  UC-7: `lemma_uc7_the_seed_in_values`,
+  `lemma_uc7_the_seed_counts_by_its_remainder`. UC-8:
+  `lemma_uc8_relative_in_values`, `lemma_uc8_points_of_a_palette`. UC-9:
+  `lemma_uc9_chord_in_values`, `lemma_uc9_the_chord_grows`,
+  `lemma_uc9_hue_counts_most`, `lemma_uc9_cases`. UC-10:
+  `lemma_uc10_an_unexpanded_palette_in_values` (red and a dull olive,
+  unexpanded and grown) and
+  `lemma_uc10_a_narrow_palette_gives_the_nearest_hue`, against UC-4's
+  proved `spec_user_colour`. UC-11: the signature and the literal `None`
+  clause. UC-12 and UC-13: the contracts are the cases in literal terms,
+  with no specification function. PX-1: `lemma_px1_roots_in_values`,
+  `lemma_px1_the_primaries_in_values`. PX-2, PX-3: literal clauses.
+  PX-4: the clauses on the grid, the chroma, the bands and BC-1's needs
+  (through `spec_meets`), and `lemma_px4_the_grid_in_values`,
+  `lemma_px4_band_cases`,
+  `lemma_px4_as_contrasting_meets_what_the_anchor_meets`,
+  `lemma_px4_floor_is_the_least_anchor`, `lemma_px4_contrast_cases`.
+  PX-5: the pairwise clause over `spec_distance2`. PX-6: the clause that
+  the added colours' distances do not grow. PX-7: the clause with an
+  `exists` over the palette. PX-8: the signature.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stubs. Slips: (1) `identity_colour` takes the last of several
+  as near; (2) the score drops the factor 100 on the lightness and
+  chroma terms; (3) a narrow range puts colours at 0, not 255; (4) the
+  relative value rounds up; (5) `expand_palette` adds the first
+  candidate at the gap in grid order, not the farthest; (6) it stops at
+  511 colours; (7) it checks three surfaces, leaving out `overlay`; (8)
+  the cube root rounds up; (9) the band check is strict (`<`); (10)
+  `focus_frame` frames the focused group of a centre of one group; (11)
+  `element_paint` ignores the switch; (12) `Palette::new` stores the hue
+  in whole degrees. Misreadings, applied to the specification function
+  and the body together: (13) UC-7, the levels come from `seed % 256`:
+  `lemma_uc7_the_seed_in_values` (the seed 360 asks for chroma 34); (14)
+  UC-7, lightness and chroma swapped: the seed 5,760; (15) UC-8,
+  relative values in 255ths: `lemma_uc8_relative_in_values` (510 at the
+  most); (16) UC-8, a range of exactly 0.03 counts as narrow: the cases
+  at 430,000; (17) UC-8, the least and most swapped: the ends in
+  `lemma_uc8_points_of_a_palette`; (18) UC-9, the arc's square for the
+  chord's: `lemma_uc9_chord_in_values` (60 degrees exactly 104,040,000);
+  (19) UC-9, lightness and chroma weighed four times as much (no
+  quarter): `lemma_uc9_hue_counts_most`; (20) UC-9, a tie goes to the
+  last: `lemma_uc9_cases` (seed 86,400, and seed 15); (21) UC-9, a table
+  entry mistyped out of order: `lemma_uc9_the_chord_grows`; (22) UC-10,
+  relative values against the seed's own scale (0 to 15, not 510ths):
+  `lemma_uc9_cases` at levels 7 and 8; (23) UC-12, no room gives the
+  neutral border: the literal clause; (24) UC-13, an unknown seed gives
+  the identity colour of seed 0: the literal clause; (25) PX-1, M2's
+  rows for `a` and `b` swapped: `lemma_px1_the_primaries_in_values`;
+  (26) PX-1, the channels go into M1 without the transfer function: the
+  mid grey's lightness in the same lemma; (27) PX-1, the cube root
+  rounded to the nearest: `lemma_px1_roots_in_values` (26 gives 2); (28)
+  PX-2, growth regardless of the switch: the literal clause; (29) PX-3,
+  the anchors after the added colours: the prefix clause; (30) PX-4, the
+  curve interpolated from the anchor after toward the one before:
+  `lemma_px4_band_cases` at 4,500; (31) PX-4, the floor taken from the
+  anchor with the most contrast: `lemma_px4_floor_is_the_least_anchor`;
+  (32) PX-4, interpolation by place in the list, not by hue: the band
+  cases at 9,000 and 27,000; (33) PX-5, the gap kept from the anchors
+  only: the pairwise clause; (34) PX-6, the nearest candidate first: the
+  clause that distances do not grow; (35) PX-6, the distance to the
+  farthest colour of the palette, not the nearest: the pairwise clause;
+  (36) PX-7, the loop stops at the first candidate in grid order that is
+  within the gap: the `exists` clause; (37) UC-10, the wide rule for a
+  palette that did not grow, the audit's first finding:
+  `lemma_uc10_an_unexpanded_palette_in_values` (the seed 20 gets red).
+  Slip (38): `Palette::new` counts a palette of exactly its anchors as
+  grown (`anchors <= len`): the `grown` clause of its contract.
+
+- **Second check**: none yet. The row of 42 in verification.md's
+  *Property tests in the shell* covers UC-1 to UC-6 only, and 47's row
+  is new; both point to the `TODO.md` item "Property tests of identity
+  colours", for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. A literal product such as
+  `360 * 16` passed where a `u64` argument is expected is a `nat` to
+  rustc's check of the spec, so the lemmas name seeds by their value.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D116, D117,
+  ui-and-keyboard.md's "Hashed colours" and the mockup's `userColorFor`,
+  `rgbHueInt`, `rgbToOklab`, `anchorCurve`, `withCoords` and
+  `derivedPalette`, with the Python model above. Neither component is on
+  the high-stakes list: neither decides what leaves the machine or what
+  is shown in clear. Audited (D89) by the verus-auditor,
+  `claude-fable-5-2`, harness effort setting 30, one pass, on
+  `cba550a69`, started by the coordinating session; the findings and the
+  answers, the decisions on the two errors being the coordinating
+  session's:
+  - Wrong 1: the wide rule applied to a palette that did not grow. In
+    `kyubi-light`'s eight anchors, whose chroma spans 0.056, the seed 20
+    got the olive at 45 degrees where the nearest hue is red, and 4,400
+    of 92,160 seeds moved, where the mockup's `userColorFor` uses the
+    wide rule only with `pal.spread` ("Unexpanded, the anchors are the
+    palette and a seed takes the nearest hue"). Changed: `Palette::new`
+    takes the number of anchors and `Palette::grown` says whether
+    colours were added; `spec_identity_colour` is `spec_user_colour` for
+    a palette that did not grow; UC-10 states it, with
+    `lemma_uc10_an_unexpanded_palette_in_values` as its second statement
+    and the narrow-palette lemma kept for grown palettes.
+  - Wrong 2: UC-12's reading called the design silent on when the frame
+    shows, where ui-and-keyboard.md's Focus rules (proposed) frame the
+    focused group always and the built shell, since `180f62839`, frames
+    no lone group and none in a dock. The built rule stays in the spec,
+    since when the frame shows is outside this work; the reading is
+    corrected to say it follows the built shell and conflicts with the
+    Focus rules, and the conflict is
+    [Q396](open-questions.md#for-the-user) (d), with the auditor's
+    inputs, a lone centre group and focus in a dock.
+  - Note 3: `kyubi-light`'s anchors `#3B6E09` and `#12702A` are 0.0299
+    apart, under the gap of 0.04, so D117's "every pair is at least the
+    gap apart" fails for kept anchors. Recorded in §47's readings and
+    put to the owner as Q396 (e); the spec is unchanged.
+  - Note 4: the privacy sentence by UC-7 overstated what a narrow seed
+    hides: 92,160 values over an unkeyed BLAKE3 pick an ID out of a
+    known list of about 1,000 with about 1% false matches. Reworded in
+    `identity_colour`'s doc and UC-7: a seed is derived from an
+    identifier and treated as one, never in a log, a snapshot, an
+    accessible label or a `Debug`; added to §42's *Not proved* and to
+    Q396 (a).
+  - Note 5: the high-contrast rule for sender names (ui-and-keyboard.md,
+    not built) would widen `element_paint` in the core, not the shell.
+    Noted under §42's readings.
+  - Note 6: with every colour on one side of every surface, the four
+    per-surface floors bind as one. Said in §47's reading of the floor,
+    so that Q396 (b) is read knowing it.
+  - Note 7: the expanded palette is to be cached per anchors, surfaces,
+    bounds and switch, not rebuilt on every `Tokens::for_mode` call
+    (debug builds about ten times slower), and its time measured on CI.
+    Added to the TODO item for the shell.
+  - Note 8: `lemma_px1_the_primaries_in_values` needs values of the
+    closed `rich_text::spec_linear`, and `lemma_uc7_the_seed_in_values`
+    the closed `theme::spec_seed_hue`, each as a lemma exported from a
+    proved module. Added to the TODO item for the prover.
+
+  Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: every body but `Palette::colours`, and the
+  seventeen lemmas, the verus-prover's; the shell's calls (TODO.md,
+  "Identity colours on every element").
+
+- **Notes**: the Python model's counts against the mockup's: at a gap of
+  0.025, 231 and 248 colours for the light and dark built-in themes
+  (mockup, four themes: 175 to 244); 0.04, 76 and 80 (64 to 79); 0.06,
+  28 and 32 (23 to 33); 8,770 and 13,113 candidates passed the filters.
+  Each run took 15 to 24 s in Python. The worked values of
+  `lemma_uc9_cases`, `lemma_px4_band_cases` and the seeds of
+  `lemma_uc7_the_seed_in_values` were worked by hand from the
+  definitions; the OKLab reference values are the floating-point
+  formula's, and the integer model was within 0.00005 of each of them.

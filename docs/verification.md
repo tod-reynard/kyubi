@@ -155,11 +155,12 @@ attempt, successful or not, is recorded in
 | 39 | Custom-event edits and reaction rows | `kyubi-core::custom_event` | CE-1 to CE-13 | Only a valid edit of a custom event applies (one of the event's room, sender and type, no state event, with an `m.new_content`, not redacted, and encrypted where the event is), and of the valid ones the most recent, by timestamp and then by the larger event ID, in whatever order they arrived; a reaction row counts each user once for a key, leaves out redacted reactions and those of ignored users, and stands in the order of its earliest reactions, so a later reaction moves no group ([features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19) |
 | 40 | Pinned events | `kyubi-core::pins` | PN-1 to PN-4 | A pin or an unpin sends the room's whole list of pinned events with one entry more or one fewer and every other entry where it was, and sends nothing when the list already says what was asked ([features-and-mscs.md](features-and-mscs.md#pinned-events)); specified and proved 2026-12-14; `kyubi-matrix` asks it for a pin since 2026-12-14, and an unpin keeps the shell's own rule until [Q316](open-questions.md#for-the-user) is answered |
 | 41 | Room tree | `kyubi-core::room_tree` | RT-1 to RT-12 | Under the browsed tab a room has a row under each open space that holds it, and a subspace one place, the first; folding a subspace takes away the rows under it and changes no other, and only its subspaces may appear elsewhere; a space graph with loops ends, with no more rows than the tab's entries and the open spaces' children; the tab and the folds that show a room give it a row; an avatar's mark says exactly whether a panel of the account is open and on screen ([D38](architecture.md#decision-records), [Q341](open-questions.md#for-the-user)); verified 2026-12-16 |
-| 42 | User colours | `kyubi-core::theme` | UC-1 to UC-6 | A sender's seed gets the theme colour whose hue is nearest to the one it asks for, the first of several as near, and a colour added to a theme moves senders only to itself ([ui-and-keyboard.md](ui-and-keyboard.md#user-colours)); verified 2026-12-16 |
+| 42 | User colours | `kyubi-core::theme`, `kyubi-core::identity` | UC-1 to UC-13 | A sender's seed gets the theme colour whose hue is nearest to the one it asks for, the first of several as near, and a colour added to a theme moves senders only to itself ([ui-and-keyboard.md](ui-and-keyboard.md#user-colours)); verified 2026-12-16. Widened by D116 (UC-7 to UC-11): a seed is a hue with levels of relative lightness and chroma, and in a palette grown from its anchors the colour whose point is nearest wins, the hue counting most, while the anchors alone, or a grown palette of one lightness and chroma, give the nearest hue as before; the focused group's frame (UC-12, D117) and an element's colour by its switch (UC-13); specified 2026-12-20, not proved yet |
 | 43 | The navigator's sidebar | `kyubi-core::layout` | SB-1 to SB-7 | While the left dock holds the navigator alone, it is the sidebar: splitting, splitting out, zooming, collapsing or moving it, moving anything else into the left dock and linking a target to it are refused, closing it hides the dock instead, and every other edit runs; an edit that runs, the two moves apart, leaves the sidebar standing ([D94](architecture.md#decision-records)); verified 2026-12-17 |
 | 44 | Drops | `kyubi-core::layout` | DP-1 to DP-11 | The zone of a panel under the pointer is the nearest edge within 26 %, else the centre; a drop moves the panel that was dragged, or that shows the room dragged, and only a room no panel shows gets a new one; it lands before the tab it was dropped on, last, or in a new group on the edge named; the navigator's sidebar is neither dragged nor dropped on; the edit a plan names is refused only for want of room; moving the focused panel by key is the same decision ([D100](architecture.md#decision-records)); verified 2026-12-17. A whole tab group is dragged by the same rules, beside another group or into it with its tabs in order ([D102](architecture.md#decision-records)); specified and verified on 2026-12-17 |
 | 45 | Sync restarts | `kyubi-core::sync_restart` | SY-1 to SY-10 | An account whose sync stopped on an error or a lost network starts it again after a delay drawn from its own seed in a window that doubles with each failure since its room list last reported `Running`, from 1–2 s to 30–60 s, never at once for any bounds, and never stops trying; a wake restarts it within 0–5 s; a restart is due only for an account that is syncing, offline or stopped on an error, never one signed out, paused, locked, stopped, unsupported or waiting for its Tor bridge ([D107](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-18, amended after its audit and verified the same day |
 | 46 | The log viewer's query | `kyubi-core::log_filter` | LV-1 to LV-16 | The log viewer's query parses from any text, each malformed term reported with its place and ignored; a record is kept when every key the query names has a term that holds, every bare word holds and no negated term holds, so an empty query keeps every record, `level:` keeps exactly the records at that level or above and a negated term never widens the result; the matcher reads only the record's shape, in which the `acct-id` is the one value; the quick keys' edits replace the query's `level:` or `acct:` terms and keep the rest in order ([D108](architecture.md#decision-records)); specified 2026-12-18, not proved yet |
+| 47 | Palette expansion | `kyubi-core::palette` | PX-1 to PX-8 | A theme's palette grows from its anchors, when the theme allows it and the user's switch is on, by colours of the sRGB grid of step 5 within the theme's bands around the anchors' lightness and chroma at their hue, with at least the anchors' least contrast on each surface, each the farthest from those before it and at least the theme's gap from every other, until no colour could join; the anchors come first and unchanged; OKLab in fixed point with integer roots ([D116](architecture.md#decision-records), [D117](architecture.md#decision-records)); specified 2026-12-20, not proved yet |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -20419,6 +20420,180 @@ high-contrast dark theme a colour gets 14 to 16 degrees and not exactly
 15 (computed outside Verus, 2026-12-16), so a sender near a boundary may
 change places there.
 
+**Widened by [D116](architecture.md#decision-records)** (specified and
+frozen 2026-12-20 by the verus-specifier, ledger entry "Identity
+colours"; not proved). A seed is a point the same in every theme, a hue
+and a relative lightness and chroma, and from a palette a theme grew
+from its anchors ([47. Palette expansion](#47-palette-expansion)) the
+colour whose point is nearest wins; from a palette that did not grow,
+the nearest hue wins, as before. The new functions are in
+`kyubi-core::identity`, a module of their own, so that the proved module
+`theme` is not touched: in a first check of the spec with them in
+`theme.rs`, the proved lemma
+`lemma_uc3_turning_the_channels_turns_the_hue` failed beside them
+(ledger entry "Identity colours"). `user_colour` stays as it is, with
+UC-1 to UC-6, which no statement here changes: it is the rule UC-10 says
+the new one reduces to, and its test stays the check of UC-1 to UC-6.
+Once the shell calls `identity_colour`, `user_colour` has no caller but
+its tests. D117's two choices that phase 1 of the identity colours made
+in the shell, the focused frame's colour and an element's colour by its
+switch, are the core's under D15 (no exception class covers them) and
+are UC-12 and UC-13.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct Palette { /* colours, their points and whether it grew, private */ }
+impl Palette {
+    pub closed spec fn grown(&self) -> bool;
+    pub fn new(colours: Vec<Rgb>, anchors: usize) -> (palette: Self)
+        ensures palette@ == colours@, palette.grown() == (anchors < colours@.len());
+    pub fn colours(&self) -> (colours: &[Rgb]) ensures colours@ == self@;
+}
+pub fn identity_colour(seed: u64, palette: &Palette) -> (place: Option<usize>)
+    ensures place is None <==> palette@.len() == 0,
+            place matches Some(at) ==> at < palette@.len()
+                && spec_identity_colour(seed, palette@, palette.grown(), at as int);
+pub enum FocusBorder { Room, Accent, Neutral }
+pub enum Frame { Clear, Accent, Neutral, Identity(u64) }
+pub fn focus_frame(in_centre: bool, centre_groups: usize, focused: bool,
+                   border: FocusBorder, room: Option<u64>) -> (frame: Frame);
+pub enum Paint { Identity(u64), Theme }
+pub fn element_paint(on: bool, seed: Option<u64>) -> (paint: Paint);
+```
+
+**Properties added.**
+
+- UC-7. The seed's point. Only `seed % 92,160` counts (92,160 is 360 ×
+  256). Its remainder by 360 is the hue, a whole degree, as UC-2 has it,
+  so every seed of D106 asks for the hue it asked for. The rest,
+  `seed / 360 % 256`, is a byte: its high four bits are a level of
+  relative lightness and its low four bits a level of relative chroma,
+  each 0 to 15, and a level asks for that many fifteenths of the
+  palette's range (34 in 510ths a level). The actor therefore sends
+  `hue + 360 × byte`, a seed below 92,160, where the byte is the ninth
+  byte of the ID's BLAKE3 digest and the hue is today's, the first eight
+  bytes as a little-endian `u64` modulo 360. A seed is derived from an
+  identifier and treated as one: never in a log, a snapshot, an
+  accessible label or a `Debug`. Its 92,160 values over an unkeyed
+  BLAKE3 pick an ID out of a known list of about 1,000 with about one
+  false match in a hundred, so the narrow seed does not hide the ID from
+  whoever holds such a list. Second statements:
+  `lemma_uc7_the_seed_in_values` (the hue is UC-2's for every seed, and
+  literal seeds and their points) and
+  `lemma_uc7_the_seed_counts_by_its_remainder`.
+- UC-8. A colour's point. Its hue as UC-3 has it (hundredths of a
+  degree), and its OKLab lightness and chroma (PX-1) relative to the
+  least and most of the palette's: `510 (x - least) / (most - least)`,
+  rounded down, so 0 at the least and 510 at the most, and 255 for every
+  colour when the range is narrower than 0.03 (30,000 millionths).
+  Second statements: `lemma_uc8_relative_in_values` (the scale and the
+  edge of 0.03) and `lemma_uc8_points_of_a_palette` (one point a colour,
+  its hue, values in 0 to 510, and the darkest and lightest, least and
+  most vivid at the ends, written without the least and most functions).
+- UC-9. The nearest, in a palette that grew. A point's score is the
+  mockup's rule, the square of the chord between its hue and the seed's
+  plus a quarter of the squares of the differences in relative lightness
+  and chroma, in integers: `chord(d) + 100 ((L - l)² + (C - c)²)` with
+  `L`, `C`, `l`, `c` in 510ths and `chord(d)` the square of the chord at
+  `d` hundredths of a degree in units of 1/104,040,000, from a table of
+  181 whole degrees (4 sin²(k/2) × 1,040,400, rounded) interpolated over
+  the hundredths. The least score wins, the first of several as low.
+  Second statements: `lemma_uc9_chord_in_values` (the chords of 60, 90,
+  120 and 180 degrees are 1, √2, √3 and 2, exactly in the table),
+  `lemma_uc9_the_chord_grows`, `lemma_uc9_hue_counts_most` (a point at
+  the very hue asked for beats every point 42 degrees or more away,
+  whatever their lightness and chroma) and `lemma_uc9_cases` (worked
+  examples over literal points, levels 7 and 8 on either side of the
+  middle, and ties).
+- UC-10. Today's rule kept. A palette that did not grow, the anchors
+  alone, gives every seed what `user_colour` gives it (UC-4), the
+  nearest hue, as the mockup's `userColorFor` without `pal.spread`
+  ("Unexpanded, the anchors are the palette and a seed takes the nearest
+  hue", D117). `Palette::new` is told how many anchors the palette has,
+  and it grew exactly when it holds more colours. A grown palette whose
+  colours lie within 0.03 of each other in lightness and in chroma, such
+  as one of one lightness and one chroma, gives the same. Second
+  statements: `lemma_uc10_an_unexpanded_palette_in_values` (red and a
+  dull olive 45 degrees away, whose lightness and chroma span more than
+  0.03: unexpanded, the seed 20 gets red and the seed 91,830 the olive;
+  grown, the two swap) and
+  `lemma_uc10_a_narrow_palette_gives_the_nearest_hue`, against
+  `spec_user_colour`, a separately written and proved rule.
+- UC-11. Totality. `Palette::new`, `Palette::colours` and
+  `identity_colour` have no precondition and never panic; `None` exactly
+  for an empty palette.
+- UC-12. The focused frame (D117). A tab group has a frame exactly when
+  it is the focused group of a centre of two or more groups. The frame
+  is the accent or the neutral border as `appearance.focus_border` says,
+  or, by default (`room`), the identity colour of the room its active
+  tab shows, and the accent when that tab shows no room. A lone centre
+  group and a group in a dock have no frame, as the built shell draws it
+  since `180f62839` ([configuration.md](configuration.md),
+  `appearance.focus_border`). Second statement: the contract is the
+  cases in literal terms; an exhaustive test is the second check.
+- UC-13. An element's colour (D116). An element that names an account, a
+  room or a space is drawn in the identity colour of its seed exactly
+  when its switch is on and its seed is known, and in the theme's colour
+  otherwise. Second statement: the literal cases; an exhaustive test is
+  the second check.
+
+**Readings chosen**, where D116, D117 and the mockup are silent or the
+mockup's floating point needs an integer form:
+
+- The levels are four bits each, not the mockup's eight, so that the
+  seed carries 92,160 values (about 16.5 bits) and no more of the
+  digest: four bits give 16 levels across a palette's range, finer than
+  the few lightnesses a palette has at one hue. The mockup's bytes
+  overlap its hue's bits; here the hue keeps D106's eight bytes and the
+  levels take the ninth, so they are independent of it. Put to the owner
+  as [Q396](open-questions.md#for-the-user) (a).
+- The hue stays UC-3's, hundredths of a degree rounded down, where the
+  mockup rounds to whole degrees; the seed's hue stays whole degrees.
+- The chord is tabulated at whole degrees and interpolated linearly over
+  hundredths, a little above the true chord between table points; the
+  table is exact at 0, 60, 90, 120 and 180 degrees.
+- Relative values are in 510ths rounded down, so that a seed's levels
+  (34 a level) and the middle (255) are exact; the mockup's are real
+  numbers.
+- The narrow range is under 0.03 in OKLab lightness or chroma, as the
+  mockup's; the two are judged apart.
+- A palette that did not grow takes the nearest hue (UC-10), as the
+  mockup does. The frozen spec of 2026-12-20 applied the wider rule to
+  every palette, which in `kyubi-light`'s eight anchors, whose chroma
+  spans 0.056, moved 4,400 of the 92,160 seeds off the nearest hue (the
+  seed 20 from red to olive); the verus-auditor found it and the spec
+  was changed before the proof (ledger entry "Identity colours").
+- The frame follows the built shell, not the design: the count is of tab
+  groups in the centre, and a lone centre group or a group in a dock has
+  no frame. The Focus rules of
+  [ui-and-keyboard.md](ui-and-keyboard.md#focus-rules) (proposed) frame
+  the focused group always, so the two conflict; changing when the frame
+  shows is outside D117's colour work, and the conflict is put to the
+  owner as [Q396](open-questions.md#for-the-user) (d). A frame of the
+  room's colour from an empty palette is the shell's to draw (it shows
+  `text`, as `Tokens::hashed` does).
+- An element's switch and seed are the only inputs of UC-13: which theme
+  colour an element keeps with its switch off (text, accent, link,
+  marker, the raised tile) is the shell's choice of token and stays in
+  the shell, as rendering (no decision over data). The rule that under a
+  high-contrast theme sender names fall back to `text` unless every
+  colour meets 7:1
+  ([ui-and-keyboard.md](ui-and-keyboard.md#hashed-colours), not built)
+  is a decision over data: when it is built it widens `element_paint` in
+  the core, not the shell.
+
+**Not proved**, besides UC-1 to UC-6's: that the actor makes the seed as
+UC-7 describes, from the ninth byte of the same digest, and sends no
+more of it; that no seed reaches a log, a snapshot, an accessible label
+or a `Debug`; that an @-mention pill's seed is made the same way; that
+the shell passes the centre's group count, the focus and the active
+tab's room as the layout has them; that `Palette::new` is given the
+palette `expand_palette` returned and the number of anchors it was
+given; that an orange room stays orange across themes and palette sizes
+(D116's aim), which holds only as far as each palette has a colour near
+the seed's point.
+
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
 ### 43. The navigator's sidebar
@@ -21393,6 +21568,166 @@ recursions, the matcher a pair of quantifiers, and the edits rest on one
 lemma, that terms joined by spaces split back into themselves. The
 ledger entry gives what was measured.
 
+### 47. Palette expansion
+
+**Purpose.** "A theme carries a few anchors, its own feel ... The
+palette can be expanded from them to the largest that keeps their feel:
+each added colour lies near the lightness and chroma the anchors have at
+its hue, has the anchors' contrast on every surface, and is at least a
+minimum distance from every other colour"
+([D116](architecture.md#decision-records)). "`kyubi-core` computes OKLab
+in fixed point with an integer cube root, so every machine gets the same
+palette and nothing new falls outside the core; its `ensures` say that
+the result keeps the anchors, that every colour meets the contrast floor
+on every surface (BC-1) and lies within the theme's band at its hue, and
+that every pair is at least the gap apart"
+([D117](architecture.md#decision-records), the core's expansion
+proposed). The plan is the mockup's `derivedPalette`
+([design/mockups/workspace.html](design/mockups/workspace.html), D117).
+The function is `kyubi-core::palette::expand_palette`, specified and
+frozen on 2026-12-20 by the verus-specifier (ledger entry "Identity
+colours"); not proved. A new component, not a part of 42: it grows the
+palette at theme load, where component 42 picks from it for a seed.
+
+*Sketch (as frozen):*
+
+```rust
+pub struct Expansion { pub allowed: bool, pub lightness_band: u32, pub chroma_band: u32, pub gap: u32 }
+pub fn expand_palette(anchors: &[Rgb], theme: &ThemeColours, bounds: Expansion, on: bool) -> (out: Vec<Rgb>)
+    ensures spec_expansion(anchors@, *theme, bounds, on, out@), /* and the clauses below */;
+```
+
+**What a theme supplies.** The anchors, in order (the mockup's eight,
+every third of today's 24); `allowed`, whether its palette may grow;
+`lightness_band` and `chroma_band`, how far an added colour may lie from
+the anchors' lightness and chroma at its hue (0.07 and 0.05 in the
+mockup, 70,000 and 50,000 millionths); `gap`, the least distance (0.04,
+40,000, in the built-in themes, D117); and its colours as
+[`ThemeColours`](#37-theme-contrast), of which the four surfaces of BC-2
+count. `on` is the user's switch, on by default where the theme allows
+(D117), which the shell reads from the settings.
+
+**Properties.**
+
+- PX-1. OKLab in fixed point. A colour's OKLab is Ottosson's: HS-7's
+  linear values of its channels (ten-thousandths), through the matrix M1
+  with its ten-digit coefficients, in units of 10^-18; the cube root of
+  each, rounded down, in millionths; through M2, each rounded to the
+  nearest millionth. Chroma is the square root of `a² + b²`, rounded
+  down. Distance is Euclidean, compared as its square. Second
+  statements: `lemma_px1_roots_in_values` and
+  `lemma_px1_the_primaries_in_values` (black exactly 0; white, red,
+  green and blue within 0.001 of the reference values from the
+  floating-point formula; a grey's chroma below 0.001).
+- PX-2. When nothing grows. The anchors come back unchanged unless the
+  theme allows growth, the switch is on, and there are anchors, fewer
+  than 512. Second statement: literal clauses for each case.
+- PX-3. The anchors kept. The anchors are the palette's first colours,
+  in their order. Second statement: the literal clause, place by place.
+- PX-4. What may be added. A colour of the sRGB grid of step 5 (0,
+  5, ..., 255 in each channel, 140,608 colours, red slowest) whose
+  chroma is at least 0.03; whose lightness and chroma lie within the
+  bands around the anchors' curve at its hue, where the curve at a hue
+  interpolates linearly by hue between the anchor at or before it and
+  the one after it round the wheel, in UC-3's hue; and which on each of
+  `background`, `surface`, `surface_raised` and `overlay` has at least
+  the contrast of the anchor with the least there, by WCAG's ratio over
+  HS-7's luminance. Second statements: the clauses that every added
+  colour is on the grid, has chroma 30,000 or more, is within the bands,
+  and meets on each surface every need of BC-1 that all the anchors meet
+  there (through `spec_meets`, component 37's rule, not the ratio this
+  component compares), with
+  `lemma_px4_as_contrasting_meets_what_the_anchor_meets`,
+  `lemma_px4_contrast_cases`, `lemma_px4_the_grid_in_values` and
+  `lemma_px4_band_cases` (half way between two anchors either way round
+  the wheel, at an anchor's own hue, one anchor, two of one hue).
+- PX-5. The gap. Every added colour is at least the gap from every
+  colour before it in the palette, anchors included, and so from every
+  other colour; a gap of 0 counts as one millionth, so no colour is
+  added twice. Second statement: the pairwise clause over
+  `spec_distance2`, apart from the rule of PX-6, which works through the
+  nearest colour.
+- PX-6. Farthest first. Each added colour is, of the colours that may be
+  added, the one whose nearest colour of the palette so far is farthest,
+  the first in the grid of those as far, and it is added only while that
+  distance is at least the gap and the palette holds fewer than 512.
+  Second statement: the clause that each added colour is no farther from
+  the colours before it than the one added before it was, a property of
+  farthest-first that a nearest-first or unordered rule breaks.
+- PX-7. Maximal. While the palette holds fewer than 512, every colour
+  that may be added is within the gap of one of its colours: no colour
+  could join it and keep the gap. This is what "the largest that keeps
+  their feel" means for the greedy rule; it is a maximal palette, not
+  the largest possible. Second statement: the clause with an `exists`
+  over the palette, apart from the stopping rule of `spec_expansion`,
+  which works through the nearest colour.
+- PX-8. Totality. `expand_palette` has no precondition and never panics.
+
+**Readings chosen**, where D116, D117 and the mockup are silent or the
+mockup's floating point needs an integer form:
+
+- The anchors' curve is interpolated by UC-3's HSV hue, the hue the seed
+  is matched by, where the mockup interpolates by OKLab hue,
+  `atan2(b, a)`, which in integers would need an arctangent. A Python
+  model of this spec over the built-in themes' eight anchors each
+  (2026-12-20, outside the repository) gave 76 and 80 colours at a gap
+  of 0.04, 231 and 248 at 0.025, and 28 and 32 at 0.06, against the
+  mockup's 64 to 79, 175 to 244 and 23 to 33 over its four themes.
+- Of anchors at one hue, the first in the list counts on each side,
+  where the mockup's sort takes the last before and the first after.
+- The contrast floor is, on each surface, the least ratio any anchor has
+  there: the mockup's floor, the anchors' least on `background`, taken
+  on every surface as D116 asks. An added colour is never below the
+  anchors' worst; it is not held to 4.5:1 or 3:1 where the anchors are
+  not (the test of `hashed_colors` at 4.5:1,
+  [ui-and-keyboard.md](ui-and-keyboard.md#hashed-colours), covers the
+  anchors). Where every colour lies on one side of every surface, darker
+  than each in a light theme or lighter in a dark one, the four floors
+  bind as one: a colour's contrast falls on every surface together as it
+  moves toward the surfaces, so the floor that binds is the tightest
+  surface's. Put to the owner as [Q396](open-questions.md#for-the-user)
+  (b), read with that in mind.
+- The surfaces are BC-2's four, taken from `ThemeColours` so the shell
+  does not choose them.
+- The least chroma, 0.03, is the core's constant, as the mockup's; a
+  theme does not set it.
+- The candidates are the mockup's grid of step 5 and no other colours;
+  the grid's order is red, then green, then blue, as the mockup's loops.
+- The palette holds at most 512 colours, so that a theme of wide bands
+  and a tiny gap cannot make loading slow: the greedy loop costs a pass
+  over the candidates for each colour added. The mockup has no cap; its
+  themes stay under 250 at 0.025. Put to the owner as
+  [Q396](open-questions.md#for-the-user) (c).
+- Anchors closer than the gap are kept as they are; the gap binds the
+  added colours. D117's "every pair is at least the gap apart" therefore
+  fails for kept anchors: `kyubi-light`'s `#3B6E09` and `#12702A` are
+  0.0299 apart, under the built-in gap of 0.04 (the verus-auditor,
+  2026-12-20). Put to the owner as
+  [Q396](open-questions.md#for-the-user) (e).
+- A theme of 512 anchors or more does not grow.
+
+**Cost.** The routine runs once at theme load, not per frame. It
+computes the OKLab of the 140,608 grid colours (three integer cube roots
+each, about 21 steps of bisection below 2^21), filters them (about 9,000
+and 13,000 remain in the built-in themes' Python model), then adds
+colours one at a time, each a pass over the remaining candidates
+updating their nearest distance: about 140,608 × 63 + 13,000 × 250 basic
+steps at most for the built-in themes, under 0.1 s in a release build by
+an estimate, not a measurement. The Python model took 15 to 24 s per
+run. The bound for any theme is 140,608 × 512 distance updates.
+
+**Not proved.** That the fixed-point OKLab is close to the real one: the
+Python model of PX-1 was within 0.0006 of the floating-point formula
+over the grid with every red value (2026-12-20, outside the repository),
+and a shell test is to compare the two ([TODO.md](../TODO.md));
+`lemma_px1_the_primaries_in_values` pins five colours within 0.001. That
+the theme loader passes the theme's anchors, bounds and colours, reads
+`on` from the settings and builds the [`Palette`](#42-user-colours) from
+the result; that the result keeps each theme's feel to a person's eye;
+how long it takes.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -21567,11 +21902,12 @@ island lands.
 | Custom-event edits and reaction rows | `kyubi-feature-api` | In `tests/it/custom_event.rs`, against rules written apart with the standard library (for the edit, a filter and the greatest by a key of arrival, timestamp and ID bytes; for the row, a sort, a map of each user's first reaction under a key, and a grouping): every list of up to two edits of forty-eight kinds (six stamps, valid and with each condition failing alone) and a sample of the lists of three, under six kinds of event and both as its sender and as another user; each condition alone; a clear edit of an encrypted event; the timestamp and then the ID, an ID that another starts with included; a redacted edit giving way; an edit still on its way; every arrangement of a list and the list given twice, for CE-6; every list of up to two reactions of a hundred and twenty kinds and 4,000 longer ones from a fixed generator, under four kinds of event; one count for a user and key; the earliest group first; a later reaction added to every such list, for CE-9; the account's own place; and arrangements, a reversal and a doubling of the lists CE-12 speaks of (2026-12-07; nothing calls the module yet) |
 | Pinned events | `kyubi-matrix` | In `tests/pins.rs`, `pins::a_pin_sends_what_the_rule_and_the_sdk_send` (2026-12-14, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four entries over three events, repeats included, served by `MatrixMockServer`, and a pin of each event through the actor, against a rule written with the standard library and against the body matrix-sdk's own `Room::pin_event` sends for the same list. Not built for an unpin, whose call waits on [Q316](open-questions.md#for-the-user) |
 | Room tree | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/room_tree.rs`: random space graphs, loops and spaces that hold themselves included, drawn by a recursive reference written from ui-and-keyboard.md and D38, row for row; the tab and the folds of a shown room against a closure over pairs, and that the room then has a row; the mark against the most visible panel |
-| User colours | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/user_colours.rs`: every seed of two turns over every list of three colours made from six known hues, the nearest round the wheel and the first of two as near; no colour for an empty list; a grey as red |
+| User colours | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `tests/core/user_colours.rs`: every seed of two turns over every list of three colours made from six known hues, the nearest round the wheel and the first of two as near; no colour for an empty list; a grey as red. For UC-7 to UC-13 and for PX-1 to PX-8 ([47. Palette expansion](#47-palette-expansion)): none yet, an open item of [TODO.md](../TODO.md) ("Property tests of identity colours"), for neither Verus role (D77) |
 | The navigator's sidebar | `kyubi-ui` | Built 2026-12-17 by neither Verus role ([D77](architecture.md#decision-records)), in `workspace/sidebar_tests.rs`: from each built-in layout, random runs of the shell's layout edits, each `SidebarEdit` asked about and carried out as answered, after each of which the left dock holds the one navigator alone; the two moves, opens, threads, target links, undo, redo, reopening, jumps and a removed account among them. And every answer against a table written from D94, for a left dock that is the sidebar (shown, hidden, zoomed), empty, a split, of two tabs or of another view, with stale IDs |
 | Drops, and previews since D99 (LT-20) | `kyubi-ui` | Not built for either, as open items of [TODO.md](../TODO.md), for neither Verus role ([D77](architecture.md#decision-records)). Drops: `drop_zone` over every point of small panels against a comparison in fractions written from D100; a table of plans for hand-drawn workspaces, with whole groups dragged among them (D102), each carried out by the shell's own steps and compared with the tabs drawn by hand; and random drops, after which the panel set has grown by one only for a room no panel showed, and a dragged group's tabs stand together in their order. Previews: random runs of edits, with the test's own record of which panel is a preview and what ends it by D99 |
 | Sync restarts | `kyubi-matrix` | Written by the shell's author from D107, not from the spec functions, for neither Verus role ([D77](architecture.md#decision-records)), in `tests/sync_restart.rs` in the same branch: every report against a table of D107 (a failure exactly for `Error` and `Offline`), the windows of D107 for counts 0 to 40 and `u32::MAX` over many seeds, every delay within its window and a seed's place in it, the top without a seed, a delay of at least 1 ms for bounds of none, the count raised, held, reset by the list's `Running` and kept by `SettingUp` and `Recovering`, a wake's delay within 0–5 s, `restart_due` and `responded` over every state through a `match` with no wildcard; and, in `kyubi-e2e`'s `tests/outage.rs`, the actor's restart against the harness's mock homeserver behind the harness relay, an account's network cut and restored, which shows `Offline` and syncs again (the `TODO.md` item's done condition), a refused sync that shows `Error` and comes back, and a wake that comes back before its delay |
 | The log viewer's query | `kyubi-ui` | Built 2026-12-18 by neither Verus role ([D77](architecture.md#decision-records)), in `log_filter_tests.rs`, written from [plans/log-viewer.md](plans/log-viewer.md), D108 and the prose of LV-1 to LV-16 and Q365 without reading the specification functions: the plan's example query (LV-5 to LV-9, LV-11, LV-12); malformed terms named with their place and ignored, the terms around them still filtering (LV-2 to LV-4); case variants of keys, level names and `acct:` tags (LV-5 to LV-7, LV-10); `age:` and `since:` at their edges (LV-8, Q365 (d)); terms of one key joined by or, keys and bare words by and (LV-11, LV-12); the quick keys' edits on worked texts (LV-14, LV-15, Q365 (f)); random queries over records of random shapes against a matcher written apart with the standard library (LV-1 to LV-13), and random texts against a rewriting written apart (LV-14, LV-15). The view tests in `workspace/view_tests/log_view.rs` filter through the same calls. All passed against the proved core in `on-ci.yml` run 50420472811 (2026-12-19) |
+| Palette expansion | `kyubi-ui` | None yet: an open item of [TODO.md](../TODO.md) ("Property tests of identity colours"), for neither Verus role (D77): the fixed-point OKLab against the floating-point formula over the grid, and the expansion against a floating-point reimplementation of the mockup's `derivedPalette` written from D116, D117 and the mockup |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
