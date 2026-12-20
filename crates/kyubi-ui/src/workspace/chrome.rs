@@ -19,6 +19,7 @@ use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::layout::{NodeId, PanelId, Region, Visibility};
 use kyubi_matrix::account::actor::AccountState;
 
+use super::identity::{Element, NEUTRAL_FRAME};
 use super::navigator_view::tip;
 use super::{PanelKind, Workspace, node_name, region_name};
 use crate::a11y;
@@ -317,7 +318,7 @@ impl Workspace {
                 .items_center()
                 .gap(px(4.))
                 .child(
-                    self.room_avatar(account, room, face, &name, 16.)
+                    self.room_avatar(account, room, face, &name, 16., Element::TabAvatar)
                         .debug_selector(|| format!("tab-{p}-room")),
                 )
                 .when(mixed, |d| {
@@ -393,6 +394,13 @@ impl Workspace {
                 window.dispatch_action(Box::new(actions::Close), cx);
             };
             let avatar = self.tab_avatars(*panel, mixed);
+            // A room's tab takes the room's colour on its name and on the
+            // mark over it where their switches are on (D116).
+            let room = self.panel_room(*panel);
+            let named = room.and_then(|(a, r)| self.room_identity(Element::TabName, a, r));
+            let rule = room
+                .and_then(|(a, r)| self.room_identity(Element::TabIndicator, a, r))
+                .unwrap_or(t.accent);
             let tab = self.draggable(tab, What::Panel(p), self.tab_title(*panel));
             let tab = self.drop_tab(tab, (id, i), *panel, cx);
             tab.on_mouse_up(MouseButton::Middle, move |_, window, cx| close(window, cx))
@@ -423,7 +431,8 @@ impl Workspace {
                                     .left_0()
                                     .right_0()
                                     .h(px(2.))
-                                    .bg(t.accent),
+                                    .bg(rule)
+                                    .debug_selector(|| format!("tab-{p}-rule")),
                             )
                     } else {
                         d.text_color(t.text_muted).hover(|d| d.bg(t.hover))
@@ -436,6 +445,7 @@ impl Workspace {
                         .min_w_0()
                         .truncate()
                         .when(preview, gpui::Styled::italic)
+                        .when_some(named, gpui::Styled::text_color)
                         .child(self.tab_title(*panel)),
                 )
                 .child(
@@ -583,15 +593,25 @@ impl Workspace {
         }
     }
 
-    /// The colour of a group's frame: the accent for the focused one of
-    /// several, and nothing otherwise, since a lone group needs no telling.
-    pub(super) fn group_frame(&self, id: NodeId) -> gpui::Hsla {
+    /// The colour of a group's frame: for the focused one of several, the
+    /// colour of the room its `active` panel shows, or the theme's accent
+    /// where it shows none, or the accent or a neutral grey as
+    /// `appearance.focus_border` says (D117); nothing otherwise, since a
+    /// lone group needs no telling.
+    pub(super) fn group_frame(&self, id: NodeId, active: Option<PanelId>) -> gpui::Hsla {
         let several = self.layout.reading_order(Region::Centre).len() > 1;
         let centre = self.layout.region_of(id) == Some(Region::Centre);
-        if centre && several && self.layout.focus() == id {
-            self.tokens.accent
-        } else {
-            transparent_black()
+        if !(centre && several && self.layout.focus() == id) {
+            return transparent_black();
+        }
+        let t = &self.tokens;
+        match self.focus_border {
+            kyubi_settings::groups::FocusBorder::Accent => t.accent,
+            kyubi_settings::groups::FocusBorder::Neutral => t.text.opacity(NEUTRAL_FRAME),
+            kyubi_settings::groups::FocusBorder::Room => active
+                .and_then(|panel| self.panel_room(panel))
+                .and_then(|(account, room)| self.room_seed(account, room))
+                .map_or(t.accent, |seed| t.hashed(seed)),
         }
     }
 }

@@ -16,9 +16,10 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, AnyElement, App, Context, Div, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Role, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, container_query, div, list, px, relative,
+    Action, AnyElement, App, Context, Div, FontWeight, HighlightStyle, Hsla,
+    InteractiveElement as _, IntoElement as _, ParentElement as _, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, StyledText, Window, container_query, div, list,
+    px, relative,
 };
 use gpui_base::input::{Textarea, TextareaState};
 use kyubi_core::layout::{NodeView, PanelId};
@@ -30,6 +31,7 @@ use kyubi_matrix::account::rows::{
     TimelineRow,
 };
 
+use super::identity::Element;
 use super::navigator_view::tip;
 use super::{DrawnRows, Workspace, hints, labels, row_actions, send_as, send_status, thread_rows};
 use crate::a11y;
@@ -54,6 +56,18 @@ const OPEN_THREADS: &str = "threads::OpenList";
 const OPEN_THREAD: &str = "threads::Open";
 /// The threads module's ID.
 pub(super) const THREADS: &str = "threads";
+
+/// A composer's hint, and where in it the account's user ID and the room
+/// it sends to stand.
+pub(super) struct HintParts {
+    /// The hint.
+    pub(super) text: String,
+    /// The user ID's bytes in it.
+    pub(super) user: std::ops::Range<usize>,
+    /// The room's address, or the people of a direct room, where the room
+    /// is known.
+    pub(super) room: Option<std::ops::Range<usize>>,
+}
 
 /// One row as its panel draws it: what [`Workspace::row_frame`] needs
 /// beside the row itself.
@@ -305,7 +319,10 @@ impl Workspace {
             .flex_row()
             .items_center()
             .gap(px(9.))
-            .child(self.room_avatar(account, room, face, room_name, 24.))
+            .child(
+                self.room_avatar(account, room, face, room_name, 24., Element::TitleBarAvatar)
+                    .debug_selector(|| format!("timeline-header-{p}-avatar")),
+            )
             .child(
                 div()
                     .min_w_0()
@@ -313,6 +330,10 @@ impl Workspace {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(scaled(14.))
                     .when(preview, gpui::Styled::italic)
+                    .when_some(
+                        entry.and(self.identity(Element::TitleBarName, face.seed)),
+                        gpui::Styled::text_color,
+                    )
                     .child(room_name.to_owned()),
             )
             .children(self.crypto_marks(account, format!("timeline-header-{p}-crypto")));
@@ -343,7 +364,17 @@ impl Workspace {
             .pr(px(8.))
             .border_b_1()
             .border_color(t.divider)
-            .child(account_edge(t.account(model.marker.colour), 4.))
+            .child(
+                // The room's colour where its switch is on (D116), and the
+                // account's otherwise (D38).
+                account_edge(
+                    entry
+                        .and(self.identity(Element::TitleBarAccent, face.seed))
+                        .unwrap_or_else(|| t.account(model.marker.colour)),
+                    4.,
+                )
+                .debug_selector(|| format!("timeline-header-{p}-accent")),
+            )
             .child(grip.child(heading).child(topic))
             .child(
                 // Always in the accessibility tree, drawn only when there
@@ -448,24 +479,40 @@ impl Workspace {
     /// people's user IDs (D104), elsewhere the room's main alias or else its
     /// room ID. Display names may be shared, and these are not. Text to
     /// draw only (D92): the input's label names both without it.
+    #[cfg(test)]
     pub(super) fn composer_hint(model: &AccountModel, room: RoomKey) -> String {
-        let user = model.drawn_name();
-        match Self::timeline_entry(model, room) {
-            Some(entry) => {
-                let how = if entry.encrypted {
-                    "encrypted"
-                } else {
-                    "unencrypted"
-                };
-                let to = if entry.direct && !entry.direct_with.is_empty() {
-                    people(&entry.direct_with)
-                } else {
-                    entry.address.clone()
-                };
-                format!("Send {how} as {user} to {to}")
+        Self::composer_hint_parts(model, room).text
+    }
+
+    /// The composer's hint, with where its user ID and its room stand in
+    /// it, for their identity colours (D116).
+    pub(super) fn composer_hint_parts(model: &AccountModel, room: RoomKey) -> HintParts {
+        let entry = Self::timeline_entry(model, room);
+        let how = entry.map_or("", |entry| {
+            if entry.encrypted {
+                "encrypted "
+            } else {
+                "unencrypted "
             }
-            None => format!("Send as {user}"),
-        }
+        });
+        let to = entry.map(|entry| {
+            if entry.direct && !entry.direct_with.is_empty() {
+                people(&entry.direct_with)
+            } else {
+                entry.address.clone()
+            }
+        });
+        let mut text = format!("Send {how}as ");
+        let from = text.len();
+        text.push_str(model.drawn_name());
+        let user = from..text.len();
+        let room = to.map(|to| {
+            text.push_str(" to ");
+            let from = text.len();
+            text.push_str(&to);
+            from..text.len()
+        });
+        HintParts { text, user, room }
     }
 
     /// A composer's input, with its hint drawn over it while it is empty:
@@ -499,10 +546,34 @@ impl Workspace {
                                 .flex_1()
                                 .min_w_0()
                                 .line_clamp(2)
-                                .child(Self::composer_hint(model, room)),
+                                .child(self.composer_hint_text(model, room)),
                         ),
                 )
             })
+    }
+
+    /// The composer's hint as drawn: the user ID and the room in their
+    /// identity colours, as faint as the rest, where their switches are on
+    /// (D116; both off by default, so the hint keeps its dim grey).
+    fn composer_hint_text(&self, model: &AccountModel, room: RoomKey) -> StyledText {
+        let parts = Self::composer_hint_parts(model, room);
+        let user = model
+            .own_profile
+            .as_ref()
+            .and_then(|profile| self.identity(Element::ComposerUserId, profile.face.seed));
+        let to = Self::timeline_entry(model, room)
+            .and_then(|entry| self.identity(Element::ComposerRoomAlias, entry.face.seed));
+        let highlights = [(Some(parts.user), user), (parts.room, to)]
+            .into_iter()
+            .filter_map(|(range, colour)| {
+                let style = HighlightStyle {
+                    color: Some(colour?.opacity(HINT)),
+                    ..HighlightStyle::default()
+                };
+                Some((range?, style))
+            })
+            .collect::<Vec<_>>();
+        StyledText::new(SharedString::from(parts.text)).with_highlights(highlights)
     }
 
     /// Whether the room is encrypted, in words and a lock. A room whose
@@ -701,7 +772,14 @@ impl Workspace {
                     .border_1()
                     .border_color(t.divider)
                     .bg(t.surface_raised)
-                    .child(account_edge(t.account(model.marker.colour), 3.5))
+                    .child(
+                        account_edge(
+                            self.account_identity(Element::ComposerAccent, account)
+                                .unwrap_or_else(|| t.account(model.marker.colour)),
+                            3.5,
+                        )
+                        .debug_selector(|| format!("composer-{p}-accent")),
+                    )
                     .children(reply)
                     .child(
                         div()
@@ -709,7 +787,10 @@ impl Workspace {
                             .flex_row()
                             .items_center()
                             .gap(px(9.))
-                            .child(self.account_avatar(account, 18.))
+                            .child(
+                                self.account_avatar_as(account, 18., Some(Element::ComposerAvatar))
+                                    .debug_selector(|| format!("composer-{p}-avatar")),
+                            )
                             .children(self.crypto_marks(account, format!("composer-{p}-crypto")))
                             .child(
                                 self.hinted_input(model, room, state, cx)
@@ -943,7 +1024,10 @@ impl Workspace {
                     .truncate()
                     .text_size(scaled(13.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(t.hashed(r.face.seed))
+                    .text_color(
+                        self.identity(Element::TimelineNames, r.face.seed)
+                            .unwrap_or(t.text),
+                    )
                     .child(r.sender_name.clone()),
             )
             .children(
@@ -1028,7 +1112,17 @@ impl Workspace {
                     // mention row too.
                     .when(!marked, |d| d.hover(|d| d.bg(t.hover)))
                     .children(edge.map(|(colour, width)| account_edge(colour, width)))
-                    .child(self.person_avatar(account, room, r.face, &r.sender_name, 28.))
+                    .child(
+                        self.person_avatar(
+                            account,
+                            room,
+                            r.face,
+                            &r.sender_name,
+                            28.,
+                            Some(Element::TimelineAvatars),
+                        )
+                        .debug_selector(|| format!("row-{p}-{key}-avatar")),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -1068,7 +1162,10 @@ impl Workspace {
                     div()
                         .flex_none()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(t.hashed(reply.face.seed))
+                        .text_color(
+                            self.identity(Element::TimelineNames, reply.face.seed)
+                                .unwrap_or(t.text),
+                        )
                         .child(reply.sender_name.clone()),
                 )
             })

@@ -22,6 +22,7 @@ use kyubi_matrix::account::actor::{AccountState, Tab};
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::add_account::actions as add_account;
+use super::identity::Element;
 use super::navigator::NavRow;
 use super::{PanelKind, Workspace, labels, notifier};
 use crate::a11y;
@@ -178,6 +179,15 @@ impl Workspace {
         };
         let selected = i == self.nav.account;
         let colour = t.account(a.marker.colour);
+        // The ring and the mark under the chosen account take its user ID's
+        // colour where their switches are on (D116); its dots keep the
+        // marker's.
+        let ring_colour = self
+            .account_identity(Element::AccountRailRing, i)
+            .unwrap_or(colour);
+        let indicator = self
+            .account_identity(Element::AccountRailIndicator, i)
+            .unwrap_or(colour);
         let syncing = a.state == AccountState::Syncing;
         let marks = self.crypto_marks_label(i);
         let label = format!("{}, {}{marks}", a.label, accounts::state_name(a.state));
@@ -199,13 +209,14 @@ impl Workspace {
             .rounded(RADIUS_ACCOUNT)
             .border(px(1.5))
             .border_color(if selected {
-                colour
+                ring_colour
             } else if syncing {
                 transparent_black()
             } else {
                 t.border
             })
-            .when(!syncing, gpui::Styled::border_dashed);
+            .when(!syncing, gpui::Styled::border_dashed)
+            .debug_selector(|| format!("rail-{p}-{}-ring", i + 1));
         let underline = div()
             .absolute()
             .bottom(px(-7.5))
@@ -213,7 +224,8 @@ impl Workspace {
             .right(px(6.5))
             .h(px(2.5))
             .rounded(px(2.))
-            .bg(colour);
+            .bg(indicator)
+            .debug_selector(|| format!("rail-{p}-{}-indicator", i + 1));
         let shield = div()
             .absolute()
             .bottom(px(-2.5))
@@ -247,8 +259,9 @@ impl Workspace {
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
             .child(ring)
             .child(
-                self.account_avatar(i, 26.)
-                    .when(!syncing, |d| d.opacity(0.6)),
+                self.account_avatar_as(i, 26., Some(Element::AccountRailAvatar))
+                    .when(!syncing, |d| d.opacity(0.6))
+                    .debug_selector(|| format!("rail-{p}-{}-avatar", i + 1)),
             )
             // The browsed account is joined to what is under it.
             .when(selected, |d| d.child(underline))
@@ -372,10 +385,18 @@ impl Workspace {
                 .enumerate()
                 .map(|(at, s)| {
                     let face = self
-                        .room_avatar(account, s.space, s.face, &s.name, 26.)
+                        .room_avatar(
+                            account,
+                            s.space,
+                            s.face,
+                            &s.name,
+                            26.,
+                            Element::SpaceRailAvatar,
+                        )
                         .debug_selector(|| format!("navigator-{p}-space-{at}"));
                     let mark = self.space_mark(account, s.space);
-                    self.render_space_tab(p, Tab::Space(s.space), &s.name, face, mark)
+                    let tab = (Tab::Space(s.space), Some(s.face.seed));
+                    self.render_space_tab(p, tab, &s.name, face, mark)
                 })
                 .collect()
         });
@@ -397,7 +418,7 @@ impl Workspace {
             .overflow_y_scroll()
             .child(self.render_space_tab(
                 p,
-                Tab::Outside,
+                (Tab::Outside, None),
                 "Rooms outside spaces",
                 home,
                 (false, false),
@@ -417,16 +438,29 @@ impl Workspace {
     }
 
     /// One tab of the space rail, drawn as `face`, with its unread `mark`.
+    /// A space's tab has its colour `seed`: a chosen space is ringed, in its
+    /// colour or the account's (D116), and so is the mark beside it.
     fn render_space_tab(
         &self,
         p: u64,
-        tab: Tab,
+        (tab, seed): (Tab, Option<u64>),
         name: &str,
         face: gpui::Div,
         mark: (bool, bool),
     ) -> AnyElement {
         let t = &self.tokens;
         let selected = tab == self.nav.tab;
+        let marker = self
+            .accounts
+            .get(self.nav.account)
+            .map_or(t.accent, |model| t.account(model.marker.colour));
+        let ring = seed.map(|seed| {
+            self.identity(Element::SpaceRailRing, seed)
+                .unwrap_or(marker)
+        });
+        let indicator = seed
+            .and_then(|seed| self.identity(Element::SpaceRailIndicator, seed))
+            .unwrap_or(t.link);
         let key = match tab {
             Tab::Outside => "outside".to_owned(),
             Tab::Space(k) => k.0.to_string(),
@@ -439,7 +473,11 @@ impl Workspace {
             .bottom(px(8.))
             .w(px(3.))
             .rounded_r(px(2.))
-            .bg(t.link);
+            .bg(indicator)
+            .debug_selector(|| format!("navtab-{p}-{key}-indicator"));
+        // The ring takes the place of the padding, so a chosen space's
+        // avatar does not move.
+        let ringed = ring.filter(|_| selected);
         div()
             .id(SharedString::from(format!("navtab-{p}-{key}")))
             .role(Role::Tab)
@@ -464,8 +502,12 @@ impl Workspace {
                 div()
                     .p(px(2.))
                     .rounded(RADIUS_ACCOUNT)
+                    .when_some(ringed, |d, ring| {
+                        d.p(px(0.5)).border(px(1.5)).border_color(ring)
+                    })
                     .when(selected, |d| d.bg(t.selection))
                     .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
+                    .debug_selector(|| format!("navtab-{p}-{key}-ring"))
                     .child(face),
             )
             .when(selected, |d| d.child(bar))
@@ -480,17 +522,34 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The tree's head: the chosen space, and the account it is seen
-    /// through, or what the account does instead of syncing.
+    /// The tree's head: the chosen space, with its avatar, and the account
+    /// it is seen through, or what the account does instead of syncing.
+    /// The space's name and avatar take its colour where their switches are
+    /// on (D116).
     fn render_tree_head(&self, p: u64) -> AnyElement {
         let t = &self.tokens;
         let model = self.browsed();
+        let chosen = match self.nav.tab {
+            Tab::Outside => None,
+            Tab::Space(k) => model.and_then(|m| m.strip.iter().find(|s| s.space == k)),
+        };
         let space = match self.nav.tab {
             Tab::Outside => "Rooms".to_owned(),
-            Tab::Space(k) => model
-                .and_then(|m| m.strip.iter().find(|s| s.space == k))
-                .map_or_else(String::new, |s| s.name.clone()),
+            Tab::Space(_) => chosen.map_or_else(String::new, |s| s.name.clone()),
         };
+        let space_colour =
+            chosen.and_then(|s| self.identity(Element::RoomListSpaceName, s.face.seed));
+        let avatar = chosen.map(|s| {
+            self.room_avatar(
+                self.nav.account,
+                s.space,
+                s.face,
+                &s.name,
+                18.,
+                Element::RoomListSpaceAvatar,
+            )
+            .debug_selector(|| format!("navigator-{p}-head-avatar"))
+        });
         let aside = model.map(|model| {
             let state = accounts::state_name(model.state);
             let syncing = model.state == AccountState::Syncing;
@@ -520,6 +579,7 @@ impl Workspace {
             .gap(px(8.))
             .border_b_1()
             .border_color(t.divider)
+            .children(avatar)
             .child(
                 div()
                     .flex_1()
@@ -527,6 +587,7 @@ impl Workspace {
                     .truncate()
                     .text_size(scaled(13.))
                     .font_weight(FontWeight::SEMIBOLD)
+                    .when_some(space_colour, gpui::Styled::text_color)
                     .child(space),
             )
             .children(aside)
@@ -667,8 +728,18 @@ impl Workspace {
         let room = self.nav_entry(row.room);
         let face = room.map_or_default(|e| e.face);
         let place = under.map_or_else(|| k.to_string(), |s| format!("{k}.under.{s}"));
+        // A subspace's name and avatar have switches of their own (D116).
+        let (as_avatar, as_name) = if space {
+            (
+                Element::RoomListSubspaceAvatar,
+                Element::RoomListSubspaceName,
+            )
+        } else {
+            (Element::RoomListAvatar, Element::RoomListName)
+        };
+        let named = room.and(self.identity(as_name, face.seed));
         let avatar = self
-            .room_avatar(account, row.room, face, &row.name, 19.)
+            .room_avatar(account, row.room, face, &row.name, 19., as_avatar)
             .flex_none()
             .debug_selector(|| format!("navigator-{p}-avatar-{place}"));
         // Every row has the column, a room's empty, so a subspace's avatar
@@ -701,11 +772,11 @@ impl Workspace {
             .min_w_0()
             .truncate()
             .text_size(scaled(if space { 12. } else { 13. }))
-            .text_color(if bright && !space {
+            .text_color(named.unwrap_or(if bright && !space {
                 t.text
             } else {
                 t.text_muted
-            })
+            }))
             .when(bright || space, |d| d.font_weight(FontWeight::SEMIBOLD))
             .child(row.name.clone());
         let edge = div()
@@ -715,7 +786,10 @@ impl Workspace {
             .bottom(px(4.))
             .w(px(2.5))
             .rounded(px(2.))
-            .bg(t.link);
+            .bg(room
+                .and(self.identity(Element::RoomListIndicator, face.seed))
+                .unwrap_or(t.link))
+            .debug_selector(|| format!("navigator-{p}-edge-{place}"));
         let entry = div()
             .id(SharedString::from(format!("entry-{p}-{place}")))
             .role(Role::ListBoxOption)

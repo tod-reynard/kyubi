@@ -10,6 +10,11 @@
 pub struct WorkspaceSnap {
     /// `light` or `dark`.
     pub appearance: &'static str,
+    /// The elements that take identity colours, by their key under
+    /// `appearance.identity_colours` (D116).
+    pub identity_colours: Vec<&'static str>,
+    /// `appearance.focus_border`: `room`, `accent` or `neutral` (D117).
+    pub focus_border: &'static str,
     /// Centre, left, right, bottom.
     pub regions: Vec<RegionSnap>,
     /// The focused group, `index.generation`.

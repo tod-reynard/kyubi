@@ -58,6 +58,7 @@ use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_reply};
 use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, TimelineRow};
 
+use super::identity::Element;
 use super::link_opener::{LinkAsk, facts};
 use super::navigator_view::tip;
 use super::{PanelKind, Workspace};
@@ -123,6 +124,10 @@ enum BlockKind {
 
 /// The corner radius of a pill.
 const PILL: Pixels = px(5.);
+
+/// How strongly a pill's wash shows its colour, the accent's or the
+/// mentioned person's.
+const PILL_WASH: f32 = 0.16;
 
 /// The space inside a pill, at each end of its text: a no-break space of
 /// the text itself, so that what is beside the pill keeps its distance.
@@ -948,11 +953,28 @@ impl Workspace {
                 column = column.child(div().my_1().ml(left).h(px(1.)).bg(t.divider));
                 continue;
             }
+            // An @-mention's pill and text take the colour of the person its
+            // link names where the switch is on (D116); other pills keep the
+            // accent.
+            let mentioned = |r: &Range<usize>| -> Option<Hsla> {
+                let over = |l: &Range<usize>| l.start < r.end && r.start < l.end;
+                let (_, place) = block.links.iter().find(|(l, _)| over(l))?;
+                let user = user_of(rich.links.get(*place)?)?;
+                let seed = kyubi_matrix::account::avatars::seed(&user);
+                self.identity(Element::TimelineMentions, seed)
+            };
             let styled = StyledText::new(SharedString::from(block.text.clone())).with_highlights(
-                block
-                    .styles
-                    .iter()
-                    .map(|(r, s)| (r.clone(), highlight(*s, revealed, t))),
+                block.styles.iter().map(|(r, s)| {
+                    let mut style = highlight(*s, revealed, t);
+                    // A masked spoiler keeps its mask's colour.
+                    if s.mention
+                        && (revealed || !s.spoiler)
+                        && let Some(colour) = mentioned(r)
+                    {
+                        style.color = Some(colour);
+                    }
+                    (r.clone(), style)
+                }),
             );
             let styled = styled.with_font_family_overrides(
                 block
@@ -968,16 +990,25 @@ impl Workspace {
                 let over = |s: &Range<usize>| s.start < r.end && r.start < s.end;
                 !revealed && block.spoilers.iter().any(over)
             };
-            let pills: Vec<Range<usize>> =
-                block.pills.iter().filter(|r| !masked(r)).cloned().collect();
+            let pills: Vec<(Range<usize>, Hsla)> = block
+                .pills
+                .iter()
+                .filter(|r| !masked(r))
+                .map(|r| {
+                    let wash = mentioned(r).unwrap_or(t.accent).opacity(PILL_WASH);
+                    (r.clone(), wash)
+                })
+                .collect();
             let layout = styled.layout().clone();
-            let (text, wash) = (block.text.clone(), t.accent.opacity(0.16));
+            let text = block.text.clone();
             let under = (!pills.is_empty()).then(|| {
                 canvas(
                     |_, _, _| (),
                     move |_, (), window, _| {
-                        for piece in pills.iter().flat_map(|r| pill_pieces(&layout, &text, r)) {
-                            window.paint_quad(fill(piece, wash).corner_radii(PILL));
+                        for (range, wash) in &pills {
+                            for piece in pill_pieces(&layout, &text, range) {
+                                window.paint_quad(fill(piece, *wash).corner_radii(PILL));
+                            }
                         }
                     },
                 )

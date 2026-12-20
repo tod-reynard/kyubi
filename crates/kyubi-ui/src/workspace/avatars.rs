@@ -31,6 +31,7 @@ use kyubi_matrix::account::rows::RoomKey;
 use tokio::sync::mpsc;
 
 use super::Workspace;
+use super::identity::Element;
 use crate::theme::{RADIUS_ACCOUNT, RADIUS_CONTROL, scaled};
 
 /// The outline an avatar is cut to: people are round, rooms and spaces are
@@ -190,8 +191,10 @@ impl Workspace {
         }
     }
 
-    /// The avatar of a person in `room`, as `account` sees them: round,
-    /// with their initials on their own colour where there is no image.
+    /// The avatar of a person in `room`, as `account` sees them, drawn as
+    /// `element` (D116; none for the member list's): round, with no ring
+    /// (D117), and with their initials on their own colour where there is
+    /// no image, or on a plain tile where the element's switch is off.
     pub(super) fn person_avatar(
         &self,
         account: usize,
@@ -199,22 +202,20 @@ impl Workspace {
         face: Face,
         name: &str,
         size: f32,
+        element: Option<Element>,
     ) -> Div {
         let frame = frame(Shape::Person, size);
-        match self.face_image(account, Some(room), face) {
-            Some(image) => pictured(frame, Shape::Person, size, image),
-            None => lettered(
-                frame,
-                initials(name),
-                size,
-                self.tokens.hashed(face.seed),
-                self.tokens.background,
-            ),
+        if let Some(image) = self.face_image(account, Some(room), face) {
+            pictured(frame, Shape::Person, size, image)
+        } else {
+            let (back, ink) = self.fallback_tile(element, face.seed);
+            lettered(frame, initials(name), size, back, ink)
         }
     }
 
-    /// The avatar of a room or a space: its image, or its initials on its
-    /// hashed colour, as a person's (D106).
+    /// The avatar of a room or a space, drawn as `element` (D116): its
+    /// image, or its initials on its hashed colour, as a person's (D106),
+    /// or on a plain tile where the element's switch is off.
     pub(super) fn room_avatar(
         &self,
         account: usize,
@@ -222,23 +223,33 @@ impl Workspace {
         face: Face,
         name: &str,
         size: f32,
+        element: Element,
     ) -> Div {
         let frame = frame(Shape::Room, size);
-        match self.face_image(account, Some(room), face) {
-            Some(image) => pictured(frame, Shape::Room, size, image),
-            None => lettered(
-                frame,
-                initials(name),
-                size,
-                self.tokens.hashed(face.seed),
-                self.tokens.background,
-            ),
+        if let Some(image) = self.face_image(account, Some(room), face) {
+            pictured(frame, Shape::Room, size, image)
+        } else {
+            let (back, ink) = self.fallback_tile(Some(element), face.seed);
+            lettered(frame, initials(name), size, back, ink)
         }
     }
 
     /// The avatar of account `account`: its own image, or its marker's tag
     /// or its initials on the marker's colour.
     pub(super) fn account_avatar(&self, account: usize, size: f32) -> Div {
+        self.account_avatar_as(account, size, None)
+    }
+
+    /// The avatar of account `account` drawn as `element` (D116): its own
+    /// image, or its marker's tag or its initials, on the colour of its user
+    /// ID where the element's switch is on and its profile is in, and on
+    /// the marker's colour otherwise.
+    pub(super) fn account_avatar_as(
+        &self,
+        account: usize,
+        size: f32,
+        element: Option<Element>,
+    ) -> Div {
         let frame = frame(Shape::Account, size);
         let Some(model) = self.accounts.get(account) else {
             return frame;
@@ -247,13 +258,16 @@ impl Workspace {
             .own_profile
             .as_ref()
             .and_then(|profile| self.face_image(account, None, profile.face));
+        let back = element
+            .and_then(|element| self.account_identity(element, account))
+            .unwrap_or_else(|| self.tokens.account(model.marker.colour));
         match image {
             Some(image) => pictured(frame, Shape::Account, size, image),
             None => lettered(
                 frame,
                 self.account_initials(account),
                 size,
-                self.tokens.account(model.marker.colour),
+                back,
                 self.tokens.background,
             ),
         }
