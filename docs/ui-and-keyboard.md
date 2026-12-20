@@ -4036,7 +4036,10 @@ semantic snapshot lists the switches that are on (`identity_colours`)
 and `focus_border`. Not built: the seed's lightness and chroma, a
 theme's anchors and the palette's expansion (D117, the core's,
 `TODO.md`); until then the seed is D106's whole degree and the palette
-the 24 `hashed_colors`.
+the 24 `hashed_colors`. The core's part is specified, not yet proved
+(2026-12-20, [verification.md §42](verification.md#42-user-colours) UC-7
+to UC-13 and [§47](verification.md#47-palette-expansion)), with the
+frame's colour and an element's colour by its switch.
 
 Since 2026-12-18 ([D106](architecture.md#decision-records)) the list is
 `hashed_colors`, named for what it is, where it was `user_colors`, and

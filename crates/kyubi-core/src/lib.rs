@@ -93,6 +93,8 @@ pub mod egress;
 
 pub mod gate;
 
+pub mod identity;
+
 pub mod ids;
 
 pub mod invite;
@@ -116,6 +118,8 @@ pub mod navigator;
 pub mod network;
 
 pub mod notify;
+
+pub mod palette;
 
 pub mod pins;
 

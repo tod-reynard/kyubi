@@ -4050,6 +4050,48 @@ document in brackets at the end of an entry is the one that raised it.
   `secondary-shift-a` for it in the composer alone, or give the account
   manager another chord? [ui-and-keyboard.md, accounts-and-crypto.md]
 
+- **Q396. Five readings of the identity colours' core.** (Raised
+  2026-12-20 by the verus-specifier,
+  [verification.md §42](verification.md#42-user-colours) and
+  [§47](verification.md#47-palette-expansion).) The frozen spec chose
+  each of these where D116, D117 and the mockup do not decide. (a) How
+  much of an ID's digest the seed carries: four bits each of relative
+  lightness and chroma beside the hue's whole degree, 92,160 values
+  (about 16.5 bits) where D106's seed had 360 (about 8.5); the mockup
+  takes a byte each, 23.6 million values. More values tell a guessed ID
+  from others more surely to whoever sees a seed: at 92,160 values over
+  an unkeyed BLAKE3, a seed picks an ID out of a known list of about
+  1,000 with about one false match in a hundred, so a seed is treated as
+  an identifier either way (never logged or shown); fewer levels place a
+  seed less finely between a hue's few lightnesses. The recommendation
+  is four bits each, as specified. (b) The contrast floor of an added
+  colour: on each of the four surfaces, the least contrast any anchor
+  has there (the mockup's floor, which it takes on the background only).
+  An added colour is then never below the theme's worst anchor, and is
+  held to 4.5:1 only where every anchor reaches it. The alternative is a
+  fixed floor of 4.5:1 for text on every surface. The recommendation is
+  the anchors' floor, as specified, with the test of `hashed_colors` at
+  4.5:1 covering the anchors. (c) A cap of 512 colours on an expanded
+  palette, so that a theme with wide bands and a tiny gap cannot make
+  loading slow; the mockup has none, and its themes stay under 250 at a
+  gap of 0.025. The recommendation is the cap. (d) When the focused tab
+  group has a frame (UC-12): the spec follows the built shell, which
+  frames it only in a centre of two or more groups, so a lone centre
+  group and a group in a dock have none, where the proposed
+  [Focus rules](ui-and-keyboard.md#focus-rules) frame the focused group
+  always. The spec keeps the built rule, since D117 changed the frame's
+  colour and not when it shows; the owner decides whether a lone centre
+  group and focus in a dock get a frame. (e) Anchors closer than the
+  gap: `expand_palette` keeps a theme's anchors as they are and holds
+  only the added colours to the gap, so D117's "every pair is at least
+  the gap apart" fails where two anchors are closer: `kyubi-light`'s
+  `#3B6E09` and `#12702A` are 0.0299 apart, under the gap of 0.04 (found
+  by the verus-auditor, 2026-12-20). The alternatives are to change
+  those anchors in the theme or to read D117's rule as binding the added
+  colours only; the recommendation is the latter, as specified, with the
+  theme's anchors left to its author. [verification.md, architecture.md
+  D116 and D117]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

@@ -66,12 +66,12 @@ and time is never read.
 `rich_text`, `attachment`, `account_state`, `invite`,
 `key_verification`, `poll`, `thread_rules`, `space`, `registry`,
 `timeline`, `renderer`, `composer`, `settle`, `announce`, `ctl`,
-`timeline_list`, `members`, `theme`, `custom_event`, `dirs`,
-`action_answer`, `room_tree`, `sync_restart`, `log_filter`, plus
-`trusted`. The names for components 8 to 18 are **proposed**. A new
-decision gets its own module, or a fold into an existing one as
-verification.md proposes, never a helper in the shell crate that needed
-it.
+`timeline_list`, `members`, `theme`, `identity`, `palette`,
+`custom_event`, `dirs`, `action_answer`, `room_tree`, `sync_restart`,
+`log_filter`, plus `trusted`. The names for components 8 to 18 are
+**proposed**. A new decision gets its own module, or a fold into an
+existing one as verification.md proposes, never a helper in the shell
+crate that needed it.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell
@@ -208,10 +208,10 @@ From
   (announcements), `CT-` (kyubi-ctl's decisions), `TL-` (the timeline's
   list), `BC-` (theme contrast), `MB-` (member order and filter), `CE-`
   (custom-event edits and reaction rows), `PN-` (pinned events), `RT-`
-  (room tree), `UC-` (user colours), `SB-` (the navigator's sidebar),
-  `DP-` (drops), `SY-` (sync restarts; `SR-` is the settings
-  resolver's), `LV-` (the log viewer's query). The ranges are in the
-  [summary table](../verification.md#summary).
+  (room tree), `UC-` (user colours), `PX-` (palette expansion), `SB-`
+  (the navigator's sidebar), `DP-` (drops), `SY-` (sync restarts; `SR-`
+  is the settings resolver's), `LV-` (the log viewer's query). The
+  ranges are in the [summary table](../verification.md#summary).
 - **Naming.** A `spec fn`'s doc comment states the requirement in prose
   and names its property ID. A lemma that carries a property has the ID
   in its name and doc comment, as in `lemma_lt3_split_adds_one_panel`; a

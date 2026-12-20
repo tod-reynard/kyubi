@@ -829,7 +829,62 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       expansion switch, and the two choices phase 1 makes in the shell
       that are the core's under D15: the focused frame's colour by
       `focus_border` and the shown room, and an element's colour by its
-      switch and seed.
+      switch and seed. Specified and frozen 2026-12-20 (phase 2's spec,
+      D71, not proved; ledger entry "Identity colours"):
+      [verification.md §42](docs/verification.md#42-user-colours) UC-7
+      to UC-13 (`kyubi_core::identity::identity_colour` over a
+      `Palette`, the seed's point, the score, the reduction to
+      `user_colour`, `focus_frame` and `element_paint`) and the new
+      [§47](docs/verification.md#47-palette-expansion) PX-1 to PX-8
+      (`kyubi_core::palette::expand_palette`). Left after the proof, for
+      the shell: `avatars::seed` sends `hue + 360 * byte`, the hue as
+      today and the byte the digest's ninth (UC-7); themes carry anchors
+      and an `Expansion` (allowed, bands of 70,000 and 50,000, gap
+      40,000, in millionths), the loader calls `expand_palette` with the
+      theme's `ThemeColours` and the user's switch, and `Palette::new`
+      on the result with the number of anchors (a palette that did not
+      grow takes the nearest hue, UC-10); the expanded palette is cached
+      per anchors, surfaces, `Expansion` and switch, and not rebuilt on
+      every `Tokens::for_mode` call (a debug build runs the expansion
+      about ten times slower than a release one), and its time at theme
+      load is measured on CI; a seed is never put in a log, a snapshot,
+      an accessible label or a `Debug` (UC-7); `Tokens::hashed` calls
+      `identity_colour`; `group_frame` calls `focus_frame` and
+      `Workspace::identity` and `fallback_tile` call `element_paint`.
+      Readings for the owner:
+      [Q396](docs/open-questions.md#for-the-user). The new functions are
+      in `kyubi-core::identity`, apart from `theme.rs`, because the
+      proved `lemma_uc3_turning_the_channels_turns_the_hue` failed when
+      they sat in that module (docs/check-ledger.md, 2026-12-20): a
+      proof that adds a lemma to `theme.rs` (UC-10 needs
+      `spec_user_colour` and `spec_hue_distance` unfolded) rechecks it.
+      For the prover: `lemma_px1_the_primaries_in_values` needs values
+      of the closed `rich_text::spec_linear`, and
+      `lemma_uc7_the_seed_in_values` and
+      `lemma_uc7_the_seed_counts_by_its_remainder` (whose unexpanded
+      case goes through `spec_user_colour`) the closed
+      `theme::spec_seed_hue`, each as a lemma exported from its proved
+      module.
+
+- [ ] Property tests of identity colours (UC-7 to UC-13, PX-1 to PX-8;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), in `kyubi-ui`, written from D116,
+      D117, the mockup and the prose of the properties without reading
+      the specification functions. Done when tests exist and pass
+      against the proved core for: the fixed-point OKLab against the
+      floating-point formula over the step-5 grid (within 0.001); the
+      expansion of the built-in themes' anchors against a floating-point
+      reimplementation of the mockup's `derivedPalette` with the
+      readings of §47 (HSV hue for the curve, the four surfaces, the
+      cap), the same count and every added colour within the gap of the
+      reference's; a seed's colour over every seed of a turn, for
+      palettes of one lightness (the nearest hue, as `user_colour`) and
+      of several, unexpanded (the nearest hue, as `user_colour`, for
+      `kyubi-light`'s anchors, whose chroma spans more than 0.03) and
+      grown (the mockup's `userColorFor` in floating point, allowing a
+      different answer only where two scores are within rounding);
+      `focus_frame` and `element_paint` exhaustively over their inputs,
+      built through a `match` with no wildcard.
 
 ## Accessibility
 
