@@ -3904,6 +3904,16 @@ the active theme's `hashed_colors` list and used for both their display
 name and their fallback avatar (initials when no avatar is set or
 `privacy.media.autoload` holds it back) in the timeline and member list.
 
+*Decided (2026-12-20, [D116](architecture.md#decision-records)), not
+built:* every element that names an account, room or space takes its
+identity colour from its ID, each on its own setting; a seed is a hue
+plus a relative lightness and chroma, matched to the nearest palette
+colour; and a theme carries a few anchors that the palette can be
+expanded from ([Q393, Q394](open-questions.md#for-the-user) open).
+Because the account rail then takes an account's colour from its user
+ID, the rule below that keeps `hashed_colors` apart from `account_1` …
+`account_8` applies only where those settings are off.
+
 Since 2026-12-18 ([D106](architecture.md#decision-records)) the list is
 `hashed_colors`, named for what it is, where it was `user_colors`, and
 the same choice colours the fallback avatars of rooms and spaces, by a

@@ -756,6 +756,22 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       bundled resource, never fetched
       ([D23, D98](docs/architecture.md#decision-records)).
 
+- [ ] Identity colours on every element that names an account, room or
+      space ([D116](docs/architecture.md#decision-records),
+      [Hashed colours](docs/ui-and-keyboard.md#hashed-colours),
+      [the mockup](docs/design/mockups/workspace.html), `?hc=1`).
+      Decided, nothing built beyond D106's fallback avatars and timeline
+      names. Waits on [Q393](docs/open-questions.md#for-the-user)
+      (focused panel border) and
+      [Q394](docs/open-questions.md#for-the-user) (who expands the
+      palette and where it runs). Done when each element of D116 takes
+      its identity colour behind its own setting with D116's defaults,
+      the seed carries D116's point (hue, relative lightness and chroma)
+      and the core's choice of colour is specified and proved for it,
+      themes carry anchors and expand as Q394 settles, the focused
+      panel's border follows Q393, and view tests cover each setting on
+      and off.
+
 ## Accessibility
 
 What M6 built is under Done. What is left of the rules in

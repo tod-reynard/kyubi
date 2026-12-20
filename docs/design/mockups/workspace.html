@@ -1861,7 +1861,7 @@ html.nav-engaged .beacon-tag { display: block; }
   background: var(--tab-c, var(--accent));
 }
 .g-tab.active::before { background: var(--tab-ind, var(--tab-c, var(--accent))); }
-.tab-group.focused .g-tab.active::before { background: var(--accent); }
+.tab-group.focused .g-tab.active::before { background: var(--tab-ind, var(--accent)); }
 .g-tab.preview .g-tab-title { font-style: italic; }
 .g-tab-tag {
   font-size: 9.5px;
@@ -2404,8 +2404,13 @@ html[data-style="irc"] .msg-body { display: inline; }
 #hc-root label .hc-today { margin-left: auto; font-size: 9.5px; color: #6F7F86; font-family: var(--font-mono); }
 #hc-root input[type="checkbox"], #hc-root input[type="radio"] { accent-color: #EA742E; }
 #hc-root .hc-swatches { display: flex; flex-wrap: wrap; padding: 3px; border-radius: 4px; margin: 4px 0 3px; }
-#hc-root .hc-swatches span { width: calc(100% / 24); height: 9px; }
-#hc-root .hc-note { color: #6F7F86; font-size: 10.5px; line-height: 1.35; }
+#hc-root .hc-swatches span { width: calc(100% / 32); height: 7px; }
+#hc-root .hc-note { color: #6F7F86; font-size: 10.5px; line-height: 1.6; }
+#hc-root .hc-pairs { display: flex; flex-wrap: wrap; gap: 6px; padding: 5px; border-radius: 4px; margin: 3px 0; }
+#hc-root .hc-pair { display: inline-flex; }
+#hc-root .hc-gaps { display: flex; gap: 8px; align-items: center; color: #93A1A7; flex-wrap: wrap; }
+#hc-root .hc-gaps label { padding: 0; }
+#hc-root .hc-pair span { width: 16px; height: 16px; }
 /* Focused panel border styles (mockup choice) */
 html[data-focus="neutral"] #centre-stage.is-split .tab-group.focused { border-color: color-mix(in srgb, var(--text) 72%, var(--bg)); }
 html[data-focus="room"] #centre-stage.is-split .tab-group.focused { border-color: var(--focus-room, var(--accent)); }
@@ -3516,7 +3521,7 @@ function roomAvatar(r, size = 20, hcKey = 'roomListAvatar') {
 }
 
 function subspaceAvatar(name, seedKey, size = 16) {
-  const uc = userColorFor(`!sub:${seedKey}:${name}`);
+  const uc = hcOn('subspaceAvatar') ? userColorFor(`!sub:${seedKey}:${name}`) : { color: 'var(--surface-raised)', ink: 'var(--text-muted)' };
   return `<span class="room-av" style="width:${size}px;height:${size}px;border-radius:4px;background:${uc.color};color:${uc.ink};font-size:8px;font-family:var(--font-mono);" aria-hidden="true">${esc(initialsFromName(name)[0])}</span>`;
 }
 
@@ -3581,8 +3586,8 @@ const THEME_USER_PALETTES = {
 function activeUserPalette() {
   const key = state.style === 'iron98' ? 'iron98' : state.theme;
   const base = THEME_USER_PALETTES[key] || THEME_USER_PALETTES.dark;
-  const size = Number(state.hcPalette || 24);
-  return size === 24 ? base : derivedPalette(base, size);
+  const mode = state.hcPalette || '24';
+  return mode === '24' ? base : derivedPalette(base, mode);
 }
 
 function hexToRgbTuple(hex) {
@@ -3685,6 +3690,10 @@ const HC_GROUPS = [
     ['spaceBar', 'Selection indicator (beside the space)', false],
   ] },
   { title: 'Room list', items: [
+    ['spaceHeadName', 'Space name at the top', false],
+    ['spaceHeadAvatar', 'Space fallback avatar at the top', true],
+    ['subspaceName', 'Subspace name', false],
+    ['subspaceAvatar', 'Subspace fallback avatar', true],
     ['roomListName', 'Room name', false],
     ['roomListAvatar', 'Fallback avatar', true],
     ['roomListBar', 'Selection indicator (beside the room)', false],
@@ -3718,16 +3727,20 @@ function hcProposed() {
 }
 
 /* --------------------------------------------------------------------------
-   PALETTE SIZE (mockup only). The theme's 24 hues, or 48 or 256 spread over
-   lightness and chroma as well as hue. Candidates are an sRGB grid kept to
-   the theme's band: OKLCH lightness within 0.09 of the 24's median, chroma
-   0.07 to 0.17, and at least the contrast on the background the 24 have.
-   Greedy farthest-point picks then make each new colour the candidate
-   farthest (OKLab distance) from every colour already picked. A seed asks
-   for a hue (as today), a relative lightness and a relative chroma, and
-   gets the nearest entry (see userColorFor), so it keeps its hue family
-   across sizes and themes.
+   PALETTE (mockup only). A theme carries a few anchors (here every third of
+   its 24: 8). Unexpanded, the anchors are the palette and a seed takes the
+   nearest hue. Expanded, the palette grows from the anchors to as many
+   colours as stay the minimum gap apart (OKLab distance) while keeping the
+   anchors' feel: a candidate must sit near the lightness and chroma the
+   anchors have at its hue (interpolated between the two anchors either
+   side), and have the contrast on the background the anchors have. Each
+   new colour is the candidate farthest from every colour already in. A
+   seed asks for a hue (as today), a relative lightness and a relative
+   chroma, and gets the nearest colour (see userColorFor), so it keeps its
+   hue family whether the palette is expanded or not, in every theme.
    -------------------------------------------------------------------------- */
+const GAPS = ['0.025', '0.04', '0.06', '0.09'];
+function minGap() { return Number(state.hcGap || '0.04'); }
 function srgbToLinear(v) { const c = v / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
 function rgbToOklab([r8, g8, b8]) {
   const [r, g, b] = [r8, g8, b8].map(srgbToLinear);
@@ -3742,47 +3755,62 @@ function rgbToOklab([r8, g8, b8]) {
 }
 function hexToOklab(hex) { return rgbToOklab(hexToRgbTuple(hex)); }
 function labDist(a, b) { return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); }
+function labHue(v) { const h = Math.atan2(v[2], v[1]) * 180 / Math.PI; return h < 0 ? h + 360 : h; }
+function themeAnchors(base) { return base.colors.filter((_, i) => i % 3 === 0); }
+/* The anchors' lightness and chroma at a hue, between the anchors either side. */
+function anchorCurve(anchorLabs) {
+  const pts = anchorLabs.map(v => [labHue(v), v[0], Math.hypot(v[1], v[2])]).sort((x, y) => x[0] - y[0]);
+  return h => {
+    let i = pts.findIndex(q => q[0] > h);
+    if (i === -1) i = 0;
+    const a = pts[(i - 1 + pts.length) % pts.length], b = pts[i];
+    const span = (b[0] - a[0] + 360) % 360 || 360;
+    const f = ((h - a[0] + 360) % 360) / span;
+    return [a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2])];
+  };
+}
+function withCoords(base, colors, spread) {
+  const lc = colors.map(hexToOklab).map(v => [v[0], Math.hypot(v[1], v[2])]);
+  const range = k => [Math.min(...lc.map(v => v[k])), Math.max(...lc.map(v => v[k]))];
+  const [l0, l1] = range(0), [c0, c1] = range(1);
+  const rel = (x, a, b) => (b - a < 0.03 ? 0.5 : (x - a) / (b - a));
+  const coords = colors.map((c, i) => [rgbHueInt(c), rel(lc[i][0], l0, l1), rel(lc[i][1], c0, c1)]);
+  return { ...base, colors, coords, spread };
+}
 const DERIVED_PALETTES = {};
-function derivedPalette(base, size) {
-  const key = `${base.bg}:${size}`;
+function derivedPalette(base, mode) {
+  const key = `${base.bg}:${mode}:${minGap()}`;
   if (DERIVED_PALETTES[key]) return DERIVED_PALETTES[key];
-  const labs = base.colors.map(hexToOklab);
-  const sorted = labs.map(v => v[0]).sort((x, y) => x - y);
-  const L0 = sorted[Math.floor(sorted.length / 2)];
-  const floor = Math.min(...base.colors.map(c => contrastRatio(c, base.bg)));
+  const anchors = themeAnchors(base);
+  if (mode === 'anchors') return (DERIVED_PALETTES[key] = { ...base, colors: anchors });
+  const anchorLabs = anchors.map(hexToOklab);
+  const curve = anchorCurve(anchorLabs);
+  const floor = Math.min(...anchors.map(c => contrastRatio(c, base.bg)));
   const bgLum = relLum(base.bg);
   const cands = [];
   for (let r = 0; r < 256; r += 5) for (let g = 0; g < 256; g += 5) for (let b = 0; b < 256; b += 5) {
     const lab = rgbToOklab([r, g, b]);
     const C = Math.hypot(lab[1], lab[2]);
-    if (Math.abs(lab[0] - L0) > 0.09 || C < 0.07 || C > 0.17) continue;
+    if (C < 0.03) continue;
+    const [La, Ca] = curve(labHue(lab));
+    if (Math.abs(lab[0] - La) > 0.07 || Math.abs(C - Ca) > 0.05) continue;
     const h = '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
     const lum = relLum(h);
     if ((Math.max(lum, bgLum) + 0.05) / (Math.min(lum, bgLum) + 0.05) < floor) continue;
     cands.push({ h, lab });
   }
+  const colors = [...anchors];
   const dist = new Float64Array(cands.length).fill(Infinity);
-  let cur = 0;
-  let firstBest = Infinity;
-  cands.forEach((c, i) => { const d = labDist(c.lab, labs[0]); if (d < firstBest) { firstBest = d; cur = i; } });
-  const colors = [];
-  for (let n = 0; n < size && cands.length; n++) {
-    colors.push(cands[cur].h);
-    let best = -1, next = 0;
-    for (let i = 0; i < cands.length; i++) {
-      const d = labDist(cands[i].lab, cands[cur].lab);
-      if (d < dist[i]) dist[i] = d;
-      if (dist[i] > best) { best = dist[i]; next = i; }
-    }
-    cur = next;
+  const note = lab => { for (let i = 0; i < cands.length; i++) { const d = labDist(cands[i].lab, lab); if (d < dist[i]) dist[i] = d; } };
+  anchorLabs.forEach(note);
+  for (;;) {
+    let best = -1, at = -1;
+    for (let i = 0; i < cands.length; i++) if (dist[i] > best) { best = dist[i]; at = i; }
+    if (at < 0 || best < minGap()) break;
+    colors.push(cands[at].h);
+    note(cands[at].lab);
   }
-  const lc = colors.map(hexToOklab).map(v => [v[0], Math.hypot(v[1], v[2])]);
-  const range = k => [Math.min(...lc.map(v => v[k])), Math.max(...lc.map(v => v[k]))];
-  const [l0, l1] = range(0), [c0, c1] = range(1);
-  const coords = colors.map((c, i) => [rgbHueInt(c), (lc[i][0] - l0) / (l1 - l0 || 1), (lc[i][1] - c0) / (c1 - c0 || 1)]);
-  const pal = { ...base, colors, coords, spread: true };
-  DERIVED_PALETTES[key] = pal;
-  return pal;
+  return (DERIVED_PALETTES[key] = withCoords(base, colors, true));
 }
 /* Every pair, not only hue neighbours: the closest pair and the median of each colour's nearest. */
 function paletteSpread(colors) {
@@ -3845,14 +3873,26 @@ function renderHcPanel() {
       </div>
       <div class="hc-group">
         <div class="hc-group-title"><span>Palette</span></div>
-        ${[['24', '24 hues (today)'], ['48', '48, spread over lightness and chroma'], ['256', '256, spread over lightness and chroma']].map(([v, label]) => `
+        ${[['24', '24 hues (today)'], ['anchors', 'Theme anchors only (8)'], ['max', 'Expanded from the anchors']].map(([v, label]) => `
           <label><input type="radio" name="hc-palette" data-hc-palette="${v}" ${state.hcPalette === v ? 'checked' : ''}> ${label}</label>
         `).join('')}
         ${(() => {
           const pal = activeUserPalette();
           const sp = paletteSpread(pal.colors);
-          return `<div class="hc-swatches" style="background:${pal.bg};">${pal.colors.map(c => `<span style="background:${c};"></span>`).join('')}</div>
-            <div class="hc-note">Closest pair ΔE<sub>OK</sub> ${sp.min.toFixed(3)}; median distance to a colour's nearest ${sp.median.toFixed(3)}. About 0.02 is just noticeable side by side.</div>`;
+          // Sorted as a wheel: by hue in bands of 30 degrees, each band by lightness, so near colours sit together.
+          const keyed = pal.colors.map(c => { const v = hexToOklab(c); return { c, band: Math.floor(labHue(v) / 30), L: v[0] }; });
+          keyed.sort((x, y) => x.band - y.band || y.L - x.L);
+          const labs = pal.colors.map(hexToOklab);
+          const pairs = [];
+          for (let i = 0; i < labs.length; i++) for (let j = i + 1; j < labs.length; j++) pairs.push([labDist(labs[i], labs[j]), i, j]);
+          pairs.sort((x, y) => x[0] - y[0]);
+          const closest = pairs.slice(0, 12);
+          return `<div class="hc-swatches" style="background:${pal.bg};">${keyed.map(k => `<span style="background:${k.c};"></span>`).join('')}</div>
+            <div class="hc-note">The closest pairs, each pair touching, on the background:</div>
+            <div class="hc-pairs" style="background:${pal.bg};">${closest.map(([d, i, j]) => `<span class="hc-pair" title="ΔE ${d.toFixed(3)}"><span style="background:${pal.colors[i]};"></span><span style="background:${pal.colors[j]};"></span></span>`).join('')}</div>
+            <div class="hc-note">The same pairs as text: ${closest.slice(0, 6).map(([d, i, j]) => `<span style="background:${pal.bg};padding:0 3px;"><b style="color:${pal.colors[i]};">Mara</b> <b style="color:${pal.colors[j]};">Mara</b></span>`).join(' ')}</div>
+            <div class="hc-note">${pal.colors.length} colours. Closest pair ΔE<sub>OK</sub> ${sp.min.toFixed(3)}; median distance to a colour's nearest ${sp.median.toFixed(3)}. About 0.02 is just noticeable side by side; the expansion stops at ${minGap()}.</div>
+            <div class="hc-gaps">Minimum gap: ${GAPS.map(g => `<label><input type="radio" name="hc-gap" data-hc-gap="${g}" ${String(minGap()) === String(Number(g)) ? 'checked' : ''}> ${g}</label>`).join('')}</div>`;
         })()}
       </div>
       <div class="hc-group">
@@ -4053,6 +4093,7 @@ const state = {
   hcPanelOpen: false,
   hc: hcProposed(),
   hcPalette: '24',
+  hcGap: '0.04',
   focusStyle: 'accent',
   theme: 'dark',
   style: 'flush',
@@ -4408,7 +4449,8 @@ function hydrateFromQuery() {
   if (q.get('polmenu') === '0') state.policyMenuOpen = false;
   if (q.get('dock') === '0') state.leftDockOpen = false;
   if (q.get('hc') === '1') state.hcPanelOpen = true;
-  if (['24', '48', '256'].includes(q.get('palette'))) state.hcPalette = q.get('palette');
+  if (['24', 'anchors', 'max'].includes(q.get('palette'))) state.hcPalette = q.get('palette');
+  if (GAPS.includes(q.get('gap'))) state.hcGap = q.get('gap');
   if (['accent', 'neutral', 'room'].includes(q.get('focus'))) state.focusStyle = q.get('focus');
   if (q.get('nav') === '1') state.navEngaged = true;
 }
@@ -4679,8 +4721,8 @@ function renderLeftDock() {
       <div class="tree-section">
         ${isMulti ? `
           <div class="tree-sec">
-            ${spaceAvatar(sp, 16)}
-            <span class="truncate">${esc(sp.name)}</span>
+            ${spaceAvatar(sp, 16, 'spaceHeadAvatar')}
+            <span class="truncate"${hcOn('spaceHeadName') ? ` style="color:${userColorFor(spaceIdOf(sp)).color};"` : ''}>${esc(sp.name)}</span>
             ${acctAvatar(ac, 14)}
             <span class="sec-right">${rooms.length}</span>
           </div>
@@ -4695,7 +4737,7 @@ function renderLeftDock() {
             <button class="subspace-row" data-toggle-sub="${sk}">
               ${col ? IC.chevR : IC.chevD}
               ${subspaceAvatar(sn, spKey, 16)}
-              <span class="truncate">${esc(sn)}</span>
+              <span class="truncate"${hcOn('subspaceName') ? ` style="color:${userColorFor(`!sub:${spKey}:${sn}`).color};"` : ''}>${esc(sn)}</span>
             </button>
             ${col ? '' : `<div class="subspace-children">${children.map(renderRoom).join('')}</div>`}
           `;
@@ -4755,8 +4797,8 @@ function renderLeftDock() {
       <div class="tree-col">
         <div class="tree-head">
           <span style="display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1;">
-            ${!isMulti && firstSp ? spaceAvatar(firstSp, 18) : ''}
-            <span class="tree-head-title truncate">${esc(headTitle)}</span>
+            ${!isMulti && firstSp ? spaceAvatar(firstSp, 18, 'spaceHeadAvatar') : ''}
+            <span class="tree-head-title truncate"${!isMulti && firstSp && hcOn('spaceHeadName') ? ` style="color:${userColorFor(spaceIdOf(firstSp)).color};"` : ''}>${esc(headTitle)}</span>
           </span>
           <span class="tree-head-meta">${esc(isMulti ? 'grouped' : headAcct.name)}</span>
         </div>
@@ -7416,6 +7458,7 @@ function syncNavEngaged() {
 
 document.addEventListener('change', (e) => {
   if (e.target.dataset && e.target.dataset.hc) { state.hc[e.target.dataset.hc] = e.target.checked; render(); return; }
+  if (e.target.dataset && e.target.dataset.hcGap) { state.hcGap = e.target.dataset.hcGap; render(); return; }
   if (e.target.dataset && e.target.dataset.hcPalette) { state.hcPalette = e.target.dataset.hcPalette; render(); return; }
   if (e.target.dataset && e.target.dataset.focusStyle) { state.focusStyle = e.target.dataset.focusStyle; render(); return; }
   if (e.target.id === 'pb-theme') { state.theme = e.target.value; if (state.style === 'iron98') state.style = 'flush'; render(); }

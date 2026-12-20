@@ -3999,6 +3999,37 @@ document in brackets at the end of an entry is the one that raised it.
   identity)? Nothing cross-verifies yet. [verification.md,
   accounts-and-crypto.md]
 
+- **Q393. Which border marks the focused panel?** (Raised 2026-12-20,
+  [D116](architecture.md#decision-records).) Today the focused tab
+  group's border is the theme's `accent`. With rooms in their own
+  colours, the options in [the mockup](design/mockups/workspace.html)
+  (`?scene=split&hc=1`) are the accent, a neutral border (light on a
+  dark theme, dark on a light one), or the colour of the room the panel
+  shows. The room's colour changes as focus moves, so it no longer reads
+  as focus, and is unclear for a panel of several tabs; reserving the
+  accent's hue out of the palette makes a hole in every theme's wheel.
+  The recommendation is neutral, keeping `accent` for chrome that has no
+  ID to hash (settings, primary buttons, the navigator's target).
+  [ui-and-keyboard.md, design/README.md]
+
+- **Q394. Who turns the palette's expansion on, and where does it run?**
+  (Raised 2026-12-20, [D116](architecture.md#decision-records).) (a)
+  Should expanding a theme's anchors be the theme's setting, the user's,
+  or both? The recommendation is both: the theme bounds it (whether it
+  may expand at all, how far from the anchors' lightness and chroma a
+  colour may lie, the minimum distance, which the mockup lets one try at
+  0.025 to 0.09 with `&palette=max&gap=`), and the user chooses within
+  that, on by default where the theme allows, as with a theme's type
+  sizes. (b) The expansion needs OKLab, with cube roots in floating
+  point, which no exception class covers (EX-1 is pixel geometry), so
+  where does it run? Either the shell expands at load and the core
+  checks the result (contrast by BC-1 as now, and the minimum distance,
+  which in integers needs an integer cube root in Verus), or the core
+  expands in integers over a perceptual proxy, or a build-time tool
+  writes the list into the theme, which loses the user's choice. Nothing
+  reads theme files yet. [verification.md, ui-and-keyboard.md,
+  design/README.md]
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
