@@ -39208,3 +39208,199 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: the scratch commits on `ci/identity-mutants` are on no
   branch that lands. The model's inputs are synthetic, and its numbers
   are Oklab in millionths, as the spec's.
+
+### 2026-12-20, Identifier escapes, not verified
+
+- **Component and properties**:
+  [48. Identifier escapes](verification.md#48-identifier-escapes), a new
+  component, IE-1 to IE-7, in a new module, `kyubi-core::id_escape`
+  (`escape_identifier` and its `Piece`). Specified and frozen; not
+  audited, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-5`, as the
+  verus-specifier, a design child task of a T3 Code session (Claude Code
+  harness), told to read the agent definition; the harness ran it with a
+  reasoning-effort setting of 15. No switch of model; the advisor tool
+  was not called and no subagent was started.
+
+- **Size**: `id_escape.rs` 337 lines, 190 without blank and comment
+  lines; 12 specification functions, four lemmas with empty bodies, one
+  exec function, a stub of one line. And a `Debug` of `Piece` in
+  `fmt.rs` that prints lengths, never the texts.
+
+- **Effort**: one session. The draft commit `57a924efa`, pushed at 23:31
+  UTC for a check; the frozen commit, which holds this entry, follows.
+  Runs on CI, of `57a924efa`, whose `kyubi-core` is the frozen commit's:
+  `check-verus` 50695171118, well formed, 5,130 verified and 5 errors,
+  every one in `id_escape.rs`: `escape_identifier`, whose stub fails the
+  first clause and IE-2, and the four lemmas; the erasure stage passed.
+  `check` 50695171132 passed (lint and clippy). No run failed on a type
+  or a well-formedness error.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  The contract's first clause is
+  `spec_view(pieces@) == spec_pieces(id@)`; every property is stated
+  again without `spec_pieces`. IE-1: the literal clause over every drawn
+  character. IE-2: the clause over `flatten` of the originals, and
+  `lemma_ie5_pieces_in_values`. IE-3: `spec_decodes_to`, a reader
+  written apart from the writer `spec_escape`, as a clause of its own;
+  `lemma_ie3_reading_in_values`;
+  `lemma_ie3_what_is_drawn_tells_the_identifier` (two identifiers drawn
+  alike in the same styles are one). IE-4: the literal clause. IE-5: the
+  literal clauses on each piece and on neighbours, and
+  `lemma_ie5_pieces_in_values`. IE-6: the literal clauses on the form,
+  and `lemma_ie6_escapes_in_values`. IE-7: the signature.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stub. Misreadings, applied to the specification function and
+  the body together: (1) IE-5, `0x7F` escaped (`spec_ascii` below
+  `0x7F`): IE-5's "exactly when above `0x7F`", IE-4, and the `0x7F` case
+  of `lemma_ie5_pieces_in_values`; (2) IE-5, `0x80` left plain (ASCII up
+  to `0x80`): IE-1, IE-5 and the `0x80` case of the same lemma; (3)
+  IE-6, lowercase digits: IE-6's digit clause, `spec_decodes_to` and
+  `U+00E9` in `lemma_ie6_escapes_in_values`; (4) IE-6, padded to three
+  digits: IE-6's length of six at least, and `U+00E9`, `U+0080`; (5)
+  IE-6, always six digits: IE-6's "a `0` third only in six", and
+  `U+0430`; (6) IE-6, five digits from `0xFFFF` (the width's edge off by
+  one): `U+FFFF` and `U+10000` in the same lemma; (7) IE-5, one escaped
+  piece for a run of characters outside ASCII: IE-5's one character an
+  escape, and the `#rооm` case; (8) IE-5, a plain piece for each ASCII
+  character: IE-5's clause on neighbours, IE-4, and the cases of
+  `lemma_ie5_pieces_in_values`; (9) IE-5, controls and the backslash
+  escaped as well: IE-5, IE-4 and the tab and backslash case; (10) IE-2,
+  controls dropped: IE-2 and the same case; (11) IE-3, the UTF-8 bytes
+  escaped (`U+D0BE` for `о`): IE-3's value through `spec_decodes_to`,
+  and `U+043E` in the lemmas; (12) IE-3, the code point in decimal:
+  `spec_decodes_to` and `lemma_ie6_escapes_in_values`; (13) IE-6, the
+  form `\u{43e}`: IE-6's `U` and `+`. Slips, the body alone: (14) the
+  last character dropped: IE-2; (15) a character pushed twice: IE-2;
+  (16) an escaped piece marked plain: IE-5 and IE-3; (17) a new plain
+  piece for each ASCII character after an escape, the run not extended:
+  IE-5's clause on neighbours; (18) the test `c as u32 >= 0x7F`: IE-5;
+  (19) the digits written least significant first: IE-3 and the first
+  clause; (20) the escape padded with spaces: IE-6's digit clause.
+
+- **Second check**: none yet. The component's row in verification.md's
+  *Property tests in the shell* is new and points to the `TODO.md` item
+  "The identifier escapes' property test", for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D123, Q397 and the
+  owner's answer as the coordinating session gave it (D124, written by
+  that session), with each wrong rule the brief named traced to the
+  clause that rejects it (*Mutants*). The determinacy of the contract:
+  the literal clauses alone fix the answer (the escaped pieces are the
+  characters outside ASCII one by one, the plain pieces the longest runs
+  between them, and each escape's text is fixed by IE-3's value with
+  IE-6's form), so an empty answer, a single plain piece or the escape
+  of every character each fails a clause. Not on the high-stakes list:
+  it decides how an identifier is drawn, not what leaves the machine,
+  what is shown in clear or what is kept secret; its top-level clauses
+  are quoted in the report for the owner anyway. Not yet audited (D89).
+  Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body of `escape_identifier` and the four
+  lemmas, the verus-prover's; the shell's call (TODO.md, "Identifier
+  escapes, component 48").
+
+- **Notes**: the planned caller is `kyubi-ui`, wherever D123 draws an
+  identifier in the monospace face; it is not written yet. The input is
+  the `&str` of a ruma identifier, UTF-8 and so Unicode scalar values;
+  no other assumption is made of the library.
+
+### 2026-12-20, Identifier escapes, revised after the audit, not verified
+
+- **Component and properties**:
+  [48. Identifier escapes](verification.md#48-identifier-escapes), IE-3:
+  one specification function (`spec_styled`) and two lemmas with empty
+  bodies added; prose of section 48 and of the module changed. The
+  `ensures` of `escape_identifier` is unchanged. Frozen again and not
+  proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: the audit, Claude Fable 5.2, as the
+  verus-auditor (D89), a T3 Code child task told to read the agent
+  definition; its effort setting is not known to this session. The
+  revision, `claude-opus-5-5`, the coordinating session that started the
+  specifier, not a verus-specifier session: the owner allowed one
+  specifier for the feature, and the changes are a lemma pair and prose
+  the audit spelt out. No switch of model; the advisor tool was not
+  called.
+
+- **Size**: `id_escape.rs` grows by one specification function of four
+  lines and two lemmas, to 13 specification functions and six lemmas
+  with empty bodies.
+
+- **Effort**: the audit, one session ending 23:45 UTC; the revision,
+  23:46 to 23:55 UTC. No run of Verus on the revision before it is
+  pushed; the prover's first run checks it.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: new for IE-3: `spec_styled`, the drawn
+  characters with their styles and no piece boundaries, and over it
+  `lemma_ie3_styled_text_tells_the_identifier` (the same characters in
+  the same styles are one identifier) and `lemma_ie3_styled_text_joins`
+  (an identifier cut between characters draws as its parts drawn in
+  turn).
+
+- **Mutants**: those of the entry above stand. New, for the new lemmas,
+  applied to the specification function and the body together: (21) an
+  escape drawn as its digits alone, without `U+`: `U+10000` then
+  `U+10080` and `U+100001` then `U+0080` both draw the tinted run
+  `1000010080`, so the styled lemma fails, and IE-6 rejects it anyway;
+  (22) two adjacent ASCII runs left as two pieces: the join lemma holds,
+  and IE-5's clause on neighbours rejects it.
+
+- **Second check**: none yet, as in the entry above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the verus-auditor, Claude Fable 5.2, audited the
+  frozen commit `07e7ee573` on 2026-12-20: no WRONG, 2 WEAK, 1 DOUBT;
+  the contract of `escape_identifier` may freeze as it is.
+  - WEAK, IE-3's relation compares piece lists, boundaries included,
+    which a reader does not see, and the shell draws a user ID as two
+    halves where the spec asked for the identifier whole. Changed: the
+    styled lemma pair, and "Not proved" lets the shell pass parts cut
+    between characters.
+  - WEAK, the relation's prose said a look-alike cannot be drawn as the
+    identifier it imitates, which is a claim about glyphs; ASCII texts
+    that differ in a control or DEL may draw alike, and D123's font
+    check covers printable ASCII only. Changed: the prose bounds the
+    claim to the same characters in the same styles, and "Not proved"
+    and the reading on controls cite
+    [Q398](open-questions.md#for-the-user).
+  - DOUBT, the tooltip that shows the original was not in the D124 text
+    the auditor was given. It is in the owner's answer, so the prose
+    stands; what the tooltip shows of a format, bidirectional or
+    combining character is put to the owner as
+    [Q399](open-questions.md#for-the-user).
+
+  The revision itself has not been audited. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body of `escape_identifier` and the six
+  lemmas, the verus-prover's.

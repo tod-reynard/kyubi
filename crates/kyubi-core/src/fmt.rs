@@ -5396,3 +5396,15 @@ impl fmt::Debug for crate::log_filter::Parsed {
             .finish()
     }
 }
+
+// A piece of an identifier as drawn (IE-1 to IE-7). Its texts are an
+// identifier's: their lengths are printed, never the texts.
+impl fmt::Debug for crate::id_escape::Piece {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Piece")
+            .field("escaped", &self.escaped)
+            .field("drawn_len", &self.drawn.len())
+            .field("original_len", &self.original.len())
+            .finish()
+    }
+}

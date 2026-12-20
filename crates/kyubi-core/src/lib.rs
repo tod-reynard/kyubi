@@ -37,7 +37,9 @@
 //! For the navigator's room tree: its rows
 //! with subspaces that fold, and which tab and folds show a room
 //! ([`room_tree`]). For the log viewer: its query, which records it keeps,
-//! and the edits of the query its quick keys make ([`log_filter`]).
+//! and the edits of the query its quick keys make ([`log_filter`]). For
+//! every identifier the window draws: the pieces it is drawn as, runs of
+//! ASCII and escapes of what is outside it ([`id_escape`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -92,6 +94,8 @@ pub mod dirs;
 pub mod egress;
 
 pub mod gate;
+
+pub mod id_escape;
 
 pub mod identity;
 
