@@ -307,6 +307,10 @@ implementation document.
 | **network policy** | Per account: `tor` (embedded helper), `tor-external` (user's SOCKS endpoint), `proxy` (user's proxy, not anonymous), or `direct`. |
 | **key pool** | Decrypting locally, with the keys of another signed-in account of the same profile, an event that an account cannot decrypt itself. The other account's own client decrypts it, the result is shown in the requesting account's timeline with a **shared-key badge**, and no key is copied between accounts (D46, [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)). It replaces the **key share** of D12, which copied Megolm sessions from one crypto store into another and is superseded. |
 | **verified** | Proved by Verus against a written specification. Tests passing is "tested", never "verified". |
+| **selection indicator** | The short bar or rule that marks the selected item of a list or rail: beside a selected space or room, under a selected account, over the active tab. |
+| **selection ring** | The ring around a selected account's or space's avatar. Never the focus ring, which marks keyboard focus. |
+| **accent bar** | The bar at the left edge of a room's title bar and of a composer, in the colour of what it belongs to; it marks whose it is, not what is selected. |
+| **identity colour** | The colour an account, room, space or person takes from its ID through the theme's hashed palette (D106, D116). |
 
 ## Decision records
 
@@ -3127,6 +3131,11 @@ Reason: the owner's choice; the design specification already asked for
 hue-hashed initials for rooms and spaces
 ([design/README.md](design/README.md#workspace-chrome-and-avatar-hierarchy)).
 
+Widened by [D116](#decision-records) (2026-12-20): every element that
+names an account, room or space takes its colour this way, by a seed
+that adds a relative lightness and chroma to the hue, from a palette a
+theme grows from its anchors.
+
 ### D107. An account whose sync stopped on an error starts it again after its own growing delay, and a lost network shows as `Offline` (proposed)
 
 Chosen on 2026-12-18 for bug B2 ([bug-ledger.md](bug-ledger.md)), where
@@ -3536,3 +3545,56 @@ it reached into), against D33 and privacy-and-security.md's "an
 identifier appears as its tag, never in clear". Growing is the smallest
 change under which every byte of every match is redacted, and it changes
 no value whose matches do not overlap.
+
+### D116. Identity colours on every element that names an account, room or space, grown from anchors in the theme (accepted)
+
+The owner asked on 2026-12-20 that everything with a stable ID take its
+colour from that ID, as people's names do, each element on its own
+setting, and chose the defaults and the palette's shape after trying
+them in [the mockup](design/mockups/workspace.html) (`?hc=1` opens its
+identity-colours panel).
+
+- **The elements.** From an account's user ID: its fallback avatar,
+  selection ring and selection indicator in the account rail, and the
+  composer's accent bar and fallback avatar. From a space's room ID: its
+  fallback avatar, selection ring and selection indicator in the space
+  rail, and its name and fallback avatar at the top of the room tree.
+  From a room's ID (a subspace's included): its name, fallback avatar
+  and selection indicator in the room tree, on its tab and in its title
+  bar, where the accent bar is the room's too. In the timeline, display
+  names and fallback avatars (as built, D106) and @-mention pills.
+- **Each is a setting, and all are on by default but two:** the user ID
+  and the room alias in the composer's placeholder text stay in its dim
+  grey, which the owner wants a placeholder to keep, and the composer's
+  and title bar's accent bars already carry both colours.
+- **A seed is a point the same in every theme.** The account actor's
+  digest gives a hue, as today's whole degree, and a relative lightness
+  and a relative chroma from other bits; each palette colour sits at its
+  hue and at its lightness and chroma relative to the palette's range,
+  and the nearest wins, hue counting most. An orange room stays orange
+  in every theme and at every palette size, whatever the exact orange.
+  This widens D106's nearest-hue rule (component 42, UC-1 to UC-6),
+  which a palette of one lightness and chroma still reduces to.
+- **A theme carries a few anchors**, its own feel (the eight of the
+  mockup), easier to write and keep than a full list. The palette can be
+  expanded from them to the largest that keeps their feel: each added
+  colour lies near the lightness and chroma the anchors have at its hue,
+  has the anchors' contrast on every surface, and is at least a minimum
+  distance from every other colour. In the mockup's four themes, a gap
+  of 0.025 in OKLab (just over the 0.02 noticeable side by side) gives
+  175 to 244 colours, whose closest pairs are hard to tell apart as
+  text; 0.04 gives 64 to 79 and 0.06 gives 23 to 33. Unexpanded, the
+  anchors are the palette. The gap is open with the rest of
+  [Q394](open-questions.md#for-the-user). Whether the theme or the user
+  turns expansion on, and where the expansion runs and how the core
+  checks it, are [Q394](open-questions.md#for-the-user); which border
+  marks the focused panel is [Q393](open-questions.md#for-the-user).
+
+Reason: the owner's choice. A larger palette gives fewer people and
+rooms the same colour (two of six people share one with about 49% chance
+at 24 colours, about 6% at 256), though only some 12 to 24 colours are
+told apart at a glance whatever the size; hand-written lists drift
+(today's 24 have pairs 0.007 to 0.014 apart in OKLab), and the theme's
+anchors keep its feel where a list made from the background alone would
+not. D106 stands for what it names; its nearest-hue rule and its list of
+24 are what this record widens.
