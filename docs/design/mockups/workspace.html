@@ -849,7 +849,7 @@ html[data-style="iron98"] #left-dock {
   bottom: -7px;
   height: 2.5px;
   border-radius: 2px 2px 0 0;
-  background: var(--acct-c, var(--accent));
+  background: var(--acct-line, var(--acct-c, var(--accent)));
 }
 
 .acct-chip.paused {
@@ -1015,7 +1015,7 @@ html[data-style="iron98"] .acct-av {
   bottom: 6px;
   width: 3px;
   border-radius: 0 2px 2px 0;
-  background: var(--sp-c, var(--accent));
+  background: var(--sp-bar, var(--sp-c, var(--accent)));
 }
 #left-dock.rail-wide .space-btn.active::before { left: -6px; }
 
@@ -1046,7 +1046,7 @@ html[data-style="iron98"] .acct-av {
 }
 .space-av svg { display: block; width: 100%; height: 100%; }
 .space-btn.active .space-av {
-  box-shadow: 0 0 0 1.5px var(--sp-c, var(--accent)), inset 0 0 0 1px rgba(0, 0, 0, 0.16);
+  box-shadow: 0 0 0 1.5px var(--sp-ring, var(--sp-c, var(--accent))), inset 0 0 0 1px rgba(0, 0, 0, 0.16);
 }
 
 /* Space rail '+' button immediately after the spaces */
@@ -1557,7 +1557,7 @@ html[data-style="iron98"] .acct-av {
   bottom: 4px;
   width: 2.5px;
   border-radius: 2px;
-  background: var(--link);
+  background: var(--row-c, var(--link));
 }
 .room-sigil {
   width: 13px;
@@ -1846,6 +1846,7 @@ html[data-style="iron98"] .tab-group {
   height: 2px;
   background: var(--tab-c, var(--accent));
 }
+.g-tab.active::before { background: var(--tab-rule, var(--tab-c, var(--accent))); }
 .tab-group.focused .g-tab.active::before { background: var(--accent); }
 .g-tab.preview .g-tab-title { font-style: italic; }
 .g-tab-tag {
@@ -1913,7 +1914,7 @@ html[data-style="iron98"] .tab-group {
   bottom: 7px;
   width: 3px;
   border-radius: 0 2px 2px 0;
-  background: var(--panel-c, var(--accent));
+  background: var(--room-c, var(--panel-c, var(--accent)));
 }
 html[data-style="iron98"] .tab-group.focused .panel-header {
   background: var(--focus-header-bg);
@@ -2148,6 +2149,7 @@ html[data-style="irc"] .msg-body { display: inline; }
   padding: 0.5px 4px;
   border-radius: 3px;
 }
+.mention-chip.hc { background: color-mix(in srgb, var(--chip-c) 18%, transparent); color: var(--chip-c); }
 .mention-chip {
   background: var(--accent-wash);
   color: var(--accent);
@@ -2310,11 +2312,11 @@ html[data-style="irc"] .msg-body { display: inline; }
   padding: 4px 8px 4px 10px;
   background: var(--surface-raised);
   border: 1px solid var(--divider);
-  border-left: 3.5px solid var(--panel-c, var(--accent));
+  border-left: 3.5px solid var(--cmp-c, var(--panel-c, var(--accent)));
   border-radius: var(--r-input);
   box-shadow: var(--bevel-sunken);
 }
-.composer-bar:focus-within { border-color: var(--border); border-left-color: var(--panel-c, var(--accent)); }
+.composer-bar:focus-within { border-color: var(--border); border-left-color: var(--cmp-c, var(--panel-c, var(--accent))); }
 .composer-sender-chip {
   font-family: var(--font-mono);
   font-size: 10.5px;
@@ -2341,6 +2343,52 @@ html[data-style="irc"] .msg-body { display: inline; }
 #centre-stage.is-split .composer-wrap { padding: 7px 10px 9px; }
 #centre-stage.is-split .composer-bar { gap: 6px; padding: 4px 6px 4px 8px; }
 #centre-stage.is-split .composer-input::placeholder { font-size: 10.6px; }
+/* The composer's label: the placeholder text, drawn as spans so its user ID and room alias can carry their colours */
+.cinput-wrap { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
+.cinput-wrap .composer-input { width: 100%; }
+.composer-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--text-muted);
+  font-size: 11.8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#centre-stage.is-split .composer-label { font-size: 10.6px; }
+.composer-input:not(:placeholder-shown) + .composer-label,
+.composer-input:focus + .composer-label.hide-on-focus { display: none; }
+.composer-label .cl-id, .composer-label .cl-room { font-family: var(--font-mono); }
+/* Identity colours panel (mockup control, not app chrome) */
+#hc-root .hc-panel {
+  position: fixed;
+  right: 14px;
+  top: 44px;
+  z-index: 900;
+  width: 312px;
+  max-height: calc(100vh - 70px);
+  overflow: auto;
+  background: #0F1213;
+  color: #DDE4E4;
+  border: 1px solid #2A3236;
+  border-radius: 8px;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
+  font-size: 11.5px;
+  padding: 10px 12px 12px;
+}
+#hc-root .hc-panel h3 { font-size: 12.5px; margin: 0 0 2px; color: #F2F5F5; }
+#hc-root .hc-panel p { margin: 0 0 8px; color: #93A1A7; line-height: 1.4; }
+#hc-root .hc-presets { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
+#hc-root .hc-group { margin-top: 8px; }
+#hc-root .hc-group-title { font-weight: 650; color: #F2F5F5; margin-bottom: 3px; display: flex; justify-content: space-between; }
+#hc-root .hc-group-title button { color: #93A1A7; font-size: 10.5px; }
+#hc-root label { display: flex; gap: 7px; align-items: center; padding: 2px 0; cursor: pointer; }
+#hc-root label .hc-today { margin-left: auto; font-size: 9.5px; color: #6F7F86; font-family: var(--font-mono); }
+#hc-root input[type="checkbox"] { accent-color: #EA742E; }
 .composer-icons {
   display: inline-flex;
   align-items: center;
@@ -3131,6 +3179,7 @@ input[type="range"] {
     <div class="pb-brand"><span class="dot"></span>Kyubi design mockup</div>
     <div class="pb-group" id="pb-scenes"></div>
     <div class="pb-spacer"></div>
+    <button class="pb-btn" id="pb-hc" data-act="toggle-hc-panel" title="Choose which elements take the colour hashed from their account, room or space ID">Identity colours</button>
     <select class="pb-select" id="pb-theme" aria-label="Colour theme">
       <option value="dark">kyubi-dark</option>
       <option value="light">kyubi-light</option>
@@ -3163,6 +3212,7 @@ input[type="range"] {
     </div>
     <footer id="statusbar"></footer>
     <div id="overlay-root"></div>
+    <div id="hc-root"></div>
   </div>
 </div>
 <script>
@@ -3393,14 +3443,16 @@ const ACCOUNTS = [
   { id: 'alt', name: 'Sage', initials: 'SG', avatarKey: null, mxid: '@sage:home.example', hs: 'home.example', colorVar: '--acct-7', route: 'proxy-pool', status: 'paused', statusText: 'paused', unread: 0, mention: false, startMode: 'paused', msc4306: true, expectVpn: false, exclGroup: 'hs-home-1' },
 ];
 
-function acctAvatar(ac, size = 18) {
+function acctAvatar(ac, size = 18, hcKey = 'acctAvatar') {
   const rad = size >= 24 ? 6 : 4;
   const fs = size >= 24 ? 10.5 : (size >= 18 ? 8.8 : 8);
   const title = `${ac.name} (${ac.mxid})`;
   if (ac.avatarKey && AVATAR_SVGS[ac.avatarKey]) {
     return `<span class="acct-av is-pic" style="--acct-c:var(${ac.colorVar});width:${size}px;height:${size}px;border-radius:${rad}px;" title="${esc(title)}" aria-label="${esc(title)}">${AVATAR_SVGS[ac.avatarKey]}</span>`;
   }
-  return `<span class="acct-av" style="background:var(${ac.colorVar});width:${size}px;height:${size}px;border-radius:${rad}px;font-size:${fs}px;" title="${esc(title)} · default initials from display name" aria-label="${esc(title)}">${esc(ac.initials)}</span>`;
+  const hued = hcOn(hcKey) ? userColorFor(ac.mxid) : null;
+  const fill = hued ? `background:${hued.color};color:${hued.ink};` : `background:var(${ac.colorVar});`;
+  return `<span class="acct-av" style="${fill}width:${size}px;height:${size}px;border-radius:${rad}px;font-size:${fs}px;" title="${esc(title)} · default initials from display name" aria-label="${esc(title)}">${esc(ac.initials)}</span>`;
 }
 
 function initialsFromName(name) {
@@ -3410,18 +3462,18 @@ function initialsFromName(name) {
   return '?';
 }
 
-function spaceAvatar(sp, size = 28) {
+function spaceAvatar(sp, size = 28, hcKey = 'spaceAvatar') {
   const rad = size >= 26 ? 7 : (size >= 20 ? 5 : 4);
   const fs = size >= 26 ? 10.5 : (size >= 20 ? 9 : 8);
   const svg = SPACE_AVATAR_SVGS[sp.id];
   if (svg) {
     return `<span class="space-av" style="width:${size}px;height:${size}px;border-radius:${rad}px;" aria-hidden="true">${svg}</span>`;
   }
-  const uc = userColorFor(`!${sp.id}:${sp.acct}.example`);
+  const uc = hcOn(hcKey) ? userColorFor(spaceIdOf(sp)) : { color: 'var(--surface-raised)', ink: 'var(--text-muted)' };
   return `<span class="space-av" style="width:${size}px;height:${size}px;border-radius:${rad}px;background:${uc.color};color:${uc.ink};font-size:${fs}px;" aria-hidden="true">${esc(sp.mono || initialsFromName(sp.name))}</span>`;
 }
 
-function roomAvatar(r, size = 20) {
+function roomAvatar(r, size = 20, hcKey = 'roomListAvatar') {
   const isDm = r.kind === 'dm';
   const rad = isDm ? 999 : (size >= 24 ? 6 : (size >= 18 ? 5 : 4));
   const fs = size >= 24 ? 10 : (size >= 18 ? 8.8 : 7.8);
@@ -3437,7 +3489,7 @@ function roomAvatar(r, size = 20) {
   if (svg) {
     return `<span class="room-av" style="width:${size}px;height:${size}px;border-radius:${rad}px;" aria-hidden="true">${svg}</span>`;
   }
-  const uc = userColorFor(r.alias || `!${r.key}`);
+  const uc = hcOn(hcKey) ? userColorFor(roomIdOf(r)) : { color: 'var(--surface-raised)', ink: 'var(--text-muted)' };
   return `<span class="room-av" style="width:${size}px;height:${size}px;border-radius:${rad}px;background:${uc.color};color:${uc.ink};font-size:${fs}px;" aria-hidden="true">${esc(initialsFromName(r.name))}</span>`;
 }
 
@@ -3570,6 +3622,115 @@ function userColorFor(mxid) {
   }
   const color = pal.colors[bestIdx];
   return { color, ink: pickAvatarInk(color, pal.bg, pal.text), hue: target, idx: bestIdx };
+}
+
+/* --------------------------------------------------------------------------
+   IDENTITY COLOURS. Every element below can take the colour hashed from the
+   ID of what it names: an account's user ID, a room's ID, a space's ID. Each
+   is a toggle (the "Identity colours" control); `today` marks what the app
+   draws as of 2026-12-20 (D106: fallback avatars and timeline names).
+   -------------------------------------------------------------------------- */
+const HC_GROUPS = [
+  { title: 'Account rail', items: [
+    ['acctAvatar', 'Fallback avatar', false],
+    ['acctBorder', 'Border of a selected account', false],
+    ['acctUnderline', 'Line under a selected account', false],
+  ] },
+  { title: 'Space rail', items: [
+    ['spaceAvatar', 'Fallback avatar', true],
+    ['spaceBorder', 'Ring around a selected space', false],
+    ['spaceBar', 'Bar beside a selected space', false],
+  ] },
+  { title: 'Room list', items: [
+    ['roomListName', 'Room name', false],
+    ['roomListAvatar', 'Fallback avatar', true],
+    ['roomListBar', 'Bar beside the selected room', false],
+  ] },
+  { title: 'Tabs', items: [
+    ['tabName', 'Room name', false],
+    ['tabAvatar', 'Fallback avatar', true],
+    ['tabRule', 'Rule over the active tab', false],
+  ] },
+  { title: 'Room title bar', items: [
+    ['titleName', 'Room name', false],
+    ['titleAvatar', 'Fallback avatar', true],
+    ['titleBar', 'Bar at the left edge', false],
+  ] },
+  { title: 'Composer', items: [
+    ['composerAcctBar', "Left border (the account's)", false],
+    ['composerAcctAvatar', "Fallback avatar (the account's)", false],
+    ['composerAcctId', 'User ID in the label', false],
+    ['composerRoomAlias', "Room alias in the label (the room's)", false],
+  ] },
+  { title: 'Timeline', items: [
+    ['timelineNames', 'Display names', true],
+    ['timelineAvatars', 'Fallback avatars', true],
+    ['mentionPills', '@-mention pills', false],
+  ] },
+];
+
+function hcOn(key) { return !!(state.hc && state.hc[key]); }
+
+/* The mockup's rooms and spaces have no real IDs; these stand in for them. */
+function roomIdOf(r) {
+  const server = (r.alias || '').split(':')[1] || `${r.acct}.example`;
+  return `!${r.key.replace(/[^A-Za-z0-9]/g, '')}:${server}`;
+}
+function spaceIdOf(sp) { return `!${sp.id}:${sp.acct}.example`; }
+
+const MENTION_MXIDS = {};
+function mentionMxid(label) {
+  const local = label.replace(/^@/, '').toLowerCase();
+  if (!Object.keys(MENTION_MXIDS).length) {
+    ACCOUNTS.forEach(a => { MENTION_MXIDS[a.mxid.slice(1).split(':')[0].toLowerCase()] = a.mxid; });
+    Object.values(ROOMS).forEach(r => (r.messages || []).forEach(m => {
+      if (m.mxid) {
+        const lp = m.mxid.slice(1).split(':')[0].toLowerCase();
+        if (!MENTION_MXIDS[lp]) MENTION_MXIDS[lp] = m.mxid;
+      }
+    }));
+  }
+  return MENTION_MXIDS[local] || `@${local}:example`;
+}
+function colourMentions(html) {
+  if (!hcOn('mentionPills')) return html;
+  return String(html).replace(/<span class="mention-chip">(@[^<]+)<\/span>/g, (all, label) =>
+    `<span class="mention-chip hc" style="--chip-c:${userColorFor(mentionMxid(label)).color};">${label}</span>`);
+}
+
+function composerLabelHtml(t, room, ac) {
+  const raw = (room.encrypted ? t.sendEnc : t.sendUnenc)('\u0001', '\u0002');
+  const idStyle = hcOn('composerAcctId') ? ` style="color:${userColorFor(ac.mxid).color};"` : '';
+  const roomStyle = hcOn('composerRoomAlias') ? ` style="color:${userColorFor(roomIdOf(room)).color};"` : '';
+  return esc(raw)
+    .replace('\u0001', `<span class="cl-id"${idStyle}>${esc(ac.mxid)}</span>`)
+    .replace('\u0002', `<span class="cl-room"${roomStyle}>${esc(roomComposerTarget(room))}</span>`);
+}
+
+function renderHcPanel() {
+  const root = document.getElementById('hc-root');
+  const btn = document.getElementById('pb-hc');
+  if (btn) btn.classList.toggle('active', state.hcPanelOpen);
+  if (!state.hcPanelOpen) { root.innerHTML = ''; return; }
+  root.innerHTML = `
+    <div class="hc-panel" role="dialog" aria-label="Identity colours">
+      <h3>Identity colours</h3>
+      <p>Each element takes the colour hashed from the ID of what it names: an account's user ID, a room's or space's room ID. Unticked, it keeps today's colour. <span class="mono">today</span> marks what the app draws now.</p>
+      <div class="hc-presets">
+        <button class="btn btn-sm" data-act="hc-all">All on</button>
+        <button class="btn btn-sm" data-act="hc-today">As built today</button>
+        <button class="btn btn-sm" data-act="hc-none">All off</button>
+      </div>
+      ${HC_GROUPS.map((g, gi) => `
+        <div class="hc-group">
+          <div class="hc-group-title"><span>${esc(g.title)}</span><button data-act="hc-group" data-hc-group="${gi}">toggle all</button></div>
+          ${g.items.map(([k, label, today]) => `
+            <label><input type="checkbox" data-hc="${k}" ${hcOn(k) ? 'checked' : ''}> ${esc(label)}${today ? '<span class="hc-today">today</span>' : ''}</label>
+          `).join('')}
+        </div>
+      `).join('')}
+    </div>
+  `;
 }
 
 const SPACES = [
@@ -3748,6 +3909,8 @@ const SCENES = [
 
 const state = {
   scene: 'single',
+  hcPanelOpen: false,
+  hc: Object.fromEntries(HC_GROUPS.flatMap(g => g.items.map(([k]) => [k, true]))),
   theme: 'dark',
   style: 'flush',
   overlay: 'none',
@@ -4207,7 +4370,7 @@ function renderLeftDock() {
     const liveBg = !liveVis && pres.bgAccts.has(a.id);
     return `
       <button class="acct-chip ${browsing ? 'browsing' : ''} ${a.status === 'paused' ? 'paused' : ''}"
-        style="--acct-c: var(${a.colorVar});"
+        style="--acct-c: ${hcOn('acctBorder') ? userColorFor(a.mxid).color : `var(${a.colorVar})`}; --acct-line: ${hcOn('acctUnderline') ? userColorFor(a.mxid).color : `var(${a.colorVar})`};"
         data-acct-chip="${a.id}"
         title="${esc(a.name)} (${esc(a.mxid)}) · ${esc(a.statusText)} — click to browse, ctrl-click to multi-select">
         ${liveVis ? '<span class="acct-live-pip" title="Visible on screen"></span>' : ''}
@@ -4228,7 +4391,7 @@ function renderLeftDock() {
     const avSize = state.railMode === 'wide' ? 22 : 28;
     return `
       <button class="space-btn ${active ? 'active' : ''}"
-        style="--sp-c: var(${acct.colorVar});"
+        style="--sp-c: var(${acct.colorVar}); --sp-ring: ${hcOn('spaceBorder') ? userColorFor(spaceIdOf(sp)).color : `var(${acct.colorVar})`}; --sp-bar: ${hcOn('spaceBar') ? userColorFor(spaceIdOf(sp)).color : `var(${acct.colorVar})`};"
         data-space-btn="${spKey}"
         title="${esc(acct.name)}: ${esc(sp.name)} — click to browse, ctrl-click to multi-select">
         ${live ? '<span class="space-live-pip"></span>' : ''}
@@ -4320,9 +4483,10 @@ function renderLeftDock() {
           draggable="true"
           data-drag-room="${r.key}"
           data-open-room="${r.key}"
+          ${hcOn('roomListBar') ? `style="--row-c:${userColorFor(roomIdOf(r)).color};"` : ''}
           title="Click: preview tab · Double-click: kept tab · Drag onto any panel edge to split · v / s: split right / below">
-          ${roomAvatar(r, 20)}
-          <span class="room-name truncate">${esc(r.name)}</span>
+          ${roomAvatar(r, 20, 'roomListAvatar')}
+          <span class="room-name truncate"${hcOn('roomListName') ? ` style="color:${userColorFor(roomIdOf(r)).color};"` : ''}>${esc(r.name)}</span>
           ${!r.encrypted ? `<span class="room-unenc" title="Unencrypted room">${IC.unlock}</span>` : ''}
           ${showAv ? acctAvatar(ac, 15) : ''}
           ${hasTh ? `<button class="mini-act" style="border:0;background:transparent;width:15px;height:15px;" data-toggle-th="${r.key}" title="Toggle active threads">${thOpen ? IC.chevD : IC.chevR}</button>` : ''}
@@ -4481,11 +4645,16 @@ function renderMessagesHtml(msgs, t) {
       return `<div class="day-rule unread">${esc(t.newMsgs)}</div>`;
     }
     const picSvg = m.mxid === '@kai:work.example' ? AVATAR_SVGS.kai : (m.mxid === '@mira:home.example' ? AVATAR_SVGS.mira : (m.mxid === '@sora:onion.example' ? AVATAR_SVGS.sora : null));
-    const uc = userColorFor(m.mxid || m.sender);
-    const replyUc = m.replyTo && m.replyTo.mxid ? userColorFor(m.replyTo.mxid) : null;
+    const hued = userColorFor(m.mxid || m.sender);
+    const uc = {
+      color: hcOn('timelineNames') ? hued.color : 'var(--text)',
+      avBg: hcOn('timelineAvatars') ? hued.color : 'var(--surface-raised)',
+      avInk: hcOn('timelineAvatars') ? hued.ink : 'var(--text-muted)',
+    };
+    const replyUc = m.replyTo && m.replyTo.mxid && hcOn('timelineNames') ? userColorFor(m.replyTo.mxid) : null;
     return `
       <div class="msg-row ${m.own ? 'own' : ''} ${m.selected ? 'selected' : ''} ${m.mention ? 'mention' : ''}">
-        <span class="msg-avatar" style="background:${uc.color};color:${uc.ink};">${picSvg || esc(m.init)}</span>
+        <span class="msg-avatar" style="background:${uc.avBg};color:${uc.avInk};">${picSvg || esc(m.init)}</span>
         <div class="msg-content">
           <div class="msg-head">
             <span class="msg-sender" style="color:${uc.color};">${esc(m.sender)}</span>
@@ -4494,7 +4663,7 @@ function renderMessagesHtml(msgs, t) {
             ${m.status ? `<span class="msg-status">${esc(m.status)}</span>` : ''}
           </div>
           ${m.replyTo ? `<div class="reply-quote"><strong${replyUc ? ` style="color:${replyUc.color};"` : ''}>${esc(m.replyTo.who)}</strong><span class="truncate">${esc(m.replyTo.text)}</span></div>` : ''}
-          <div class="msg-body">${m.text}</div>
+          <div class="msg-body">${colourMentions(m.text)}</div>
           ${m.code ? `<pre class="code-block">${m.code}</pre>` : ''}
           ${m.threadBtn ? `
             <button class="thread-chip" data-open-thread="${m.threadBtn.id}">
@@ -4657,14 +4826,14 @@ function renderSplitWorkspace() {
               const rac = acctById(r.acct);
               return `
                 <div class="g-tab ${ti === g.activeIdx ? 'active' : ''} ${tb.preview ? 'preview' : ''}"
-                  style="--tab-c:var(${rac.colorVar});"
+                  style="--tab-c:var(${rac.colorVar});${hcOn('tabRule') ? `--tab-rule:${userColorFor(roomIdOf(r)).color};` : ''}"
                   draggable="true"
                   data-drag-tab="${g.id}:${ti}:${tb.key}"
                   data-focus-tab="${g.id}:${ti}"
                   data-keep-tab="${g.id}:${ti}"
                   title="${tb.preview ? 'Preview tab (italic) — double-click to keep, drag to move or split' : 'Kept tab — drag to move or split'}">
-                  ${roomAvatar(r, 16)}
-                  <span class="g-tab-title truncate">${esc(r.name)}</span>
+                  ${roomAvatar(r, 16, 'tabAvatar')}
+                  <span class="g-tab-title truncate"${hcOn('tabName') ? ` style="color:${userColorFor(roomIdOf(r)).color};"` : ''}>${esc(r.name)}</span>
                   ${g.tabs.some(x => ROOMS[x.key] && ROOMS[x.key].acct !== r.acct) ? acctAvatar(rac, 13) : ''}
                   ${tb.preview ? '<span style="font-size:9.5px;color:var(--text-muted);font-style:normal;">preview</span>' : ''}
                   <button class="g-tab-close" data-close-tab="${g.id}:${ti}" aria-label="Close tab">×</button>
@@ -4678,12 +4847,13 @@ function renderSplitWorkspace() {
         ` : ''}
         <div class="panel-header"
           draggable="true"
+          ${hcOn('titleBar') ? `style="--room-c:${userColorFor(roomIdOf(room)).color};"` : ''}
           data-drag-tab="${g.id}:${g.activeIdx}:${room.key}"
           title="${esc(ac.name)} (${esc(ac.mxid)}) · ${esc(room.alias || room.name)} — Drag header onto another panel's edge to split or move">
           <div class="ph-title-wrap">
-            ${roomAvatar(room, 24)}
+            ${roomAvatar(room, 24, 'titleAvatar')}
             ${isSplit && sp ? `<span class="ph-crumb">${esc(sp.name)} ›</span>` : ''}
-            <span class="ph-title ${activeTab.preview ? 'preview' : ''}">${esc(room.name)}</span>
+            <span class="ph-title ${activeTab.preview ? 'preview' : ''}"${hcOn('titleName') ? ` style="color:${userColorFor(roomIdOf(room)).color};"` : ''}>${esc(room.name)}</span>
             ${!isSplit ? `<span class="ph-sub">${esc(room.topic)}</span>` : ''}
           </div>
           ${activeTab.preview && !showTabs ? `<button class="btn btn-sm" data-promote-tab="${g.id}:${g.activeIdx}" title="Promote preview to kept tab (shift-p)">${IC.pin} Keep</button>` : ''}
@@ -4706,11 +4876,14 @@ function renderSplitWorkspace() {
               ${renderMessagesHtml(room.messages, t)}
             </div>
             <div class="composer-wrap">
-              <div class="composer-bar" data-cbar="${g.id}">
-                ${acctAvatar(ac, 20)}
+              <div class="composer-bar" data-cbar="${g.id}"${hcOn('composerAcctBar') ? ` style="--cmp-c:${userColorFor(ac.mxid).color};"` : ''}>
+                ${acctAvatar(ac, 20, 'composerAcctAvatar')}
                 <span style="color:${room.encrypted ? 'var(--success)' : 'var(--warning)'};display:inline-flex;">${room.encrypted ? IC.lock : IC.unlock}</span>
                 <span class="composer-sender-chip">${esc(ac.mxid)}</span>
-                <input class="composer-input" data-cinput="${g.id}:${room.key}" type="text" placeholder="${esc(ph)}" aria-label="${esc(ph)}">
+                <span class="cinput-wrap">
+                  <input class="composer-input" data-cinput="${g.id}:${room.key}" type="text" placeholder=" " aria-label="${esc(ph)}">
+                  <span class="composer-label" aria-hidden="true">${composerLabelHtml(t, room, ac)}</span>
+                </span>
                 <div class="composer-icons">
                   <button class="icon-btn" data-pb-scene="redact" title="Attach image &amp; open pre-send redaction editor">${IC.clip}</button>
                   <button class="icon-btn" title="Insert emoji">${IC.smile}</button>
@@ -6273,6 +6446,7 @@ function render() {
   renderBottomTasks();
   renderStatusbar();
   renderOverlays();
+  renderHcPanel();
 }
 
 function openRoomInTarget(roomKey, keepOpen) {
@@ -6681,6 +6855,17 @@ document.addEventListener('click', (e) => {
     render();
   }
   else if (act === 'toggle-g5') { state.g5Open = !state.g5Open; state.createJoinOpen = false; render(); }
+  else if (act === 'toggle-hc-panel') { state.hcPanelOpen = !state.hcPanelOpen; render(); }
+  else if (act === 'hc-all' || act === 'hc-none' || act === 'hc-today') {
+    HC_GROUPS.forEach(g => g.items.forEach(([k, , today]) => { state.hc[k] = act === 'hc-all' ? true : (act === 'hc-none' ? false : today); }));
+    render();
+  }
+  else if (act === 'hc-group') {
+    const g = HC_GROUPS[Number(el.dataset.hcGroup)];
+    const allOn = g.items.every(([k]) => state.hc[k]);
+    g.items.forEach(([k]) => { state.hc[k] = !allOn; });
+    render();
+  }
   else if (act === 'toggle-create-join') {
     state.createJoinOpen = !state.createJoinOpen;
     state.g5Open = false;
@@ -7067,6 +7252,7 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('change', (e) => {
+  if (e.target.dataset && e.target.dataset.hc) { state.hc[e.target.dataset.hc] = e.target.checked; render(); return; }
   if (e.target.id === 'pb-theme') { state.theme = e.target.value; if (state.style === 'iron98') state.style = 'flush'; render(); }
   else if (e.target.id === 'pb-style') { state.style = e.target.value; render(); }
   else if (e.target.id === 'pb-overlay') { state.overlay = e.target.value; render(); }
