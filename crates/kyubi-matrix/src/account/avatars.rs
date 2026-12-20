@@ -110,20 +110,21 @@ impl std::fmt::Debug for Face {
     }
 }
 
-/// The colour seed of a Matrix ID: a whole degree of the colour circle,
-/// from the first eight bytes of the ID's BLAKE3 hash. The colour depends on
-/// no more than the degree (UC-2). The seed's width is no privacy boundary
-/// (D120): it never leaves the process, going from the account's actor to
-/// the interface and into no log, snapshot or file, and all anyone outside
-/// sees of it is the colour drawn, one of the palette's few dozen whatever
-/// the seed's width. Public for
-/// the interface, which colours an @-mention's pill by the ID its link
-/// names (D116).
+/// The colour seed of a Matrix ID (UC-7): the hue, a whole degree of the
+/// colour circle from the first eight bytes of the ID's BLAKE3 hash, as D106
+/// made it, plus 360 times the hash's ninth byte, whose high and low four
+/// bits are levels of relative lightness and chroma. The seed's width is no
+/// privacy boundary (D120): it never leaves the process, going from the
+/// account's actor to the interface and into no log, snapshot or file, and
+/// all anyone outside sees of it is the colour drawn, one of the palette's
+/// few dozen whatever the seed's width. Public for the interface, which
+/// colours an @-mention's pill by the ID its link names (D116).
 pub fn seed(id: &str) -> u64 {
     let hash = blake3::hash(id.as_bytes());
+    let bytes = hash.as_bytes();
     let mut first = [0_u8; 8];
-    first.copy_from_slice(&hash.as_bytes()[..8]);
-    u64::from_le_bytes(first) % 360
+    first.copy_from_slice(&bytes[..8]);
+    u64::from_le_bytes(first) % 360 + 360 * u64::from(bytes[8])
 }
 
 /// The account's own profile.
@@ -673,7 +674,21 @@ mod tests {
     fn a_seed_is_the_same_for_one_id_and_not_for_another() {
         assert_eq!(seed("@ada:example.org"), seed("@ada:example.org"));
         assert_ne!(seed("@ada:example.org"), seed("@bob:example.org"));
-        assert!(seed("@ada:example.org") < 360);
+        assert!(seed("@ada:example.org") < 92_160);
+    }
+
+    /// UC-7: the hue is D106's, from the first eight bytes, and the levels
+    /// are the ninth byte, so a seed's remainder by 360 is the hue it had.
+    #[test]
+    fn a_seed_keeps_its_hue_and_takes_its_levels_from_the_ninth_byte() {
+        for id in ["@ada:example.org", "!room:example.org", "@bob:example.org"] {
+            let hash = blake3::hash(id.as_bytes());
+            let bytes = hash.as_bytes();
+            let mut first = [0_u8; 8];
+            first.copy_from_slice(&bytes[..8]);
+            assert_eq!(seed(id) % 360, u64::from_le_bytes(first) % 360);
+            assert_eq!(seed(id) / 360, u64::from(bytes[8]));
+        }
     }
 
     #[test]

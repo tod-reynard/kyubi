@@ -7,12 +7,14 @@
 //! each behind its own switch in `appearance.identity_colours`, and the
 //! colour of the focused panel's border, `appearance.focus_border`.
 //!
-//! Which colour a seed gets is the core's (`kyubi_core::theme::user_colour`,
-//! through [`Tokens::hashed`](crate::theme::Tokens::hashed)). What is here
-//! reads an element's switch and either passes the seed on or keeps the
-//! colour the theme gives the element.
+//! Which colour a seed gets is the core's (`kyubi_core::identity::identity_colour`,
+//! through [`Tokens::hashed`](crate::theme::Tokens::hashed)), and so is
+//! whether an element takes it (`element_paint`, UC-13) and which frame the
+//! focused group has (`focus_frame`, UC-12). What is here reads the switches
+//! and seeds, calls the core and draws its answer.
 
 use gpui::Hsla;
+use kyubi_core::identity::{Paint, element_paint};
 use kyubi_matrix::account::rows::RoomKey;
 use kyubi_settings::groups::{FocusBorder, IdentityColours};
 
@@ -235,9 +237,17 @@ impl Workspace {
     /// The identity colour `element` takes from `seed`, where its switch is
     /// on; none where it is off, and the element keeps the theme's colour.
     pub(super) fn identity(&self, element: Element, seed: u64) -> Option<Hsla> {
-        element
-            .on(&self.identity_colours)
-            .then(|| self.tokens.hashed(seed))
+        self.paint(element.on(&self.identity_colours), Some(seed))
+    }
+
+    /// The identity colour of `seed` where the core paints with it (UC-13:
+    /// the switch on and the seed known); none where the element keeps the
+    /// theme's colour.
+    fn paint(&self, on: bool, seed: Option<u64>) -> Option<Hsla> {
+        match element_paint(on, seed) {
+            Paint::Identity(seed) => Some(self.tokens.hashed(seed)),
+            Paint::Theme => None,
+        }
     }
 
     /// The colour seed of account `account`'s user ID: none until its own
@@ -250,7 +260,10 @@ impl Workspace {
     /// The identity colour `element` takes from account `account`, where
     /// its switch is on and its seed is known.
     pub(super) fn account_identity(&self, element: Element, account: usize) -> Option<Hsla> {
-        self.identity(element, self.account_seed(account)?)
+        self.paint(
+            element.on(&self.identity_colours),
+            self.account_seed(account),
+        )
     }
 
     /// The colour seed of `room`, as `account` lists it.
@@ -267,7 +280,10 @@ impl Workspace {
         account: usize,
         room: RoomKey,
     ) -> Option<Hsla> {
-        self.identity(element, self.room_seed(account, room)?)
+        self.paint(
+            element.on(&self.identity_colours),
+            self.room_seed(account, room),
+        )
     }
 
     /// The tile and the ink of a fallback avatar of `seed` drawn as
@@ -277,11 +293,10 @@ impl Workspace {
     /// as D106 built it.
     pub(super) fn fallback_tile(&self, element: Option<Element>, seed: u64) -> (Hsla, Hsla) {
         let t = &self.tokens;
-        match element {
-            Some(element) if !element.on(&self.identity_colours) => {
-                (t.surface_raised, t.text_muted)
-            }
-            _ => (t.hashed(seed), t.background),
+        let on = element.is_none_or(|element| element.on(&self.identity_colours));
+        match element_paint(on, Some(seed)) {
+            Paint::Identity(seed) => (t.hashed(seed), t.background),
+            Paint::Theme => (t.surface_raised, t.text_muted),
         }
     }
 }

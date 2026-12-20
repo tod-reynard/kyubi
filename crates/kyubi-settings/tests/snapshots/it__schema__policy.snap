@@ -79,6 +79,16 @@ expression: s
       ],
       "x-kyubi-safe-order": "subset"
     },
+    "appearance.expand_palette": {
+      "type": "boolean",
+      "title": "Expand palette",
+      "description": "Whether the theme's few identity colours grow to as many as it\nallows, so that fewer people, rooms and spaces share one. Off, the\ntheme's anchors are the whole palette.",
+      "markdownDescription": "Whether the theme's few identity colours grow to as many as it\nallows, so that fewer people, rooms and spaces share one. Off, the\ntheme's anchors are the whole palette.",
+      "default": true,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.focus_border": {
       "description": "The colour of the focused panel's border while the centre is split:\nthe colour of the room it shows, the theme's accent, or a neutral\ngrey.",
       "type": "string",
@@ -1269,6 +1279,16 @@ expression: s
     "appearance": {
       "type": "object",
       "properties": {
+        "expand_palette": {
+          "type": "boolean",
+          "title": "Expand palette",
+          "description": "Whether the theme's few identity colours grow to as many as it\nallows, so that fewer people, rooms and spaces share one. Off, the\ntheme's anchors are the whole palette.",
+          "markdownDescription": "Whether the theme's few identity colours grow to as many as it\nallows, so that fewer people, rooms and spaces share one. Off, the\ntheme's anchors are the whole palette.",
+          "default": true,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "focus_border": {
           "description": "The colour of the focused panel's border while the centre is split:\nthe colour of the room it shows, the theme's accent, or a neutral\ngrey.",
           "type": "string",

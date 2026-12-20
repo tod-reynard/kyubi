@@ -60,37 +60,30 @@ account_7 = "#E6B543"       # Ochre gold (>= 7.55:1)
 account_8 = "#9FA6FF"       # Periwinkle / slate (>= 6.40:1)
 
 [hashed]
-# 24 evenly-spaced hues (15° HSV steps, OKLCH-balanced) for hashed sender
-# names and the fallback avatars of people, rooms and spaces, by a seed hashed
-# from the Matrix ID (docs/ui-and-keyboard.md#hashed-colours, D106).
-# Every swatch meets >= 7.08:1 on `background`/`surface` and >= 5.45:1 across
-# all reading surfaces (`own_message`, `hover`, `selection`, `mention_highlight`).
-hashed_colors = [
+# The identity palette's anchors: eight hues 45 degrees apart, every third
+# of Suzuri's 24 `hashed_colors` (D116). The core grows the palette from
+# them, where `[hashed.expansion]` allows it and the user's
+# `appearance.expand_palette` is on, with colours near the anchors' OKLab
+# lightness and chroma at their hue, at least the anchors' contrast on each
+# surface, and at least `gap` apart (D117, D120).
+# Unexpanded, the anchors are the palette. A seed hashed from a Matrix ID or
+# room ID picks one (docs/ui-and-keyboard.md#hashed-colours).
+anchors = [
   "#ED8A8A", #   0° carmine rose
-  "#ED8D6D", #  15° vermilion coral
-  "#E3984D", #  30° terracotta
   "#C9A740", #  45° amber ochre
-  "#B2B24B", #  60° citrine gold
-  "#A0B858", #  75° olive chartreuse
   "#8FBA65", #  90° moss meadow
-  "#81BD6D", # 105° leaf green
-  "#77BF77", # 120° fern green
   "#6DC282", # 135° emerald pine
-  "#59C28D", # 150° jade sage
-  "#3FC4A3", # 165° mint viridian
   "#08C2C2", # 180° seafoam teal
-  "#37BAE6", # 195° glacier cyan
-  "#68B0F7", # 210° cerulean sky
   "#8CA7FA", # 225° azure cobalt
-  "#A0A0FA", # 240° periwinkle
-  "#B19BF2", # 255° iris indigo
   "#BE95E8", # 270° amethyst violet
-  "#CC90E0", # 285° wisteria purple
-  "#D68DD6", # 300° orchid plum
   "#DB8CC8", # 315° magenta berry
-  "#E68AB8", # 330° camellia pink
-  "#EB88A1", # 345° crimson blush
 ]
+
+[hashed.expansion]
+allowed = true        # The palette may grow from the anchors.
+lightness_band = 0.07 # OKLab lightness an added colour may lie from the anchors' at its hue.
+chroma_band = 0.05    # OKLab chroma likewise.
+gap = 0.04            # Least OKLab distance between an added colour and every other.
 
 [hints]
 hint_label_background = "#FDE6C4" # Warm mulberry cream hint tag

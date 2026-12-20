@@ -574,13 +574,14 @@ impl Workspace {
         };
         self.identity_colours = identity;
         self.focus_border = setting.focus_border;
+        let expand = setting.expand_palette;
         let setting = match setting.mode {
             kyubi_settings::groups::AppearanceMode::System => AppearanceMode::System,
             kyubi_settings::groups::AppearanceMode::Light => AppearanceMode::Light,
             kyubi_settings::groups::AppearanceMode::Dark => AppearanceMode::Dark,
         };
         self.mode = appearance::resolve(setting, os);
-        self.tokens = Tokens::for_mode(self.mode);
+        self.tokens = Tokens::with_expansion(self.mode, expand);
         crate::theme::apply_to_components(self.mode, window, cx);
         cx.notify();
     }

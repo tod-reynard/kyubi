@@ -131,11 +131,15 @@ applicable surfaces):
 | `hint_label_text` on `hint_label_background` | `15.09:1` | `15.02:1` | `16.61:1` | `17.50:1` |
 
 `[hashed].hashed_colors` (`[users].user_colors` until 2026-12-18, D106)
-defines 24 evenly spaced hues (15° HSV steps, OKLCH-balanced) hashed
+defined 24 evenly spaced hues (15° HSV steps, OKLCH-balanced) hashed
 deterministically from Matrix IDs, for people, rooms and spaces
-([ui-and-keyboard.md](../ui-and-keyboard.md#hashed-colours)). Fallback
-avatars pick whichever of `background` or `text` gives higher contrast
-over the swatch; the build draws them in `background`.
+([ui-and-keyboard.md](../ui-and-keyboard.md#hashed-colours)); the ratios
+above are those 24. Since 2026-12-20 (D116, D117, D120) a theme carries
+every third of them as `[hashed].anchors`, and the core grows its
+palette from them within `[hashed.expansion]`, holding each added colour
+to the anchors' contrast on each surface. Fallback avatars pick
+whichever of `background` or `text` gives higher contrast over the
+swatch; the build draws them in `background`.
 
 ## Typography and geometry
 

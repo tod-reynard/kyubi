@@ -68,7 +68,7 @@ pub enum FocusBorder {
 }
 
 /// # Appearance
-#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance", order = 100)]
 pub struct Appearance {
     /// Whether kyubi is light, dark, or follows the system.
@@ -80,6 +80,23 @@ pub struct Appearance {
     /// grey.
     #[setting(max_scope = "application", keywords = ["focus", "border", "frame", "colour"])]
     pub focus_border: FocusBorder,
+
+    /// Whether the theme's few identity colours grow to as many as it
+    /// allows, so that fewer people, rooms and spaces share one. Off, the
+    /// theme's anchors are the whole palette.
+    #[setting(max_scope = "application", keywords = ["identity", "palette", "colour", "expand"])]
+    pub expand_palette: bool,
+}
+
+impl Default for Appearance {
+    /// D117 and D120: the palette grows where the theme allows it.
+    fn default() -> Self {
+        Self {
+            mode: AppearanceMode::default(),
+            focus_border: FocusBorder::default(),
+            expand_palette: true,
+        }
+    }
 }
 
 /// # Identity colours
