@@ -47,10 +47,7 @@ pub mod which_key;
 pub mod widgets;
 pub mod workspace;
 
-use gpui::{
-    App, AppContext, Bounds, Window, WindowAppearance, WindowBounds, WindowHandle, WindowOptions,
-    px, size,
-};
+use gpui::{App, AppContext, Window, WindowAppearance, WindowHandle, WindowOptions};
 use gpui_component::{Root, TitleBar};
 use kyubi_core::appearance::{AppearanceMode, OsAppearance, ThemeMode};
 
@@ -105,6 +102,12 @@ pub enum WindowPresence {
 /// Opens the main window with a workspace in the classic default layout.
 /// Returns the window and its workspace.
 ///
+/// The windows' saved layouts are read first, on this thread, so that a
+/// `Shown` window opens in its profile's saved state and bounds with no
+/// jump (D121); the same read is restored once the accounts are listed.
+/// An automation window (`Background`, `Minimized`) keeps the default size
+/// and centring, and writes the saved geometry back as it was read.
+///
 /// # Errors
 ///
 /// When the platform cannot open a window.
@@ -112,11 +115,18 @@ pub fn open_main_window(
     cx: &mut App,
     presence: WindowPresence,
 ) -> anyhow::Result<(WindowHandle<Root>, gpui::Entity<Workspace>)> {
-    let bounds = Bounds::centered(None, size(px(1200.), px(780.)), cx);
+    let read = cx
+        .try_global::<accounts::AccountsGlobal>()
+        .map(|g| g.0.read_window_layouts());
+    let saved = read.as_ref().and_then(workspace::window_geometry::saved);
+    let tracks = presence == WindowPresence::Shown;
+    let (window_bounds, display_id) =
+        workspace::window_geometry::opening(saved.as_ref().filter(|_| tracks), cx);
     let mut workspace = None;
     let window = cx.open_window(
         WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_bounds: Some(window_bounds),
+            display_id,
             show: true,
             focus: presence == WindowPresence::Shown,
             // The window bar is kyubi's own (`workspace::chrome`).
@@ -132,8 +142,12 @@ pub fn open_main_window(
     )?;
     let workspace =
         workspace.ok_or_else(|| anyhow::anyhow!("the window opened without a workspace"))?;
-    // The registry's accounts, each started after its own delay.
-    workspace.update(cx, Workspace::restore_accounts);
+    // The registry's accounts, each started after its own delay, and the
+    // layout read above restored once they are listed.
+    workspace.update(cx, |ws, cx| {
+        ws.window_opened(saved, tracks);
+        ws.restore_accounts(read, cx);
+    });
     if presence == WindowPresence::Minimized {
         window.update(cx, |_, window, _| window.minimize_window())?;
     }

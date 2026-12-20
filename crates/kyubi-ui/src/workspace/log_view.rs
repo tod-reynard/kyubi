@@ -53,6 +53,7 @@ use kyubi_core::log_filter::{self, Level, Query};
 
 use super::status::StatusLine;
 use super::{PanelKind, Workspace, labels};
+use crate::a11y::Pressable as _;
 use crate::assets::MONO;
 use crate::logs::{FilterReloadGlobal, LogRingGlobal, Record, carries_value, outline};
 use crate::secret_clipboard;
@@ -1255,15 +1256,14 @@ impl Workspace {
             .aria_selected(chosen)
             .aria_position_in_set(at + 1)
             .aria_size_of_set(state.kept.len())
-            .accessibility_id(format!(
-                "kyubi.panel.{}.{p}.record.{seq}",
-                ViewKind::Log.name()
-            ))
             .on_a11y_action(
                 gpui::AccessibleAction::Click,
                 crate::a11y::select_handler(Some(p), action.boxed_clone()),
             )
-            .on_click(crate::a11y::click_handler(None, action))
+            .pressable(
+                format!("kyubi.panel.{}.{p}.record.{seq}", ViewKind::Log.name()),
+                crate::a11y::click_handler(None, action),
+            )
             .cursor_pointer()
             .w_full()
             .px(px(6.))

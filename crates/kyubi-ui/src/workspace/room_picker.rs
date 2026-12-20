@@ -18,6 +18,7 @@ use kyubi_core::appearance::ThemeMode;
 use kyubi_matrix::account::spaces::JoinedRoom;
 
 use super::Workspace;
+use crate::a11y::Pressable as _;
 use crate::accounts::Text;
 use crate::actions;
 use crate::palette::fold;
@@ -171,11 +172,13 @@ impl Render for RoomPicker {
                         .aria_selected(selected)
                         .aria_position_in_set(row + 1)
                         .aria_size_of_set(shown)
-                        .accessibility_id(format!("kyubi.room_picker.item.{}", room.room.0))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.selected = row;
-                            this.confirm(window, cx);
-                        }))
+                        .pressable(
+                            format!("kyubi.room_picker.item.{}", room.room.0),
+                            cx.listener(move |this, _, window, cx| {
+                                this.selected = row;
+                                this.confirm(window, cx);
+                            }),
+                        )
                         // The accessibility Click chooses it as enter does,
                         // without hit-testing the last frame (as the
                         // palette's entries do).

@@ -22,7 +22,12 @@
 //! a fold, a browse or a member list schedules a save; a restored browsing
 //! of an account gone, or of a space that is no tab, browses nothing of
 //! it; and another profile's account keeps its navigator out of the entry.
-//! Every identifier is synthetic.
+//! The window's size, place and state (D121): saved per profile, a
+//! minimized window saving what it had before, an old file without them
+//! still loading, a window opening where its profile saved it or centred
+//! on the main display when no display shows it, and an automation window
+//! keeping the default size and the saved geometry as read. Every
+//! identifier, size and place is synthetic.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -48,12 +53,15 @@ use proptest::prelude::*;
 use super::layouts::Preset;
 use super::session::{DEBOUNCE, FindAsk, FoundCounts, Restored};
 use super::session_file::{
-    self, AxisFile, ChildFile, Contexts, Extra, FilterFile, Id, LinksFile, Loaded, NavFile,
-    NodeFile, NodePath, PanelFile, PanelPath, ParseError, RegionFile, RegionName, RegionsFile,
-    SplitFile, TabsFile, TargetFile, VisibilityFile, WindowFile, WindowsFile, unavailable_facts,
+    self, AxisFile, ChildFile, Contexts, Extra, FilterFile, GeometryFile, Id, LinksFile, Loaded,
+    NavFile, NodeFile, NodePath, PanelFile, PanelPath, ParseError, RegionFile, RegionName,
+    RegionsFile, SplitFile, TabsFile, TargetFile, VisibilityFile, WindowFile, WindowStateFile,
+    WindowsFile, unavailable_facts,
 };
 use super::session_plan::{Held, Saving};
 use super::view_tests::workspace_of;
+use super::window_geometry;
+use super::window_place::Rect;
 use super::{PanelKind, Workspace};
 use crate::accounts::AccountsGlobal;
 use crate::views::ViewKind;
@@ -221,12 +229,24 @@ fn every_kind() -> WindowFile {
             browsed: true,
             space: Some(Id("!t:hs.test".to_owned())),
         }],
+        window: Some(GeometryFile {
+            state: WindowStateFile::Maximized,
+            x: -24,
+            y: 48,
+            width: 1111,
+            height: 777,
+            display: Some(DISPLAY.to_owned()),
+        }),
     }
 }
 
-/// Every view kind, the marks, the links and the focus history are
-/// written and read back as they were; the form is nested and names its
-/// marks by path; the plaintext holds the IDs, which `Debug` never shows.
+/// A synthetic display name.
+const DISPLAY: &str = "00000000-0000-4000-8000-0000000000d1";
+
+/// Every view kind, the marks, the links, the focus history and the
+/// window's geometry are written and read back as they were; the form is
+/// nested and names its marks by path; the plaintext holds the IDs and the
+/// geometry, which `Debug` never shows.
 #[test]
 fn every_view_kind_round_trips_through_the_file() {
     let file = WindowsFile {
@@ -246,13 +266,16 @@ fn every_view_kind_round_trips_through_the_file() {
         "\"members\":true",
         "\"folded\":[\"!s:hs.test\"]",
         "\"browsed\":true",
+        "\"window\":{\"state\":\"maximized\",\"x\":-24,\"y\":48,\"width\":1111,\"height\":777",
     ] {
         assert!(text.contains(key), "{key} in the file");
     }
     assert_eq!(session_file::parse(&bytes), Ok(file.clone()));
+    let debug = format!("{file:?}");
+    assert!(!debug.contains("hs.test"), "Debug shows no ID");
     assert!(
-        !format!("{file:?}").contains("hs.test"),
-        "Debug shows no ID"
+        !debug.contains("1111") && !debug.contains(DISPLAY),
+        "Debug shows no geometry"
     );
 }
 
@@ -619,6 +642,7 @@ fn window_file() -> impl Strategy<Value = WindowFile> {
                 focus,
                 mru,
                 navigator: Vec::new(),
+                window: None,
             },
         )
 }
@@ -1073,6 +1097,7 @@ fn what_cannot_be_shown_yet_is_kept_as_written(cx: &mut TestAppContext) {
         focus: NodePath(RegionName::Centre, vec![0]),
         mru: None,
         navigator: Vec::new(),
+        window: None,
     };
     let restored = workspace.update_in(cx, |ws, window_, cx| {
         ws.restore_window(&window, window_, cx)
@@ -1259,6 +1284,7 @@ fn window_of(groups: Vec<Vec<PanelFile>>) -> WindowFile {
         focus: NodePath(RegionName::Centre, vec![1]),
         mru: None,
         navigator: Vec::new(),
+        window: None,
     }
 }
 
@@ -1807,6 +1833,11 @@ fn wait_for(cx: &mut VisualTestContext, mut done: impl FnMut() -> bool) {
 /// window saves, and so does quitting.
 #[gpui::test]
 fn a_read_file_is_restored_set_aside_and_saved(cx: &mut TestAppContext) {
+    // The manager's writer answers from a tokio thread, which may wake a
+    // GPUI task while the test scheduler steps; GPUI's test scheduler
+    // allows that only once parking is (gpui-pre-scheduler 0.3.14
+    // `test_scheduler.rs`, `assert_correct_thread`).
+    cx.executor().allow_parking();
     let (a, b) = (AcctId::new_random(), AcctId::new_random());
     let (window, _) = saved_window(cx, a, b);
     let bytes = file_bytes(&window);
@@ -2755,4 +2786,326 @@ fn another_profiles_account_keeps_its_navigator_out(cx: &mut TestAppContext) {
     let navs = navs(&file.windows[0]);
     assert!(navs.iter().all(|n| n.account == a.to_string()));
     assert!(navs.iter().all(|n| !n.browsed));
+}
+
+/// A window geometry of `state` at `x`, `y`, `width` and `height`, on the
+/// synthetic display.
+fn geometry(state: WindowStateFile, x: i32, y: i32, width: u32, height: u32) -> GeometryFile {
+    GeometryFile {
+        state,
+        x,
+        y,
+        width,
+        height,
+        display: Some(DISPLAY.to_owned()),
+    }
+}
+
+/// GPUI's window bounds of `state` over the rectangle `x`, `y`, `width`,
+/// `height`.
+fn window_bounds(
+    state: WindowStateFile,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+) -> gpui::WindowBounds {
+    let bounds = window_geometry::bounds_of(Rect {
+        x,
+        y,
+        width,
+        height,
+    });
+    match state {
+        WindowStateFile::Windowed => gpui::WindowBounds::Windowed(bounds),
+        WindowStateFile::Maximized => gpui::WindowBounds::Maximized(bounds),
+        WindowStateFile::FullScreen => gpui::WindowBounds::Fullscreen(bounds),
+    }
+}
+
+/// The geometry of the entry of `profile` a save writes now.
+fn saved_geometry(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    profile: Option<&str>,
+) -> Option<GeometryFile> {
+    entry_named(&saved_entries(workspace, cx), profile).and_then(|w| w.window.clone())
+}
+
+/// A file written before D121 holds no window geometry: it parses and
+/// loads as written, a start reads no geometry from it, and its first save
+/// writes none until the window is seen; once seen, the window's state and
+/// bounds are written.
+#[gpui::test]
+fn an_old_file_without_the_window_still_loads(cx: &mut TestAppContext) {
+    let bytes = windows_bytes(vec![entry_of(None, "log")]);
+    let text = String::from_utf8(bytes.clone()).expect("utf-8");
+    assert!(!text.contains("\"window\""), "no geometry in the old form");
+    let read = WindowsRead::Read(bytes.clone().into());
+    assert_eq!(window_geometry::saved(&read), None);
+    let (workspace, cx) = workspace_of(cx, vec![]);
+    let restored = workspace.update_in(cx, |ws, window_, cx| {
+        ws.window_opened(None, true);
+        ws.layout_read(Some(read), window_, cx)
+    });
+    assert!(restored.is_some_and(Restored::as_written));
+    assert_eq!(saved_geometry(&workspace, cx, None), None);
+    workspace.update_in(cx, |ws, window_, cx| ws.see_window(window_, cx));
+    let seen = saved_geometry(&workspace, cx, None).expect("the window seen");
+    assert_eq!(seen.state, WindowStateFile::Windowed);
+    assert!(seen.width > 0 && seen.height > 0);
+    workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+}
+
+/// The window's state and bounds go into its own profile's entry (D121):
+/// a maximized window saves its state with the bounds it returns to; the
+/// other profile's geometry is written back as read; a minimized window
+/// saves the state it had before it was minimized; and after a switch the
+/// window's geometry is the other profile's, the first profile keeping
+/// what it last saved. A start reads its own profile's geometry alone.
+#[gpui::test]
+fn the_windows_state_and_bounds_are_saved_per_profile(cx: &mut TestAppContext) {
+    let work = WindowFile {
+        window: Some(geometry(WindowStateFile::Windowed, 2000, 40, 900, 700)),
+        ..entry_of(Some("work"), "features")
+    };
+    let bytes = windows_bytes(vec![entry_of(None, "log"), work.clone()]);
+    let (workspace, cx) = workspace_of(cx, vec![]);
+    workspace.update_in(cx, |ws, window_, cx| {
+        ws.window_opened(None, true);
+        let _restored = ws.layout_read(Some(WindowsRead::Read(bytes.into())), window_, cx);
+    });
+    let maximized = geometry(WindowStateFile::Maximized, 100, 50, 1000, 700);
+    workspace.update(cx, |ws, _| {
+        let seen = window_bounds(WindowStateFile::Maximized, 100, 50, 1000, 700);
+        ws.window_seen(
+            window_geometry::geometry_of(seen, Some(DISPLAY.to_owned())),
+            true,
+        );
+    });
+    assert_eq!(
+        saved_geometry(&workspace, cx, None),
+        Some(maximized.clone())
+    );
+    let entries = saved_entries(&workspace, cx);
+    assert_eq!(entry_named(&entries, Some("work")), Some(&work), "as read");
+
+    // Minimized: Windows reports the window windowed, far off screen.
+    workspace.update(cx, |ws, _| {
+        let seen = window_bounds(WindowStateFile::Windowed, -32000, -32000, 160, 28);
+        ws.window_seen(window_geometry::geometry_of(seen, None), false);
+    });
+    assert_eq!(
+        saved_geometry(&workspace, cx, None),
+        Some(maximized.clone()),
+        "the state before it was minimized"
+    );
+
+    // A full-screen window keeps the bounds it returns to.
+    workspace.update(cx, |ws, _| {
+        let seen = window_bounds(WindowStateFile::FullScreen, 120, 60, 1000, 700);
+        ws.window_seen(
+            window_geometry::geometry_of(seen, Some(DISPLAY.to_owned())),
+            true,
+        );
+    });
+    let full = geometry(WindowStateFile::FullScreen, 120, 60, 1000, 700);
+    assert_eq!(saved_geometry(&workspace, cx, None), Some(full.clone()));
+
+    // A switch: the window stays, and its geometry is the other
+    // profile's from now on.
+    let switched = workspace.update_in(cx, |ws, window_, cx| {
+        ws.switch_profile_now(Some("work".to_owned()), window_, cx)
+    });
+    assert!(switched.is_ok_and(|r| r.is_some()));
+    assert_eq!(
+        saved_geometry(&workspace, cx, Some("work")),
+        Some(full.clone())
+    );
+    assert_eq!(saved_geometry(&workspace, cx, None), Some(full.clone()));
+
+    // A start reads its own profile's geometry alone.
+    let both = windows_bytes(vec![
+        WindowFile {
+            window: Some(maximized.clone()),
+            ..entry_of(None, "log")
+        },
+        work,
+    ]);
+    assert_eq!(
+        window_geometry::saved(&WindowsRead::Read(both.into())),
+        Some(maximized)
+    );
+    workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+}
+
+/// Where the window opens (D121): at its saved bounds and state while a
+/// display shows enough of its bar; centred on the main display and
+/// shrunk to fit it when none does; at the default, centred, when nothing
+/// was saved or the saved size is too small to grab. The test platform has
+/// one display, 1920 by 1080 at the origin; two displays, and the main
+/// display being another than the first, are `window_place`'s unit tests.
+#[gpui::test]
+fn the_window_opens_where_its_profile_saved_it(cx: &mut TestAppContext) {
+    let default = cx
+        .update(|cx| gpui::Bounds::centered(None, gpui::size(gpui::px(1200.), gpui::px(780.)), cx));
+    let open = |cx: &mut TestAppContext, saved: Option<&GeometryFile>| {
+        cx.update(|cx| window_geometry::opening(saved, cx))
+    };
+    let (bounds, display) = open(cx, None);
+    assert_eq!(bounds, gpui::WindowBounds::Windowed(default));
+    assert_eq!(display, None);
+
+    let kept = geometry(WindowStateFile::Windowed, 100, 60, 1000, 700);
+    let (bounds, display) = open(cx, Some(&kept));
+    assert_eq!(
+        bounds,
+        window_bounds(WindowStateFile::Windowed, 100, 60, 1000, 700)
+    );
+    assert!(display.is_some(), "on the display that shows it");
+
+    let maximized = geometry(WindowStateFile::Maximized, 100, 60, 1000, 700);
+    assert_eq!(
+        open(cx, Some(&maximized)).0,
+        window_bounds(WindowStateFile::Maximized, 100, 60, 1000, 700)
+    );
+
+    // On a display that is gone, and wider than the one left: centred on
+    // the main display at its width.
+    let gone = geometry(WindowStateFile::Maximized, 5000, 100, 2500, 700);
+    assert_eq!(
+        open(cx, Some(&gone)).0,
+        window_bounds(WindowStateFile::Maximized, 0, 190, 1920, 700)
+    );
+    // Its bar above the display's top edge.
+    let above = geometry(WindowStateFile::Windowed, 300, -600, 800, 620);
+    assert_eq!(
+        open(cx, Some(&above)).0,
+        window_bounds(WindowStateFile::Windowed, 560, 230, 800, 620)
+    );
+
+    let tiny = geometry(WindowStateFile::Windowed, 100, 60, 20, 20);
+    assert_eq!(
+        open(cx, Some(&tiny)).0,
+        gpui::WindowBounds::Windowed(default)
+    );
+}
+
+/// The main window as a start opens it, through the manager (D121): a
+/// `Shown` window opens at its profile's saved bounds and saves a resize
+/// after the debounce; an automation window (`Background`) keeps the
+/// default size and centring, and writes the saved geometry back as it was
+/// read, never its own.
+#[gpui::test]
+fn a_shown_window_opens_where_it_was_and_an_automation_window_does_not(cx: &mut TestAppContext) {
+    // The writer's answers come from a tokio thread, as in
+    // `a_read_file_is_restored_set_aside_and_saved`.
+    cx.executor().allow_parking();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let temp = Temp::new();
+    let manager = temp.manager(&runtime);
+    let saved = geometry(WindowStateFile::Windowed, 100, 60, 1000, 700);
+    let bytes = windows_bytes(vec![WindowFile {
+        window: Some(saved.clone()),
+        ..entry_of(None, "log")
+    }]);
+    assert_eq!(
+        runtime.block_on(manager.save_window_layouts(bytes)),
+        Ok(true)
+    );
+    let global = Arc::clone(&manager);
+    cx.update(|cx| {
+        cx.set_global(AccountsGlobal(global));
+        crate::init(
+            cx,
+            crate::notify::Delivery::Withheld,
+            kyubi_settings::groups::KeymapPreset::default(),
+        );
+    });
+    let default = cx
+        .update(|cx| gpui::Bounds::centered(None, gpui::size(gpui::px(1200.), gpui::px(780.)), cx));
+    let bounds_now = |cx: &mut TestAppContext, window: gpui::WindowHandle<gpui_component::Root>| {
+        window
+            .update(cx, |_, window, _| window.window_bounds())
+            .expect("the window")
+    };
+
+    // An automation window.
+    let (window, workspace) = cx
+        .update(|cx| crate::open_main_window(cx, crate::WindowPresence::Background))
+        .expect("a window");
+    cx.run_until_parked();
+    assert_eq!(
+        bounds_now(cx, window),
+        gpui::WindowBounds::Windowed(default)
+    );
+    let geometry_now = window
+        .update(cx, |_, window_, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.see_window(window_, cx);
+                ws.session.geometry.clone()
+            })
+        })
+        .expect("the window");
+    assert_eq!(geometry_now, Some(saved.clone()), "the saved one, as read");
+    workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+    window
+        .update(cx, |_, window_, _| window_.remove_window())
+        .expect("closed");
+    cx.run_until_parked();
+
+    // A shown window.
+    let (window, workspace) = cx
+        .update(|cx| crate::open_main_window(cx, crate::WindowPresence::Shown))
+        .expect("a window");
+    cx.run_until_parked();
+    assert_eq!(
+        bounds_now(cx, window),
+        window_bounds(WindowStateFile::Windowed, 100, 60, 1000, 700)
+    );
+    // The registry of this test is not listed, so saving is turned on by
+    // hand, as a listed start turns it on.
+    workspace.update(cx, |ws, cx| {
+        ws.session.saving = Saving::On;
+        ws.session.timer = None;
+        cx.notify();
+    });
+    cx.simulate_window_resize(window.into(), gpui::size(gpui::px(900.), gpui::px(640.)));
+    assert!(
+        workspace.update(cx, |ws, _| ws.session.timer.is_some()),
+        "a resize schedules a save"
+    );
+    cx.executor().advance_clock(DEBOUNCE);
+    cx.run_until_parked();
+    let resized = geometry(WindowStateFile::Windowed, 100, 60, 900, 640);
+    let mut written = None;
+    for _ in 0..500 {
+        written = read_back(&runtime, &manager).and_then(|w| w.window);
+        if written.as_ref().is_some_and(|g| g.width == 900) {
+            break;
+        }
+        cx.run_until_parked();
+        std::thread::park_timeout(std::time::Duration::from_millis(10));
+    }
+    let written = written.expect("a save with the window");
+    assert_eq!(
+        (
+            written.state,
+            written.x,
+            written.y,
+            written.width,
+            written.height
+        ),
+        (
+            resized.state,
+            resized.x,
+            resized.y,
+            resized.width,
+            resized.height
+        )
+    );
+    workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
 }

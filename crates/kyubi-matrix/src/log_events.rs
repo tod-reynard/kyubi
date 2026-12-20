@@ -288,6 +288,11 @@ pub const LAYOUT_ACCOUNT_FOUND: &str = "layout.account_found";
 pub const LAYOUT_SAVE_PREPARED: &str = "layout.save_prepared";
 /// No save was made; `reason` is a written-out word.
 pub const LAYOUT_SAVE_SKIPPED: &str = "layout.save_skipped";
+/// The window opened in its profile's saved state (D121): `state` is
+/// `windowed`, `maximized` or `full_screen`, and `moved` whether no display
+/// showed enough of its saved bounds, so that it was centred on the main
+/// display. Never its bounds or its display.
+pub const LAYOUT_WINDOW_PLACED: &str = "layout.window_placed";
 /// The machine resumed or its network changed, and every running account
 /// was told to try its sync again soon (D107): `cause` is `resumed` or
 /// `network_changed`, `accounts` how many actors took the wake.
@@ -770,6 +775,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: LAYOUT_SAVE_SKIPPED,
         level: "info",
         fields: &[("reason", "string")],
+    },
+    EventDecl {
+        name: LAYOUT_WINDOW_PLACED,
+        level: "info",
+        fields: &[("state", "string"), ("moved", "boolean")],
     },
     EventDecl {
         name: ACCOUNTS_WOKEN,

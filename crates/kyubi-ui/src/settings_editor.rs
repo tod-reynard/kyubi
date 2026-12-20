@@ -46,6 +46,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::a11y::Pressable as _;
 use crate::accounts::Text;
 use crate::features::ModulesGlobal;
 use crate::settings::SettingsGlobal;
@@ -572,9 +573,10 @@ pub fn render(
             .aria_selected(target.selected)
             .accessibility_id(format!("kyubi.panel.settings.{p}.target.{word}"))
             .when_some(scope, |d, scope| {
-                d.on_a11y_action(
-                    gpui::AccessibleAction::Click,
-                    crate::a11y::select_handler(Some(p), Box::new(SetTarget { scope })),
+                d.selectable(
+                    format!("kyubi.panel.settings.{p}.target.{word}"),
+                    Some(p),
+                    Box::new(SetTarget { scope }),
                 )
             })
             .px_2()
@@ -623,15 +625,12 @@ pub fn render(
             .aria_position_in_set(i + 1)
             .aria_size_of_set(count)
             .when(selected, StatefulInteractiveElement::aria_active_descendant)
-            .accessibility_id(format!("kyubi.panel.settings.{p}.setting.{}", row.key))
-            .on_a11y_action(
-                gpui::AccessibleAction::Click,
-                crate::a11y::select_handler(
-                    Some(p),
-                    Box::new(Select {
-                        key: row.key.to_owned(),
-                    }),
-                ),
+            .selectable(
+                format!("kyubi.panel.settings.{p}.setting.{}", row.key),
+                Some(p),
+                Box::new(Select {
+                    key: row.key.to_owned(),
+                }),
             )
             .flex()
             .flex_col()

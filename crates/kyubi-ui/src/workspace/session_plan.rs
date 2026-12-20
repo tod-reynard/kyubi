@@ -336,13 +336,28 @@ pub(super) fn as_written(case: SessionCase, dropped_panels: usize, absent: usize
     case == SessionCase::AsWritten && dropped_panels == absent
 }
 
+/// What a save keeps of the window's geometry (D121) once it was read as
+/// `seen`, `before` being what it kept until then: what was seen, while
+/// the window `tracks` its geometry (it opened `Shown`) and is `visible`;
+/// otherwise what it kept. A minimized window is not visible, and what the
+/// platform reports of it then is not what it returns to, so it keeps the
+/// state it had before; an automation window never writes its own bounds
+/// over the saved ones.
+pub(super) fn window_seen<G>(tracks: bool, visible: bool, seen: G, before: Option<G>) -> Option<G> {
+    if tracks && visible {
+        Some(seen)
+    } else {
+        before
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use kyubi_core::layout::{PanelRole, SessionCase};
 
     use super::{
         AccountIs, Held, PanelIn, Plan, Revive, RoomView, Saving, SavingAction, SavingEvent,
-        as_written, classify, revive_plan, saving_step,
+        as_written, classify, revive_plan, saving_step, window_seen,
     };
     use crate::views::ViewKind;
 
@@ -541,5 +556,17 @@ mod tests {
         assert!(!as_written(SessionCase::AsWritten, 3, 2));
         assert!(!as_written(SessionCase::Merged, 0, 0));
         assert!(!as_written(SessionCase::Merged, 1, 1));
+    }
+
+    /// A shown window keeps what it sees; a minimized one, and a window
+    /// that does not track its geometry, keep what they had (D121).
+    #[test]
+    fn a_minimized_or_automation_window_keeps_its_geometry() {
+        assert_eq!(window_seen(true, true, 2, Some(1)), Some(2));
+        assert_eq!(window_seen(true, true, 2, None), Some(2));
+        assert_eq!(window_seen(true, false, 2, Some(1)), Some(1));
+        assert_eq!(window_seen(true, false, 2, None), None);
+        assert_eq!(window_seen(false, true, 2, Some(1)), Some(1));
+        assert_eq!(window_seen(false, true, 2, None), None);
     }
 }

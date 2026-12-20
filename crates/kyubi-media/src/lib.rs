@@ -42,6 +42,14 @@ mod parts;
 pub mod process;
 pub mod sniff;
 
+// `kyubi-ui`'s placement of a restored window (D121), built here for Kani
+// alone: it holds plain numbers only, and Kani cannot build `kyubi-ui`,
+// whose GPUI pulls in `backtrace`, which Kani's nightly rejects
+// (testing-and-automation.md §9). `kyubi-ui` builds and tests it as usual.
+#[cfg(kani)]
+#[path = "../../kyubi-ui/src/workspace/window_place.rs"]
+mod window_place;
+
 use vstd::prelude::*;
 
 verus! {

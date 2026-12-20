@@ -1206,7 +1206,15 @@ What M6 built is under Done. What is left of the rules in
       (`navigator_found`), when a restored browsing is still the user's,
       where the window's entry goes among the others
       (`OtherWindows::joined`) and which entry names a profile
-      (`names_profile`).
+      (`names_profile`). D121 added two more, landed as pure functions
+      with unit tests: `workspace::window_place::place`, which keeps a
+      saved window's bounds when a display shows enough of its title bar
+      and otherwise centres it on the main display, shrunk to fit (with
+      Kani harnesses that it lies within one display and is no larger
+      than it), and `session_plan::window_seen`, which keeps the earlier
+      geometry while the window is minimized or does not track its
+      geometry. Move both into `kyubi-core` under `verus!` with
+      `ensures` stating what the harnesses check.
 
 - [ ] Saved window layouts: a core edit that drops panels by LT-50's
       rules from a live workspace without recording them. A room its
@@ -2728,15 +2736,42 @@ What M6 built is under Done. What is left of the rules in
   hands every key-down event to `hint_narrow`. `keyboard.hint_alphabet`
   is a registered setting, read as code points. The snapshot lists the
   labels (`hints`), and the T1b test `hint_mode` in
-  `kyubi-e2e/tests/gui.rs` selects a row by its label. Left:
-  - targets beyond tab groups and rows: links and mentions inside a
-    message (their bounds are inside one text element), navigator
-    entries, reactions, link chips, buttons and the composer;
-  - an "open in a split" variant for `hint::StartSplit`, which now runs
-    the plain action, since neither a tab group nor a row has one. It
-    comes with the targets above that open (navigator entries, links),
-    which wait on the reading order of hint rows
-    ([Q263](docs/open-questions.md#for-the-user); M6 plan, 2026-12-13);
+  `kyubi-e2e/tests/gui.rs` selects a row by its label.
+
+  *Built 2026-12-20 ([D122](docs/architecture.md#decision-records)):*
+  `secondary-j` starts hint mode in every preset, text included; the
+  bare `f` and `shift-f` are the vim-like preset's alone, and
+  `keyboard.hint_alphabet` defaults to `asdfghjklqwertyuiop`. Every
+  element made pressable through `a11y::Pressable` (`a11y.rs`) is a
+  target: it sets the element's `accessibility_id` and click handler and
+  records its bounds and press in `a11y::Pressables` during prepaint, so
+  the space rail, the navigator's accounts, space tabs, rooms, subspace
+  folds and *On screen* rows, tabs and their close buttons, the title
+  bar's and panels' buttons, timeline and thread rows, reactions, links
+  and spoilers (the bounds of their first run of text), members, the
+  entries and buttons of the account manager, log, palette, room picker,
+  new-tab panel, space browser, verification panel, settings editor and
+  every dialog are labelled, as are the timeline and thread composers
+  and the navigator's and member list's filters. A completed label does
+  what a click does, focusing the target's panel first; a last letter
+  typed with `shift` runs the target's split variant, which a navigator
+  room has (`navigator::OpenRight`). The snapshot names targets by
+  `accessibility_id` (automation protocol 31). Tested by the view tests
+  in `workspace/hint_tests.rs` and `add_account_tests.rs`
+  (`a_forms_button_is_pressed_by_its_hint`), the keymap test
+  `secondary_j_starts_hint_mode_in_every_preset` and T1b `hint_mode`,
+  run on CI. Left:
+  - the other text fields: the palette's query, the room picker's and
+    new-tab panel's filters, the dialogs' and the account form's fields,
+    the settings editor's value and the log's filter are not targets
+    yet, since each needs its focus handle passed to
+    `a11y::field_target`;
+  - what an overlay covers (a dialog over a panel, the palette over the
+    centre) is still labelled, as GPUI offers no public way to ask
+    whether a hitbox is occluded;
+  - split variants beyond navigator rooms: a link or a mention that
+    opens a room could open it in a split, and *On screen* rows and tabs
+    could split their panel out;
   - which view pairs support a filter link: no pair of the views built
     yet. Read 2026-12-13 (M6 task 14B): the design's pairs have an
     account list drive a room list, a thread list or the notifications
@@ -2757,7 +2792,8 @@ What M6 built is under Done. What is left of the rules in
   49169513615, jobs gui-linux and gui-windows, inside
   `two_accounts_send_read_and_pool_keys_in_their_own_panels`.
 
-  Done when the targets above are labelled, with their split variants.
+  Done when the text fields above are targets, covered elements are not
+  labelled, and a filter-link pair exists or is dropped from the design.
 
 - [ ] Review what the M6 F5a run wrote where the design was silent
       (2026-12-05). Each is in the code and proposed in its document:
@@ -5625,7 +5661,11 @@ What M6 built is under Done. What is left of the rules in
       the test dispatcher, or the writer is faked, so that no tokio
       thread wakes a GPUI task. Done when the cause is shown and the
       test passes the 50-seed `just test-ui` on Windows and Linux three
-      times running.
+      times running. It failed again on `ci/d120` (run 50666927735); the
+      cause is now shown (check-ledger.md, its second entry), and the
+      test calls `allow_parking`, which GPUI's test scheduler requires
+      of a test whose tasks are woken from another thread. What remains
+      is the three 50-seed runs.
 
 - [ ] A random walk of the workspace (family W of
       [bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),

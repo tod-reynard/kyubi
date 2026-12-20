@@ -1,55 +1,59 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Hint mode ([ui-and-keyboard.md, Hint mode](../../../../docs/ui-and-keyboard.md#hint-mode)).
+//! Hint mode ([ui-and-keyboard.md, Hint mode](../../../../docs/ui-and-keyboard.md#hint-mode),
+//! [D122](../../../../docs/architecture.md#decision-records)).
 //!
-//! Every drawn target records its bounds during prepaint through
-//! [`Workspace::hint_target`], rounded to whole pixels. `f`
-//! (`hint::Start`) takes the targets of the last frame, and
+//! Every element made pressable through `crate::a11y::Pressable` records
+//! where it is drawn during prepaint, clipped to what the window shows, and
+//! so does every tab group through [`Workspace::group_target`].
+//! `secondary-j` (`hint::Start`) takes the targets of the last frame, and
 //! `kyubi_core::keys::hint_labels` labels them (KT-4 to KT-7). An overlay
 //! with the key context `HintMode` takes focus and hands every key-down
 //! event to `kyubi_core::keys::hint_narrow` with the letters typed so far
-//! (KT-8). A completed label runs its target's action, and a cancel puts
-//! focus back where it was. No shell code assigns or narrows a label.
+//! (KT-8). A completed label does what a click on its target does: a press
+//! inside a panel focuses that panel first, as the panel's own press does,
+//! and then the target's click handler runs. A label whose last letter was
+//! typed with `shift` runs the target's split instead, where it has one. A
+//! cancel puts focus back where it was. No shell code assigns or narrows a
+//! label.
 //!
 //! The labels are drawn from `keyboard.hint_alphabet` as the focused
 //! panel's scope resolves it: the profile of the account the panel is
 //! bound to (D37), or the window's for a panel bound to none.
-//!
-//! Targets so far: tab groups (focus) and timeline rows (select). Links
-//! and mentions inside a message, navigator entries, reactions and the
-//! composer are left (TODO.md, "Hint mode in the shell"), and with them
-//! `hint::StartSplit`'s "open in a split" variant, which neither a group
-//! nor a row has: it runs the plain action.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, Bounds, Context, FocusHandle, IntoElement, KeyDownEvent, ParentElement, Pixels,
-    Role, SharedString, Styled, Window, canvas, div, prelude::*,
+    AnyElement, Bounds, ClickEvent, Context, FocusHandle, IntoElement, KeyDownEvent,
+    KeyboardButton, KeyboardClickEvent, ParentElement, Pixels, Role, SharedString, Styled, Window,
+    canvas, div, point, prelude::*, px, size,
 };
 use kyubi_core::keys::{HintKey, HintLabel, HintState, HintTarget, hint_labels, hint_narrow};
 use kyubi_core::layout::{FilterPair, Link, NodeId, PanelId, SidebarEdit};
-use kyubi_matrix::account::rows::RowKey;
 
 use super::{Workspace, node_name};
+use crate::a11y::{Pressables, Pressed};
 use crate::snapshot::HintSnap;
 use crate::views::ViewKind;
 
-/// The alphabet when `keyboard.hint_alphabet` cannot be read.
-const DEFAULT_ALPHABET: &str = "asdfghjkl";
+/// The alphabet when `keyboard.hint_alphabet` cannot be read: the
+/// setting's default (D122).
+const DEFAULT_ALPHABET: &str = "asdfghjklqwertyuiop";
 
 /// Hint mode's actions (D25).
 pub mod actions {
     gpui::actions!(
         hint,
         [
-            /// Label every visible target; typing a label runs its action.
+            /// Label every visible element that can be pressed; typing a
+            /// label does what a click on it does, and finishing the label
+            /// with `shift` opens it in a split where it can be.
             Start,
             /// Show hints that open their target in a split: as
             /// `hint::Start`, but running a target's "open in a split"
-            /// variant where it has one.
+            /// variant where it has one, whatever the last letter.
             StartSplit,
         ]
     );
@@ -67,20 +71,21 @@ pub mod actions {
 }
 
 /// What a target does when its label is typed.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum HintAction {
     /// Focus a tab group.
     Group(NodeId),
-    /// Select a row of a timeline panel.
-    Row(PanelId, RowKey),
+    /// Press an element, as a click on it does.
+    Press(Pressed),
 }
 
 impl HintAction {
-    /// The target as the snapshot names it: no Matrix identifier.
-    fn reference(self) -> String {
+    /// The target as the snapshot names it, its `accessibility_id`: no
+    /// Matrix identifier (D25).
+    fn reference(&self) -> String {
         match self {
-            Self::Group(group) => format!("group:{}", node_name(group)),
-            Self::Row(panel, row) => format!("row:{}:msg:{}", panel.raw(), row.0),
+            Self::Group(group) => format!("kyubi.group.{}", node_name(*group)),
+            Self::Press(pressed) => pressed.id.to_string(),
         }
     }
 }
@@ -99,27 +104,36 @@ struct Active {
     mode: Mode,
     targets: Vec<(HintAction, Bounds<Pixels>)>,
     labels: Vec<HintLabel>,
+    alphabet: Vec<u32>,
     typed: Vec<u32>,
     remaining: Vec<usize>,
     back: Option<FocusHandle>,
 }
 
-/// The targets of one frame, as prepaint records them.
-type Seen = Rc<RefCell<Vec<(HintAction, Bounds<Pixels>)>>>;
+/// The tab groups, the panels and the member sidebars of one frame, as
+/// prepaint records them.
+#[derive(Default)]
+struct Frame {
+    groups: Vec<(NodeId, Bounds<Pixels>)>,
+    panels: Vec<(PanelId, Bounds<Pixels>)>,
+    sidebars: Vec<(u64, Bounds<Pixels>)>,
+}
 
 /// Hint mode's state in the workspace.
 #[derive(Default)]
 pub(super) struct HintUi {
-    /// The targets drawn in the last frame, as prepaint recorded them.
-    seen: Seen,
+    /// The tab groups and panels drawn in the last frame, as prepaint
+    /// recorded them. The other targets are `crate::a11y::Pressables`'.
+    seen: Rc<RefCell<Frame>>,
     active: Option<Active>,
     focus: Option<FocusHandle>,
 }
 
 impl HintUi {
     /// Forgets the last frame's targets; this frame records its own.
-    pub(super) fn begin_frame(&self) {
-        self.seen.borrow_mut().clear();
+    pub(super) fn begin_frame(&self, window: &Window, cx: &mut gpui::App) {
+        *self.seen.borrow_mut() = Frame::default();
+        Pressables::begin_frame(window, cx);
     }
 
     /// The labels on screen, for the snapshot.
@@ -159,30 +173,89 @@ fn whole(value: Pixels) -> i64 {
     i64::from(pixels)
 }
 
-/// The key a key-down event is to hint mode, if it is one.
-fn hint_key(event: &KeyDownEvent) -> Option<HintKey> {
+/// Where a tab group's label goes among every other target: a line's height
+/// at the middle of the group, so that the group's tall extent neither
+/// takes the place of its first tab's label nor joins every row beside it
+/// into one row of reading order (KT-19).
+fn group_spot(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+    let middle = bounds.center();
+    Bounds::new(point(middle.x, middle.y - px(8.)), size(px(16.), px(16.)))
+}
+
+/// The area of `bounds`, to find the innermost of the panels a point is in.
+fn area(bounds: &Bounds<Pixels>) -> f32 {
+    f32::from(bounds.size.width) * f32::from(bounds.size.height)
+}
+
+/// The key a key-down event is to hint mode, if it is one, and whether it
+/// came with `shift`. A letter matches the alphabet without regard to case
+/// (D122): one the alphabet does not hold as typed is taken in lower case.
+/// A chord with `ctrl`, `alt`, `cmd` or `fn` is no key of hint mode's.
+fn hint_key(event: &KeyDownEvent, alphabet: &[u32]) -> Option<(HintKey, bool)> {
     let stroke = &event.keystroke;
-    match stroke.key.as_str() {
-        "escape" => Some(HintKey::Escape),
-        "backspace" => Some(HintKey::Backspace),
+    let held = &stroke.modifiers;
+    if held.control || held.alt || held.platform || held.function {
+        return None;
+    }
+    let key = match stroke.key.as_str() {
+        "escape" => HintKey::Escape,
+        "backspace" => HintKey::Backspace,
         _ => {
             let typed = stroke.key_char.as_deref().unwrap_or(stroke.key.as_str());
             let mut chars = typed.chars();
-            match (chars.next(), chars.next()) {
-                (Some(c), None) => Some(HintKey::Letter(u32::from(c))),
-                _ => None,
-            }
+            let (Some(c), None) = (chars.next(), chars.next()) else {
+                return None;
+            };
+            let as_typed = u32::from(c);
+            let mut lower = c.to_lowercase();
+            let letter = match (lower.next(), lower.next()) {
+                (Some(small), None) if !alphabet.contains(&as_typed) => u32::from(small),
+                _ => as_typed,
+            };
+            HintKey::Letter(letter)
         }
-    }
+    };
+    Some((key, held.shift))
 }
 
 impl Workspace {
-    /// An invisible element that records `action`'s bounds during prepaint.
-    /// Its parent must be `relative`.
-    pub(super) fn hint_target(&self, action: HintAction) -> impl IntoElement {
+    /// An invisible element that records group `group`'s bounds during
+    /// prepaint. Its parent is the group's own box.
+    pub(super) fn group_target(&self, group: NodeId) -> impl IntoElement {
         let seen = Rc::clone(&self.hints.seen);
         canvas(
-            move |bounds, _window, _cx| seen.borrow_mut().push((action, bounds)),
+            move |bounds, _window, _cx| seen.borrow_mut().groups.push((group, bounds)),
+            |_bounds, (), _window, _cx| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+
+    /// An invisible element that records panel `panel`'s bounds during
+    /// prepaint, so that a completed hint inside it focuses it as a press
+    /// there does. Its parent is the panel's own box.
+    pub(super) fn panel_area(&self, panel: PanelId) -> impl IntoElement {
+        let seen = Rc::clone(&self.hints.seen);
+        canvas(
+            move |bounds, _window, _cx| seen.borrow_mut().panels.push((panel, bounds)),
+            |_bounds, (), _window, _cx| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+
+    /// An invisible element that records the bounds of timeline panel
+    /// `panel`'s member sidebar during prepaint, so that a completed hint
+    /// inside it gives the sidebar the panel's keys, as a press there does.
+    /// Its parent is the sidebar's own box.
+    pub(super) fn sidebar_area(&self, panel: u64) -> impl IntoElement {
+        let seen = Rc::clone(&self.hints.seen);
+        canvas(
+            move |bounds, _window, _cx| seen.borrow_mut().sidebars.push((panel, bounds)),
             |_bounds, (), _window, _cx| {},
         )
         .absolute()
@@ -221,25 +294,40 @@ impl Workspace {
             .collect()
     }
 
+    /// The targets a start in `mode` labels, from the last frame: the tab
+    /// groups, and for `hint::Start` and `hint::StartSplit` every element
+    /// that can be pressed too.
+    fn hint_targets(
+        &self,
+        mode: Mode,
+        window: &Window,
+        cx: &gpui::App,
+    ) -> Vec<(HintAction, Bounds<Pixels>)> {
+        // No link names the navigator's sidebar (D94), so it is no target.
+        let sidebar = self.layout.sidebar(ViewKind::Navigator.key());
+        let groups = self.hints.seen.borrow().groups.clone();
+        let groups = groups.into_iter().filter(|(group, _)| match mode {
+            Mode::All | Mode::Split | Mode::Filter => true,
+            Mode::Target => Some(*group) != sidebar,
+        });
+        match mode {
+            Mode::Target | Mode::Filter => groups
+                .map(|(group, bounds)| (HintAction::Group(group), bounds))
+                .collect(),
+            Mode::All | Mode::Split => groups
+                .map(|(group, bounds)| (HintAction::Group(group), group_spot(bounds)))
+                .chain(Pressables::drawn(window, cx).into_iter().map(|pressed| {
+                    let bounds = pressed.bounds;
+                    (HintAction::Press(pressed), bounds)
+                }))
+                .collect(),
+        }
+    }
+
     /// `hint::Start`, `hint::StartSplit`, `link::SetTarget` and
     /// `link::ToggleFilter`: labels the last frame's targets.
     fn start_hints(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<'_, Self>) {
-        // No link names the navigator's sidebar (D94), so it is no target.
-        let sidebar = self.layout.sidebar(ViewKind::Navigator.key());
-        let targets: Vec<(HintAction, Bounds<Pixels>)> = self
-            .hints
-            .seen
-            .borrow()
-            .iter()
-            .filter(|(action, _)| match mode {
-                Mode::All | Mode::Split => true,
-                Mode::Target => {
-                    matches!(action, HintAction::Group(group) if Some(*group) != sidebar)
-                }
-                Mode::Filter => matches!(action, HintAction::Group(_)),
-            })
-            .copied()
-            .collect();
+        let targets = self.hint_targets(mode, window, cx);
         let places: Vec<HintTarget> = targets
             .iter()
             .enumerate()
@@ -275,6 +363,7 @@ impl Workspace {
             mode,
             targets,
             labels,
+            alphabet,
             typed: Vec::new(),
             remaining,
             back,
@@ -296,10 +385,10 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         cx.stop_propagation();
-        let Some(key) = hint_key(event) else {
+        let Some(active) = self.hints.active.as_mut() else {
             return;
         };
-        let Some(active) = self.hints.active.as_mut() else {
+        let Some((key, shift)) = hint_key(event, &active.alphabet) else {
             return;
         };
         match hint_narrow(&active.labels, &active.typed, key) {
@@ -312,12 +401,19 @@ impl Workspace {
                 let Some(active) = self.hints.active.take() else {
                     return;
                 };
+                // Focus goes back where hint mode began, as if it had not
+                // run, before the target acts: the overlay that had it is
+                // not drawn again.
+                if let Some(back) = &active.back {
+                    window.focus(back, cx);
+                }
                 let chosen = usize::try_from(target)
                     .ok()
                     .and_then(|at| active.targets.get(at))
-                    .map(|(action, _)| *action);
+                    .map(|(action, _)| action.clone());
                 if let Some(action) = chosen {
-                    self.run_hint(active.mode, action, window, cx);
+                    let split = shift || active.mode == Mode::Split;
+                    self.run_hint(active.mode, action, split, window, cx);
                 }
                 cx.notify();
             }
@@ -330,11 +426,13 @@ impl Workspace {
         }
     }
 
-    /// Carries out a completed label.
+    /// Carries out a completed label; `split` runs a pressed target's
+    /// split where it has one.
     fn run_hint(
         &mut self,
         mode: Mode,
         action: HintAction,
+        split: bool,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
@@ -342,11 +440,8 @@ impl Workspace {
             (Mode::All | Mode::Split, HintAction::Group(group)) => {
                 self.edit(window, cx, |l| l.focus_group(group));
             }
-            (Mode::All | Mode::Split, HintAction::Row(panel, row)) => {
-                if let Some(group) = self.layout.group_of(panel) {
-                    self.edit(window, cx, |l| l.focus_group(group));
-                }
-                let _selected = self.select_key(panel, row, cx);
+            (Mode::All | Mode::Split, HintAction::Press(pressed)) => {
+                self.press(&pressed, split, window, cx);
             }
             (Mode::Target, HintAction::Group(group)) => {
                 let from = self.layout.focused_panel();
@@ -378,7 +473,66 @@ impl Workspace {
                     self.edit(window, cx, |l| l.link(link, FilterPair::Unsupported));
                 }
             }
-            (Mode::Target | Mode::Filter, HintAction::Row(..)) => {}
+            (Mode::Target | Mode::Filter, HintAction::Press(_)) => {}
+        }
+    }
+
+    /// Presses `pressed` as a click does: a press inside a panel first
+    /// focuses that panel, as the panel's own handler of a press does
+    /// (`render_panel`), and gives it the focus GPUI gives a pressed
+    /// panel; then the element's click handler runs, or its split.
+    fn press(
+        &mut self,
+        pressed: &Pressed,
+        split: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let at = pressed.bounds.origin;
+        let (panel, sidebar) = {
+            let seen = self.hints.seen.borrow();
+            let panel = seen
+                .panels
+                .iter()
+                .filter(|(_, bounds)| bounds.contains(&at))
+                .min_by(|(_, a), (_, b)| area(a).total_cmp(&area(b)))
+                .map(|(panel, _)| *panel);
+            let sidebar = seen
+                .sidebars
+                .iter()
+                .find(|(p, bounds)| {
+                    Some(*p) == panel.map(|panel| panel.raw()) && bounds.contains(&at)
+                })
+                .map(|(p, _)| *p);
+            (panel, sidebar)
+        };
+        if let Some(panel) = panel {
+            if self.layout.focused_panel() != panel {
+                self.activate_panel(panel.raw(), window, cx);
+            }
+            // GPUI focuses what is pressed: the member sidebar, which takes
+            // the panel's keys then (`render_member_sidebar`), or else the
+            // panel.
+            let focus = match sidebar {
+                Some(p) => {
+                    self.activate_sidebar(p, true);
+                    self.active_sidebar(p).cloned()
+                }
+                None => None,
+            };
+            let focus = focus.unwrap_or_else(|| self.handle_for(panel, cx));
+            window.focus(&focus, cx);
+            cx.defer_in(window, move |this, w, cx| this.after_press(panel, w, cx));
+        }
+        if let Some(split) = pressed.split.clone().filter(|_| split) {
+            window.defer(cx, move |window, cx| split(window, cx));
+        } else {
+            let press = Rc::clone(&pressed.press);
+            let event = ClickEvent::Keyboard(KeyboardClickEvent {
+                button: KeyboardButton::Enter,
+                bounds: pressed.bounds,
+            });
+            window.defer(cx, move |window, cx| press(&event, window, cx));
         }
     }
 
@@ -407,8 +561,8 @@ impl Workspace {
                         .child(crate::paint::overlay_mark())
                         .left(bounds.origin.x)
                         .top(bounds.origin.y)
-                        .px(gpui::px(4.))
-                        .rounded(gpui::px(3.))
+                        .px(px(4.))
+                        .rounded(px(3.))
                         .bg(t.hint_label_background)
                         .text_color(t.hint_label_text)
                         .font_family(crate::assets::MONO)

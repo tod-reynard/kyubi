@@ -1100,9 +1100,10 @@ nested, not an arena, so files are readable:
 *Built, 2026-12-18, the per-window session (D110), reworked the same day
 after its shell review (D90), and again on 2026-12-19 after the
 re-review; one entry per profile, with each timeline's member list and
-each account's navigator, built 2026-12-20 (D118).* The file form is
-`kyubi-ui`'s `workspace::session_file`. Which panel is shown, kept,
-waits or is dropped, and when saving is on, are plain functions in
+each account's navigator, built 2026-12-20 (D118); the window's size,
+place and state, built 2026-12-20 (D121).* The file form is `kyubi-ui`'s
+`workspace::session_file`. Which panel is shown, kept, waits or is
+dropped, and when saving is on, are plain functions in
 `workspace::session_plan`, tested on their own until they move into the
 core ([TODO.md](../TODO.md), "Saved window layouts"). The sealed file,
 its rejected copies, its one writer and the actor commands that turn
@@ -1243,6 +1244,39 @@ differs from the above:
   same turn, so no save, the one at quit included, lands before the
   set-aside; if the set-aside fails, the writer refuses every later
   write and saving stops for the run.
+- **The window's size, place and state** (D121). Each profile's entry
+  holds `"window"`: `"state"` (`windowed`, `maximized` or
+  `full_screen`), `"x"`, `"y"`, `"width"` and `"height"`, the bounds the
+  window returns to when it is no longer maximized or full screen, in
+  logical pixels as GPUI reports them (across all displays on Windows
+  and Linux, relative to the window's display on macOS), and
+  `"display"`, the uuid the system gives the display it was on, left out
+  when there is none. A file without `"window"` loads as before and the
+  window opens at the default size, centred. Moving, resizing,
+  maximizing or going full screen schedules the save as an edit does;
+  the window's bounds are read only when that save runs, when the window
+  closes and at quit, and only while the window is visible, so a
+  minimized window (which GPUI on Windows reports at its minimized place
+  before it reports it hidden) saves the state and bounds it had before.
+  The entry is read before the window opens, in the same read that
+  restores the layout, and the window opens in its saved state, at its
+  saved bounds, on its saved display, so it does not jump after it
+  appears. The bounds are kept while a current display shows at least
+  120 by 36 pixels of the window bar: the saved display if it does, else
+  the one holding the window's centre, else the one showing the most of
+  the bar. Otherwise the window is centred on the main display at its
+  saved size shrunk to fit that display, and the log says so
+  (`LAYOUT_WINDOW_PLACED`, with the state and whether it was moved,
+  never a coordinate or a display). Saved bounds smaller than that strip
+  open at the default. These rules are the pure function
+  `workspace::window_place::place`, with Kani harnesses, until it moves
+  into the core ([TODO.md](../TODO.md), "Saved window layouts"). A
+  window opened by automation hidden or minimized
+  (`WindowPresence::Background` or `Minimized`) opens at the default
+  size and place and writes back the geometry it read, so it never
+  replaces a shown window's. A profile switch leaves a shown window
+  where it is: the next save writes its geometry into the new profile's
+  entry, and the old profile's entry keeps the geometry last read.
 - **No restore and no saving.** When the registry could not be listed or
   was set aside at start, when the accounts were already listed once in
   this run (a second listing gives no answer), or the file could not be
@@ -1705,8 +1739,8 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `:` | `palette::Open` | yes |
 | `secondary-k` | `switcher::Open` (quick switcher) | |
 | `space space` | `switcher::Open` | yes |
-| `f` | `hint::Start` (activate target) | yes |
-| `shift-f` | `hint::StartSplit` (open target in a new split) | yes |
+| `secondary-j` | `hint::Start`: label every element on screen that can be pressed and every tab group; a label does what a click on its target does, and one finished with `shift` opens its target in a split where it can be ([Hint mode](#hint-mode), D122) | |
+| `f` / `shift-f` | the vim-like preset alone: `hint::Start` / `hint::StartSplit` (every label opens its target in a split where it can be); `standard` and `kyubi` reach `hint::StartSplit` from the palette | yes |
 | `?` | `help::Bindings` (all bindings for the focused context) | yes |
 | `secondary-,` | `workspace::OpenSettings`, the settings editor for the focused panel's context ([SettingsEditor](#settingseditor)) | |
 | `space o r` / `o s` / `o k` / `o a` | open the navigator (D38; the room list before M3) / settings / keymap editor / account manager; an open one is focused, so `space o r` is the way to reach the navigator wherever it is | yes |
@@ -2068,11 +2102,11 @@ before, `j`/`k` select, `v` starts a range, `y` and `shift-y` copy,
 `enter` shows the fields, `h`/`l` move among them, `r` reveals the
 values of the one under the cursor and `shift-r` hides them all, and
 `shift-l` opens the session's `log.filter` (`LogSessionFilter > Input`),
-`shift-x` resetting it. `f` and `shift-f` stay hint mode's. The rows are
-a `uniform_list` (`kyubi.panel.log.<p>.list`) whose items are labelled
-with the outline alone; a revealed value is drawn as text with no role,
-so neither the accessibility tree nor the snapshot's `log` model
-(protocol 29) holds it.
+`shift-x` resetting it. In the vim-like preset `f` and `shift-f` stay
+hint mode's. The rows are a `uniform_list` (`kyubi.panel.log.<p>.list`)
+whose items are labelled with the outline alone; a revealed value is
+drawn as text with no role, so neither the accessibility tree nor the
+snapshot's `log` model (protocol 29) holds it.
 
 #### RoomList
 
@@ -2661,6 +2695,7 @@ it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 | `secondary-shift-1` … `secondary-shift-9` | everywhere, text too | bring that tab of the focused group forward (`tab_group::ActivateTab {tab}`) |
 | `secondary-t` | everywhere, text too | open a new-tab panel after the focused group's active tab (`workspace::NewTab`, D104, D112) |
 | `secondary-w` | everywhere, text too | close the panel (`tab_group::Close`) |
+| `secondary-j` | everywhere, text too, and in hint mode, which starts again | hint mode over every element that can be pressed (`hint::Start`, [D122](architecture.md#decision-records)); a label finished with `shift` opens its target in a split where it can be |
 | `ctrl-tab` / `ctrl-shift-tab` | in a group | the next / previous tab |
 | `alt-left` / `alt-right` | outside text | back / forward through the panels that had focus (`workspace::JumpBack`, `JumpForward`) |
 | `enter` | a selected message | reply |
@@ -2724,8 +2759,10 @@ Bound with it in the other presets too, where their keys are free:
 selected message's text, `timeline::CopyText`), `1` to `9` on a message
 (add or take back that reaction, `timeline::ToggleNthReaction`), and in
 the vim-like preset `ctrl-o` and `ctrl-i` for the jump list. The bare
-`:` for the palette and `f` and `shift-f` for hint mode stay, outside
-text, as in the vim-like preset.
+`:` for the palette stays, outside text, as in the vim-like preset. Hint
+mode is `secondary-j` in every preset, text too (D122); the bare `f` and
+`shift-f` are the vim-like preset's alone, since `f` is a letter the
+composer types.
 
 The keys that act on a message at once (`enter`, `r`, `+`, `l`, `h`, `d`
 and the digits) rest while the panel asks something or has a dialog
@@ -2901,25 +2938,50 @@ lists the rooms and spaces of every account, plus the open panels:
 
 ### Hint mode
 
-**Proposed.** `f` labels every visible actionable element, vimium-style,
-so that any item on screen is two or three keystrokes away:
+**Built 2026-12-20** ([D122](architecture.md#decision-records), which
+moved it from `f` to `secondary-j` and from a list of target kinds to
+everything that can be pressed). `secondary-j` (`hint::Start`) labels
+every element on screen that can be pressed, vimium-style, so that any
+of them is two or three keystrokes away. It is bound in every preset, in
+text too, so it starts from the composer; the vim-like preset keeps `f`
+and `shift-f` outside text.
 
-- **Targets.** Tab groups in every shown region, docks included, and
-  collapsed groups (focus), tabs (activate), entries in navigation
-  panels (open), timeline events (select), links and mentions inside
-  events (open), reactions (toggle), link chips (re-point), buttons
-  (press) and the composer (focus). `space l t` and `space l f` run the
-  same mode restricted to tab groups or to panels that can drive the
-  focused one
+- **Targets.** Every tab group in every shown region, docks included
+  (focus it), and every element that carries a role, a label and a press
+  action: the space rail's tabs, the navigator's accounts, space tabs,
+  rooms, subspace folds and *On screen* rows, tabs and their close
+  buttons, the title bar's and the panels' buttons, timeline and thread
+  rows, the threads button, reactions, links and spoilers inside a
+  message, members, the entries of the account manager, the log, the
+  palette, the room picker, the new-tab panel, the space browser, the
+  verification panel and the settings editor, and the buttons of every
+  dialog. A target's action is what a click on it does. Text fields are
+  targets where they are wired: the timeline and thread composers and
+  the navigator's and member list's filters (pressing one focuses it).
+  `link::SetTarget` and `link::ToggleFilter` (`space l t`, `space l f`
+  in the vim-like preset, the palette in the others) run the same mode
+  restricted to tab groups
   ([Navigation panels and links](#navigation-panels-and-links)).
-  Elements opt in through a `kyubi-ui` wrapper,
-  `hint_target(id, action)`, which records its bounds during prepaint
-  into a window-scoped registry while hint mode is starting. Virtualized
-  lists draw only visible items, so only visible items register. The
-  bounds are rounded to integer pixels before they leave `kyubi-ui`.
-- **Labels.** Drawn from `keyboard.hint_alphabet` (proposed default
-  `asdfghjkl`). With `n` targets and an alphabet of `k` distinct
-  letters, `k` at least 2, every label has length
+  Elements opt in through `kyubi-ui`'s `a11y::Pressable` (`pressable`,
+  `pressable_or_split`, `selectable`), which sets the element's
+  `accessibility_id` and click handler and records its bounds and press
+  during prepaint into a window-scoped registry (`a11y::Pressables`),
+  cleared as each frame begins and clipped to what the window shows; a
+  link or spoiler records the bounds of its first run of text. A test
+  (`a11y.rs`) fails on a click handler outside `Pressable` that it does
+  not list. Only what the last frame drew registers, so a virtualized
+  list's hidden rows do not. A group's label stands at its middle, a
+  line high, so that the group's extent does not join the rows beside it
+  into one row of reading order. The bounds are rounded to integer
+  pixels before they leave `kyubi-ui`. The snapshot names each target by
+  its `accessibility_id`, `kyubi.group.<index.generation>` for a group
+  (automation protocol 31). Not yet targets: the other text fields, and
+  what an overlay covers is still labelled
+  ([TODO.md](../TODO.md#planned-features-and-exploratory-plans), "Hint
+  mode in the shell").
+- **Labels.** Drawn from `keyboard.hint_alphabet` (default
+  `asdfghjklqwertyuiop`, D122). With `n` targets and an alphabet of `k`
+  distinct letters, `k` at least 2, every label has length
   `max(1, ceil(log_k n))`, so a single target still gets a one-letter
   label. Labels of equal length are prefix-free, so a label completes
   the moment its last letter is typed. They are assigned in reading
@@ -2939,13 +3001,21 @@ so that any item on screen is two or three keystrokes away:
 - **Input.** The overlay takes focus with key context `HintMode` and
   handles raw key-down events. Typing narrows the labels, `backspace`
   removes a letter, and `escape` or a letter that matches nothing
-  cancels. Completing a label runs the target's action. `shift-f` runs
-  the target's "open in a split" variant where it has one. The narrowing
-  state (typed letters in, the remaining labels or a completed or
-  cancelled result out) is part of the same core function. `kyubi-ui`
-  only forwards key-down events and dispatches the result.
+  cancels. A letter matches without regard to case, and a chord with
+  `ctrl`, `alt`, `cmd` or `fn` is no letter. Completing a label does
+  what a click on its target does: a target inside a panel first focuses
+  that panel, as a press there does, and then its click handler runs. A
+  label whose last letter is typed with `shift` runs the target's "open
+  in a split" variant where it has one (a navigator room opens in a
+  group right of the target, as `v` does) and otherwise presses it;
+  `hint::StartSplit` (`shift-f` in the vim-like preset) does so whatever
+  the last letter. The narrowing state (typed letters in, the remaining
+  labels or a completed or cancelled result out) is part of the same
+  core function. `kyubi-ui` only forwards key-down events and runs the
+  result.
 - **Focus.** On cancel, focus returns to where it was. On success, it
-  goes wherever the action puts it.
+  goes back there before the target acts, and then wherever the action
+  puts it.
 
 ## Mouse gestures and their keyboard equivalents
 
@@ -2964,9 +3034,9 @@ below lists the ones that most often lack one.
 | Drag a tab out of the window | `ctrl-w shift-t`, `space m w` |
 | Drag a dock's edge | `space d <`/`>`/`-`/`+` from anywhere outside text; `ctrl-w <`/`>` in a side dock, `ctrl-w -`/`+` in the bottom dock |
 | Click a dock's show/hide or pin button | `space d shift-h/l/j`, `space d a h/l/j` |
-| Click a panel to focus it | `ctrl-w h/j/k/l`, `ctrl-w w`, `ctrl-w d`, `space d h/l/j`, `secondary-1..9`, hint mode |
+| Click a panel to focus it | `ctrl-w h/j/k/l`, `ctrl-w w`, `ctrl-w d`, `space d h/l/j`, `secondary-1..9`, hint mode (`secondary-j`) |
 | Click a link chip and pick a group | `space l t`, `space l f`, `space l c` |
-| Click a collapsed group | focus it (`ctrl-w h/j/k/l`, hint mode) to see it in full, or `ctrl-w shift-c` on it to expand it for good |
+| Click a collapsed group | focus it (`ctrl-w h/j/k/l`, hint mode, `secondary-j`) to see it in full, or `ctrl-w shift-c` on it to expand it for good |
 | Single-click a room (opens a preview) | `p` in the navigator |
 | Click a subspace (folds or unfolds it) | `z`, or `h` and `l`, in the navigator |
 | Click a timeline's members button | `m` |
@@ -2974,7 +3044,8 @@ below lists the ones that most often lack one.
 | Select part of a message's text | `shift-v` opens the text read-only; select with `shift`+arrows and copy |
 | Right-click context menu | `.`, `shift-f10` or the `menu` key on the selected item |
 | Hover to see a timestamp, read receipts or a reaction's senders | Shown on the selected event: selection reveals everything hover reveals |
-| Click a link, mention or avatar | `o` on the event, hint mode, `u` for the sender |
+| Click a link, mention or avatar | `o` on the event, hint mode (`secondary-j`), `u` for the sender |
+| Click anything else that can be pressed: a button, a tab, a room, a member, a reaction, a field | hint mode (`secondary-j`): its label does what the click does, and with `shift` on the last letter opens it in a split where it can be (D122) |
 | Click a reaction | `1` … `9` on the selected event, `+` for the picker |
 | Drop a file on the composer | `secondary-u`, or paste an image from the clipboard |
 | Double-click a room in the list | `shift-enter` in the navigator, the quick switcher |

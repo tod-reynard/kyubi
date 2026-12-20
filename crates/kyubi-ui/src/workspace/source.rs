@@ -43,6 +43,7 @@ use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, Shield, TimelineRo
 
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
+use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::clipboard;
 use crate::snapshot::ModelSnap;
@@ -415,7 +416,6 @@ impl Workspace {
                     .id(SharedString::from(format!("source-copy-{p}")))
                     .role(Role::Button)
                     .aria_label("Copy source")
-                    .accessibility_id(format!("kyubi.panel.{SOURCE_VIEW}.{p}.copy"))
                     .when_some(
                         self.frame_keys.copy_source(p),
                         gpui::StatefulInteractiveElement::aria_keyshortcuts,
@@ -425,9 +425,12 @@ impl Workspace {
                     })
                     .cursor_pointer()
                     .text_color(t.accent)
-                    .on_click(|_, window, cx| {
-                        window.dispatch_action(Box::new(crate::accounts::CopySource), cx);
-                    })
+                    .pressable(
+                        format!("kyubi.panel.{SOURCE_VIEW}.{p}.copy"),
+                        |_, window, cx| {
+                            window.dispatch_action(Box::new(crate::accounts::CopySource), cx);
+                        },
+                    )
                     .child("g c: copy source"),
             )
             // The JSON itself: text with no role or label, so neither the

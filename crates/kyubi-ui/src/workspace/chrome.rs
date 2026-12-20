@@ -23,7 +23,7 @@ use kyubi_matrix::account::actor::AccountState;
 use super::identity::{Element, NEUTRAL_FRAME};
 use super::navigator_view::tip;
 use super::{PanelKind, Workspace, node_name, region_name};
-use crate::a11y;
+use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, Reader, Text};
 use crate::actions::panel::What;
 use crate::actions::{self, Side};
@@ -68,8 +68,7 @@ impl Workspace {
             .id(SharedString::from(accessibility_id.clone()))
             .role(Role::Button)
             .aria_label(label)
-            .accessibility_id(accessibility_id)
-            .on_click(a11y::click_handler(panel, action))
+            .pressable(accessibility_id, a11y::click_handler(panel, action))
             .tooltip(tip(label))
             .cursor_pointer()
             .flex_none()
@@ -179,8 +178,10 @@ impl Workspace {
             .id("bar-search")
             .role(Role::Button)
             .aria_label("Open the command palette")
-            .accessibility_id("kyubi.bar.palette")
-            .on_click(a11y::click_handler(None, Box::new(actions::palette::Open)))
+            .pressable(
+                "kyubi.bar.palette",
+                a11y::click_handler(None, Box::new(actions::palette::Open)),
+            )
             .occlude()
             .cursor_pointer()
             .w(px(360.))
@@ -379,7 +380,7 @@ impl Workspace {
                     gpui::AccessibleAction::Click,
                     a11y::select_handler(None, Box::new(actions::ActivatePanel { panel: p })),
                 )
-                .on_click(move |event, window, cx| {
+                .pressable(format!("kyubi.tab.{p}"), move |event, window, cx| {
                     window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
                     if event.click_count() > 1 {
                         let keep = actions::panel::KeepOpen { panel: Some(p) };
@@ -454,8 +455,7 @@ impl Workspace {
                         .id(SharedString::from(format!("tab-close-{p}")))
                         .role(Role::Button)
                         .aria_label("Close")
-                        .accessibility_id(format!("kyubi.tab.{p}.close"))
-                        .on_click(move |_, window, cx| {
+                        .pressable(format!("kyubi.tab.{p}.close"), move |_, window, cx| {
                             cx.stop_propagation();
                             close(window, cx);
                         })

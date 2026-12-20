@@ -74,6 +74,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use crate::a11y::Pressable as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight,
@@ -1364,15 +1365,14 @@ impl Workspace {
             .aria_selected(selected)
             .aria_position_in_set(at + 1)
             .aria_size_of_set(state.shown.len())
-            .accessibility_id(format!("{}.member.{key}", self.members_id(panel)))
             .on_a11y_action(
                 gpui::AccessibleAction::Click,
                 crate::a11y::select_handler(Some(panel), Box::new(actions::Select { member: key })),
             )
-            .on_click(crate::a11y::click_handler(
-                None,
-                Box::new(actions::Select { member: key }),
-            ))
+            .pressable(
+                format!("{}.member.{key}", self.members_id(panel)),
+                crate::a11y::click_handler(None, Box::new(actions::Select { member: key })),
+            )
             .tooltip(tip(tooltip))
             .cursor_pointer()
             .h(scaled(MEMBER_LINE))
@@ -1439,6 +1439,8 @@ impl Workspace {
             .accessibility_id(self.members_id(p))
             .key_context(context)
             .track_focus(&sidebar.focus)
+            .relative()
+            .child(self.sidebar_area(p))
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
@@ -1587,9 +1589,12 @@ impl Workspace {
                     .children(close),
             )
             .when_some(self.members.filters.get(&p), |d, filter| {
+                let focus = filter.input.read(cx).focus_handle(cx);
                 d.child(
                     div()
                         .key_context("MembersFilter")
+                        .relative()
+                        .child(crate::a11y::field_target(format!("{id}.filter"), focus))
                         .flex_none()
                         .mx(px(8.))
                         .mt(px(7.))

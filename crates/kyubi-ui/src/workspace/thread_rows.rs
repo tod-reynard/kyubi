@@ -29,6 +29,7 @@ use kyubi_matrix::account::threads::ThreadKey;
 use super::threads::{badge_text, mark_name};
 use super::timeline_view::RowButton;
 use super::{PanelKind, Workspace};
+use crate::a11y::Pressable as _;
 use crate::accounts::{SelectRow, SelectThreadRoot};
 use crate::actions::ActivatePanel;
 use crate::assets::{Icon, icon};
@@ -160,8 +161,7 @@ impl Workspace {
                     .id(SharedString::from(format!("thread-{p}-{}", row.key.0)))
                     .role(Role::Status)
                     .aria_label(text.clone())
-                    .accessibility_id(id)
-                    .on_click(move |_, window, cx| {
+                    .pressable(id, move |_, window, cx| {
                         // The row is selected and its thread opened, as
                         // `threads::Open` on the selected row does.
                         cx.stop_propagation();
@@ -218,12 +218,11 @@ impl Workspace {
                     .id(SharedString::from(format!("thread-{p}-{key}")))
                     .role(Role::Link)
                     .aria_label(IN_THREAD_TEXT)
-                    .accessibility_id(id)
                     .cursor_pointer()
                     .self_start()
                     .text_size(scaled(11.5))
                     .text_color(t.link)
-                    .on_click(move |_, window, cx| {
+                    .pressable(id, move |_, window, cx| {
                         cx.stop_propagation();
                         window.dispatch_action(Box::new(SelectThreadRoot { row: Some(key) }), cx);
                     })

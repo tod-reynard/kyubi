@@ -612,9 +612,9 @@ expression: s
     "keyboard.hint_alphabet": {
       "type": "string",
       "title": "Hint alphabet",
-      "description": "The letters hint mode (f) labels targets with, in the order it uses\nthem. It needs at least two different letters; with fewer, hint mode\ndoes not start.",
-      "markdownDescription": "The letters hint mode (`f`) labels targets with, in the order it uses\nthem. It needs at least two different letters; with fewer, hint mode\ndoes not start.",
-      "default": "asdfghjkl",
+      "description": "The letters hint mode (secondary-j) labels targets with, in the\norder it uses them. It needs at least two different letters; with\nfewer, hint mode does not start.",
+      "markdownDescription": "The letters hint mode (`secondary-j`) labels targets with, in the\norder it uses them. It needs at least two different letters; with\nfewer, hint mode does not start.",
+      "default": "asdfghjklqwertyuiop",
       "x-kyubi-max-scope": "profile",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -2175,9 +2175,9 @@ expression: s
         "hint_alphabet": {
           "type": "string",
           "title": "Hint alphabet",
-          "description": "The letters hint mode (f) labels targets with, in the order it uses\nthem. It needs at least two different letters; with fewer, hint mode\ndoes not start.",
-          "markdownDescription": "The letters hint mode (`f`) labels targets with, in the order it uses\nthem. It needs at least two different letters; with fewer, hint mode\ndoes not start.",
-          "default": "asdfghjkl",
+          "description": "The letters hint mode (secondary-j) labels targets with, in the\norder it uses them. It needs at least two different letters; with\nfewer, hint mode does not start.",
+          "markdownDescription": "The letters hint mode (`secondary-j`) labels targets with, in the\norder it uses them. It needs at least two different letters; with\nfewer, hint mode does not start.",
+          "default": "asdfghjklqwertyuiop",
           "x-kyubi-max-scope": "profile",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"

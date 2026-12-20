@@ -368,7 +368,7 @@ fn the_navigators_group_is_no_link_target(cx: &mut TestAppContext) {
             .layout
             .sidebar(ViewKind::Navigator.key())
             .expect("the window starts with the sidebar");
-        format!("group:{}", super::node_name(group))
+        format!("kyubi.group.{}", super::node_name(group))
     });
 
     let all = labelled(Box::new(super::hint_actions::Start), cx);
@@ -378,4 +378,30 @@ fn the_navigators_group_is_no_link_target(cx: &mut TestAppContext) {
     let targets = labelled(Box::new(super::hint_actions::SetTarget), cx);
     assert_ne!(targets, Vec::<String>::new());
     assert!(!targets.contains(&sidebar), "{targets:?}");
+}
+
+/// A dialog's button is a target of hint mode, started from the form's
+/// field with `secondary-j`, and its label does what a click does: the
+/// form's `Cancel` closes it (D122).
+#[gpui::test]
+fn a_forms_button_is_pressed_by_its_hint(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace(cx);
+    cx.dispatch_action(add::Add);
+    cx.run_until_parked();
+    assert!(form(&workspace, cx).is_some(), "the form is open");
+    assert_eq!(field_focused(&workspace, cx), Some(0));
+    let (panel, _) = focused(&workspace, cx);
+    let cancel = format!("kyubi.panel.account_manager.{panel}.add.cancel");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("secondary-j");
+    cx.run_until_parked();
+    let labels = cx.update(|_, cx| workspace.read(cx).hints.snap());
+    let label = labels.iter().find(|h| h.target == cancel).map_or_else(
+        || panic!("{cancel} is labelled: {labels:?}"),
+        |h| h.label.clone(),
+    );
+    let keys: Vec<String> = label.chars().map(String::from).collect();
+    cx.simulate_keystrokes(&keys.join(" "));
+    cx.run_until_parked();
+    assert_eq!(form(&workspace, cx), None, "the form is closed");
 }

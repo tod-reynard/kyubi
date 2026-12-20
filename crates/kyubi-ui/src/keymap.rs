@@ -533,14 +533,19 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         all("enter", accounts::send_as::Confirm, SEND_AS_THREAD),
         all("escape", accounts::send_as::Cancel, SEND_AS_THREAD),
     ]);
-    // Hint mode (ui-and-keyboard.md, Hint mode). Not inside its own overlay,
-    // where `f` is a letter of the default alphabet.
+    // Hint mode (ui-and-keyboard.md, Hint mode; D122): `secondary-j` in
+    // every preset, from anywhere, text included, and from hint mode itself,
+    // which starts again. The vim-like preset keeps `f` and `shift-f`, not
+    // inside hint mode's overlay, where `f` is a letter of the default
+    // alphabet. `standard` and `kyubi` reach `hint::StartSplit` and the
+    // link modes from the palette.
     {
         use crate::workspace::hint_actions as hint;
         const HINT: &str = "Workspace && !Input && !HintMode";
         rows.extend([
-            bare("f", hint::Start, HINT),
-            bare("shift-f", hint::StartSplit, HINT),
+            all("secondary-j", hint::Start, "Workspace"),
+            vim("f", hint::Start, HINT),
+            vim("shift-f", hint::StartSplit, HINT),
             vim("space l t", hint::SetTarget, HINT),
             vim("space l f", hint::ToggleFilter, HINT),
         ]);

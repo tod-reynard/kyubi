@@ -738,7 +738,7 @@ directory that is a third Cargo workspace on a pinned, dated nightly.
 | Keymap parser | arbitrary bytes as a keymap file | User-supplied, and a crash at startup locks the user out |
 | `kyubi-socks` `feed` | arbitrary handshake bytes | The parser is a verified component (SX-1 to SX-8, [verification.md](verification.md#7-kyubi-socks)) once its ledger entry says so; fuzzing checks the exec code, the trusted base the proof rests on, and the boundary ([verification.md](verification.md#property-tests-in-the-shell)). `kyubi-socks` depends on `vstd` only, so `fuzz/` can depend on it by path |
 | Helper stdout protocol | arbitrary lines from `kyubi-tor` | `kyubi-net` reads it; a confused supervisor could misreport Tor as up |
-| `session_file`: saved layouts in `session/windows.enc` | arbitrary bytes as the file's plaintext | Read at startup (D110). The target includes `kyubi-ui`'s parser and converter, then runs the core's `restore_session_within` on what it makes. It asserts no panic; that a parsed file is written and read back unchanged, the fields it does not read and the windows after the first kept (their values compared by key, since a float may move in its last bit); and that the loaded workspace describes itself, goes back to the file form, and is written as a file that parses to that form |
+| `session_file`: saved layouts in `session/windows.enc` | arbitrary bytes as the file's plaintext | Read at startup (D110). The target includes `kyubi-ui`'s parser and converter, then runs the core's `restore_session_within` on what it makes. It asserts no panic; that a parsed file is written and read back unchanged, the fields it does not read and the windows after the first kept (their values compared by key, since a float may move in its last bit); and that the loaded workspace describes itself, goes back to the file form, and is written as a file that parses to that form. A window's saved geometry (D121) is written back unchanged and placed by `window_place::place` among two synthetic displays, which must keep it on a display that shows its bar or move it within the main display, no larger |
 | Attachment processing | arbitrary bytes as a file the user picks | `kyubi-media`'s sniff, metadata parsers (EXIF, image parts, audio tags, PDF, ZIP), strip and decode run on files that may come from anyone; what they report is what the core's permit reads ([verification.md](verification.md#17-attachment-decisions)) |
 
 The SOCKS bridge glue around `feed` in `kyubi-tor` is not a `fuzz/`
@@ -922,6 +922,7 @@ the crates that hold harnesses.
 | `kyubi-media` | the avatar's `fit` (pixel sizes) | `fitting_never_panics`; `fitting_shrinks_up_to_{64,255}`: never enlarges a side or leaves one at zero, the shorter side at most `side`, the longer at most eight times that | every `u32` for the first; sides and sizes up to 64 and 255 for the others |
 | `kyubi-net` | the helper's bootstrap `percent` (EX-5) | `every_fraction_is_a_percentage`: at most 100; 0 for NaN and nothing done, 100 for done | every `f32` |
 | `kyubi-settings` | number conversion to and from the core's `Value` | `every_i64_converts_and_back` (each direction alone), `a_larger_integer_is_refused`, `a_fraction_is_refused` | every `i64`, `u64` and finite `f64` |
+| `kyubi-ui`, built by Kani in `kyubi-media` | `workspace::window_place::place`, where a saved window opens (EX-1 geometry, D121) | `one_display_places_within_it`, `two_displays_place_within_one`: no overflow; `None` only for no display or a size below the grab; a kept window is unchanged and its display shows the grab of its bar; a moved one lies within the main display and is no larger than it or than it was | every `i32` place, `u32` size, main and named display and grab, with one and two displays |
 
 Condition names to and from `CondSet` are checked by an exhaustive unit
 test of all 128 sets (`every_condition_set_reads_back` in
@@ -939,10 +940,16 @@ Not covered by Kani, and why:
 - GIFs of 18 bytes and more, and any GIF holding an image (26 bytes at
   least): the 18-byte check lost its runner while solving.
 - The divider drag's pixel rounding and other EX-1 geometry in
-  `kyubi-ui`, and `kyubi-feature-polls`' share of the voters, build
-  GPUI, which Kani has not been tried on; `kyubi-ctl`'s ref parsing
-  builds its platform accessibility stack. Each is worth a harness once
-  a crate split or a trial shows the build fits.
+  `kyubi-ui`, and `kyubi-feature-polls`' share of the voters, take GPUI
+  types; `kyubi-ctl`'s ref parsing builds its platform accessibility
+  stack. Kani cannot build a crate that builds GPUI: tried on 2026-12-20
+  with `kyubi-ui`, Kani 0.68.0's nightly rejects `backtrace` 0.3.77,
+  which GPUI pulls in (E0659, an ambiguous `unreachable!`). Code split
+  out over plain numbers, in a file that uses no other crate, is checked
+  from a crate Kani builds instead: `window_place` (D121) is included
+  into `kyubi-media` under `cfg(kani)` through `#[path]`, as the fuzz
+  targets include files. The others are worth a harness once their
+  arithmetic is split out so.
 
 **How it runs.** `just kani [<crate>|all] [<harness>]` runs
 `scripts/kani.sh`, which runs
