@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Icon resource 1: the one gpui loads for the window and the taskbar.
+1 ICON "kyubi.ico"

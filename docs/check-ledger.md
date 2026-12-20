@@ -1681,3 +1681,27 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the next commit on the branch names them as code, not
   links.
 - **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-20, `outage::a_recovered_account_starts_its_delays_over`, unknown
+
+- **Check**: the end-to-end test
+  `kyubi-e2e::it outage::a_recovered_account_starts_its_delays_over`,
+  mock tier, the landing's `test (windows-2025)` job 156212282895 on
+  `58db650a1`, the landing commit of the Windows icon and the window
+  bar's `Kyubi` on master `160b1ba8e`: 1 of 1337 failed.
+- **Change under test**: a build script that embeds an icon resource in
+  the `kyubi` binary, an SVG asset and two strings in `kyubi-ui`, none
+  of which this test reaches: it drives a `kyubi-matrix` account actor
+  through a mock relay.
+- **What failed**: "back after 3.9767681s, as from a count that did not
+  start over" at `outage.rs:472`: after a long outage and a short one,
+  the account came back after about 4 s, where the test allows 1.2 s.
+- **Cause**: not known. Inferred, not shown: the test gives the room
+  list's `Running`, which starts the delays over (D107), 500 ms after
+  the account is `Syncing` again; on a slow runner it may come later, so
+  the short outage still counts from the long one.
+- **Bug**: none known.
+- **Follow-up**: landed again unchanged but for this entry, as AGENTS.md
+  allows once for a test the change cannot reach; a second failure is to
+  be treated as real.
+- **Model**: not known for the test (D107).

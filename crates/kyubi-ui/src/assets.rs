@@ -64,7 +64,8 @@ macro_rules! icons {
 }
 
 icons! {
-    /// The kamon mark.
+    /// The kamon mark: the nine-tails monochrome mark
+    /// (`docs/design/brand/kyubi-icon-mono.svg`).
     Kamon => "kamon",
     /// A magnifier.
     Search => "search",
