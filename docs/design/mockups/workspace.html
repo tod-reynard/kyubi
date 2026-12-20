@@ -849,7 +849,7 @@ html[data-style="iron98"] #left-dock {
   bottom: -7px;
   height: 2.5px;
   border-radius: 2px 2px 0 0;
-  background: var(--acct-line, var(--acct-c, var(--accent)));
+  background: var(--acct-ind, var(--acct-c, var(--accent)));
 }
 
 .acct-chip.paused {
@@ -1015,7 +1015,7 @@ html[data-style="iron98"] .acct-av {
   bottom: 6px;
   width: 3px;
   border-radius: 0 2px 2px 0;
-  background: var(--sp-bar, var(--sp-c, var(--accent)));
+  background: var(--sp-ind, var(--sp-c, var(--accent)));
 }
 #left-dock.rail-wide .space-btn.active::before { left: -6px; }
 
@@ -1557,7 +1557,7 @@ html[data-style="iron98"] .acct-av {
   bottom: 4px;
   width: 2.5px;
   border-radius: 2px;
-  background: var(--row-c, var(--link));
+  background: var(--row-ind, var(--link));
 }
 .room-sigil {
   width: 13px;
@@ -1846,7 +1846,7 @@ html[data-style="iron98"] .tab-group {
   height: 2px;
   background: var(--tab-c, var(--accent));
 }
-.g-tab.active::before { background: var(--tab-rule, var(--tab-c, var(--accent))); }
+.g-tab.active::before { background: var(--tab-ind, var(--tab-c, var(--accent))); }
 .tab-group.focused .g-tab.active::before { background: var(--accent); }
 .g-tab.preview .g-tab-title { font-style: italic; }
 .g-tab-tag {
@@ -1914,7 +1914,7 @@ html[data-style="iron98"] .tab-group {
   bottom: 7px;
   width: 3px;
   border-radius: 0 2px 2px 0;
-  background: var(--room-c, var(--panel-c, var(--accent)));
+  background: var(--room-accent, var(--panel-c, var(--accent)));
 }
 html[data-style="iron98"] .tab-group.focused .panel-header {
   background: var(--focus-header-bg);
@@ -2312,11 +2312,11 @@ html[data-style="irc"] .msg-body { display: inline; }
   padding: 4px 8px 4px 10px;
   background: var(--surface-raised);
   border: 1px solid var(--divider);
-  border-left: 3.5px solid var(--cmp-c, var(--panel-c, var(--accent)));
+  border-left: 3.5px solid var(--cmp-accent, var(--panel-c, var(--accent)));
   border-radius: var(--r-input);
   box-shadow: var(--bevel-sunken);
 }
-.composer-bar:focus-within { border-color: var(--border); border-left-color: var(--cmp-c, var(--panel-c, var(--accent))); }
+.composer-bar:focus-within { border-color: var(--border); border-left-color: var(--cmp-accent, var(--panel-c, var(--accent))); }
 .composer-sender-chip {
   font-family: var(--font-mono);
   font-size: 10.5px;
@@ -2343,10 +2343,10 @@ html[data-style="irc"] .msg-body { display: inline; }
 #centre-stage.is-split .composer-wrap { padding: 7px 10px 9px; }
 #centre-stage.is-split .composer-bar { gap: 6px; padding: 4px 6px 4px 8px; }
 #centre-stage.is-split .composer-input::placeholder { font-size: 10.6px; }
-/* The composer's label: the placeholder text, drawn as spans so its user ID and room alias can carry their colours */
+/* The composer's placeholder, drawn as spans so its user ID and room alias can carry their colours */
 .cinput-wrap { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
 .cinput-wrap .composer-input { width: 100%; }
-.composer-label {
+.composer-placeholder {
   position: absolute;
   left: 0;
   right: 0;
@@ -2359,10 +2359,10 @@ html[data-style="irc"] .msg-body { display: inline; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-#centre-stage.is-split .composer-label { font-size: 10.6px; }
-.composer-input:not(:placeholder-shown) + .composer-label,
-.composer-input:focus + .composer-label.hide-on-focus { display: none; }
-.composer-label .cl-id, .composer-label .cl-room { font-family: var(--font-mono); }
+#centre-stage.is-split .composer-placeholder { font-size: 10.6px; }
+.composer-input:not(:placeholder-shown) + .composer-placeholder,
+.composer-input:focus + .composer-placeholder.hide-on-focus { display: none; }
+.composer-placeholder .cl-id, .composer-placeholder .cl-room { font-family: var(--font-mono); }
 /* Identity colours panel (mockup control, not app chrome) */
 #hc-root .hc-panel {
   position: fixed;
@@ -2388,7 +2388,15 @@ html[data-style="irc"] .msg-body { display: inline; }
 #hc-root .hc-group-title button { color: #93A1A7; font-size: 10.5px; }
 #hc-root label { display: flex; gap: 7px; align-items: center; padding: 2px 0; cursor: pointer; }
 #hc-root label .hc-today { margin-left: auto; font-size: 9.5px; color: #6F7F86; font-family: var(--font-mono); }
-#hc-root input[type="checkbox"] { accent-color: #EA742E; }
+#hc-root input[type="checkbox"], #hc-root input[type="radio"] { accent-color: #EA742E; }
+#hc-root .hc-swatches { display: flex; height: 16px; padding: 3px; border-radius: 4px; margin: 4px 0 3px; }
+#hc-root .hc-swatches span { flex: 1; min-width: 0; }
+#hc-root .hc-note { color: #6F7F86; font-size: 10.5px; line-height: 1.35; }
+/* Focused panel border styles (mockup choice) */
+html[data-focus="neutral"] #centre-stage.is-split .tab-group.focused { border-color: color-mix(in srgb, var(--text) 72%, var(--bg)); }
+html[data-focus="room"] #centre-stage.is-split .tab-group.focused { border-color: var(--focus-room, var(--accent)); }
+html[data-focus="neutral"] .tab-group.focused .g-tab.active::before,
+html[data-focus="room"] .tab-group.focused .g-tab.active::before { background: var(--tab-ind, var(--tab-c, var(--accent))); }
 .composer-icons {
   display: inline-flex;
   align-items: center;
@@ -3558,7 +3566,9 @@ const THEME_USER_PALETTES = {
 
 function activeUserPalette() {
   const key = state.style === 'iron98' ? 'iron98' : state.theme;
-  return THEME_USER_PALETTES[key] || THEME_USER_PALETTES.dark;
+  const base = THEME_USER_PALETTES[key] || THEME_USER_PALETTES.dark;
+  const size = Number(state.hcPalette || 24);
+  return size === 24 ? base : derivedPalette(base, size);
 }
 
 function hexToRgbTuple(hex) {
@@ -3628,39 +3638,40 @@ function userColorFor(mxid) {
    IDENTITY COLOURS. Every element below can take the colour hashed from the
    ID of what it names: an account's user ID, a room's ID, a space's ID. Each
    is a toggle (the "Identity colours" control); `today` marks what the app
-   draws as of 2026-12-20 (D106: fallback avatars and timeline names).
+   draws as of 2026-12-20 (D106: fallback avatars and timeline names). An
+   item's fourth field, when present, is its proposed default (else on).
    -------------------------------------------------------------------------- */
 const HC_GROUPS = [
   { title: 'Account rail', items: [
     ['acctAvatar', 'Fallback avatar', false],
-    ['acctBorder', 'Border of a selected account', false],
-    ['acctUnderline', 'Line under a selected account', false],
+    ['acctBorder', 'Selection ring', false],
+    ['acctUnderline', 'Selection indicator (under the account)', false],
   ] },
   { title: 'Space rail', items: [
     ['spaceAvatar', 'Fallback avatar', true],
-    ['spaceBorder', 'Ring around a selected space', false],
-    ['spaceBar', 'Bar beside a selected space', false],
+    ['spaceBorder', 'Selection ring', false],
+    ['spaceBar', 'Selection indicator (beside the space)', false],
   ] },
   { title: 'Room list', items: [
     ['roomListName', 'Room name', false],
     ['roomListAvatar', 'Fallback avatar', true],
-    ['roomListBar', 'Bar beside the selected room', false],
+    ['roomListBar', 'Selection indicator (beside the room)', false],
   ] },
   { title: 'Tabs', items: [
     ['tabName', 'Room name', false],
     ['tabAvatar', 'Fallback avatar', true],
-    ['tabRule', 'Rule over the active tab', false],
+    ['tabRule', 'Selection indicator (over the active tab)', false],
   ] },
   { title: 'Room title bar', items: [
     ['titleName', 'Room name', false],
     ['titleAvatar', 'Fallback avatar', true],
-    ['titleBar', 'Bar at the left edge', false],
+    ['titleBar', 'Accent bar', false],
   ] },
   { title: 'Composer', items: [
-    ['composerAcctBar', "Left border (the account's)", false],
+    ['composerAcctBar', "Accent bar (the account's)", false],
     ['composerAcctAvatar', "Fallback avatar (the account's)", false],
-    ['composerAcctId', 'User ID in the label', false],
-    ['composerRoomAlias', "Room alias in the label (the room's)", false],
+    ['composerAcctId', 'User ID in the placeholder', false, false],
+    ['composerRoomAlias', "Room alias in the placeholder (the room's)", false, false],
   ] },
   { title: 'Timeline', items: [
     ['timelineNames', 'Display names', true],
@@ -3670,6 +3681,96 @@ const HC_GROUPS = [
 ];
 
 function hcOn(key) { return !!(state.hc && state.hc[key]); }
+function hcProposed() {
+  return Object.fromEntries(HC_GROUPS.flatMap(g => g.items.map(([k, , , def]) => [k, def !== false])));
+}
+
+/* --------------------------------------------------------------------------
+   PALETTE SIZE (mockup only). The theme's 24 hues, or 48 or 256 made from
+   them: each new entry keeps the median OKLCH lightness and chroma of the
+   theme's 24, sits at the same HSV hue spacing the seeds use, and is moved
+   away from the background until it has the contrast the theme's 24 have.
+   The 48 alternate two lightnesses, so hue neighbours differ in lightness
+   and entries of one lightness stay 15 degrees apart.
+   -------------------------------------------------------------------------- */
+function srgbToLinear(v) { const c = v / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+function linearToSrgb(c) { return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; }
+function hexToOklab(hex) {
+  const [r, g, b] = hexToRgbTuple(hex).map(srgbToLinear);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363355650 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995457 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+  ];
+}
+function oklchToHex(L, C, hDeg) {
+  const h = hDeg * Math.PI / 180, a = C * Math.cos(h), b = C * Math.sin(h);
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+  const rgb = [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076926393 * s,
+  ];
+  if (rgb.some(c => c < -0.0005 || c > 1.0005)) return null;
+  return '#' + rgb.map(c => Math.round(Math.min(1, Math.max(0, linearToSrgb(Math.min(1, Math.max(0, c))))) * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+function inGamut(L, C, h) {
+  for (let c = C; c >= 0.01; c -= 0.004) { const hex = oklchToHex(L, c, h); if (hex) return hex; }
+  return oklchToHex(L, 0, h);
+}
+function deltaEOk(x, y) {
+  const a = hexToOklab(x), b = hexToOklab(y);
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+const DERIVED_PALETTES = {};
+function derivedPalette(base, size) {
+  const key = `${base.bg}:${size}`;
+  if (DERIVED_PALETTES[key]) return DERIVED_PALETTES[key];
+  const labs = base.colors.map(hexToOklab);
+  const med = xs => { const s = [...xs].sort((p, q) => p - q); return s[Math.floor(s.length / 2)]; };
+  const L0 = med(labs.map(v => v[0]));
+  const C0 = med(labs.map(v => Math.hypot(v[1], v[2])));
+  const floor = Math.min(...base.colors.map(c => contrastRatio(c, base.bg)));
+  const dir = relLum(base.bg) > 0.3 ? -1 : 1;
+  const tiers = size === 48 ? [0, 0.075 * dir] : [0];
+  // For each lightness, which OKLCH hue lands on each whole HSV hue.
+  const hueMaps = tiers.map(off => {
+    const best = new Array(360).fill(null);
+    for (let h2 = 0; h2 < 720; h2++) {
+      const hex = inGamut(L0 + off, C0, h2 / 2);
+      const hsv = rgbHueInt(hex);
+      const cur = best[hsv];
+      if (cur === null) best[hsv] = h2 / 2;
+    }
+    return best;
+  });
+  const colors = [];
+  for (let i = 0; i < size; i++) {
+    const want = Math.round(i * 360 / size) % 360;
+    const ti = i % tiers.length;
+    let h = null;
+    for (let d = 0; d < 180 && h === null; d++) {
+      h = hueMaps[ti][(want + d) % 360] ?? hueMaps[ti][(want - d + 360) % 360];
+    }
+    let L = L0 + tiers[ti];
+    let hex = inGamut(L, C0, h);
+    for (let n = 0; n < 60 && contrastRatio(hex, base.bg) < floor; n++) { L += 0.01 * dir; hex = inGamut(L, C0, h); }
+    colors.push(hex);
+  }
+  const pal = { ...base, colors };
+  DERIVED_PALETTES[key] = pal;
+  return pal;
+}
+function paletteSpread(colors) {
+  const byHue = [...colors].sort((a, b) => rgbHueInt(a) - rgbHueInt(b));
+  const gaps = byHue.map((c, i) => deltaEOk(c, byHue[(i + 1) % byHue.length])).sort((a, b) => a - b);
+  return { min: gaps[0], median: gaps[Math.floor(gaps.length / 2)] };
+}
 
 /* The mockup's rooms and spaces have no real IDs; these stand in for them. */
 function roomIdOf(r) {
@@ -3698,7 +3799,7 @@ function colourMentions(html) {
     `<span class="mention-chip hc" style="--chip-c:${userColorFor(mentionMxid(label)).color};">${label}</span>`);
 }
 
-function composerLabelHtml(t, room, ac) {
+function composerPlaceholderHtml(t, room, ac) {
   const raw = (room.encrypted ? t.sendEnc : t.sendUnenc)('\u0001', '\u0002');
   const idStyle = hcOn('composerAcctId') ? ` style="color:${userColorFor(ac.mxid).color};"` : '';
   const roomStyle = hcOn('composerRoomAlias') ? ` style="color:${userColorFor(roomIdOf(room)).color};"` : '';
@@ -3715,11 +3816,31 @@ function renderHcPanel() {
   root.innerHTML = `
     <div class="hc-panel" role="dialog" aria-label="Identity colours">
       <h3>Identity colours</h3>
-      <p>Each element takes the colour hashed from the ID of what it names: an account's user ID, a room's or space's room ID. Unticked, it keeps today's colour. <span class="mono">today</span> marks what the app draws now.</p>
+      <p>Each element takes the colour hashed from the ID of what it names: an account's user ID, a room's or space's room ID. Unticked, it keeps today's colour. <span class="mono">today</span> marks what the app draws now; the opening ticks are the proposed defaults.</p>
       <div class="hc-presets">
+        <button class="btn btn-sm" data-act="hc-proposed">Proposed</button>
         <button class="btn btn-sm" data-act="hc-all">All on</button>
         <button class="btn btn-sm" data-act="hc-today">As built today</button>
         <button class="btn btn-sm" data-act="hc-none">All off</button>
+      </div>
+      <div class="hc-group">
+        <div class="hc-group-title"><span>Palette</span></div>
+        ${[['24', '24 hues (today)'], ['48', '48: 24 hues at two lightnesses'], ['256', '256 hues']].map(([v, label]) => `
+          <label><input type="radio" name="hc-palette" data-hc-palette="${v}" ${state.hcPalette === v ? 'checked' : ''}> ${label}</label>
+        `).join('')}
+        ${(() => {
+          const pal = activeUserPalette();
+          const sp = paletteSpread(pal.colors);
+          return `<div class="hc-swatches" style="background:${pal.bg};">${pal.colors.map(c => `<span style="background:${c};"></span>`).join('')}</div>
+            <div class="hc-note">Nearest two hues ΔE<sub>OK</sub> ${sp.min.toFixed(3)}, median ${sp.median.toFixed(3)}; about 0.02 is just noticeable side by side.</div>`;
+        })()}
+      </div>
+      <div class="hc-group">
+        <div class="hc-group-title"><span>Focused panel border</span></div>
+        ${[['accent', 'Theme accent (today)'], ['neutral', 'Neutral'], ['room', "The shown room's colour"]].map(([v, label]) => `
+          <label><input type="radio" name="hc-focus" data-focus-style="${v}" ${state.focusStyle === v ? 'checked' : ''}> ${label}</label>
+        `).join('')}
+        <div class="hc-note">Drawn only when the stage is split (Splits &amp; Nav).</div>
       </div>
       ${HC_GROUPS.map((g, gi) => `
         <div class="hc-group">
@@ -3910,7 +4031,9 @@ const SCENES = [
 const state = {
   scene: 'single',
   hcPanelOpen: false,
-  hc: Object.fromEntries(HC_GROUPS.flatMap(g => g.items.map(([k]) => [k, true]))),
+  hc: hcProposed(),
+  hcPalette: '24',
+  focusStyle: 'accent',
   theme: 'dark',
   style: 'flush',
   overlay: 'none',
@@ -4264,6 +4387,9 @@ function hydrateFromQuery() {
   if (q.get('compare') === '1') state.redactCompare = true;
   if (q.get('polmenu') === '0') state.policyMenuOpen = false;
   if (q.get('dock') === '0') state.leftDockOpen = false;
+  if (q.get('hc') === '1') state.hcPanelOpen = true;
+  if (['24', '48', '256'].includes(q.get('palette'))) state.hcPalette = q.get('palette');
+  if (['accent', 'neutral', 'room'].includes(q.get('focus'))) state.focusStyle = q.get('focus');
 }
 
 const acctById = (id) => ACCOUNTS.find(a => a.id === id) || ACCOUNTS[0];
@@ -4370,7 +4496,7 @@ function renderLeftDock() {
     const liveBg = !liveVis && pres.bgAccts.has(a.id);
     return `
       <button class="acct-chip ${browsing ? 'browsing' : ''} ${a.status === 'paused' ? 'paused' : ''}"
-        style="--acct-c: ${hcOn('acctBorder') ? userColorFor(a.mxid).color : `var(${a.colorVar})`}; --acct-line: ${hcOn('acctUnderline') ? userColorFor(a.mxid).color : `var(${a.colorVar})`};"
+        style="--acct-c: ${hcOn('acctBorder') ? userColorFor(a.mxid).color : `var(${a.colorVar})`}; --acct-ind: ${hcOn('acctUnderline') ? userColorFor(a.mxid).color : `var(${a.colorVar})`};"
         data-acct-chip="${a.id}"
         title="${esc(a.name)} (${esc(a.mxid)}) · ${esc(a.statusText)} — click to browse, ctrl-click to multi-select">
         ${liveVis ? '<span class="acct-live-pip" title="Visible on screen"></span>' : ''}
@@ -4391,7 +4517,7 @@ function renderLeftDock() {
     const avSize = state.railMode === 'wide' ? 22 : 28;
     return `
       <button class="space-btn ${active ? 'active' : ''}"
-        style="--sp-c: var(${acct.colorVar}); --sp-ring: ${hcOn('spaceBorder') ? userColorFor(spaceIdOf(sp)).color : `var(${acct.colorVar})`}; --sp-bar: ${hcOn('spaceBar') ? userColorFor(spaceIdOf(sp)).color : `var(${acct.colorVar})`};"
+        style="--sp-c: var(${acct.colorVar}); --sp-ring: ${hcOn('spaceBorder') ? userColorFor(spaceIdOf(sp)).color : `var(${acct.colorVar})`}; --sp-ind: ${hcOn('spaceBar') ? userColorFor(spaceIdOf(sp)).color : `var(${acct.colorVar})`};"
         data-space-btn="${spKey}"
         title="${esc(acct.name)}: ${esc(sp.name)} — click to browse, ctrl-click to multi-select">
         ${live ? '<span class="space-live-pip"></span>' : ''}
@@ -4483,7 +4609,7 @@ function renderLeftDock() {
           draggable="true"
           data-drag-room="${r.key}"
           data-open-room="${r.key}"
-          ${hcOn('roomListBar') ? `style="--row-c:${userColorFor(roomIdOf(r)).color};"` : ''}
+          ${hcOn('roomListBar') ? `style="--row-ind:${userColorFor(roomIdOf(r)).color};"` : ''}
           title="Click: preview tab · Double-click: kept tab · Drag onto any panel edge to split · v / s: split right / below">
           ${roomAvatar(r, 20, 'roomListAvatar')}
           <span class="room-name truncate"${hcOn('roomListName') ? ` style="color:${userColorFor(roomIdOf(r)).color};"` : ''}>${esc(r.name)}</span>
@@ -4826,7 +4952,7 @@ function renderSplitWorkspace() {
               const rac = acctById(r.acct);
               return `
                 <div class="g-tab ${ti === g.activeIdx ? 'active' : ''} ${tb.preview ? 'preview' : ''}"
-                  style="--tab-c:var(${rac.colorVar});${hcOn('tabRule') ? `--tab-rule:${userColorFor(roomIdOf(r)).color};` : ''}"
+                  style="--tab-c:var(${rac.colorVar});${hcOn('tabRule') ? `--tab-ind:${userColorFor(roomIdOf(r)).color};` : ''}"
                   draggable="true"
                   data-drag-tab="${g.id}:${ti}:${tb.key}"
                   data-focus-tab="${g.id}:${ti}"
@@ -4847,7 +4973,8 @@ function renderSplitWorkspace() {
         ` : ''}
         <div class="panel-header"
           draggable="true"
-          ${hcOn('titleBar') ? `style="--room-c:${userColorFor(roomIdOf(room)).color};"` : ''}
+          ${hcOn('titleBar') ? `style="--room-accent:${userColorFor(roomIdOf(room)).color};"` : ''}
+          data-room-colour="${userColorFor(roomIdOf(room)).color}"
           data-drag-tab="${g.id}:${g.activeIdx}:${room.key}"
           title="${esc(ac.name)} (${esc(ac.mxid)}) · ${esc(room.alias || room.name)} — Drag header onto another panel's edge to split or move">
           <div class="ph-title-wrap">
@@ -4876,13 +5003,13 @@ function renderSplitWorkspace() {
               ${renderMessagesHtml(room.messages, t)}
             </div>
             <div class="composer-wrap">
-              <div class="composer-bar" data-cbar="${g.id}"${hcOn('composerAcctBar') ? ` style="--cmp-c:${userColorFor(ac.mxid).color};"` : ''}>
+              <div class="composer-bar" data-cbar="${g.id}"${hcOn('composerAcctBar') ? ` style="--cmp-accent:${userColorFor(ac.mxid).color};"` : ''}>
                 ${acctAvatar(ac, 20, 'composerAcctAvatar')}
                 <span style="color:${room.encrypted ? 'var(--success)' : 'var(--warning)'};display:inline-flex;">${room.encrypted ? IC.lock : IC.unlock}</span>
                 <span class="composer-sender-chip">${esc(ac.mxid)}</span>
                 <span class="cinput-wrap">
                   <input class="composer-input" data-cinput="${g.id}:${room.key}" type="text" placeholder=" " aria-label="${esc(ph)}">
-                  <span class="composer-label" aria-hidden="true">${composerLabelHtml(t, room, ac)}</span>
+                  <span class="composer-placeholder" aria-hidden="true">${composerPlaceholderHtml(t, room, ac)}</span>
                 </span>
                 <div class="composer-icons">
                   <button class="icon-btn" data-pb-scene="redact" title="Attach image &amp; open pre-send redaction editor">${IC.clip}</button>
@@ -6447,6 +6574,11 @@ function render() {
   renderStatusbar();
   renderOverlays();
   renderHcPanel();
+  document.documentElement.dataset.focus = state.focusStyle;
+  document.querySelectorAll('.tab-group.focused').forEach(g => {
+    const h = g.querySelector('.panel-header[data-room-colour]');
+    if (h) g.style.setProperty('--focus-room', h.dataset.roomColour);
+  });
 }
 
 function openRoomInTarget(roomKey, keepOpen) {
@@ -6856,6 +6988,7 @@ document.addEventListener('click', (e) => {
   }
   else if (act === 'toggle-g5') { state.g5Open = !state.g5Open; state.createJoinOpen = false; render(); }
   else if (act === 'toggle-hc-panel') { state.hcPanelOpen = !state.hcPanelOpen; render(); }
+  else if (act === 'hc-proposed') { state.hc = hcProposed(); render(); }
   else if (act === 'hc-all' || act === 'hc-none' || act === 'hc-today') {
     HC_GROUPS.forEach(g => g.items.forEach(([k, , today]) => { state.hc[k] = act === 'hc-all' ? true : (act === 'hc-none' ? false : today); }));
     render();
@@ -7253,6 +7386,8 @@ document.addEventListener('input', (e) => {
 
 document.addEventListener('change', (e) => {
   if (e.target.dataset && e.target.dataset.hc) { state.hc[e.target.dataset.hc] = e.target.checked; render(); return; }
+  if (e.target.dataset && e.target.dataset.hcPalette) { state.hcPalette = e.target.dataset.hcPalette; render(); return; }
+  if (e.target.dataset && e.target.dataset.focusStyle) { state.focusStyle = e.target.dataset.focusStyle; render(); return; }
   if (e.target.id === 'pb-theme') { state.theme = e.target.value; if (state.style === 'iron98') state.style = 'flush'; render(); }
   else if (e.target.id === 'pb-style') { state.style = e.target.value; render(); }
   else if (e.target.id === 'pb-overlay') { state.overlay = e.target.value; render(); }
