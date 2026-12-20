@@ -1591,7 +1591,7 @@ fn selected_entry_text(list: &Value) -> Option<String> {
 /// Pinning through `kyubi-ctl`, and an event the timeline has not loaded
 /// opening in an event panel (pins module; D68). `peer-a` invites
 /// `kyubi-a` to the seeded `archive`, where it may pin (level 50), and
-/// sends a message there. In account 1's `archive` timeline, `space o p`
+/// sends a message there. In account 1's `archive` timeline, `timeline::ShowPinned`
 /// shows the list with the message `peer-a` pinned when it seeded the
 /// room, under so many later ones that the timeline has not loaded it;
 /// `space p p` on the peer's row pins it, and the row says `pinned` and
@@ -1626,7 +1626,7 @@ fn pins_and_the_event_panel(ctl: &Ctl, fixture: &Fixture) {
     // The list first, until it holds the seeded entry, so the pin below
     // adds to a pinned list the account has read.
     let seeded = ARCHIVE_PINNED.to_owned();
-    ctl.run(&["keys", "space o p"]);
+    ctl.act("timeline::ShowPinned", None);
     ctl.until("the seeded entry listed", Duration::from_secs(60), |s| {
         let entries = pinned_list(s, ACCOUNT, ROOM)?["entries"].as_array()?;
         entries
@@ -2813,7 +2813,7 @@ fn the_form_for_a_new_account_logs_in() {
         manager["add"].is_object().then(|| manager["add"].clone())
     };
 
-    ctl.run(&["keys", "space o a"]);
+    ctl.run(&["keys", "secondary-shift-a"]);
     ctl.until("the form", Duration::from_secs(10), |s| form(s).map(|_| ()));
     // The fixture's server name leads nowhere, so its address is typed too.
     ctl.run(&["type", &user]);
@@ -3109,7 +3109,7 @@ fn select_member_by_keys(
 
 /// The members view through the live window (TODO.md, "The members view",
 /// its T1b step). Account 1 is in the seeded `hall` with `peer-a`, who
-/// made it, and `peer-b`, a moderator. From the hall's timeline `space o m`
+/// made it, and `peer-b`, a moderator. From the hall's timeline `timeline::OpenMembers`
 /// opens the view, which lists the joined members in §38's order with
 /// their roles; `/` and a typed filter narrow it to `peer-b`, and `escape`
 /// clears it. `peer-a` invites `kyubi-b`, whom `]` shows among the invited;
@@ -3131,7 +3131,7 @@ fn with_the_members_view_members_are_ordered_filtered_followed_and_chatted_with(
     let ctl = launch_with_account_1(&fixture, "members");
     bring_kyubi_a_into(&ctl, ROOM);
     focus_room(&ctl, 1, ROOM);
-    ctl.run(&["keys", "space o m"]);
+    ctl.act("timeline::OpenMembers", None);
     let listed = ctl.until("the hall's joined members", Duration::from_secs(60), |s| {
         let view = members_of(s, ACCOUNT, ROOM)?;
         (view["state"] == "shown"

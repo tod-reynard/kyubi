@@ -12,8 +12,17 @@
 //! one room share a key, a short answer leaves the rest waiting, threads
 //! wait for the threads feature, every panel keeps the fields this build
 //! does not read, and a file read through the manager is restored, set
-//! aside or not, and saved at an edit, at close and at quit. Every
-//! identifier is synthetic.
+//! aside or not, and saved at an edit, at close and at quit. Each profile
+//! reads and writes its own entry, the others written back as read, and a
+//! switch saves one profile's entry and restores another's (D118); a
+//! timeline's member list, the navigator's folds and browsed space, and
+//! the docks' visibility come back with the layout. The fixes of the D118
+//! review: an entry that does not parse keeps the others; a switch sets
+//! the file aside as a start does, and carries no unknown fields across;
+//! a fold, a browse or a member list schedules a save; a restored browsing
+//! of an account gone, or of a space that is no tab, browses nothing of
+//! it; and another profile's account keeps its navigator out of the entry.
+//! Every identifier is synthetic.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -23,11 +32,11 @@ use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::{GateReason, Resolution, ServerTier};
 use kyubi_core::layout::{
     LinkDesc, NodeDesc, NodeRef, OpenKind, PanelDesc, PanelFacts, PanelRef, PanelRole, Region,
-    SessionCase, WEIGHT_TOTAL,
+    SessionCase, Visibility, WEIGHT_TOTAL,
 };
 use kyubi_core::network::Environment;
 use kyubi_feature_api::ModuleId;
-use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
+use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, Tab};
 use kyubi_matrix::account::facts::ServerFactsData;
 use kyubi_matrix::account::manager::{Manager, WindowsRead};
 use kyubi_matrix::account::rows::RoomKey;
@@ -37,11 +46,11 @@ use kyubi_matrix::storage::{AccountBook, AcctId, FileStore, SecretStore};
 use proptest::prelude::*;
 
 use super::layouts::Preset;
-use super::session::{FindAsk, FoundCounts, Restored};
+use super::session::{DEBOUNCE, FindAsk, FoundCounts, Restored};
 use super::session_file::{
-    self, AxisFile, ChildFile, Contexts, Extra, FilterFile, Id, LinksFile, Loaded, NodeFile,
-    NodePath, PanelFile, PanelPath, ParseError, RegionFile, RegionName, RegionsFile, SplitFile,
-    TabsFile, TargetFile, VisibilityFile, WindowFile, WindowsFile, unavailable_facts,
+    self, AxisFile, ChildFile, Contexts, Extra, FilterFile, Id, LinksFile, Loaded, NavFile,
+    NodeFile, NodePath, PanelFile, PanelPath, ParseError, RegionFile, RegionName, RegionsFile,
+    SplitFile, TabsFile, TargetFile, VisibilityFile, WindowFile, WindowsFile, unavailable_facts,
 };
 use super::session_plan::{Held, Saving};
 use super::view_tests::workspace_of;
@@ -124,7 +133,10 @@ fn every_kind() -> WindowFile {
             ChildFile {
                 weight: 4000,
                 node: tabs(vec![
-                    with_room("timeline", ACCT, "!a:hs.test"),
+                    PanelFile {
+                        members: true,
+                        ..with_room("timeline", ACCT, "!a:hs.test")
+                    },
                     PanelFile {
                         preview_of: Some(PanelPath(RegionName::Left, vec![], 0)),
                         ..with_room("timeline", ACCT, "!b:hs.test")
@@ -203,6 +215,12 @@ fn every_kind() -> WindowFile {
             NodePath(RegionName::Centre, vec![0]),
             NodePath(RegionName::Left, vec![]),
         ]),
+        navigator: vec![NavFile {
+            account: ACCT.to_owned(),
+            folded: vec![Id("!s:hs.test".to_owned())],
+            browsed: true,
+            space: Some(Id("!t:hs.test".to_owned())),
+        }],
     }
 }
 
@@ -225,6 +243,9 @@ fn every_view_kind_round_trips_through_the_file() {
         "\"collapsed\":true",
         "\"auto_hide\"",
         "\"!a:hs.test\"",
+        "\"members\":true",
+        "\"folded\":[\"!s:hs.test\"]",
+        "\"browsed\":true",
     ] {
         assert!(text.contains(key), "{key} in the file");
     }
@@ -236,7 +257,7 @@ fn every_view_kind_round_trips_through_the_file() {
 }
 
 /// A panel's fields this build does not read are written back as they
-/// were, and so are the windows after the first; `Debug` shows neither.
+/// were, and so are the other profiles' entries; `Debug` shows neither.
 #[test]
 fn what_this_build_does_not_read_is_written_back() {
     let bytes = br#"{"version":1,"windows":[
@@ -248,18 +269,17 @@ fn what_this_build_does_not_read_is_written_back() {
             "right":{"visibility":"hidden","size":20},
             "bottom":{"visibility":"hidden","size":12}},
          "focus":["centre",[]]},
-        {"later":"!second:hs.test"}
+        {"profile":"work","later":"!second:hs.test"}
     ]}"#;
-    let (first, others) = session_file::parse_first(bytes)
-        .expect("parsed")
-        .expect("a window");
+    let (first, others) = session_file::parse_profile(bytes, None).expect("parsed");
+    let first = first.expect("a window");
     let Some(NodeFile::Tabs(group)) = &first.regions.centre.root else {
         panic!("a group");
     };
     let poll = &group.panels[0];
     assert_eq!(poll.rest.0.len(), 2);
     assert!(!format!("{poll:?}").contains("hs.test"));
-    let written = session_file::write_windows(&first, &others).expect("written");
+    let written = session_file::write_profile(&first, &others).expect("written");
     let value: serde_json::Value = serde_json::from_slice(&written).expect("json");
     let entry = &value["windows"][0]["regions"]["centre"]["root"]["tabs"]["panels"][0];
     assert_eq!(entry["board"], "!p:hs.test");
@@ -267,12 +287,11 @@ fn what_this_build_does_not_read_is_written_back() {
     assert_eq!(entry["role"], "navigation");
     assert_eq!(
         value["windows"][1],
-        serde_json::json!({"later": "!second:hs.test"})
+        serde_json::json!({"profile": "work", "later": "!second:hs.test"})
     );
-    assert_eq!(
-        session_file::parse_first(br#"{"version":1,"windows":[]}"#),
-        Ok(None)
-    );
+    let (none, others) =
+        session_file::parse_profile(br#"{"version":1,"windows":[]}"#, None).expect("parsed");
+    assert_eq!((none, others.duplicates()), (None, 0));
 }
 
 /// A file of another version, or bytes that are not the form, are refused
@@ -284,7 +303,9 @@ fn the_parser_refuses_what_is_not_the_form() {
         Err(ParseError::Version)
     );
     assert_eq!(
-        session_file::parse_first(br#"{"version":2,"windows":[]}"#),
+        session_file::parse_profile(br#"{"version":2,"windows":[]}"#, None)
+            .map(|(w, _)| w)
+            .map_err(|e| e.error),
         Err(ParseError::Version)
     );
     for bad in [
@@ -296,7 +317,12 @@ fn the_parser_refuses_what_is_not_the_form() {
         b"\xff\xfe",
     ] {
         assert_eq!(session_file::parse(bad), Err(ParseError::Form));
-        assert_eq!(session_file::parse_first(bad), Err(ParseError::Form));
+        assert_eq!(
+            session_file::parse_profile(bad, None)
+                .map(|(w, _)| w)
+                .map_err(|e| e.error),
+            Err(ParseError::Form)
+        );
     }
     let secret = br#"{"version":"!secret:hs.test","windows":[]}"#;
     let err = session_file::parse(secret).expect_err("refused");
@@ -492,24 +518,28 @@ fn panel_file() -> impl Strategy<Value = PanelFile> {
         proptest::option::of(panel_path()),
         proptest::option::of(panel_path()),
         proptest::option::of("[a-z]{1,6}"),
+        any::<bool>(),
     )
-        .prop_map(|(view, account, room, opened_by, preview_of, extra)| {
-            let mut rest = Extra::default();
-            if let Some(key) = extra {
-                rest.0
-                    .insert(format!("x_{key}"), serde_json::Value::from(key));
-            }
-            PanelFile {
-                view: view.to_owned(),
-                role: None,
-                account,
-                room,
-                thread: None,
-                opened_by,
-                preview_of,
-                rest,
-            }
-        })
+        .prop_map(
+            |(view, account, room, opened_by, preview_of, extra, members)| {
+                let mut rest = Extra::default();
+                if let Some(key) = extra {
+                    rest.0
+                        .insert(format!("x_{key}"), serde_json::Value::from(key));
+                }
+                PanelFile {
+                    view: view.to_owned(),
+                    role: None,
+                    account,
+                    room,
+                    thread: None,
+                    opened_by,
+                    preview_of,
+                    members,
+                    rest,
+                }
+            },
+        )
 }
 
 fn node_file() -> impl Strategy<Value = NodeFile> {
@@ -588,6 +618,7 @@ fn window_file() -> impl Strategy<Value = WindowFile> {
                 },
                 focus,
                 mru,
+                navigator: Vec::new(),
             },
         )
 }
@@ -621,7 +652,8 @@ proptest! {
         cut in 0usize..400,
     ) {
         let _parsed = session_file::parse(&bytes);
-        let _first = session_file::parse_first(&bytes);
+        let _own = session_file::parse_profile(&bytes, None);
+        let _work = session_file::parse_profile(&bytes, Some("work"));
         let whole = session_file::write(&WindowsFile {
             version: session_file::VERSION,
             windows: vec![every_kind()],
@@ -653,7 +685,8 @@ fn quiet(acct: AcctId) -> Arc<dyn AccountHandle> {
 }
 
 /// A fake actor that answers a restore's question from the rooms it has,
-/// by ID and key, and counts the questions.
+/// by ID and key, and counts the questions; it names those rooms for a
+/// save.
 struct Answering {
     acct: AcctId,
     has: Vec<(&'static str, RoomKey)>,
@@ -666,24 +699,43 @@ impl AccountHandle for Answering {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
-        if let Command::Saved(SavedCommand::Find {
-            rooms,
-            threads,
-            done,
-        }) = command
-        {
-            self.asked.fetch_add(1, Ordering::Relaxed);
-            let rooms = rooms
-                .iter()
-                .map(|id| {
-                    self.has
-                        .iter()
-                        .find(|(have, _)| *have == id.as_str())
-                        .map(|(_, key)| *key)
-                })
-                .collect();
-            let threads = threads.iter().map(|_| None).collect();
-            let _answered = done.send(Found { rooms, threads });
+        match command {
+            Command::Saved(SavedCommand::Find {
+                rooms,
+                threads,
+                done,
+            }) => {
+                self.asked.fetch_add(1, Ordering::Relaxed);
+                let rooms = rooms
+                    .iter()
+                    .map(|id| {
+                        self.has
+                            .iter()
+                            .find(|(have, _)| *have == id.as_str())
+                            .map(|(_, key)| *key)
+                    })
+                    .collect();
+                let threads = threads.iter().map(|_| None).collect();
+                let _answered = done.send(Found { rooms, threads });
+            }
+            Command::Saved(SavedCommand::Name {
+                rooms,
+                threads,
+                done,
+            }) => {
+                let rooms = rooms
+                    .iter()
+                    .map(|room| {
+                        self.has
+                            .iter()
+                            .find(|(_, key)| key == room)
+                            .map(|(id, _)| SavedId::new((*id).to_owned()))
+                    })
+                    .collect();
+                let threads = threads.iter().map(|_| None).collect();
+                let _answered = done.send(Names { rooms, threads });
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -1020,6 +1072,7 @@ fn what_cannot_be_shown_yet_is_kept_as_written(cx: &mut TestAppContext) {
         },
         focus: NodePath(RegionName::Centre, vec![0]),
         mru: None,
+        navigator: Vec::new(),
     };
     let restored = workspace.update_in(cx, |ws, window_, cx| {
         ws.restore_window(&window, window_, cx)
@@ -1205,6 +1258,7 @@ fn window_of(groups: Vec<Vec<PanelFile>>) -> WindowFile {
         links: LinksFile::default(),
         focus: NodePath(RegionName::Centre, vec![1]),
         mru: None,
+        navigator: Vec::new(),
     }
 }
 
@@ -1727,10 +1781,9 @@ impl Drop for Temp {
 /// The first window of the file the manager reads now.
 fn read_back(runtime: &tokio::runtime::Runtime, manager: &Manager) -> Option<WindowFile> {
     match runtime.block_on(manager.load_window_layouts()).ok()? {
-        WindowsRead::Read(bytes) => session_file::parse_first(&bytes)
+        WindowsRead::Read(bytes) => session_file::parse_profile(&bytes, None)
             .ok()
-            .flatten()
-            .map(|(w, _)| w),
+            .and_then(|(w, _)| w),
         _ => None,
     }
 }
@@ -1843,4 +1896,863 @@ fn a_read_file_is_restored_set_aside_and_saved(cx: &mut TestAppContext) {
     let saved = read_back(&runtime, &manager).expect("saved");
     assert!(!verification(&saved));
     workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+}
+
+/// The file's name of the default profile is the registry's, and an entry
+/// that names none is the default profile's (D118).
+#[test]
+fn an_entry_without_a_profile_is_the_default_profiles() {
+    assert_eq!(
+        session_file::DEFAULT_PROFILE,
+        kyubi_matrix::storage::DEFAULT_PROFILE
+    );
+    assert!(session_file::names_profile(None, None));
+    assert!(session_file::names_profile(Some("default"), None));
+    assert!(session_file::names_profile(None, Some("default")));
+    assert!(session_file::names_profile(Some("work"), Some("work")));
+    assert!(!session_file::names_profile(Some("work"), None));
+    assert!(!session_file::names_profile(None, Some("work")));
+}
+
+/// A window of the default profile showing `view` beside the start panel,
+/// and the same of profile `profile`.
+fn entry_of(profile: Option<&str>, view: &str) -> WindowFile {
+    WindowFile {
+        profile: profile.map(str::to_owned),
+        ..window_of(vec![vec![panel(view)]])
+    }
+}
+
+/// The bytes of a file holding `windows`, in order.
+fn windows_bytes(windows: Vec<WindowFile>) -> Vec<u8> {
+    session_file::write(&WindowsFile {
+        version: session_file::VERSION,
+        windows,
+    })
+    .expect("written")
+}
+
+/// The entries of the file a save writes now.
+fn saved_entries(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<WindowFile> {
+    let bytes = cx
+        .update(|_, cx| workspace.read(cx).session_bytes())
+        .expect("a save");
+    session_file::parse(&bytes).expect("parsed").windows
+}
+
+/// The entry of `profile` among `entries`.
+fn entry_named<'a>(entries: &'a [WindowFile], profile: Option<&str>) -> Option<&'a WindowFile> {
+    entries
+        .iter()
+        .find(|w| session_file::names_profile(w.profile.as_deref(), profile))
+}
+
+/// Whether `w` holds a panel of view `view`.
+fn holds(w: &WindowFile, view: &str) -> bool {
+    file_panels(w).iter().any(|p| p.view == view)
+}
+
+/// Each profile reads its own entry and writes over it alone: a window of
+/// profile B restores B's entry, not A's, and its save writes A's back as
+/// it was read; of two entries of one profile the first is read, and the
+/// later one is not written back, the file set aside first so that it
+/// survives in the copy; a profile with no entry starts from the default
+/// layout and its save adds its entry (D118).
+#[gpui::test]
+fn each_profile_keeps_its_own_entry(cx: &mut TestAppContext) {
+    let a = entry_of(None, "log");
+    let b = entry_of(Some("work"), "features");
+    let bytes = windows_bytes(vec![a.clone(), b.clone()]);
+    let read = |bytes: &[u8]| Some(WindowsRead::Read(bytes.to_vec().into()));
+
+    // Profile B's window.
+    {
+        let (workspace, cx) = workspace_of(cx, vec![quiet(AcctId::new_random())]);
+        let (restored, saving) = workspace.update_in(cx, |ws, window_, cx| {
+            ws.session.profile = Some("work".to_owned());
+            let restored = ws.layout_read(read(&bytes), window_, cx);
+            (restored, ws.session.saving)
+        });
+        assert!(restored.is_some_and(Restored::as_written));
+        assert_eq!(saving, Saving::On);
+        let now = shown(&workspace, cx);
+        assert!(now.contains(&("features", false)), "{now:?}");
+        assert!(!now.contains(&("log", false)), "{now:?}");
+        let entries = saved_entries(&workspace, cx);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entry_named(&entries, None), Some(&a), "A's entry as read");
+        let own = entry_named(&entries, Some("work")).expect("B's entry");
+        assert!(holds(own, "features") && !holds(own, "log"));
+        workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+    }
+
+    // The default profile's window reads A's.
+    {
+        let (workspace, cx) = workspace_of(cx, vec![quiet(AcctId::new_random())]);
+        workspace.update_in(cx, |ws, window_, cx| {
+            let _restored = ws.layout_read(read(&bytes), window_, cx);
+        });
+        let now = shown(&workspace, cx);
+        assert!(now.contains(&("log", false)) && !now.contains(&("features", false)));
+        let entries = saved_entries(&workspace, cx);
+        assert_eq!(entry_named(&entries, Some("work")), Some(&b), "B's as read");
+        workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+    }
+
+    // Two entries of the default profile: the first is read; the second
+    // is not written back, and the file is set aside before the first
+    // save (with no manager here the set-aside fails and saving stops,
+    // which is how the test sees it was asked).
+    {
+        let twice = windows_bytes(vec![a.clone(), b.clone(), entry_of(None, "settings")]);
+        let (workspace, cx) = workspace_of(cx, vec![quiet(AcctId::new_random())]);
+        let (restored, saving) = workspace.update_in(cx, |ws, window_, cx| {
+            let restored = ws.layout_read(read(&twice), window_, cx);
+            (restored, ws.session.saving)
+        });
+        assert!(
+            restored.is_some_and(Restored::as_written),
+            "the first loaded"
+        );
+        assert_eq!(saving, Saving::Off, "a set-aside was asked");
+        assert!(shown(&workspace, cx).contains(&("log", false)));
+        workspace.update(cx, |ws, _| ws.session.saving = Saving::On);
+        let entries = saved_entries(&workspace, cx);
+        assert_eq!(entries.len(), 2, "the later entry is not written back");
+        assert!(!entries.iter().any(|w| holds(w, "settings")));
+        workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+    }
+
+    // A profile with no entry.
+    let (workspace, cx) = workspace_of(cx, vec![quiet(AcctId::new_random())]);
+    let (restored, saving) = workspace.update_in(cx, |ws, window_, cx| {
+        ws.session.profile = Some("home".to_owned());
+        let restored = ws.layout_read(read(&bytes), window_, cx);
+        (restored, ws.session.saving)
+    });
+    assert_eq!(restored, None);
+    assert_eq!(saving, Saving::On);
+    let entries = saved_entries(&workspace, cx);
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entry_named(&entries, None), Some(&a));
+    assert_eq!(entry_named(&entries, Some("work")), Some(&b));
+    assert!(entry_named(&entries, Some("home")).is_some_and(|w| !holds(w, "log")));
+    workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+}
+
+/// What a profile switcher needs (Q347 decides what calls it): a switch
+/// saves this window's entry and restores the other profile's into the
+/// window; a profile with no entry starts from the default layout; and
+/// switching back restores the first entry as it was saved (D118).
+#[gpui::test]
+fn a_profile_switch_saves_one_entry_and_restores_another(cx: &mut TestAppContext) {
+    let bytes = windows_bytes(vec![
+        entry_of(None, "log"),
+        entry_of(Some("work"), "features"),
+    ]);
+    let (workspace, cx) = workspace_of(cx, vec![quiet(AcctId::new_random())]);
+    workspace.update_in(cx, |ws, window_, cx| {
+        let _restored = ws.layout_read(Some(WindowsRead::Read(bytes.into())), window_, cx);
+        // An edit in the default profile's window.
+        let from = ws.layout.focused_panel();
+        ws.edit(window_, cx, |l| {
+            l.open(from, ViewKind::AccountManager.facts(), OpenKind::Target)
+        });
+    });
+    let before = shown(&workspace, cx);
+    assert!(before.contains(&("account_manager", false)));
+
+    let switched = workspace.update_in(cx, |ws, window_, cx| {
+        ws.switch_profile_now(Some("work".to_owned()), window_, cx)
+    });
+    assert!(switched.is_ok_and(|r| r.is_some_and(Restored::as_written)));
+    let now = shown(&workspace, cx);
+    assert!(now.contains(&("features", false)) && !now.contains(&("log", false)));
+    let entries = saved_entries(&workspace, cx);
+    assert_eq!(entries.len(), 2);
+    let default = entry_named(&entries, None).expect("the default's entry");
+    assert!(
+        holds(default, "log") && holds(default, "account_manager"),
+        "saved"
+    );
+
+    // A profile with no entry.
+    let switched = workspace.update_in(cx, |ws, window_, cx| {
+        ws.switch_profile_now(Some("home".to_owned()), window_, cx)
+    });
+    assert_eq!(switched, Ok(None));
+    let now = shown(&workspace, cx);
+    assert!(!now.contains(&("features", false)) && now.contains(&("navigator", false)));
+    assert_eq!(saved_entries(&workspace, cx).len(), 3);
+
+    // Back to the default profile, as it was left.
+    let switched = workspace.update_in(cx, |ws, window_, cx| {
+        ws.switch_profile_now(None, window_, cx)
+    });
+    assert!(switched.is_ok_and(|r| r.is_some()));
+    assert_eq!(shown(&workspace, cx), before);
+    assert_eq!(
+        workspace.update(cx, |ws, _| ws.session.profile.clone()),
+        None
+    );
+    workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+}
+
+/// A timeline's member list shown is saved with its panel and shown again
+/// when the panel is; one hidden stays hidden; before the account answers
+/// a save writes the placeholder's as read (D118).
+#[gpui::test]
+fn a_timelines_member_list_comes_back(cx: &mut TestAppContext) {
+    let a = AcctId::new_random();
+    let window = {
+        let (workspace, cx) = workspace_of(cx, vec![quiet(a)]);
+        workspace.update_in(cx, |ws, window_, cx| {
+            ws.open_room(0, RoomKey(1), OpenKind::Target, window_, cx);
+            let focused = ws.layout.focused_panel();
+            assert_eq!(ws.panel_kind(focused), PanelKind::Timeline(0, RoomKey(1)));
+            ws.toggle_members(window_, cx);
+            assert!(ws.members_shown(focused.raw()));
+            ws.open_room(0, RoomKey(2), OpenKind::Target, window_, cx);
+            ws.session.named(
+                0,
+                &[RoomKey(1), RoomKey(2)],
+                &[],
+                Names {
+                    rooms: vec![
+                        Some(SavedId::new("!m:hs.test".to_owned())),
+                        Some(SavedId::new("!n:hs.test".to_owned())),
+                    ],
+                    threads: Vec::new(),
+                },
+            );
+        });
+        let (file, ..) = cx
+            .update(|_, cx| workspace.read(cx).session_file())
+            .expect("a save");
+        file.windows.into_iter().next().expect("a window")
+    };
+    let members = |w: &WindowFile, room: &str| {
+        file_panels(w)
+            .into_iter()
+            .find(|p| p.room.as_ref().is_some_and(|r| r.0 == room))
+            .map(|p| p.members)
+    };
+    assert_eq!(members(&window, "!m:hs.test"), Some(true));
+    assert_eq!(members(&window, "!n:hs.test"), Some(false));
+
+    let (workspace, cx) = workspace_of(cx, vec![quiet(a)]);
+    workspace.update_in(cx, |ws, window_, cx| {
+        let _restored = ws.restore_window(&window, window_, cx);
+    });
+    let (waiting, ..) = cx
+        .update(|_, cx| workspace.read(cx).session_file())
+        .expect("a save");
+    assert_eq!(members(&waiting.windows[0], "!m:hs.test"), Some(true));
+    workspace.update_in(cx, |ws, window_, cx| {
+        let (ask, found) = answer(
+            ws,
+            0,
+            &[("!m:hs.test", RoomKey(5)), ("!n:hs.test", RoomKey(6))],
+        );
+        let _counts = ws.account_found(&ask, &found, window_, cx);
+    });
+    cx.run_until_parked();
+    let sidebars = workspace.update(cx, |ws, _| {
+        let mut sidebars: Vec<(PanelKind, bool)> = ws
+            .layout
+            .panels()
+            .into_iter()
+            .filter(|p| matches!(ws.panel_kind(*p), PanelKind::Timeline(..)))
+            .map(|p| (ws.panel_kind(p), ws.members_shown(p.raw())))
+            .collect();
+        sidebars.sort_by_key(|(kind, _)| format!("{kind:?}"));
+        sidebars
+    });
+    assert_eq!(
+        sidebars,
+        [
+            (PanelKind::Timeline(0, RoomKey(5)), true),
+            (PanelKind::Timeline(0, RoomKey(6)), false),
+        ]
+    );
+    let (file, ..) = cx
+        .update(|_, cx| workspace.read(cx).session_file())
+        .expect("a save");
+    assert_eq!(members(&file.windows[0], "!m:hs.test"), Some(true));
+    assert_eq!(members(&file.windows[0], "!n:hs.test"), Some(false));
+}
+
+/// A window whose navigator browses space `!s` of the first account and
+/// folds `!s` and `!t` there, and `!u` in the second account. Answers its
+/// saved entry.
+fn navigator_window(cx: &mut TestAppContext, a: AcctId, b: AcctId) -> WindowFile {
+    let (workspace, cx) = workspace_of(cx, vec![quiet(a), quiet(b)]);
+    workspace.update(cx, |ws, _| {
+        ws.navigator.fold_too(0, &[RoomKey(4), RoomKey(5)]);
+        ws.navigator.fold_too(1, &[RoomKey(4)]);
+        ws.nav.tab = Tab::Space(RoomKey(4));
+        let id = |s: &str| Some(SavedId::new(s.to_owned()));
+        ws.session.named(
+            0,
+            &[RoomKey(4), RoomKey(5)],
+            &[],
+            Names {
+                rooms: vec![id("!s:hs.test"), id("!t:hs.test")],
+                threads: Vec::new(),
+            },
+        );
+        ws.session.named(
+            1,
+            &[RoomKey(4)],
+            &[],
+            Names {
+                rooms: vec![id("!u:hs.test")],
+                threads: Vec::new(),
+            },
+        );
+    });
+    let (file, ..) = cx
+        .update(|_, cx| workspace.read(cx).session_file())
+        .expect("a save");
+    file.windows.into_iter().next().expect("a window")
+}
+
+/// The navigator entries of `w`, by account, sorted.
+fn navs(w: &WindowFile) -> Vec<NavFile> {
+    let mut navs = w.navigator.clone();
+    navs.sort_by(|x, y| x.account.cmp(&y.account));
+    navs
+}
+
+/// The navigator's folds and browsed space are saved per account, by
+/// `acct-id` and room ID, written back as read until the account answers,
+/// and restored then, whatever place the account has now: the spaces it
+/// still has fold again and the space it browsed is browsed; one it no
+/// longer has is dropped, unfolded and not browsed. An account not here
+/// takes its entry along (D118).
+#[gpui::test]
+fn the_navigators_folds_and_space_come_back(cx: &mut TestAppContext) {
+    let (a, b) = (AcctId::new_random(), AcctId::new_random());
+    let window = navigator_window(cx, a, b);
+    let id = |s: &str| Id(s.to_owned());
+    assert_eq!(
+        navs(&window),
+        navs(&WindowFile {
+            navigator: vec![
+                NavFile {
+                    account: a.to_string(),
+                    folded: vec![id("!s:hs.test"), id("!t:hs.test")],
+                    browsed: true,
+                    space: Some(id("!s:hs.test")),
+                },
+                NavFile {
+                    account: b.to_string(),
+                    folded: vec![id("!u:hs.test")],
+                    browsed: false,
+                    space: None,
+                },
+            ],
+            ..window.clone()
+        })
+    );
+
+    // The accounts come back in the other order.
+    {
+        let (workspace, cx) = workspace_of(cx, vec![quiet(b), quiet(a)]);
+        workspace.update_in(cx, |ws, window_, cx| {
+            let _restored = ws.restore_window(&window, window_, cx);
+        });
+        let (waiting, ..) = cx
+            .update(|_, cx| workspace.read(cx).session_file())
+            .expect("a save");
+        assert_eq!(navs(&waiting.windows[0]), navs(&window), "written as read");
+        // The first account here, the saved second, has no space left.
+        workspace.update_in(cx, |ws, window_, cx| {
+            let (ask, found) = answer(ws, 0, &[]);
+            let _counts = ws.account_found(&ask, &found, window_, cx);
+        });
+        // The saved first has `!s` still, not `!t`, and `!s` is one of its
+        // tabs.
+        workspace.update_in(cx, |ws, window_, cx| {
+            ws.accounts[1].spaces = [space_tab(9)].into_iter().collect();
+            let (ask, found) = answer(ws, 1, &[("!s:hs.test", RoomKey(9))]);
+            let _counts = ws.account_found(&ask, &found, window_, cx);
+        });
+        let (folds, browsed) = workspace.update(cx, |ws, _| {
+            (
+                (
+                    ws.navigator.folds(0).to_vec(),
+                    ws.navigator.folds(1).to_vec(),
+                ),
+                (ws.nav.account, ws.nav.tab),
+            )
+        });
+        assert_eq!(folds, (Vec::new(), vec![9]));
+        assert_eq!(browsed, (1, Tab::Space(RoomKey(9))));
+        let (file, ..) = cx
+            .update(|_, cx| workspace.read(cx).session_file())
+            .expect("a save");
+        assert_eq!(
+            navs(&file.windows[0]),
+            [NavFile {
+                account: a.to_string(),
+                folded: vec![id("!s:hs.test")],
+                browsed: true,
+                space: Some(id("!s:hs.test")),
+            }]
+        );
+    }
+
+    // The browsed space is gone: the account is browsed, outside any space.
+    {
+        let (workspace, cx) = workspace_of(cx, vec![quiet(b), quiet(a)]);
+        workspace.update_in(cx, |ws, window_, cx| {
+            let _restored = ws.restore_window(&window, window_, cx);
+            let (ask, found) = answer(ws, 1, &[("!t:hs.test", RoomKey(8))]);
+            let _counts = ws.account_found(&ask, &found, window_, cx);
+        });
+        let (folds, browsed) = workspace.update(cx, |ws, _| {
+            (ws.navigator.folds(1).to_vec(), (ws.nav.account, ws.nav.tab))
+        });
+        assert_eq!(folds, vec![8]);
+        assert_eq!(browsed, (1, Tab::Outside));
+    }
+
+    // Only the second account is here: the first's entry goes with it.
+    let (workspace, cx) = workspace_of(cx, vec![quiet(b)]);
+    workspace.update_in(cx, |ws, window_, cx| {
+        let _restored = ws.restore_window(&window, window_, cx);
+    });
+    let (file, ..) = cx
+        .update(|_, cx| workspace.read(cx).session_file())
+        .expect("a save");
+    let accounts: Vec<String> = navs(&file.windows[0])
+        .into_iter()
+        .map(|n| n.account)
+        .collect();
+    assert_eq!(accounts, [b.to_string()]);
+}
+
+/// The docks' visibility survives a save and a restore, end to end
+/// through the start's read and the account's answer, which browses the
+/// navigator: the navigator's dock hidden or shown, the right and bottom
+/// docks shown, hidden or drawn while focused (D110, D118).
+#[gpui::test]
+fn the_docks_visibility_survives_a_save_and_a_restore(cx: &mut TestAppContext) {
+    let a = AcctId::new_random();
+    for (left, right, bottom) in [
+        (
+            VisibilityFile::Hidden,
+            VisibilityFile::Shown,
+            VisibilityFile::AutoHide,
+        ),
+        (
+            VisibilityFile::Shown,
+            VisibilityFile::Hidden,
+            VisibilityFile::Shown,
+        ),
+    ] {
+        let mut window = window_of(vec![vec![with_room(
+            "timeline",
+            &a.to_string(),
+            "!r:hs.test",
+        )]]);
+        window.regions.left.visibility = left;
+        window.regions.right = RegionFile {
+            visibility: right,
+            size: 30,
+            root: Some(tabs(vec![panel("log")])),
+        };
+        window.regions.bottom = RegionFile {
+            visibility: bottom,
+            size: 12,
+            root: Some(tabs(vec![panel("features")])),
+        };
+        window.navigator = vec![NavFile {
+            account: a.to_string(),
+            browsed: true,
+            ..NavFile::default()
+        }];
+        let wanted = (left, right, bottom);
+        let mut bytes = file_bytes(&window);
+        // Restored, and the restore saved and restored again.
+        for _ in 0..2 {
+            let answering = Arc::new(Answering {
+                acct: a,
+                has: vec![("!r:hs.test", RoomKey(3))],
+                asked: AtomicUsize::new(0),
+            });
+            let handle: Arc<dyn AccountHandle> = Arc::<Answering>::clone(&answering);
+            let (workspace, cx) = workspace_of(cx, vec![handle]);
+            let restored = workspace.update_in(cx, |ws, window_, cx| {
+                ws.layout_read(Some(WindowsRead::Read(bytes.clone().into())), window_, cx)
+            });
+            assert!(restored.is_some_and(Restored::as_written));
+            cx.run_until_parked();
+            assert_eq!(answering.asked.load(Ordering::Relaxed), 1);
+            let (docks, timeline) = workspace.update(cx, |ws, _| {
+                let file = |r| match ws.layout.dock_visibility(r) {
+                    Visibility::Shown => VisibilityFile::Shown,
+                    Visibility::Hidden => VisibilityFile::Hidden,
+                    Visibility::AutoHide => VisibilityFile::AutoHide,
+                };
+                let docks = (
+                    file(Region::Left),
+                    file(Region::Right),
+                    file(Region::Bottom),
+                );
+                let timeline = ws
+                    .layout
+                    .panels()
+                    .into_iter()
+                    .any(|p| ws.panel_kind(p) == PanelKind::Timeline(0, RoomKey(3)));
+                (docks, timeline)
+            });
+            assert!(timeline, "the account answered");
+            assert_eq!(docks, wanted, "after the answer");
+            let saved = cx
+                .update(|_, cx| workspace.read(cx).session_bytes())
+                .expect("a save");
+            let (own, _) = session_file::parse_profile(&saved, None).expect("parsed");
+            let own = own.expect("the entry");
+            assert_eq!(
+                (
+                    own.regions.left.visibility,
+                    own.regions.right.visibility,
+                    own.regions.bottom.visibility
+                ),
+                wanted,
+                "as saved"
+            );
+            bytes = saved;
+            workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+        }
+    }
+}
+
+/// A space tab of space `key`, as an actor's batch gives it.
+fn space_tab(key: u64) -> kyubi_matrix::account::rows::SpaceTab {
+    kyubi_matrix::account::rows::SpaceTab {
+        space: RoomKey(key),
+        name: String::new(),
+        face: kyubi_matrix::account::avatars::Face::default(),
+    }
+}
+
+/// An entry of the window's profile that does not parse has the file set
+/// aside (with no manager here the set-aside fails, and saving stops,
+/// which is how the test sees it was asked), and the save after it writes
+/// every other profile's entry back as read, beside the window's new one
+/// in the place of the one that did not parse (D118). The manager's
+/// writer is left out: its answer would wake the window's task from a
+/// thread of its own, which GPUI's test scheduler refuses.
+#[gpui::test]
+fn an_unparsed_entry_keeps_the_other_profiles_entries(cx: &mut TestAppContext) {
+    let work = entry_of(Some("work"), "features");
+    let bytes = serde_json::to_vec(&serde_json::json!({
+        "version": session_file::VERSION,
+        "windows": [{"regions": 7}, serde_json::to_value(&work).expect("json")],
+    }))
+    .expect("bytes");
+    let (workspace, cx) = workspace_of(cx, vec![quiet(AcctId::new_random())]);
+    let (restored, saving) = workspace.update_in(cx, |ws, window_, cx| {
+        let restored = ws.layout_read(Some(WindowsRead::Read(bytes.into())), window_, cx);
+        (restored, ws.session.saving)
+    });
+    assert_eq!(restored, None);
+    assert_eq!(saving, Saving::Off, "a set-aside was asked");
+    workspace.update(cx, |ws, _| ws.session.saving = Saving::On);
+    let entries = saved_entries(&workspace, cx);
+    assert_eq!(entries.len(), 2);
+    assert!(
+        entries
+            .first()
+            .is_some_and(|w| w.profile.is_none() && holds(w, "navigator"))
+    );
+    assert_eq!(entries.get(1), Some(&work), "as read");
+    workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+}
+
+/// A switch sets the file aside before its save as a start does: when a
+/// later entry of the profile switched to is left out, and when that
+/// profile's entry does not load as written (with no manager here the
+/// set-aside fails, and saving stops, which is how the test sees it was
+/// asked). A switch that loses nothing sets nothing aside (D118).
+#[gpui::test]
+fn a_switch_sets_aside_what_its_save_would_lose(cx: &mut TestAppContext) {
+    let a = AcctId::new_random();
+    let switch = |cx: &mut TestAppContext, windows: Vec<WindowFile>| {
+        let bytes = windows_bytes(windows);
+        let (workspace, cx) = workspace_of(cx, vec![quiet(a)]);
+        workspace.update_in(cx, |ws, window_, cx| {
+            let restored = ws.layout_read(Some(WindowsRead::Read(bytes.into())), window_, cx);
+            assert!(restored.is_some_and(Restored::as_written));
+            assert_eq!(ws.session.saving, Saving::On);
+            let switched = ws
+                .switch_profile_now(Some("work".to_owned()), window_, cx)
+                .expect("switched")
+                .expect("restored");
+            let saving = ws.session.saving;
+            ws.session.saving = Saving::Off;
+            (switched, saving)
+        })
+    };
+
+    // Nothing lost.
+    let (restored, saving) = switch(
+        cx,
+        vec![entry_of(None, "log"), entry_of(Some("work"), "features")],
+    );
+    assert!(restored.as_written());
+    assert_eq!(saving, Saving::On, "nothing set aside");
+
+    // A later entry of the profile switched to.
+    let (restored, saving) = switch(
+        cx,
+        vec![
+            entry_of(None, "log"),
+            entry_of(Some("work"), "features"),
+            entry_of(Some("work"), "settings"),
+        ],
+    );
+    assert!(restored.as_written(), "the first loaded");
+    assert_eq!(saving, Saving::Off, "a set-aside was asked");
+
+    // A panel of an account at home in another profile is dropped.
+    let work = WindowFile {
+        profile: Some("work".to_owned()),
+        ..window_of(vec![vec![
+            panel("features"),
+            with_room("timeline", &a.to_string(), "!r:hs.test"),
+        ]])
+    };
+    let (restored, saving) = switch(cx, vec![entry_of(None, "log"), work]);
+    assert!(!restored.as_written());
+    assert_eq!(saving, Saving::Off, "a set-aside was asked");
+}
+
+/// The fields this build does not read of one profile's panel are not
+/// written into another profile's entry by a switch, though a view of one
+/// context per kind has the same key in both (D118).
+#[gpui::test]
+fn a_switch_carries_no_unread_fields_across(cx: &mut TestAppContext) {
+    let default = window_of(vec![vec![PanelFile {
+        rest: extra("later"),
+        ..panel("log")
+    }]]);
+    let bytes = windows_bytes(vec![default, entry_of(Some("work"), "log")]);
+    let (workspace, cx) = workspace_of(cx, vec![quiet(AcctId::new_random())]);
+    workspace.update_in(cx, |ws, window_, cx| {
+        let _restored = ws.layout_read(Some(WindowsRead::Read(bytes.into())), window_, cx);
+        let switched = ws.switch_profile_now(Some("work".to_owned()), window_, cx);
+        assert!(switched.is_ok_and(|r| r.is_some_and(Restored::as_written)));
+    });
+    let entries = saved_entries(&workspace, cx);
+    let log = |profile: Option<&str>| {
+        entry_named(&entries, profile)
+            .and_then(|w| file_panels(w).into_iter().find(|p| p.view == "log"))
+            .map(|p| p.rest)
+    };
+    assert_eq!(log(None), Some(extra("later")), "kept in its own entry");
+    assert_eq!(log(Some("work")), Some(Extra::default()), "not the other's");
+    workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+}
+
+/// A member list shown, another account browsed, a space folded and a
+/// space tab browsed each schedule a save, as an edit does; that save
+/// names the spaces, so a quit with no layout edit after them keeps them,
+/// and the next start has the member list shown, the space folded and the
+/// space tab browsed, end to end through the manager (D118).
+#[gpui::test]
+fn what_is_open_is_saved_without_a_layout_edit(cx: &mut TestAppContext) {
+    let (a, b) = (AcctId::new_random(), AcctId::new_random());
+    let has = vec![
+        ("!r:hs.test", RoomKey(1)),
+        ("!s:hs.test", RoomKey(4)),
+        ("!t:hs.test", RoomKey(5)),
+    ];
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let temp = Temp::new();
+    let manager = temp.manager(&runtime);
+    let global = Arc::clone(&manager);
+    cx.update(|cx| cx.set_global(AccountsGlobal(global)));
+
+    let read = {
+        let answering = Arc::new(Answering {
+            acct: a,
+            has: has.clone(),
+            asked: AtomicUsize::new(0),
+        });
+        let handle: Arc<dyn AccountHandle> = Arc::<Answering>::clone(&answering);
+        let (workspace, cx) = workspace_of(cx, vec![handle, quiet(b)]);
+        workspace.update_in(cx, |ws, window_, cx| {
+            assert!(
+                ws.layout_read(Some(WindowsRead::None), window_, cx)
+                    .is_none()
+            );
+            assert_eq!(ws.session.saving, Saving::On);
+            ws.open_room(0, RoomKey(1), OpenKind::Target, window_, cx);
+            ws.session.timer = None;
+            ws.toggle_members(window_, cx);
+            assert!(ws.session.timer.take().is_some(), "the member list");
+            ws.browse_account(1, cx);
+            assert!(ws.session.timer.take().is_some(), "the account browsed");
+            ws.browse_account(0, cx);
+            ws.session.timer = None;
+            ws.set_fold(RoomKey(5), true, cx);
+            assert!(ws.session.timer.take().is_some(), "the fold");
+            ws.browse_tab(Tab::Space(RoomKey(4)), cx);
+            assert!(ws.session.timer.is_some(), "the space browsed");
+        });
+        // The save asks the names; the quit, with no edit since, writes
+        // with them.
+        cx.executor().advance_clock(DEBOUNCE);
+        cx.run_until_parked();
+        let quit = workspace.update(cx, Workspace::save_at_quit);
+        runtime.block_on(quit);
+        workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+        runtime
+            .block_on(manager.load_window_layouts())
+            .expect("read")
+    };
+
+    let answering = Arc::new(Answering {
+        acct: a,
+        has,
+        asked: AtomicUsize::new(0),
+    });
+    let handle: Arc<dyn AccountHandle> = Arc::<Answering>::clone(&answering);
+    let (workspace, cx) = workspace_of(cx, vec![handle, quiet(b)]);
+    workspace.update_in(cx, |ws, window_, cx| {
+        ws.accounts[0].spaces = [space_tab(4)].into_iter().collect();
+        let restored = ws.layout_read(Some(read), window_, cx);
+        assert!(restored.is_some_and(Restored::as_written));
+    });
+    cx.run_until_parked();
+    let (folds, browsed, members) = workspace.update(cx, |ws, _| {
+        let members = ws.layout.panels().into_iter().any(|p| {
+            ws.panel_kind(p) == PanelKind::Timeline(0, RoomKey(1)) && ws.members_shown(p.raw())
+        });
+        (
+            ws.navigator.folds(0).to_vec(),
+            (ws.nav.account, ws.nav.tab),
+            members,
+        )
+    });
+    assert_eq!(folds, vec![5]);
+    assert_eq!(browsed, (0, Tab::Space(RoomKey(4))));
+    assert!(members, "the member list is shown again");
+    workspace.update(cx, |ws, _| ws.session.saving = Saving::Off);
+}
+
+/// A restored browsing whose account was removed before its answer was
+/// taken browses nothing: not the account, which is refused, and not the
+/// space on the account the navigator is still on (D118).
+#[gpui::test]
+fn a_restored_browsing_of_an_account_gone_browses_nothing(cx: &mut TestAppContext) {
+    let (a, b) = (AcctId::new_random(), AcctId::new_random());
+    let mut window = window_of(vec![vec![panel("log")]]);
+    window.navigator = vec![NavFile {
+        account: b.to_string(),
+        browsed: true,
+        space: Some(Id("!s:hs.test".to_owned())),
+        ..NavFile::default()
+    }];
+    let (workspace, cx) = workspace_of(cx, vec![quiet(a), quiet(b)]);
+    let browsed = workspace.update_in(cx, |ws, window_, cx| {
+        // The space is a tab of both accounts.
+        for model in &mut ws.accounts {
+            model.spaces = [space_tab(4)].into_iter().collect();
+        }
+        let _restored = ws.restore_window(&window, window_, cx);
+        let (ask, found) = answer(ws, 1, &[("!s:hs.test", RoomKey(4))]);
+        ws.accounts[1].removed = true;
+        let _counts = ws.account_found(&ask, &found, window_, cx);
+        (ws.nav.account, ws.nav.tab)
+    });
+    assert_eq!(browsed, (0, Tab::Outside));
+}
+
+/// A restored browsing of a space the account still has but that is no
+/// longer one of its tabs, such as a space that became a subspace, browses
+/// the account outside any space; one that is a tab is browsed (RL-14,
+/// D118).
+#[gpui::test]
+fn a_restored_space_that_is_no_tab_is_not_browsed(cx: &mut TestAppContext) {
+    let a = AcctId::new_random();
+    let mut window = window_of(vec![vec![panel("log")]]);
+    window.navigator = vec![NavFile {
+        account: a.to_string(),
+        browsed: true,
+        space: Some(Id("!s:hs.test".to_owned())),
+        ..NavFile::default()
+    }];
+    for (strip, wanted) in [
+        (vec![8], Tab::Outside),
+        (vec![8, 4], Tab::Space(RoomKey(4))),
+    ] {
+        let (workspace, cx) = workspace_of(cx, vec![quiet(a)]);
+        let browsed = workspace.update_in(cx, |ws, window_, cx| {
+            ws.accounts[0].spaces = strip.iter().copied().map(space_tab).collect();
+            ws.nav.tab = Tab::Space(RoomKey(8));
+            let _restored = ws.restore_window(&window, window_, cx);
+            let (ask, found) = answer(ws, 0, &[("!s:hs.test", RoomKey(4))]);
+            let _counts = ws.account_found(&ask, &found, window_, cx);
+            (ws.nav.account, ws.nav.tab)
+        });
+        assert_eq!(browsed, (0, wanted));
+    }
+}
+
+/// An account here but at home in another profile keeps its navigator out
+/// of this profile's entry: its folds and browsed space are not read from
+/// the file, not asked of its actor at a restore or for a save, and not
+/// written (D118).
+#[gpui::test]
+fn another_profiles_account_keeps_its_navigator_out(cx: &mut TestAppContext) {
+    let (a, b) = (AcctId::new_random(), AcctId::new_random());
+    let mut window = navigator_window(cx, a, b);
+    for nav in &mut window.navigator {
+        if nav.account == b.to_string() {
+            nav.browsed = true;
+            nav.space = Some(Id("!u:hs.test".to_owned()));
+        } else {
+            nav.browsed = false;
+            nav.space = None;
+        }
+    }
+    let (workspace, cx) = workspace_of(cx, vec![quiet(a), quiet(b)]);
+    workspace.update_in(cx, |ws, window_, cx| {
+        ws.accounts[1].profile = "work".to_owned();
+        let _restored = ws.restore_window(&window, window_, cx);
+        let asks = ws.find_asks();
+        assert!(asks.iter().all(|ask| ask.account != 1), "not asked");
+        assert!(asks.iter().any(|ask| ask.account == 0));
+        // The navigator folds a space of it and browses it.
+        ws.navigator.fold_too(1, &[RoomKey(7)]);
+        ws.nav.account = 1;
+        ws.nav.tab = Tab::Space(RoomKey(7));
+        assert!(
+            ws.name_asks().iter().all(|(account, _)| *account != 1),
+            "nothing of it is named for a save"
+        );
+        ws.session.named(
+            1,
+            &[RoomKey(7)],
+            &[],
+            Names {
+                rooms: vec![Some(SavedId::new("!v:hs.test".to_owned()))],
+                threads: Vec::new(),
+            },
+        );
+    });
+    let (file, ..) = cx
+        .update(|_, cx| workspace.read(cx).session_file())
+        .expect("a save");
+    let navs = navs(&file.windows[0]);
+    assert!(navs.iter().all(|n| n.account == a.to_string()));
+    assert!(navs.iter().all(|n| !n.browsed));
 }

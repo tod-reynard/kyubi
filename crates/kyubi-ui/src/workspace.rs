@@ -92,6 +92,7 @@ mod layouts_tests;
 mod link_opener;
 mod log_view;
 mod members;
+mod nav_keys;
 /// One resize keystroke moves 5 % of the parent (ui-and-keyboard.md,
 /// Weights and integer geometry).
 mod nav_tab;
@@ -951,6 +952,8 @@ impl Workspace {
         };
         self.status = None;
         self.data_revision += 1;
+        // The account browsed is saved with the window (D118).
+        self.open_state_changed(cx);
         cx.notify();
     }
 
@@ -3444,6 +3447,18 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, a: &nav_actions::OpenNthRoom, w, cx| {
                 this.open_nth_room(a.room, w, cx);
+            }))
+            .on_action(cx.listener(|this, a: &nav_actions::ShowNthSpace, _, cx| {
+                this.show_nth_space(a.space, cx);
+            }))
+            .on_action(cx.listener(|this, _: &nav_actions::ShowLastSpace, _, cx| {
+                this.show_last_space(cx);
+            }))
+            .on_action(cx.listener(|this, _: &nav_actions::ShowOutside, _, cx| {
+                this.show_outside(cx);
+            }))
+            .on_action(cx.listener(|this, _: &nav_actions::FindRoom, w, cx| {
+                this.find_room(w, cx);
             }))
             .on_action(cx.listener(|this, a: &nav_actions::Select, _, cx| {
                 this.select_entry(a.entry, a.under, cx);

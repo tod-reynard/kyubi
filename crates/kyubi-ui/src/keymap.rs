@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The default keymap, in its three presets: `kyubi`, the default (D101;
+//! The default keymap, in its three presets: `kyubi`, the default (D101,
+//! its chords D119's;
 //! [The kyubi preset](../../docs/ui-and-keyboard.md#the-kyubi-preset)), the
 //! vim-like preset, from the tables in
 //! [ui-and-keyboard.md](../../docs/ui-and-keyboard.md#default-keymap), and
@@ -18,12 +19,19 @@
 //! of them again (`kyubi_feature_api::registry::Modules::check`). Which
 //! rows a preset has is data, not a rule: the `standard` preset leaves out
 //! every row whose first keystroke is a bare printable key or `space`, and
-//! adds D50's chords; `kyubi` leaves out the `ctrl-w` sequences, whose
-//! first key is its `secondary-w`, and adds D101's chords.
+//! adds D50's chords; `kyubi` leaves out the `ctrl-w` and the `space`
+//! sequences, and adds D119's chords, which hold in text too.
+//!
+//! Some keys differ by operating system, so the table is written for one:
+//! `kyubi`'s panel modifier is `alt` on Windows and Linux and `ctrl-alt` on
+//! macOS, where `alt` alone types characters (D119), and a shifted digit is
+//! bound a second time as a US layout types it where GPUI reports it so
+//! (`digit_rows`). `secondary-` is left for `KeyBinding::load` to
+//! resolve.
 
 use std::rc::Rc;
 
-use gpui::{Action, App, Global, KeyBinding, KeyBindingContextPredicate};
+use gpui::{Action, App, Global, KeyBinding, KeyBindingContextPredicate, OperatingSystem};
 use kyubi_feature_api::keys::BindingError;
 use kyubi_settings::groups::KeymapPreset;
 
@@ -58,15 +66,16 @@ impl std::fmt::Debug for DefaultBinding {
 enum Presets {
     /// Every preset.
     All,
-    /// `kyubi` and the vim-like preset: a bare printable key or a `space`
-    /// sequence.
+    /// `kyubi` and the vim-like preset: a bare printable key, or a sequence
+    /// that starts with one other than `space`.
     Bare,
     /// The vim-like and the `standard` preset: the `ctrl-w` sequences,
     /// which `kyubi` cannot have beside its `secondary-w` (D101).
     Classic,
-    /// The `kyubi` preset alone: D101's chords.
+    /// The `kyubi` preset alone: D101's keys and D119's chords.
     Kyubi,
-    /// The vim-like preset alone.
+    /// The vim-like preset alone, its `space` sequences among them, which
+    /// `kyubi` has not since D119.
     VimLike,
     /// The `standard` preset alone: D50's chords.
     Standard,
@@ -139,9 +148,27 @@ fn standard(keystrokes: &'static str, action: impl Action, context: &'static str
     row(Presets::Standard, keystrokes, action, context)
 }
 
-/// The default bindings of `preset`, in the order they are bound.
+/// The operating system kyubi was built for, as GPUI names it: what GPUI's
+/// platform, its test platform too, reports at run time.
+pub const fn host_os() -> OperatingSystem {
+    if cfg!(target_os = "macos") {
+        OperatingSystem::Mac
+    } else if cfg!(target_os = "windows") {
+        OperatingSystem::Windows
+    } else {
+        OperatingSystem::Linux
+    }
+}
+
+/// The default bindings of `preset` on the operating system kyubi was
+/// built for, in the order they are bound.
 pub fn defaults(preset: KeymapPreset) -> Vec<DefaultBinding> {
-    rows()
+    defaults_for(preset, host_os())
+}
+
+/// The default bindings of `preset` on `os`, in the order they are bound.
+pub fn defaults_for(preset: KeymapPreset, os: OperatingSystem) -> Vec<DefaultBinding> {
+    rows(os)
         .into_iter()
         .filter(|r| r.presets.has(preset))
         .map(|r| r.binding)
@@ -165,13 +192,13 @@ pub struct DefaultFailures(pub Vec<(&'static str, BindingError)>);
 
 impl Global for DefaultFailures {}
 
-/// Binds `preset`'s default keymap, with `KeyBinding::load`, which resolves
-/// `secondary-` for the operating system, and records each row that did
-/// not load in [`DefaultFailures`].
+/// Binds `preset`'s default keymap for the operating system GPUI reports,
+/// with `KeyBinding::load`, which resolves `secondary-` for it, and records
+/// each row that did not load in [`DefaultFailures`].
 pub fn bind_preset(cx: &mut App, preset: KeymapPreset) {
     let mut bindings = Vec::new();
     let mut failures = Vec::new();
-    for d in defaults(preset) {
+    for d in defaults_for(preset, cx.platform_info().os) {
         let name = d.action.name();
         match load(d, cx) {
             Ok(binding) => bindings.push(binding),
@@ -203,8 +230,8 @@ fn load(d: DefaultBinding, cx: &App) -> Result<KeyBinding, BindingError> {
 const ROW: &str = "Timeline && !Input && !MembersSidebar && !confirming \
                    && !send_confirming && !link_asking && !dialog_open";
 
-/// Every row of every preset, in the order they are bound.
-fn rows() -> Vec<Row> {
+/// Every row of every preset on `os`, in the order they are bound.
+fn rows(os: OperatingSystem) -> Vec<Row> {
     const WS: &str = "Workspace && !Input";
     const TG: &str = "TabGroup && !Input";
     const PAL: &str = "Palette > Input";
@@ -224,82 +251,82 @@ fn rows() -> Vec<Row> {
         all("f1", actions::palette::Open, "Workspace"),
         bare(":", actions::palette::Open, WS),
         all("ctrl-q", actions::Quit, "Workspace"),
-        bare("space o r", actions::OpenNavigator, WS),
-        bare("space o a", actions::OpenAccountManager, WS),
-        bare("space o s", actions::OpenSettings, WS),
-        bare("space o l", actions::OpenLog, WS),
-        bare("space o f", crate::features::actions::Open, WS),
-        bare("space d h", actions::FocusDock { side: Side::Left }, WS),
-        bare("space d l", actions::FocusDock { side: Side::Right }, WS),
-        bare("space d j", actions::FocusDock { side: Side::Bottom }, WS),
-        bare(
+        vim("space o r", actions::OpenNavigator, WS),
+        vim("space o a", actions::OpenAccountManager, WS),
+        vim("space o s", actions::OpenSettings, WS),
+        vim("space o l", actions::OpenLog, WS),
+        vim("space o f", crate::features::actions::Open, WS),
+        vim("space d h", actions::FocusDock { side: Side::Left }, WS),
+        vim("space d l", actions::FocusDock { side: Side::Right }, WS),
+        vim("space d j", actions::FocusDock { side: Side::Bottom }, WS),
+        vim(
             "space d shift-h",
             actions::ToggleDock { side: Side::Left },
             WS,
         ),
-        bare(
+        vim(
             "space d shift-l",
             actions::ToggleDock { side: Side::Right },
             WS,
         ),
-        bare(
+        vim(
             "space d shift-j",
             actions::ToggleDock { side: Side::Bottom },
             WS,
         ),
-        bare(
+        vim(
             "space d a h",
             actions::ToggleDockAutoHide { side: Side::Left },
             WS,
         ),
-        bare(
+        vim(
             "space d a l",
             actions::ToggleDockAutoHide { side: Side::Right },
             WS,
         ),
-        bare(
+        vim(
             "space d a j",
             actions::ToggleDockAutoHide { side: Side::Bottom },
             WS,
         ),
         // Nothing moves to the left dock, which is the navigator's (D94),
         // so `space m h` and `space m shift-h` are not bound.
-        bare(
+        vim(
             "space m l",
             actions::MoveToRegion {
                 region: RegionArg::Right,
             },
             WS,
         ),
-        bare(
+        vim(
             "space m j",
             actions::MoveToRegion {
                 region: RegionArg::Bottom,
             },
             WS,
         ),
-        bare(
+        vim(
             "space m c",
             actions::MoveToRegion {
                 region: RegionArg::Centre,
             },
             WS,
         ),
-        bare(
+        vim(
             "space m shift-l",
             actions::MoveGroupToRegion {
                 region: RegionArg::Right,
             },
             WS,
         ),
-        bare(
+        vim(
             "space m shift-j",
             actions::MoveGroupToRegion {
                 region: RegionArg::Bottom,
             },
             WS,
         ),
-        bare(
+        vim(
             "space m shift-c",
             actions::MoveGroupToRegion {
                 region: RegionArg::Centre,
@@ -309,8 +336,8 @@ fn rows() -> Vec<Row> {
         // Without a name, `OpenLayout` lists the layouts in the palette.
         // Saving a layout has no action yet (TODO.md, Workspace, "Named
         // layouts"), so `space w s` is not bound.
-        bare("space w o", actions::OpenLayout { name: None }, WS),
-        bare("space w r", actions::ResetLayout, WS),
+        vim("space w o", actions::OpenLayout { name: None }, WS),
+        vim("space w r", actions::ResetLayout, WS),
     ]);
     // The `standard` preset's chords for the common `space` actions (D50).
     // They work in text too, so they reach the docks from the composer.
@@ -442,7 +469,7 @@ fn rows() -> Vec<Row> {
         all("up", navigator::SelectPrev, NAV_FILTER),
         all("enter", navigator::Open, NAV_FILTER),
         all("escape", navigator::ClearFilter, NAV_FILTER),
-        bare("space n r", navigator::RevealFocused, WS),
+        vim("space n r", navigator::RevealFocused, WS),
         bare("v", navigator::OpenRight, NAV),
         bare("s", navigator::OpenBelow, NAV),
         bare("i", accounts::FocusComposer, TL),
@@ -514,8 +541,8 @@ fn rows() -> Vec<Row> {
         rows.extend([
             bare("f", hint::Start, HINT),
             bare("shift-f", hint::StartSplit, HINT),
-            bare("space l t", hint::SetTarget, HINT),
-            bare("space l f", hint::ToggleFilter, HINT),
+            vim("space l t", hint::SetTarget, HINT),
+            vim("space l f", hint::ToggleFilter, HINT),
         ]);
     }
     // The first Matrix link of the selected message, opened in the app
@@ -576,8 +603,8 @@ fn rows() -> Vec<Row> {
         const MEMBERS: &str = "Members && !Input";
 
         rows.extend([
-            bare("space o p", pins::ShowPinned, TL),
-            bare("space o m", members::OpenMembers, TL),
+            vim("space o p", pins::ShowPinned, TL),
+            vim("space o m", members::OpenMembers, TL),
             bare("m", members::ToggleMembers, TL),
             bare("shift-m", members::FocusMembers, TL),
             bare("m", members::ToggleMembers, SIDEBAR),
@@ -710,7 +737,7 @@ fn rows() -> Vec<Row> {
         const ENTRY: &str = "RecoveryEntry > Input";
         const MEMBERS: &str = "Members && !Input";
         rows.extend([
-            bare("space o v", verification::Open::default(), WS),
+            vim("space o v", verification::Open::default(), WS),
             bare("j", verification::SelectNext, VERIFY),
             all("down", verification::SelectNext, VERIFY),
             bare("k", verification::SelectPrev, VERIFY),
@@ -738,9 +765,9 @@ fn rows() -> Vec<Row> {
         use crate::workspace::invite_actions as invite;
         const DIALOG: &str = "InviteDialog > Input";
         rows.extend([
-            bare("space i u", invite::Open, TL),
-            bare("space i r", invite::RetryWithHistory::default(), TL),
-            bare("space i w", invite::SendWithoutHistory::default(), TL),
+            vim("space i u", invite::Open, TL),
+            vim("space i r", invite::RetryWithHistory::default(), TL),
+            vim("space i w", invite::SendWithoutHistory::default(), TL),
             all("enter", invite::Send, DIALOG),
             all("escape", invite::Cancel, DIALOG),
         ]);
@@ -859,17 +886,17 @@ fn rows() -> Vec<Row> {
     ]);
     // The latest desktop notification's room (D62), as activating it does.
     rows.extend([
-        bare("space o n", crate::notify::actions::Open::default(), WS),
-        bare(
+        vim("space o n", crate::notify::actions::Open::default(), WS),
+        vim(
             "space n d",
             crate::notify::actions::DoNotDisturb::default(),
             WS,
         ),
     ]);
-    rows.extend(kyubi_rows());
+    rows.extend(kyubi_rows(os));
     // `secondary-1` to `secondary-9` focus that tab group of the centre. The
-    // `kyubi` preset gives them to the space tabs and the groups
-    // `secondary-shift-1` to `secondary-shift-9` (D104).
+    // `kyubi` preset gives them to the spaces, and reaches the groups from
+    // the palette (D119).
     rows.extend(
         SECONDARY_DIGITS
             .into_iter()
@@ -888,32 +915,17 @@ fn rows() -> Vec<Row> {
     rows
 }
 
-/// The rows of the `kyubi` preset alone (D101): single chords in place of
-/// the `ctrl-w` sequences, and the timeline's one-letter keys.
-fn kyubi_rows() -> Vec<Row> {
+/// The rows of the `kyubi` preset alone on `os` (D101, D119): bare keys
+/// that act on the selected message, the panel modifier's chords for
+/// panels and docks, and `secondary` chords that open things and act on
+/// the app. Every chord holds in text too.
+fn kyubi_rows(os: OperatingSystem) -> Vec<Row> {
     const WS: &str = "Workspace && !Input";
-    const TG: &str = "TabGroup && !Input";
     let mut rows = vec![
-        kyubi("f4", actions::ToggleDock { side: Side::Left }, "Workspace"),
-        // Not in the composer, where the chord is kept for bold text.
-        kyubi(
-            "ctrl-b",
-            actions::ToggleDock { side: Side::Left },
-            "Workspace && !Composer",
-        ),
-        kyubi("secondary-,", actions::OpenSettings, "Workspace"),
-        kyubi("ctrl-h", actions::FocusLeft, WS),
-        kyubi("ctrl-j", actions::FocusDown, WS),
-        kyubi("ctrl-k", actions::FocusUp, WS),
-        kyubi("ctrl-l", actions::FocusRight, WS),
         // In text too, over the input's own meaning of the chord, if it
         // has one: at the same depth the later binding wins.
         kyubi("secondary-w", actions::Close, "TabGroup && !Input"),
         kyubi("secondary-w", actions::Close, "TabGroup > Input"),
-        // `secondary-shift-\` on the key itself: GPUI reports the shifted
-        // character, as for `ctrl-w <`.
-        kyubi("secondary-\\", actions::SplitRight, "TabGroup"),
-        kyubi("secondary-|", actions::SplitDown, "TabGroup"),
         // A new-tab panel (D104, D112), in text too, as `secondary-w` is.
         kyubi("secondary-t", actions::NewTab, "Workspace"),
         kyubi("alt-left", actions::JumpBack, WS),
@@ -921,22 +933,6 @@ fn kyubi_rows() -> Vec<Row> {
         kyubi("enter", accounts::Reply, ROW),
         kyubi("r", accounts::PickReaction, ROW),
     ];
-    for (keys, direction) in [
-        ("ctrl-shift-h", Towards::Left),
-        ("ctrl-shift-j", Towards::Down),
-        ("ctrl-shift-k", Towards::Up),
-        ("ctrl-shift-l", Towards::Right),
-    ] {
-        rows.push(kyubi(keys, actions::MovePanel { direction }, TG));
-    }
-    for (keys, direction) in [
-        ("alt-shift-h", Towards::Left),
-        ("alt-shift-j", Towards::Down),
-        ("alt-shift-k", Towards::Up),
-        ("alt-shift-l", Towards::Right),
-    ] {
-        rows.push(kyubi(keys, actions::MoveGroup { direction }, TG));
-    }
     for (keys, reaction) in [
         ("l", "\u{1f44d}"),
         ("h", "\u{2764}\u{fe0f}"),
@@ -947,52 +943,222 @@ fn kyubi_rows() -> Vec<Row> {
         };
         rows.push(kyubi(keys, action, ROW));
     }
-    // The palette, beside `secondary-shift-p` and `f1` (D104). Inside the
-    // palette's input `ctrl-p` is still the previous entry: that binding is
-    // deeper.
-    rows.push(kyubi("secondary-p", actions::palette::Open, "Workspace"));
-    rows.extend(digit_rows());
+    rows.extend(panel_rows(os));
+    rows.extend(app_rows());
+    rows.extend(digit_rows(os));
     rows
 }
 
-/// D104's digit chords (with D105's `alt-shift` for tabs), each the first to
-/// the ninth: a space tab, a room of the shown space, a tab of the focused
-/// group and a group of the centre. They hold in text too (Q344).
+/// The panel modifier's chords (D119): `alt` on Windows and Linux and
+/// `ctrl-alt` on macOS, where `alt` alone types characters and `ctrl` alone
+/// edits text. They act on panels and docks, from anywhere in the
+/// workspace, text included.
 ///
-/// A chord with `shift` and a digit is bound twice: as written, and with
-/// the character a US layout types for the shifted digit. On Windows GPUI
-/// maps a binding's key through the keyboard layout when it loads it, so
-/// `secondary-shift-1` matches whatever the layout's shifted `1` is; on
-/// Linux and macOS it does not, and reports the shifted character in place
-/// of `shift` and the digit, which the second form matches on a US layout
-/// ([gpui.md, Shifted digits](../../docs/implementation/gpui.md#shifted-digits)).
-fn digit_rows() -> Vec<Row> {
+/// `alt-shift` with an arrow selects by word in gpui-base's inputs on
+/// Windows and Linux (and adds a cursor above or below on Linux), a binding
+/// deeper than the workspace's, so the moves of a group are bound under
+/// the input too, where the later binding wins at the same depth.
+fn panel_rows(os: OperatingSystem) -> Vec<Row> {
     const WS: &str = "Workspace";
+    const IN_TEXT: &str = "Workspace > Input";
+    let p = PanelKeys::for_os(os);
     let mut rows = Vec::new();
+    let towards = [Towards::Left, Towards::Down, Towards::Up, Towards::Right];
     rows.extend(
-        SECONDARY_DIGITS
+        p.focus
             .into_iter()
-            .zip(1..)
-            .map(|(keys, tab)| kyubi(keys, navigator::ShowNthTab { tab }, WS)),
+            .zip([
+                Box::new(actions::FocusLeft) as Box<dyn Action>,
+                Box::new(actions::FocusDown),
+                Box::new(actions::FocusUp),
+                Box::new(actions::FocusRight),
+            ])
+            .map(|(keys, action)| Row {
+                presets: Presets::Kyubi,
+                binding: DefaultBinding {
+                    keystrokes: keys,
+                    context: WS,
+                    action,
+                },
+            }),
     );
+    for (keys, direction) in p.move_panel.into_iter().zip(towards) {
+        rows.push(kyubi(keys, actions::MovePanel { direction }, WS));
+    }
+    for context in [WS, IN_TEXT] {
+        for (keys, direction) in p.move_group.into_iter().zip(towards) {
+            rows.push(kyubi(keys, actions::MoveGroup { direction }, context));
+        }
+    }
+    rows.extend([
+        kyubi(p.split_right, actions::SplitRight, WS),
+        kyubi(p.split_down, actions::SplitDown, WS),
+        kyubi(p.navigator, actions::ToggleDock { side: Side::Left }, WS),
+        kyubi(p.right, actions::ToggleDock { side: Side::Right }, WS),
+        kyubi(p.bottom, actions::ToggleDock { side: Side::Bottom }, WS),
+        kyubi(
+            p.members,
+            crate::workspace::members_actions::ToggleMembers,
+            WS,
+        ),
+    ]);
     rows.extend(
-        ALT_DIGITS
+        p.digits
             .into_iter()
             .zip(1..)
             .map(|(keys, room)| kyubi(keys, navigator::OpenNthRoom { room }, WS)),
     );
-    for keys in [ALT_SHIFT_DIGITS, ALT_TYPED] {
+    rows
+}
+
+/// The panel modifier's chords on one operating system, as the table
+/// writes them.
+struct PanelKeys {
+    /// Focus the group or dock to the left, below, above, to the right.
+    focus: [&'static str; 4],
+    /// Move the panel that way.
+    move_panel: [&'static str; 4],
+    /// Move the whole group that way.
+    move_group: [&'static str; 4],
+    split_right: &'static str,
+    split_down: &'static str,
+    /// Show or hide the navigator, the left dock.
+    navigator: &'static str,
+    right: &'static str,
+    bottom: &'static str,
+    /// Show or hide the focused timeline's member list.
+    members: &'static str,
+    /// The n-th room of the space the navigator shows.
+    digits: [&'static str; 9],
+}
+
+/// Writes [`PanelKeys`] for one modifier, `alt-` or `ctrl-alt-`.
+macro_rules! panel_keys {
+    ($m:literal) => {
+        PanelKeys {
+            focus: [
+                concat!($m, "h"),
+                concat!($m, "j"),
+                concat!($m, "k"),
+                concat!($m, "l"),
+            ],
+            move_panel: [
+                concat!($m, "shift-h"),
+                concat!($m, "shift-j"),
+                concat!($m, "shift-k"),
+                concat!($m, "shift-l"),
+            ],
+            move_group: [
+                concat!($m, "shift-left"),
+                concat!($m, "shift-down"),
+                concat!($m, "shift-up"),
+                concat!($m, "shift-right"),
+            ],
+            split_right: concat!($m, "v"),
+            split_down: concat!($m, "s"),
+            navigator: concat!($m, "n"),
+            right: concat!($m, "r"),
+            bottom: concat!($m, "b"),
+            members: concat!($m, "m"),
+            digits: [
+                concat!($m, "1"),
+                concat!($m, "2"),
+                concat!($m, "3"),
+                concat!($m, "4"),
+                concat!($m, "5"),
+                concat!($m, "6"),
+                concat!($m, "7"),
+                concat!($m, "8"),
+                concat!($m, "9"),
+            ],
+        }
+    };
+}
+
+impl PanelKeys {
+    /// The panel modifier's chords on `os`: `ctrl-alt` on macOS, `alt`
+    /// elsewhere.
+    const fn for_os(os: OperatingSystem) -> Self {
+        if matches!(os, OperatingSystem::Mac) {
+            panel_keys!("ctrl-alt-")
+        } else {
+            panel_keys!("alt-")
+        }
+    }
+}
+
+/// The panel modifier as the table writes it on `os`, with its trailing
+/// dash: `alt-`, or `ctrl-alt-` on macOS (D119). For tests and the docs'
+/// examples that type a chord.
+pub const fn panel_modifier(os: OperatingSystem) -> &'static str {
+    if matches!(os, OperatingSystem::Mac) {
+        "ctrl-alt-"
+    } else {
+        "alt-"
+    }
+}
+
+/// D119's `secondary` chords that open things and act on the app, each in
+/// text too. `secondary-p` opens the palette beside `secondary-shift-p` and
+/// `f1`; inside the palette's input `ctrl-p` is still the previous entry,
+/// that binding being deeper (D104). `secondary-f` waits for a search
+/// action (D101: a key is bound once its action exists).
+fn app_rows() -> Vec<Row> {
+    const WS: &str = "Workspace";
+    vec![
+        kyubi("secondary-p", actions::palette::Open, WS),
+        kyubi("secondary-k", navigator::FindRoom, WS),
+        kyubi("secondary-,", actions::OpenSettings, WS),
+        kyubi("secondary-shift-a", actions::OpenAccountManager, WS),
+        kyubi(
+            "secondary-shift-m",
+            crate::notify::actions::Open::default(),
+            WS,
+        ),
+        kyubi("secondary-shift-o", actions::OpenLayout { name: None }, WS),
+        kyubi("secondary-shift-h", navigator::ShowOutside, WS),
+    ]
+}
+
+/// D119's digit chords, each holding in text too: `secondary` with `1` to
+/// `8` the first to eighth space of the strip and with `9` the last, and
+/// `secondary-shift` with a digit the n-th tab of the focused group. The
+/// panel modifier's digits are [`panel_rows`]'. `secondary-0` is left free
+/// for resetting the zoom.
+///
+/// A chord with `shift` and a digit is bound as written and, except on
+/// Windows, again with the character a US layout types for the shifted
+/// digit. On Windows GPUI maps a binding's key through the keyboard layout
+/// when it loads it, so `secondary-shift-1` matches whatever the layout's
+/// shifted `1` is, and a second form would map `@` to `AltGr` on layouts
+/// that type it so, which is `ctrl-alt` there; on Linux and macOS it does
+/// not, and reports the shifted character in place of `shift` and the
+/// digit, which the second form matches on a US layout
+/// ([gpui.md, Shifted digits](../../docs/implementation/gpui.md#shifted-digits)).
+/// Linux does not report `AltGr` as `ctrl-alt`, so `ctrl-@` there takes no
+/// character from the composer.
+fn digit_rows(os: OperatingSystem) -> Vec<Row> {
+    const WS: &str = "Workspace";
+    let mut rows = Vec::new();
+    rows.extend(
+        SECONDARY_DIGITS[..8]
+            .iter()
+            .copied()
+            .zip(1..)
+            .map(|(keys, space)| kyubi(keys, navigator::ShowNthSpace { space }, WS)),
+    );
+    rows.push(kyubi(SECONDARY_DIGITS[8], navigator::ShowLastSpace, WS));
+    let typed: &[[&str; 9]] = if matches!(os, OperatingSystem::Windows) {
+        &[SECONDARY_SHIFT_DIGITS]
+    } else {
+        &[SECONDARY_SHIFT_DIGITS, SECONDARY_TYPED]
+    };
+    for keys in typed {
         rows.extend(
-            keys.into_iter()
+            keys.iter()
+                .copied()
                 .zip(1..)
                 .map(|(keys, tab)| kyubi(keys, actions::ActivateTab { tab }, WS)),
-        );
-    }
-    for keys in [SECONDARY_SHIFT_DIGITS, SECONDARY_TYPED] {
-        rows.extend(
-            keys.into_iter()
-                .zip(1..)
-                .map(|(keys, group)| kyubi(keys, actions::FocusGroup { group }, WS)),
         );
     }
     rows
@@ -1002,7 +1168,7 @@ fn digit_rows() -> Vec<Row> {
 const DIGITS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
 /// `secondary` with each digit: the centre's groups in the vim-like and
-/// `standard` presets, the space tabs in `kyubi`.
+/// `standard` presets, the spaces in `kyubi`.
 const SECONDARY_DIGITS: [&str; 9] = [
     "secondary-1",
     "secondary-2",
@@ -1015,8 +1181,8 @@ const SECONDARY_DIGITS: [&str; 9] = [
     "secondary-9",
 ];
 
-/// `secondary-shift` with each digit, as written: the centre's groups in
-/// `kyubi`.
+/// `secondary-shift` with each digit, as written: the focused group's
+/// tabs in `kyubi`.
 const SECONDARY_SHIFT_DIGITS: [&str; 9] = [
     "secondary-shift-1",
     "secondary-shift-2",
@@ -1040,30 +1206,6 @@ const SECONDARY_TYPED: [&str; 9] = [
     "secondary-&",
     "secondary-*",
     "secondary-(",
-];
-
-/// `alt` with each digit: the rooms of the shown space in `kyubi`.
-const ALT_DIGITS: [&str; 9] = [
-    "alt-1", "alt-2", "alt-3", "alt-4", "alt-5", "alt-6", "alt-7", "alt-8", "alt-9",
-];
-
-/// `alt-shift` with each digit, as written: the focused group's tabs in
-/// `kyubi`.
-const ALT_SHIFT_DIGITS: [&str; 9] = [
-    "alt-shift-1",
-    "alt-shift-2",
-    "alt-shift-3",
-    "alt-shift-4",
-    "alt-shift-5",
-    "alt-shift-6",
-    "alt-shift-7",
-    "alt-shift-8",
-    "alt-shift-9",
-];
-
-/// `alt` with what a US layout types for each shifted digit.
-const ALT_TYPED: [&str; 9] = [
-    "alt-!", "alt-@", "alt-#", "alt-$", "alt-%", "alt-^", "alt-&", "alt-*", "alt-(",
 ];
 
 #[cfg(test)]

@@ -1099,71 +1099,117 @@ nested, not an arena, so files are readable:
 
 *Built, 2026-12-18, the per-window session (D110), reworked the same day
 after its shell review (D90), and again on 2026-12-19 after the
-re-review.* The file form is `kyubi-ui`'s `workspace::session_file`.
-Which panel is shown, kept, waits or is dropped, and when saving is on,
-are plain functions in `workspace::session_plan`, tested on their own
-until they move into the core ([TODO.md](../TODO.md), "Saved window
-layouts"). The sealed file, its rejected copies, its one writer and the
-actor commands that turn room and thread keys into Matrix IDs and back
-are in `kyubi-matrix` (`storage::windows`, `account::layouts`,
-`account::saved`). Where it differs from the above:
+re-review; one entry per profile, with each timeline's member list and
+each account's navigator, built 2026-12-20 (D118).* The file form is
+`kyubi-ui`'s `workspace::session_file`. Which panel is shown, kept,
+waits or is dropped, and when saving is on, are plain functions in
+`workspace::session_plan`, tested on their own until they move into the
+core ([TODO.md](../TODO.md), "Saved window layouts"). The sealed file,
+its rejected copies, its one writer and the actor commands that turn
+room and thread keys into Matrix IDs and back are in `kyubi-matrix`
+(`storage::windows`, `account::layouts`, `account::saved`). Where it
+differs from the above:
 
 - **The form.** The top level is `{ "version": 1, "windows": [ … ] }`,
-  one entry per window (one window today). A window entry holds the
-  example's `regions`, `links`, `focus` and `mru`, and `"profile"`, the
-  profile's name, left out for the default profile. A panel holds
-  `"view"` (its snapshot name), `"role"` (`start`, `navigation`,
-  `timeline` or `other`), `"account"` (an `acct-id`), `"room"`,
-  `"thread"` (the root's event ID), and its mark as `"opened_by"` or
-  `"preview_of"`. The role lets a build that lacks the view still load
-  the panel with the role its marks and links need; a file without it
-  takes the role from the marks and links that name the panel. A
-  navigation panel's account set is not written: the built navigator
-  spans every account, and `"accounts": "all"` is not read. The fields
-  this build does not read of every panel it restores, whether made as
-  it is, kept as a placeholder or shown again after its account
-  answered, and every window after the first, are written back
-  unchanged. Fields it does not read above panel level (of a window
-  entry, a region, a group of tabs, a split or a split's child) are not
-  kept: a save writes those entries from what this build knows.
+  one entry per profile (D118). A window entry holds the example's
+  `regions`, `links`, `focus` and `mru`, `"profile"`, the profile's
+  name, left out for the default profile, and `"navigator"`, one entry
+  per account of the window that has something to keep: `"account"` (its
+  `acct-id`), `"folded"` (the room IDs of the spaces folded in its
+  tree), and for the account the navigator browses, `"browsed": true`
+  and `"space"` (the room ID of the space tab it browses, left out for
+  the rooms outside any space). A panel holds `"view"` (its snapshot
+  name), `"role"` (`start`, `navigation`, `timeline` or `other`),
+  `"account"` (an `acct-id`), `"room"`, `"thread"` (the root's event
+  ID), its mark as `"opened_by"` or `"preview_of"`, and for a timeline
+  whose member list is shown at its side, `"members": true`. The member
+  list and the navigator are view state, not the layout tree's, so they
+  stay out of the core's description and the file carries them beside
+  the panel or account they belong to. The role lets a build that lacks
+  the view still load the panel with the role its marks and links need;
+  a file without it takes the role from the marks and links that name
+  the panel. A navigation panel's account set is not written: the built
+  navigator spans every account, and `"accounts": "all"` is not read.
+  The fields this build does not read of every panel it restores,
+  whether made as it is, kept as a placeholder or shown again after its
+  account answered, are written back unchanged, and so is every other
+  profile's entry. Fields it does not read above panel level (of a
+  window entry, a navigator entry, a region, a group of tabs, a split or
+  a split's child) are not kept: a save writes those entries from what
+  this build knows.
+- **Per profile** (D118). A window reads the entry of its own profile,
+  the one whose `"profile"` names it, or names none for the default
+  profile, and a save writes over that entry alone, in its place; every
+  other profile's entry is written back as it was read, whatever it
+  holds. Of two entries of one profile the first is read; the later ones
+  can never be read, so they are not written back, and the file is set
+  aside (`not_as_written`) before the first save, so they survive in the
+  copy. A profile with no entry starts from the `classic` preset, and
+  its first save adds its entry. Every window is of the default profile
+  until profiles can be chosen; the shell has a switch that saves the
+  window's entry and restores another profile's into the window (a
+  profile with none starts from `classic`), and nothing calls it until
+  [Q347](open-questions.md#for-the-user) says whether a switch replaces
+  the window's workspace or opens another window. A switch sets the file
+  aside before its save as a start does, when the other profile's entry
+  loads not as written or has a later entry left out, and carries none
+  of the first profile's unread panel fields into the other's entry.
+- **What is open** (D118). A timeline saved with its member list shown
+  shows it again when its placeholder is shown, after its account
+  answered; one saved hidden stays hidden. Placeholders of one room that
+  differ in their member list do not share a context. Each account's
+  navigator entry is read for the accounts here and at home in the
+  window's profile, and held until that account answers, through the
+  same question as its panels: the spaces it still has fold again, and
+  the navigator browses the saved account and space, unless the user
+  moved the navigator since the restore. A space it no longer has is
+  dropped: unfolded, and not browsed (the account is browsed outside any
+  space); so is a space it has that is no longer one of its tabs, as the
+  core's `kept_tab` says (RL-14), such as one that became a subspace. A
+  browsing whose account went away before its answer browses nothing. An
+  entry of an account that is gone is not read, and a save writes
+  entries only for the accounts here, so a removed account's entry goes
+  with it. The docks' visibility is part of the layout and was saved
+  before (D110); nothing at start, at an account's start or answer, or
+  when the navigator browses changes it after a restore.
 - **What the core is asked, and when.** The registry's rows are listed
   before any account's keys are read, so a keyring that waits for the
   user does not hold the restore back; each account's user ID and its
   real state come after its keys are read. Once the rows are listed, in
-  the same turn and before the user can edit, the file's first window
-  goes through `normalize_weights` and then `restore_session_within`,
-  the checked loader, with the window's profile, the registry's homes
-  and the list of panels the core drops: those whose `acct-id` is not in
-  the registry. Every room and thread panel of an account that is here
-  loads as a placeholder with its view's role and its account, holding
-  its file entry. Then each account with such a panel is asked, through
-  its own actor alone, which of those rooms and threads it still has
-  (D11), and each answer is taken on its own as it comes. An actor
-  answers only once its room list is complete in this run: the room list
-  service running, and the store holding at least the server's count of
-  every room (matrix-sdk-ui 0.20.0 keeps the list's own loading state
-  private). A store that held rooms before the run may reach the count
-  sooner; the rooms a saved layout names were in it then. Until then it
-  holds the question, and every question held is answered once, at that
-  moment, so a room a sync has not listed yet is never called gone. An
-  answer that names fewer rooms than were asked leaves the rest waiting;
-  it never closes them. Placeholders of the same room, view and account,
-  as a room split in two panels, share one context and one entry, and
-  are shown or closed together. A panel whose room the account has is
-  shown under the same panel and context: the shell moves the
-  placeholder's context to the view's table and asks the actor for what
-  it shows, and the core is not called, so focus, the layout's revision
-  and undo are unchanged. A panel whose room the account no longer has
-  (not joined, invited or knocked, or the ID does not parse) is closed
-  through the core's `close`, which records it in the closed-panel list
-  and undo as any close does ([TODO.md](../TODO.md), "Saved window
-  layouts", for a drop that records nothing); focus moves only if it was
-  on that panel. Each save asks `describe`. The core cannot give a panel
-  another context, so a room the user opens while its placeholder waits
-  gets a context of its own, and once the answer comes two panels show
-  the room. Every lookup of a room's context gives the lowest key a
-  panel shows, so a later open of the room focuses one of them and makes
-  nothing.
+  the same turn and before the user can edit, the entry of the window's
+  profile goes through `normalize_weights` and then
+  `restore_session_within`, the checked loader, with the window's
+  profile, the registry's homes and the list of panels the core drops:
+  those whose `acct-id` is not in the registry. Every room and thread
+  panel of an account that is here loads as a placeholder with its
+  view's role and its account, holding its file entry. Then each account
+  with such a panel is asked, through its own actor alone, which of
+  those rooms and threads it still has (D11), and each answer is taken
+  on its own as it comes. An actor answers only once its room list is
+  complete in this run: the room list service running, and the store
+  holding at least the server's count of every room (matrix-sdk-ui
+  0.20.0 keeps the list's own loading state private). A store that held
+  rooms before the run may reach the count sooner; the rooms a saved
+  layout names were in it then. Until then it holds the question, and
+  every question held is answered once, at that moment, so a room a sync
+  has not listed yet is never called gone. An answer that names fewer
+  rooms than were asked leaves the rest waiting; it never closes them.
+  Placeholders of the same room, view and account, as a room split in
+  two panels, share one context and one entry, and are shown or closed
+  together. A panel whose room the account has is shown under the same
+  panel and context: the shell moves the placeholder's context to the
+  view's table and asks the actor for what it shows, and the core is not
+  called, so focus, the layout's revision and undo are unchanged. A
+  panel whose room the account no longer has (not joined, invited or
+  knocked, or the ID does not parse) is closed through the core's
+  `close`, which records it in the closed-panel list and undo as any
+  close does ([TODO.md](../TODO.md), "Saved window layouts", for a drop
+  that records nothing); focus moves only if it was on that panel. Each
+  save asks `describe`. The core cannot give a panel another context, so
+  a room the user opens while its placeholder waits gets a context of
+  its own, and once the answer comes two panels show the room. Every
+  lookup of a room's context gives the lowest key a panel shows, so a
+  later open of the room focuses one of them and makes nothing.
 - **Kept as written.** A panel whose view this build does not have, a
   room or thread panel whose account has not answered, and a panel this
   build cannot open again from the file show an "unavailable view"
@@ -1183,9 +1229,11 @@ are in `kyubi-matrix` (`storage::windows`, `account::layouts`,
   while the threads feature is off for it waits, and is shown when the
   feature comes on for that account.
 - **When it is saved.** No save is made before the file is read, so the
-  layout a window starts with never overwrites it. After an edit the
-  save waits one second for the next edit. The window also saves when it
-  closes (its close button or Alt+F4) and at quit, with the names
+  layout a window starts with never overwrites it. After an edit, and
+  after a fold, a browse of another account or space, or a member list
+  shown or hidden (D118), the save waits one second for the next one,
+  and asks the actors for the names it lacks. The window also saves when
+  it closes (its close button or Alt+F4) and at quit, with the names
   already known, since GPUI gives quit handlers 200 ms; a panel opened
   in this run whose room was never named is saved without it and kept as
   a placeholder at the next start. Every write goes through the account
@@ -1206,15 +1254,18 @@ are in `kyubi-matrix` (`storage::windows`, `account::layouts`,
   ([TODO.md](../TODO.md), "Saved window layouts").
 - **Rejected files.** The file is set aside as `windows.enc.rejected-N`,
   numbered after the highest copy there, the three newest kept, when it
-  does not open (`unreadable`), does not parse (`unparsed`), or loads
-  with a panel dropped or a region replaced (`not_as_written`). A file
-  whose panels are only kept, closed by an account's answer, or dropped
-  because their account is no longer in the registry, is not set aside:
-  a removed account's panels have nothing to keep, and a copy would
-  bring its room IDs back. The log names the reason, never the file's
-  contents. When an account's removal finishes, every rejected copy is
-  deleted, since a copy may name its rooms; `windows.enc` loses the
-  account's panels with the next save.
+  does not open (`unreadable`), does not parse (`unparsed`; an entry of
+  another profile is not parsed, and when only the window's own entry
+  does not parse, the others are written back around its new one), or
+  loads with a panel dropped, a region replaced, or a second entry of
+  the window's profile left out (`not_as_written`). A file whose panels
+  are only kept, closed by an account's answer, or dropped because their
+  account is no longer in the registry, is not set aside: a removed
+  account's panels have nothing to keep, and a copy would bring its room
+  IDs back. The log names the reason, never the file's contents. When an
+  account's removal finishes, every rejected copy is deleted, since a
+  copy may name its rooms; `windows.enc` loses the account's panels with
+  the next save.
 
 ### Reconcile into GPUI entities
 
@@ -1742,10 +1793,10 @@ work only outside text; from the composer, press `escape` first, or use
 the palette. The which-key group names are `space d` "Docks", `space m`
 "Move to", `space l` "Links" and `space w` "Layouts and windows". These
 tables are the vim-like preset. The `kyubi` preset, the default, has
-single chords in place of the `ctrl-w` sequences
-([The kyubi preset](#the-kyubi-preset), D101). The chord-only preset
-gives the common `space`-prefixed actions single shifted chords and
-leaves the rest to the palette
+single chords in place of the `ctrl-w` and the `space` sequences, and
+the palette for the rest ([The kyubi preset](#the-kyubi-preset), D101,
+D119). The chord-only preset gives the common `space`-prefixed actions
+single shifted chords and leaves the rest to the palette
 ([The standard preset](#the-standard-preset), D50).
 
 #### Navigation panels
@@ -2576,63 +2627,110 @@ because its labels change every time it opens.
 #### The kyubi preset
 
 The default (`keymap.preset = kyubi`,
-[D101](architecture.md#decision-records)), built on 2026-12-17. It has
-the bare keys and the `space` sequences of the tables above and none of
-the `ctrl-w` sequences, because `ctrl-w` closes a panel. In their place,
-and beside the rest:
+[D101](architecture.md#decision-records)), built on 2026-12-17, its
+chords since 2026-12-20 D119's
+([D119](architecture.md#decision-records), which supersedes D101's and
+D104's chords for this preset). It has the bare keys of the tables
+above, which act on what has focus, and neither their `space` sequences
+nor the `ctrl-w` sequences: every app-wide action has one chord or is in
+the palette, and every chord holds in text too.
+
+The panel modifier, written `P` here, is `alt` on Windows and Linux and
+`ctrl-alt` (`ctrl-option`) on macOS, where `alt` alone types characters
+and `ctrl` alone edits text. VoiceOver takes `ctrl-option` chords while
+it runs. `secondary` is `ctrl`, and `cmd` on macOS.
 
 | Keys | Where | Action |
 |---|---|---|
-| `secondary-w` | everywhere, text too | close the panel (`tab_group::Close`) |
-| `secondary-\` / `secondary-shift-\` | everywhere, text too | split right / down; the new group shows a new-tab panel (D105) |
-| `secondary-t` | everywhere, text too | open a new-tab panel after the focused group's active tab (`workspace::NewTab`, D104, D112) |
-| `secondary-p` | everywhere, text too; inside the palette's input `ctrl-p` stays the previous entry | open the palette (`palette::Open`), beside `secondary-shift-p` and `f1` |
-| `secondary-1` … `secondary-9` | everywhere, text too | show that space tab of the navigator, as the strip draws them (`navigator::ShowNthTab {tab}`) |
-| `alt-1` … `alt-9` | everywhere, text too | open that room of the shown space as the navigator's preview and focus it, counting the room rows the tree draws and not the subspace rows (`navigator::OpenNthRoom {room}`) |
-| `alt-shift-1` … `alt-shift-9` | everywhere, text too | bring that tab of the focused group forward (`tab_group::ActivateTab {tab}`) |
-| `secondary-shift-1` … `secondary-shift-9` | everywhere, text too | focus that tab group of the centre, in reading order (`workspace::FocusGroup {group}`); the other presets keep `secondary-1` … `secondary-9` for it |
-| `f4`; `ctrl-b` | everywhere; `ctrl-b` not in the composer | show or hide the navigator |
+| `P-h` / `-j` / `-k` / `-l` | everywhere, text too | focus the group or dock to the left / below / above / to the right (`tab_group::FocusLeft` …) |
+| `P-shift-h` / `-j` / `-k` / `-l` | everywhere, text too | move the panel that way (`tab_group::MovePanel {direction}`): into the group there, or into a new one at that edge when there is none |
+| `P-shift-` arrows | everywhere, text too, over the input's own `alt-shift` arrows | move the whole group that way (`tab_group::MoveGroup {direction}`), past the group there (D102) |
+| `P-v` / `P-s` | everywhere, text too | split right / down; the new group shows a new-tab panel (D105) |
+| `P-n` / `P-r` / `P-b` | everywhere, text too | show or hide the navigator (the left dock), the right dock, the bottom dock (`workspace::ToggleDock {side}`) |
+| `P-m` | everywhere, text too | show or hide the focused timeline's member list (`timeline::ToggleMembers`) |
+| `P-1` … `P-9` | everywhere, text too | open that room of the shown space as the navigator's preview and focus it, counting the room rows the tree draws and not the subspace rows (`navigator::OpenNthRoom {room}`) |
+| `secondary-k` | everywhere, text too | find a room: show the navigator, opening it or its dock if needed, and put focus in its filter (`navigator::FindRoom`), until the [quick switcher](#quick-switcher) is built ([TODO.md](../TODO.md)) |
+| `secondary-p`, `secondary-shift-p`, `f1` | everywhere, text too; inside the palette's input `ctrl-p` stays the previous entry | open the palette (`palette::Open`) |
 | `secondary-,` | everywhere, text too | open settings |
-| `ctrl-h` / `-j` / `-k` / `-l` | outside text | focus the group to the left / below / above / to the right |
-| `ctrl-shift-h` / `-j` / `-k` / `-l` | outside text | move the panel that way (`tab_group::MovePanel {direction}`): into the group there, or into a new one at that edge when there is none |
-| `alt-shift-h` / `-j` / `-k` / `-l` | outside text | move the whole group that way (`tab_group::MoveGroup {direction}`), past the group there (D102) |
+| `secondary-shift-a` | everywhere, text too | open the account manager (`workspace::OpenAccountManager`) |
+| `secondary-shift-m` | everywhere, text too | open the room of the latest desktop notification (`notifications::Open`), until a notifications view is built |
+| `secondary-shift-o` | everywhere, text too | list the layouts in the palette (`workspace::OpenLayout`) |
+| `secondary-shift-h` | everywhere, text too | show the rooms outside any space, the strip's first tab (`navigator::ShowOutside`) |
+| `secondary-1` … `secondary-8` | everywhere, text too | show the first to eighth space of the strip, the tab of rooms outside spaces not counted (`navigator::ShowNthSpace {space}`) |
+| `secondary-9` | everywhere, text too | show the strip's last space (`navigator::ShowLastSpace`) |
+| `secondary-shift-1` … `secondary-shift-9` | everywhere, text too | bring that tab of the focused group forward (`tab_group::ActivateTab {tab}`) |
+| `secondary-t` | everywhere, text too | open a new-tab panel after the focused group's active tab (`workspace::NewTab`, D104, D112) |
+| `secondary-w` | everywhere, text too | close the panel (`tab_group::Close`) |
+| `ctrl-tab` / `ctrl-shift-tab` | in a group | the next / previous tab |
 | `alt-left` / `alt-right` | outside text | back / forward through the panels that had focus (`workspace::JumpBack`, `JumpForward`) |
 | `enter` | a selected message | reply |
 | `r`, `+` | a selected message | pick a reaction (`timeline::PickReaction`) |
 | `l`, `h`, `d` | a selected message | react with 👍, ❤️, 👎 at once; a pooled message asks first (D46, D80) |
 
-*The digit chords and `secondary-p`, built 2026-12-18*
-([D104, D105](architecture.md#decision-records)). What the digits count
-([Q344](open-questions.md#for-the-user), answered 2026-12-18): the space
-tabs the navigator's strip shows and the room rows it lists, as drawn,
-whichever account the focused panel is of; every chord holds in text
-too. A room chord is refused while the browsed tab's rooms are not here,
-as just after a switch of account or space, and when no navigator is
-open; it does not wait for them. A shifted digit chord is bound twice,
-as written and with the character a US layout types for the shifted
-digit (`alt-!` for `alt-shift-1`), because GPUI reports the shifted
-character in place of `shift` and the digit on Linux and macOS
+*Built 2026-12-20* (`keymap.rs`, `kyubi_rows`;
+[D119](architecture.md#decision-records)). `secondary-f` waits for a
+search action, as D101 binds a key once its action exists, and
+`secondary-0` is kept free for resetting the zoom. `ctrl-tab` stays
+`ctrl` on macOS too, as browsers there have it, since `cmd-tab` is the
+system's application switcher. The dialogs' own `alt` keys (the
+attachment review's `alt-n`, the account form's `alt-h`, the removal
+dialog's `alt-r` and `alt-k`) are bound deeper and win inside their
+dialogs. `alt-left` and `alt-right` are kept outside text, where they do
+not move by word; D119 does not name them. The composer's planned
+`secondary-shift-a` for send as collides with the account manager's
+chord here ([Q395](open-questions.md#for-the-user)).
+
+Never `ctrl` with `alt` on Windows or Linux, where `AltGr` is `ctrl-alt`
+(Windows) and such a chord takes a character (`@`, `{`, `ł`) from the
+composer on many layouts, and no chord holds punctuation that common
+layouts reach only through `AltGr` (`\`, `|`, `[`, `]`, `{`, `}`, `@`).
+A test walks the preset's bindings on Windows and Linux for both. Its
+one exception is Linux's `secondary-@` below.
+
+*The digits* ([Q344](open-questions.md#for-the-user), answered
+2026-12-18, and D119): the spaces the navigator's strip shows and the
+room rows it lists, as drawn, whichever account the focused panel is of.
+A room chord is refused while the browsed tab's rooms are not here, as
+just after a switch of account or space, and when no navigator is open;
+it does not wait for them. A shifted digit chord is bound as written
+and, except on Windows, again with the character a US layout types for
+the shifted digit (`secondary-!` for `secondary-shift-1`), because GPUI
+reports the shifted character in place of `shift` and the digit on Linux
+and macOS
 ([gpui.md, Shifted digits](implementation/gpui.md#shifted-digits)). On
-another layout there, only Windows matches the written form. macOS keeps
-`cmd-shift-3` to `-5` for screenshots, so the third to fifth group have
-no chord there but the palette's.
+Windows GPUI maps the written form through the layout, and a typed form
+would reach `AltGr` there; on Linux `AltGr` is a level of its own, so
+`ctrl-@` takes no character. On another layout on Linux and macOS, only
+the written form is bound and neither matches. macOS keeps `cmd-shift-3`
+to `-5` for screenshots, so the third to fifth tab have no chord there.
+
+*In the palette alone* in this preset (D119): the log, features,
+verification, focusing a dock by name, moving a panel or a group to a
+named dock, auto-hide, resetting the layout, revealing the focused room
+in the navigator, invites, a link's target and filter, the pinned list,
+the members view, do not disturb, the n-th tab group of the centre
+(`workspace::FocusGroup`), and zoom, merging, swapping, rotating, equal
+sizes, collapsing and keyboard resizing. The feature modules' own
+`space` sequences (`space p p`, `space r r`, `space o h`, `space o b`,
+`space v 1` …) are bound whatever the preset, so they are still there;
+whether they leave `kyubi` too is
+[Q202](open-questions.md#for-the-user). The plan's other keys wait for
+the actions they name
+([TODO.md](../TODO.md#planned-features-and-exploratory-plans)).
 
 Bound with it in the other presets too, where their keys are free:
 `secondary-shift-t` (reopen the panel closed last,
 `workspace::ReopenClosed`), `shift-p` (`panel::KeepOpen`), `y` (copy the
 selected message's text, `timeline::CopyText`), `1` to `9` on a message
 (add or take back that reaction, `timeline::ToggleNthReaction`), and in
-the vim-like preset `ctrl-o` and `ctrl-i` for the jump list.
+the vim-like preset `ctrl-o` and `ctrl-i` for the jump list. The bare
+`:` for the palette and `f` and `shift-f` for hint mode stay, outside
+text, as in the vim-like preset.
 
 The keys that act on a message at once (`enter`, `r`, `+`, `l`, `h`, `d`
 and the digits) rest while the panel asks something or has a dialog
 open: its context then holds `confirming`, `send_confirming`,
 `link_asking` or `dialog_open`.
-
-Zoom, merging, swapping, rotating, equal sizes, collapsing and keyboard
-resizing have no chord in this preset and are run from the palette. The
-plan's other keys wait for the actions they name
-([TODO.md](../TODO.md#planned-features-and-exploratory-plans)).
 
 #### The standard preset
 
@@ -2857,8 +2955,8 @@ below lists the ones that most often lack one.
 | Mouse gesture | Keyboard equivalent |
 |---|---|
 | Drag a split divider | `ctrl-w <`, `>`, `-`, `+`, `=`; the divider is also an accessibility `Splitter` with increment and decrement actions |
-| Drag a tab, a lone room's header or an *On screen* row to another group or an edge | `ctrl-shift-h/j/k/l` in the `kyubi` preset; `ctrl-w shift-h/j/k/l`; `ctrl-shift-pageup/pagedown` within a group; `ctrl-w shift-v`/`shift-s` to split it out; `ctrl-w m` to merge |
-| Drag a group by the free part of its tab bar | `alt-shift-h/j/k/l` in the `kyubi` preset; `ctrl-w m` to join the group before it; `space m shift-l`/`j`/`c` for a dock |
+| Drag a tab, a lone room's header or an *On screen* row to another group or an edge | `alt-shift-h/j/k/l` (`ctrl-alt-shift` on macOS) in the `kyubi` preset; `ctrl-w shift-h/j/k/l`; `ctrl-shift-pageup/pagedown` within a group; `ctrl-w shift-v`/`shift-s` to split it out; `ctrl-w m` to merge |
+| Drag a group by the free part of its tab bar | `alt-shift` and an arrow (`ctrl-alt-shift` on macOS) in the `kyubi` preset; `ctrl-w m` to join the group before it; `space m shift-l`/`j`/`c` for a dock |
 | Drag a room from the navigator | `shift-enter` for a tab, `v` or `s` for a new group |
 | Press the X of a tab, or of a lone room's header | `secondary-w` in the `kyubi` preset; `ctrl-w q` |
 | Double-click a tab, or press the pin in a lone preview's header | `shift-p` |

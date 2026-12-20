@@ -25,8 +25,19 @@
 //! A panel's entry keeps what this build does not read: its unknown fields
 //! are kept with it ([`Extra`]) and written back, and each entry names its
 //! role, so that a view this build does not have still carries the marks
-//! and links that name it. The windows after the first are kept as they
-//! were read ([`parse_first`], [`write_windows`]).
+//! and links that name it.
+//!
+//! The file holds one window for each profile, named by the profile (D118).
+//! A window reads the entry of its own profile and writes over that entry
+//! alone; the other profiles' entries are kept as they were read and
+//! written back unchanged ([`parse_profile`], [`write_profile`]). Of two
+//! entries of one profile the first is read, and the later ones are not
+//! written back: no window could ever read them. An entry of the profile
+//! that is not of the form is an error, which still carries the other
+//! profiles' entries, so a save that follows writes them back
+//! ([`Unparsed`]). Beside its layout, an entry holds what is open in it
+//! that is not the layout tree's (D118): each timeline panel's member list
+//! ([`PanelFile::members`]) and each account's navigator ([`NavFile`]).
 
 use std::collections::HashMap;
 
@@ -39,8 +50,7 @@ use serde::{Deserialize, Serialize};
 /// The form's version; a file of another is not read.
 pub(crate) const VERSION: u32 = 1;
 
-/// The windows' saved layouts: one entry per window, in the order the
-/// windows were opened.
+/// The windows' saved layouts: one entry per profile (D118).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct WindowsFile {
     /// [`VERSION`].
@@ -66,6 +76,28 @@ pub(crate) struct WindowFile {
     /// default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) mru: Option<Vec<NodePath>>,
+    /// The navigator of each account of the window, by `acct-id` (D118).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) navigator: Vec<NavFile>,
+}
+
+/// What the navigator keeps of one account (D118): the spaces folded in
+/// its tree, and, for the account the navigator browsed, the space it
+/// browsed. Spaces are named by room ID, which only the sealed file holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct NavFile {
+    /// The account, by `acct-id`.
+    pub(crate) account: String,
+    /// The folded spaces.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) folded: Vec<Id>,
+    /// Whether the navigator browsed this account.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) browsed: bool,
+    /// The space tab it browsed; none for the tab of rooms outside any
+    /// space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) space: Option<Id>,
 }
 
 /// The four regions.
@@ -181,6 +213,10 @@ pub(crate) struct PanelFile {
     /// For a preview, the navigation panel whose preview it is (D110).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) preview_of: Option<PanelPath>,
+    /// For a timeline panel, whether its member list is shown at its side
+    /// (D118).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) members: bool,
     /// The fields this build does not read, written back as they were.
     #[serde(flatten)]
     pub(crate) rest: Extra,
@@ -326,13 +362,57 @@ impl std::fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
+/// A file whose entry of the window's profile did not parse: why, and the
+/// other profiles' entries as they were read, which a save writes back
+/// around the window's new entry (none when the file itself is not of the
+/// form). Its entries may name contexts, so its `Debug` shows only the
+/// error and how many there are.
+pub(crate) struct Unparsed {
+    /// Why it did not parse.
+    pub(crate) error: ParseError,
+    /// The other profiles' entries, with the place of the one that did not
+    /// parse.
+    pub(crate) others: OtherWindows,
+}
+
+impl std::fmt::Debug for Unparsed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Unparsed")
+            .field("error", &self.error)
+            .field("others", &self.others.windows.len())
+            .finish()
+    }
+}
+
+impl From<ParseError> for Unparsed {
+    /// A file with no entry read: nothing to write back.
+    fn from(error: ParseError) -> Self {
+        Self {
+            error,
+            others: OtherWindows::default(),
+        }
+    }
+}
+
 /// A description that does not make a file: a node or panel index out of
 /// range, or a node reached twice. `Layout::describe` never gives one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ShapeError;
 
+/// The name of the default profile, as the registry names it
+/// (`kyubi_matrix::storage::DEFAULT_PROFILE`; a test pins the two equal).
+/// An entry that names no profile is the default profile's.
+pub(crate) const DEFAULT_PROFILE: &str = "default";
+
+/// Whether an entry's `profile` names profile `profile`, none being the
+/// default.
+#[must_use]
+pub(crate) fn names_profile(entry: Option<&str>, profile: Option<&str>) -> bool {
+    entry.unwrap_or(DEFAULT_PROFILE) == profile.unwrap_or(DEFAULT_PROFILE)
+}
+
 /// Parses the plaintext of the file, every window read: the tests' form;
-/// a start reads the first window alone ([`parse_first`]).
+/// a start reads its profile's window alone ([`parse_profile`]).
 ///
 /// # Errors
 ///
@@ -348,7 +428,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<WindowsFile, ParseError> {
 }
 
 /// Writes the file's plaintext, every window from its form: the tests'
-/// form; a save writes with [`write_windows`].
+/// form; a save writes with [`write_profile`].
 ///
 /// # Errors
 ///
@@ -366,44 +446,131 @@ struct RawWindows {
     windows: Vec<serde_json::Value>,
 }
 
-/// The windows after the first, as they were read: kept, and written back
-/// unchanged by every save of the first.
-pub(crate) type OtherWindows = Vec<serde_json::Value>;
+/// Of an entry, only the profile it names.
+#[derive(Deserialize)]
+struct RawProfile {
+    #[serde(default)]
+    profile: Option<String>,
+}
 
-/// Parses the plaintext's first window, and keeps the others as they are.
-/// `Ok(None)` for a file of no window.
+/// Whether an entry is of profile `profile`. One whose profile cannot be
+/// read (not an object, or a profile that is not a string) names no
+/// profile, and is written back as read.
+fn entry_names(entry: &serde_json::Value, profile: Option<&str>) -> bool {
+    entry.is_object()
+        && RawProfile::deserialize(entry)
+            .is_ok_and(|named| names_profile(named.profile.as_deref(), profile))
+}
+
+/// The file's windows other than one profile's, as they were read, and
+/// where that profile's entry stands among them. Its values may name
+/// contexts, so it has no `Debug`.
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct OtherWindows {
+    /// The other entries, in the file's order.
+    windows: Vec<serde_json::Value>,
+    /// Where the profile's own entry goes: where it was read, or at the
+    /// end for a profile that had none.
+    at: usize,
+    /// How many later entries of the same profile were left out.
+    duplicates: usize,
+}
+
+impl OtherWindows {
+    /// Splits `windows` into the first entry of `profile`, parsed, and the
+    /// others as they are. A later entry of the same profile is left out,
+    /// and counted.
+    ///
+    /// # Errors
+    ///
+    /// [`Unparsed`], of [`ParseError::Form`] and with the others, when the
+    /// profile's entry is not a window of this form.
+    pub(crate) fn split(
+        windows: Vec<serde_json::Value>,
+        profile: Option<&str>,
+    ) -> Result<(Option<WindowFile>, Self), Unparsed> {
+        let mut own = None;
+        let mut others = Self::default();
+        for entry in windows {
+            let names = entry_names(&entry, profile);
+            if !names {
+                others.windows.push(entry);
+            } else if own.is_none() {
+                others.at = others.windows.len();
+                own = Some(entry);
+            } else {
+                others.duplicates += 1;
+            }
+        }
+        if own.is_none() {
+            others.at = others.windows.len();
+        }
+        match own.map(serde_json::from_value).transpose() {
+            Ok(own) => Ok((own, others)),
+            Err(_json) => Err(Unparsed {
+                error: ParseError::Form,
+                others,
+            }),
+        }
+    }
+
+    /// Every entry, with `own` in its place among the others.
+    ///
+    /// # Errors
+    ///
+    /// [`ParseError::Form`] if serialization fails, which it does not for
+    /// this form.
+    pub(crate) fn joined(&self, own: &WindowFile) -> Result<Vec<serde_json::Value>, ParseError> {
+        let own = serde_json::to_value(own).map_err(|_json| ParseError::Form)?;
+        let at = self.at.min(self.windows.len());
+        let mut all = Vec::with_capacity(self.windows.len() + 1);
+        all.extend(self.windows.iter().take(at).cloned());
+        all.push(own);
+        all.extend(self.windows.iter().skip(at).cloned());
+        Ok(all)
+    }
+
+    /// How many later entries of the profile were left out: the next save
+    /// does not write them back.
+    #[must_use]
+    pub(crate) const fn duplicates(&self) -> usize {
+        self.duplicates
+    }
+}
+
+/// Parses the plaintext's entry of profile `profile`, none being the
+/// default, and keeps the other profiles' entries as they are. The entry
+/// is `None` for a file with none of that profile.
 ///
 /// # Errors
 ///
-/// [`ParseError::Form`] for bytes that are not a file of this form, or a
-/// first window that is not; [`ParseError::Version`] for a file of another
-/// version.
-pub(crate) fn parse_first(bytes: &[u8]) -> Result<Option<(WindowFile, OtherWindows)>, ParseError> {
+/// [`Unparsed`]: of [`ParseError::Form`] for bytes that are not a file of
+/// this form, with no entries, or for an entry of the profile that is not,
+/// with the other profiles' entries; of [`ParseError::Version`] for a file
+/// of another version, with none.
+pub(crate) fn parse_profile(
+    bytes: &[u8],
+    profile: Option<&str>,
+) -> Result<(Option<WindowFile>, OtherWindows), Unparsed> {
     let raw: RawWindows = serde_json::from_slice(bytes).map_err(|_json| ParseError::Form)?;
     if raw.version != VERSION {
-        return Err(ParseError::Version);
+        return Err(ParseError::Version.into());
     }
-    let mut windows = raw.windows.into_iter();
-    let Some(first) = windows.next() else {
-        return Ok(None);
-    };
-    let first: WindowFile = serde_json::from_value(first).map_err(|_json| ParseError::Form)?;
-    Ok(Some((first, windows.collect())))
+    OtherWindows::split(raw.windows, profile)
 }
 
-/// Writes the plaintext of a file whose first window is `first`, followed
-/// by `others` as they were read.
+/// Writes the plaintext of a file whose entry of `own`'s profile is `own`,
+/// with `others` as they were read.
 ///
 /// # Errors
 ///
 /// [`ParseError::Form`] if serialization fails, which it does not for this
 /// form.
-pub(crate) fn write_windows(
-    first: &WindowFile,
-    others: &[serde_json::Value],
+pub(crate) fn write_profile(
+    own: &WindowFile,
+    others: &OtherWindows,
 ) -> Result<Vec<u8>, ParseError> {
-    let first = serde_json::to_value(first).map_err(|_json| ParseError::Form)?;
-    let windows: Vec<&serde_json::Value> = std::iter::once(&first).chain(others).collect();
+    let windows = others.joined(own)?;
     serde_json::to_vec(&serde_json::json!({ "version": VERSION, "windows": windows }))
         .map_err(|_json| ParseError::Form)
 }
@@ -636,6 +803,7 @@ pub(crate) fn to_file(
         links,
         focus: paths.node(d.focus)?,
         mru,
+        navigator: Vec::new(),
     })
 }
 

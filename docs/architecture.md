@@ -2932,7 +2932,7 @@ Reason: the owner's mockup. Which of two edges is nearest, and what a
 drop on one's own group means, are the rules a shell gets wrong
 silently.
 
-### D101. The `kyubi` keymap preset is the default (accepted; digit chords, `secondary-p` and `secondary-t` amended by D104 on 2026-12-18)
+### D101. The `kyubi` keymap preset is the default (accepted; digit chords, `secondary-p` and `secondary-t` amended by D104 on 2026-12-18; its chords superseded by D119 on 2026-12-20)
 
 The owner asked for it on 2026-12-17, adopting the default table of
 [keybindings-and-actions.md](plans/keybindings-and-actions.md) and
@@ -3026,7 +3026,7 @@ before pushing keeps the main checkout in step with `origin/master`
 while preserving D93's rule that every commit on `master` passed CI as
 it is.
 
-### D104. The owner's notes of 2026-12-18: the composer, the timeline's width and the `kyubi` preset's digit chords (accepted)
+### D104. The owner's notes of 2026-12-18: the composer, the timeline's width and the `kyubi` preset's digit chords (accepted; its digit chords superseded by D119 on 2026-12-20)
 
 The owner wrote these down on 2026-12-18 in a list of notes on the
 running app. The rest of that list is in [TODO.md](../TODO.md) and in
@@ -3633,3 +3633,100 @@ Reason: the owner's choice for the first two and the last two. For the
 third, integers keep the choice of colours in the verified core (D15)
 and make it the same on every platform, where floating-point cube roots
 from different libraries could move a seed to a neighbouring colour.
+
+### D118. Each profile keeps its own window layout, with what is open in it (accepted)
+
+The owner asked on 2026-12-20 that layouts be saved per profile, and
+that what is open in a window, such as a timeline's member list or the
+navigator, be saved and restored the same way as its panels (D110).
+
+- **Per profile.** `session/windows.enc` holds one saved window for each
+  profile, named by the profile. A window restores the entry of its own
+  profile and saves over that entry only; the other profiles' entries
+  are written back as they were read. A profile with no entry starts
+  from the default layout. This rests on no answer to
+  [Q347](open-questions.md#for-the-user): whether switching replaces the
+  window's workspace or opens another window, each profile's layout is
+  in its own entry.
+- **What is open.** Besides the docks' visibility, which D110 already
+  saves, a save keeps each timeline panel's member list as shown or
+  hidden, and for each account of the window its navigator's folds and
+  browsed space. They come back with the panel or account they belong to
+  and go with it: a dropped panel or a removed account takes its state
+  along. A space that is gone is unfolded and not browsed.
+- **Where it lives.** These are view state of a panel or of the
+  navigator, not parts of the layout tree, so they stay out of
+  `kyubi-core`'s `LayoutDesc` (D8, D17); the file carries them beside
+  the panel or account they belong to, sealed with the rest (D32).
+
+Reason: the owner's choice; a window should come back as it was left,
+and one profile's layout must not overwrite another's.
+
+### D119. The `kyubi` preset: one chord per app-wide action, a panel modifier, and digits by list (accepted)
+
+The owner asked on 2026-12-20 that the `kyubi` preset be vim-like only
+where it acts on what has focus, and that everything acting on the whole
+app, or that should work from the composer, be a chord, after familiar
+prior art. The table was settled with the owner the same day. This
+supersedes D101's and D104's chords for the `kyubi` preset; the
+`vim-like` and `standard` presets keep theirs.
+
+- **No leader.** The `space` sequences leave the `kyubi` preset. Every
+  app-wide action has one chord or lives in the palette, and every chord
+  holds in text too.
+
+- **Bare keys only act on what has focus:** the timeline's rows (`j`,
+  `k`, `g g`, `G`, `enter`, `r`, quick reactions), and the navigator's
+  and member list's own keys while they have focus.
+
+- **The panel modifier, `P`,** is `alt` on Windows and Linux and
+  `ctrl-alt` (`ctrl-option`) on macOS, where `alt` alone types
+  characters and `ctrl` alone edits text (`ctrl-k`, `ctrl-a`). VoiceOver
+  takes `ctrl-option` chords while it runs; its users can move its keys
+  to caps lock or rebind kyubi's. It acts on panels and docks:
+
+  | Keys | Action |
+  |---|---|
+  | `P-h/j/k/l` | focus the group or dock that way |
+  | `P-shift-h/j/k/l` | move the panel that way |
+  | `P-shift-` arrows | move the whole group that way |
+  | `P-v` / `P-s` | split right / down (vim's `ctrl-w v` and `s`) |
+  | `P-n` / `P-r` / `P-b` | show or hide the navigator, the right dock, the bottom dock |
+  | `P-m` | show or hide the focused timeline's member list |
+  | `P-1` … `P-9` | the n-th room of the space the navigator shows |
+
+- **`secondary` (`ctrl`, `cmd` on macOS) opens things and acts on the
+  app:** `secondary-k` a quick switcher (Element, Slack, Discord), which
+  focuses the navigator's room filter until a switcher is built,
+  `secondary-p`, `secondary-shift-p` and `f1` the palette (VS Code),
+  `secondary-,` settings, `secondary-f` search, `secondary-shift-a`
+  accounts, `secondary-shift-m` notifications (Slack),
+  `secondary-shift-o` open a layout, and `secondary-shift-h` the rooms
+  outside spaces (home, after Safari and Finder).
+
+- **Kept for muscle memory, though they act on tabs:** `secondary-t` a
+  new tab, `secondary-w` close, `secondary-tab` and
+  `secondary-shift-tab` the next and previous tab.
+
+- **Digits pick the n-th item of a list, and the modifier says which:**
+  `secondary-1` … `secondary-8` the first to eighth space of the rail,
+  `secondary-9` the last (as browsers' last tab), and
+  `secondary-shift-1` … `secondary-shift-9` the n-th tab of the focused
+  group. `secondary-0` is kept free for resetting the zoom. The other
+  rail buttons to come (direct messages, a server's directory) take
+  `secondary-shift` letters like home.
+
+- **Never `ctrl` with `alt` on Windows or Linux,** where `AltGr` is
+  `ctrl-alt`: such a chord takes a character (`@`, `{`, `ł`) from the
+  composer on many layouts. This ends D104's `secondary-alt-1` …
+  `secondary-alt-9`. Chords use letters and digits, never punctuation
+  that other layouts reach only through `AltGr` (`\`, `|`, `[`).
+
+- **The palette only:** the log, features, verification, moving a panel
+  to a named dock, auto-hide, resetting the layout, invites, a link's
+  target and filter, and pins.
+
+Reason: the owner's choice. One modifier per kind of thing makes the
+keys guessable; chords that hold in text work where the focus usually
+is, the composer; and the layouts and platforms rule out the chords that
+would take characters from it.

@@ -574,7 +574,8 @@ impl Workspace {
     }
 
     /// `timeline::ToggleMembers`: shows the focused timeline's members at
-    /// its side and follows them, or hides them.
+    /// its side and follows them, or hides them. Whether they are shown is
+    /// saved with the window (D118).
     pub(super) fn toggle_members(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some((p, account, room)) = self.sidebar_place(cx) else {
             return;
@@ -586,22 +587,40 @@ impl Workspace {
             self.members.filters.remove(&p);
             self.sync_focus(window, cx);
         } else {
-            self.members.sidebars.insert(
-                p,
-                Sidebar {
-                    focus: cx.focus_handle(),
-                    active: false,
-                },
-            );
-            if self.members.lists.contains_key(&(account, room)) {
-                self.order_members(p, cx);
-            } else {
-                self.ask_members(account, room, MembersCommand::Open { room }, cx);
-            }
+            self.show_member_sidebar(p, account, room, cx);
         }
         self.status = None;
         self.data_revision += 1;
+        self.open_state_changed(cx);
         cx.notify();
+    }
+
+    /// Shows the members of (account, room) at the side of timeline panel
+    /// `p` and follows them: for `timeline::ToggleMembers`, and for a
+    /// restored panel whose member list was shown when it was saved
+    /// (`session.rs`, D118). The keys stay with the timeline.
+    pub(super) fn show_member_sidebar(
+        &mut self,
+        p: u64,
+        account: usize,
+        room: RoomKey,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.members.sidebars.contains_key(&p) {
+            return;
+        }
+        self.members.sidebars.insert(
+            p,
+            Sidebar {
+                focus: cx.focus_handle(),
+                active: false,
+            },
+        );
+        if self.members.lists.contains_key(&(account, room)) {
+            self.order_members(p, cx);
+        } else {
+            self.ask_members(account, room, MembersCommand::Open { room }, cx);
+        }
     }
 
     /// `timeline::FocusMembers`: puts the keys in the focused timeline's

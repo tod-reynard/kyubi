@@ -333,7 +333,8 @@ fn a_preset_entry_runs_its_action_with_its_arguments(cx: &mut TestAppContext) {
 }
 
 /// The start panel names the keys of the keymap in force, not the vim-like
-/// preset's, whose `ctrl-w` closes a panel in `kyubi` (D101).
+/// preset's, whose `ctrl-w` closes a panel in `kyubi` (D101): the panel
+/// modifier's moves and `secondary-k` for the rooms (D119).
 #[gpui::test]
 fn the_start_panel_names_the_presets_own_keys(cx: &mut TestAppContext) {
     let (workspace, cx) = workspace_with(cx, KeymapPreset::Kyubi);
@@ -354,6 +355,72 @@ fn the_start_panel_names_the_presets_own_keys(cx: &mut TestAppContext) {
             .collect()
     });
     assert!(!leads.is_empty(), "it names some");
-    assert!(leads.contains(&("ctrl-h j k l".to_owned(), "move between panels")));
+    let p = crate::keymap::panel_modifier(crate::keymap::host_os());
+    let around = format!("{p}h j k l");
+    assert!(
+        leads.contains(&(around, "move between panels")),
+        "{leads:?}"
+    );
+    let rooms = ("secondary-k", "go to the rooms");
+    let rooms_keys = cx.update(|_, cx| {
+        gpui::Keystroke::parse_with_os(rooms.0, cx.platform_info().os)
+            .expect("a keystroke")
+            .unparse(cx.platform_info().os)
+    });
+    assert!(leads.contains(&(rooms_keys, rooms.1)), "{leads:?}");
     assert!(leads.iter().all(|(keys, _)| !keys.contains("ctrl-w")));
+}
+
+/// Every action the vim-like preset binds that the `kyubi` preset does not
+/// bind at all, its `space` sequences' among them (D119), is listed by the
+/// palette, the actions with arguments through their preset entries.
+#[gpui::test]
+fn the_palette_lists_what_the_kyubi_preset_leaves_unbound(cx: &mut TestAppContext) {
+    let (workspace, cx) = workspace_with(cx, KeymapPreset::Kyubi);
+    let names = |preset: KeymapPreset| -> BTreeSet<&'static str> {
+        crate::keymap::defaults(preset)
+            .iter()
+            .map(|d| d.action.name())
+            .collect()
+    };
+    let kyubi = names(KeymapPreset::Kyubi);
+    let rest: BTreeSet<&'static str> = names(KeymapPreset::VimLike)
+        .into_iter()
+        .filter(|name| !kyubi.contains(name))
+        .collect();
+    for gone in [
+        "workspace::OpenLog",
+        "workspace::ToggleDockAutoHide",
+        "workspace::MoveToRegion",
+        "workspace::ResetLayout",
+        "workspace::FocusGroup",
+        "link::SetTarget",
+        "timeline::ShowPinned",
+        "invite::Open",
+    ] {
+        assert!(rest.contains(gone), "{gone} has no key in kyubi");
+    }
+    workspace.update_in(cx, Workspace::open_palette);
+    cx.run_until_parked();
+    let listed: BTreeSet<&'static str> = cx.update(|_, cx| {
+        workspace
+            .read(cx)
+            .palette
+            .as_ref()
+            .map_or_default(|p| p.read(cx).names().into_iter().collect())
+    });
+    let unlisted: Vec<&'static str> = rest
+        .iter()
+        .copied()
+        .filter(|name| !listed.contains(name))
+        .collect();
+    assert_eq!(unlisted, Vec::<&'static str>::new());
+    for added in [
+        "navigator::FindRoom",
+        "navigator::ShowOutside",
+        "navigator::ShowLastSpace",
+        "navigator::ShowNthSpace",
+    ] {
+        assert!(listed.contains(added), "{added} is in the palette");
+    }
 }

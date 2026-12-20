@@ -60,8 +60,14 @@ pub(super) fn run(cx: &mut VisualTestContext, action: impl gpui::Action) {
     cx.run_until_parked();
 }
 
+/// Types `keys`, each `P-` in them the panel modifier of the host system
+/// (D119).
 pub(super) fn press(cx: &mut VisualTestContext, keys: &str) {
-    cx.simulate_keystrokes(keys);
+    let keys = keys.replace(
+        "P-",
+        crate::keymap::panel_modifier(crate::keymap::host_os()),
+    );
+    cx.simulate_keystrokes(&keys);
     cx.run_until_parked();
 }
 
@@ -319,7 +325,7 @@ fn the_navigator_is_neither_dragged_nor_dropped_on(cx: &mut TestAppContext) {
     }
 }
 
-/// `ctrl-shift-l` and `ctrl-shift-h` move the focused panel: out of its
+/// `P-shift-l` and `P-shift-h` move the focused panel: out of its
 /// group into a new one at that edge, and into the group that lies there.
 #[gpui::test]
 fn a_panel_moves_by_key(cx: &mut TestAppContext) {
@@ -328,9 +334,9 @@ fn a_panel_moves_by_key(cx: &mut TestAppContext) {
     run(cx, actions::OpenNavigator);
     press(cx, "j shift-enter");
     assert_eq!(groups(&workspace, cx), [vec![1, 2]]);
-    press(cx, "ctrl-shift-l");
+    press(cx, "P-shift-l");
     assert_eq!(groups(&workspace, cx), [vec![1], vec![2]]);
-    press(cx, "ctrl-shift-h");
+    press(cx, "P-shift-h");
     assert_eq!(groups(&workspace, cx), [vec![1, 2]]);
     run(
         cx,
@@ -339,9 +345,11 @@ fn a_panel_moves_by_key(cx: &mut TestAppContext) {
         },
     );
     assert_eq!(groups(&workspace, cx), [vec![1], vec![2]]);
-    press(cx, "secondary-shift-1");
+    // The n-th group is the palette's since D119; `secondary-shift-1` is
+    // the focused group's first tab.
+    run(cx, actions::FocusGroup { group: 1 });
     assert_eq!(reading(&workspace, cx), Some(1));
-    press(cx, "secondary-shift-2");
+    run(cx, actions::FocusGroup { group: 2 });
     assert_eq!(reading(&workspace, cx), Some(2));
 }
 
@@ -351,7 +359,7 @@ fn two_and_one(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCo
     let (workspace, cx) = rooms(cx);
     press(cx, "shift-enter");
     run(cx, actions::OpenNavigator);
-    press(cx, "j j shift-enter ctrl-shift-l ctrl-h");
+    press(cx, "j j shift-enter P-shift-l P-h");
     run(cx, actions::OpenNavigator);
     press(cx, "k enter");
     assert_eq!(groups(&workspace, cx), [vec![1, 2], vec![3]]);
@@ -447,17 +455,17 @@ fn the_navigators_group_stays(cx: &mut TestAppContext) {
     assert_eq!(groups(&workspace, cx), [vec![1, 2], vec![3]]);
 }
 
-/// `alt-shift-l` and `alt-shift-h` move the focused group past the one
+/// `P-shift-right` and `P-shift-left` move the focused group past the one
 /// beside it, and with none there it stays.
 #[gpui::test]
 fn a_group_moves_by_key(cx: &mut TestAppContext) {
     let (workspace, cx) = two_and_one(cx);
-    press(cx, "alt-shift-l");
+    press(cx, "P-shift-right");
     assert_eq!(groups(&workspace, cx), [vec![3], vec![1, 2]]);
-    press(cx, "alt-shift-l");
+    press(cx, "P-shift-right");
     assert_eq!(groups(&workspace, cx), [vec![3], vec![1, 2]]);
     assert_eq!(status(&workspace, cx), None);
-    press(cx, "alt-shift-h");
+    press(cx, "P-shift-left");
     assert_eq!(groups(&workspace, cx), [vec![1, 2], vec![3]]);
     assert_eq!(reading(&workspace, cx), Some(2));
 }
@@ -490,7 +498,7 @@ fn a_header_is_dragged_onto_another_group(cx: &mut TestAppContext) {
     let (workspace, cx) = rooms(cx);
     press(cx, "shift-enter");
     run(cx, actions::OpenNavigator);
-    press(cx, "j shift-enter ctrl-shift-l");
+    press(cx, "j shift-enter P-shift-l");
     assert_eq!(groups(&workspace, cx), [vec![1], vec![2]]);
     // Below the window bar, in the left group's header, past its edge.
     drag_right(cx, |_| px(40.), 0.5);

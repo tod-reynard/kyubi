@@ -351,21 +351,22 @@ fn focused_group(
     })
 }
 
-/// The `kyubi` preset's digit chords (D104, D105): `secondary` and a digit
-/// shows that space tab; `alt` and a digit opens that room of the shown
-/// space as the navigator's preview and focuses it, subspace rows not
-/// counted, and is refused while the tab's rooms are not here yet;
-/// `alt-shift` and a digit brings that tab of the focused group forward;
-/// and `secondary-shift` and a digit focuses that group of the centre, the
-/// shifted chords also as a US layout types them. From a panel of another
-/// account they act on what the navigator shows, and do not browse that
-/// account (Q344).
+/// The `kyubi` preset's digit and home chords (D119): `secondary` and a
+/// digit shows that space, counted from the first space and not the tab of
+/// rooms outside any, `secondary-9` the last space, and `secondary-shift-h`
+/// the rooms outside any space; the panel modifier and a digit opens that
+/// room of the shown space as the navigator's preview and focuses it,
+/// subspace rows not counted, and is refused while the tab's rooms are not
+/// here yet; `secondary-shift` and a digit brings that tab of the focused
+/// group forward, also as a US layout types it except on Windows. From a
+/// panel of another account they act on what the navigator shows, and do
+/// not browse that account (Q344).
 #[gpui::test]
-fn the_digit_chords_choose_a_space_a_room_a_tab_and_a_group(cx: &mut TestAppContext) {
-    use kyubi_core::layout::{Axis, Region, Side};
+fn the_digit_chords_choose_a_space_a_room_and_a_tab(cx: &mut TestAppContext) {
     use kyubi_settings::groups::KeymapPreset;
 
     use super::super::PanelKind;
+    let p = crate::keymap::panel_modifier(crate::keymap::host_os());
     let (first, heard) = hearing();
     let (second, _) = hearing();
     let (workspace, cx) = super::workspace_in(cx, vec![first, second], KeymapPreset::Kyubi);
@@ -380,9 +381,12 @@ fn the_digit_chords_choose_a_space_a_room_a_tab_and_a_group(cx: &mut TestAppCont
             (ws.nav.account, ws.nav.tab)
         })
     };
+    let status = |workspace: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).status.clone())
+    };
 
-    // The second space tab is "work", after the tab of rooms outside any.
-    cx.simulate_keystrokes("secondary-2");
+    // The first space is "work", the strip's second tab.
+    cx.simulate_keystrokes("secondary-1");
     cx.run_until_parked();
     assert_eq!(browsed(&workspace, cx), (0, Tab::Space(RoomKey(10))));
     let asked: Vec<Said> = take(&heard)
@@ -392,43 +396,57 @@ fn the_digit_chords_choose_a_space_a_room_a_tab_and_a_group(cx: &mut TestAppCont
     assert_eq!(asked, [Said::Browse(Tab::Space(RoomKey(10)))]);
     fill(&workspace, cx);
 
+    // There is no second space: refused, the navigator stays.
+    cx.simulate_keystrokes("secondary-2");
+    cx.run_until_parked();
+    assert_eq!(browsed(&workspace, cx), (0, Tab::Space(RoomKey(10))));
+    assert_eq!(
+        status(&workspace, cx).as_deref(),
+        Some("Refused: the navigator has no space at that place")
+    );
+
     // The second room of "work" is "reviews" under "design": the subspace's
     // row is not counted. It opens and has focus.
-    cx.simulate_keystrokes("alt-2");
+    cx.simulate_keystrokes(&format!("{p}2"));
     cx.run_until_parked();
     assert_eq!(focused(&workspace, cx), PanelKind::Timeline(0, RoomKey(21)));
 
-    // No tenth tab and no tenth room: refused, nothing moves.
-    cx.simulate_keystrokes("alt-9");
+    // No ninth room: refused, nothing moves.
+    cx.simulate_keystrokes(&format!("{p}9"));
     cx.run_until_parked();
     assert_eq!(focused(&workspace, cx), PanelKind::Timeline(0, RoomKey(21)));
-    let status = cx.update(|_, cx| workspace.read(cx).status.clone());
     assert_eq!(
-        status.as_deref(),
+        status(&workspace, cx).as_deref(),
         Some("Refused: the navigator shows no room at that place")
     );
 
-    // From the timeline: the first tab's rooms are not here yet, so the
+    // From the timeline: the rooms outside spaces are not here yet, so the
     // room chord is refused, and nothing opens when they come. Once they
     // are here it opens "bob".
-    cx.simulate_keystrokes("secondary-1");
-    cx.simulate_keystrokes("alt-1");
+    cx.simulate_keystrokes("secondary-shift-h");
+    cx.simulate_keystrokes(&format!("{p}1"));
     cx.run_until_parked();
     assert_eq!(browsed(&workspace, cx), (0, Tab::Outside));
     assert_eq!(focused(&workspace, cx), PanelKind::Timeline(0, RoomKey(21)));
-    let status = cx.update(|_, cx| workspace.read(cx).status.clone());
     assert_eq!(
-        status.as_deref(),
+        status(&workspace, cx).as_deref(),
         Some("Refused: the navigator's rooms are not here yet")
     );
     fill(&workspace, cx);
     cx.run_until_parked();
     assert_eq!(focused(&workspace, cx), PanelKind::Timeline(0, RoomKey(21)));
-    cx.simulate_keystrokes("alt-1");
+    cx.simulate_keystrokes(&format!("{p}1"));
     cx.run_until_parked();
     assert_eq!(focused(&workspace, cx), PanelKind::Timeline(0, RoomKey(2)));
 
-    // Tabs of the focused group, as written and as typed.
+    // The last space, from the rooms outside spaces.
+    cx.simulate_keystrokes("secondary-9");
+    cx.run_until_parked();
+    assert_eq!(browsed(&workspace, cx), (0, Tab::Space(RoomKey(10))));
+    fill(&workspace, cx);
+
+    // Tabs of the focused group, as written and, where the platform
+    // reports a shifted digit as its character, as typed.
     workspace.update_in(cx, |ws, window, cx| {
         ws.open_room(0, RoomKey(22), OpenKind::Target, window, cx);
         ws.open_room(0, RoomKey(23), OpenKind::Target, window, cx);
@@ -436,48 +454,81 @@ fn the_digit_chords_choose_a_space_a_room_a_tab_and_a_group(cx: &mut TestAppCont
     cx.run_until_parked();
     let (panels, _) = focused_group(&workspace, cx);
     assert!(panels.len() >= 2, "{panels:?}");
-    cx.simulate_keystrokes("alt-shift-1");
+    cx.simulate_keystrokes("secondary-shift-1");
     cx.run_until_parked();
     assert_eq!(focused_group(&workspace, cx).1, 0);
-    cx.simulate_keystrokes("alt-@");
+    let second = if crate::keymap::host_os() == gpui::OperatingSystem::Windows {
+        "secondary-shift-2"
+    } else {
+        "secondary-@"
+    };
+    cx.simulate_keystrokes(second);
     cx.run_until_parked();
     assert_eq!(focused_group(&workspace, cx).1, 1);
     assert_eq!(focused_group(&workspace, cx).0, panels);
 
-    // Groups of the centre, in reading order, as written and as typed.
-    workspace.update_in(cx, |ws, window, cx| {
-        let right = OpenKind::Beside(Axis::Horizontal, Side::After);
-        ws.open_room(0, RoomKey(1), right, window, cx);
-    });
-    cx.run_until_parked();
-    let groups = cx.update(|_, cx| workspace.read(cx).layout.reading_order(Region::Centre));
-    assert!(groups.len() >= 2, "{groups:?}");
-    let focus = |workspace: &Entity<Workspace>, cx: &mut VisualTestContext| {
-        cx.update(|_, cx| workspace.read(cx).layout.focus())
-    };
-    cx.simulate_keystrokes("secondary-shift-1");
-    cx.run_until_parked();
-    assert_eq!(Some(focus(&workspace, cx)), groups.first().copied());
-    cx.simulate_keystrokes("secondary-@");
-    cx.run_until_parked();
-    assert_eq!(Some(focus(&workspace, cx)), groups.get(1).copied());
-
     // From a panel of the second account, the space chord acts on the
     // navigator as it is: it still browses the first account.
     workspace.update_in(cx, |ws, window, cx| {
+        ws.browse_tab(Tab::Outside, cx);
         ws.open_room(1, RoomKey(1), OpenKind::Target, window, cx);
     });
     cx.run_until_parked();
     assert_eq!(focused(&workspace, cx), PanelKind::Timeline(1, RoomKey(1)));
-    cx.simulate_keystrokes("secondary-2");
+    cx.simulate_keystrokes("secondary-1");
     cx.run_until_parked();
     assert_eq!(browsed(&workspace, cx), (0, Tab::Space(RoomKey(10))));
     // And the room chord opens the first account's room there.
     fill(&workspace, cx);
     cx.run_until_parked();
-    cx.simulate_keystrokes("alt-2");
+    cx.simulate_keystrokes(&format!("{p}2"));
     cx.run_until_parked();
     assert_eq!(focused(&workspace, cx), PanelKind::Timeline(0, RoomKey(21)));
+}
+
+/// `secondary-k` in the `kyubi` preset finds a room from the composer
+/// (D119): it shows the navigator's hidden dock, focuses the navigator and
+/// puts focus in its filter field, so the next keys filter the rooms.
+#[gpui::test]
+fn secondary_k_finds_a_room_from_anywhere(cx: &mut TestAppContext) {
+    use kyubi_core::layout::{Region, Visibility};
+    use kyubi_settings::groups::KeymapPreset;
+
+    use super::super::PanelKind;
+    let (handle, _) = hearing();
+    let (workspace, cx) = super::workspace_in(cx, vec![handle], KeymapPreset::Kyubi);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_view(crate::views::ViewKind::Navigator, window, cx);
+        ws.browse_tab(Tab::Space(RoomKey(10)), cx);
+    });
+    fill(&workspace, cx);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(focused(&workspace, cx), PanelKind::Timeline(0, RoomKey(1)));
+    let p = crate::keymap::panel_modifier(crate::keymap::host_os());
+    let visibility = |workspace: &Entity<Workspace>, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| workspace.read(cx).layout.dock_visibility(Region::Left))
+    };
+    if visibility(&workspace, cx) != Visibility::Hidden {
+        cx.simulate_keystrokes(&format!("{p}n"));
+        cx.run_until_parked();
+    }
+    assert_eq!(visibility(&workspace, cx), Visibility::Hidden, "{p}n");
+    workspace.update_in(cx, Workspace::focus_composer);
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes("secondary-k");
+    cx.run_until_parked();
+    assert_ne!(visibility(&workspace, cx), Visibility::Hidden);
+    assert_eq!(
+        focused(&workspace, cx),
+        PanelKind::View(crate::views::ViewKind::Navigator)
+    );
+    cx.simulate_input("rev");
+    cx.run_until_parked();
+    assert_eq!(tree(&workspace, cx), (vec!["reviews".to_owned()], Some(0)));
 }
 
 /// With no navigator open, the room chord is refused and opens nothing
@@ -502,7 +553,8 @@ fn a_room_chord_without_a_navigator_is_refused(cx: &mut TestAppContext) {
     });
     assert_eq!(navigator, None);
     let before = focused(&workspace, cx);
-    cx.simulate_keystrokes("alt-1");
+    let p = crate::keymap::panel_modifier(crate::keymap::host_os());
+    cx.simulate_keystrokes(&format!("{p}1"));
     cx.run_until_parked();
     assert_eq!(focused(&workspace, cx), before);
     let status = cx.update(|_, cx| workspace.read(cx).status.clone());

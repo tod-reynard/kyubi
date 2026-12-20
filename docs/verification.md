@@ -13719,11 +13719,11 @@ entry "Account markers and selection moves").
 
 Since 2026-12-18 `kyubi-core::navigator` also says which row of the room
 tree is the n-th room, for the `kyubi` preset's `alt-1` … `alt-9`
-([D104, D105](architecture.md#decision-records)): NV-6 and NV-7,
-specified and frozen that day by the verus-specifier (ledger entry
-"Selection moves (the n-th room)"), not yet proved. `kyubi-ui`'s
-`workspace/navigator.rs` calls it from `navigator::OpenNthRoom`, written
-the same day.
+([D104, D105](architecture.md#decision-records); since D119 the panel
+modifier's digits, `ctrl-alt` on macOS): NV-6 and NV-7, specified and
+frozen that day by the verus-specifier (ledger entry "Selection moves
+(the n-th room)"), not yet proved. `kyubi-ui`'s `workspace/navigator.rs`
+calls it from `navigator::OpenNthRoom`, written the same day.
 
 The position of an account once removals have left gaps in the
 registry's orders was specified on 2026-12-07 by the verus-specifier as
@@ -13888,14 +13888,17 @@ which navigator and which account the chord reaches; that it counts only
 once the browsed tab's rooms are here, and refuses the chord until then
 or when no navigator is open; and the readings above, which rest on
 Q344. Not specified here, because each is an existing decision of the
-core used as it stands: the n-th space tab (`secondary-1` …
-`secondary-9`) is place `n - 1` of the tabs `room_list::nav_tabs` lists
-(RL-10), the n-th tab of the focused group (`alt-shift-1` …
-`alt-shift-9`) is `Layout::activate(group, n - 1)`, which refuses with
-`OutOfRange` a place the group lacks, and the n-th centre group
-(`secondary-shift-1` … `secondary-shift-9`) is place `n - 1` of
-`Layout::reading_order`, as `workspace::FocusGroup` was before D104.
-Turning a chord's `n` into `n - 1` and refusing 0 there is the shell's.
+core used as it stands: the n-th space tab (`navigator::ShowNthTab`) is
+place `n - 1` of the tabs `room_list::nav_tabs` lists (RL-10), and since
+D119 the n-th space (`secondary-1` … `secondary-8`,
+`navigator::ShowNthSpace`) is place `n - 1` of that list's space tabs
+and `secondary-9` the last of them; the n-th tab of the focused group
+(`secondary-shift-1` … `secondary-shift-9` since D119) is
+`Layout::activate(group, n - 1)`, which refuses with `OutOfRange` a
+place the group lacks, and the n-th centre group
+(`workspace::FocusGroup`, the palette's in `kyubi` since D119) is place
+`n - 1` of `Layout::reading_order`. Turning a chord's `n` into `n - 1`
+and refusing 0 there is the shell's.
 
 ### 23. Screen-capture exclusion
 

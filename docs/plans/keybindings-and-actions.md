@@ -5,10 +5,16 @@ The default table became the `kyubi` preset, as a third value of
 `keymap.preset`, on 2026-12-17
 ([D101](../architecture.md#decision-records), which supersedes D28;
 [The kyubi preset](../ui-and-keyboard.md#the-kyubi-preset) has what is
-built). The rest is **proposed** and no code depends on it: keymap
-files, `when` predicates, scoped bindings, rebinding from the palette,
-the split of `keymap.preset` into a base and a modal layer, other
-programs' keymaps and the full Vim and Helix modes. Tracked in
+built). Its chords were replaced on 2026-12-20 by
+[D119](../architecture.md#decision-records)'s, built the same day: a
+panel modifier (`alt`, `ctrl-alt` on macOS) for panels and docks,
+`secondary` chords for the app, no `space` leader and no `ctrl-alt` on
+Windows or Linux, so the `kyubi` rows of the tables below
+(`ctrl-h/j/k/l`, `f4`, `ctrl-b`, `secondary-\`, `secondary-1..9` for
+groups) are history. The rest is **proposed** and no code depends on it:
+keymap files, `when` predicates, scoped bindings, rebinding from the
+palette, the split of `keymap.preset` into a base and a modal layer,
+other programs' keymaps and the full Vim and Helix modes. Tracked in
 [TODO.md](../../TODO.md#planned-features-and-exploratory-plans).
 
 ## Current state vs intent (answering "what are presets?")
