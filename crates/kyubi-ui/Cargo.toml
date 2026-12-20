@@ -64,4 +64,6 @@ matrix-sdk-ui.workspace = true
 proptest.workspace = true
 # The workspace walk (`workspace/walk_tests.rs`).
 proptest-state-machine.workspace = true
+# The monospace face's check (`assets::tests`, D123).
+skrifa.workspace = true
 tokio = { workspace = true, features = ["rt", "time"] }

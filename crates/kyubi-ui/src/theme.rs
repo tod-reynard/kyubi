@@ -487,6 +487,11 @@ pub fn apply_to_components(mode: ThemeMode, window: &mut Window, cx: &mut App) {
     });
 }
 
+/// Whether look-alike Matrix IDs share a colour more often than chance
+/// (D123).
+#[cfg(test)]
+mod separation_tests;
+
 #[cfg(test)]
 mod tests {
     use kyubi_core::appearance::ThemeMode;

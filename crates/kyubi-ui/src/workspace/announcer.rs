@@ -383,9 +383,10 @@ impl Workspace {
             let Some(sender) = row.sender else {
                 continue;
             };
-            self.announcer
-                .names
-                .insert((number, sender.0), row.sender_name.clone());
+            self.announcer.names.insert(
+                (number, sender.0),
+                crate::accounts::sender_label(row).to_owned(),
+            );
             self.step_announcer(
                 Some(Heard::Message {
                     account: number,
@@ -430,6 +431,7 @@ mod tests {
             key: RowKey(key),
             sender: Some(UserKey(if own { 1 } else { 2 })),
             sender_name: if own { "Me" } else { "Alice" }.to_owned(),
+            sender_id: Some(format!("@{}:example.org", if own { "me" } else { "alice" })),
             own,
             send_state,
             content,
@@ -477,6 +479,7 @@ mod tests {
         TimelineRow {
             sender: None,
             sender_name: String::new(),
+            sender_id: None,
             ..row(key, false, SendState::Remote, RowContent::Virtual(divider))
         }
     }

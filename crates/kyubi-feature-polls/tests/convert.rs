@@ -309,6 +309,7 @@ fn row(poll: Option<PollRelations>) -> TimelineRow {
         key: RowKey(9),
         sender: Some(UserKey(CREATOR)),
         sender_name: "Carol".to_owned(),
+        sender_id: Some("@carol:example.org".to_owned()),
         own: false,
         send_state: SendState::Remote,
         content: RowContent::Typed {

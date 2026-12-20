@@ -96,7 +96,7 @@ use kyubi_matrix::account::members::{
 };
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
-use super::navigator_view::tip;
+use super::navigator_view::id_tip;
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Reader;
 use crate::assets::{Icon, MONO};
@@ -1240,6 +1240,7 @@ impl Workspace {
                 "enter: start the chat".to_owned(),
                 "escape: cancel".to_owned(),
             ],
+            &[],
         ))
     }
 
@@ -1373,7 +1374,7 @@ impl Workspace {
                 format!("{}.member.{key}", self.members_id(panel)),
                 crate::a11y::click_handler(None, Box::new(actions::Select { member: key })),
             )
-            .tooltip(tip(tooltip))
+            .tooltip(id_tip(tooltip, &[member.user_id.as_str()]))
             .cursor_pointer()
             .h(scaled(MEMBER_LINE))
             .mx(px(6.))

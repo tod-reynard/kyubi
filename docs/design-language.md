@@ -53,10 +53,14 @@ and tooltips match. The high-contrast themes are specified in
 [design/themes/](design/themes/) and not yet built in `theme.rs`.
 
 Text is Source Sans 3 at 13.5; code, times, key caps and counts of votes
-are Source Code Pro ([D97](architecture.md#decision-records)). Both are
-in the binary ([dependencies.md](dependencies.md#bundled-fonts)), so
-kyubi looks the same on every system. Panels are square with 1 px
-dividers; controls have a radius of 5, accounts' avatars 7, overlays 8.
+are Source Code Pro ([D97](architecture.md#decision-records)), and so is
+every Matrix identifier drawn as text, a user ID, a room's address or a
+server name, so that a look-alike shows as one, while display names and
+room names stay in the text face
+([D123](architecture.md#decision-records)). Both are in the binary
+([dependencies.md](dependencies.md#bundled-fonts)), so kyubi looks the
+same on every system. Panels are square with 1 px dividers; controls
+have a radius of 5, accounts' avatars 7, overlays 8.
 
 ### Window
 
@@ -101,13 +105,16 @@ dividers; controls have a radius of 5, accounts' avatars 7, overlays 8.
 - The **header** has the room's avatar, its name, its topic, and whether
   it is encrypted, in words. The account is its colour down the left
   edge.
-- A **message** is its sender's avatar, name and time over its text. A
-  person is round where a room or space is square, and has one colour
-  everywhere ([Hashed colours](ui-and-keyboard.md#hashed-colours)); a
-  room or space without an avatar takes its colour from the same palette
-  (D106). Rows use the panel's whole width
-  ([D104](architecture.md#decision-records); until 2026-12-18 lines
-  stopped at 760).
+- A **message** is its sender's avatar, name, user ID and time over its
+  text. The user ID is muted and smaller, in the monospace face; the
+  name gives way first in a narrow panel, and the ID's localpart before
+  its server part (D123). A sender who set no display name has the ID
+  alone, in their colour. A person is round where a room or space is
+  square, and has one colour everywhere
+  ([Hashed colours](ui-and-keyboard.md#hashed-colours)); a room or space
+  without an avatar takes its colour from the same palette (D106). Rows
+  use the panel's whole width ([D104](architecture.md#decision-records);
+  until 2026-12-18 lines stopped at 760).
 - **One edge at most.** A selected message has the selection's
   background and a teal edge; a mention has an amber one; the account's
   own messages a faint surface. The selection wins, since it says where

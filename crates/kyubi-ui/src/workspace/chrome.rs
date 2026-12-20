@@ -21,7 +21,7 @@ use kyubi_core::layout::{NodeId, PanelId, Region, Visibility};
 use kyubi_matrix::account::actor::AccountState;
 
 use super::identity::{Element, NEUTRAL_FRAME};
-use super::navigator_view::tip;
+use super::navigator_view::{id_text, id_tip, tip};
 use super::{PanelKind, Workspace, node_name, region_name};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, Reader, Text};
@@ -275,6 +275,15 @@ impl Workspace {
         }
     }
 
+    /// The user ID of the account panel `panel` is bound to, where the
+    /// account is drawn by it: what its title and tooltip draw in the
+    /// monospace face (D123).
+    fn panel_account_id(&self, panel: PanelId) -> Option<&str> {
+        self.panel_account(panel)
+            .and_then(|a| self.accounts.get(a))
+            .and_then(accounts::AccountModel::drawn_id)
+    }
+
     /// A panel's name on its tab: the room alone, since the avatars beside
     /// it show the room and, where the tabs mix accounts, the account; or
     /// the panel's title.
@@ -406,7 +415,10 @@ impl Workspace {
             let tab = self.draggable(tab, What::Panel(p), self.tab_title(*panel));
             let tab = self.drop_tab(tab, (id, i), *panel, cx);
             tab.on_mouse_up(MouseButton::Middle, move |_, window, cx| close(window, cx))
-                .tooltip(tip(self.title_for(Reader::Eye, *panel)))
+                .tooltip(id_tip(
+                    self.title_for(Reader::Eye, *panel),
+                    self.panel_account_id(*panel).as_slice(),
+                ))
                 .cursor_pointer()
                 .relative()
                 .flex_none()
@@ -448,7 +460,10 @@ impl Workspace {
                         .truncate()
                         .when(preview, gpui::Styled::italic)
                         .when_some(named, gpui::Styled::text_color)
-                        .child(self.tab_title(*panel)),
+                        .child(id_text(
+                            self.tab_title(*panel),
+                            self.panel_account_id(*panel).as_slice(),
+                        )),
                 )
                 .child(
                     div()

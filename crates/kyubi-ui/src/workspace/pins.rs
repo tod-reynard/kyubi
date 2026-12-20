@@ -444,7 +444,7 @@ impl Workspace {
                 div()
                     .id(SharedString::from(format!("pinned-{p}-{}", r.key.0)))
                     .role(Role::ListItem)
-                    .aria_label(format!("{}, {text}", r.sender_name))
+                    .aria_label(format!("{}, {text}", crate::accounts::sender_label(r)))
                     .aria_selected(selected)
                     .aria_position_in_set(at + 1)
                     .aria_size_of_set(count)
@@ -460,6 +460,9 @@ impl Workspace {
                     .child(
                         div()
                             .text_color(t.hashed(r.face.seed))
+                            // A user ID for want of a name is drawn as one
+                            // (D123).
+                            .when(r.named_by_id(), |d| d.font_family(crate::assets::MONO))
                             .child(r.sender_name.clone()),
                     )
                     .child(text)

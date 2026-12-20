@@ -2147,7 +2147,15 @@ html[data-style="irc"] .msg-body { display: inline; }
   gap: 7px;
   margin-bottom: 2px;
 }
-.msg-sender { font-weight: 650; font-size: 13px; color: var(--text); }
+.msg-sender { font-weight: 650; font-size: 13px; color: var(--text); min-width: 40px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* D123: every Matrix ID drawn as text is in the monospace face, so a
+   look-alike shows as one. After the display name, muted and smaller, as
+   the member list draws it; it takes at most 60% of the line, the name
+   gives way first, and past that the localpart ends in an ellipsis while
+   the server part stays whole. */
+.msg-mxid { display: inline-flex; min-width: 0; flex: 0 0 auto; max-width: 60%; font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); white-space: nowrap; }
+.msg-mxid .mx-local { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.msg-mxid .mx-server { flex: none; }
 .msg-time { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); }
 .msg-status { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); }
 
@@ -4827,6 +4835,15 @@ function renderLeftDock() {
    RENDER: TIMELINE MESSAGE ROW & ROOM PANEL (with auto-hidden tab bar &
    per-panel toggleable member list — inline vs panel-local overlay!)
    ========================================================================== */
+// D123: a sender's user ID on the sender line, in two halves: the
+// localpart, which gives way, and the server part, which stays whole.
+function mxidHtml(mxid) {
+  const colon = mxid.indexOf(':', 1);
+  const local = colon < 0 ? mxid : mxid.slice(0, colon);
+  const server = colon < 0 ? '' : mxid.slice(colon);
+  return `<span class="msg-mxid"><span class="mx-local">${esc(local)}</span><span class="mx-server">${esc(server)}</span></span>`;
+}
+
 function renderMessagesHtml(msgs, t) {
   return msgs.map(m => {
     if (m.unreadRule) {
@@ -4846,6 +4863,7 @@ function renderMessagesHtml(msgs, t) {
         <div class="msg-content">
           <div class="msg-head">
             <span class="msg-sender" style="color:${uc.color};">${esc(m.sender)}</span>
+            ${m.mxid ? mxidHtml(m.mxid) : ''}
             <span class="msg-time">${esc(m.time)}</span>
             ${m.root ? '<span class="st-tag st-info">thread root</span>' : ''}
             ${m.status ? `<span class="msg-status">${esc(m.status)}</span>` : ''}

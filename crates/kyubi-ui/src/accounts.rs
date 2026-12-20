@@ -362,6 +362,17 @@ pub mod navigator {
     }
 }
 
+/// What a label says for a row's sender who set no display name, whose
+/// drawn name is their user ID: no label or snapshot carries a user ID
+/// (D92, D25).
+pub const UNNAMED_SENDER: &str = "A sender without a display name";
+
+/// A row's sender as labels, announcements and snapshots name them: their
+/// display name, or [`UNNAMED_SENDER`] where the drawn name is a user ID.
+pub fn sender_label(row: &TimelineRow) -> &str {
+    row.display_name().unwrap_or(UNNAMED_SENDER)
+}
+
 /// Who reads a text that names an account: it decides which of the
 /// account's two names the text takes (D96).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -472,6 +483,12 @@ impl AccountModel {
             .as_deref()
             .or_else(|| self.own_profile.as_ref().map(|p| p.user_id.as_str()))
             .unwrap_or(&self.label)
+    }
+
+    /// [`Self::drawn_name`] where it is the account's user ID, which is
+    /// drawn in the monospace face (D123); `None` while it is the label.
+    pub fn drawn_id(&self) -> Option<&str> {
+        (self.user_id.is_some() || self.own_profile.is_some()).then(|| self.drawn_name())
     }
 
     /// The account's name for `reader`.

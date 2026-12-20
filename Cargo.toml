@@ -144,6 +144,10 @@ proptest-state-machine = "0.9.0"
 # Snapshot tests (docs/testing-and-automation.md, 6. Snapshot tests): a
 # dev-dependency only, run through `cargo insta test` in `just test`.
 insta = { version = "1.49.0", features = ["json", "yaml"] }
+# The check that the bundled monospace face tells look-alike characters
+# apart (D123): the version swash already locks. A dev-dependency only;
+# chosen over ttf-parser, which RUSTSEC-2026-0192 marks unmaintained.
+skrifa = "0.44.0"
 directories = "6.0.0"
 # The Windows icon resource of the kyubi binary (its build script): the
 # version gpui-pre already locks for its manifest. A build-dependency only.

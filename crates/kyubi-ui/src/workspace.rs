@@ -2694,7 +2694,9 @@ impl Workspace {
     /// never rests on colour (WCAG 2.2 SC 1.4.1). Tabs, rail markers and
     /// entries pass the tag where one is set and the user ID otherwise
     /// ([`Self::marker_text`]); headers and the composer pass the ID.
-    fn marker(&self, marker: &Marker, text: &str, strong: bool) -> gpui::Div {
+    /// `ids` are the identifiers `text` may be, drawn in the monospace face
+    /// (D123).
+    fn marker(&self, marker: &Marker, text: &str, strong: bool, ids: &[&str]) -> gpui::Div {
         let t = &self.tokens;
         let colour = t
             .accounts
@@ -2712,7 +2714,7 @@ impl Workspace {
             .border_color(if strong { colour } else { t.divider })
             .text_color(if strong { t.text } else { t.text_muted })
             .child(div().size_2().rounded_sm().bg(colour))
-            .child(text.to_owned())
+            .child(navigator_view::id_text(text.to_owned(), ids))
     }
 
     /// The marks of [`Self::crypto_marks`] for an accessible label: each
@@ -2799,6 +2801,7 @@ impl Workspace {
                     account: i + 1,
                     label: &model.label,
                     drawn: model.drawn_name(),
+                    drawn_is_id: model.drawn_id().is_some(),
                     lines: self.features.lines(i, cx),
                 })
             })
@@ -2852,6 +2855,9 @@ impl Workspace {
                                 .child(
                                     div()
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .when(a.drawn_id().is_some(), |d| {
+                                            d.font_family(crate::assets::MONO)
+                                        })
                                         .child(a.drawn_name().to_owned()),
                                 )
                                 .child(

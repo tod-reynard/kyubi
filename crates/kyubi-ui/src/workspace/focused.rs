@@ -740,7 +740,7 @@ impl Workspace {
             }
             _ => None,
         };
-        let mut label = format!("{}: {said}", row.sender_name);
+        let mut label = format!("{}: {said}", crate::accounts::sender_label(row));
         if let Some(b) = &badge {
             label.push_str(", ");
             label.push_str(b);

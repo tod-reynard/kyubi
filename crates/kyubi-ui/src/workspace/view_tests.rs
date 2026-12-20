@@ -560,6 +560,7 @@ pub(super) fn message_row(key: u64, pinned: bool) -> kyubi_matrix::account::rows
         key: RowKey(key),
         sender: None,
         sender_name: "Carol".to_owned(),
+        sender_id: None,
         own: false,
         send_state: SendState::Remote,
         content: RowContent::Message {

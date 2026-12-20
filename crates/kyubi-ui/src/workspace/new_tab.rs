@@ -407,7 +407,8 @@ impl Workspace {
                         let model = self.accounts.get(account);
                         let tree = model.map_or_default(|m| m.name(Reader::Tree));
                         let marker = model.map(|m| {
-                            self.marker(&m.marker, &Self::marker_text(Reader::Eye, m), false)
+                            let text = Self::marker_text(Reader::Eye, m);
+                            self.marker(&m.marker, &text, false, m.drawn_id().as_slice())
                         });
                         (
                             "room",
