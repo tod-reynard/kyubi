@@ -51,7 +51,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{App, Div, Global, KeyBinding, Stateful, Window};
+use gpui::{App, Div, Global, KeyBinding, KeyBindingContextPredicate, Stateful, Window};
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::gate::{
     Arrivals, FlagRead, GateScope, Resolution, ShownRoom, answer_kept, flag_value, gate_change,
@@ -180,9 +180,11 @@ pub enum PaletteOffer {
         title: &'static str,
         /// Its description.
         description: &'static str,
+        /// The group it is listed under.
+        category: &'static str,
     },
-    /// A module's action with no handler on the focused path: the module
-    /// is inactive there, so it is not listed.
+    /// A module's action with no handler on the focused path, or meant for
+    /// another panel or another state of this one: it is not listed.
     Unavailable,
 }
 
@@ -196,11 +198,16 @@ pub fn palette_offer(name: &str, window: &Window, cx: &App) -> PaletteOffer {
     else {
         return PaletteOffer::Core;
     };
+    let meant = KeyBindingContextPredicate::parse(entry.palette.when)
+        .is_ok_and(|when| when.depth_of(&window.context_stack()).is_some());
     match cx.build_action(name, None) {
-        Ok(action) if window.is_action_available(action.as_ref(), cx) => PaletteOffer::Module {
-            title: entry.palette.title,
-            description: entry.palette.description,
-        },
+        Ok(action) if meant && window.is_action_available(action.as_ref(), cx) => {
+            PaletteOffer::Module {
+                title: entry.palette.title,
+                description: entry.palette.description,
+                category: entry.palette.category,
+            }
+        }
         _ => PaletteOffer::Unavailable,
     }
 }

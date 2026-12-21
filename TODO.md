@@ -622,28 +622,6 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       dock is hidden, which group the start panel stands in, and
       whether the marked start panel stays are those readings.
 
-- [ ] The palette's preset entries for actions with arguments
-      ([Command palette](docs/ui-and-keyboard.md#command-palette)). The
-      palette lists only actions that build without arguments
-      (2026-12-07), so `workspace::ToggleDock`, `ToggleDockAutoHide`,
-      `MoveToRegion`, `MoveGroupToRegion` and `navigator::BrowseAccount`
-      have no palette route (`timeline::React` builds with its default
-      key, so the palette lists it, reacting with a thumbs-up); in the
-      `standard` preset they have no binding either. `kyubi-ui`'s
-      `workspace::preset_tests` names them. Done when each is offered
-      with its preset arguments ("Toggle the left dock") and that test's
-      list of unreachable actions is empty.
-
-      Built 2026-12-12 (M6 4B, `kyubi-ui`'s `palette.rs`): each is
-      offered with the arguments the vim-like preset binds (three docks,
-      four regions) and `BrowseAccount` once per account on the rail,
-      and `OpenLayout` once per preset, each entry with its title and
-      the accessibility ID `kyubi.palette.item.<action>.<j>`.
-      `preset_tests` asserts the list of unreachable actions empty,
-      counts each action's entries and runs "Toggle the right dock" from
-      its entry. Compiled under `just check`; done once CI's test job
-      passes those tests.
-
 - [ ] The feature-unification audits as a recipe and a CI job
       ([dependencies.md](docs/dependencies.md#feature-unification-audits)).
       M0 ran them by hand on 2026-11-29 (Q52). Done when `just audit`
@@ -10477,6 +10455,20 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       cross-account confirmation shown first.
 
 ## Done
+
+- [x] A command palette of commands that do something
+      ([D165](docs/architecture.md#decision-records),
+      [B115](docs/bug-ledger.md)). Done 2026-12-21: `kyubi-ui`'s
+      `palette/catalogue.rs` gives each command a title, a group and the
+      place it works in; `workspace/commands.rs` leaves out what would
+      change nothing; the list scrolls; "Open settings", accounts,
+      spaces, tabs, docks, layouts and theme modes are offered by name.
+      It takes in the item on preset entries for actions with arguments,
+      built 2026-12-12, whose list of unreachable actions
+      `workspace::palette_tests` now holds for every preset. Tested:
+      `palette_tests` runs every entry offered from ten places in the
+      app. What it does not do is under
+      [Command palette](docs/ui-and-keyboard.md#command-palette).
 
 - [x] A message's `details` collapsed until opened
       ([D139](docs/architecture.md#decision-records)). Done 2026-12-21:

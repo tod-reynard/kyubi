@@ -492,7 +492,7 @@ fn palette_shortcuts_are_the_bindings(ctl: &Ctl) -> Vec<String> {
         .filter_map(|a| Some((a["name"].as_str()?.to_owned(), a["binding"].is_string())))
         .collect();
     ctl.act("palette::Open");
-    // The list draws what fits, by action name; these are bound.
+    // An action's name finds its entry; these are bound.
     ctl.run(&["type", "tab_group::split"]);
     let dump = ctl.run(&["a11y", "dump", "--unredacted"]);
     ctl.act("palette::Close");
@@ -904,7 +904,7 @@ fn a_fresh_window_exposes_its_tree_and_takes_press_and_set_value() {
     }
 
     // ValuePattern.SetValue on gpui-base's input: the query filters the
-    // palette down to the four split actions, the first of them selected.
+    // palette down to the split actions offered here, the first selected.
     // The navigator, focused at first, does not split (D94).
     ctl.act("workspace::OpenSettings");
     ctl.act("palette::Open");
@@ -932,8 +932,9 @@ fn a_fresh_window_exposes_its_tree_and_takes_press_and_set_value() {
     // Pressing an entry reaches its Click handler: the palette closes and
     // the action splits the focused group. An option has a selected state,
     // so AccessKit gives it UIA SelectionItem rather than Invoke, and
-    // Select on the entry already selected does nothing (Q88); SplitRight
-    // sorts last of the four, so it is not the selected one.
+    // Select on the entry already selected does nothing (Q88); "Split
+    // below" is listed before "Split right", so this is not the selected
+    // one.
     let before = ctl.run(&["snapshot"]);
     ctl.run(&["a11y", "press", &entry]);
     let started = Instant::now();

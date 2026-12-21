@@ -18,7 +18,6 @@ use std::collections::BTreeSet;
 use gpui::TestAppContext;
 use kyubi_settings::groups::KeymapPreset;
 
-use super::Workspace;
 use super::preset_tests::workspace_with;
 
 /// The namespaces of the actions GPUI, gpui-base and gpui-component
@@ -34,12 +33,14 @@ const FOREIGN: &[&str] = &[
     "number_input",
     "diff",
     "inspector",
+    "grid_layout",
+    "menu",
 ];
 
 /// Actions that only kyubi-ui's own tests declare: `features::tests`'
-/// module actions and `view_tests`' stand-in for the polls module's
-/// `polls::Create`.
-const TEST_ONLY: &[&str] = &["kyubi_test::", "kyubi_probe::", "polls::Create"];
+/// module actions, the key matcher tests' own, and `view_tests`' stand-in
+/// for the polls module's `polls::Create`.
+const TEST_ONLY: &[&str] = &["kyubi_test::", "kyubi_probe::", "probe::", "polls::Create"];
 
 /// The four relative resizes, `ctrl-w <`, `>`, `-` and `+`.
 const RESIZES: &[&str] = &[
@@ -53,7 +54,7 @@ const RESIZES: &[&str] = &[
 /// palette, each with the reason (by design, or a TODO.md item) and the
 /// actions the keyboard reaches the same effect through, which the test
 /// checks are reached.
-const UNREACHED: &[(&str, &str, &[&str])] = &[
+pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
     // Absolute selects: what selecting an element through the
     // accessibility tree does (`a11y::select_handler`); the keyboard
     // reaches the same through the relative moves.
@@ -182,7 +183,7 @@ const UNREACHED: &[(&str, &str, &[&str])] = &[
 ];
 
 /// Every keymap preset.
-const PRESETS: [KeymapPreset; 3] = [
+pub(super) const PRESETS: [KeymapPreset; 3] = [
     KeymapPreset::Kyubi,
     KeymapPreset::VimLike,
     KeymapPreset::Standard,
@@ -194,10 +195,16 @@ fn is_test_only(name: &str) -> bool {
         .any(|t| name == *t || (t.ends_with("::") && name.starts_with(t)))
 }
 
+/// Whether the action `name` is one of kyubi's own.
+pub(super) fn is_kyubis(name: &str) -> bool {
+    let namespace = name.split("::").next().unwrap_or_default();
+    !FOREIGN.contains(&namespace) && !is_test_only(name)
+}
+
 /// Every kyubi action is documented, builds by name and is reachable.
 #[gpui::test]
 fn every_kyubi_action_is_documented_buildable_and_reachable(cx: &mut TestAppContext) {
-    let (workspace, cx) = workspace_with(cx, KeymapPreset::VimLike);
+    let (_, cx) = workspace_with(cx, KeymapPreset::VimLike);
     let bound: BTreeSet<&'static str> = PRESETS
         .into_iter()
         .flat_map(|preset| {
@@ -206,15 +213,8 @@ fn every_kyubi_action_is_documented_buildable_and_reachable(cx: &mut TestAppCont
                 .map(|d| d.action.name())
         })
         .collect();
-    workspace.update_in(cx, Workspace::open_palette);
-    cx.run_until_parked();
-    let listed: BTreeSet<&'static str> = cx.update(|_, cx| {
-        workspace
-            .read(cx)
-            .palette
-            .as_ref()
-            .map_or_default(|p| p.read(cx).names().into_iter().collect())
-    });
+    // Where the palette offers each is `palette_tests`' to check.
+    let listed: BTreeSet<&'static str> = super::palette_tests::reached().collect();
     assert!(!listed.is_empty(), "the palette lists actions");
 
     let (checked, problems) = cx.update(|_, cx| {
@@ -224,8 +224,7 @@ fn every_kyubi_action_is_documented_buildable_and_reachable(cx: &mut TestAppCont
         let mut checked = 0_usize;
         let mut problems = Vec::new();
         for name in names {
-            let namespace = name.split("::").next().unwrap_or_default();
-            if FOREIGN.contains(&namespace) || is_test_only(name) {
+            if !is_kyubis(name) {
                 continue;
             }
             checked += 1;

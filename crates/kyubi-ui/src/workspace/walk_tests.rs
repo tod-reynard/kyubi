@@ -421,7 +421,7 @@ impl fmt::Debug for Running {
 
 /// Rooms 1 to 3 of each account, in its list and in its outside tab, with
 /// messages in rooms 1 and 2.
-fn fill(account: &mut crate::accounts::AccountModel) {
+pub(super) fn fill(account: &mut crate::accounts::AccountModel) {
     account.rooms.clear();
     account.tab_rooms.clear();
     account.tab_rooms_for = Some(Tab::Outside);
@@ -438,7 +438,7 @@ fn fill(account: &mut crate::accounts::AccountModel) {
 }
 
 /// A settings store of its own, in a directory of its own.
-fn settings(case: u64) -> Settings {
+pub(super) fn settings(case: u64) -> Settings {
     let dir = std::env::temp_dir().join(format!("kyubi-walk-{}-{case}", std::process::id()));
     let _clean = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("machine")).expect("the config directory");
@@ -462,7 +462,7 @@ thread_local! {
 }
 
 /// A record of the walk, at `level`, in no account's span.
-fn record(n: u64) -> Record {
+pub(super) fn record(n: u64) -> Record {
     let level = ["info", "warn", "error", "debug"][usize::try_from(n % 4).unwrap_or(0)];
     Record {
         seq: 0,

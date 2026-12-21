@@ -1,85 +1,94 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The command palette ([ui-and-keyboard.md](../../docs/ui-and-keyboard.md#command-palette)).
-//! It lists every action that builds without arguments, and the preset
-//! entries of the actions that take arguments ("Toggle the left dock"), in
-//! the order `kyubi_core::keys::rank` gives for the query (KT-9 to KT-11);
-//! the shell only case-folds the strings (EX-3) and dispatches the chosen
-//! action.
+//! The command palette ([ui-and-keyboard.md](../../docs/ui-and-keyboard.md#command-palette)):
+//! one list of what can be done from here, each entry in plain words with
+//! its keys. Which of kyubi's own actions it offers, where and under which
+//! title is [`catalogue`]'s (D165); a feature module's action brings its own
+//! entry. The order for a query is the one `kyubi_core::keys::rank` gives
+//! (KT-9 to KT-11); the shell only case-folds the strings (EX-3) and
+//! dispatches the chosen action.
+
+pub(crate) mod catalogue;
+
+use std::ops::Range;
 
 use gpui::{
-    Action, App, Context, Entity, FocusHandle, Focusable, IntoElement, ParentElement, Render, Role,
-    SharedString, Styled, Subscription, WeakEntity, Window, div, prelude::*, px,
+    Action, AnyElement, App, Context, Entity, FocusHandle, Focusable, IntoElement,
+    KeyBindingContextPredicate, KeyContext, ListSizingBehavior, ParentElement, Render, Role,
+    ScrollStrategy, SharedString, Styled, Subscription, UniformListScrollHandle, WeakEntity,
+    Window, div, prelude::*, px, uniform_list,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 
 use crate::a11y::Pressable as _;
-use crate::accounts::{self, navigator};
-use crate::actions::{self, RegionArg, Side, Towards};
+use crate::accounts::{self, Text};
+use crate::actions::{self, RegionArg, Side};
 use crate::assets::{Icon, MONO, icon};
 use crate::features::{self, PaletteOffer};
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 use crate::workspace::Workspace;
-use crate::workspace::layouts::Preset;
+use catalogue::Row;
 use kyubi_core::appearance::ThemeMode;
 
-/// How many entries the palette shows at once.
-const SHOWN: usize = 12;
+/// The height of an entry, at the interface's own size.
+const ROW_HEIGHT: f32 = 28.;
+
+/// How many entries are in view at once; the list scrolls to the others.
+const IN_VIEW: f32 = 12.;
+
+/// What the palette says when nothing it lists has the query in it.
+const NOTHING: &str = "Nothing here matches";
 
 /// One action the palette offers.
 struct Entry {
-    name: &'static str,
-    /// For a preset entry, its number among the action's preset entries
-    /// (counted from 0, the `.<j>` of its accessibility ID) and the action
-    /// with its arguments; none for an action that builds without them.
-    preset: Option<(usize, Box<dyn Action>)>,
-    /// What the entry does, which it reads as; the action's name stands
-    /// after it.
-    title: SharedString,
-    /// The case-folded name and title as code points (EX-3), the input to
-    /// `rank`.
+    /// The action, with its arguments.
+    action: Box<dyn Action>,
+    /// For an action offered with arguments, the entry's number among that
+    /// action's entries (counted from 0, the `.<j>` of its accessibility
+    /// ID); none for an action that takes none.
+    nth: Option<usize>,
+    /// What the entry does, which it reads as.
+    title: Text,
+    /// What it belongs to, shown beside the title.
+    group: &'static str,
+    /// The case-folded title, the words that find it, the group and the
+    /// action's name as code points (EX-3), the input to `rank`.
     folded: Vec<u32>,
 }
 
-/// What an action does, in short: the first clause of its documentation,
-/// without its full stop and its code marks.
-fn title(doc: &str) -> String {
-    let text = doc.split_whitespace().collect::<Vec<_>>().join(" ");
-    let text = text.replace('`', "");
-    let end = [". ", ": ", "; ", " ("]
-        .iter()
-        .filter_map(|mark| text.find(mark))
-        .min()
-        .unwrap_or(text.len());
-    let clause = text.get(..end).unwrap_or(&text);
-    clause.trim_end_matches('.').to_owned()
-}
-
 impl Entry {
-    /// The entry of the action `name`, which does what `title` says.
-    fn new(name: &'static str, preset: Option<(usize, Box<dyn Action>)>, title: String) -> Self {
-        Self {
-            name,
-            preset,
-            folded: fold(&format!("{name} {title}")),
-            title: title.into(),
+    fn new(
+        action: Box<dyn Action>,
+        nth: Option<usize>,
+        title: Text,
+        words: &str,
+        group: &'static str,
+    ) -> Self {
+        let mut found_by = title.drawn.clone();
+        if title.label != title.drawn {
+            found_by.push(' ');
+            found_by.push_str(&title.label);
         }
-    }
-
-    /// The action the entry runs.
-    fn action(&self, cx: &App) -> Option<Box<dyn Action>> {
-        match &self.preset {
-            Some((_, action)) => Some(action.boxed_clone()),
-            None => cx.build_action(self.name, None).ok(),
+        for more in [words, group, action.name()] {
+            found_by.push(' ');
+            found_by.push_str(more);
+        }
+        Self {
+            folded: fold(&found_by),
+            action,
+            nth,
+            title,
+            group,
         }
     }
 
     /// The entry's accessibility ID (ui-and-keyboard.md, Accessibility).
     fn accessibility_id(&self) -> String {
-        match &self.preset {
-            Some((j, _)) => format!("kyubi.palette.item.{}.{j}", self.name),
-            None => format!("kyubi.palette.item.{}", self.name),
+        let name = self.action.name();
+        match self.nth {
+            Some(j) => format!("kyubi.palette.item.{name}.{j}"),
+            None => format!("kyubi.palette.item.{name}"),
         }
     }
 }
@@ -98,7 +107,7 @@ impl Listing {
     /// What the query field says while it is empty.
     fn placeholder(self) -> &'static str {
         match self {
-            Self::Actions => "Run an action",
+            Self::Actions => "What do you want to do?",
             Self::Reactions => "Pick a reaction",
         }
     }
@@ -162,162 +171,132 @@ const REACTIONS: &[(&str, &str)] = &[
     ("\u{1f98a}", "fox"),
 ];
 
-/// The picker's entries, each with its title.
-fn reactions() -> Vec<(Box<dyn Action>, String)> {
+/// The picker's entries.
+fn reactions() -> Vec<Entry> {
     REACTIONS
         .iter()
-        .map(|(key, words)| {
+        .enumerate()
+        .map(|(j, (key, words))| {
             let action = accounts::React {
                 key: (*key).to_owned(),
             };
-            (
-                Box::new(action) as Box<dyn Action>,
-                format!("{key}  {words}"),
-            )
+            let title = Text::from(format!("{key}  {words}"));
+            Entry::new(Box::new(action), Some(j), title, "", "")
         })
         .collect()
 }
 
-/// What the workspace hands the palette when it opens it.
+/// What the workspace hands the palette when it opens it: how to draw, what
+/// to list, and what there is to name in an entry now. Places count from 1,
+/// as the actions' arguments do.
 pub struct Offer {
     /// The theme mode to draw in.
     pub mode: ThemeMode,
-    /// The accounts of the navigator's rail, by their position from 1.
-    pub accounts: Vec<usize>,
     /// A query to open with, already typed.
     pub query: Option<String>,
     /// What it lists.
     pub listing: Listing,
+    /// The accounts of the navigator's rail.
+    pub accounts: Vec<(usize, Text)>,
+    /// The one of them the navigator browses.
+    pub browsed: usize,
+    /// Whether the focused panel, or the selection in it, names an account.
+    pub account_known: bool,
+    /// The spaces of the navigator's strip that it does not show, by name.
+    pub spaces: Vec<(usize, String)>,
+    /// Whether the navigator shows a space, so that the rooms outside any
+    /// can be gone to.
+    pub outside: bool,
+    /// The docks that hold something.
+    pub docks: Vec<Side>,
+    /// How many groups the centre has.
+    pub groups: usize,
+    /// The focused group's tabs that are not in front.
+    pub tabs: Vec<(usize, Text)>,
+    /// Whether the focused tab can move left, down, up and right.
+    pub moves: [bool; 4],
+    /// Whether the focused group can.
+    pub group_moves: [bool; 4],
+    /// The regions the focused tab can move to.
+    pub regions: Vec<RegionArg>,
+    /// The regions the focused group can move to.
+    pub group_regions: Vec<RegionArg>,
+    /// The actions that would be refused or do nothing now.
+    pub idle: Vec<&'static str>,
+    /// Whether a room is in view, in the focused panel or beside the
+    /// navigator.
+    pub room: bool,
+    /// Whether a message is selected in the focused timeline.
+    pub message: bool,
+    /// The reactions the focused timeline's selected message has.
+    pub reactions: Vec<String>,
+    /// Whether an invite of the focused timeline's room failed and waits
+    /// for a choice.
+    pub failed_invite: bool,
 }
 
-/// The preset entries of the actions that take arguments: each action with
-/// the arguments it is offered with, and the entry's title.
-fn presets(accounts: &[usize]) -> Vec<(Box<dyn Action>, String)> {
-    let mut out: Vec<(Box<dyn Action>, String)> = Vec::new();
-    let sides = [
-        (Side::Left, "left"),
-        (Side::Right, "right"),
-        (Side::Bottom, "bottom"),
-    ];
-    for (side, word) in sides {
-        out.push((
-            Box::new(actions::ToggleDock { side }),
-            format!("Toggle the {word} dock"),
-        ));
-    }
-    // The `kyubi` preset reaches the docks by direction (D119), so focusing
-    // one by name is the palette's there.
-    for (side, word) in sides {
-        out.push((
-            Box::new(actions::FocusDock { side }),
-            format!("Focus the {word} dock"),
-        ));
-    }
-    for (side, word) in sides {
-        out.push((
-            Box::new(actions::ToggleDockAutoHide { side }),
-            format!("Toggle auto-hide of the {word} dock"),
-        ));
-    }
-    // Nothing moves to the left dock, which is the navigator's (D94).
-    let regions = [
-        (RegionArg::Right, "the right dock"),
-        (RegionArg::Bottom, "the bottom dock"),
-        (RegionArg::Centre, "the centre"),
-    ];
-    for (region, words) in regions {
-        out.push((
-            Box::new(actions::MoveToRegion { region }),
-            format!("Move the panel to {words}"),
-        ));
-    }
-    for (region, words) in regions {
-        out.push((
-            Box::new(actions::MoveGroupToRegion { region }),
-            format!("Move the group to {words}"),
-        ));
-    }
-    let directions = [
-        (Towards::Left, "left"),
-        (Towards::Down, "down"),
-        (Towards::Up, "up"),
-        (Towards::Right, "right"),
-    ];
-    for (direction, word) in directions {
-        out.push((
-            Box::new(actions::MovePanel { direction }),
-            format!("Move the panel {word}"),
-        ));
-    }
-    for (direction, word) in directions {
-        out.push((
-            Box::new(actions::MoveGroup { direction }),
-            format!("Move the group {word}"),
-        ));
-    }
-    for group in 1..=9 {
-        out.push((
-            Box::new(actions::FocusGroup { group }),
-            format!("Focus group {group}"),
-        ));
-    }
-    for tab in 1..=9 {
-        out.push((
-            Box::new(actions::ActivateTab { tab }),
-            format!("Show tab {tab} of the group"),
-        ));
-    }
-    for tab in 1..=9 {
-        out.push((
-            Box::new(navigator::ShowNthTab { tab }),
-            format!("Show space tab {tab}"),
-        ));
-    }
-    for space in 1..=9 {
-        out.push((
-            Box::new(navigator::ShowNthSpace { space }),
-            format!("Show space {space} of the strip"),
-        ));
-    }
-    for room in 1..=9 {
-        out.push((
-            Box::new(navigator::OpenNthRoom { room }),
-            format!("Open room {room} of the shown space"),
-        ));
-    }
-    for nth in 1..=9 {
-        out.push((
-            Box::new(accounts::ToggleNthReaction { nth }),
-            format!("Add or take back reaction {nth}"),
-        ));
-    }
-    {
-        use crate::workspace::log_actions::{LevelArg, SetLevel};
-        for (level, words) in [
-            (LevelArg::Error, "errors"),
-            (LevelArg::Warn, "warnings and errors"),
-            (LevelArg::Info, "info and above"),
-            (LevelArg::Debug, "debug and above"),
-            (LevelArg::Trace, "every level"),
-        ] {
-            out.push((Box::new(SetLevel { level }), format!("Log: keep {words}")));
+/// Whether `row`'s action does something with focus where `stack` says.
+fn applies(row: &Row, stack: &[KeyContext]) -> bool {
+    row.when.is_empty()
+        || KeyBindingContextPredicate::parse(row.when)
+            .is_ok_and(|when| when.depth_of(stack).is_some())
+}
+
+/// What can be done from where focus is, in the catalogue's order, the
+/// feature modules' entries before the layout's. Called while the palette
+/// opens, before focus moves into it.
+fn commands(offer: &Offer, window: &Window, cx: &App) -> Vec<Entry> {
+    let stack = window.context_stack();
+    let mut modules: Vec<Entry> = cx
+        .all_action_names()
+        .iter()
+        .copied()
+        .filter_map(|name| match features::palette_offer(name, window, cx) {
+            // A module's action is offered only where its handler is on the
+            // focused panel's path, with its own words
+            // (features-and-mscs.md, Actions and palette entries).
+            PaletteOffer::Module {
+                title, category, ..
+            } => {
+                let action = cx.build_action(name, None).ok()?;
+                let title = Text::from(title.to_owned());
+                Some(Entry::new(action, None, title, "", category))
+            }
+            PaletteOffer::Core | PaletteOffer::Unavailable => None,
+        })
+        .collect();
+    // Stable, so that a category's entries keep the registry's order.
+    modules.sort_by_key(|entry| entry.group);
+    let mut entries = Vec::new();
+    for row in catalogue::ROWS {
+        if row.group == catalogue::LAYOUT {
+            entries.append(&mut modules);
+        }
+        if !applies(row, &stack) || offer.idle.contains(&row.name) {
+            continue;
+        }
+        match row.entry {
+            catalogue::Entry::OnMessage(_) if !offer.message => {}
+            catalogue::Entry::One(title, words) | catalogue::Entry::OnMessage((title, words)) => {
+                if let Ok(action) = cx.build_action(row.name, None) {
+                    let title = Text::from(title.to_owned());
+                    entries.push(Entry::new(action, None, title, words, row.group));
+                }
+            }
+            catalogue::Entry::Each(fill) => {
+                entries.extend(
+                    fill(offer)
+                        .into_iter()
+                        .enumerate()
+                        .map(|(j, (action, title))| {
+                            Entry::new(action, Some(j), title, "", row.group)
+                        }),
+                );
+            }
         }
     }
-    for preset in Preset::ALL {
-        out.push((
-            Box::new(actions::OpenLayout {
-                name: Some(preset.name().to_owned()),
-            }),
-            format!("Open the {} layout", preset.name()),
-        ));
-    }
-    for &account in accounts {
-        out.push((
-            Box::new(navigator::BrowseAccount { account }),
-            format!("Browse account {account}"),
-        ));
-    }
-    out
+    entries.append(&mut modules);
+    entries
 }
 
 /// The open palette.
@@ -327,7 +306,9 @@ pub struct Palette {
     entries: Vec<Entry>,
     /// Indices into `entries`, in the core's order.
     order: Vec<usize>,
+    /// The place in `order` of the entry `enter` runs.
     selected: usize,
+    scroll: UniformListScrollHandle,
     tokens: Tokens,
     /// The element focused when the palette opened, where the chosen
     /// action is dispatched once focus returns: its bindings are the ones
@@ -350,16 +331,11 @@ impl Palette {
     /// palette from its own action handler, while GPUI holds it for update.
     pub fn new(
         workspace: WeakEntity<Workspace>,
-        offer: Offer,
+        offer: &Offer,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let Offer {
-            mode,
-            accounts,
-            query,
-            listing,
-        } = offer;
+        let listing = offer.listing;
         let input = cx.new(|cx| {
             let mut state = InputState::new(window, cx).placeholder(listing.placeholder());
             state.set_accessibility(
@@ -368,60 +344,21 @@ impl Palette {
                     .with_placeholder(Some(listing.placeholder().into()))
                     .with_accessibility_id(Some("kyubi.palette.query".into())),
             );
-            if let Some(query) = query {
+            if let Some(query) = offer.query.clone() {
                 state.set_value(query, window, cx);
             }
             state
         });
-        let docs = cx.action_documentation().clone();
-        let mut entries: Vec<Entry> = cx
-            .all_action_names()
-            .iter()
-            .copied()
-            .filter(|name| !name.starts_with("palette::") && cx.build_action(name, None).is_ok())
-            // A feature module's action is offered only where its handler is
-            // on the focused panel's path, which is still the panel's while
-            // the palette opens; it is listed with its palette entry's words
-            // (features-and-mscs.md, Actions and palette entries).
-            .filter_map(|name| match features::palette_offer(name, window, cx) {
-                PaletteOffer::Core => {
-                    let said = docs.get(name).map_or_else(|| name.to_owned(), |d| title(d));
-                    Some(Entry::new(name, None, said))
-                }
-                PaletteOffer::Module { title, .. } => {
-                    Some(Entry::new(name, None, title.to_owned()))
-                }
-                PaletteOffer::Unavailable => None,
-            })
-            .collect();
-        // The preset entries, each numbered among its action's.
-        let mut counts: std::collections::HashMap<&'static str, usize> =
-            std::collections::HashMap::new();
-        let offered = match listing {
-            Listing::Actions => presets(&accounts),
-            Listing::Reactions => {
-                entries.clear();
-                reactions()
-            }
+        let entries = match listing {
+            Listing::Actions => commands(offer, window, cx),
+            Listing::Reactions => reactions(),
         };
-        for (action, title) in offered {
-            let name = action.name();
-            let j = counts.entry(name).or_default();
-            entries.push(Entry::new(name, Some((*j, action)), title));
-            *j += 1;
-        }
-        // An action with preset entries is listed by them alone: the
-        // `OpenLayout` that builds without a name only opens the palette
-        // again.
-        entries.retain(|e| e.preset.is_some() || !counts.contains_key(e.name));
-        // Stable, so an action's preset entries stay in their order.
-        entries.sort_by(|a, b| a.name.cmp(b.name));
         let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::Change) {
                 this.refilter(cx);
             }
         });
-        let tokens = Tokens::for_mode(mode);
+        let tokens = Tokens::for_mode(offer.mode);
         let back = window.focused(cx);
         let mut this = Self {
             workspace,
@@ -429,6 +366,7 @@ impl Palette {
             entries,
             order: Vec::new(),
             selected: 0,
+            scroll: UniformListScrollHandle::new(),
             tokens,
             back,
             _subscription: subscription,
@@ -437,11 +375,10 @@ impl Palette {
         this
     }
 
-    /// The names of the actions the palette lists, by name, once for each
-    /// entry.
+    /// The names of the actions the palette lists, once for each entry.
     #[cfg(test)]
     pub(crate) fn names(&self) -> Vec<&'static str> {
-        self.entries.iter().map(|e| e.name).collect()
+        self.entries.iter().map(|e| e.action.name()).collect()
     }
 
     /// Selects the listed entry whose accessibility ID is `id` and runs it,
@@ -476,6 +413,23 @@ impl Palette {
             .collect()
     }
 
+    /// The entries' accessible labels, in the palette's order for the query.
+    #[cfg(test)]
+    pub(crate) fn shown_titles(&self) -> Vec<String> {
+        self.order
+            .iter()
+            .filter_map(|i| self.entries.get(*i))
+            .map(|e| e.title.label.clone())
+            .collect()
+    }
+
+    /// The selected entry's place, and whether the list is scrolled down.
+    #[cfg(test)]
+    pub(crate) fn position(&self) -> (usize, bool) {
+        let offset = self.scroll.0.borrow().base_handle.offset();
+        (self.selected, offset.y < px(0.))
+    }
+
     /// Puts focus in the query field.
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         let handle = self.input.read(cx).focus_handle(cx);
@@ -486,7 +440,14 @@ impl Palette {
         let query = fold(&self.input.read(cx).value());
         let folded: Vec<Vec<u32>> = self.entries.iter().map(|e| e.folded.clone()).collect();
         self.order = kyubi_core::keys::rank(&query, &folded);
-        self.selected = 0;
+        self.select(0, cx);
+    }
+
+    /// Selects the entry at place `at` of the listed ones and brings it into
+    /// view.
+    fn select(&mut self, at: usize, cx: &mut Context<'_, Self>) {
+        self.selected = at;
+        self.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
         cx.notify();
     }
 
@@ -501,7 +462,7 @@ impl Palette {
             .order
             .get(self.selected)
             .and_then(|i| self.entries.get(*i))
-            .and_then(|e| e.action(cx));
+            .map(|e| e.action.boxed_clone());
         let Some(action) = chosen else {
             return self.close(window, cx);
         };
@@ -512,16 +473,104 @@ impl Palette {
     }
 
     fn step(&mut self, forward: bool, cx: &mut Context<'_, Self>) {
-        let n = self.order.len().min(SHOWN);
+        let n = self.order.len();
         if n == 0 {
             return;
         }
-        self.selected = if forward {
+        let at = if forward {
             (self.selected + 1) % n
         } else {
             (self.selected + n - 1) % n
         };
-        cx.notify();
+        self.select(at, cx);
+    }
+
+    /// The entry at place `row` of the listed ones, as it is drawn.
+    fn render_entry(
+        &self,
+        row: usize,
+        window: &Window,
+        cx: &Context<'_, Self>,
+    ) -> Option<AnyElement> {
+        let t = &self.tokens;
+        let entry = self.order.get(row).and_then(|i| self.entries.get(*i))?;
+        let selected = row == self.selected;
+        let palette = cx.entity().downgrade();
+        // The binding in force where the action will run, so a screen
+        // reader can say it; none for an unbound action.
+        let keys = self
+            .back
+            .as_ref()
+            .and_then(|back| crate::a11y::shortcut(entry.action.as_ref(), back, window, cx));
+        let drawn = div()
+            .id(SharedString::from(format!("palette-entry-{row}")))
+            .role(Role::ListBoxOption)
+            .aria_label(entry.title.label.clone())
+            .aria_description(entry.action.name())
+            .aria_selected(selected)
+            .aria_position_in_set(row + 1)
+            .aria_size_of_set(self.order.len())
+            .when_some(keys.clone(), StatefulInteractiveElement::aria_keyshortcuts)
+            // A click runs the entry as enter does: the palette closes and
+            // the action is dispatched.
+            .pressable(
+                entry.accessibility_id(),
+                cx.listener(move |this, _, window, cx| {
+                    this.selected = row;
+                    this.confirm(window, cx);
+                }),
+            )
+            // So does the accessibility Click (UIA SelectionItem Select on
+            // an unselected entry, AT-SPI `click`). Without a handler of its
+            // own GPUI turns it into a mouse click at the node's centre,
+            // which depends on hit-testing the last frame drawn; this does
+            // not.
+            .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+                let _gone = palette.update(cx, |this, cx| {
+                    this.selected = row;
+                    this.confirm(window, cx);
+                });
+            })
+            .w_full()
+            .h(scaled(ROW_HEIGHT))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(12.))
+            .px(px(9.))
+            .rounded(RADIUS_CONTROL)
+            .cursor_pointer()
+            .when(selected, |d| d.bg(t.selection))
+            .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(t.text)
+                    .child(crate::emoji::text(entry.title.drawn.clone())),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(scaled(11.))
+                    .text_color(t.text_muted)
+                    .child(entry.group),
+            )
+            .children(keys.map(|keys| {
+                div()
+                    .flex_none()
+                    .px(px(5.))
+                    .rounded(px(3.))
+                    .border_1()
+                    .border_color(t.divider)
+                    .bg(t.surface_raised)
+                    .font_family(MONO)
+                    .text_size(scaled(10.5))
+                    .text_color(t.text_muted)
+                    .child(keys)
+            }));
+        Some(drawn.into_any_element())
     }
 }
 
@@ -532,99 +581,32 @@ impl Focusable for Palette {
 }
 
 impl Render for Palette {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let t = &self.tokens;
-        let shown = self.order.len().min(SHOWN);
-        let palette = cx.entity().downgrade();
-        let rows: Vec<_> = self
-            .order
-            .iter()
-            .take(SHOWN)
-            .enumerate()
-            .filter_map(|(row, i)| {
-                let entry = self.entries.get(*i)?;
-                let selected = row == self.selected;
-                // The binding in force where the action will run, so a
-                // screen reader can say it; none for an unbound action.
-                let keys = entry.action(cx).and_then(|action| {
-                    let back = self.back.as_ref()?;
-                    crate::a11y::shortcut(action.as_ref(), back, window, cx)
-                });
-                Some(
-                    div()
-                        .id(SharedString::from(format!("palette-entry-{row}")))
-                        .role(Role::ListBoxOption)
-                        .aria_label(entry.title.clone())
-                        .aria_description(entry.name)
-                        .aria_selected(selected)
-                        .aria_position_in_set(row + 1)
-                        .aria_size_of_set(shown)
-                        .when_some(keys.clone(), StatefulInteractiveElement::aria_keyshortcuts)
-                        // A click runs the entry as enter does: the palette
-                        // closes and the action is dispatched.
-                        .pressable(
-                            entry.accessibility_id(),
-                            cx.listener(move |this, _, window, cx| {
-                                this.selected = row;
-                                this.confirm(window, cx);
-                            }),
-                        )
-                        // So does the accessibility Click (UIA SelectionItem
-                        // Select on an unselected entry, AT-SPI `click`).
-                        // Without a handler of its own GPUI turns it into a
-                        // mouse click at the node's centre, which depends on
-                        // hit-testing the last frame drawn; this does not.
-                        .on_a11y_action(gpui::AccessibleAction::Click, {
-                            let palette = palette.clone();
-                            move |_, window, cx| {
-                                let _gone = palette.update(cx, |this, cx| {
-                                    this.selected = row;
-                                    this.confirm(window, cx);
-                                });
-                            }
-                        })
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(12.))
-                        .px(px(9.))
-                        .py(px(5.))
-                        .rounded(RADIUS_CONTROL)
-                        .cursor_pointer()
-                        .when(selected, |d| d.bg(t.selection))
-                        .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(t.text)
-                                .child(crate::emoji::text(entry.title.clone())),
-                        )
-                        .child(
-                            div()
-                                .flex_none()
-                                .font_family(MONO)
-                                .text_size(scaled(10.5))
-                                .text_color(t.text_muted)
-                                .child(entry.name),
-                        )
-                        .children(keys.map(|keys| {
-                            div()
-                                .flex_none()
-                                .px(px(5.))
-                                .rounded(px(3.))
-                                .border_1()
-                                .border_color(t.divider)
-                                .bg(t.surface_raised)
-                                .font_family(MONO)
-                                .text_size(scaled(10.5))
-                                .text_color(t.text_muted)
-                                .child(keys)
-                        })),
-                )
-            })
-            .collect();
+        let listed = self.order.len();
+        let rows = uniform_list(
+            "palette-rows",
+            listed,
+            cx.processor(|this: &mut Self, range: Range<usize>, window, cx| {
+                range
+                    .filter_map(|row| this.render_entry(row, window, cx))
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .track_scroll(&self.scroll)
+        .with_sizing_behavior(ListSizingBehavior::Infer)
+        .max_h(scaled(ROW_HEIGHT * IN_VIEW));
+        // Said rather than leaving the list empty.
+        let nothing = (listed == 0).then(|| {
+            div()
+                .id("palette-nothing")
+                .role(Role::Status)
+                .aria_label(NOTHING)
+                .px(px(9.))
+                .py(px(5.))
+                .text_color(t.text_muted)
+                .child(NOTHING)
+        });
         div()
             .id("palette")
             .role(Role::Dialog)
@@ -683,34 +665,8 @@ impl Render for Palette {
                     .aria_label("Actions")
                     .flex()
                     .flex_col()
-                    .children(rows),
+                    .child(rows),
             )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::title;
-
-    #[test]
-    fn a_title_is_the_first_clause() {
-        for (doc, said) in [
-            ("Quit kyubi.", "Quit kyubi"),
-            (
-                "Split right; the new group shows a copy of the active panel.",
-                "Split right",
-            ),
-            (
-                "Select the oldest loaded row of the timeline; older rows are\nasked for.",
-                "Select the oldest loaded row of the timeline",
-            ),
-            (
-                "Replace the workspace with the `classic` layout, keeping the room\nbeing read.",
-                "Replace the workspace with the classic layout, keeping the room being read",
-            ),
-            ("", ""),
-        ] {
-            assert_eq!(title(doc), said);
-        }
+            .children(nothing)
     }
 }

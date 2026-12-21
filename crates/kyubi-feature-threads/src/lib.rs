@@ -288,11 +288,17 @@ const ACTIONS: [(PaletteEntry, HostRequest); 14] = [
         HostRequest::LoadMoreThreads,
     ),
     (
-        palette("Select next", "Select the next thread or reply"),
+        palette(
+            "Select next thread or reply",
+            "Select the next thread or reply",
+        ),
         HostRequest::SelectNextThread,
     ),
     (
-        palette("Select previous", "Select the previous thread or reply"),
+        palette(
+            "Select previous thread or reply",
+            "Select the previous thread or reply",
+        ),
         HostRequest::SelectPrevThread,
     ),
 ];

@@ -2458,3 +2458,26 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: `scripts/rename-openmoji-font.py`
   drops names 21 and 22, calls the style "Regular", and leaves every
   other table as released.
+
+### B115. 2026-12-21, most of the command palette's first entries do nothing where it is opened
+
+- **Found by**: the owner using the app: selecting the next account from
+  the palette did nothing, and opening the settings was not to be found.
+- **Where**: `kyubi-ui`'s `palette.rs`, unverified shell.
+- **What goes wrong**: the palette offered every action with a handler
+  on the focus path. The workspace root handles most of them and ignores
+  those whose panel is not focused or shown, so they ran and changed
+  nothing, silently. `navigator::NextAccount` moved the navigator's
+  account while the navigator was hidden. The entries were sorted by the
+  action's name and only the first twelve were drawn, with no scrolling:
+  `workspace::OpenSettings` stood near the end of about 320.
+- **Since**: the palette's first version (M2), more with each panel.
+- **Would have caught it first**: every entry offered in each state of
+  the workspace, run, and judged by "the snapshot changed, an account
+  was asked or something was said" (a judge for
+  [W](#checks-the-entries-call-for), which runs actions at random but
+  asks only that nothing breaks).
+- **Regression test**: `workspace::palette_tests`: ten
+  `every_entry_does_something_*` tests, and
+  `the_first_entries_are_the_ones_everyone_needs`.
+- **Fixed by**: this entry's commit (D165).

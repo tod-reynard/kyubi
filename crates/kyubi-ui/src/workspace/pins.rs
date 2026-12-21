@@ -139,6 +139,27 @@ impl Workspace {
         self.features.account_active(account, MODULE) == Some(true)
     }
 
+    /// Whether `timeline::ShowPinned` shows or hides the focused timeline's
+    /// list.
+    pub(super) fn pins_offered(&self) -> bool {
+        let panel = self.layout.focused_panel();
+        self.pins.panels.contains_key(&panel.raw())
+            || matches!(self.panel_kind(panel),
+                PanelKind::Timeline(account, _) if self.pins_active(account))
+    }
+
+    /// Whether the focused panel's list is shown with entries to select.
+    pub(super) fn pins_listed(&self) -> bool {
+        let shown = self.pins.panels.get(&self.layout.focused_panel().raw());
+        shown.is_some_and(|s| !self.pins.rows(s.account, s.room).is_empty())
+    }
+
+    /// Whether an entry of the focused panel's list is selected.
+    pub(super) fn pin_selected(&self) -> bool {
+        let shown = self.pins.panels.get(&self.layout.focused_panel().raw());
+        shown.is_some_and(|s| s.selected.is_some())
+    }
+
     /// Shows or hides the focused timeline panel's pinned-events list.
     pub(super) fn toggle_pinned(&mut self, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
