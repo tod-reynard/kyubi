@@ -10414,6 +10414,15 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 ## Done
 
+- [x] A sender's avatar spans the two lines every message has (the
+      owner's request, 2026-12-21): `timeline_view::SENDER_AVATAR` is
+      the head's line, the gap and one body line (about 41 design
+      pixels, from 28), its top on the head's and its bottom on the
+      first body line's, at every text size. The mockup's `.msg-avatar`
+      shows the same. Tested:
+      `timeline_look::a_sender_s_avatar_spans_the_head_and_the_first_body_line`
+      at rem 16 and 20.
+
 - [x] Avatars and thumbnails drawn one pixel to one device pixel
       ([D140](docs/architecture.md#decision-records), B92). Done
       2026-12-21: avatars of people, rooms, spaces and accounts and a

@@ -2138,14 +2138,15 @@ html[data-style="irc"] .msg-body { display: inline; }
 }
 
 .msg-avatar {
-  width: 28px;
-  height: 28px;
+  /* Spans the head's line and the body's first: 18 + 3 + 13.5 x 1.48. */
+  width: 41px;
+  height: 41px;
   border-radius: var(--r-user);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  font-size: 11px;
+  font-size: 16px;
   font-weight: 700;
   color: #0E1213;
   flex-shrink: 0;
