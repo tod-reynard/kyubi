@@ -66,6 +66,11 @@ gpui-component = "=0.11.0"
 gpui-base = "=0.11.0"
 # The HTML parser behind the rich-text sanitizer (EX-3, EX-5), in kyubi-ui only.
 html5ever = "0.39.0"
+# Syntax highlighting of code blocks in messages (D136), in kyubi-ui only:
+# syntect with pure-Rust regexes and bat's syntax collection, the pair
+# gpui-component's optional `syntect` feature names.
+syntect = { version = "5.3.0", default-features = false, features = ["parsing", "regex-fancy"] }
+two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
 # The version gpui-pre resolves, named by kyubi-ui's live region, whose
 # `write_a11y_info` takes an `accesskit::Node`.
 accesskit = "0.24.1"

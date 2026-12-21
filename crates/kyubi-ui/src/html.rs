@@ -12,6 +12,13 @@
 //! The tree lives in a flat arena rather than in reference-counted nodes, and
 //! both the writing-out and the dropping walk it without recursion, so a
 //! message nested many thousands of levels deep costs no stack (HS-8).
+//!
+//! Text is written out as HTML lays it out (D136): outside a `pre` or `code`
+//! element each run of ASCII white space, line breaks included, becomes one
+//! space, so the line breaks a sender's client puts between tags draw
+//! nothing. Only `br` breaks a line there. Inside `pre` or `code` the text
+//! is kept as it came. What is left at the edges of a block, a space at the
+//! start of a line or a block of nothing but spaces, the renderer drops.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -179,11 +186,11 @@ impl Arena {
         let Some(root) = root else {
             return out;
         };
-        // Each frame is a node whose children are being written and the
-        // place of the next one.
-        let mut stack: Vec<(usize, usize)> = vec![(root, 0)];
+        // Each frame is a node whose children are being written, the place
+        // of the next one, and whether its text keeps its white space.
+        let mut stack: Vec<(usize, usize, bool)> = vec![(root, 0, false)];
         while let Some(frame) = stack.last_mut() {
-            let (id, next) = *frame;
+            let (id, next, keep) = *frame;
             let child = nodes
                 .get(id)
                 .and_then(|node| node.children.get(next))
@@ -209,14 +216,51 @@ impl Arena {
                             })
                             .collect(),
                     });
-                    stack.push((child, 0));
+                    stack.push((child, 0, keep || keeps_white_space(name)));
                 }
-                Some(Data::Text(text)) => out.push(HtmlToken::Text(text.to_string())),
+                Some(Data::Text(text)) if keep => out.push(HtmlToken::Text(text.to_string())),
+                Some(Data::Text(text)) => out.push(HtmlToken::Text(collapse_white_space(text))),
                 Some(Data::Document | Data::Other) | None => {}
             }
         }
         out
     }
+}
+
+/// Whether the text inside an element keeps its white space as it came:
+/// HTML's preformatted elements, and `code`, which a message uses for code
+/// whose line breaks matter even where no `pre` holds it.
+fn keeps_white_space(name: &QualName) -> bool {
+    name.ns == ns!(html)
+        && matches!(
+            name.local,
+            local_name!("pre")
+                | local_name!("code")
+                | local_name!("listing")
+                | local_name!("plaintext")
+                | local_name!("textarea")
+        )
+}
+
+/// `text` with each run of ASCII white space (space, tab, line feed, form
+/// feed, carriage return) made one space, as HTML's normal white-space
+/// processing draws it. Other spaces, a no-break space among them, are
+/// kept.
+pub(crate) fn collapse_white_space(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut space = false;
+    for c in text.chars() {
+        if matches!(c, ' ' | '\t' | '\n' | '\u{c}' | '\r') {
+            if !space {
+                out.push(' ');
+            }
+            space = true;
+        } else {
+            out.push(c);
+            space = false;
+        }
+    }
+    out
 }
 
 /// An HTML element's name as the parser gives it, in lower case. An element
@@ -468,6 +512,26 @@ mod tests {
             shape(r#"<svg><a xlink:href="https://example.org">t</a></svg>"#),
             "<svg:svg><svg:a xlink:href=https://example.org>t</></>"
         );
+    }
+
+    #[test]
+    fn line_breaks_between_tags_become_one_space() {
+        assert_eq!(
+            shape("<p>one</p>\n<ul>\n<li>a\n  b</li>\n</ul>\n"),
+            "<p>one</> <ul> <li>a b</> </> "
+        );
+        assert_eq!(shape("a\t\r\n b\u{a0} c"), "a b\u{a0} c");
+    }
+
+    #[test]
+    fn pre_and_code_keep_their_white_space() {
+        assert_eq!(
+            shape("<pre><code>fn x() {\n    1\n}\n</code></pre>"),
+            "<pre><code>fn x() {\n    1\n}\n</></>"
+        );
+        assert_eq!(shape("<code>a\n  b</code> c\n d"), "<code>a\n  b</> c d");
+        // The parser drops the line break that opens a `pre`.
+        assert_eq!(shape("<pre>\nx\n</pre>"), "<pre>x\n</>");
     }
 
     #[test]

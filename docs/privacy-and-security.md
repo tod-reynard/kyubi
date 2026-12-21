@@ -1869,17 +1869,25 @@ event the timeline has not loaded, from a pinned entry or an "in thread"
 link; it tells that homeserver which event the user looked at, as
 scrolling back does, and sends no receipt. Scrolling toward the start of
 its context asks the same homeserver for older events
-(`GET /rooms/{roomId}/messages`, row 1), as a timeline panel does. The
-members view asks the account's own homeserver for a room's members
-(`GET /rooms/{roomId}/members`, part of row 1, through `Room::members`)
-when the store does not hold them all, as with lazy-loaded members, only
-when the user opens the view or refreshes it. While the view is open, a
-member or power-levels event the account's sync brings for the room
-makes the list be read again from the store alone
-(`Room::members_no_sync`), which sends nothing. Opening a member's
-direct room reads the account's `m.direct` data the client holds and
-sends nothing; it creates no room. Reporting a member from it is row
-43's user report.
+(`GET /rooms/{roomId}/messages`, row 1), as a timeline panel does.
+Opening the source panel of an encrypted row asks the account's own
+homeserver for that one event as it was sent
+(`GET /rooms/{roomId}/event/{eventId}`, row 1,
+`kyubi_matrix::account::actor`'s `fetch_sent_event`, D136), to show the
+`m.room.encrypted` event beside the decrypted one: it tells that
+homeserver which event the user inspected and when, and sends no
+receipt. Nothing else asks, and an ask that failed is made again only
+when the panel is opened again; the request is retried briefly
+(`RequestConfig::short_retry`). The members view asks the account's own
+homeserver for a room's members (`GET /rooms/{roomId}/members`, part of
+row 1, through `Room::members`) when the store does not hold them all,
+as with lazy-loaded members, only when the user opens the view or
+refreshes it. While the view is open, a member or power-levels event the
+account's sync brings for the room makes the list be read again from the
+store alone (`Room::members_no_sync`), which sends nothing. Opening a
+member's direct room reads the account's `m.direct` data the client
+holds and sends nothing; it creates no room. Reporting a member from it
+is row 43's user report.
 
 **Rows 31 to 38 can link two local accounts.** Every request in them
 goes to the sending account's own homeserver, so under D16 each needs

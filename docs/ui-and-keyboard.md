@@ -3664,16 +3664,36 @@ handling, and stable accessibility IDs.
   the snapshot's text. While its body is being read, or when the
   sanitizer kept nothing of it, the row shows "Message with a spoiler";
   once read, its label and snapshot text are the parsed text with each
-  spoiler read as "(spoiler)". The event panel, a thread panel and the
-  pinned list draw no rich text, so they show "Message with a spoiler"
-  for such a message, and so does a desktop notification at a content
-  level that would show the text. The quote `>` puts in the composer
-  takes the parsed text with each spoiler as "(spoiler)", even one the
-  panel revealed, since a quote is sent, or "Message with a spoiler"
-  while the body is not parsed. A media message's formatted caption is
-  not parsed, so where it names `data-mx-spoiler` the row shows "Message
-  with a spoiler" in place of the caption everywhere, and `g h` does not
-  reveal it (2026-12-13, M6 task 11B).
+  spoiler read as "(spoiler)". The pinned list draws no rich text, so it
+  shows "Message with a spoiler" for such a message, and so do the
+  labels and snapshot text of the event panel and a thread panel, and a
+  desktop notification at a content level that would show the text. The
+  quote `>` puts in the composer takes the parsed text with each spoiler
+  as "(spoiler)", even one the panel revealed, since a quote is sent, or
+  "Message with a spoiler" while the body is not parsed (2026-12-13, M6
+  task 11B). Since 2026-12-21 ([D136](architecture.md#decision-records))
+  a media message's formatted caption is parsed and drawn as a text
+  message's body is, so its spoilers are masked, and `g h` reveals them,
+  the same way.
+
+- **White space and layout** ([D136](architecture.md#decision-records),
+  2026-12-21). Text is laid out as HTML lays it out: outside `pre` and
+  `code` each run of white space, line breaks included, is one space,
+  only `br` breaks a line, and a space that would open a line, a block
+  of nothing but white space and the white space that ends a block are
+  not drawn; inside `pre` and `code` the text keeps its spaces and line
+  breaks, but for those that end a code block. The parser collapses the
+  runs and the renderer drops the edges; the sanitizer is unchanged. A
+  block whose text is all superscript or subscript (a `-#` line as Sable
+  sends it, `<sub>` around the line) is drawn small and muted; a
+  superscript or subscript inside a line is drawn fainter. A code block
+  whose `code` names a language is highlighted with `syntect` and bat's
+  syntax collection, coloured from the theme's tokens (keywords accent,
+  strings success, constants warning, comments muted italic, names link
+  colour); an unknown language, or a block over 32 KiB, stays plain.
+  Thread panels and the event panel draw a message's rich text too, read
+  only: links are drawn but take no click there and spoilers stay
+  masked.
 
 - **Fallback.** Without `formatted_body`, or when sanitizing leaves
   nothing, `body` is shown as plain text with URLs detected. Received

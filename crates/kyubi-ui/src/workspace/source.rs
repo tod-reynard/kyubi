@@ -6,6 +6,14 @@
 //! a timeline row's original JSON, its latest edit's JSON if any, and how
 //! it was encrypted, read-only, in a panel of its own.
 //!
+//! The JSON is drawn in the monospace face, indented and highlighted
+//! (D136). For an encrypted row the original JSON is the event as the
+//! account decrypted it, and the panel also shows the `m.room.encrypted`
+//! event it decrypted, which the SDK does not keep: opening the panel asks
+//! the account's homeserver for it once, through the account
+//! (`Command::FetchSentEvent`, egress row 1), and the panel says so while
+//! it waits and when there is none.
+//!
 //! `timeline::ViewSource` (`g s`) on a timeline panel opens the selected
 //! row's source panel with the layout core's `open(from, facts,
 //! OpenKind::Target)` (D8, D17), which places it, or focuses the one that
@@ -33,13 +41,17 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
+use std::ops::Range;
+
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, point,
-    px,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Window,
+    div, point, px,
 };
 use kyubi_core::layout::{AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelRole};
+use kyubi_matrix::account::actor::{Command, SentEvent};
 use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, Shield, TimelineRow};
+use tokio::sync::oneshot;
 
 use super::status::StatusLine;
 use super::{PanelKind, Workspace};
@@ -47,6 +59,7 @@ use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::clipboard;
 use crate::snapshot::ModelSnap;
+use crate::syntax::{Syntax, pretty_json};
 
 /// The source panel's view name, in snapshots and accessibility IDs.
 pub(super) const SOURCE_VIEW: &str = "source";
@@ -92,6 +105,18 @@ struct Shown {
     /// The row's source as the panel took it when it opened, for when the
     /// account's mirror no longer holds the row.
     taken: Option<Arc<RowSource>>,
+    /// The event as it was sent, asked of the homeserver for an encrypted
+    /// row: `None` until it is asked for.
+    sent: Option<Sent>,
+}
+
+/// Where the event as it was sent stands, for an encrypted row.
+#[derive(Clone)]
+enum Sent {
+    /// Asked of the homeserver.
+    Asking,
+    /// What the account answered.
+    Answered(SentEvent),
 }
 
 /// The workspace's source panels, by their context key.
@@ -139,30 +164,114 @@ impl SourceUi {
         for shown in self.contexts.values_mut() {
             if shown.account == account {
                 shown.taken = None;
+                shown.sent = None;
             }
         }
     }
 }
 
-/// A JSON text, indented when it parses.
-fn pretty(json: &str) -> String {
+/// A JSON text, indented when it parses, with its highlighting.
+fn pretty(json: &str) -> (String, Vec<(Range<usize>, Syntax)>) {
     serde_json::from_str::<serde_json::Value>(json)
-        .and_then(|v| serde_json::to_string_pretty(&v))
-        .unwrap_or_else(|_| json.to_owned())
+        .map_or_else(|_| (json.to_owned(), Vec::new()), |v| pretty_json(&v))
 }
 
-/// The source text the panel shows and copies: the original event's JSON
-/// and the latest edit's, if any.
-pub(super) fn source_text(source: &RowSource) -> String {
-    let mut text = match source.original.as_deref() {
-        Some(json) => pretty(json),
-        None => "(a local echo: the server has not sent the event back yet)".to_owned(),
+/// One part of what a source panel shows: a heading, when the panel shows
+/// more than one, and a JSON text with its highlighting, or a sentence
+/// with none.
+struct Section {
+    heading: Option<&'static str>,
+    text: String,
+    syntax: Vec<(Range<usize>, Syntax)>,
+}
+
+/// What the panel says of the event as it was sent, for an encrypted row,
+/// before the homeserver's answer is in or when it has none.
+fn sent_text(sent: Option<&Sent>) -> Option<&'static str> {
+    match sent {
+        // A row that was not encrypted, or a local echo, when the panel
+        // opened: nothing was asked.
+        None => Some("Not asked for: view this row's source again to ask the homeserver for it"),
+        Some(Sent::Asking) => Some("Asking the homeserver for the encrypted event"),
+        Some(Sent::Answered(SentEvent::Fetched(_))) => None,
+        Some(Sent::Answered(SentEvent::NotOpen | SentEvent::NoSuchRow)) => Some(
+            "The encrypted event could not be asked for: the room's timeline no longer holds the row",
+        ),
+        Some(Sent::Answered(SentEvent::Failed)) => {
+            Some("The homeserver did not give the encrypted event")
+        }
+    }
+}
+
+/// What a source panel shows of `source`: the original event's JSON, for
+/// an encrypted row headed as the decrypted event and followed by the
+/// event as it was sent (`sent`), and the latest edit's JSON, if any.
+fn sections(source: &RowSource, sent: Option<&Sent>) -> Vec<Section> {
+    let json = |heading, json: &str| {
+        let (text, syntax) = pretty(json);
+        Section {
+            heading,
+            text,
+            syntax,
+        }
     };
+    let note = |heading, text: &str| Section {
+        heading,
+        text: text.to_owned(),
+        syntax: Vec::new(),
+    };
+    let mut out = Vec::new();
+    match source.original.as_deref() {
+        Some(original) if source.encrypted => {
+            out.push(json(Some("Decrypted event"), original));
+            out.push(match sent {
+                Some(Sent::Answered(SentEvent::Fetched(raw))) => {
+                    json(Some("Encrypted event, as the homeserver holds it"), raw)
+                }
+                _ => note(
+                    Some("Encrypted event, as the homeserver holds it"),
+                    sent_text(sent).unwrap_or_default(),
+                ),
+            });
+        }
+        Some(original) => out.push(json(None, original)),
+        None => out.push(note(
+            None,
+            "(a local echo: the server has not sent the event back yet)",
+        )),
+    }
     if let Some(edit) = source.latest_edit.as_deref() {
-        text.push_str("\n\nLatest edit:\n");
-        text.push_str(&pretty(edit));
+        out.push(json(Some("Latest edit"), edit));
+    }
+    out
+}
+
+/// The source text the panel copies: what it shows, each part under its
+/// heading.
+fn sections_text(sections: &[Section]) -> String {
+    let mut text = String::new();
+    for section in sections {
+        if !text.is_empty() {
+            text.push_str("\n\n");
+        }
+        if let Some(heading) = section.heading {
+            text.push_str(heading);
+            text.push_str(":\n");
+        }
+        text.push_str(&section.text);
     }
     text
+}
+
+/// The source text a timeline panel's `timeline::CopySource` copies of a
+/// row it shows, whose encrypted event no source panel may have asked for:
+/// the original event's JSON and the latest edit's, if any.
+pub(super) fn source_text(source: &RowSource) -> String {
+    let shown: Vec<Section> = sections(source, None)
+        .into_iter()
+        .filter(|s| s.heading != Some("Encrypted event, as the homeserver holds it"))
+        .collect();
+    sections_text(&shown)
 }
 
 /// How a row was encrypted, as the panel says it.
@@ -209,6 +318,7 @@ impl Workspace {
                 room,
                 row,
                 taken,
+                sent: None,
             },
         );
         ContextKey::new(key)
@@ -312,6 +422,9 @@ impl Workspace {
         let taken = self
             .mirrored_row(account, room, row)
             .and_then(|r| r.source.clone());
+        let encrypted = taken
+            .as_deref()
+            .is_some_and(|s| s.encrypted && s.original.is_some());
         let context = self.source_context((account, room, row), taken);
         let facts = PanelFacts {
             context,
@@ -320,31 +433,92 @@ impl Workspace {
             per_room: true,
         };
         self.status = None;
-        self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
+        // The homeserver is asked only once the panel is open.
+        let opened = self
+            .edited(window, cx, |l| l.open(from, facts, OpenKind::Target))
+            .is_some();
+        if opened && encrypted {
+            self.ask_sent_event(context.raw(), cx);
+        }
+    }
+
+    /// Asks the account of source panel `context` for its row's event as
+    /// it was sent, unless it is being asked or was given: a later opening
+    /// asks again after an answer that found nothing or a request that
+    /// failed.
+    fn ask_sent_event(&mut self, context: u64, cx: &mut Context<'_, Self>) {
+        let Some(shown) = self.source.contexts.get_mut(&context) else {
+            return;
+        };
+        if matches!(
+            shown.sent,
+            Some(Sent::Asking | Sent::Answered(SentEvent::Fetched(_)))
+        ) {
+            return;
+        }
+        let (done, answer) = oneshot::channel();
+        let command = Command::FetchSentEvent {
+            room: shown.room,
+            row: shown.row,
+            done,
+        };
+        let sent = self
+            .accounts
+            .get(shown.account)
+            .is_some_and(|m| m.handle.command(command).is_ok());
+        shown.sent = Some(if sent {
+            Sent::Asking
+        } else {
+            Sent::Answered(SentEvent::Failed)
+        });
+        if !sent {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let answer = answer.await.unwrap_or(SentEvent::Failed);
+            let _updated = this.update(cx, |ws, cx| {
+                // An answer for an account removed meanwhile is dropped.
+                let Some(shown) = ws.source.contexts.get_mut(&context) else {
+                    return;
+                };
+                if ws.accounts.get(shown.account).is_none_or(|m| m.removed) {
+                    shown.sent = None;
+                } else {
+                    shown.sent = Some(Sent::Answered(answer));
+                }
+                ws.data_revision += 1;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// `timeline::CopySource`: copies the focused source panel's source,
     /// or on a timeline panel its selected row's, to the clipboard.
     pub(super) fn copy_source(&mut self, cx: &mut Context<'_, Self>) {
         let panel = self.layout.focused_panel();
-        let source = match self.panel_kind(panel) {
-            PanelKind::Source(_, _, context) => self.shown_source(context),
+        let text = match self.panel_kind(panel) {
+            PanelKind::Source(_, _, context) => self.shown_source(context).map(|source| {
+                let sent = self
+                    .source
+                    .contexts
+                    .get(&context)
+                    .and_then(|s| s.sent.as_ref());
+                sections_text(&sections(&source, sent))
+            }),
             PanelKind::Timeline(account, room) => self
                 .timeline_ui
                 .get(&panel.raw())
                 .and_then(|u| u.selected)
                 .and_then(|row| self.mirrored_row(account, room, row))
-                .and_then(|r| r.source.clone()),
+                .and_then(|r| r.source.as_deref().map(source_text)),
             _ => None,
         };
-        let Some(source) = source else {
+        let Some(text) = text else {
             self.refuse("Refused: no source to copy", cx);
             return;
         };
-        self.status = Some(StatusLine::copied(
-            "Source",
-            clipboard::copy(&source_text(&source), cx),
-        ));
+        self.status = Some(StatusLine::copied("Source", clipboard::copy(&text, cx)));
         cx.notify();
     }
 
@@ -391,9 +565,14 @@ impl Workspace {
     /// copy button.
     pub(super) fn render_source_panel(&self, p: u64, context: u64) -> AnyElement {
         let t = &self.tokens;
-        let (encryption, text) = match self.shown_source(context).as_deref() {
-            Some(source) => (encryption_text(source), source_text(source)),
-            None => (NOT_HELD.to_owned(), String::new()),
+        let sent = self
+            .source
+            .contexts
+            .get(&context)
+            .and_then(|s| s.sent.as_ref());
+        let (encryption, shown) = match self.shown_source(context).as_deref() {
+            Some(source) => (encryption_text(source), sections(source, sent)),
+            None => (NOT_HELD.to_owned(), Vec::new()),
         };
         div()
             .flex()
@@ -435,8 +614,8 @@ impl Workspace {
             )
             // The JSON itself: text with no role or label, so neither the
             // accessibility tree nor a snapshot holds it, in a column that
-            // scrolls by key.
-            .when(!text.is_empty(), |d| {
+            // scrolls by key, in the monospace face and highlighted.
+            .when(!shown.is_empty(), |d| {
                 d.child(
                     div()
                         .id(SharedString::from(format!("source-json-{p}")))
@@ -446,8 +625,42 @@ impl Workspace {
                         .when_some(self.source.scroll_of(p, context), |d, handle| {
                             d.track_scroll(handle)
                         })
-                        .text_sm()
-                        .child(text),
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .children(shown.into_iter().map(|section| {
+                            let highlights: Vec<_> = section
+                                .syntax
+                                .iter()
+                                .map(|(r, class)| {
+                                    (r.clone(), super::rich_rows::syntax_style(*class, t))
+                                })
+                                .collect();
+                            let plain = highlights.is_empty() && section.heading.is_some();
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .when_some(section.heading, |d, heading| {
+                                    d.child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(t.text_muted)
+                                            .child(heading),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .when(!plain, |d| d.font_family(crate::assets::MONO))
+                                        .when(plain, |d| d.text_color(t.text_muted))
+                                        .child(
+                                            StyledText::new(SharedString::from(section.text))
+                                                .with_highlights(highlights),
+                                        ),
+                                )
+                        })),
                 )
             })
             .into_any_element()

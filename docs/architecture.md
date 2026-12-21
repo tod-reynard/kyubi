@@ -4233,3 +4233,74 @@ Reason: the owner's request. A message hidden for its device's trust
 tells the reader nothing about why; shown with the SDK's own warning, it
 can be read and judged. Sending stays at the MSC4153 default because the
 owner asked only for the choice.
+
+### D136. Formatted bodies laid out as HTML lays them out, with highlighted code and a fuller source panel (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 that a message be drawn from its
+`formatted_body` as HTML lays it out: the line breaks a sending client
+writes between tags must not show as empty lines, while `pre` and `code`
+keep theirs; that everything the specification allows, and what clients
+commonly add, be drawn; that code naming a language be highlighted; that
+the source panel show its JSON in the monospace face, highlighted, with
+the encrypted event beside the decrypted one; and that a formatted body
+be drawn formatted wherever an event carries one, threads and media
+captions included.
+
+- **White space.** Outside `pre` and `code`, the parser writes each run
+  of ASCII white space as one space (`kyubi-ui`'s `html.rs`), and the
+  renderer drops a space that would open a line or follow a space, and
+  the spaces and line breaks that end a block; a block left with nothing
+  but white space is not drawn. Inside `pre` and `code` the text is kept
+  as sent, but for the line breaks that end a code block. This is HTML's
+  normal white-space processing, part of reading the wire format (EX-5),
+  so it stays in the shell; the sanitizer (verification.md §16) is
+  unchanged and sees the collapsed text.
+- **Small text and other client additions.** A `-#` line, as Sable sends
+  it, is a `sub` that holds the whole line (its `data-md="-#"` is
+  dropped by the allowlist); a block whose text is all superscript or
+  subscript is drawn small and muted. A superscript or subscript inside
+  a line is drawn fainter, since GPUI draws one size a text
+  (**proposed**). A Discord-style `||spoiler||` arrives as
+  `span data-mx-spoiler` from the clients and bridges that offer it
+  (Cinny, mautrix-discord), which kyubi already masks; received text is
+  not parsed for `||` (**proposed**).
+- **Highlighting.** A code block whose `code` names a language the core
+  keeps (HS-2) is highlighted with `syntect` and bat's syntax collection
+  (`two-face`), pure-Rust regexes, on the background executor with the
+  rest of the parse; a block over 32 KiB, or a language neither knows,
+  stays plain. The TextMate scopes are reduced to five classes coloured
+  from the theme's existing tokens: keywords in the accent, strings in
+  the success colour, constants in the warning colour, comments muted
+  and italic, names in the link colour (**proposed**).
+- **Source panel.** The JSON is written out from the parsed value with
+  each token's class, in the monospace face: keys as names, strings,
+  constants, and muted punctuation. For an encrypted row the panel heads
+  the original JSON "Decrypted event" and asks the account's homeserver
+  for the event as it was sent (`GET /rooms/{roomId}/event/{eventId}`,
+  egress row 1, through the account's actor, which names the event from
+  the row), since matrix-sdk 0.20 keeps no ciphertext after decrypting
+  (`DecryptedRoomEvent` holds the decrypted event alone). Opening the
+  panel asks, once the layout has opened it; nothing else does, and an
+  ask that failed is made again only on a later opening (**proposed**:
+  an automatic request on opening rather than a separate action, and
+  this rule in the shell rather than the core). The request is retried
+  briefly, and the actor keeps its task, so removing the account ends
+  it. Copying copies what the panel shows.
+- **Where.** A media message's formatted caption is parsed and drawn as
+  a text message's body is, and its spoilers mask and reveal the same
+  way. Thread panels and the event panel draw a message's rich text read
+  only: its links are drawn but take no click, and its spoilers stay
+  masked, since `timeline::OpenLink` and `timeline::ToggleSpoilers` act
+  on a timeline panel (**proposed**; making them act there is a
+  [TODO.md](../TODO.md) item). The pinned list and reply previews stay
+  one line of plain text.
+
+Reason: the owner's request. The white-space rule is the one every
+browser applies, so a message reads as its sender's client showed it;
+keeping it in the parser leaves the verified sanitizer and its proofs as
+they are. `syntect` with `two-face` is the pair `gpui-component`'s own
+optional highlighter uses, so it adds no second approach, and its
+pure-Rust regexes need no C library on any platform. Fetching the
+encrypted event from the account's own homeserver is the only way to
+show it with the SDK as it is, and it tells that server nothing it does
+not hold but that the panel was opened.

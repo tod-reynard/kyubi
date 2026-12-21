@@ -476,10 +476,9 @@ pub struct RowSource {
     /// latest edit's content, as `body` is.
     pub html: Option<Arc<str>>,
     /// A media message's (audio, file, image, video) HTML formatted
-    /// caption, read from the latest edit's content as `html` is. It is
-    /// neither parsed nor drawn: `kyubi-ui` reads it only for whether it
-    /// may hold a spoiler, since the row's `body` is the caption in the
-    /// clear.
+    /// caption, read from the latest edit's content as `html` is. The
+    /// row's `body` is then the caption in plain text, and `kyubi-ui`
+    /// draws the caption from this as it draws `html` (D136).
     pub caption_html: Option<Arc<str>>,
     /// Why the account's own client could not decrypt it, for an
     /// undecryptable event; `None` for any other.

@@ -359,6 +359,20 @@ impl FocusedUi {
 
     /// Row `place`'s element of event panel `focus`'s list, with the canvas
     /// that records where the list draws it.
+    /// A body parsed in the background is in the cache: each event panel
+    /// of (`account`, `room`) that holds row `key` measures it again, whose
+    /// height its rich text changes.
+    pub(super) fn remeasure_row(&self, account: usize, room: RoomKey, key: RowKey) {
+        for panel in self.contexts.values() {
+            if (panel.account, panel.room) != (account, room) {
+                continue;
+            }
+            if let Some(place) = panel.rows.iter().position(|r| r.key == key) {
+                panel.list.remeasure_items(place..place + 1);
+            }
+        }
+    }
+
     fn drawn_row(&self, focus: u64, place: usize, row: AnyElement) -> AnyElement {
         match self.contexts.get(&focus) {
             Some(panel) => panel.record.row(place, panel.revision, row),
@@ -676,8 +690,8 @@ impl Workspace {
         };
         let rows = list(
             focused.list.clone(),
-            cx.processor(move |this: &mut Self, ix: usize, _window, _cx| {
-                let row = this.render_focused_row(panel, focus, ix);
+            cx.processor(move |this: &mut Self, ix: usize, _window, cx| {
+                let row = this.render_focused_row(panel, focus, ix, cx);
                 this.focused.drawn_row(focus, ix, row)
             }),
         )
@@ -718,7 +732,13 @@ impl Workspace {
 
     /// Draws row `ix` of event panel `focus`: a row nothing draws, such as
     /// a day divider, is an item without height.
-    fn render_focused_row(&self, panel: PanelId, focus: u64, ix: usize) -> AnyElement {
+    fn render_focused_row(
+        &self,
+        panel: PanelId,
+        focus: u64,
+        ix: usize,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
         let p = panel.raw();
         let Some(focused) = self.focused.contexts.get(&focus) else {
             return div().into_any_element();
@@ -758,8 +778,14 @@ impl Workspace {
             label,
             select: Box::new(actions::SelectRow { row: key }),
         };
-        self.row_frame(frame, vec![div().child(text).into_any_element()])
-            .into_any_element()
+        // A message's formatted body is drawn as the timeline draws it, read
+        // only (D136).
+        let body = if matches!(row.content, RowContent::Message { .. }) {
+            self.render_read_only_body(p, (focused.account, focused.room), row, text, cx)
+        } else {
+            div().child(text).into_any_element()
+        };
+        self.row_frame(frame, vec![body]).into_any_element()
     }
 
     /// An event panel's view model: its event rows, each with how it
