@@ -2174,6 +2174,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g s` | view the event source (JSON) | yes |
 | `g n` | say the event's notes in the status line: its shield, edited, pinned, the key pool's and its send state, as the icons before its time show them (`timeline::ShowRowNotes`, D138) | yes |
 | `g h` | reveal the message's spoilers, or mask them again (`timeline::ToggleSpoilers`; also a click on the masked text) | yes |
+| `g d` | open the message's collapsed `details`, or close them again (`timeline::ToggleDetails`, D139; also a click on a summary) | yes |
 | `g r` | select the root of the thread this reply is in, where replies show inline; a root not loaded opens in an event panel (D68) (`timeline::SelectThreadRoot`) | yes |
 | `space p p` / `space p u` | pin the event / unpin it, or the pinned list's selected entry (`pins::Pin` / `pins::Unpin`; pins module, only where the user may send `m.room.pinned_events`) | yes |
 | `space r r` / `space r e` / `space r u` | report the room / this event / its sender to the account's own homeserver, through the report dialog (`reporting::ReportRoom` / `ReportEvent` / `ReportUser`; reporting module) | yes |
@@ -3645,6 +3646,15 @@ handling, and stable accessibility IDs.
   `body` until the answer is in, and its list item is then measured
   again. An action on a row whose answer is not in yet (`o` on a row
   never drawn) parses it on the spot.
+
+- **Details.** A `details` block is drawn collapsed: its `summary` (or
+  "Details" when it has none) is a line with a chevron, and what it
+  holds shows only once it is opened. A click on the summary, or `g d`
+  (`timeline::ToggleDetails`) on the selected message, opens or closes
+  it; the panel keeps which blocks are open, and the snapshot's row says
+  `rich.details`. Thread panels and the event panel draw every block
+  open. Matrix does not list the `open` attribute, so every block starts
+  closed ([D139](architecture.md#decision-records)).
 
 - **Spoilers.** A spoiler's text is drawn masked, in the colour of its
   own background. *Built (2026-12-13):* `g h`

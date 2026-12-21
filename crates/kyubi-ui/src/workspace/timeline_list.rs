@@ -672,6 +672,11 @@ impl Workspace {
                 .drain()
                 .map(|key| carried.get(&key.0).map_or(key, |to| RowKey(*to)))
                 .collect();
+            ui.details = ui
+                .details
+                .drain()
+                .map(|(key, d)| (carried.get(&key.0).map_or(key, |to| RowKey(*to)), d))
+                .collect();
         }
         self.source.carry(account, room, carried);
         self.reports.carry(account, room, carried);

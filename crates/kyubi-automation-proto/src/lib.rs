@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 31;
+pub const PROTOCOL_VERSION: u32 = 32;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1233,6 +1233,11 @@ pub struct RichSnapshot {
     /// `masked` or `revealed` for a body with a spoiler
     /// (`timeline::ToggleSpoilers`); none without one.
     pub spoilers: Option<String>,
+    /// `open` or `closed` for each of the body's `details` blocks, in
+    /// document order (`timeline::ToggleDetails`, D139); its summary line
+    /// is `kyubi.panel.timeline.<p>.row.<k>.details.<n>`.
+    #[serde(default)]
+    pub details: Vec<String>,
 }
 
 /// A main-timeline row's place in a thread (features-and-mscs.md, Threads).

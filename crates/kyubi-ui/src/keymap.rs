@@ -569,6 +569,13 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         crate::workspace::rich_text_actions::ToggleSpoilers::default(),
         TL,
     ));
+    // The selected message's `details` blocks, opened or closed again
+    // (ui-and-keyboard.md, Rich text, D139).
+    rows.push(bare(
+        "g d",
+        crate::workspace::rich_text_actions::ToggleDetails::default(),
+        TL,
+    ));
     // The selected row's text, and `1` to `9` for the reactions it already
     // has (ui-and-keyboard.md, Default keymap: TimelineEvent).
     rows.push(bare("y", accounts::CopyText, TL));

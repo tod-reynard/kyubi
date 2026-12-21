@@ -3612,6 +3612,11 @@ impl Render for Workspace {
                 }),
             )
             .on_action(
+                cx.listener(|this, a: &rich_rows::actions::ToggleDetails, _, cx| {
+                    this.toggle_details(a, cx);
+                }),
+            )
+            .on_action(
                 cx.listener(|this, _: &link_opener::actions::Confirm, w, cx| {
                     this.link_confirm(w, cx);
                 }),

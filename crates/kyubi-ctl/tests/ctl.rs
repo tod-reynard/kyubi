@@ -124,6 +124,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     rich: Some(RichSnapshot {
                         shortened: true,
                         spoilers: Some("masked".to_owned()),
+                        details: vec!["closed".to_owned()],
                     }),
                 },
                 RowSnapshot {

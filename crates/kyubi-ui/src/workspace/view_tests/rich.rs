@@ -18,7 +18,7 @@ use kyubi_matrix::account::rows::{
 use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
-use super::super::rich_rows::actions::ToggleSpoilers;
+use super::super::rich_rows::actions::{ToggleDetails, ToggleSpoilers};
 use super::workspace;
 use crate::snapshot::{ModelSnap, RichSnap};
 
@@ -105,6 +105,27 @@ fn status(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<S
 /// The rows are handed over without running the executors, so a body the
 /// frame asks for is not parsed yet on return.
 fn shown(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext, u64) {
+    let long = "a".repeat(70_000);
+    shown_with(
+        cx,
+        vec![
+            html_row(6, &long, &format!("<p>{long}</p>")),
+            html_row(
+                5,
+                "the end: secret",
+                "<p>the end: <span data-mx-spoiler=\"\">secret</span></p>",
+            ),
+        ],
+        5,
+    )
+}
+
+/// Room 1 open in a timeline panel with `rows`, row `selected` selected.
+fn shown_with(
+    cx: &mut TestAppContext,
+    rows: Vec<TimelineRow>,
+    selected: u64,
+) -> (Entity<Workspace>, &mut VisualTestContext, u64) {
     // A run before this one, on the same thread, left its parses behind.
     super::super::rich_rows::forget_prepared();
     let handle: Arc<dyn AccountHandle> = Arc::new(Quiet {
@@ -116,18 +137,8 @@ fn shown(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext,
     });
     cx.run_until_parked();
     let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
-    let long = "a".repeat(70_000);
     let diffs = vec![VectorDiff::Reset {
-        values: [
-            html_row(6, &long, &format!("<p>{long}</p>")),
-            html_row(
-                5,
-                "the end: secret",
-                "<p>the end: <span data-mx-spoiler=\"\">secret</span></p>",
-            ),
-        ]
-        .into_iter()
-        .collect(),
+        values: rows.into_iter().collect(),
     }];
     workspace.update(cx, |ws, cx| {
         let batch = ws
@@ -137,7 +148,7 @@ fn shown(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestContext,
         if let Some(batch) = batch {
             ws.timeline_batch(0, RoomKey(1), &batch, cx);
         }
-        ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(5));
+        ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(selected));
     });
     (workspace, cx, panel)
 }
@@ -163,6 +174,7 @@ fn a_body_is_parsed_off_the_ui_thread(cx: &mut TestAppContext) {
         Some(RichSnap {
             shortened: false,
             spoilers: Some("masked"),
+            details: Vec::new(),
         })
     );
     assert_eq!(
@@ -170,6 +182,7 @@ fn a_body_is_parsed_off_the_ui_thread(cx: &mut TestAppContext) {
         Some(RichSnap {
             shortened: true,
             spoilers: None,
+            details: Vec::new(),
         })
     );
 }
@@ -276,4 +289,68 @@ fn a_spoiler_stays_hidden_while_its_body_is_read(cx: &mut TestAppContext) {
         texts(&workspace, cx, panel, 6).0.map(|t| t.len()),
         Some(70_000)
     );
+}
+
+/// What the snapshot says of each `details` of row `key`.
+fn details(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    key: u64,
+) -> Vec<&'static str> {
+    rich(workspace, cx, key).map_or_else(Vec::new, |r| r.details)
+}
+
+/// A message's `details` are closed until the panel opens them (D139):
+/// `timeline::ToggleDetails` with no block named opens every one when any
+/// is closed and closes them all when all are open; one named turns over
+/// alone. A block the message lacks, and a message with none, are refused
+/// and change nothing.
+#[gpui::test]
+fn details_open_and_close(cx: &mut TestAppContext) {
+    let (workspace, cx, panel) = shown_with(
+        cx,
+        vec![
+            html_row(8, "plain", "<p>plain</p>"),
+            html_row(
+                7,
+                "More one two",
+                "<details><summary>More</summary><p>one</p></details><details><p>two</p></details>",
+            ),
+        ],
+        7,
+    );
+    draw(cx);
+    cx.run_until_parked();
+    assert_eq!(details(&workspace, cx, 7), vec!["closed", "closed"]);
+    assert_eq!(details(&workspace, cx, 8), Vec::<&str>::new());
+    cx.dispatch_action(ToggleDetails {
+        panel: Some(panel),
+        row: Some(7),
+        details: Some(1),
+    });
+    assert_eq!(details(&workspace, cx, 7), vec!["closed", "open"]);
+    cx.dispatch_action(ToggleDetails::default());
+    assert_eq!(details(&workspace, cx, 7), vec!["open", "open"]);
+    cx.dispatch_action(ToggleDetails::default());
+    assert_eq!(details(&workspace, cx, 7), vec!["closed", "closed"]);
+    assert_eq!(status(&workspace, cx), None);
+    cx.dispatch_action(ToggleDetails {
+        panel: None,
+        row: None,
+        details: Some(2),
+    });
+    assert_eq!(
+        status(&workspace, cx).as_deref(),
+        Some("Refused: the message has no such details")
+    );
+    cx.dispatch_action(ToggleDetails {
+        panel: None,
+        row: Some(8),
+        details: None,
+    });
+    assert_eq!(
+        status(&workspace, cx).as_deref(),
+        Some("Refused: the message has no details to open")
+    );
+    assert_eq!(details(&workspace, cx, 7), vec!["closed", "closed"]);
 }

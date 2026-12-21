@@ -778,13 +778,16 @@ pub struct RowSnap {
 
 /// What a timeline row draws of its HTML body (ui-and-keyboard.md, Rich
 /// text), once the body is parsed.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct RichSnap {
     /// Whether the sanitizer cut the body short, so the row ends with the
     /// "Message shortened" control.
     pub shortened: bool,
     /// `masked` or `revealed` for a body with a spoiler; none without one.
     pub spoilers: Option<&'static str>,
+    /// `open` or `closed` for each of the body's `details` blocks, in
+    /// document order (D139).
+    pub details: Vec<&'static str>,
 }
 
 /// A main-timeline row's place in a thread (features-and-mscs.md, Threads).
