@@ -792,7 +792,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       sizes, 16 to 256 px, made by `scripts/make-windows-icon.py`) as
       icon resource 1, which `gpui-pre-windows` loads for the window and
       the taskbar. Left: the `.icns` and the Linux desktop file's PNGs,
-      and the mascots on the start panel.
+      and the mascots on the start panel. *2026-12-21:* the mark is now
+      the nine-stroke mark, and the `.ico` takes its sizes up to 48 px
+      from `kyubi-icon-small.png`
+      ([D129](docs/architecture.md#decision-records)); the `.icns` and
+      the Linux PNGs should do the same.
 
 - [ ] Identity colours: follow-ups
       ([D116, D117, D120](docs/architecture.md#decision-records),

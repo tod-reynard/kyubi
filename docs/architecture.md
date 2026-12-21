@@ -2847,7 +2847,7 @@ IDs, room addresses and inline code sit inside Source Sans 3 prose. Its
 upright cuts cover Latin Extended, Greek and Cyrillic, and both faces
 share one OFL-1.1 holder and Reserved Font Name.
 
-### D98. Living design specification and nine-tails brand marks (accepted)
+### D98. Living design specification and nine-tails brand marks (accepted; the monochrome mark superseded by D129)
 
 The owner chose it on 2026-12-17, completing
 [Q117](open-questions.md#for-the-user) and updating D91's marks and
@@ -4090,3 +4090,32 @@ here rather than added to it.
 Reason: the owner's choice. A mention's colour carries meaning, so it is
 kept and told apart by size, which WCAG 2.2 SC 1.4.1 asks of a
 difference that would otherwise rest on colour.
+
+### D129. A nine-stroke mark for small sizes (accepted)
+
+The owner said on 2026-12-21 that the icon is hard to read at small
+sizes and asked for an abstract version that keeps its concept, nine
+tails in place of Element's four lines. Over two rounds of drawings
+rendered at 16 to 48 px the owner chose nine bushy strokes. This
+supersedes D98's monochrome mark; the detailed icon, crest, logotypes
+and mascots stand.
+
+- **The mark.** Nine tails turn clockwise around an open centre, each
+  swelling from a thin root to a round end, nine copies of one tail 40°
+  apart with clear gaps between them, so it reads as a starburst rather
+  than a disc or a saw blade at 16 px. `scripts/make-small-mark.py`
+  draws it from a handful of parameters and is its source.
+- **One colour.** `docs/design/brand/kyubi-icon-mono.svg` and the
+  bundled `kamon.svg` are the mark in `currentColor`; the window bar
+  draws it at 18 px as before.
+- **The application icon at 48 px and below** is the mark in seal amber
+  (`#EA742E`) on an ink tile (`#1B1D1F`), filling 90% of it
+  (`kyubi-icon-small.svg`). The detailed fox icon (`kyubi-icon.png`)
+  stays at 64 px and above, where its head and tails can be told apart;
+  `kyubi.ico` carries both.
+
+Reason: the detailed icon's tails are thin and striped and its fox fills
+about 10 of 16 px inside a rimmed tile, so below 32 px it is an orange
+smudge. The owner preferred separate strokes, which recall Claude's
+mark, to a white-tipped version and to a swirl with pointed tails, and
+asked for more fur than even strokes.

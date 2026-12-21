@@ -39,7 +39,8 @@ Milestones M0–M5 are implemented and M6 is in progress (see
 | `lint-canary/` | A crate outside both workspaces that clippy must reject (Q54) |
 | `fuzz/` | The fuzz targets, a third workspace on the nightly toolchain (`just fuzz`) |
 | `scripts/sweep.py` | Deletes build output cargo no longer uses (`just sweep`) |
-| `scripts/make-windows-icon.py` | Makes `crates/kyubi/resources/kyubi.ico`, the icon the `kyubi` binary's build script embeds, from the brand mark; run it with `uv run --no-project --with pillow python scripts/make-windows-icon.py` when the mark changes |
+| `scripts/make-small-mark.py` | Draws the nine-stroke mark (D129): `docs/design/brand/kyubi-icon-mono.svg`, its bundled copy `crates/kyubi-ui/assets/icons/kamon.svg`, and the small application icon `kyubi-icon-small.svg`; run it with `python3` when its parameters change, then render `kyubi-icon-small.png` (1024 px) and make the `.ico` again |
+| `scripts/make-windows-icon.py` | Makes `crates/kyubi/resources/kyubi.ico`, the icon the `kyubi` binary's build script embeds, from the small icon at 48 px and below and the detailed icon above (D129); run it with `uv run --no-project --with pillow python scripts/make-windows-icon.py` when either changes |
 | `scripts/check-target.sh`, `scripts/check-seed.py` | Name the worktree's own target directory for `just check`, and seed a new one from the main checkout's registry-crate units; `scripts/check-target-test.sh` tests both (`just check-target-test`) |
 | `scripts/check-plan.py` | Chooses the cargo stages of `just check` and the files of `just lint`'s format check from the changes since the merge base with `origin/master` (D83); `scripts/check-plan-test.py` tests it (`just check-plan-test`) |
 | `scripts/ctl-fetch.sh` | Installs CI's automation build of a pushed commit for a live session (`just ctl-fetch`; tested end to end with a launch on Windows, 2026-12-14) |

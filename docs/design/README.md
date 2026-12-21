@@ -61,7 +61,8 @@ name, icon URL, device display name, or custom User-Agent over the wire.
 |---|---|---|
 | [brand/kyubi-icon.png](brand/kyubi-icon.png) | PNG RGBA, 1024 × 1024 | Desktop application icon: bronze-rimmed dark squircle containing nine clockwise coiled orange-cream tails around a 3/4 kitsune head (adapted from [proposals/kitsune-iron/brand/kyubi-icon.png](proposals/kitsune-iron/brand/kyubi-icon.png) with transparent exterior) |
 | [brand/kyubi-crest.png](brand/kyubi-crest.png) | PNG RGBA, 1024 × 1024 | Circular nine-tails medallion extracted from `kyubi-icon.png` for lockups, start panels, and about views |
-| [brand/kyubi-icon-mono.svg](brand/kyubi-icon-mono.svg) | SVG, `viewBox="0 0 64 64"` | Single-colour vector mark using `fill="currentColor"`: nine clockwise coiled tails around the 3/4 kitsune head, with open channels tuned down to 16 px. Replaces the earlier three-tail monochrome SVG from Kitsune & Iron |
+| [brand/kyubi-icon-small.svg](brand/kyubi-icon-small.svg), [brand/kyubi-icon-small.png](brand/kyubi-icon-small.png) | SVG `viewBox="0 0 64 64"`; PNG RGBA, 1024 × 1024 rendered from it | Application icon for 48 px and below ([D129](../architecture.md#decision-records)): the nine-stroke mark in seal amber (`#EA742E`) on an ink tile (`#1B1D1F`) |
+| [brand/kyubi-icon-mono.svg](brand/kyubi-icon-mono.svg) | SVG, `viewBox="0 0 64 64"` | Single-colour vector mark using `fill="currentColor"` (D129): nine bushy tails turning clockwise around an open centre, each swelling from a thin root to a round end, with clear gaps down to 16 px. Replaces the coiled nine-tails mark of 2026-12-17 |
 | [brand/kyubi-logotype-dark.png](brand/kyubi-logotype-dark.png) | PNG RGBA, 1280 × 360 | Transparent horizontal lockup for dark grounds: circular crest beside sentence-case **Kyubi** in Source Sans 3 Bold (`#EDF1F1`) |
 | [brand/kyubi-logotype-light.png](brand/kyubi-logotype-light.png) | PNG RGBA, 1280 × 360 | Transparent horizontal lockup for light grounds: circular crest beside sentence-case **Kyubi** in Source Sans 3 Bold (`#151A1C`) |
 | [brand/kyubi-mascot-dark.png](brand/kyubi-mascot-dark.png) | PNG RGBA, 1024 × 1024 | Transparent woodblock nine-tails fox illustration for dark empty states and local docs (adapted from Kitsune & Iron) |
@@ -73,8 +74,9 @@ name, icon URL, device display name, or custom User-Agent over the wire.
   `accent` beside sentence-cased **Kyubi** (12.5 px, weight 650) and the
   active profile badge (`daily`).
 - **Minimum sizes:** `kyubi-icon-mono.svg` down to 16 px (tray icons,
-  titlebar, small badges); `kyubi-icon.png` at 32 px and above for OS
-  docks, taskbars, and launchers.
+  titlebar, small badges); `kyubi-icon-small.svg` for the application
+  icon at 48 px and below, and `kyubi-icon.png` at 64 px and above for
+  OS docks, taskbars, and launchers (D129).
 - **Clearspace:** Maintain at least 25% of the mark's width around
   standalone icons and lockups; never distort the aspect ratio or add
   drop shadows behind `kyubi-icon-mono.svg`.
@@ -308,6 +310,9 @@ Sans 3 and Source Code Pro) are licensed `OFL-1.1`
   (`kyubi-crest.png`), and woodblock mascots (`kyubi-mascot-*.png`)
   adapted from
   [proposals/kitsune-iron/brand/](proposals/kitsune-iron/README.md).
-- Monochrome nine-tails vector mark (`kyubi-icon-mono.svg`) and
-  transparent Source Sans 3 logotypes (`kyubi-logotype-*.png`) authored
+- Transparent Source Sans 3 logotypes (`kyubi-logotype-*.png`) authored
   fresh for this specification on 2026-12-17.
+- Nine-stroke mark (`kyubi-icon-mono.svg`) and small application icon
+  (`kyubi-icon-small.svg`) drawn by `scripts/make-small-mark.py`,
+  2026-12-21 (D129); `kyubi-icon-small.png` rendered from the SVG in
+  headless Chromium. Edit the script's parameters, not the SVGs.
