@@ -31,6 +31,8 @@ use kyubi_matrix::account::rows::{
     TimelineRow,
 };
 
+use super::head_line::{self, HeadText};
+use super::id_draw;
 use super::identity::Element;
 use super::navigator_view::{id_text, id_tip, tip};
 use super::{DrawnRows, Workspace, labels, row_actions, send_as, send_status, thread_rows};
@@ -44,6 +46,12 @@ use crate::theme::{RADIUS_CONTROL, scaled};
 
 /// The height of a panel's header.
 const HEADER: f32 = 41.;
+/// The least width a sender's display name gives way to, in design pixels
+/// (D125).
+const NAME_LEAST: f32 = 40.;
+/// The gap between a sender's display name and their user ID, in design
+/// pixels.
+const SENDER_GAP: f32 = 6.;
 /// How strong a composer's hint is, beside other muted text.
 const HINT: f32 = 0.75;
 /// The width below which a selected message's buttons are icons alone.
@@ -90,6 +98,15 @@ pub(super) enum SenderPart<'a> {
 }
 
 impl SenderPart<'_> {
+    /// Which text of a row's head the part is, by its face and size.
+    pub(super) const fn head_text(self) -> HeadText {
+        match self {
+            Self::Name(_) => HeadText::Name,
+            Self::Id { alone: false, .. } => HeadText::Id,
+            Self::Id { alone: true, .. } => HeadText::IdAlone,
+        }
+    }
+
     /// The face the part is drawn in: `None` for the theme's text face.
     /// Every user ID is drawn in the monospace face, so a look-alike ID
     /// shows as one (D123).
@@ -648,20 +665,20 @@ impl Workspace {
             .and_then(|profile| self.identity(Element::ComposerUserId, profile.face.seed));
         let to = Self::timeline_entry(model, room)
             .and_then(|entry| self.identity(Element::ComposerRoomAlias, entry.face.seed));
-        let highlights = [(Some(parts.user), user), (parts.room, to)]
+        // D124: the identifiers are drawn as the core escapes them, and the
+        // colours move with the text they cover.
+        let drawn = id_draw::draw_ids(&parts.text, &parts.ids);
+        let colours = [(Some(parts.user), user), (parts.room, to)]
             .into_iter()
             .filter_map(|(range, colour)| {
                 let style = HighlightStyle {
                     color: Some(colour?.opacity(HINT)),
                     ..HighlightStyle::default()
                 };
-                Some((range?, style))
+                Some((drawn.moved_range(&range?), style))
             })
             .collect::<Vec<_>>();
-        let mono = SharedString::from(MONO);
-        StyledText::new(SharedString::from(parts.text))
-            .with_highlights(highlights)
-            .with_font_family_overrides(parts.ids.into_iter().map(|r| (r, mono.clone())))
+        id_draw::styled(drawn, &colours)
     }
 
     /// Whether the room is encrypted, in words and a lock. A room whose
@@ -815,14 +832,19 @@ impl Workspace {
                 let (drawn, by_id) = replied.map_or((String::new(), false), |r| {
                     (r.sender_name.clone(), r.named_by_id())
                 });
-                let text = "Replying to ";
-                let mut styled = StyledText::new(SharedString::from(format!("{text}{drawn}")));
-                if by_id {
-                    styled = styled.with_font_family_overrides([(
-                        text.len()..text.len() + drawn.len(),
-                        SharedString::from(MONO),
-                    )]);
-                }
+                let text = format!("Replying to {drawn}");
+                // A user ID is drawn as the core escapes it (D124).
+                let styled = id_draw::styled(
+                    if by_id {
+                        id_draw::draw_ids(
+                            &text,
+                            std::slice::from_ref(&(text.len() - drawn.len()..text.len())),
+                        )
+                    } else {
+                        id_draw::draw_ids(&text, &[])
+                    },
+                    &[],
+                );
                 div()
                     .id(SharedString::from(format!("reply-{p}")))
                     .role(Role::Status)
@@ -1095,63 +1117,100 @@ impl Workspace {
         }
     }
 
-    /// A row's sender line (D123): the display name in the sender's colour,
-    /// which gives way first in a narrow panel, then the user ID in the
-    /// monospace face, muted and smaller, as the member list draws it. The
-    /// ID takes at most three fifths of the line; past that its localpart
-    /// ends in an ellipsis and its server part stays whole. A sender
-    /// without a display name has the user ID alone, in their colour.
+    /// A row's sender line (D123, D125): the display name in the sender's
+    /// colour, then the user ID in the monospace face, muted and smaller, as
+    /// the member list draws it. The line takes the row's free space up to
+    /// the time, and the ID may use all of it. Only when the row is too
+    /// narrow does anything give way: the name first, down to 40 pixels, then
+    /// the ID's localpart, which ends in an ellipsis while its server part
+    /// stays whole. A sender without a display name has the user ID alone, in
+    /// their colour. Each text is moved down onto the head's one baseline.
+    ///
+    /// The order is exact, not weighted: the ID never shrinks and is at most
+    /// the line's content box, which the line's left padding makes the line
+    /// less the name's least width and the gap; the name takes that padding
+    /// back with a negative margin, so it gives way alone until it is at its
+    /// least, and then the ID is held to what is left (EX-1).
     fn sender_line(&self, p: u64, r: &TimelineRow) -> Div {
         let t = &self.tokens;
         let key = r.key.0;
         let colour = self
             .identity(Element::TimelineNames, r.face.seed)
             .unwrap_or(t.text);
+        let at = self.head_baselines;
+        let parts = sender_parts(r);
+        let named = parts.iter().any(|part| matches!(part, SenderPart::Name(_)));
         div()
+            .flex_1()
             .min_w_0()
             .flex()
             .flex_row()
-            .items_baseline()
-            .gap(px(6.))
-            .children(sender_parts(r).into_iter().map(|part| {
-                let drawn = match part {
-                    SenderPart::Name(name) => div()
-                        .min_w(scaled(40.))
-                        .truncate()
-                        .text_size(scaled(13.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(colour)
-                        .child(name.to_owned())
-                        .debug_selector(|| format!("row-{p}-{key}-name")),
-                    SenderPart::Id { id, alone } => {
-                        let (local, server) = id_halves(id);
-                        div()
-                            .min_w_0()
-                            .flex()
-                            .flex_row()
-                            .map(|d| {
-                                if alone {
-                                    d.text_size(scaled(12.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(colour)
-                                } else {
-                                    d.flex_shrink_0()
-                                        .max_w(relative(0.6))
-                                        .text_size(scaled(10.))
-                                        .text_color(t.text_muted)
-                                }
-                            })
-                            .child(div().min_w_0().truncate().child(local.to_owned()))
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .whitespace_nowrap()
-                                    .child(server.to_owned()),
-                            )
-                            .debug_selector(|| format!("row-{p}-{key}-user-id"))
-                    }
+            .items_start()
+            .gap(scaled(SENDER_GAP))
+            .when(named, |d| d.pl(scaled(NAME_LEAST + SENDER_GAP)))
+            .debug_selector(|| format!("row-{p}-{key}-sender"))
+            .children(parts.into_iter().map(|part| {
+                let text = part.head_text();
+                let (_, weight, size) = text.face();
+                let on_line = |d: Div| {
+                    d.mt(scaled(at.offset(text)))
+                        .text_size(scaled(size))
+                        .font_weight(weight)
+                        .when_some(part.family(), gpui::Styled::font_family)
                 };
-                drawn.when_some(part.family(), gpui::Styled::font_family)
+                match part {
+                    SenderPart::Name(name) => on_line(
+                        div()
+                            .min_w(scaled(NAME_LEAST))
+                            .ml(scaled(-(NAME_LEAST + SENDER_GAP)))
+                            .truncate()
+                            .text_color(colour)
+                            .child(name.to_owned())
+                            .debug_selector(|| format!("row-{p}-{key}-name")),
+                    )
+                    .into_any_element(),
+                    SenderPart::Id { id, alone } => {
+                        // D124: each half is drawn as the core escapes it;
+                        // cut between characters, the halves draw as the
+                        // whole ID does (IE-3).
+                        let (local, server) = id_halves(id);
+                        let (local, server) = (id_draw::draw_id(local), id_draw::draw_id(server));
+                        let escaped = local.escaped() || server.escaped();
+                        let drawn = on_line(
+                            div()
+                                .flex_shrink_0()
+                                .max_w(relative(1.))
+                                .min_w_0()
+                                .flex()
+                                .flex_row()
+                                .text_color(if alone { colour } else { t.text_muted })
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .child(id_draw::styled(local, &[]))
+                                        .debug_selector(|| format!("row-{p}-{key}-user-id-local")),
+                                )
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .whitespace_nowrap()
+                                        .child(id_draw::styled(server, &[]))
+                                        .debug_selector(|| format!("row-{p}-{key}-user-id-server")),
+                                )
+                                .debug_selector(|| format!("row-{p}-{key}-user-id")),
+                        );
+                        if escaped {
+                            // The tooltip shows the ID as written (D124).
+                            drawn
+                                .id(SharedString::from(format!("row-{p}-{key}-user-id")))
+                                .tooltip(id_tip(id.to_owned(), &[id]))
+                                .into_any_element()
+                        } else {
+                            drawn.into_any_element()
+                        }
+                    }
+                }
             }))
     }
 
@@ -1180,41 +1239,62 @@ impl Workspace {
         let small = |text: String| {
             div()
                 .flex_none()
-                .text_size(scaled(11.))
+                .text_size(scaled(HeadText::Mark.face().2))
                 .text_color(t.text_muted)
                 .child(text)
         };
+        // D125: every text of the head has one line height and is moved
+        // down onto one baseline; the sender line takes the free space, and
+        // the time and the marks stand at the right edge.
+        let lowered = self.head_baselines;
+        let mark = |text: String| small(text).mt(scaled(lowered.offset(HeadText::Mark)));
         let head = div()
             .flex()
             .flex_row()
-            .flex_wrap()
-            .items_center()
+            .items_start()
             .gap_x(px(8.))
+            .line_height(scaled(head_line::LINE))
+            .debug_selector(|| format!("row-{p}-{key}-head"))
             .child(self.sender_line(p, r))
-            .children(
-                r.time
-                    .and_then(labels::clock)
-                    .map(|time| small(time).font_family(MONO).text_size(scaled(10.5))),
-            )
-            .when(r.edited, |d| d.child(small("edited".to_owned())))
-            .when(r.pinned, |d| {
-                d.child(
-                    small("pinned".to_owned())
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(4.))
-                        .child(icon(Icon::Pin, 10.).text_color(t.text_muted)),
-                )
-            })
-            .children(self.pool_badge(Reader::Eye, r).map(|badge| {
-                small(badge)
-                    .id(SharedString::from(format!("badge-{p}-{key}")))
-                    .role(Role::Status)
-                    .aria_label(self.pool_badge(Reader::Tree, r).unwrap_or_default())
-                    .accessibility_id(format!("kyubi.panel.{view}.{p}.row.{key}.badge"))
-            }))
-            .children(send_status(view, p, r, t));
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_row()
+                    .items_start()
+                    .gap_x(px(8.))
+                    .children(r.time.and_then(labels::clock).map(|time| {
+                        let (_, _, size) = HeadText::Time.face();
+                        small(time)
+                            .font_family(MONO)
+                            .text_size(scaled(size))
+                            .mt(scaled(lowered.offset(HeadText::Time)))
+                            .debug_selector(|| format!("row-{p}-{key}-time"))
+                    }))
+                    .when(r.edited, |d| d.child(mark("edited".to_owned())))
+                    .when(r.pinned, |d| {
+                        d.child(
+                            mark("pinned".to_owned())
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(4.))
+                                .child(icon(Icon::Pin, 10.).text_color(t.text_muted)),
+                        )
+                    })
+                    .children(self.pool_badge(Reader::Eye, r).map(|badge| {
+                        mark(badge)
+                            .id(SharedString::from(format!("badge-{p}-{key}")))
+                            .role(Role::Status)
+                            .aria_label(self.pool_badge(Reader::Tree, r).unwrap_or_default())
+                            .accessibility_id(format!("kyubi.panel.{view}.{p}.row.{key}.badge"))
+                    }))
+                    .children(send_status(view, p, r, t).map(|status| {
+                        div()
+                            .mt(scaled(lowered.offset(HeadText::Mark)))
+                            .child(status)
+                    })),
+            );
         // One edge at most: the selection's says where the keys act, so it
         // goes before a mention's.
         let edge = if marked {

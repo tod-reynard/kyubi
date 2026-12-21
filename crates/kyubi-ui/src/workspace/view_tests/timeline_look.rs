@@ -6,8 +6,10 @@
 //! reaches it (bug B3); rows as wide as their panel; the selection drawn
 //! only while the list holds the keys; the composer's draft and a direct
 //! room's hint (D104); the room avatars on tabs; a second panel on a
-//! room, which leaves the first where it was scrolled to; and the
-//! identifiers drawn in the monospace face (D123).
+//! room, which leaves the first where it was scrolled to; the
+//! identifiers drawn in the monospace face (D123); and a row's head on one
+//! baseline, with the time at its right edge and the user ID cut only
+//! where the row has no room for it (D125).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -539,6 +541,254 @@ fn a_sender_line_draws_the_user_id_after_the_name_in_monospace(cx: &mut TestAppC
     let snapshot = cx.update(|_, cx| format!("{:?}", workspace.read(cx).snapshot(cx)));
     for id in ["@carol", "@rn0", "example.org"] {
         assert!(!snapshot.contains(id), "{id} in {snapshot}");
+    }
+}
+
+/// How far a drawn box may stand from the text it holds: layout rounds each
+/// edge of a box to a whole pixel, so a width is off by up to one pixel and
+/// an offset by up to half of one.
+const SNAP: f32 = 1.;
+
+/// Where the last frame drew `what` of row `key` in timeline panel `panel`.
+fn head_part(
+    cx: &mut VisualTestContext,
+    panel: u64,
+    key: u64,
+    what: &str,
+) -> Option<Bounds<Pixels>> {
+    let selector: &'static str = format!("row-{panel}-{key}-{what}").leak();
+    cx.debug_bounds(selector)
+}
+
+/// The baseline of the one line of text in `what` of row `key`, as GPUI
+/// paints it: half the leading below the top of its box, then the ascent of
+/// `text`'s face and size. Read from where the text was laid out and the
+/// text system's metrics, not from the offsets the head computed.
+fn drawn_baseline(
+    cx: &mut VisualTestContext,
+    panel: u64,
+    key: u64,
+    what: &str,
+    text: super::super::head_line::HeadText,
+) -> f32 {
+    let bounds =
+        head_part(cx, panel, key, what).unwrap_or_else(|| panic!("row {key}'s {what} is drawn"));
+    cx.update(|window, cx| {
+        let (family, weight, size) = text.face();
+        let system = cx.text_system();
+        let id = system.resolve_font(&gpui::Font {
+            weight,
+            ..gpui::font(family)
+        });
+        let size = window.rem_size() * (size / 16.);
+        let ascent = f32::from(system.ascent(id, size));
+        let descent = f32::from(system.descent(id, size)).abs();
+        let height = f32::from(bounds.size.height);
+        f32::from(bounds.top()) + (height - ascent - descent) / 2. + ascent
+    })
+}
+
+/// D125, bug B82: the name, both halves of the user ID and the time of a
+/// row's head stand on one baseline, for a named sender and one without a
+/// display name, in a wide panel and a narrow one; and the time stands at
+/// the head's right edge, not after the ID.
+#[gpui::test]
+fn a_row_head_stands_on_one_baseline_with_the_time_at_its_right_edge(cx: &mut TestAppContext) {
+    use super::super::head_line::HeadText;
+    let mut named = sent_by(1, Some("Carol"), "@carol:example.org");
+    named.time = Some(1_766_000_000_000);
+    let mut alone = sent_by(2, None, "@rn0:example.org");
+    alone.time = Some(1_766_000_000_000);
+    let (_workspace, cx, panel) = shown(cx, vec![named, alone]);
+    let texts: [(u64, &[(&str, HeadText)]); 2] = [
+        (
+            1,
+            &[
+                ("name", HeadText::Name),
+                ("user-id-local", HeadText::Id),
+                ("user-id-server", HeadText::Id),
+                ("time", HeadText::Time),
+            ],
+        ),
+        (
+            2,
+            &[
+                ("user-id-local", HeadText::IdAlone),
+                ("user-id-server", HeadText::IdAlone),
+                ("time", HeadText::Time),
+            ],
+        ),
+    ];
+    for width in [1600., 640.] {
+        cx.simulate_resize(gpui::size(px(width), px(900.)));
+        draw(cx);
+        for (key, parts) in texts {
+            let lines: Vec<(&str, f32)> = parts
+                .iter()
+                .map(|(what, text)| (*what, drawn_baseline(cx, panel, key, what, *text)))
+                .collect();
+            let (_, first) = lines[0];
+            for (what, line) in &lines {
+                assert!(
+                    (line - first).abs() <= SNAP / 2.,
+                    "at {width} px, row {key}'s {what} stands on {line}, not {first}: {lines:?}"
+                );
+            }
+            let head = head_part(cx, panel, key, "head").expect("the head is drawn");
+            let time = head_part(cx, panel, key, "time").expect("the time is drawn");
+            let line = head_part(cx, panel, key, "sender").expect("the sender line is drawn");
+            assert!(
+                (f32::from(head.right()) - f32::from(time.right())).abs() <= SNAP,
+                "at {width} px, row {key}'s time {time:?} ends at the head's edge {head:?}"
+            );
+            assert!(
+                time.left() > line.right(),
+                "at {width} px, row {key}'s time {time:?} stands after the sender line {line:?}"
+            );
+        }
+    }
+}
+
+/// D125, bug B83, as a property over seeded draws of display names, user
+/// IDs and window widths: a user ID is cut only where its row has no room
+/// for it. Where the name and the whole ID fit the sender line, neither is
+/// cut; where only the name's least width and the whole ID fit, the name
+/// gives way and the ID is whole; otherwise the ID takes the line less the
+/// name's least width and the gap, its localpart shortens and its server
+/// part stays whole. The test platform draws every character 0.6 of its
+/// size wide, so the widths of the whole texts are known.
+#[gpui::test]
+fn a_user_id_is_cut_only_where_its_row_has_no_room_for_it(cx: &mut TestAppContext) {
+    const LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+    let mut state = 0x6B79_7562_6921_0125_u64;
+    let mut draw_below = |n: usize| -> usize {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(state >> 33).unwrap_or(0) % n
+    };
+    let mut word = |least: usize, most: usize| -> String {
+        let len = least + draw_below(most - least + 1);
+        (0..len)
+            .map(|_| char::from(LETTERS[draw_below(LETTERS.len())]))
+            .collect()
+    };
+    let senders: Vec<(String, String, String)> = (0..12)
+        .map(|_| (word(1, 24), word(1, 32), format!("{}.org", word(1, 20))))
+        .collect();
+    let rows: Vec<TimelineRow> = senders
+        .iter()
+        .zip(1_u64..)
+        .map(|((name, local, host), key)| {
+            let mut row = sent_by(key, Some(name), &format!("@{local}:{host}"));
+            row.time = Some(1_766_000_000_000);
+            row
+        })
+        .collect();
+    let (_workspace, cx, panel) = shown(cx, rows);
+    let wide = |chars: usize, size: f32| {
+        // Each character is 0.6 of its size wide at 16 pixels a rem.
+        f32::from(u16::try_from(chars).unwrap_or(u16::MAX)) * 0.6 * size
+    };
+    let mut cut_somewhere = false;
+    let mut whole_somewhere = false;
+    for width in [1800., 1300., 1000., 820., 700., 600.] {
+        cx.simulate_resize(gpui::size(px(width), px(1600.)));
+        draw(cx);
+        for ((name, local, host), key) in senders.iter().zip(1_u64..) {
+            let size = |cx: &mut VisualTestContext, what: &str| {
+                let bounds = head_part(cx, panel, key, what)
+                    .unwrap_or_else(|| panic!("row {key}'s {what} is drawn"));
+                f32::from(bounds.size.width)
+            };
+            let line = size(cx, "sender");
+            let (name_at, local_at, server_at) = (
+                size(cx, "name"),
+                size(cx, "user-id-local"),
+                size(cx, "user-id-server"),
+            );
+            let name_whole = wide(name.len(), 13.).max(40.);
+            let local_whole = wide(local.len() + 1, 10.);
+            let server_whole = wide(host.len() + 1, 10.);
+            let id_whole = local_whole + server_whole;
+            // A row within a pixel of either edge is left out: rounding
+            // decides it, not the order in which the parts give way.
+            if [name_whole + 6. + id_whole, 46. + id_whole]
+                .iter()
+                .any(|edge| (edge - line).abs() < SNAP)
+            {
+                continue;
+            }
+            let case = format!(
+                "at {width} px, row {key} ({} + {} + {}) in a line {line} wide: name {name_at}, localpart {local_at}, server {server_at}",
+                name.len(),
+                local.len(),
+                host.len()
+            );
+            assert!(
+                (server_at - server_whole).abs() <= SNAP,
+                "the server part stays whole, {case}"
+            );
+            assert!(local_at <= local_whole + SNAP, "{case}");
+            assert!(
+                name_at >= 40. - SNAP,
+                "the name keeps its least width, {case}"
+            );
+            if name_whole + 6. + id_whole <= line {
+                assert!(
+                    (local_at - local_whole).abs() <= SNAP && (name_at - name_whole).abs() <= SNAP,
+                    "nothing is cut where it all fits, {case}"
+                );
+                whole_somewhere = true;
+            } else if 46. + id_whole <= line {
+                assert!(
+                    (local_at - local_whole).abs() <= SNAP,
+                    "the name gives way before the ID, {case}"
+                );
+            } else {
+                assert!(
+                    (local_at + server_at - (line - 46.).max(server_whole)).abs() <= 2. * SNAP,
+                    "the ID takes the line less the name's least width and the gap, {case}"
+                );
+                cut_somewhere = true;
+            }
+        }
+    }
+    assert!(
+        whole_somewhere && cut_somewhere,
+        "the draws hold rows that fit and rows that do not"
+    );
+}
+
+/// D124: a sender's user ID with a Cyrillic `а` where a Latin `a` would be
+/// is drawn with that character escaped, so its localpart is as wide as
+/// `@mU+0430ra`, while an ASCII user ID is drawn as it is; neither the ID
+/// nor its escape reaches the snapshot.
+#[gpui::test]
+fn a_look_alike_user_id_is_drawn_escaped_in_its_row(cx: &mut TestAppContext) {
+    let look_alike = sent_by(1, Some("Mara"), "@m\u{430}ra:example.org");
+    let ascii = sent_by(2, Some("Mara"), "@mara:example.org");
+    let (workspace, cx, panel) = shown(cx, vec![look_alike, ascii]);
+    cx.simulate_resize(gpui::size(px(1600.), px(900.)));
+    draw(cx);
+    let local = |cx: &mut VisualTestContext, key: u64| {
+        let bounds = head_part(cx, panel, key, "user-id-local")
+            .unwrap_or_else(|| panic!("row {key}'s localpart is drawn"));
+        f32::from(bounds.size.width)
+    };
+    // Each character of a user ID beside a name is 6 pixels wide.
+    let (escaped, plain) = (local(cx, 1), local(cx, 2));
+    assert!(
+        (escaped - 10. * 6.).abs() <= SNAP,
+        "the look-alike's localpart is drawn as `@mU+0430ra`: {escaped}"
+    );
+    assert!(
+        (plain - 5. * 6.).abs() <= SNAP,
+        "the ASCII localpart is drawn as `@mara`: {plain}"
+    );
+    let snapshot = cx.update(|_, cx| format!("{:?}", workspace.read(cx).snapshot(cx)));
+    for text in ["U+0430", "\u{430}", "example.org"] {
+        assert!(!snapshot.contains(text), "{text} in {snapshot}");
     }
 }
 

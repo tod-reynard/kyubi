@@ -462,8 +462,7 @@ impl Workspace {
                             .text_color(t.hashed(r.face.seed))
                             // A user ID for want of a name is drawn as one
                             // (D123).
-                            .when(r.named_by_id(), |d| d.font_family(crate::assets::MONO))
-                            .child(r.sender_name.clone()),
+                            .child(super::id_draw::name_or_id(&r.sender_name, r.named_by_id())),
                     )
                     .child(text)
                     .into_any_element()

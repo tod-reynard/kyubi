@@ -257,10 +257,822 @@ pub fn escape_identifier(id: &str) -> (pieces: Vec<Piece>)
             }
         },
 {
-    // A stub (D71): the verus-prover writes the body. It gives no pieces,
-    // which IE-2 refuses for any identifier but the empty one.
-    let _ = id;
-    Vec::new()
+    let mut pieces: Vec<Piece> = Vec::new();
+    for c in it: id.chars()
+        invariant
+            it.seq() == id@,
+            spec_view(pieces@) == spec_pieces(id@.subrange(0, it.index())),
+    {
+        let ghost done = id@.subrange(0, it.index());
+        let ghost before = pieces@;
+        proof {
+            assert(c == id@[it.index()]);
+            assert(id@.subrange(0, it.index() + 1) =~= done.push(c));
+            lemma_pieces_push(done, c);
+            lemma_pieces_ok(done);
+        }
+        if (c as u32) < 0x80 {
+            let last = pieces.pop();
+            if let Some(p) = last {
+                if p.escaped {
+                    pieces.push(p);
+                    let piece = plain(c);
+                    proof {
+                        assert(spec_view(before)[before.len() - 1].1);
+                        assert(pieces@ =~= before);
+                        assert(spec_view(pieces@.push(piece)) =~= spec_view(before).push(
+                            (seq![c], false, seq![c]),
+                        ));
+                    }
+                    pieces.push(piece);
+                } else {
+                    let ghost drawn = p.drawn@;
+                    let ghost original = p.original@;
+                    let mut run = p;
+                    run.drawn.push(c);
+                    run.original.push(c);
+                    proof {
+                        let k = before.len() - 1;
+                        assert(spec_view(before)[k] == (drawn, false, original));
+                        assert(spec_piece_ok(spec_view(before)[k]));
+                        assert(drawn == original);
+                        let grown = original.push(c);
+                        assert(spec_view(pieces@.push(run)) =~= spec_view(before).update(
+                            k,
+                            (grown, false, grown),
+                        ));
+                    }
+                    pieces.push(run);
+                }
+            } else {
+                let piece = plain(c);
+                proof {
+                    assert(spec_view(pieces@.push(piece)) =~= spec_view(before).push(
+                        (seq![c], false, seq![c]),
+                    ));
+                }
+                pieces.push(piece);
+            }
+        } else {
+            let piece = Piece { drawn: escape(c), escaped: true, original: one(c) };
+            proof {
+                assert(spec_view(pieces@.push(piece)) =~= spec_view(before).push(
+                    (spec_escape(c), true, seq![c]),
+                ));
+            }
+            pieces.push(piece);
+        }
+    }
+    proof {
+        assert(id@.subrange(0, id@.len() as int) =~= id@);
+        let ps = spec_pieces(id@);
+        lemma_pieces_ok(id@);
+        lemma_pieces_join(id@);
+        assert(spec_view(pieces@) == ps);
+        assert forall|i: int| #![trigger pieces@[i]] 0 <= i < pieces@.len() implies {
+            &&& pieces@[i].drawn@ == ps[i].0
+            &&& pieces@[i].escaped == ps[i].1
+            &&& pieces@[i].original@ == ps[i].2
+            &&& spec_piece_ok(ps[i])
+        } by {
+            assert(spec_view(pieces@)[i] == ps[i]);
+        }
+        // IE-1.
+        assert forall|i: int, k: int|
+            0 <= i < pieces@.len() && 0 <= k < pieces@[i].drawn@.len() implies ((
+        #[trigger] pieces@[i].drawn@[k]) as u32) < 0x80 by {
+            if pieces@[i].escaped {
+                lemma_escape(pieces@[i].original@[0]);
+            } else {
+                assert(spec_ascii(ps[i].2[k]));
+            }
+        }
+        // IE-2.
+        assert(pieces@.map_values(|p: Piece| p.original@) =~= spec_origs(ps));
+        // IE-3, IE-5, IE-6.
+        assert forall|i: int| 0 <= i < pieces@.len() implies {
+            let p = #[trigger] pieces@[i];
+            &&& (p.escaped <==> (p.original@.len() == 1 && (p.original@[0] as u32) > 0x7F))
+            &&& (!p.escaped ==> p.original@.len() > 0)
+            &&& (!p.escaped ==> (forall|k: int|
+                0 <= k < p.original@.len() ==> ((#[trigger] p.original@[k]) as u32) < 0x80))
+            &&& (!p.escaped ==> p.drawn@ == p.original@)
+            &&& (p.escaped ==> spec_decodes_to(p.drawn@, p.original@[0]))
+            &&& (p.escaped ==> p.drawn@ == spec_escape(p.original@[0]))
+            &&& (p.escaped ==> 6 <= p.drawn@.len() <= 8)
+            &&& (p.escaped ==> p.drawn@[0] == 'U' && p.drawn@[1] == '+')
+            &&& (p.escaped ==> (forall|k: int|
+                2 <= k < p.drawn@.len() ==> ('0' <= #[trigger] p.drawn@[k] <= '9') || ('A'
+                    <= p.drawn@[k] <= 'F')))
+            &&& (p.escaped ==> (p.drawn@.len() == 6 || p.drawn@[2] != '0'))
+        } by {
+            if pieces@[i].escaped {
+                lemma_escape(pieces@[i].original@[0]);
+            }
+        }
+        // IE-5, runs are longest.
+        assert forall|i: int| 0 <= i && i + 1 < pieces@.len() implies (
+        #[trigger] pieces@[i]).escaped || pieces@[i + 1].escaped by {
+            assert(spec_view(pieces@)[i + 1] == ps[i + 1]);
+        }
+        // IE-4.
+        if forall|k: int| 0 <= k < id@.len() ==> ((#[trigger] id@[k]) as u32) < 0x80 {
+            lemma_pieces_ascii(id@);
+        }
+    }
+    pieces
+}
+
+/// A text of one character.
+fn one(c: char) -> (text: String)
+    ensures
+        text@ == seq![c],
+{
+    let mut text = String::new();
+    text.push(c);
+    text
+}
+
+/// A plain piece of one ASCII character.
+fn plain(c: char) -> (piece: Piece)
+    ensures
+        piece.drawn@ == seq![c],
+        !piece.escaped,
+        piece.original@ == seq![c],
+{
+    Piece { drawn: one(c), escaped: false, original: one(c) }
+}
+
+/// The escape of a character (IE-6).
+fn escape(c: char) -> (drawn: String)
+    ensures
+        drawn@ == spec_escape(c),
+{
+    let n = c as u32;
+    let width: u32 = if n < 0x1_0000 {
+        4
+    } else if n < 0x10_0000 {
+        5
+    } else {
+        6
+    };
+    let mut drawn = String::new();
+    drawn.push('U');
+    drawn.push('+');
+    push_hex(&mut drawn, n, width);
+    proof {
+        assert(seq!['U', '+'] =~= Seq::<char>::empty().push('U').push('+'));
+    }
+    drawn
+}
+
+/// Appends the last `count` hexadecimal digits of `n`, most significant
+/// first.
+fn push_hex(drawn: &mut String, n: u32, count: u32)
+    ensures
+        final(drawn)@ == old(drawn)@ + spec_hex_digits(n as nat, count as nat),
+    decreases count,
+{
+    if count > 0 {
+        push_hex(drawn, n / 16, count - 1);
+        drawn.push(digit(n % 16));
+    }
+}
+
+/// The uppercase hexadecimal digit of a value below 16.
+fn digit(d: u32) -> (c: char)
+    requires
+        d < 16,
+    ensures
+        c == spec_digit(d as nat),
+{
+    proof {
+        lemma_digits();
+    }
+    match d {
+        0 => '0',
+        1 => '1',
+        2 => '2',
+        3 => '3',
+        4 => '4',
+        5 => '5',
+        6 => '6',
+        7 => '7',
+        8 => '8',
+        9 => '9',
+        10 => 'A',
+        11 => 'B',
+        12 => 'C',
+        13 => 'D',
+        14 => 'E',
+        _ => 'F',
+    }
+}
+
+/// Sixteen to the power `count`.
+spec fn spec_pow16(count: nat) -> nat
+    decreases count,
+{
+    if count == 0 {
+        1
+    } else {
+        16 * spec_pow16((count - 1) as nat)
+    }
+}
+
+/// The step of `spec_pieces` that takes one more character.
+spec fn spec_step(before: Seq<(Seq<char>, bool, Seq<char>)>, c: char) -> Seq<
+    (Seq<char>, bool, Seq<char>),
+> {
+    if !spec_ascii(c) {
+        before.push((spec_escape(c), true, seq![c]))
+    } else if before.len() > 0 && !before[before.len() - 1].1 {
+        let run = before[before.len() - 1].2.push(c);
+        before.update(before.len() - 1, (run, false, run))
+    } else {
+        before.push((seq![c], false, seq![c]))
+    }
+}
+
+/// What holds of each piece `spec_pieces` gives.
+spec fn spec_piece_ok(t: (Seq<char>, bool, Seq<char>)) -> bool {
+    &&& (t.1 <==> (t.2.len() == 1 && !spec_ascii(t.2[0])))
+    &&& (!t.1 ==> t.2.len() > 0)
+    &&& (!t.1 ==> forall|k: int| 0 <= k < t.2.len() ==> spec_ascii(#[trigger] t.2[k]))
+    &&& (!t.1 ==> t.0 == t.2)
+    &&& (t.1 ==> t.0 == spec_escape(t.2[0]))
+}
+
+/// What holds of the pieces `spec_pieces` gives: each piece, and of two
+/// pieces next to each other, one is an escape.
+spec fn spec_pieces_ok(ps: Seq<(Seq<char>, bool, Seq<char>)>) -> bool {
+    &&& forall|i: int| 0 <= i < ps.len() ==> spec_piece_ok(#[trigger] ps[i])
+    &&& forall|i: int| 0 <= i && i + 1 < ps.len() ==> (#[trigger] ps[i]).1 || ps[i + 1].1
+}
+
+/// The texts the pieces stand for, in order.
+spec fn spec_origs(ps: Seq<(Seq<char>, bool, Seq<char>)>) -> Seq<Seq<char>> {
+    Seq::new(ps.len(), |i: int| ps[i].2)
+}
+
+/// A text's characters, each with one style.
+spec fn spec_tag(s: Seq<char>, style: bool) -> Seq<(char, bool)> {
+    Seq::new(s.len(), |k: int| (s[k], style))
+}
+
+/// What one character of an identifier draws as, with its style.
+spec fn spec_enc(c: char) -> Seq<(char, bool)> {
+    if spec_ascii(c) {
+        seq![(c, false)]
+    } else {
+        spec_tag(spec_escape(c), true)
+    }
+}
+
+/// What an identifier draws as, with its styles, character by character.
+spec fn spec_enc_all(id: Seq<char>) -> Seq<(char, bool)>
+    decreases id.len(),
+{
+    if id.len() == 0 {
+        Seq::empty()
+    } else {
+        spec_enc_all(id.subrange(0, id.len() - 1)) + spec_enc(id[id.len() - 1])
+    }
+}
+
+/// The sixteen digits.
+proof fn lemma_digits()
+    ensures
+        spec_digit(0) == '0',
+        spec_digit(1) == '1',
+        spec_digit(2) == '2',
+        spec_digit(3) == '3',
+        spec_digit(4) == '4',
+        spec_digit(5) == '5',
+        spec_digit(6) == '6',
+        spec_digit(7) == '7',
+        spec_digit(8) == '8',
+        spec_digit(9) == '9',
+        spec_digit(10) == 'A',
+        spec_digit(11) == 'B',
+        spec_digit(12) == 'C',
+        spec_digit(13) == 'D',
+        spec_digit(14) == 'E',
+        spec_digit(15) == 'F',
+{
+}
+
+/// A digit is an uppercase hexadecimal digit and reads back as its value.
+proof fn lemma_digit(d: nat)
+    requires
+        d < 16,
+    ensures
+        spec_upper_hex(spec_digit(d)),
+        spec_digit_value(spec_digit(d)) == d,
+{
+    lemma_digits();
+    if d == 0 {
+    } else if d == 1 {
+    } else if d == 2 {
+    } else if d == 3 {
+    } else if d == 4 {
+    } else if d == 5 {
+    } else if d == 6 {
+    } else if d == 7 {
+    } else if d == 8 {
+    } else if d == 9 {
+    } else if d == 10 {
+    } else if d == 11 {
+    } else if d == 12 {
+    } else if d == 13 {
+    } else if d == 14 {
+    } else {
+        assert(d == 15);
+    }
+}
+
+/// The powers of sixteen the widths need.
+proof fn lemma_pow16()
+    ensures
+        spec_pow16(3) == 0x1000,
+        spec_pow16(4) == 0x1_0000,
+        spec_pow16(5) == 0x10_0000,
+        spec_pow16(6) == 0x100_0000,
+{
+    assert(spec_pow16(0) == 1);
+    assert(spec_pow16(1) == 16);
+    assert(spec_pow16(2) == 0x100);
+    assert(spec_pow16(3) == 0x1000);
+    assert(spec_pow16(4) == 0x1_0000);
+    assert(spec_pow16(5) == 0x10_0000);
+    assert(spec_pow16(6) == 0x100_0000);
+}
+
+/// Reading one more digit multiplies by sixteen and adds it.
+proof fn lemma_hex_value_push(s: Seq<char>, c: char)
+    ensures
+        spec_hex_value(s.push(c)) == 16 * spec_hex_value(s) + spec_digit_value(c),
+{
+    assert(s.push(c).subrange(0, s.len() as int) =~= s);
+}
+
+/// The digits of `n`: `count` of them, uppercase hexadecimal, and they read
+/// back as `n` when `n` has no more digits than that.
+proof fn lemma_hex(n: nat, count: nat)
+    ensures
+        spec_hex_digits(n, count).len() == count,
+        forall|k: int| 0 <= k < count ==> spec_upper_hex(#[trigger] spec_hex_digits(n, count)[k]),
+        n < spec_pow16(count) ==> spec_hex_value(spec_hex_digits(n, count)) == n,
+    decreases count,
+{
+    if count == 0 {
+        assert(spec_hex_digits(n, count) =~= Seq::<char>::empty());
+        assert(spec_hex_value(Seq::<char>::empty()) == 0);
+    } else {
+        let pre = spec_hex_digits(n / 16, (count - 1) as nat);
+        let d = spec_digit(n % 16);
+        lemma_hex(n / 16, (count - 1) as nat);
+        lemma_digit(n % 16);
+        assert(spec_hex_digits(n, count) == pre.push(d));
+        assert forall|k: int| 0 <= k < count implies spec_upper_hex(
+            #[trigger] spec_hex_digits(n, count)[k],
+        ) by {
+            if k < count - 1 {
+                assert(spec_hex_digits(n, count)[k] == pre[k]);
+            }
+        }
+        lemma_hex_value_push(pre, d);
+        if n < spec_pow16(count) {
+            assert(spec_pow16(count) == 16 * spec_pow16((count - 1) as nat));
+            assert(n / 16 < spec_pow16((count - 1) as nat));
+            assert(16 * (n / 16) + n % 16 == n);
+        }
+    }
+}
+
+/// Digits that start with a `0` read as less than their length allows.
+proof fn lemma_leading_zero(s: Seq<char>)
+    requires
+        s.len() >= 1,
+        s[0] == '0',
+        forall|k: int| 0 <= k < s.len() ==> spec_upper_hex(#[trigger] s[k]),
+    ensures
+        spec_hex_value(s) < spec_pow16((s.len() - 1) as nat),
+    decreases s.len(),
+{
+    let pre = s.subrange(0, s.len() - 1);
+    assert(spec_upper_hex(s[s.len() - 1]));
+    if s.len() == 1 {
+        assert(pre =~= Seq::<char>::empty());
+        assert(spec_hex_value(pre) == 0);
+        assert(spec_pow16(0) == 1);
+    } else {
+        assert forall|k: int| 0 <= k < pre.len() implies spec_upper_hex(#[trigger] pre[k]) by {
+            assert(pre[k] == s[k]);
+        }
+        assert(pre[0] == s[0]);
+        lemma_leading_zero(pre);
+        assert(spec_pow16((s.len() - 1) as nat) == 16 * spec_pow16((s.len() - 2) as nat));
+    }
+}
+
+/// IE-1, IE-3, IE-6: what an escape is made of, for any character.
+proof fn lemma_escape(c: char)
+    ensures
+        spec_escape(c).len() == 2 + spec_width(c as u32 as nat),
+        6 <= spec_escape(c).len() <= 8,
+        spec_escape(c)[0] == 'U',
+        spec_escape(c)[1] == '+',
+        forall|k: int|
+            2 <= k < spec_escape(c).len() ==> spec_upper_hex(#[trigger] spec_escape(c)[k]),
+        forall|k: int|
+            0 <= k < spec_escape(c).len() ==> ((#[trigger] spec_escape(c)[k]) as u32) < 0x80,
+        spec_escape(c).len() == 6 || spec_escape(c)[2] != '0',
+        spec_hex_value(spec_escape(c).subrange(2, spec_escape(c).len() as int)) == (
+        c as u32) as int,
+        spec_decodes_to(spec_escape(c), c),
+{
+    let n = c as u32 as nat;
+    let w = spec_width(n);
+    let h = spec_hex_digits(n, w);
+    let e = spec_escape(c);
+    lemma_pow16();
+    lemma_hex(n, w);
+    assert(e == seq!['U', '+'] + h);
+    assert(e[0] == 'U');
+    assert(e[1] == '+');
+    assert(e.subrange(2, e.len() as int) =~= h);
+    assert(n <= 0x10FFFF);
+    assert(n < spec_pow16(w));
+    assert forall|k: int| 2 <= k < e.len() implies spec_upper_hex(#[trigger] e[k]) by {
+        assert(e[k] == h[k - 2]);
+    }
+    assert forall|k: int| 0 <= k < e.len() implies ((#[trigger] e[k]) as u32) < 0x80 by {
+        if k >= 2 {
+            assert(e[k] == h[k - 2]);
+            assert(spec_upper_hex(h[k - 2]));
+        }
+    }
+    if w > 4 && e[2] == '0' {
+        assert(h[0] == e[2]);
+        lemma_leading_zero(h);
+        assert(false);
+    }
+}
+
+/// What one character draws as.
+proof fn lemma_enc(c: char)
+    ensures
+        spec_enc(c).len() >= 1,
+        spec_ascii(c) ==> spec_enc(c) == seq![(c, false)],
+        !spec_ascii(c) ==> spec_enc(c).len() == spec_escape(c).len(),
+        !spec_ascii(c) ==> spec_enc(c)[0] == ('U', true),
+        !spec_ascii(c) ==> forall|k: int|
+            0 <= k < spec_enc(c).len() ==> (#[trigger] spec_enc(c)[k]) == (spec_escape(c)[k], true),
+        !spec_ascii(c) ==> forall|k: int|
+            1 <= k < spec_enc(c).len() ==> (#[trigger] spec_enc(c)[k]).0 != 'U',
+{
+    lemma_escape(c);
+    if !spec_ascii(c) {
+        let e = spec_escape(c);
+        assert forall|k: int| 1 <= k < spec_enc(c).len() implies (#[trigger] spec_enc(c)[k]).0
+            != 'U' by {
+            assert(spec_enc(c)[k] == (e[k], true));
+            if k >= 2 {
+                assert(spec_upper_hex(e[k]));
+            }
+        }
+    }
+}
+
+/// `spec_pieces` takes one character at a time.
+proof fn lemma_pieces_push(pre: Seq<char>, c: char)
+    ensures
+        spec_pieces(pre.push(c)) == spec_step(spec_pieces(pre), c),
+{
+    assert(pre.push(c).subrange(0, pre.len() as int) =~= pre);
+}
+
+/// The pieces of an identifier are well formed.
+proof fn lemma_pieces_ok(id: Seq<char>)
+    ensures
+        spec_pieces_ok(spec_pieces(id)),
+    decreases id.len(),
+{
+    if id.len() == 0 {
+        assert(spec_pieces(id).len() == 0);
+    } else {
+        let pre = id.subrange(0, id.len() - 1);
+        let c = id[id.len() - 1];
+        assert(id =~= pre.push(c));
+        lemma_pieces_ok(pre);
+        lemma_pieces_push(pre, c);
+        let before = spec_pieces(pre);
+        let after = spec_pieces(id);
+        if !spec_ascii(c) {
+            let t = (spec_escape(c), true, seq![c]);
+            assert(after == before.push(t));
+            assert(spec_piece_ok(t));
+            assert forall|i: int| 0 <= i < after.len() implies spec_piece_ok(
+                #[trigger] after[i],
+            ) by {
+                if i < before.len() {
+                    assert(after[i] == before[i]);
+                }
+            }
+            assert forall|i: int| 0 <= i && i + 1 < after.len() implies (#[trigger] after[i]).1
+                || after[i + 1].1 by {
+                if i + 1 < before.len() {
+                    assert(after[i] == before[i]);
+                    assert(after[i + 1] == before[i + 1]);
+                }
+            }
+        } else if before.len() > 0 && !before[before.len() - 1].1 {
+            let k = before.len() - 1;
+            let last = before[k];
+            let run = last.2.push(c);
+            assert(after == before.update(k, (run, false, run)));
+            assert(spec_piece_ok(last));
+            assert forall|j: int| 0 <= j < run.len() implies spec_ascii(#[trigger] run[j]) by {
+                if j < last.2.len() {
+                    assert(run[j] == last.2[j]);
+                }
+            }
+            assert(spec_piece_ok((run, false, run)));
+            assert forall|i: int| 0 <= i < after.len() implies spec_piece_ok(
+                #[trigger] after[i],
+            ) by {
+                if i != k {
+                    assert(after[i] == before[i]);
+                }
+            }
+            assert forall|i: int| 0 <= i && i + 1 < after.len() implies (#[trigger] after[i]).1
+                || after[i + 1].1 by {
+                assert(after[i].1 == before[i].1);
+                assert(after[i + 1].1 == before[i + 1].1);
+            }
+        } else {
+            let t = (seq![c], false, seq![c]);
+            assert(after == before.push(t));
+            assert(spec_piece_ok(t));
+            assert forall|i: int| 0 <= i < after.len() implies spec_piece_ok(
+                #[trigger] after[i],
+            ) by {
+                if i < before.len() {
+                    assert(after[i] == before[i]);
+                }
+            }
+            assert forall|i: int| 0 <= i && i + 1 < after.len() implies (#[trigger] after[i]).1
+                || after[i + 1].1 by {
+                if i + 1 < before.len() {
+                    assert(after[i] == before[i]);
+                    assert(after[i + 1] == before[i + 1]);
+                } else {
+                    assert(after[i] == before[i]);
+                }
+            }
+        }
+    }
+}
+
+/// IE-2 over `spec_pieces`: the originals, joined, are the identifier.
+proof fn lemma_pieces_join(id: Seq<char>)
+    ensures
+        spec_origs(spec_pieces(id)).flatten() == id,
+    decreases id.len(),
+{
+    if id.len() == 0 {
+        assert(spec_pieces(id).len() == 0);
+        assert(spec_origs(spec_pieces(id)).len() == 0);
+        assert(id =~= Seq::<char>::empty());
+    } else {
+        let pre = id.subrange(0, id.len() - 1);
+        let c = id[id.len() - 1];
+        assert(id =~= pre.push(c));
+        lemma_pieces_join(pre);
+        lemma_pieces_push(pre, c);
+        let before = spec_pieces(pre);
+        let after = spec_pieces(id);
+        let ob = spec_origs(before);
+        if !spec_ascii(c) || !(before.len() > 0 && !before[before.len() - 1].1) {
+            assert(spec_origs(after) =~= ob.push(seq![c]));
+            ob.lemma_flatten_push(seq![c]);
+            assert(pre + seq![c] =~= id);
+        } else {
+            let k = before.len() - 1;
+            let last = before[k];
+            let run = last.2.push(c);
+            let od = ob.drop_last();
+            assert(ob =~= od.push(last.2));
+            assert(spec_origs(after) =~= od.push(run));
+            od.lemma_flatten_push(last.2);
+            od.lemma_flatten_push(run);
+            assert(od.flatten() + run =~= (od.flatten() + last.2).push(c));
+        }
+    }
+}
+
+/// IE-4 over `spec_pieces`: an identifier of ASCII alone is one plain piece.
+proof fn lemma_pieces_ascii(id: Seq<char>)
+    requires
+        forall|k: int| 0 <= k < id.len() ==> spec_ascii(#[trigger] id[k]),
+    ensures
+        id.len() == 0 ==> spec_pieces(id).len() == 0,
+        id.len() > 0 ==> spec_pieces(id) == seq![(id, false, id)],
+    decreases id.len(),
+{
+    if id.len() > 0 {
+        let pre = id.subrange(0, id.len() - 1);
+        let c = id[id.len() - 1];
+        assert(id =~= pre.push(c));
+        assert forall|k: int| 0 <= k < pre.len() implies spec_ascii(#[trigger] pre[k]) by {
+            assert(pre[k] == id[k]);
+        }
+        lemma_pieces_ascii(pre);
+        lemma_pieces_push(pre, c);
+        if pre.len() == 0 {
+            assert(id =~= seq![c]);
+        }
+        assert(spec_pieces(id) =~= seq![(id, false, id)]);
+    }
+}
+
+/// Drawing one more piece draws its characters after the others.
+proof fn lemma_styled_push(ps: Seq<(Seq<char>, bool, Seq<char>)>, t: (Seq<char>, bool, Seq<char>))
+    ensures
+        spec_styled(ps.push(t)) == spec_styled(ps) + spec_tag(t.0, t.1),
+{
+    let m = ps.map_values(
+        |p: (Seq<char>, bool, Seq<char>)| Seq::new(p.0.len(), |k: int| (p.0[k], p.1)),
+    );
+    let mp = ps.push(t).map_values(
+        |p: (Seq<char>, bool, Seq<char>)| Seq::new(p.0.len(), |k: int| (p.0[k], p.1)),
+    );
+    let tag = spec_tag(t.0, t.1);
+    assert forall|i: int| 0 <= i < mp.len() implies (#[trigger] mp[i]) =~= m.push(tag)[i] by {
+        if i < ps.len() {
+            assert(ps.push(t)[i] == ps[i]);
+        } else {
+            assert(ps.push(t)[i] == t);
+        }
+    }
+    assert(mp =~= m.push(tag));
+    m.lemma_flatten_push(tag);
+}
+
+/// IE-3 over `spec_pieces`: the pieces draw as their characters drawn in
+/// turn.
+proof fn lemma_pieces_styled(id: Seq<char>)
+    ensures
+        spec_styled(spec_pieces(id)) == spec_enc_all(id),
+    decreases id.len(),
+{
+    if id.len() == 0 {
+        let none = Seq::<(Seq<char>, bool, Seq<char>)>::empty();
+        assert(spec_pieces(id) == none);
+        assert(spec_styled(none).len() == 0);
+        assert(spec_styled(none) =~= Seq::<(char, bool)>::empty());
+    } else {
+        let pre = id.subrange(0, id.len() - 1);
+        let c = id[id.len() - 1];
+        assert(id =~= pre.push(c));
+        assert(spec_enc_all(id) == spec_enc_all(pre) + spec_enc(c));
+        lemma_pieces_styled(pre);
+        lemma_pieces_ok(pre);
+        lemma_pieces_push(pre, c);
+        let before = spec_pieces(pre);
+        if !spec_ascii(c) {
+            lemma_styled_push(before, (spec_escape(c), true, seq![c]));
+        } else if before.len() > 0 && !before[before.len() - 1].1 {
+            let k = before.len() - 1;
+            let last = before[k];
+            let run = last.2.push(c);
+            let bd = before.drop_last();
+            assert(spec_piece_ok(last));
+            assert(before =~= bd.push(last));
+            assert(spec_pieces(id) =~= bd.push((run, false, run)));
+            lemma_styled_push(bd, last);
+            lemma_styled_push(bd, (run, false, run));
+            assert(spec_tag(run, false) =~= spec_tag(last.2, false) + seq![(c, false)]);
+            assert(spec_styled(bd) + spec_tag(run, false) =~= (spec_styled(bd) + spec_tag(
+                last.2,
+                false,
+            )) + seq![(c, false)]);
+        } else {
+            lemma_styled_push(before, (seq![c], false, seq![c]));
+            assert(spec_tag(seq![c], false) =~= seq![(c, false)]);
+        }
+    }
+}
+
+/// Drawing an identifier cut in two draws its parts in turn.
+proof fn lemma_enc_all_join(a: Seq<char>, b: Seq<char>)
+    ensures
+        spec_enc_all(a + b) == spec_enc_all(a) + spec_enc_all(b),
+    decreases b.len(),
+{
+    if b.len() == 0 {
+        assert(a + b =~= a);
+        assert(spec_enc_all(b) == Seq::<(char, bool)>::empty());
+        assert(spec_enc_all(a) + spec_enc_all(b) =~= spec_enc_all(a));
+    } else {
+        let b2 = b.subrange(0, b.len() - 1);
+        let y = b[b.len() - 1];
+        lemma_enc_all_join(a, b2);
+        assert((a + b).subrange(0, (a + b).len() - 1) =~= a + b2);
+        assert((a + b)[(a + b).len() - 1] == y);
+        assert(spec_enc_all(a + b) == spec_enc_all(a + b2) + spec_enc(y));
+        assert(spec_enc_all(b) == spec_enc_all(b2) + spec_enc(y));
+        assert((spec_enc_all(a) + spec_enc_all(b2)) + spec_enc(y) =~= spec_enc_all(a) + (
+        spec_enc_all(b2) + spec_enc(y)));
+    }
+}
+
+/// Two identifiers that draw as the same characters in the same styles are
+/// one: a character's drawing is found at the end of the drawn text, since
+/// an escape's `U` appears nowhere else in it.
+proof fn lemma_enc_all_injective(a: Seq<char>, b: Seq<char>)
+    requires
+        spec_enc_all(a) == spec_enc_all(b),
+    ensures
+        a == b,
+    decreases a.len(),
+{
+    if a.len() == 0 || b.len() == 0 {
+        if a.len() > 0 {
+            lemma_enc(a[a.len() - 1]);
+            assert(spec_enc_all(b) == Seq::<(char, bool)>::empty());
+        } else if b.len() > 0 {
+            lemma_enc(b[b.len() - 1]);
+            assert(spec_enc_all(a) == Seq::<(char, bool)>::empty());
+        }
+        assert(a =~= b);
+    } else {
+        let a2 = a.subrange(0, a.len() - 1);
+        let x = a[a.len() - 1];
+        let b2 = b.subrange(0, b.len() - 1);
+        let y = b[b.len() - 1];
+        let pa = spec_enc_all(a2);
+        let pb = spec_enc_all(b2);
+        let ex = spec_enc(x);
+        let ey = spec_enc(y);
+        lemma_enc(x);
+        lemma_enc(y);
+        assert(spec_enc_all(a) == pa + ex);
+        assert(spec_enc_all(b) == pb + ey);
+        let s = pa + ex;
+        assert(s == pb + ey);
+        let len = s.len();
+        let lx = ex.len();
+        let ly = ey.len();
+        assert(s[len - 1] == ex[lx - 1]);
+        assert((pb + ey)[len - 1] == ey[ly - 1]);
+        if spec_ascii(x) != spec_ascii(y) {
+            if spec_ascii(x) {
+                assert(ex[lx - 1] == (x, false));
+                assert(ey[ly - 1] == (spec_escape(y)[ly - 1], true));
+            } else {
+                assert(ey[ly - 1] == (y, false));
+                assert(ex[lx - 1] == (spec_escape(x)[lx - 1], true));
+            }
+            assert(false);
+        }
+        if lx < ly {
+            assert(s[len - lx] == ex[0]);
+            assert((pb + ey)[len - lx] == ey[ly - lx]);
+            assert(false);
+        }
+        if ly < lx {
+            assert(s[len - ly] == ex[lx - ly]);
+            assert((pb + ey)[len - ly] == ey[0]);
+            assert(false);
+        }
+        assert(pa =~= s.subrange(0, pa.len() as int));
+        assert(pb =~= (pb + ey).subrange(0, pb.len() as int));
+        assert(ex =~= s.subrange(pa.len() as int, len as int));
+        assert(ey =~= (pb + ey).subrange(pb.len() as int, len as int));
+        assert(pa == pb);
+        assert(ex == ey);
+        if spec_ascii(x) {
+            assert(ex[0] == (x, false));
+            assert(ey[0] == (y, false));
+        } else {
+            let e1 = spec_escape(x);
+            let e2 = spec_escape(y);
+            assert forall|k: int| 0 <= k < e1.len() implies (#[trigger] e1[k]) == e2[k] by {
+                assert(ex[k] == (e1[k], true));
+                assert(ey[k] == (e2[k], true));
+            }
+            assert(e1 =~= e2);
+            lemma_escape(x);
+            lemma_escape(y);
+            assert((x as u32) == (y as u32));
+        }
+        assert(x == y);
+        lemma_enc_all_injective(a2, b2);
+        assert(a =~= a2.push(x));
+        assert(b =~= b2.push(y));
+    }
 }
 
 /// IE-6, in values: the escapes of the design's examples and of the edges of
@@ -281,6 +1093,8 @@ pub proof fn lemma_ie6_escapes_in_values()
         spec_escape('\u{100000}') == seq!['U', '+', '1', '0', '0', '0', '0', '0'],
         spec_escape('\u{10FFFF}') == seq!['U', '+', '1', '0', 'F', 'F', 'F', 'F'],
 {
+    reveal_with_fuel(spec_hex_digits, 7);
+    lemma_digits();
 }
 
 /// IE-3, in values: the reader of a drawn escape. `U+0430` reads as `а` and
@@ -301,6 +1115,101 @@ pub proof fn lemma_ie3_reading_in_values()
         !spec_decodes_to(seq!['U', '+'], '\u{0}'),
         !spec_decodes_to(seq!['U', '+', '0', '0', 'G', '9'], '\u{E9}'),
 {
+    let e = Seq::<char>::empty();
+    assert(spec_hex_value(e) == 0);
+    // 0430
+    let a1 = e.push('0');
+    let a2 = a1.push('4');
+    let a3 = a2.push('3');
+    let a4 = a3.push('0');
+    lemma_hex_value_push(e, '0');
+    lemma_hex_value_push(a1, '4');
+    lemma_hex_value_push(a2, '3');
+    lemma_hex_value_push(a3, '0');
+    assert(seq!['0', '4', '3', '0'] =~= a4);
+    assert(spec_hex_value(a4) == 0x430);
+    // 10FFFF
+    let b1 = e.push('1');
+    let b2 = b1.push('0');
+    let b3 = b2.push('F');
+    let b4 = b3.push('F');
+    let b5 = b4.push('F');
+    let b6 = b5.push('F');
+    lemma_hex_value_push(e, '1');
+    lemma_hex_value_push(b1, '0');
+    lemma_hex_value_push(b2, 'F');
+    lemma_hex_value_push(b3, 'F');
+    lemma_hex_value_push(b4, 'F');
+    lemma_hex_value_push(b5, 'F');
+    assert(seq!['1', '0', 'F', 'F', 'F', 'F'] =~= b6);
+    assert(spec_hex_value(b6) == 0x10FFFF);
+    // 1F600
+    let c2 = b1.push('F');
+    let c3 = c2.push('6');
+    let c4 = c3.push('0');
+    let c5 = c4.push('0');
+    lemma_hex_value_push(b1, 'F');
+    lemma_hex_value_push(c2, '6');
+    lemma_hex_value_push(c3, '0');
+    lemma_hex_value_push(c4, '0');
+    assert(spec_hex_value(c5) == 0x1F600);
+    // 01F600
+    let d2 = a1.push('1');
+    let d3 = d2.push('F');
+    let d4 = d3.push('6');
+    let d5 = d4.push('0');
+    let d6 = d5.push('0');
+    lemma_hex_value_push(a1, '1');
+    lemma_hex_value_push(d2, 'F');
+    lemma_hex_value_push(d3, '6');
+    lemma_hex_value_push(d4, '0');
+    lemma_hex_value_push(d5, '0');
+    assert(spec_hex_value(d6) == 0x1F600);
+    // U+0430, read as `а` and not as the next character.
+    let u1 = seq!['U', '+', '0', '4', '3', '0'];
+    assert(u1.subrange(2, 6) =~= a4);
+    assert forall|k: int| 2 <= k < u1.len() implies spec_upper_hex(#[trigger] u1[k]) by {
+        if k == 2 {
+        } else if k == 3 {
+        } else if k == 4 {
+        } else {
+            assert(k == 5);
+        }
+    }
+    // U+1F600.
+    let u2 = seq!['U', '+', '1', 'F', '6', '0', '0'];
+    assert(u2.subrange(2, 7) =~= c5);
+    assert forall|k: int| 2 <= k < u2.len() implies spec_upper_hex(#[trigger] u2[k]) by {
+        if k == 2 {
+        } else if k == 3 {
+        } else if k == 4 {
+        } else if k == 5 {
+        } else {
+            assert(k == 6);
+        }
+    }
+    // U+01F600, with a leading zero.
+    let u3 = seq!['U', '+', '0', '1', 'F', '6', '0', '0'];
+    assert(u3.subrange(2, 8) =~= d6);
+    assert forall|k: int| 2 <= k < u3.len() implies spec_upper_hex(#[trigger] u3[k]) by {
+        if k == 2 {
+        } else if k == 3 {
+        } else if k == 4 {
+        } else if k == 5 {
+        } else if k == 6 {
+        } else {
+            assert(k == 7);
+        }
+    }
+    // What reads as nothing.
+    let n1 = seq!['U', '+', '0', '0', 'e', '9'];
+    assert(n1[4] == 'e');
+    assert(!spec_upper_hex(n1[4]));
+    let n2 = seq!['U', '0', '0', 'E', '9'];
+    assert(n2[1] == '0');
+    let n3 = seq!['U', '+', '0', '0', 'G', '9'];
+    assert(n3[4] == 'G');
+    assert(!spec_upper_hex(n3[4]));
 }
 
 /// IE-2, IE-4, IE-5, in values: the pieces of some identifiers. The empty
@@ -329,6 +1238,93 @@ pub proof fn lemma_ie5_pieces_in_values()
             (seq!['U', '+', '1', '0', 'F', 'F', 'F', 'F'], true, seq!['\u{10FFFF}']),
         ],
 {
+    lemma_ie6_escapes_in_values();
+    let e = Seq::<char>::empty();
+    let none = Seq::<(Seq<char>, bool, Seq<char>)>::empty();
+    assert(spec_pieces(e) =~= none);
+    // ASCII alone.
+    let ascii = seq!['@', 'a', ':', 'b'];
+    assert forall|k: int| 0 <= k < ascii.len() implies spec_ascii(#[trigger] ascii[k]) by {
+        if k == 0 {
+        } else if k == 1 {
+        } else if k == 2 {
+        } else {
+            assert(k == 3);
+        }
+    }
+    lemma_pieces_ascii(ascii);
+    let controls = seq!['a', '\u{7F}', '\\', '\t', 'b'];
+    assert forall|k: int| 0 <= k < controls.len() implies spec_ascii(#[trigger] controls[k]) by {
+        if k == 0 {
+        } else if k == 1 {
+        } else if k == 2 {
+        } else if k == 3 {
+        } else {
+            assert(k == 4);
+        }
+    }
+    lemma_pieces_ascii(controls);
+    // `#rооm:x`.
+    let r = seq!['#', 'r'];
+    assert forall|k: int| 0 <= k < r.len() implies spec_ascii(#[trigger] r[k]) by {
+        if k == 0 {
+        } else {
+            assert(k == 1);
+        }
+    }
+    lemma_pieces_ascii(r);
+    let pr = seq![(r, false, r)];
+    let eo = (spec_escape('\u{43E}'), true, seq!['\u{43E}']);
+    let s3 = r.push('\u{43E}');
+    lemma_pieces_push(r, '\u{43E}');
+    assert(spec_pieces(s3) == pr.push(eo));
+    let s4 = s3.push('\u{43E}');
+    lemma_pieces_push(s3, '\u{43E}');
+    assert(spec_pieces(s4) == pr.push(eo).push(eo));
+    let m1 = (seq!['m'], false, seq!['m']);
+    let p5 = pr.push(eo).push(eo).push(m1);
+    let s5 = s4.push('m');
+    lemma_pieces_push(s4, 'm');
+    assert(spec_pieces(s5) == p5);
+    let mc = seq!['m'].push(':');
+    let p6 = p5.update(3, (mc, false, mc));
+    let s6 = s5.push(':');
+    lemma_pieces_push(s5, ':');
+    assert(p5[3] == m1);
+    assert(spec_pieces(s6) == p6);
+    let mx = seq!['m', ':', 'x'];
+    assert(mc.push('x') =~= mx);
+    let p7 = p6.update(3, (mx, false, mx));
+    let s7 = s6.push('x');
+    lemma_pieces_push(s6, 'x');
+    assert(p6[3] == (mc, false, mc));
+    assert(spec_pieces(s7) == p7);
+    assert(seq!['#', 'r', '\u{43E}', '\u{43E}', 'm', ':', 'x'] =~= s7);
+    assert(p7 =~= seq![
+        (seq!['#', 'r'], false, seq!['#', 'r']),
+        (seq!['U', '+', '0', '4', '3', 'E'], true, seq!['\u{43E}']),
+        (seq!['U', '+', '0', '4', '3', 'E'], true, seq!['\u{43E}']),
+        (seq!['m', ':', 'x'], false, seq!['m', ':', 'x']),
+    ]);
+    // Escapes at both ends.
+    let e80 = (spec_escape('\u{80}'), true, seq!['\u{80}']);
+    let q1 = e.push('\u{80}');
+    lemma_pieces_push(e, '\u{80}');
+    assert(spec_pieces(q1) =~= seq![e80]);
+    let pa = (seq!['a'], false, seq!['a']);
+    let q2 = q1.push('a');
+    lemma_pieces_push(q1, 'a');
+    assert(spec_pieces(q2) == seq![e80].push(pa));
+    let emax = (spec_escape('\u{10FFFF}'), true, seq!['\u{10FFFF}']);
+    let q3 = q2.push('\u{10FFFF}');
+    lemma_pieces_push(q2, '\u{10FFFF}');
+    assert(spec_pieces(q3) == seq![e80].push(pa).push(emax));
+    assert(seq!['\u{80}', 'a', '\u{10FFFF}'] =~= q3);
+    assert(seq![e80].push(pa).push(emax) =~= seq![
+        (seq!['U', '+', '0', '0', '8', '0'], true, seq!['\u{80}']),
+        (seq!['a'], false, seq!['a']),
+        (seq!['U', '+', '1', '0', 'F', 'F', 'F', 'F'], true, seq!['\u{10FFFF}']),
+    ]);
 }
 
 /// IE-3, as a relation: two identifiers whose pieces are drawn as the same
@@ -343,6 +1339,29 @@ pub proof fn lemma_ie3_what_is_drawn_tells_the_identifier(a: Seq<char>, b: Seq<c
     ensures
         a == b,
 {
+    let pa = spec_pieces(a);
+    let pb = spec_pieces(b);
+    lemma_pieces_ok(a);
+    lemma_pieces_ok(b);
+    lemma_pieces_join(a);
+    lemma_pieces_join(b);
+    assert(spec_seen(pa).len() == pa.len());
+    assert(spec_seen(pb).len() == pb.len());
+    assert forall|i: int| 0 <= i < pa.len() implies (#[trigger] pa[i]).2 == pb[i].2 by {
+        assert(spec_seen(pa)[i] == spec_seen(pb)[i]);
+        assert(spec_piece_ok(pa[i]));
+        assert(spec_piece_ok(pb[i]));
+        if pa[i].1 {
+            let x = pa[i].2[0];
+            let y = pb[i].2[0];
+            lemma_escape(x);
+            lemma_escape(y);
+            assert(spec_escape(x) == spec_escape(y));
+            assert((x as u32) == (y as u32));
+            assert(pa[i].2 =~= pb[i].2);
+        }
+    }
+    assert(spec_origs(pa) =~= spec_origs(pb));
 }
 
 /// IE-3, as the reader sees it: two identifiers drawn as the same characters
@@ -356,6 +1375,9 @@ pub proof fn lemma_ie3_styled_text_tells_the_identifier(a: Seq<char>, b: Seq<cha
     ensures
         a == b,
 {
+    lemma_pieces_styled(a);
+    lemma_pieces_styled(b);
+    lemma_enc_all_injective(a, b);
 }
 
 /// IE-3, in parts: an identifier cut between two characters draws as its two
@@ -367,6 +1389,10 @@ pub proof fn lemma_ie3_styled_text_joins(a: Seq<char>, b: Seq<char>)
             spec_pieces(b),
         ),
 {
+    lemma_pieces_styled(a);
+    lemma_pieces_styled(b);
+    lemma_pieces_styled(a + b);
+    lemma_enc_all_join(a, b);
 }
 
 } // verus!

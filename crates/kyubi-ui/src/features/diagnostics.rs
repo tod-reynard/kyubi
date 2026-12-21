@@ -141,8 +141,10 @@ pub fn render(accounts: &[AccountLines<'_>], panel: u64, t: &Tokens) -> AnyEleme
                     .role(Role::Heading)
                     .aria_label(a.label.to_owned())
                     .text_color(t.text)
-                    .when(a.drawn_is_id, |d| d.font_family(crate::assets::MONO))
-                    .child(a.drawn.to_owned()),
+                    .child(crate::workspace::id_draw::name_or_id(
+                        a.drawn,
+                        a.drawn_is_id,
+                    )),
             )
             .child(
                 div()
