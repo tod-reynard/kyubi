@@ -1212,9 +1212,9 @@ What M6 built is under Done. What is left of the rules in
 
 - [ ] Identifier escapes, component 48 (IE-1 to IE-7;
       [verification.md §48](docs/verification.md#48-identifier-escapes),
-      [D123, D124](docs/architecture.md#decision-records)): the spec was
-      frozen on 2026-12-20 (ledger entry "Identifier escapes"), audited
-      by the verus-auditor
+      [D123, D124, D130](docs/architecture.md#decision-records)): the
+      spec was frozen on 2026-12-20 (ledger entry "Identifier escapes"),
+      audited by the verus-auditor
       ([D89](docs/architecture.md#decision-records)) and revised the
       same day (ledger entry "Identifier escapes, revised after the
       audit"). The shell's call is built in `kyubi-ui`'s
@@ -1224,12 +1224,23 @@ What M6 built is under Done. What is left of the rules in
       an escape on a tint, and a tooltip says an escaped identifier as
       written. The verus-prover proved the body and the six lemmas on
       2026-12-21 (ledger entry "Identifier escapes, verified";
-      check-verus run 50700950037, 5,161 verified, 0 errors). Left: the
-      independent mutation pass
+      check-verus run 50700950037, 5,161 verified, 0 errors). D130 (Q398
+      answered 2026-12-21) escapes the ASCII controls and DEL too: the
+      verus-specifier restated IE-1 and IE-3 to IE-6 over printable
+      ASCII, `0x20` to `0x7E`, and froze the spec again on 2026-12-21
+      (ledger entry "Identifier escapes, controls escaped"; check-verus
+      run 50760745682, 5,153 verified, 4 errors: the stub of
+      `escape_identifier`, `lemma_ie3_controls_read_back`,
+      `lemma_ie5_pieces_in_values` and
+      `lemma_ie3_styled_text_in_values`). Left: the verus-auditor's
+      audit of the restated spec; the verus-prover's proof of the body,
+      its exec helpers (proved before in `26f6e62d6`) and the three
+      lemmas; the independent mutation pass
       ([D84](docs/architecture.md#decision-records)) over the
-      misreadings and slips the ledger entries plan; and the answers to
-      [Q398 and Q399](docs/open-questions.md#for-the-user). Done when
-      the mutation pass has run with each survivor fixed or explained.
+      misreadings and slips the ledger entries plan; and the answer to
+      [Q399](docs/open-questions.md#for-the-user). Done when the
+      restated spec is proved and the mutation pass has run with each
+      survivor fixed or explained.
 
 - [ ] The identifier escapes' property test (IE-1 to IE-6;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),
