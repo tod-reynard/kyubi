@@ -64,17 +64,18 @@ proposed, and D12's local copy is superseded by D46.
 and [kyubi-net: HTTP](../dependencies.md#kyubi-net-http) are
 authoritative. Until a lockfile exists, they and the upstream tag
 `matrix-sdk-0.20.0` are the version source; once `Cargo.lock` exists, it
-is. As recorded there (checked 2026-11-28 and 2026-11-29):
+is. As recorded there (checked 2026-11-28 and 2026-11-29; the matrix-sdk
+family moved to the 0.20.1 security release on 2026-12-21):
 
 | Crate | Version | Used in | Features |
 |---|---|---|---|
-| `matrix-sdk` | `0.20.0` (2026-11-25) | `kyubi-matrix`; feature crates through it | defaults kept, plus `bundled-sqlite`, `qrcode`, `sso-login`; `unstable-msc4388` and `unstable-msc4354` only when a module in the default set needs them; not `socks`, which only forwards to `reqwest/socks` |
-| `matrix-sdk-ui` | `0.20.0` | `kyubi-matrix` | default `rustls-aws-lc-rs`, plus `experimental-search` for the Search view |
-| `matrix-sdk-base` | `0.20.0` | `kyubi-matrix`, directly | none; it is a direct dependency only for `CollectStrategy`, `DecryptionSettings` and `TrustRequirement`, which matrix-sdk does not re-export ([crate map](../architecture.md#crate-map)). Keep it at matrix-sdk's version |
+| `matrix-sdk` | `0.20.1` (2026-12-17) | `kyubi-matrix`; feature crates through it | defaults kept, plus `bundled-sqlite`, `qrcode`, `sso-login`; `unstable-msc4388` and `unstable-msc4354` only when a module in the default set needs them; not `socks`, which only forwards to `reqwest/socks` |
+| `matrix-sdk-ui` | `0.20.1` | `kyubi-matrix` | default `rustls-aws-lc-rs`, plus `experimental-search` for the Search view |
+| `matrix-sdk-base` | `0.20.1` | `kyubi-matrix`, directly | none; it is a direct dependency only for `CollectStrategy`, `DecryptionSettings` and `TrustRequirement`, which matrix-sdk does not re-export ([crate map](../architecture.md#crate-map)). Keep it at matrix-sdk's version |
 | `ruma` | `0.18.0` (2026-11-16) | `kyubi-feature-api`, `kyubi-feature-*`, `kyubi-matrix` | each module enables the `unstable-mscNNNN` features it needs; the cfg `ruma_unstable_exhaustive_types` stays unset |
 | `reqwest` | `0.13.5` (2026-09-08) | `kyubi-net` only | `default-features = false`, then `rustls`, `socks`, `http2`, `gzip`, `stream` |
 | `eyeball-im` | `0.9.1` | `kyubi-matrix`, `kyubi-ui` | default |
-| `matrix-sdk-test` | `0.20.0`, through `testing` | dev-dependency | none |
+| `matrix-sdk-test` | `0.20.1`, through `testing` | dev-dependency | none |
 
 - Pin crates.io releases, never git `main` ([D4][dr]). The workspace
   toolchain is Rust 1.100.0 ([D1][dr]); matrix-sdk 0.20 needs 1.96.
