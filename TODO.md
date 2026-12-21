@@ -818,20 +818,19 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 - [ ] Emoji in text drawn as plain strings
       ([D133](docs/architecture.md#decision-records)). Since 2026-12-21
-      message bodies, reaction keys, the reaction picker, sender names
-      and the names drawn through `id_draw::styled` (the navigator's
-      rows and tooltips among them) take the emoji face. Text handed to
-      a `div` as a plain string does not: room and space names in tabs
-      and headers, the status line, notices, the member list's names
-      where they are not drawn through `id_draw`, row heads' marks, and
-      the feature API's `RowKit::reaction_row` (`widgets.rs`), which
-      draws a key as a plain string and should go through
-      `emoji::reaction_key` once a module calls it. A sender name's
-      measured width (`head_line::Shaped`) is shaped in the text face,
-      so a name with emoji may be cut a little early. Done when every
-      site that draws text a user or a server wrote goes through
-      `kyubi_ui::emoji`, and a view test per kind of site shows an emoji
-      run.
+      message bodies (rich and plain, B94), quoted replies, pinned
+      entries, reaction keys (also the feature API's
+      `RowKit::reaction_row`), the reaction picker, sender names and the
+      names drawn through `id_draw::styled` (the navigator's rows and
+      tooltips among them) take the emoji face. Text handed to a `div`
+      as a plain string does not: room and space names in tabs and
+      headers, the status line, notices, the member list's names where
+      they are not drawn through `id_draw`, and row heads' marks. A
+      sender name's measured width (`head_line::Shaped`) is shaped in
+      the text face, so a name with emoji may be cut a little early.
+      Done when every site that draws text a user or a server wrote goes
+      through `kyubi_ui::emoji`, and a view test per kind of site shows
+      an emoji run.
 
 - [ ] The rest of Suzuri's window
   ([design-language.md](docs/design-language.md#what-the-spec-shows-and-the-app-does-not),

@@ -79,8 +79,8 @@ found is answered under I or V, which would have come before it.
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background | 2: B56, B71 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace") |
 | G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths | 4: B82, B83, B85, B86 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
 | U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 1: B88 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
-| V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one; a sequence with text presentation is drawn in the text face | 1: B89 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
 | M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it | 1: B92 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
+| V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one; a sequence with text presentation is drawn in the text face | 2: B89, B94 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
 
 ## Entries
 
@@ -2491,3 +2491,29 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: `scripts/rename-openmoji-font.py`
   drops names 21 and 22, calls the style "Regular", and leaves every
   other table as released.
+
+### B94. 2026-12-21, emoji in a message without rich text ignore the emoji setting
+
+- **Found by**: the owner using the app on Windows: switching
+  `appearance.emoji` between `openmoji` and `twemoji` changed the emoji
+  in display names but not in messages.
+- **Where**: `kyubi-ui`'s `workspace/rich_rows.rs` (`render_rich`'s
+  fallback), unverified shell; also the quoted reply line, pinned
+  entries and `RowKit::reaction_row`.
+- **What goes wrong**: a message with no formatted body, or one whose
+  parse is not ready, is drawn as a plain string, which takes no face
+  overrides, so its emoji are drawn as GPUI falls back to them (Segoe UI
+  Emoji on Windows, and a heart with `U+FE0F` from Source Sans 3, as in
+  B89). Most messages have no formatted body. D133's branch drew plain
+  bodies through `kyubi_ui::emoji`; merging D136, which moved every body
+  into `render_rich`, kept only its rich path.
+- **Since**: D133 as landed (`6778612`, 2026-12-21).
+- **Would have caught it first**: Unicode's emoji test list drawn
+  through each text site, judged by the face of the shaped glyphs
+  ([V](#checks-the-entries-call-for)), or the view test per kind of text
+  site that `TODO.md`'s "Emoji in text drawn as plain strings" asks for.
+  Neither exists; a merge that drops a call has nothing to fail.
+- **Regression test**: none yet; the view tests of that `TODO.md` item.
+- **Fixed by**: this entry's commit: the fallback, the quoted reply,
+  pinned entries and `RowKit::reaction_row` draw through
+  `kyubi_ui::emoji`.

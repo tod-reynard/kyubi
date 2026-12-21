@@ -1360,7 +1360,9 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let t = &self.tokens;
-        let plain = |text: String| div().child(text).into_any_element();
+        // A body without rich text, or before its parse is ready, takes the
+        // emoji face too (D133, B94).
+        let plain = |text: String| div().child(crate::emoji::text(text)).into_any_element();
         let Some(html) = row.source.as_deref().and_then(rich_html) else {
             return plain(text);
         };

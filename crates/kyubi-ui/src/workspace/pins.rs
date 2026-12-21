@@ -464,7 +464,7 @@ impl Workspace {
                             // (D123).
                             .child(super::id_draw::name_or_id(&r.sender_name, r.named_by_id())),
                     )
-                    .child(text)
+                    .child(crate::emoji::text(text))
                     .into_any_element()
             })
             .collect();

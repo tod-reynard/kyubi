@@ -135,7 +135,11 @@ impl WidgetKit for RowKit {
                     .border_1()
                     .border_color(self.tokens.divider)
                     .text_sm()
-                    .child(format!("{key} {n}"))
+                    .flex()
+                    .flex_row()
+                    .gap_1()
+                    .child(crate::emoji::reaction_key(key.clone()))
+                    .child(n.to_string())
             }))
             .into_any_element()
     }
