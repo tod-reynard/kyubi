@@ -2770,3 +2770,17 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the pin and the three documents that name the version
   say 0.20.1, in the bump's commit.
 - **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, the faces test fails on the first OpenMoji rename, wrong cause
+
+- **Check**: `cargo test -p kyubi --test faces` through `on-ci.yml` on
+  Windows, run 50891499752.
+- **Change under test**: B93's first fix, which renamed only OpenMoji's
+  style from "Color" to "Regular".
+- **What failed**: "OpenMoji" still did not resolve through DirectWrite.
+- **Cause**: DirectWrite finds a face by its weight-width-slope family,
+  name 21, which the release sets to "OpenMoji Color"; the style was not
+  what it read.
+- **Bug**: B93 (not fixed by that commit).
+- **Follow-up**: the script drops names 21 and 22 as well.
+- **Model**: `claude-opus-5-5`, in Claude Code.

@@ -38,9 +38,10 @@ precedence = "override"
 SPDX-FileCopyrightText = ["2014-2021 Twitter, Inc and other contributors", "2022-2026 Jason Sofonia, Justine De Caires and other contributors"]
 SPDX-License-Identifier = "CC-BY-4.0"
 
-# OpenMoji's COLRv0 font, unmodified from its 17.0.0 release.
+# OpenMoji's COLRv0 font from its 17.0.0 release, its name table changed
+# by scripts/rename-openmoji-font.py (family "OpenMoji", style "Regular").
 [[annotations]]
-path = "crates/kyubi-ui/assets/fonts/OpenMoji-Color.ttf"
+path = "crates/kyubi-ui/assets/fonts/OpenMoji.ttf"
 precedence = "override"
 SPDX-FileCopyrightText = "2018-2026 HfG Schwäbisch Gmünd and the OpenMoji contributors"
 SPDX-License-Identifier = "CC-BY-SA-4.0"

@@ -70,7 +70,7 @@ found is answered under I or V, which would have come before it.
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 4: B52, B53, B54, B55 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 6: B17, B21, B22, B23, B59, B74 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
-| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's) | 1: B16 | nightly only on macOS |
+| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 2: B16, B93 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 5: B40, B41, B44, B45, B48 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 1: B49 | yes, with every change |
@@ -2390,3 +2390,33 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit (D136): the parser collapses white
   space outside `pre` and `code`, and the renderer drops it at the edges
   of a block.
+
+### B93. 2026-12-21, the OpenMoji setting draws emoji in Segoe UI Emoji on Windows
+
+- **Found by**: the owner using the app on Windows: choosing `openmoji`
+  for `appearance.emoji` changed nothing in messages or reactions.
+- **Where**: the bundled OpenMoji face (`kyubi-ui`'s `assets/fonts/`),
+  and every text site that names it.
+- **What goes wrong**: OpenMoji 17.0.0's COLRv0 font calls its style
+  "Color" and its weight-width-slope family (name 21) "OpenMoji Color".
+  DirectWrite finds a face by that family, so on Windows GPUI's request
+  for "OpenMoji" finds no face (`Failed to select font`, read through
+  gpui 0.3.0's `DirectWriteTextSystem` on a Windows runner, 2026-12-21;
+  a first fix that renamed only the style still failed there). The emoji
+  runs then fall back to Segoe UI Emoji, as under `system`. Twemoji,
+  which has no name 21 and whose style is "Regular", was not affected.
+- **Since**: D133 (`6778612`, 2026-12-21).
+- **Would have caught it first**: every family name kyubi asks for,
+  resolved through each OS's own text system rather than a test
+  platform's ([O](#checks-the-entries-call-for)): the `kyubi` crate's
+  `faces` test now does this on Windows. The emoji test list drawn per
+  setting and judged by the face of the shaped glyphs
+  ([V](#checks-the-entries-call-for)) would have caught it too; it does
+  not exist.
+- **Regression test**:
+  `faces::every_bundled_family_resolves_by_its_name` and
+  `faces::an_emoji_run_is_drawn_from_the_face_asked_for` in the `kyubi`
+  crate (Windows).
+- **Fixed by**: this entry's commit: `scripts/rename-openmoji-font.py`
+  drops names 21 and 22, calls the style "Regular", and leaves every
+  other table as released.
