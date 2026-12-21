@@ -1438,7 +1438,7 @@ user of this"
   [User-Agent and device display names](#user-agent-and-device-display-names).
 
 **User-Agent and headers (D23, decided).**
-`User-Agent: matrix-rust-sdk`, exactly the value matrix-sdk 0.20.0 sends
+`User-Agent: matrix-rust-sdk`, exactly the value matrix-sdk 0.20.1 sends
 when it builds its own HTTP client, set on the reqwest builder because
 `http_client()` bypasses the SDK's default
 ([The one HTTP client constructor](#the-one-http-client-constructor)).
@@ -3682,7 +3682,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | Fixed: UDP under `tor` and `tor-external` | Refused by the egress decision | n/a | n/a | D16 |
 | Fixed: certificate verification for `tor`, `tor-external`, `proxy` | Local roots through `tls_certs_only`, so the OS fetches no revocation data outside the proxy | n/a | n/a | P, [Q76](open-questions.md#settled-by-a-test-or-prototype) |
 | Fixed: onboarding order | Network policy first; discovery on submit; discovery and login through a throwaway slot under Tor | n/a | n/a | P |
-| Fixed: User-Agent | `matrix-rust-sdk`, exactly matrix-sdk 0.20.0's own default, set on the reqwest builder because `http_client()` bypasses it; a test compares it with the pinned SDK source. A configurable value would let a user stand out | n/a | n/a | D23 |
+| Fixed: User-Agent | `matrix-rust-sdk`, exactly matrix-sdk 0.20.1's own default, set on the reqwest builder because `http_client()` bypasses it; a test compares it with the pinned SDK source. A configurable value would let a user stand out | n/a | n/a | D23 |
 | `privacy.device_name` | none: no name at password or SSO login, none of kyubi's own for dehydrated devices, and a name an OAuth server derived cleared where the server allows ([Q12](open-questions.md#settled-by-a-test-or-prototype)). A generated or typed name only after the spec's warning | account | replace | D23 |
 | Fixed: HTTP and TLS fingerprint | What matrix-sdk's default feature set produces: `accept-encoding: gzip` only; `http2_*` options at their defaults; aws-lc-rs provider; no `prefer-post-quantum` and no cipher changes ([Q105](open-questions.md#for-the-user)). Checked by a golden test | n/a | n/a | D23 |
 | Fixed: OAuth client metadata | The minimum the server accepts: no `client_name`, never `logo_uri`, `tos_uri` and `policy_uri` only if a server requires one. Byte-identical across installs (P) | n/a | n/a | D23 (field list P) |

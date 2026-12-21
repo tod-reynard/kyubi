@@ -2606,3 +2606,40 @@ Backfilled on 2026-12-19 (issue 2).
   over every text of up to five characters of the eight, and §9 lists
   `id_words` among the code Kani does not cover, with why.
 - **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, cargo deny on matrix-sdk 0.20.0, upstream
+
+- **Check**: `cargo deny` (the `deny` recipe) in the clippy job
+  156977561284 of a landing run on Linux, at `23b2c98ef`.
+- **Change under test**: D138's row notes, merged with master at
+  `fe4151adc`; neither changed a dependency.
+- **What failed**: six advisories published against the locked
+  `matrix-sdk` and `matrix-sdk-crypto` 0.20.0, RUSTSEC-2026-0699 to
+  RUSTSEC-2026-0704, among them a homeserver injecting a master signing
+  key during verification and messages sent unencrypted in a new
+  encrypted room; all patched in 0.20.1.
+- **Cause**: the advisory database gained them after master's last run;
+  the defects are matrix-rust-sdk's.
+- **Bug**: none in kyubi.
+- **Follow-up**: every matrix-sdk crate moves to 0.20.1 in the lockfile
+  ([dependencies.md](dependencies.md)), landed before D138.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, the User-Agent test's matrix-sdk pin, slip
+
+- **Check**: the end-to-end test
+  `wire::pinned_user_agent_equals_the_sdk_source_literal`, in the `test`
+  job 156992274014 of a landing run on Linux, at `fe5dadba6`.
+- **Change under test**: the move of every matrix-sdk crate to 0.20.1
+  (`67cad4c5b`), with D138 after it.
+- **What failed**: the test pins the exact matrix-sdk version it reads
+  the User-Agent literal from, and found 0.20.1 where it expected
+  0.20.0; the other 1430 tests passed.
+- **Cause**: the bump was made without searching the tests for the old
+  version. The pin is deliberate (D23): a new SDK release must be read
+  before its literal is trusted. The literal is `matrix-rust-sdk` in
+  0.20.1 as in 0.20.0 (`src/http_client/native.rs` L242).
+- **Bug**: none.
+- **Follow-up**: the pin and the three documents that name the version
+  say 0.20.1, in the bump's commit.
+- **Model**: `claude-opus-5-5`, in Claude Code.

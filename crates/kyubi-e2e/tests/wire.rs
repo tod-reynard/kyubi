@@ -128,7 +128,7 @@ fn sdk_user_agent_literal() -> String {
         .filter(|p| p["name"] == "matrix-sdk")
         .collect();
     assert_eq!(sdk.len(), 1, "one matrix-sdk in the graph");
-    assert_eq!(sdk[0]["version"], "0.20.0", "the pinned matrix-sdk");
+    assert_eq!(sdk[0]["version"], "0.20.1", "the pinned matrix-sdk");
     let manifest = PathBuf::from(sdk[0]["manifest_path"].as_str().expect("a manifest path"));
     let source = std::fs::read_to_string(
         manifest
