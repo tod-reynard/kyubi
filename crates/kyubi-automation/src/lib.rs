@@ -1069,7 +1069,6 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 .map(|r| RailSnapshot {
                     reference: format!("acct:{}", r.account),
                     label: shown(&r.label, clear),
-                    colour: r.colour,
                     tag: r.tag.as_deref().map(|tag| shown(tag, clear)),
                     selected: r.selected,
                 })

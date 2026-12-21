@@ -54,14 +54,6 @@ html[data-theme="dark"] {
   --shield-warning: #E8B944;
   --shield-error: #FF7E85;
 
-  --acct-1: #6EB4F5;
-  --acct-2: #EB7B62;
-  --acct-3: #5BC7C5;
-  --acct-4: #F280A8;
-  --acct-5: #69C982;
-  --acct-6: #BA92F5;
-  --acct-7: #E6B543;
-  --acct-8: #9FA6FF;
 
   --hint-bg: #FDE6C4;
   --hint-text: #1E120A;
@@ -116,14 +108,6 @@ html[data-theme="light"] {
   --shield-warning: #805500;
   --shield-error: #B81D2B;
 
-  --acct-1: #195D9E;
-  --acct-2: #A93B1F;
-  --acct-3: #0D6A6D;
-  --acct-4: #B22B64;
-  --acct-5: #176C40;
-  --acct-6: #7439AE;
-  --acct-7: #805500;
-  --acct-8: #404DC2;
 
   --hint-bg: #1D130D;
   --hint-text: #FDE6C4;
@@ -177,14 +161,6 @@ html[data-theme="hc-dark"] {
   --shield-warning: #FFD56B;
   --shield-error: #FFA5AB;
 
-  --acct-1: #9AD0FF;
-  --acct-2: #FF9D85;
-  --acct-3: #7CE8E6;
-  --acct-4: #FFA8C8;
-  --acct-5: #86E89F;
-  --acct-6: #D9B5FF;
-  --acct-7: #FFD56B;
-  --acct-8: #B9C0FF;
 
   --hint-bg: #FFE8B8;
   --hint-text: #07090A;
@@ -238,14 +214,6 @@ html[data-theme="hc-light"] {
   --shield-warning: #573700;
   --shield-error: #870B18;
 
-  --acct-1: #0A3F73;
-  --acct-2: #7B210B;
-  --acct-3: #05474A;
-  --acct-4: #821244;
-  --acct-5: #094A29;
-  --acct-6: #521A87;
-  --acct-7: #573700;
-  --acct-8: #243096;
 
   --hint-bg: #080B0C;
   --hint-text: #FFF0CE;
@@ -338,14 +306,6 @@ html[data-style="iron98"] {
   --danger: #9B111E;
   --warning: #7A4F00;
   --success: #0E5E32;
-  --acct-1: #195D9E;
-  --acct-2: #9B3014;
-  --acct-3: #0A246A;
-  --acct-4: #8F1F52;
-  --acct-5: #0E5E32;
-  --acct-6: #5A2885;
-  --acct-7: #7A4F00;
-  --acct-8: #3844A8;
   --danger-wash: rgba(155, 17, 30, 0.11);
   --warning-wash: rgba(122, 79, 0, 0.11);
   --success-wash: rgba(14, 94, 50, 0.11);
@@ -1025,7 +985,7 @@ html[data-style="iron98"] .acct-av {
   width: 5px;
   height: 5px;
   border-radius: 99px;
-  background: var(--sp-c, var(--acct-3));
+  background: var(--sp-c, var(--text-muted));
 }
 #left-dock.rail-wide .space-live-pip { left: 2px; top: 50%; bottom: auto; transform: translateY(-50%); }
 
@@ -1787,12 +1747,13 @@ html[data-style="iron98"] .tab-group {
   border: 1px solid var(--divider);
 }
 
-/* Focused tab group framed ONLY when >= 2 groups: one pixel, dashed, on the
-   group's own edge (D128), in the colour D117 gives it. The target beacon
-   below is another frame: set 3px inside the panel, 1.5px wide with longer
-   dashes, always in the focus-ring colour, and tagged "Opens here". */
+/* Focused tab group framed ONLY when >= 2 groups: one pixel, solid and
+   quiet, on the group's own edge (D141), in the colour D117 gives it mixed
+   40% into the ordinary border. The target beacon below is another frame:
+   dashed, set 3px inside the panel, 1.5px wide, always in the focus-ring
+   colour, and tagged "Opens here". */
 #centre-stage.is-split .tab-group.focused {
-  border: 1px dashed var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
   z-index: 2;
 }
 
@@ -2441,8 +2402,8 @@ html[data-style="irc"] .msg-body { display: inline; }
 #hc-root .hc-gaps label { padding: 0; }
 #hc-root .hc-pair span { width: 16px; height: 16px; }
 /* Focused panel border styles (mockup choice) */
-html[data-focus="neutral"] #centre-stage.is-split .tab-group.focused { border-color: color-mix(in srgb, var(--text) 72%, var(--bg)); }
-html[data-focus="room"] #centre-stage.is-split .tab-group.focused { border-color: var(--focus-room, var(--accent)); }
+html[data-focus="neutral"] #centre-stage.is-split .tab-group.focused { border-color: color-mix(in srgb, var(--text) 40%, var(--border)); }
+html[data-focus="room"] #centre-stage.is-split .tab-group.focused { border-color: color-mix(in srgb, var(--focus-room, var(--accent)) 40%, var(--border)); }
 html[data-focus="neutral"] .tab-group.focused .g-tab.active::before,
 html[data-focus="room"] .tab-group.focused .g-tab.active::before { background: var(--tab-ind, var(--tab-c, var(--accent))); }
 .composer-icons {
@@ -3495,21 +3456,27 @@ const POL_PILL = {
 };
 
 const ACCOUNTS = [
-  { id: 'wrk', name: 'Kai', initials: 'KS', avatarKey: 'kai', mxid: '@kai:work.example', hs: 'work.example', colorVar: '--acct-3', route: 'direct', status: 'synced', statusText: 'direct', unread: 5, mention: true, startMode: 'auto', msc4306: true, expectVpn: true },
-  { id: 'tor', name: 'Fox', initials: 'FX', avatarKey: null, mxid: '@fox:onion.example', hs: 'onion.example', colorVar: '--acct-5', route: 'tor', status: 'synced', statusText: 'Tor · 2 circuits', unread: 2, mention: false, startMode: 'auto', msc4306: false, expectVpn: false },
-  { id: 'prv', name: 'Mira', initials: 'MR', avatarKey: 'mira', mxid: '@mira:home.example', hs: 'home.example', colorVar: '--acct-6', route: 'proxy-pool', status: 'synced', statusText: 'nl-ams', unread: 1, mention: false, startMode: 'auto', msc4306: true, expectVpn: false, exclGroup: 'hs-home-1' },
-  { id: 'alt', name: 'Sage', initials: 'SG', avatarKey: null, mxid: '@sage:home.example', hs: 'home.example', colorVar: '--acct-7', route: 'proxy-pool', status: 'paused', statusText: 'paused', unread: 0, mention: false, startMode: 'paused', msc4306: true, expectVpn: false, exclGroup: 'hs-home-1' },
+  { id: 'wrk', name: 'Kai', initials: 'KS', avatarKey: 'kai', mxid: '@kai:work.example', hs: 'work.example', route: 'direct', status: 'synced', statusText: 'direct', unread: 5, mention: true, startMode: 'auto', msc4306: true, expectVpn: true },
+  { id: 'tor', name: 'Fox', initials: 'FX', avatarKey: null, mxid: '@fox:onion.example', hs: 'onion.example', route: 'tor', status: 'synced', statusText: 'Tor · 2 circuits', unread: 2, mention: false, startMode: 'auto', msc4306: false, expectVpn: false },
+  { id: 'prv', name: 'Mira', initials: 'MR', avatarKey: 'mira', mxid: '@mira:home.example', hs: 'home.example', route: 'proxy-pool', status: 'synced', statusText: 'nl-ams', unread: 1, mention: false, startMode: 'auto', msc4306: true, expectVpn: false, exclGroup: 'hs-home-1' },
+  { id: 'alt', name: 'Sage', initials: 'SG', avatarKey: null, mxid: '@sage:home.example', hs: 'home.example', route: 'proxy-pool', status: 'paused', statusText: 'paused', unread: 0, mention: false, startMode: 'paused', msc4306: true, expectVpn: false, exclGroup: 'hs-home-1' },
 ];
+
+/* An account's colour (D140): its user ID's identity colour where the
+   element's toggle is on, and else neutral. Never a colour by its place. */
+function acctColour(ac, hcKey) {
+  return hcOn(hcKey) ? userColorFor(ac.mxid).color : 'var(--text-muted)';
+}
 
 function acctAvatar(ac, size = 18, hcKey = 'acctAvatar') {
   const rad = size >= 24 ? 6 : 4;
   const fs = size >= 24 ? 10.5 : (size >= 18 ? 8.8 : 8);
   const title = `${ac.name} (${ac.mxid})`;
   if (ac.avatarKey && AVATAR_SVGS[ac.avatarKey]) {
-    return `<span class="acct-av is-pic" style="--acct-c:var(${ac.colorVar});width:${size}px;height:${size}px;border-radius:${rad}px;" title="${esc(title)}" aria-label="${esc(title)}">${AVATAR_SVGS[ac.avatarKey]}</span>`;
+    return `<span class="acct-av is-pic" style="--acct-c:${acctColour(ac, hcKey)};width:${size}px;height:${size}px;border-radius:${rad}px;" title="${esc(title)}" aria-label="${esc(title)}">${AVATAR_SVGS[ac.avatarKey]}</span>`;
   }
   const hued = hcOn(hcKey) ? userColorFor(ac.mxid) : null;
-  const fill = hued ? `background:${hued.color};color:${hued.ink};` : `background:var(${ac.colorVar});`;
+  const fill = hued ? `background:${hued.color};color:${hued.ink};` : `background:var(--surface-raised);color:var(--text-muted);`;
   return `<span class="acct-av" style="${fill}width:${size}px;height:${size}px;border-radius:${rad}px;font-size:${fs}px;" title="${esc(title)} · default initials from display name" aria-label="${esc(title)}">${esc(ac.initials)}</span>`;
 }
 
@@ -3732,6 +3699,7 @@ const HC_GROUPS = [
     ['tabName', 'Room name', false],
     ['tabAvatar', 'Fallback avatar', true],
     ['tabRule', 'Selection indicator (over the active tab)', false],
+    ['tabAcctAvatar', "Account's fallback avatar (tabs of more than one account)", false],
   ] },
   { title: 'Room title bar', items: [
     ['titleName', 'Room name', false],
@@ -3743,6 +3711,10 @@ const HC_GROUPS = [
     ['composerAcctAvatar', "Fallback avatar (the account's)", false],
     ['composerAcctId', 'User ID in the placeholder', false, false],
     ['composerRoomAlias', "Room alias in the placeholder (the room's)", false, false],
+  ] },
+  { title: 'Elsewhere, an account', items: [
+    ['onScreenAvatar', 'Fallback avatar in "On screen"', false],
+    ['statusBarAvatar', 'Fallback avatar in the status bar', false],
   ] },
   { title: 'Timeline', items: [
     ['timelineNames', 'Display names', true],
@@ -4589,7 +4561,7 @@ function renderLeftDock() {
     const liveBg = !liveVis && pres.bgAccts.has(a.id);
     return `
       <button class="acct-chip ${browsing ? 'browsing' : ''} ${a.status === 'paused' ? 'paused' : ''}"
-        style="--acct-c: ${hcOn('acctPip') ? userColorFor(a.mxid).color : `var(${a.colorVar})`}; --acct-ind: ${hcOn('acctUnderline') ? userColorFor(a.mxid).color : `var(${a.colorVar})`};"
+        style="--acct-c: ${acctColour(a, 'acctPip')}; --acct-ind: ${acctColour(a, 'acctUnderline')};"
         data-acct-chip="${a.id}"
         title="${esc(a.name)} (${esc(a.mxid)}) · ${esc(a.statusText)} — click to browse, ctrl-click to multi-select">
         ${liveVis ? '<span class="acct-live-pip" title="Visible on screen"></span>' : ''}
@@ -4610,7 +4582,7 @@ function renderLeftDock() {
     const avSize = state.railMode === 'wide' ? 22 : 28;
     return `
       <button class="space-btn ${active ? 'active' : ''}"
-        style="--sp-c: var(${acct.colorVar}); --sp-ind: ${hcOn('spaceBar') ? userColorFor(spaceIdOf(sp)).color : `var(${acct.colorVar})`};${hcOn('spaceUnread') ? ` --sp-unread: ${userColorFor(spaceIdOf(sp)).color}; --sp-unread-ink: var(--bg);` : ''}"
+        style="--sp-c: var(--text-muted); --sp-ind: ${hcOn('spaceBar') ? userColorFor(spaceIdOf(sp)).color : 'var(--text-muted)'};${hcOn('spaceUnread') ? ` --sp-unread: ${userColorFor(spaceIdOf(sp)).color}; --sp-unread-ink: var(--bg);` : ''}"
         data-space-btn="${spKey}"
         title="${esc(acct.name)}: ${esc(sp.name)} — click to browse, ctrl-click to multi-select">
         ${live ? '<span class="space-live-pip"></span>' : ''}
@@ -4657,7 +4629,7 @@ function renderLeftDock() {
               title="Click to focus · drag onto any panel to move or split">
               ${roomAvatar(rm, 16)}
               <span class="os-name truncate">${esc(rm.name)}</span>
-              ${groups.length >= 2 ? acctAvatar(ac, 13) : ''}
+              ${groups.length >= 2 ? acctAvatar(ac, 13, 'onScreenAvatar') : ''}
               ${tab.preview ? '<span class="mono" style="font-size:9.5px;color:var(--text-muted);">prev</span>' : ''}
               <button class="os-close" data-close-tab="${g.id}:${ti}" title="Close panel">×</button>
             </div>
@@ -5083,7 +5055,7 @@ function renderSplitWorkspace() {
 
     return `
       <section class="tab-group ${focused ? 'focused' : ''} ${isSplit && state.showBeacon && isTarget ? 'target-beacon' : ''}"
-        style="${flexStyle}--panel-c:var(${ac.colorVar});"
+        style="${flexStyle}--panel-c:var(--text-muted);"
         data-group-id="${g.id}"
         data-focus-group="${g.id}"
         aria-label="Tab group ${gi + 1}: ${esc(room.name)}">
@@ -5095,7 +5067,7 @@ function renderSplitWorkspace() {
               const rac = acctById(r.acct);
               return `
                 <div class="g-tab ${ti === g.activeIdx ? 'active' : ''} ${tb.preview ? 'preview' : ''}"
-                  style="--tab-c:var(${rac.colorVar});${hcOn('tabRule') ? `--tab-ind:${userColorFor(roomIdOf(r)).color};` : ''}"
+                  style="--tab-c:var(--text-muted);${hcOn('tabRule') ? `--tab-ind:${userColorFor(roomIdOf(r)).color};` : ''}"
                   draggable="true"
                   data-drag-tab="${g.id}:${ti}:${tb.key}"
                   data-focus-tab="${g.id}:${ti}"
@@ -5103,7 +5075,7 @@ function renderSplitWorkspace() {
                   title="${tb.preview ? 'Preview tab (italic) — double-click to keep, drag to move or split' : 'Kept tab — drag to move or split'}">
                   ${roomAvatar(r, 16, 'tabAvatar')}
                   <span class="g-tab-title truncate"${hcOn('tabName') ? ` style="color:${userColorFor(roomIdOf(r)).color};"` : ''}>${esc(r.name)}</span>
-                  ${g.tabs.some(x => ROOMS[x.key] && ROOMS[x.key].acct !== r.acct) ? acctAvatar(rac, 13) : ''}
+                  ${g.tabs.some(x => ROOMS[x.key] && ROOMS[x.key].acct !== r.acct) ? acctAvatar(rac, 13, 'tabAcctAvatar') : ''}
                   ${tb.preview ? '<span style="font-size:9.5px;color:var(--text-muted);font-style:normal;">preview</span>' : ''}
                   <button class="g-tab-close" data-close-tab="${g.id}:${ti}" aria-label="Close tab">×</button>
                 </div>
@@ -5434,7 +5406,7 @@ function renderThreadsScene() {
       </div>
     </section>
 
-    <section class="tab-group focused" style="--panel-c:var(${activeAc.colorVar});flex:1.15;">
+    <section class="tab-group focused" style="--panel-c:var(--text-muted);flex:1.15;">
       <div class="panel-header">
         <div class="ph-title-wrap">
           ${parentRoom ? roomAvatar(parentRoom, 22) : acctAvatar(activeAc, 20)}
@@ -5531,7 +5503,7 @@ function renderRedactOverlay() {
   return `
     <div class="modal-scrim" role="dialog" aria-modal="true" aria-label="Pre-send image redaction editor">
       <div class="redact-modal">
-        <div class="panel-header" style="--panel-c:var(--acct-3);">
+        <div class="panel-header" style="--panel-c:var(--text-muted);">
           <div class="ph-title-wrap">
             ${acctAvatar(acctById('wrk'), 20)}
             <span class="ph-title">Pre-send image redaction</span>
@@ -5950,7 +5922,7 @@ function renderVpnScene() {
   ];
 
   stage.innerHTML = `
-    <section class="tab-group" style="--panel-c:var(--acct-6);">
+    <section class="tab-group" style="--panel-c:var(--text-muted);">
       <div class="panel-header">
         <div class="ph-title-wrap">
           <span class="ph-title">Network routing &amp; VPN proxy pools</span>
@@ -6184,10 +6156,10 @@ function renderThemingScene() {
       </div>
     </section>
 
-    <section class="tab-group" style="--panel-c:var(--acct-3);flex:0.85;">
+    <section class="tab-group" style="--panel-c:var(--text-muted);flex:0.85;">
       <div class="group-tabs">
-        <div class="g-tab active" style="--tab-c:var(--acct-3);">${roomAvatar(previewRoom, 16)}<span>Rust &amp; Verus</span></div>
-        <div class="g-tab preview" style="--tab-c:var(--acct-5);">${roomAvatar(ROOMS['tor:sora-dm'], 16)}<span class="g-tab-title">Sora</span></div>
+        <div class="g-tab active" style="--tab-c:var(--text-muted);">${roomAvatar(previewRoom, 16)}<span>Rust &amp; Verus</span></div>
+        <div class="g-tab preview" style="--tab-c:var(--text-muted);">${roomAvatar(ROOMS['tor:sora-dm'], 16)}<span class="g-tab-title">Sora</span></div>
       </div>
       <div class="panel-header">
         <div class="ph-title-wrap">
@@ -6500,7 +6472,7 @@ function renderStatusbar() {
     <div class="sb-right">
       ${ACCOUNTS.map(a => `
         <span class="sb-acct" style="color:${a.status === 'paused' ? 'var(--text-disabled)' : 'var(--text-muted)'};${a.status === 'paused' ? 'opacity:0.6;' : ''}" title="${esc(a.name)} (${esc(a.mxid)}) · ${esc(a.statusText)}">
-          ${acctAvatar(a, 14)}
+          ${acctAvatar(a, 14, 'statusBarAvatar')}
           <span>${esc(a.statusText)}</span>
         </span>
       `).join('')}

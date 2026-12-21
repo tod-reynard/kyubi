@@ -40480,3 +40480,129 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   (Q177). `kyubi-core::markers`' only callers were `kyubi-ui`'s
   `Marker::new` and `tests/core/markers.rs`, which the implementer
   removes in the same feature.
+
+### 2026-12-21, Theme contrast without account colours, verified
+
+- **Component and properties**:
+  [37. Theme contrast](verification.md#37-theme-contrast), BC-1 to BC-5,
+  against the spec frozen in `fb7bd8f0b` and widened after its audit in
+  `388e170c6`. Proved: the whole contract of `contrast_findings` (both
+  statements, `spec_findings` and the literal clause, `no_duplicates`,
+  the table clause
+  `found@ == spec_failing_in(*theme, spec_design_pairs())` and the bound
+  of 29), `lemma_bc2_bc4_the_design_table` and
+  `lemma_bc3_bc4_worked_examples` as widened. `meets` and the other
+  lemmas of the component verified as they stood. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above (`claude-opus-5-5` as the
+    verus-specifier; audit by the verus-auditor, `claude-fable-5-2`).
+  - Proof: `claude-opus-5-5`, as the verus-prover, a T3 Code child task
+    told to read the agent definition; the system turns gave a
+    reasoning-effort setting of 15. No switch of model; the advisor tool
+    was not called; no subagent was started; no escalation.
+
+- **Size**: `theme.rs` grows from 1,393 to 1,992 lines; the diff adds
+  586 non-blank lines and removes the stub's 6. Exec: the body of
+  `contrast_findings`, four calls of `check_surface` and the hint
+  labels' `check`, and three private helpers, `colour_of` (a token's
+  field), `check` (one pair, carrying the table's prefix as a `Ghost`
+  argument) and `check_surface` (the seven pairs of a surface). Proof:
+  five private specification functions (`spec_in_order`, `spec_black`,
+  `spec_white`, `spec_grey`, `spec_four`) and twelve private lemmas,
+  with the two bodies. `rich_text.rs` gains one `pub(crate)` lemma,
+  `lemma_hs7_the_luminance_of_888888` (the luminance of `#888888`,
+  24,620,000), since `spec_linear` is closed and opaque there and no
+  public lemma gave a value near 136.
+
+- **Effort**: one session, from about 13:50 UTC to about 14:25 UTC.
+  Attempts until the proof first went through: one; every proof
+  obligation verified on the first Verus run that reached it. Runs on
+  CI, of off-branch commits on `ci/theme-contrast-proof` holding the
+  change on top of `a4b9fc1f6`:
+  - on-ci 50816289642 (`c67e8bb21`, `setup=verus`, a focused run of the
+    `theme` module): failed before Verus ran: the command left out
+    `CARGO_BUILD_WARNINGS=warn`, and `missing_docs` on the methods
+    `verus!` adds to `pub` enums (Q56) was denied. A wrong command, not
+    the change (check ledger).
+  - on-ci 50817150292 (`c67e8bb21`, the same with warnings allowed):
+    passed.
+  - on-ci 50817696752 (`c67e8bb21`, the gate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`):
+    passed (exit 0); its result line fell outside the output kept.
+  - on-ci 50817773562 (`c67e8bb21`, `setup=gui`): clippy failed,
+    `semicolon_if_nothing_returned` on the proof block that ended
+    `check_surface` (check ledger). Fixed in `1175e42ea` by stating the
+    last step about the value the last check will make, ahead of it.
+  - on-ci 50818905245 (`1175e42ea`, `setup=gui`): the erasure build,
+    clippy with all targets and rustdoc with `-D warnings` of
+    `kyubi-core`, and nextest of the shell's contrast tests
+    (`contrast_tests`' four,
+    `theme::tests::the_built_in_themes_have_their_contrast` and
+    `html::corpus::colours_keep_their_contrast_or_go`): passed, 6 of 6.
+  - on-ci 50818895438 (`1175e42ea`, `just verify`): passed; its filter
+    kept too little of the output to read `kyubi-core`'s count.
+  - on-ci 50819987987 (`1175e42ea`, `just verify`, the result lines
+    kept):
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    5,160 verified, 0 errors; `kyubi-socks` 124 verified, 0 errors;
+    `kyubi-settings` and `kyubi-media` 0 and 0; `verus-api-check`: 430
+    files, 0 findings.
+  - The `ci` and `fuzz` runs the branch's pushes started were cancelled
+    (50816276768, 50816276810, 50818890225, 50818890262).
+
+  The proof was not trimmed: each trim costs a CI run.
+
+- **Exec bugs a failed proof exposed**: none; no proof failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier and the audit wrote it.
+
+- **Second check**: `kyubi-ui`'s `contrast_tests`, reshaped to the 29
+  pairs in `a4b9fc1f6`, ran against this body in on-ci 50818905245 and
+  passed.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. The `#888888` cases of the worked examples could
+  not be proved from `theme.rs` alone, since nothing public in
+  `rich_text` gave that grey's luminance; the added lemma states it from
+  the table.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing of the component; calling it from the
+  user theme loader stays open (Q177).
+
+- **Notes**: the plan of the proof. `check` takes the pairs checked so
+  far as a ghost argument and leaves `spec_failing_in` of that prefix
+  with the pair pushed, which unfolds `spec_failing_in` once
+  (`drop_last` of the push is the prefix); `check_surface` chains seven
+  of them into the prefix plus `spec_pairs_on(back)`, and the body's
+  prefixes join into `spec_design_pairs()`. The other clauses follow
+  from the table clause: `lemma_failing_in` (an induction: what fails is
+  the table's pairs that do not meet their need, no more of them than
+  the table holds) and `lemma_failing_in_order` (a table in order stays
+  in order) with the table lemma give `spec_findings`, and the order
+  gives `no_duplicates`. The table lemma's missing direction took a
+  witness: `lemma_on_a_surface` finds a checked pair among its surface's
+  seven by its foreground, and the table index is the surface's offset
+  plus that place. Each worked example is proved by `spec_findings` of
+  the expected list, from a helper per shape (one colour, nothing fails,
+  one foreground, one surface, the hint labels) over a theme described
+  token by token, and `lemma_one_list` against the table less what
+  passes gives the second statement. The closures of the lemma's
+  statement were taken as the same terms as the helpers'.

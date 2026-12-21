@@ -7,49 +7,6 @@ expression: s
   "title": "kyubi profile settings",
   "type": "object",
   "properties": {
-    "accounts.marker_color": {
-      "description": "The colour of this account's marker. auto picks a palette colour\nfrom the account's position in the account order.",
-      "type": "string",
-      "enum": [
-        "auto",
-        "blue",
-        "orange",
-        "teal",
-        "magenta",
-        "green",
-        "purple",
-        "gold",
-        "slate"
-      ],
-      "enumDescriptions": [
-        "A palette colour chosen from the account's position in the account\norder, so accounts next to each other differ.",
-        "Blue.",
-        "Orange.",
-        "Teal.",
-        "Magenta.",
-        "Green.",
-        "Purple.",
-        "Gold.",
-        "Slate."
-      ],
-      "markdownEnumDescriptions": [
-        "A palette colour chosen from the account's position in the account\norder, so accounts next to each other differ.",
-        "Blue.",
-        "Orange.",
-        "Teal.",
-        "Magenta.",
-        "Green.",
-        "Purple.",
-        "Gold.",
-        "Slate."
-      ],
-      "title": "Marker color",
-      "markdownDescription": "The colour of this account's marker. `auto` picks a palette colour\nfrom the account's position in the account order.",
-      "default": "auto",
-      "x-kyubi-max-scope": "account",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
     "accounts.marker_tag": {
       "type": "string",
       "maxLength": 3,
@@ -719,49 +676,6 @@ expression: s
     "accounts": {
       "type": "object",
       "properties": {
-        "marker_color": {
-          "description": "The colour of this account's marker. auto picks a palette colour\nfrom the account's position in the account order.",
-          "type": "string",
-          "enum": [
-            "auto",
-            "blue",
-            "orange",
-            "teal",
-            "magenta",
-            "green",
-            "purple",
-            "gold",
-            "slate"
-          ],
-          "enumDescriptions": [
-            "A palette colour chosen from the account's position in the account\norder, so accounts next to each other differ.",
-            "Blue.",
-            "Orange.",
-            "Teal.",
-            "Magenta.",
-            "Green.",
-            "Purple.",
-            "Gold.",
-            "Slate."
-          ],
-          "markdownEnumDescriptions": [
-            "A palette colour chosen from the account's position in the account\norder, so accounts next to each other differ.",
-            "Blue.",
-            "Orange.",
-            "Teal.",
-            "Magenta.",
-            "Green.",
-            "Purple.",
-            "Gold.",
-            "Slate."
-          ],
-          "title": "Marker color",
-          "markdownDescription": "The colour of this account's marker. `auto` picks a palette colour\nfrom the account's position in the account order.",
-          "default": "auto",
-          "x-kyubi-max-scope": "account",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
         "marker_tag": {
           "type": "string",
           "maxLength": 3,
