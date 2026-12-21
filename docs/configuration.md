@@ -1100,6 +1100,8 @@ security-ordered, with the safe end first.
 | `composer.send_key` | **`enter`**, `ctrl-enter` | room | replace | |
 | `composer.markdown` | **`true`**, `false` | room | replace | |
 | `composer.confirm_send` | **`never`**, `first-in-session`, `always` | room | replace | |
+| `broadcast.confirm_accounts` | **`ask`**, `allow` | profile | replace | ordered `ask` ⊑ `allow`; whether a broadcast through more than one account asks first ([D132](architecture.md#decision-records)); not built |
+| `broadcast.preselect` | **`room`**, `group`, `shown`, `open` | profile | replace | what the broadcast picker starts with checked ([D132](architecture.md#decision-records)); not built |
 | `composer.spellcheck.languages` | set of language tags | room | union | |
 | `composer.aliases` | map: alias to command | account | deep-merge | |
 | `accounts.marker_color` | **`auto`**, or a palette colour name | account | replace | the marker's colour on panels, tabs and composers; the palette is [accounts-and-crypto.md](accounts-and-crypto.md#account-markers)'s. `auto` is a `kyubi-core` palette assignment (proposed): the account at position *i* in the registry's `order` (counting from 0) gets palette colour *i* mod *n*, for a palette of *n* colours (8 in that palette). Its only inputs are the registry order and the palette. Among accounts left on `auto`, two next to each other in the order differ in colour, and each has its own colour while there are no more accounts than colours; an explicitly chosen colour may still match an `auto` one. Whether an account starts at launch is the registry's `enabled` flag, not a setting |
@@ -1116,6 +1118,7 @@ security-ordered, with the safe end first.
 | `features.<id>` | bool, default from the module's maturity | room | replace, or tighten-only for modules that publish data about the user | the gate's *flag* check. A module that contacts any host other than the account's own homeserver has its flag off whatever its maturity, because the first requirement of [D16](architecture.md#decision-records)'s third-party egress review is "off by default" (decided); such a flag is `tighten-only` (proposed, [features-and-mscs.md](features-and-mscs.md#flag-tier)) |
 | `features.threads` | **`true`**, `false` | room | replace | the threads module's flag |
 | `features.polls` | bool | room | replace | |
+| `features.broadcast` | **`true`**, `false` | profile | replace | the broadcast module's flag ([D132](architecture.md#decision-records)); not built |
 | `features.pins` | **`true`**, `false` | room | replace | the pins module's flag ([features-and-mscs.md](features-and-mscs.md#pinned-events)); built 2026-12-03 |
 | `features.reporting` | **`true`**, `false` | room | replace | the reporting module's flag ([features-and-mscs.md](features-and-mscs.md#reporting)); built 2026-12-03. Whether reporting may be turned off at all is open ([Q151](open-questions.md#for-the-user)) |
 | `features.calls` | **`false`**, `true` | room | tighten-only | ordered `false` ⊑ `true`; restricted; tag `third-party`. Off whatever the calls module's maturity, by [D16](architecture.md#decision-records)'s review rule (see `features.<id>`). A [derived policy value](#derived-policy-values) pins `false` for `tor`, `tor-external` and `proxy` accounts ([D48](architecture.md#decision-records), Q19) |

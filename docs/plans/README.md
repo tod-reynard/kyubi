@@ -22,7 +22,9 @@ sources (`gpui-pre` 0.3.14, `gpui-component` 0.11.0, `matrix-sdk`
 The media, profile switcher, log viewer and terminology plans were
 written on **2026-12-18** for the owner's notes of that day. Unlike the
 earlier plans, their questions have `Q`-numbers (Q346, Q347 and Q349 to
-Q362), and their facts were checked on that date.
+Q362), and their facts were checked on that date. The plan for sending
+to several rooms was written on **2026-12-21** and accepted the same day
+as D132, with its questions Q402 to Q410 answered.
 
 ## Index
 
@@ -45,6 +47,7 @@ Q362), and their facts were checked on that date.
 | [Profile switcher](profile-switcher.md) | The title bar's profile switcher: switching in place or opening the profile's window, hidden profiles running or not, per-profile layouts, a colour from the name; options for Q347, and Q356, Q357 | the workspace replaced whole on a switch; hidden profiles started and stopped through the startup schedule | Keeps D37 and D79; would supersede configuration.md's `profile::Switch`; D11, D42, D62 |
 | [Log viewer](log-viewer.md) | The `LogViewer` panel over the redacted in-memory ring: outline rows, values revealed by field name, a Logcat-like filter, "copy selected as JSONL", a session log filter; Q358 to Q361 answered 2026-12-18 (D108) | `kyubi_core::log_filter` query parser and matcher reading no value | Accepted as D108; follows D22, D33, D36, D74, D25; works without Q113 |
 | [Terminology](terminology.md) | How Vim, Neovim, Emacs, VS Code, Zed, Helix, tmux, i3 and others name windows, splits, tabs and docks, and the user-visible words recommended for kyubi; for Q346, and Q362 | none | Glossary unchanged until Q346 is answered |
+| [Sending to several rooms](multi-room-send.md) | `/broadcast`: a picker over the window's relations (tab group, shown, open) and each account's spaces, rooms and open threads, with checkboxes; `--group`, `--shown` and `--open` flags; a confirmation before sending through more than one account; accepted as D132, Q402 to Q410 answered 2026-12-21 | `kyubi-core::broadcast` relations, selection, plan and run (`BR-1`..`BR-13`) | Sets D11's delays aside for a broadcast; extends D70; keeps D23, D37, D38 |
 
 ## Reading order and connections
 
