@@ -40,6 +40,8 @@
 //! and the edits of the query its quick keys make ([`log_filter`]). For
 //! every identifier the window draws: the pieces it is drawn as, runs of
 //! printable ASCII and escapes of every other character ([`id_escape`]).
+//! For every text the window draws through its own text elements: which
+//! clusters are drawn as emoji, and in which face ([`emoji`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -92,6 +94,8 @@ pub mod device_name;
 pub mod dirs;
 
 pub mod egress;
+
+pub mod emoji;
 
 pub mod gate;
 
