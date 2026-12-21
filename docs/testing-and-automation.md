@@ -1261,7 +1261,7 @@ matrix-sdk's own defaults produce. They check what a homeserver, an
 authorization server or a network observer receives; they do not check
 behaviour, where D23 lets kyubi's privacy defaults stand out.
 
-- **User-Agent equals the pinned SDK's own.** matrix-sdk 0.20.0 sends
+- **User-Agent equals the pinned SDK's own.** matrix-sdk 0.20.1 sends
   `matrix-rust-sdk` only when it builds its own HTTP client: the literal
   is in `src/http_client/native.rs` (L242 per
   [research/privacy-fingerprinting.md](research/privacy-fingerprinting.md);
