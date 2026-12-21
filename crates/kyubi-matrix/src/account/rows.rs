@@ -481,6 +481,90 @@ pub struct RowSource {
     /// may hold a spoiler, since the row's `body` is the caption in the
     /// clear.
     pub caption_html: Option<Arc<str>>,
+    /// Why the account's own client could not decrypt it, for an
+    /// undecryptable event; `None` for any other.
+    pub utd: Option<Utd>,
+}
+
+/// Why an event could not be decrypted, as matrix-sdk-ui's `UtdCause`
+/// guesses it (matrix-sdk-crypto 0.20.0 `types/events/utd_cause.rs`), so
+/// the row can say whether the key is still to come, was withheld, or was
+/// refused by the account's own `encryption.receive_from`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Utd {
+    /// No explanation is known: the key has not arrived (`Unknown`).
+    KeyMissing,
+    /// Sent before the account joined the room (`SentBeforeWeJoined`).
+    SentBeforeJoined,
+    /// Sent before this device existed, and no key backup exists
+    /// (`HistoricalMessageAndBackupIsDisabled`).
+    HistoryWithoutBackup,
+    /// Sent before this device existed, and the backup needs this device
+    /// verified (`HistoricalMessageAndDeviceIsUnverified`).
+    HistoryOnUnverifiedDevice,
+    /// The sender withheld the key from this device because it does not
+    /// meet their trust requirements (`WithheldForUnverifiedOrInsecureDevice`).
+    WithheldForThisDevice,
+    /// The sender withheld the key, or could not send it
+    /// (`WithheldBySender`).
+    WithheldBySender,
+    /// Refused by `encryption.receive_from`: the sender's device is not
+    /// signed by its owner (`UnsignedDevice`).
+    RefusedUnsignedDevice,
+    /// Refused by `encryption.receive_from`: the sender's device could not
+    /// be found securely (`UnknownDevice`).
+    RefusedUnknownDevice,
+    /// Refused by `encryption.receive_from`: the sender's identity changed
+    /// since it was verified (`VerificationViolation`).
+    RefusedIdentityChanged,
+    /// Refused by `encryption.receive_from`, as the key pool's own read of
+    /// the row found (`SenderIdentityNotTrusted`), where the timeline item's
+    /// cause still says the key was missing.
+    RefusedByTrust,
+    /// The event is malformed, or uses an algorithm kyubi cannot read.
+    Malformed,
+}
+
+/// `source` with the reason the account's own client last answered for
+/// the row, where the key pool read one (`Room::decrypt_event`). The
+/// timeline item's `UtdCause` is worked out once, from the first attempt,
+/// and the SDK checks the sender's trust only after a Megolm decryption
+/// succeeds, so a message whose key came later and was then refused still
+/// reads as a missing key there (verification.md, key pool readings,
+/// reading 5).
+fn with_own_answer(mut source: RowSource, own: OwnDecryption) -> RowSource {
+    use kyubi_core::key_pool::UtdReason;
+    let refused = matches!(
+        source.utd,
+        Some(Utd::RefusedUnsignedDevice | Utd::RefusedUnknownDevice | Utd::RefusedIdentityChanged)
+    );
+    if source.utd.is_some() && !refused && own == OwnDecryption::Failed(UtdReason::SenderNotTrusted)
+    {
+        source.utd = Some(Utd::RefusedByTrust);
+    }
+    source
+}
+
+/// The row's form of matrix-sdk-ui's guess at why an event is
+/// undecryptable.
+fn utd_of(message: &matrix_sdk_ui::timeline::EncryptedMessage) -> Utd {
+    use matrix_sdk_base::crypto::types::events::UtdCause as Cause;
+    use matrix_sdk_ui::timeline::EncryptedMessage;
+    let EncryptedMessage::MegolmV1AesSha2 { cause, .. } = message else {
+        return Utd::Malformed;
+    };
+    match cause {
+        Cause::SentBeforeWeJoined => Utd::SentBeforeJoined,
+        Cause::VerificationViolation => Utd::RefusedIdentityChanged,
+        Cause::UnsignedDevice => Utd::RefusedUnsignedDevice,
+        Cause::UnknownDevice => Utd::RefusedUnknownDevice,
+        Cause::HistoricalMessageAndBackupIsDisabled => Utd::HistoryWithoutBackup,
+        Cause::WithheldForUnverifiedOrInsecureDevice => Utd::WithheldForThisDevice,
+        Cause::WithheldBySender => Utd::WithheldBySender,
+        Cause::HistoricalMessageAndDeviceIsUnverified => Utd::HistoryOnUnverifiedDevice,
+        Cause::Malformed => Utd::Malformed,
+        Cause::Unknown => Utd::KeyMissing,
+    }
 }
 
 impl RowSource {
@@ -626,6 +710,9 @@ pub enum RowPool {
         by: AcctId,
         /// The room, as `by`'s actor names it.
         room: RoomKey,
+        /// The shield of `by`'s view of the sender: the pooled row has no
+        /// source of the account's own to read one from (D135).
+        shield: Shield,
     },
     /// Account `by` could decrypt it, but this account's
     /// `encryption.receive_from` hides the result (KS-22).
@@ -646,6 +733,8 @@ pub enum PoolMark {
         room: RoomKey,
         /// What it decrypted.
         content: PooledContent,
+        /// The shield of `by`'s view of the sender (D135).
+        shield: Shield,
     },
     /// Hidden by this account's trust setting.
     Hidden {
@@ -954,11 +1043,19 @@ fn source(event: &EventTimelineItem) -> RowSource {
         encrypted: event.encryption_info().is_some(),
         html: html_body(event),
         caption_html: caption_html(event),
-        shield: match event.get_shield(false) {
-            TimelineEventShieldState::None => Shield::None,
-            TimelineEventShieldState::Grey { code } => Shield::Grey(shield_code(code)),
-            TimelineEventShieldState::Red { code } => Shield::Red(shield_code(code)),
-        },
+        shield: shield_of(event.get_shield(false)),
+        utd: event.content().as_unable_to_decrypt().map(utd_of),
+    }
+}
+
+/// The row's form of a shield matrix-sdk-ui gives: the code's name, without
+/// the SDK's message. The key pool converts the decrypting account's shield
+/// for a pooled row with it too (D135).
+pub(crate) fn shield_of(state: TimelineEventShieldState) -> Shield {
+    match state {
+        TimelineEventShieldState::None => Shield::None,
+        TimelineEventShieldState::Grey { code } => Shield::Grey(shield_code(code)),
+        TimelineEventShieldState::Red { code } => Shield::Red(shield_code(code)),
     }
 }
 
@@ -1070,12 +1167,20 @@ pub fn row(
         // it shows as the client holds it.
         (RowStanding::Own, _) if undecryptable => (RowContent::Undecryptable, None),
         (RowStanding::Own, _) => (own_content(event.content()), None),
-        (RowStanding::Pooled, Some(PoolMark::Shown { by, room, content })) => (
+        (
+            RowStanding::Pooled,
+            Some(PoolMark::Shown {
+                by,
+                room,
+                content,
+                shield,
+            }),
+        ) => (
             match content {
                 PooledContent::Message(body) => RowContent::Message { body },
                 PooledContent::Other => RowContent::Other,
             },
-            Some(RowPool::Shown { by, room }),
+            Some(RowPool::Shown { by, room, shield }),
         ),
         (RowStanding::Hidden, Some(PoolMark::Hidden { by })) => {
             (RowContent::Undecryptable, Some(RowPool::Hidden { by }))
@@ -1088,7 +1193,9 @@ pub fn row(
     };
     // The source is the account's own client's; a pooled row's is not
     // held here.
-    let source = pool.is_none().then(|| Arc::new(source(event)));
+    let source = pool
+        .is_none()
+        .then(|| Arc::new(with_own_answer(source(event), own)));
     let fallback = content
         .is_dispatched()
         .then(|| {

@@ -85,6 +85,7 @@ impl Account {
             detect_environment: true,
             backup_download: kyubi_matrix::account::BackupDownload::Once,
             receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
+            send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
             threading: kyubi_matrix::account::Threading::Off,
             versions: kyubi_matrix::account::Versions::Discover,
         }
@@ -150,6 +151,29 @@ async fn build_client_takes_the_specs_receive_from() {
             ),
             "{name} built as {built:?}"
         );
+    }
+}
+
+/// `encryption.send_to` (accounts-and-crypto.md, MSC4153; D135): each value
+/// maps to its SDK recipient strategy, `cross-signed-devices`, the default,
+/// to `IdentityBasedStrategy`. The built client keeps the strategy in its
+/// base client, which matrix-sdk 0.20.0 does not expose, so the mapping
+/// `build_client` passes is what is checked.
+#[test]
+fn send_to_maps_to_its_recipient_strategy() {
+    use kyubi_matrix::account::SendTo;
+    use matrix_sdk_base::crypto::CollectStrategy;
+
+    assert_eq!(SendTo::default(), SendTo::CrossSignedDevices);
+    for (send_to, strategy) in [
+        (SendTo::VerifiedDevices, CollectStrategy::OnlyTrustedDevices),
+        (
+            SendTo::CrossSignedDevices,
+            CollectStrategy::IdentityBasedStrategy,
+        ),
+        (SendTo::AllDevices, CollectStrategy::AllDevices),
+    ] {
+        assert_eq!(send_to.strategy(), strategy, "{send_to:?}");
     }
 }
 

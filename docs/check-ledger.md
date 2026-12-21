@@ -2495,3 +2495,38 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none new; B84.
 - **Follow-up**: the test also draws at 480 and 400 px.
 - **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, clippy refused D135's first two commits, a lint and missing fields
+
+- **Check**: `check.yml`'s clippy stage
+  (`cargo clippy --workspace --all-targets --all-features`) in runs
+  50780047282 and 50782013679 on `claude/project-thread-06tux0`.
+- **Change under test**: D135: `encryption.send_to` registered, and the
+  key pool's shown result carrying a shield.
+- **What failed**: `clippy::enum_variant_names` on both `SendTo` enums,
+  whose variants all end in `Devices`; then E0433 and E0063 in
+  `kyubi-matrix`'s `key_pool` unit tests, which named `Shield` without
+  its path and built an `Answer::Decrypted` without the new field.
+- **Cause**: nothing compiles where the change was written, and the
+  struct literals in the module's own tests were not searched for.
+- **Bug**: none in shipped code.
+- **Follow-up**: `#[expect]` with a reason on both enums, since the
+  variants are the setting's values; the tests name the field.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, the settings schema snapshots differed when one package was tested alone, wrong expectation
+
+- **Check**: the kyubi-settings test
+  `schema::the_generated_schemas_are_pinned` in on-ci runs 50780072245
+  and 50782011298, run as `cargo nextest run -p kyubi-settings`.
+- **Change under test**: D135's hand-written `encryption.send_to`
+  entries in the four schema snapshots.
+- **What failed**: every snapshot, with every object's keys in sorted
+  order where the pinned files keep declaration order.
+- **Cause**: with `-p` the package's features are resolved alone, and
+  the feature of `serde_json` that keeps insertion order, which another
+  workspace member turns on, is off. CI's test job builds the whole
+  workspace.
+- **Bug**: none.
+- **Follow-up**: run the test with `--workspace` and a package filter.
+- **Model**: `claude-opus-5-5`, in Claude Code.

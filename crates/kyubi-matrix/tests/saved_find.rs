@@ -144,6 +144,7 @@ async fn start(
         detect_environment: true,
         backup_download: BackupDownload::Once,
         receive_from: ReceiveFrom::CrossSignedOrLegacy,
+        send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
         threading: Threading::Off,
         versions: Versions::Discover,
     })

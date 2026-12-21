@@ -48,6 +48,7 @@ fn message(key: u64) -> TimelineRow {
             shield: Shield::None,
             html: None,
             caption_html: None,
+            utd: None,
         })),
         fallback: None,
         poll: None,

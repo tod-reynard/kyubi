@@ -312,6 +312,7 @@ fn the_rows_carry_pool_marks_and_page_through_the_watch(cx: &mut TestAppContext)
     pooled.pool = Some(RowPool::Shown {
         by: acct,
         room: RoomKey(1),
+        shield: kyubi_matrix::account::rows::Shield::None,
     });
     let mut hidden = message_row(52, false);
     hidden.content = RowContent::Undecryptable;

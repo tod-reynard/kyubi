@@ -4290,13 +4290,16 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   timeline panel's sync state is `.sync`, the navigator's, for the
   account it browses, `.sync` too, and a pending or failed row's send
   state `.row.<k>.send` (a thread panel's rows too, since 2026-12-13).
-  Since 2026-12-07 (M6 R11-C) the divider after child `<c>` (from 0) of
-  a split is `kyubi.split.<i>.<g>.divider.<c>`, with `<i>` and `<g>` the
-  split's `NodeId` index and generation, as the snapshot names the
-  split. The start panel's accounts button is
-  `kyubi.panel.start.<p>.accounts` (2026-12-07). Since 2026-12-16 the
-  window bar has `kyubi.bar.palette` and `kyubi.bar.dock.<region>`, a
-  tab's close button `kyubi.tab.<p>.close`, the navigator's filter
+  Since 2026-12-21 a row with a shield has it as a `Status`
+  `.row.<k>.shield`, before its time
+  ([D135](architecture.md#decision-records)). Since 2026-12-07 (M6
+  R11-C) the divider after child `<c>` (from 0) of a split is
+  `kyubi.split.<i>.<g>.divider.<c>`, with `<i>` and `<g>` the split's
+  `NodeId` index and generation, as the snapshot names the split. The
+  start panel's accounts button is `kyubi.panel.start.<p>.accounts`
+  (2026-12-07). Since 2026-12-16 the window bar has `kyubi.bar.palette`
+  and `kyubi.bar.dock.<region>`, a tab's close button
+  `kyubi.tab.<p>.close`, the navigator's filter
   `kyubi.panel.navigator.<p>.filter` and buttons `.accounts` and
   `.reveal`, and a room that stands under a subspace
   `.entry.<k>.under.<s>`, with `<s>` the subspace's key, since it may

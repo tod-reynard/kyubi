@@ -268,6 +268,7 @@ fn a_reaction_to_a_pooled_message_asks_first(cx: &mut TestAppContext) {
         row.pool = Some(RowPool::Shown {
             by: AcctId::new_random(),
             room: RoomKey(1),
+            shield: kyubi_matrix::account::rows::Shield::None,
         });
         row.reactions.push(Reaction {
             key: "x".to_owned(),

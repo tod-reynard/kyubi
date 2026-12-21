@@ -386,6 +386,7 @@ impl Account {
             detect_environment: true,
             backup_download: BackupDownload::Once,
             receive_from: ReceiveFrom::CrossSignedOrLegacy,
+            send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
             threading: kyubi_matrix::account::Threading::Off,
             versions: kyubi_matrix::account::Versions::Discover,
         };

@@ -5701,7 +5701,11 @@ document in brackets at the end of an entry is the one that raised it.
   fetched, as `m.room_key` already defers its check? Or should the
   invitee fetch an inviter's identity when an invite arrives and keep
   the event until it can check it? Until then the invite dialog cannot
-  promise history. [accounts-and-crypto.md, Route 1]
+  promise history. *Since D135 (2026-12-21)* `encryption.receive_from`
+  defaults to `any-device`, under which the check above lets the bundle
+  in (read in `olm/account.rs`, not tested); the question stands for an
+  account set to `cross-signed-or-legacy` or `cross-signed`.
+  [accounts-and-crypto.md, Route 1]
 
 - **Q124. A verification request in a new DM room.**
   `UserIdentity::request_verification` sends its request into the DM

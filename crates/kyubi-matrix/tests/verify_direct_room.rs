@@ -70,6 +70,7 @@ async fn alice(server: &MatrixMockServer) -> (Client, SessionWriter, std::path::
         detect_environment: true,
         backup_download: kyubi_matrix::account::BackupDownload::Once,
         receive_from: kyubi_matrix::account::ReceiveFrom::CrossSignedOrLegacy,
+        send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
         threading: kyubi_matrix::account::Threading::Off,
         versions: kyubi_matrix::account::Versions::Discover,
     };

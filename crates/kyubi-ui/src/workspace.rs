@@ -139,6 +139,7 @@ mod thread_rows;
 mod threads;
 mod timeline_list;
 mod timeline_view;
+mod trust_mark;
 mod verification;
 pub use verification::{FlowSnap, VerificationSnap};
 #[cfg(test)]

@@ -35,7 +35,9 @@ use super::head_line::{self, HeadText};
 use super::id_draw;
 use super::identity::Element;
 use super::navigator_view::{id_text, id_tip, tip};
-use super::{DrawnRows, Workspace, labels, row_actions, send_as, send_status, thread_rows};
+use super::{
+    DrawnRows, Workspace, labels, row_actions, send_as, send_status, thread_rows, trust_mark,
+};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, Reader, Text, composer};
 use crate::actions;
@@ -1052,7 +1054,7 @@ impl Workspace {
                     true,
                 ),
                 (RowContent::Undecryptable, _) => {
-                    (Text::from(row_actions::UNDECRYPTABLE_TEXT.to_owned()), true)
+                    (Text::from(row_actions::undecryptable_text(r)), true)
                 }
                 _ => return empty(),
             };
@@ -1290,6 +1292,12 @@ impl Workspace {
             select,
         } = frame;
         let key = r.key.0;
+        // D135: every panel's row label ends with the shield's words, as
+        // its own node says them.
+        let label = match trust_mark::of(r) {
+            Some((_, words)) => format!("{label}, warning: {words}"),
+            None => label,
+        };
         // Drawn as selected only while the panel's list holds the keys.
         let marked = selected && shown;
         // D125: every text of the head stands at the head's top and is
@@ -1324,6 +1332,8 @@ impl Workspace {
                     .items_start()
                     .gap_x(px(8.))
                     .debug_selector(|| format!("row-{p}-{key}-marks"))
+                    // D135: the SDK's shield, before the time.
+                    .children(trust_mark::element(view, p, r, t))
                     .children(r.time.and_then(labels::clock).map(|time| {
                         let (_, _, size) = HeadText::Time.face();
                         mark(time, "time")

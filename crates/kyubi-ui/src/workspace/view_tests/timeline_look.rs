@@ -636,6 +636,65 @@ fn a_row_head_paints_one_baseline_row_with_the_time_at_its_right_edge(cx: &mut T
     cx.update(|window, _| window.set_rem_size(px(16.)));
 }
 
+/// D135: a row the SDK gives a red or a grey shield draws it before its
+/// time, on the head's line, a row another account decrypted draws that
+/// account's, and a row without one draws none.
+#[gpui::test]
+fn a_shield_stands_before_the_time_of_a_row_that_has_one(cx: &mut TestAppContext) {
+    use kyubi_matrix::account::rows::{RowSource, Shield};
+    let source = |shield| {
+        Some(Arc::new(RowSource {
+            original: Some(Arc::from(r#"{"type":"m.room.message"}"#)),
+            latest_edit: None,
+            encrypted: true,
+            shield,
+            html: None,
+            caption_html: None,
+            utd: None,
+        }))
+    };
+    let mut red = sent_by(1, Some("Carol"), "@carol:example.org");
+    red.time = Some(1_766_000_000_000);
+    red.source = source(Shield::Red("unsigned device"));
+    let mut grey = sent_by(2, Some("Dan"), "@dan:example.org");
+    grey.time = Some(1_766_000_000_000);
+    grey.source = source(Shield::Grey("authenticity not guaranteed"));
+    let mut none = sent_by(3, Some("Erin"), "@erin:example.org");
+    none.time = Some(1_766_000_000_000);
+    none.source = source(Shield::None);
+    // A row another account decrypted has no source of this account's
+    // own: its shield is the decrypting account's view.
+    let mut pooled = sent_by(4, Some("Fay"), "@fay:example.org");
+    pooled.time = Some(1_766_000_000_000);
+    pooled.pool = Some(kyubi_matrix::account::rows::RowPool::Shown {
+        by: AcctId::new_random(),
+        room: RoomKey(1),
+        shield: Shield::Red("unsigned device"),
+    });
+    let (_workspace, cx, panel) = shown(cx, vec![red, grey, none, pooled]);
+    for key in [1, 2, 4] {
+        let shield = head_part(cx, panel, key, "shield").expect("the shield is drawn");
+        let time = head_part(cx, panel, key, "time").expect("the time is drawn");
+        let marks = head_part(cx, panel, key, "marks").expect("the marks are drawn");
+        assert!(
+            shield.right() <= time.left(),
+            "row {key}'s shield {shield:?} stands before its time {time:?}"
+        );
+        assert!(
+            (f32::from(marks.left()) - f32::from(shield.left())).abs() <= SNAP,
+            "row {key}'s shield {shield:?} leads its marks {marks:?}"
+        );
+        assert!(
+            shield.top() < time.bottom() && time.top() < shield.bottom(),
+            "row {key}'s shield {shield:?} is on its time's line {time:?}"
+        );
+    }
+    assert!(
+        head_part(cx, panel, 3, "shield").is_none(),
+        "a row without a shield draws none"
+    );
+}
+
 /// Bug B86: the user ID follows the display name at one gap, the same for
 /// a name of 1, 2, 10 or 40 characters in a wide panel, and every name
 /// starts at the same place. A name narrower than the name's least width

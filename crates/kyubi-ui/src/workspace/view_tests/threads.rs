@@ -678,6 +678,7 @@ fn pooled_root(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
         root.pool = by.map(|by| RowPool::Shown {
             by,
             room: RoomKey(1),
+            shield: kyubi_matrix::account::rows::Shield::None,
         });
         root.thread = Some(RowThread::Root(Arc::new(RootSummary {
             thread: ThreadKey(7),

@@ -182,16 +182,16 @@ expression: s
       "enumDescriptions": [
         "Only devices their owner has signed with their cross-signing\nidentity.",
         "Cross-signed devices, and also messages from sessions older than the\nrecord of which device sent them.",
-        "Any device."
+        "Any device. A message from a device its owner has not signed is\nshown with a warning shield before its time (D135)."
       ],
       "markdownEnumDescriptions": [
         "Only devices their owner has signed with their cross-signing\nidentity.",
         "Cross-signed devices, and also messages from sessions older than the\nrecord of which device sent them.",
-        "Any device."
+        "Any device. A message from a device its owner has not signed is\nshown with a warning shield before its time (D135)."
       ],
       "title": "Receive from",
       "markdownDescription": "Which devices this account decrypts messages from: only cross-signed\nones, those and sessions older than the record of the sending device,\nor any device. It also decides which messages another account of this\nprofile decrypts for this one are shown. A narrower scope can make it\nstricter, never looser. Read when the account starts, so a change\napplies to accounts added or started after it.",
-      "default": "cross-signed-or-legacy",
+      "default": "any-device",
       "x-kyubi-max-scope": "account",
       "x-kyubi-merge": "tighten-only",
       "x-kyubi-sync": "never",
@@ -203,6 +203,41 @@ expression: s
           "cross-signed",
           "cross-signed-or-legacy",
           "any-device"
+        ]
+      }
+    },
+    "encryption.send_to": {
+      "description": "Which devices this account shares its room keys with when it sends\nan encrypted message, and the history it shares when it invites\nsomeone: only verified ones, cross-signed ones, or every device. A\ndevice left out cannot read what this account sends. A narrower scope\ncan make it stricter, never looser. Read when the account starts, so a\nchange applies to accounts added or started after it.",
+      "type": "string",
+      "enum": [
+        "verified-devices",
+        "cross-signed-devices",
+        "all-devices"
+      ],
+      "enumDescriptions": [
+        "Only devices you have verified, or whose owner you have verified and\nwho signed them.",
+        "Devices their owner has signed with their cross-signing identity.\nUsers without such an identity cannot read what you send.",
+        "Every device of every member, signed or not."
+      ],
+      "markdownEnumDescriptions": [
+        "Only devices you have verified, or whose owner you have verified and\nwho signed them.",
+        "Devices their owner has signed with their cross-signing identity.\nUsers without such an identity cannot read what you send.",
+        "Every device of every member, signed or not."
+      ],
+      "title": "Send to",
+      "markdownDescription": "Which devices this account shares its room keys with when it sends\nan encrypted message, and the history it shares when it invites\nsomeone: only verified ones, cross-signed ones, or every device. A\ndevice left out cannot read what this account sends. A narrower scope\ncan make it stricter, never looser. Read when the account starts, so a\nchange applies to accounts added or started after it.",
+      "default": "cross-signed-devices",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "tighten-only",
+      "x-kyubi-sync": "never",
+      "x-kyubi-tags": [
+        "security"
+      ],
+      "x-kyubi-safe-order": {
+        "safest-first": [
+          "verified-devices",
+          "cross-signed-devices",
+          "all-devices"
         ]
       }
     },
@@ -897,16 +932,16 @@ expression: s
           "enumDescriptions": [
             "Only devices their owner has signed with their cross-signing\nidentity.",
             "Cross-signed devices, and also messages from sessions older than the\nrecord of which device sent them.",
-            "Any device."
+            "Any device. A message from a device its owner has not signed is\nshown with a warning shield before its time (D135)."
           ],
           "markdownEnumDescriptions": [
             "Only devices their owner has signed with their cross-signing\nidentity.",
             "Cross-signed devices, and also messages from sessions older than the\nrecord of which device sent them.",
-            "Any device."
+            "Any device. A message from a device its owner has not signed is\nshown with a warning shield before its time (D135)."
           ],
           "title": "Receive from",
           "markdownDescription": "Which devices this account decrypts messages from: only cross-signed\nones, those and sessions older than the record of the sending device,\nor any device. It also decides which messages another account of this\nprofile decrypts for this one are shown. A narrower scope can make it\nstricter, never looser. Read when the account starts, so a change\napplies to accounts added or started after it.",
-          "default": "cross-signed-or-legacy",
+          "default": "any-device",
           "x-kyubi-max-scope": "account",
           "x-kyubi-merge": "tighten-only",
           "x-kyubi-sync": "never",
@@ -918,6 +953,41 @@ expression: s
               "cross-signed",
               "cross-signed-or-legacy",
               "any-device"
+            ]
+          }
+        },
+        "send_to": {
+          "description": "Which devices this account shares its room keys with when it sends\nan encrypted message, and the history it shares when it invites\nsomeone: only verified ones, cross-signed ones, or every device. A\ndevice left out cannot read what this account sends. A narrower scope\ncan make it stricter, never looser. Read when the account starts, so a\nchange applies to accounts added or started after it.",
+          "type": "string",
+          "enum": [
+            "verified-devices",
+            "cross-signed-devices",
+            "all-devices"
+          ],
+          "enumDescriptions": [
+            "Only devices you have verified, or whose owner you have verified and\nwho signed them.",
+            "Devices their owner has signed with their cross-signing identity.\nUsers without such an identity cannot read what you send.",
+            "Every device of every member, signed or not."
+          ],
+          "markdownEnumDescriptions": [
+            "Only devices you have verified, or whose owner you have verified and\nwho signed them.",
+            "Devices their owner has signed with their cross-signing identity.\nUsers without such an identity cannot read what you send.",
+            "Every device of every member, signed or not."
+          ],
+          "title": "Send to",
+          "markdownDescription": "Which devices this account shares its room keys with when it sends\nan encrypted message, and the history it shares when it invites\nsomeone: only verified ones, cross-signed ones, or every device. A\ndevice left out cannot read what this account sends. A narrower scope\ncan make it stricter, never looser. Read when the account starts, so a\nchange applies to accounts added or started after it.",
+          "default": "cross-signed-devices",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "tighten-only",
+          "x-kyubi-sync": "never",
+          "x-kyubi-tags": [
+            "security"
+          ],
+          "x-kyubi-safe-order": {
+            "safest-first": [
+              "verified-devices",
+              "cross-signed-devices",
+              "all-devices"
             ]
           }
         }
