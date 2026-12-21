@@ -573,8 +573,8 @@ fn painted_row(panel: u64, key: u64, what: &str) -> f32 {
 /// row, for a named sender and one without a display name, at scale
 /// factors 1, 1.25, 1.5 and 2, at four text sizes and in a wide panel and
 /// a narrow one. Rows are whole device pixels and compared exactly: a text
-/// one pixel off fails. The time and the marks after it stand at the
-/// head's right edge, after the sender line.
+/// one pixel off fails. The notes and the time after them stand at the
+/// head's right edge, after the sender line, the time last (D138).
 #[gpui::test]
 fn a_row_head_paints_one_baseline_row_with_the_time_at_its_right_edge(cx: &mut TestAppContext) {
     let mut named = sent_by(1, Some("Carol"), "@carol:example.org");
@@ -584,10 +584,7 @@ fn a_row_head_paints_one_baseline_row_with_the_time_at_its_right_edge(cx: &mut T
     alone.time = Some(1_766_000_000_000);
     let (_workspace, cx, panel) = shown(cx, vec![named, alone]);
     let texts: [(u64, &[&str]); 2] = [
-        (
-            1,
-            &["name", "user-id-local", "user-id-server", "time", "edited"],
-        ),
+        (1, &["name", "user-id-local", "user-id-server", "time"]),
         (2, &["user-id-local", "user-id-server", "time"]),
     ];
     for scale in [1., 1.25, 1.5, 2.] {
@@ -621,8 +618,8 @@ fn a_row_head_paints_one_baseline_row_with_the_time_at_its_right_edge(cx: &mut T
                         "{case}, row {key}'s marks {marks:?} end at the head's edge {head:?}"
                     );
                     assert!(
-                        (f32::from(marks.left()) - f32::from(time.left())).abs() <= SNAP,
-                        "{case}, row {key}'s time {time:?} leads its marks {marks:?}"
+                        (f32::from(marks.right()) - f32::from(time.right())).abs() <= SNAP,
+                        "{case}, row {key}'s time {time:?} ends its marks {marks:?}"
                     );
                     assert!(
                         time.left() > line.right(),

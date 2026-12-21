@@ -2607,6 +2607,43 @@ Backfilled on 2026-12-19 (issue 2).
   `id_words` among the code Kani does not cover, with why.
 - **Model**: `claude-opus-5-5`, in Claude Code.
 
+### 2026-12-21, the end-to-end test of SAS with a peer device timed out once, unknown
+
+- **Check**: the end-to-end test
+  `e2ee::sas_verification_between_a_peer_device_and_kyubi_ends_trusted`,
+  in the `e2e` job 156837694474 of landing run 50819309863 on Linux.
+- **Change under test**: `f161ee0d4`, D130's identifier escapes and
+  whole-identifier wrapping in `kyubi-ui`, which no end-to-end test of
+  verification reaches.
+- **What failed**: the test timed out "waiting for the incoming
+  request": kyubi's side never saw the peer device's verification
+  request.
+- **Cause**: not found. Landed again unchanged, as AGENTS.md allows once
+  for a test the change cannot reach, the same test passed
+  (`ec4b654b8`).
+- **Bug**: none known.
+- **Follow-up**: the [TODO.md](../TODO.md) item on this test's timeout.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, clippy of a row's notes, slip
+
+- **Check**: clippy in `check` run 50839514738 at `602918671`, and the
+  build of on-ci run 50839549590 (`kyubi-ui` tests), which never reached
+  a test.
+- **Change under test**: D138's row notes as icons and the time last, in
+  `kyubi-ui`.
+- **What failed**: four warnings, denied: an `unused_qualifications` on
+  `gpui::Context` in `row_notes.rs`, and in its view tests
+  `unnecessary_wraps` on a fixture returning `Option`, `type_complexity`
+  on the expected notes' table and `map_unwrap_or`.
+- **Cause**: the code was written without a local clippy run (D93), and
+  the pedantic lints that recur were not scanned for before the push.
+- **Bug**: none.
+- **Follow-up**: `Context` is imported, the fixture returns the source,
+  the table's element has a type alias and the fold is `map_or_default`;
+  the next push's `check` reads them.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
 ### 2026-12-21, cargo deny on matrix-sdk 0.20.0, upstream
 
 - **Check**: `cargo deny` (the `deny` recipe) in the clippy job

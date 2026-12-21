@@ -1917,6 +1917,10 @@ mod composer;
 /// (`view_tests/timeline_look.rs`).
 mod timeline_look;
 
+/// A timeline row's notes as icons before its time, the time last in
+/// every row kind (D138) (`view_tests/row_notes.rs`).
+mod row_notes;
+
 /// The rows on screen as the timeline's list drew them, and when the
 /// panels step the paging watch (`view_tests/paging.rs`).
 mod paging;

@@ -36,9 +36,7 @@ use super::id_draw;
 use super::id_words::id_halves;
 use super::identity::Element;
 use super::navigator_view::{id_tip, id_wrap, tip};
-use super::{
-    DrawnRows, Workspace, labels, row_actions, send_as, send_status, thread_rows, trust_mark,
-};
+use super::{DrawnRows, Workspace, labels, row_actions, send_as, thread_rows, trust_mark};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, Reader, Text, composer};
 use crate::actions;
@@ -1302,20 +1300,9 @@ impl Workspace {
         let marked = selected && shown;
         // D125: every text of the head stands at the head's top and is
         // painted with its baseline on one device pixel row; the sender
-        // line takes the free space, and the time and the marks stand at
-        // the right edge.
+        // line takes the free space, and the notes and the time stand at
+        // the right edge (D138).
         let baseline = self.head_baseline.below_top();
-        let mark = |text: String, what: &'static str| {
-            div()
-                .flex_none()
-                .text_size(scaled(HeadText::Mark.face().2))
-                .text_color(t.text_muted)
-                .child(head_line::on_baseline(
-                    StyledText::new(text),
-                    baseline,
-                    move || format!("row-{p}-{key}-{what}"),
-                ))
-        };
         let head = div()
             .flex()
             .flex_row()
@@ -1332,34 +1319,27 @@ impl Workspace {
                     .items_start()
                     .gap_x(px(8.))
                     .debug_selector(|| format!("row-{p}-{key}-marks"))
-                    // D135: the SDK's shield, before the time.
-                    .children(trust_mark::element(view, p, r, t))
+                    // D138: the row's notes as icons, and the time last, so
+                    // every row's time ends at the head's right edge.
+                    .children(
+                        self.row_notes(Reader::Eye, r)
+                            .iter()
+                            .map(|note| note.element(view, p, key, t)),
+                    )
                     .children(r.time.and_then(labels::clock).map(|time| {
                         let (_, _, size) = HeadText::Time.face();
-                        mark(time, "time")
+                        div()
+                            .flex_none()
                             .font_family(MONO)
                             .text_size(scaled(size))
-                            .debug_selector(|| format!("row-{p}-{key}-time"))
-                    }))
-                    .when(r.edited, |d| d.child(mark("edited".to_owned(), "edited")))
-                    .when(r.pinned, |d| {
-                        d.child(
-                            mark("pinned".to_owned(), "pinned")
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(4.))
-                                .child(icon(Icon::Pin, 10.).text_color(t.text_muted)),
-                        )
-                    })
-                    .children(self.pool_badge(Reader::Eye, r).map(|badge| {
-                        mark(badge, "badge")
-                            .id(SharedString::from(format!("badge-{p}-{key}")))
-                            .role(Role::Status)
-                            .aria_label(self.pool_badge(Reader::Tree, r).unwrap_or_default())
-                            .accessibility_id(format!("kyubi.panel.{view}.{p}.row.{key}.badge"))
-                    }))
-                    .children(send_status(view, p, r, t, baseline)),
+                            .text_color(t.text_muted)
+                            .child(head_line::on_baseline(
+                                StyledText::new(time),
+                                baseline,
+                                move || format!("row-{p}-{key}-time"),
+                            ))
+                            .debug_selector(move || format!("row-{p}-{key}-time"))
+                    })),
             );
         // One edge at most: the selection's says where the keys act, so it
         // goes before a mention's.

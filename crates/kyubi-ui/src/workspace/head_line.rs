@@ -43,16 +43,13 @@ pub(crate) enum HeadText {
     Id,
     /// The user ID of a sender without a display name, in the name's place.
     IdAlone,
-    /// The time the message was sent.
+    /// The time the message was sent, the head's last text (D138).
     Time,
-    /// A mark after the time: edited, pinned, the pool badge, the send
-    /// state.
-    Mark,
 }
 
 impl HeadText {
     /// Every text of a row's head.
-    pub(crate) const ALL: [Self; 5] = [Self::Name, Self::Id, Self::IdAlone, Self::Time, Self::Mark];
+    pub(crate) const ALL: [Self; 4] = [Self::Name, Self::Id, Self::IdAlone, Self::Time];
 
     /// The face, weight and size, in design pixels, the text is drawn in.
     pub(crate) const fn face(self) -> (&'static str, FontWeight, f32) {
@@ -61,7 +58,6 @@ impl HeadText {
             Self::Id => (MONO, FontWeight::NORMAL, 10.),
             Self::IdAlone => (MONO, FontWeight::SEMIBOLD, 12.),
             Self::Time => (MONO, FontWeight::NORMAL, 10.5),
-            Self::Mark => (SANS, FontWeight::NORMAL, 11.),
         }
     }
 }

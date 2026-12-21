@@ -3935,7 +3935,7 @@ code point, rather than `\u{..}` or punycode, because it is the notation
 Unicode's own charts use and needs no knowledge of a programming
 language to read.
 
-### D125. A timeline row's head stands on one baseline, with the time at its right edge (accepted; how the texts reach the baseline superseded by D126)
+### D125. A timeline row's head stands on one baseline, with the time at its right edge (accepted; how the texts reach the baseline superseded by D126; the marks after the time superseded by D138)
 
 The owner reported two bugs and asked for a change on 2026-12-20. This
 supersedes D123's widths for the sender line; the rest of D123 stands.
@@ -4423,3 +4423,54 @@ the crates.io line falls behind what kyubi needs, a pinned git revision
 is the fallback and needs its own record (Q4). gpui-component 1.1.0
 (2026-12-21) passes the workspace's seven-day publish-age cooldown on
 2026-12-28 and is then an ordinary bump.
+
+### D138. A row's notes are icons before its time, and the time comes last (accepted)
+
+The owner asked on 2026-12-21 that the time always come last in a row's
+head, at its right edge, in the same column as every other row's time: a
+row the key pool decrypted drew "Decrypted with keys from your account
+…" after its time, so that row's time stood to the left of the others'.
+The owner also asked that a row's notes become symbolic icons with
+tooltips. This supersedes D125's order of the marks after the time; the
+rest of D125, D126's placement and D135's shield stand.
+
+- **The time comes last.** Every row kind a panel draws through the row
+  frame (messages, undecryptable rows, rows the key pool hides, rows a
+  module or the generic fallback draws, in timeline, thread and event
+  panels) ends its head with the time, flush right, so every time ends
+  in one column. The notes stand before it.
+- **Notes are icons.** In the head's order: the SDK's shield (D135),
+  edited (a pencil), pinned (a pin), the key pool's (a key, D46), and a
+  local echo's send state (a clock while it is sent, a warning triangle
+  when it was not). Each is an 11-pixel icon on the head's line, a
+  `Status` node of its own (`.row.<k>.shield`, `.edited`, `.pinned`,
+  `.badge`, `.send`), labelled with its kind in words that hold no
+  identifier ("decrypted with another account's keys" for the key
+  pool's). Its tooltip gives the note's whole text; the key pool's names
+  the decrypting account by its drawn name, a user ID in the monospace
+  face, escaped and with its escaped characters named (D123, D124,
+  D130). The pencil, key and clock are new contributor-drawn icons in
+  the set's style (`crates/kyubi-ui/assets/icons`, GPL-3.0-or-later, as
+  their SPDX headers say).
+- **Security notes keep their colour.** A red shield is drawn in the
+  danger colour, as D135 has it, and the key pool's key in the warning
+  colour, as the mockup's badge was, so a row another account decrypted
+  is seen at a glance though its note is now an icon. Every other note
+  is muted.
+- **A named action says them.** `timeline::ShowRowNotes` (`g n` in the
+  `kyubi` and vim-like presets, the palette in every preset, and
+  `kyubi-ctl do`) puts the selected row's notes, in order, in the status
+  line, naming the decrypting account by its label, as the accessibility
+  tree reads it (D25).
+- **Checked by geometry.** View tests read where each part was laid out:
+  in nine row kinds, at a wide and a narrow width, the time ends the
+  head and every time ends in one column, and each note stands before it
+  on its line; each note kind is drawn as its icon, with its tooltip
+  text; and neither the snapshot nor the status line holds the
+  decrypting account's user ID.
+
+Reason: the owner's request. A time that moves with the notes cannot be
+read down a column, and text notes after it pushed it left by their
+length. Icons keep the head one line in a narrow panel. The key's
+warning colour stands in for the visibility the badge's words had, since
+D46 makes acting on such a row ask first.

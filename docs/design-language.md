@@ -108,17 +108,21 @@ have a radius of 5, accounts' avatars 7, overlays 8.
   edge.
 - A **message** is its sender's avatar, name and user ID, with the time
   at the row's right edge, over its text; all of them stand on one
-  baseline, the same device pixel row (D125, D126). The user ID is muted
-  and smaller, in the monospace face, and is cut only when the row has
-  no room for it: the name gives way first, and the ID's localpart
-  before its server part (D123, D125). A character outside printable
-  ASCII in it (a control, DEL, or one above U+007F) is drawn as `U+` and
-  its code point on a tint, and a tooltip names each such character by
-  its Unicode name (D124, D130). Text that holds an identifier wraps
-  between words only: the identifier moves to the next line whole
-  (D130). A sender who set no display name has the ID alone, in their
-  colour. A person is round where a room or space is square, and has one
-  colour everywhere
+  baseline, the same device pixel row (D125, D126). The time comes last,
+  so every row's time ends in one column; the row's notes (its shield,
+  edited, pinned, the key pool's, its send state) stand before it as
+  small muted icons with their words in a tooltip, the red shield in the
+  danger colour and the key pool's key in the warning colour (D138). The
+  user ID is muted and smaller, in the monospace face, and is cut only
+  when the row has no room for it: the name gives way first, and the
+  ID's localpart before its server part (D123, D125). A character
+  outside printable ASCII in it (a control, DEL, or one above U+007F) is
+  drawn as `U+` and its code point on a tint, and a tooltip names each
+  such character by its Unicode name (D124, D130). Text that holds an
+  identifier wraps between words only: the identifier moves to the next
+  line whole (D130). A sender who set no display name has the ID alone,
+  in their colour. A person is round where a room or space is square,
+  and has one colour everywhere
   ([Hashed colours](ui-and-keyboard.md#hashed-colours)); a room or space
   without an avatar takes its colour from the same palette (D106). Rows
   use the panel's whole width ([D104](architecture.md#decision-records);

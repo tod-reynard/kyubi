@@ -2172,6 +2172,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `>` / `@` | quote into the composer / mention the sender in the composer | yes |
 | `u` | show the sender in the members view | yes |
 | `g s` | view the event source (JSON) | yes |
+| `g n` | say the event's notes in the status line: its shield, edited, pinned, the key pool's and its send state, as the icons before its time show them (`timeline::ShowRowNotes`, D138) | yes |
 | `g h` | reveal the message's spoilers, or mask them again (`timeline::ToggleSpoilers`; also a click on the masked text) | yes |
 | `g r` | select the root of the thread this reply is in, where replies show inline; a root not loaded opens in an event panel (D68) (`timeline::SelectThreadRoot`) | yes |
 | `space p p` / `space p u` | pin the event / unpin it, or the pinned list's selected entry (`pins::Pin` / `pins::Unpin`; pins module, only where the user may send `m.room.pinned_events`) | yes |
@@ -2218,12 +2219,12 @@ the panel's context adds `confirming`, and `enter`
 `escape` (`pooled_row::Cancel`) answer, in
 `Timeline && confirming && !Input`. The confirmation is the panel's
 `AlertDialog` (`kyubi.panel.timeline.<p>.confirm`), the shared-key badge
-a `Status` under its row (`kyubi.panel.timeline.<p>.row.<k>.badge`), and
-the reply target a `Status` above the composer
-(`kyubi.panel.timeline.<p>.reply`); `escape` in the composer cancels a
-pending reply before it leaves. *Built (2026-12-05):* a message, reply
-or reaction the account's actor answers with "confirm first"
-(`composer.confirm_send`,
+a `Status` under its row (`kyubi.panel.timeline.<p>.row.<k>.badge`,
+since D138 a key icon before the row's time), and the reply target a
+`Status` above the composer (`kyubi.panel.timeline.<p>.reply`); `escape`
+in the composer cancels a pending reply before it leaves.
+*Built (2026-12-05):* a message, reply or reaction the account's actor
+answers with "confirm first" (`composer.confirm_send`,
 [accounts-and-crypto.md](accounts-and-crypto.md#never-sending-from-the-wrong-account))
 waits in the panel, which adds `send_confirming` to its context and
 takes focus from the composer; the `AlertDialog`
@@ -4312,14 +4313,18 @@ so `kyubi-ui` holds it to these rules as well as the ones above:
   state `.row.<k>.send` (a thread panel's rows too, since 2026-12-13).
   Since 2026-12-21 a row with a shield has it as a `Status`
   `.row.<k>.shield`, before its time
-  ([D135](architecture.md#decision-records)). Since 2026-12-07 (M6
-  R11-C) the divider after child `<c>` (from 0) of a split is
-  `kyubi.split.<i>.<g>.divider.<c>`, with `<i>` and `<g>` the split's
-  `NodeId` index and generation, as the snapshot names the split. The
-  start panel's accounts button is `kyubi.panel.start.<p>.accounts`
-  (2026-12-07). Since 2026-12-16 the window bar has `kyubi.bar.palette`
-  and `kyubi.bar.dock.<region>`, a tab's close button
-  `kyubi.tab.<p>.close`, the navigator's filter
+  ([D135](architecture.md#decision-records)). Since D138 (2026-12-21)
+  every note of a row's head is an icon before its time, which comes
+  last: the shield, `.row.<k>.edited`, `.row.<k>.pinned`, the key pool's
+  `.row.<k>.badge` and the send state `.row.<k>.send`, each a `Status`
+  labelled with its kind and no identifier, its whole text in its
+  tooltip. Since 2026-12-07 (M6 R11-C) the divider after child `<c>`
+  (from 0) of a split is `kyubi.split.<i>.<g>.divider.<c>`, with `<i>`
+  and `<g>` the split's `NodeId` index and generation, as the snapshot
+  names the split. The start panel's accounts button is
+  `kyubi.panel.start.<p>.accounts` (2026-12-07). Since 2026-12-16 the
+  window bar has `kyubi.bar.palette` and `kyubi.bar.dock.<region>`, a
+  tab's close button `kyubi.tab.<p>.close`, the navigator's filter
   `kyubi.panel.navigator.<p>.filter` and buttons `.accounts` and
   `.reveal`, and a room that stands under a subspace
   `.entry.<k>.under.<s>`, with `<s>` the subspace's key, since it may

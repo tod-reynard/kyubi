@@ -274,7 +274,7 @@ impl Workspace {
 
     /// The focused timeline's selected row, or none, with the reason in the
     /// status line.
-    fn chosen_row(&mut self, cx: &mut Context<'_, Self>) -> Option<TimelineRow> {
+    pub(super) fn chosen_row(&mut self, cx: &mut Context<'_, Self>) -> Option<TimelineRow> {
         let row = self.focused_timeline().and_then(|(panel, account, room)| {
             let selected = self.timeline_ui.get(&panel)?.selected?;
             self.accounts

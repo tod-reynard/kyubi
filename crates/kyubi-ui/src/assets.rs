@@ -108,6 +108,12 @@ icons! {
     Source => "source",
     /// A pin.
     Pin => "pin",
+    /// A key: a row decrypted with another account's keys (D46, D138).
+    Key => "key",
+    /// A pencil: an edited message (D138).
+    Pencil => "pencil",
+    /// A clock face: a message being sent (D138).
+    Clock => "clock",
     /// A crosshair: reveal the focused room.
     Crosshair => "crosshair",
     /// A plus sign.

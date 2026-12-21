@@ -1539,7 +1539,8 @@ the shield and never replace it
 *Built (2026-12-21, [D135][dr]), non-strict only.* `kyubi-matrix` reads
 `get_shield(false)` into `RowSource::shield` (`rows::Shield`, red or
 grey with the code's name), and a timeline or thread panel's row head
-draws it before the time (`kyubi-ui`'s `workspace/trust_mark.rs`): a
+draws it first among the row's notes, before the time (`kyubi-ui`'s
+`workspace/trust_mark.rs` and, since D138, `workspace/row_notes.rs`): a
 shield-warning icon, red in the theme's danger colour or grey in the
 muted text colour, with words for the code in its tooltip and in a
 `Status` node `kyubi.panel.<view>.<p>.row.<k>.shield` whose label is
@@ -1995,7 +1996,10 @@ the own read is accepted at all is Q379.
 
 - **The shared-key badge.** The row shows the decrypted content with a
   badge: "Decrypted with keys from your account ‹label›", with that
-  account's marker. It never looks like R's own decryption.
+  account's marker. It never looks like R's own decryption. Since D138
+  (2026-12-21) the badge is a key icon before the row's time, in the
+  warning colour, with those words in its tooltip
+  ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)).
 - **The shield is the decrypting account's view.** kyubi computes the
   shield from the `EncryptionInfo` of C's result with
   `VerificationState::to_shield_state_strict` or `_lax`
