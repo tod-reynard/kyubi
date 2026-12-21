@@ -450,7 +450,7 @@ in the composed filter, because matrix-sdk-ui's `default_event_filter`
 drops unknown message-like types
 ([features-and-mscs.md](features-and-mscs.md)).
 
-### D11. Accounts must not be linked by timing (proposed)
+### D11. Accounts must not be linked by timing (proposed; a broadcast's sends excepted by D132 on 2026-12-21)
 
 Accounts start syncing after independent random delays. Receipts and
 typing notices go only from the focused panel's account. No user action
@@ -4119,3 +4119,61 @@ about 10 of 16 px inside a rimmed tile, so below 32 px it is an orange
 smudge. The owner preferred separate strokes, which recall Claude's
 mark, to a white-tipped version and to a swirl with pointed tails, and
 asked for more fur than even strokes.
+
+### D132. Sending one message to several rooms (accepted)
+
+The owner asked on 2026-12-21 for a way to send one message to several
+rooms at once, chosen by the workspace's relations or across all rooms,
+asking before sending through more than one account, and answered
+[Q402 to Q410](open-questions.md#for-the-user) the same day. The design
+is [plans/multi-room-send.md](plans/multi-room-send.md); nothing is
+built.
+
+- **`/broadcast` and a picker.** `/broadcast <text>` (Q402), or
+  `broadcast::Open` on `secondary-shift-enter` from a composer, opens an
+  overlay whose tree holds the window's relations (this tab group, what
+  is shown, everything open) and each account of the profile with its
+  spaces, subspaces, rooms outside spaces, direct messages, and the
+  threads open in a panel (Q409). Every leaf is one (account, room) or
+  one open thread; one room listed twice is one checkbox; a parent
+  checks everything eligible beneath it. The composer's own room, or its
+  thread, starts checked (Q404).
+- **Flags.** `--group`, `--shown` and `--open` send to a relation
+  without the picker, never without the confirmation below (Q403).
+- **Who may receive.** Joined rooms that are not spaces and have no
+  tombstone, where the account may send the type the server will see
+  (`m.room.encrypted` in an encrypted room), whose account is online,
+  and for a thread where the threads module is active. A room goes
+  through one account at a time: checking it through another moves it
+  there, and a flag keeps the composer's account, else the first in the
+  rail's order (Q406).
+- **What is sent.** The composer's message once per target, built under
+  that room's settings: mentions as mentions in every target (Q407), an
+  attachment processed and reviewed once and uploaded by each target's
+  account (Q410), and in a thread target as a reply in that thread. No
+  other relation; no polls.
+- **Asking.** More than one account asks first, by
+  `broadcast.confirm_accounts` (`ask` by default, profile scope), in a
+  dialog that names every account, says how they can be linked, and
+  confirms or cancels (Q405); so does a target whose
+  `composer.confirm_send` asks, and the one dialog counts for it.
+- **No delay** (Q408). Every account starts at once and sends its rooms
+  one at a time, each after the previous send's outcome, to stay under
+  the homeserver's rate limit. This sets D11's jitter aside for a
+  broadcast: the same text links the accounts however the sends are
+  timed. One run at a time per profile, as D70 holds one send; failures
+  are kept and retried only on request; a stop or a quit ends the run
+  after the sends in flight, and nothing records it.
+- **Placement.** The decisions are `kyubi-core::broadcast` (BR-1 to
+  BR-13 in the plan, for the verus-specifier); the command, actions and
+  settings are a `broadcast` feature module's (`features.broadcast`, on
+  by default); the picker and the run are hosted in `kyubi-ui`; the
+  actor sends one message at a time under the send-as check. Nothing on
+  the wire names it (D23).
+
+Reason: the owner's request and answers. One picker covers every
+relation the owner named with one checkbox model, and the flags reach
+the common relations in one line. The acting accounts are named on every
+row and in the confirmation (D38), which is what protects them here:
+D11's delays hide that two accounts act together, and a broadcast says
+so in its text.

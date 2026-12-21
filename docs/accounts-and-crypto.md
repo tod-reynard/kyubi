@@ -2280,6 +2280,7 @@ mitigations in this document:
 | Dehydrated-device rotation | A weekly timer per account, with a random per-account offset. |
 | Server-facts refresh | A timer per account, with a random per-account phase from `phase_in` (built 2026-12-07). The period is a day, a suggestion ([Q235](open-questions.md#for-the-user); [features-and-mscs.md](features-and-mscs.md#when-the-gate-is-re-evaluated)). |
 | Sign out everywhere, remove account | One account per action. Never fanned out. |
+| Sending to several rooms (`/broadcast`) | Every account at once, one room at a time within each, with no delay: the same text links the accounts however the sends are timed, and the confirmation says so ([D132][dr]). |
 | Pausing and resuming | Resuming several accounts at once staggers them with random start delays. |
 | Reconnecting after a network outage | `SyncService`'s offline mode, which brings every account back within about a second, is not used ([Q72](open-questions.md#settled-by-a-test-or-prototype), [D73][dr]). Restarting each actor after its own delay waits on a core decision of when (TODO.md, timed delays). |
 

@@ -165,7 +165,8 @@ weekly, arti monthly). Treat recall as stale:
 - **Accounts are not linked by timing**
   ([D11](docs/architecture.md#decision-records), proposed). Never fan
   out to multiple accounts simultaneously; deliberate multi-account
-  actions take per-account jitter from the core's schedule.
+  actions take per-account jitter from the core's schedule. A
+  broadcast's sends are excepted (D132): its text already links them.
 - **Room keys never move between own accounts**
   ([D46](docs/architecture.md#decision-records)). Local key pooling
   decrypts through the holding account's own client within one profile

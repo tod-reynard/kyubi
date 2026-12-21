@@ -10249,6 +10249,28 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       a test lists the palette's labels and none uses a word the answer
       retired.
 
+- [ ] Sending one message to several rooms (`/broadcast`)
+      ([plan](docs/plans/multi-room-send.md),
+      [D132](docs/architecture.md#decision-records),
+      [Q402 to Q410](docs/open-questions.md#for-the-user)). *Problem:* a
+      message goes to one (account, room) at a time; posting the same
+      text to a tab group's rooms, to what is on screen, or to rooms
+      across spaces and accounts means retyping it in each.
+      *Intended outcome:* the plan's picker (the window's relations and
+      each account's spaces, subspaces, rooms and open threads, with
+      checkboxes), the `--group`, `--shown` and `--open` flags, the
+      confirmation before sending through more than one account,
+      attachments and mentions sent as the composer sends them, every
+      account at once and one room at a time within each; decisions in
+      `kyubi-core::broadcast` (BR-1 to BR-13), the command in a
+      `broadcast` feature module. Recorded as D132 with Q402 to Q410
+      answered (2026-12-21); next, the composer and views in
+      ui-and-keyboard.md and the module in features-and-mscs.md, then
+      the core's spec. *Done when:* the core's properties are proved,
+      and a `kyubi-ctl` script with two fixture accounts sends a
+      broadcast with an attachment and finds it in each peer's room, the
+      cross-account confirmation shown first.
+
 ## Done
 
 - [x] Identity colours on every element that names an account, room or

@@ -4142,6 +4142,69 @@ document in brackets at the end of an entry is the one that raised it.
   line above it already names each by its escape.
   [verification.md §48](verification.md#48-identifier-escapes)
 
+- **Q402. What is the broadcast command called?** (Raised 2026-12-21,
+  [plans/multi-room-send.md](plans/multi-room-send.md).) `/broadcast` or
+  `/announce`, or another; `kyubi-core::announce` already names the
+  screen reader's announcer. *Answered by the user, 2026-12-21
+  ([D132](architecture.md#decision-records)):* `/broadcast`.
+
+- **Q403. May a broadcast skip the picker?** (Raised 2026-12-21,
+  [plans/multi-room-send.md](plans/multi-room-send.md).) The
+  recommendation was no. *Answered by the user, 2026-12-21
+  ([D132](architecture.md#decision-records)):* flags may skip it
+  (`--group`, `--shown`, `--open`, in kyubi's terms until
+  [Q346](#for-the-user) settles the user-visible words), but not the
+  confirmation for more than one account unless that is turned off.
+
+- **Q404. What starts checked in the broadcast picker?** (Raised
+  2026-12-21, [plans/multi-room-send.md](plans/multi-room-send.md).) The
+  composer's own room, or a relation. *Answered by the user, 2026-12-21
+  ([D132](architecture.md#decision-records)):* the composer's own room,
+  or in a thread panel its thread.
+
+- **Q405. How is a broadcast through several accounts confirmed?**
+  (Raised 2026-12-21,
+  [plans/multi-room-send.md](plans/multi-room-send.md).) *Answered by
+  the user, 2026-12-21 ([D132](architecture.md#decision-records)):* a
+  dialog that warns, explains the privacy risk and asks to confirm or
+  cancel, on by default (`broadcast.confirm_accounts`). A count of rooms
+  through one account does not ask.
+
+- **Q406. May one room receive a broadcast through two accounts?**
+  (Raised 2026-12-21,
+  [plans/multi-room-send.md](plans/multi-room-send.md).) *Answered by
+  the user, 2026-12-21 ([D132](architecture.md#decision-records)):* no,
+  it is redundant: in the picker, checking a room through another
+  account moves it there; with a flag, the composer's account is kept
+  when it is one of them, and otherwise the first in the rail's order.
+
+- **Q407. What happens to mentions in a broadcast?** (Raised 2026-12-21,
+  [plans/multi-room-send.md](plans/multi-room-send.md).) The
+  recommendation was plain text in the first version. *Answered by the
+  user, 2026-12-21 ([D132](architecture.md#decision-records)):* mentions
+  stay mentions, and `@room` too, in every target; push rules notify
+  only members.
+
+- **Q408. How far apart do a broadcast's accounts send?** (Raised
+  2026-12-21, [plans/multi-room-send.md](plans/multi-room-send.md); D11,
+  [Q378](#for-the-user).) *Answered by the user, 2026-12-21
+  ([D132](architecture.md#decision-records)):* no delay, since the same
+  text correlates the accounts without any timing analysis. Within an
+  account the rooms still go one at a time, for the rate limit.
+
+- **Q409. What does a thread panel count as in a broadcast?** (Raised
+  2026-12-21, [plans/multi-room-send.md](plans/multi-room-send.md).)
+  *Answered by the user, 2026-12-21
+  ([D132](architecture.md#decision-records)):* an open thread is
+  offered: a target of its own, sent as a thread reply.
+
+- **Q410. May a broadcast carry an attachment?** (Raised 2026-12-21,
+  [plans/multi-room-send.md](plans/multi-room-send.md).) The
+  recommendation was text only at first. *Answered by the user,
+  2026-12-21 ([D132](architecture.md#decision-records)):* attachments
+  broadcast as text does: processed and reviewed once, uploaded by each
+  target's account. Polls stay out.
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
