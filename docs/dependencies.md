@@ -389,6 +389,8 @@ sources on 2026-12-21.
 | `wayland-client` | `0.31.15` | 2026-07-22 | MIT | 1.71 | `kyubi-ui`, Linux and FreeBSD: the secret copy's own Wayland connection | defaults | API (crates.io, read 2026-12-13). Already in the lockfile through `gpui-pre-linux` |
 | `wayland-protocols` | `0.32.13` | 2026-06-19 | MIT | 1.86 | `kyubi-ui`, Linux and FreeBSD: `ext-data-control-v1` | `client`, `staging`, both among `gpui-pre-linux`' own | API (crates.io, read 2026-12-13). Already in the lockfile through `gpui-pre-linux` |
 | `wayland-protocols-wlr` | `0.3.12` | 2026-03-31 | MIT | 1.71 | `kyubi-ui`, Linux and FreeBSD: `wlr-data-control-unstable-v1`, for compositors without the `ext` protocol | `client`, among `gpui-pre-linux`' own | API (crates.io, read 2026-12-13). Already in the lockfile through `gpui-pre-linux` |
+| `unicode-segmentation` | `1.13.3` | 2026-06-01 | MIT OR Apache-2.0 | 1.85.0 | `kyubi-ui` since 2026-12-21: the extended grapheme clusters of a text, whose starts the shell hands the core's emoji presentation (D133, EX-3) | defaults | API (`UnicodeSegmentation::graphemes`, read in the registry source; Unicode 17.0.0) and licence (crates.io, read 2026-12-21). Already in the lockfile through `gpui-pre`, `cosmic-text` and `matrix-sdk-ui`, so the lockfile gains no package; 1.14.0 is the newest release |
+| `unicode-properties` | `0.1.3` | 2024-09-30 | (MIT OR Apache-2.0) AND Unicode-3.0 | not declared | `kyubi-ui` since 2026-12-21: each character's `Emoji` and `Emoji_Presentation` properties for the core's emoji presentation (D133, EX-3) | no defaults; `emoji` | API (`UnicodeEmoji::emoji_status`, `is_emoji_char`, `EmojiStatus`, read in the 0.1.3 source; Unicode 16.0.0) and licence (crates.io, read 2026-12-21; `Unicode-3.0` is already allowed in `deny.toml`). Held at 0.1.3 because `gpui_platform_web` 0.3.0 requires `=0.1.3` (D137); 0.1.5 has Unicode 18.0.0 and the same API. Already in the lockfile through gpui, `rustybuzz` and `stringprep`, so the lockfile gains no package |
 
 gpui-component 0.11.0 depended on `notify ^8.2.0` while `kyubi-settings`
 uses notify 9.0.0; with gpui-component 1.0.0 the lockfile holds notify
@@ -409,6 +411,17 @@ licence as long as it is not sold by itself.
 |---|---|---|
 | Source Sans 3 | regular, italic, semibold, semibold italic, bold | Adobe, with the Reserved Font Name "Source" |
 | Source Code Pro | regular, semibold (release `2.042R-u/1.062R-i/1.026R-vf`) | Adobe, with the Reserved Font Name "Source" |
+
+The two emoji faces `appearance.emoji` chooses from
+([D133](architecture.md#decision-records)), added 2026-12-21, are
+compiled in and registered the same way. Their licences ask that their
+authors be named, which `REUSE.toml` and this table do, and an "About"
+view will when kyubi has one.
+
+| Face | File | Version and source | Licence | Size | Holder |
+|---|---|---|---|---|---|
+| Twemoji | `Twemoji.ttf` | Twemoji v17.0.3 (Emoji 17.0) SVGs from [jdecked/twemoji](https://github.com/jdecked/twemoji), built as a COLRv0 font by `scripts/build-twemoji-font.sh` with nanoemoji 0.16.0, since no current font build exists, with `U+FE0F` mapped to an empty glyph; SHA-256 `5bcc0613439bb9d92f1fbeae529b84b7195e71c73a25a97133b66e8b0f9fed39` | [CC-BY-4.0](../LICENSES/CC-BY-4.0.txt), which the FSF lists as compatible with every version of the GPL | 1.79 MB | Twitter, Inc and other contributors (2014 to 2021); Jason Sofonia, Justine De Caires and other contributors (since 2022) |
+| OpenMoji | `OpenMoji-Color.ttf` | OpenMoji 17.0.0's `OpenMoji-color-glyf_colr_0.ttf` from [hfg-gmuend/openmoji](https://github.com/hfg-gmuend/openmoji) (tag `17.0.0`), unmodified; SHA-256 `8376fee074649ece235faba0d157d851f3d93632f0540ad1165feba1aba9ba37` | [CC-BY-SA-4.0](../LICENSES/CC-BY-SA-4.0.txt), which may be used one way in GPLv3 work ([Creative Commons, 2015](https://wiki.creativecommons.org/wiki/ShareAlike_compatibility:_GPLv3)); kyubi is GPL-3.0-or-later | 2.68 MB | HfG Schwäbisch Gmünd and the OpenMoji contributors |
 
 ### gpui\_tokio (vendored)
 

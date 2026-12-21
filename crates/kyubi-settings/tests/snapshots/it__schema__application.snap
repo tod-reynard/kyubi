@@ -79,6 +79,31 @@ expression: s
       ],
       "x-kyubi-safe-order": "subset"
     },
+    "appearance.emoji": {
+      "description": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji or OpenMoji.",
+      "type": "string",
+      "enum": [
+        "system",
+        "twemoji",
+        "openmoji"
+      ],
+      "enumDescriptions": [
+        "The system's emoji face, with Twemoji's flags where it has none.",
+        "Twemoji, bundled with kyubi.",
+        "OpenMoji, bundled with kyubi."
+      ],
+      "markdownEnumDescriptions": [
+        "The system's emoji face, with Twemoji's flags where it has none.",
+        "Twemoji, bundled with kyubi.",
+        "OpenMoji, bundled with kyubi."
+      ],
+      "title": "Emoji",
+      "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji or OpenMoji.",
+      "default": "system",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.expand_palette": {
       "type": "boolean",
       "title": "Expand palette",
@@ -1314,6 +1339,31 @@ expression: s
     "appearance": {
       "type": "object",
       "properties": {
+        "emoji": {
+          "description": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji or OpenMoji.",
+          "type": "string",
+          "enum": [
+            "system",
+            "twemoji",
+            "openmoji"
+          ],
+          "enumDescriptions": [
+            "The system's emoji face, with Twemoji's flags where it has none.",
+            "Twemoji, bundled with kyubi.",
+            "OpenMoji, bundled with kyubi."
+          ],
+          "markdownEnumDescriptions": [
+            "The system's emoji face, with Twemoji's flags where it has none.",
+            "Twemoji, bundled with kyubi.",
+            "OpenMoji, bundled with kyubi."
+          ],
+          "title": "Emoji",
+          "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji or OpenMoji.",
+          "default": "system",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "expand_palette": {
           "type": "boolean",
           "title": "Expand palette",

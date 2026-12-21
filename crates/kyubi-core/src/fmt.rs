@@ -5408,3 +5408,46 @@ impl fmt::Debug for crate::id_escape::Piece {
             .finish()
     }
 }
+
+// A character of a text as the emoji runs read it (EP-1 to EP-8). Its code
+// is a message's: the flags are printed, never the code.
+impl fmt::Debug for crate::emoji::EmojiChar {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EmojiChar")
+            .field("emoji", &self.emoji)
+            .field("presentation", &self.presentation)
+            .field("starts_cluster", &self.starts_cluster)
+            .finish_non_exhaustive()
+    }
+}
+
+debug_variants!(crate::emoji::TextKind { Prose, ReactionKey });
+debug_variants!(crate::emoji::EmojiSetting {
+    System,
+    Twemoji,
+    OpenMoji
+});
+debug_variants!(crate::emoji::Face {
+    Text,
+    System,
+    Twemoji,
+    OpenMoji
+});
+
+impl fmt::Debug for crate::emoji::EmojiPlatform {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EmojiPlatform")
+            .field("bundled_colour", &self.bundled_colour)
+            .field("system_flags", &self.system_flags)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::emoji::Run {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Run")
+            .field("chars", &self.chars)
+            .field("face", &self.face)
+            .finish()
+    }
+}

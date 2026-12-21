@@ -5310,6 +5310,8 @@ dependencies = [
  "tokio",
  "tracing",
  "two-face",
+ "unicode-properties",
+ "unicode-segmentation",
  "unicode_names2",
  "wayland-client",
  "wayland-protocols",

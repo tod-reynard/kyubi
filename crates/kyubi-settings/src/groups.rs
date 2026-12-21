@@ -67,6 +67,20 @@ pub enum FocusBorder {
     Neutral,
 }
 
+/// The face emoji are drawn in (D133).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum EmojiStyle {
+    /// The system's emoji face, with Twemoji's flags where it has none.
+    #[default]
+    System,
+    /// Twemoji, bundled with kyubi.
+    Twemoji,
+    /// OpenMoji, bundled with kyubi.
+    #[serde(rename = "openmoji")]
+    OpenMoji,
+}
+
 /// # Appearance
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance", order = 100)]
@@ -86,6 +100,11 @@ pub struct Appearance {
     /// theme's anchors are the whole palette.
     #[setting(max_scope = "application", keywords = ["identity", "palette", "colour", "expand"])]
     pub expand_palette: bool,
+
+    /// The face emoji are drawn in: the system's own, or the bundled
+    /// Twemoji or OpenMoji.
+    #[setting(max_scope = "application", keywords = ["emoji", "twemoji", "openmoji", "flags"])]
+    pub emoji: EmojiStyle,
 }
 
 impl Default for Appearance {
@@ -95,6 +114,7 @@ impl Default for Appearance {
             mode: AppearanceMode::default(),
             focus_border: FocusBorder::default(),
             expand_palette: true,
+            emoji: EmojiStyle::default(),
         }
     }
 }
