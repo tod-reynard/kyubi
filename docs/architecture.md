@@ -3108,7 +3108,7 @@ keep a record of failed checks and found bugs.
 Reason: the owner's choices. The ledgers exist to show which checks
 prevent bugs, so that the effort spent on checks follows evidence.
 
-### D106. One hashed palette for people, rooms and spaces (accepted)
+### D106. One hashed palette for people, rooms and spaces (accepted; keeping `hashed_colors` apart from the account colours superseded by D140)
 
 The owner asked on 2026-12-18 that people, rooms, spaces and profiles
 take their colours from one hashed palette.
@@ -3546,7 +3546,7 @@ identifier appears as its tag, never in clear". Growing is the smallest
 change under which every byte of every match is redacted, and it changes
 no value whose matches do not overlap.
 
-### D116. Identity colours on every element that names an account, room or space, grown from anchors in the theme (accepted; the rails' selection rings superseded by D127)
+### D116. Identity colours on every element that names an account, room or space, grown from anchors in the theme (accepted; the rails' selection rings superseded by D127; the marker's colour as an account's colour with a switch off superseded by D140)
 
 The owner asked on 2026-12-20 that everything with a stable ID take its
 colour from that ID, as people's names do, each element on its own
@@ -4014,7 +4014,7 @@ allowed as what let the bug through. A wrapper rather than a
 hand-written text element because GPUI's own `StyledText` keeps
 truncation, escapes' tints and hit testing as they are.
 
-### D127. No selection ring in the rails, and an account's colours wait for its user ID (accepted; the colours with a switch off proposed; extended by D128)
+### D127. No selection ring in the rails, and an account's colours wait for its user ID (accepted; the colours with a switch off proposed, accepted by D140; extended by D128)
 
 The owner asked on 2026-12-21 for two changes. This supersedes D116's
 and D117's selection rings in the account rail and the space rail; the
@@ -4599,3 +4599,50 @@ Reason: the owner's request, and the spec's own suggestion that clients
 render the tags they allow. Drawing the open state from the panel, as
 spoilers are, keeps the cache of parsed bodies shared between panels and
 free of what a reader did.
+
+### D140. No colour by an account's place: an account is in its identity colour or neutral (accepted)
+
+The owner decided on 2026-12-21 that nothing takes a colour from an
+account's place in the list. An account's colour is either on, the
+identity colour of its user ID (D116, UC-7), or off, a neutral colour.
+
+- **Colour by order is gone.** The theme tokens `account_1` …
+  `account_8`, the account-scope setting `accounts.marker_color` (`auto`
+  by the account's place, or a palette name), and the core's `auto`
+  marker colour (component 22's MK-1 to MK-3, `kyubi-core::markers`) are
+  removed. [Q191](open-questions.md#for-the-user), which asked how that
+  colour follows a removal, has nothing left to answer. The marker's
+  tag, `accounts.marker_tag`, stays.
+- **On or off, per element.** An element that names an account is in the
+  account's identity colour where its switch in
+  `appearance.identity_colours` is on and the user ID is known, and
+  neutral otherwise: a fallback avatar a plain raised tile under muted
+  ink, a mark, swatch or bar the theme's muted text colour. This accepts
+  D127's reading for a switch that is off. Every element that took the
+  marker's colour gets a switch in D116's pattern, on by default: an
+  account's avatar on a tab (`tab_account_avatar`), in the status bar
+  (`status_bar_avatar`), in the account manager
+  (`account_manager_avatar`), in the navigator's "On screen" list
+  (`on_screen_avatar`) and in the verification panel
+  (`verification_avatar`), and the swatch beside an account's tag or ID
+  in lists and headers (`account_marker`). A room's title bar keeps its
+  accent bar in the room's colour (D116); with that switch off the bar
+  is neutral, where it was the account's marker colour (D38).
+- **The theme's contrast checks** (component 37, BC-1 to BC-5) no longer
+  name account colours: the indicators checked at 3:1 on each surface
+  are the focus ring, the border and the accent.
+- **Themes.** The built-in themes and the documented token list lose
+  `account_1` … `account_8`. No theme file is loaded yet; once a loader
+  exists, a file that still sets them gets the reader's `unknown-key`
+  warning and loads. A settings file that still sets
+  `accounts.marker_color` gets that warning today.
+- **Superseded.** The rule of D106 and of
+  [ui-and-keyboard.md](ui-and-keyboard.md#hashed-colours) that keeps
+  `hashed_colors` apart from the account colours, the colour of
+  [accounts-and-crypto.md](accounts-and-crypto.md#account-markers)'s
+  account markers, and D38's account colour on a title bar.
+
+Reason: the owner's choice. A colour by place changes when accounts are
+reordered or removed, and it disagreed with the user ID's colour that
+the same account takes elsewhere (bug B87); one colour per account, from
+its ID, or none, cannot disagree with itself.
