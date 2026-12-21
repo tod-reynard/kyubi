@@ -3156,10 +3156,10 @@ built.
 only when focus came from the keyboard
 ([research/gpui.md](research/gpui.md) §4). kyubi uses it for a 2 px ring
 in the `focus_ring` token, offset 1 px, on the focused element. The
-focused tab group gets a 1 px accent frame and an active-coloured tab
-bar *always*, mouse or not, because which panel has focus decides which
-account sends receipts. Both indicators must reach 3:1 contrast against
-adjacent colours (WCAG 2.2 SC 1.4.11,
+focused tab group gets a 1 px dashed frame (D128) and an active-coloured
+tab bar *always*, mouse or not, because which panel has focus decides
+which account sends receipts. Both indicators must reach 3:1 contrast
+against adjacent colours (WCAG 2.2 SC 1.4.11,
 <https://www.w3.org/TR/WCAG22/#non-text-contrast>); the theme validator
 checks this
 ([Themes and appearance](#themes-and-appearance)).
@@ -4102,11 +4102,13 @@ initials in muted ink on a plain raised tile. The member list's avatars
 are no element of D116 and always take their colour. The head of the
 room tree shows the space's avatar. Since 2026-12-21 (D127) neither rail
 rings its chosen account or space; the account's presence dot takes its
-identity colour too. While the centre is split, the focused group's
-frame takes the colour of the room its active tab shows, or the accent
-where it shows none (`appearance.focus_border`, `room` by default;
-`accent` or a neutral grey instead, D117). Round avatars, a person's,
-carry no ring. The semantic snapshot lists the switches that are on
+identity colour too, and a space's unread dot its space's, where a
+mention's dot keeps the highlight colour and is larger (D128). While the
+centre is split, the focused group's frame, one pixel and dashed (D128),
+takes the colour of the room its active tab shows, or the accent where
+it shows none (`appearance.focus_border`, `room` by default; `accent` or
+a neutral grey instead, D117). Round avatars, a person's, carry no ring.
+The semantic snapshot lists the switches that are on
 (`identity_colours`) and `focus_border`.
 
 *Built (2026-12-20, the core's part)*, by

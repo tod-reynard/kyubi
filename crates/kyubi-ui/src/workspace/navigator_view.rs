@@ -545,14 +545,36 @@ impl Workspace {
             )
             .when(selected, |d| d.child(bar))
             .when(mark.0 || mark.1, |d| {
+                // A mention's dot is 2 px larger, so it stands 1 px further
+                // up and out, about the same centre.
+                let out = if mark.1 { 1. } else { 0. };
                 d.child(
                     Self::mark_edge(t.background)
-                        .top(px(2.))
-                        .right(px(5.))
-                        .child(self.unread_dot(mark.1)),
+                        .top(px(2. - out))
+                        .right(px(5. - out))
+                        .child(
+                            self.space_dot(seed, mark.1)
+                                .debug_selector(|| format!("navtab-{p}-{key}-unread")),
+                        ),
                 )
             })
             .into_any_element()
+    }
+
+    /// The dot on a space tab with an unread room (D128): in the colour of
+    /// the space's `seed` where `space_rail_unread` is on, and the muted
+    /// grey where it is off or the tab is no space's. A dot for a mention
+    /// keeps the highlight colour and is 9 px across against 7, so it is
+    /// told from a space's own dot by its size whatever the space's hue.
+    fn space_dot(&self, seed: Option<u64>, mentions: bool) -> gpui::Div {
+        let t = &self.tokens;
+        let (size, colour) = if mentions {
+            (9., t.highlight_badge)
+        } else {
+            let own = seed.and_then(|seed| self.identity(Element::SpaceRailUnread, seed));
+            (7., own.unwrap_or(t.text_muted))
+        };
+        div().flex_none().size(px(size)).rounded_full().bg(colour)
     }
 
     /// The tree's head: the chosen space, with its avatar, and the account

@@ -121,6 +121,10 @@ pub struct IdentityColours {
     /// The mark beside the chosen space in the space rail.
     #[setting(max_scope = "application", keywords = ["space", "indicator", "colour"])]
     pub space_rail_indicator: bool,
+    /// The dot on a space with an unread room, in the space rail. A
+    /// mention's dot keeps the highlight colour.
+    #[setting(max_scope = "application", keywords = ["space", "unread", "dot", "colour"])]
+    pub space_rail_unread: bool,
     /// The space's name at the top of the room list.
     #[setting(max_scope = "application", keywords = ["space", "name", "colour"])]
     pub room_list_space_name: bool,
@@ -194,6 +198,7 @@ impl Default for IdentityColours {
             account_rail_indicator: true,
             space_rail_avatar: true,
             space_rail_indicator: true,
+            space_rail_unread: true,
             room_list_space_name: true,
             room_list_space_avatar: true,
             room_list_subspace_name: true,

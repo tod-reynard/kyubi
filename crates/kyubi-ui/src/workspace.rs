@@ -2422,8 +2422,13 @@ impl Workspace {
             .flex()
             .flex_col()
             .size_full()
+            // The focused group's frame (D117) is one pixel, dashed (D128):
+            // on the group's own edge, where the navigator's target beacon
+            // of the mockup stands inside it, wider and in another colour.
             .border_1()
+            .border_dashed()
             .border_color(self.group_frame(id, panels.get(active).copied()))
+            .debug_selector(|| format!("group-{}", node_name(id)))
             .when(self.drags_group(panels), |d| {
                 d.opacity(drag::SOURCE_OPACITY)
             });

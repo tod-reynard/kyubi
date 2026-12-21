@@ -4014,7 +4014,7 @@ allowed as what let the bug through. A wrapper rather than a
 hand-written text element because GPUI's own `StyledText` keeps
 truncation, escapes' tints and hit testing as they are.
 
-### D127. No selection ring in the rails, and an account's colours wait for its user ID (accepted; the colours with a switch off proposed)
+### D127. No selection ring in the rails, and an account's colours wait for its user ID (accepted; the colours with a switch off proposed; extended by D128)
 
 The owner asked on 2026-12-21 for two changes. This supersedes D116's
 and D117's selection rings in the account rail and the space rail; the
@@ -4058,3 +4058,35 @@ asked that an account's colours follow its user ID and be neutral, not
 guessed, before it is known; the marker's colour is the account's
 registry place, not its ID, so drawing it first and the ID's colour
 later is the change the owner saw.
+
+### D128. The space rail's dots in the space's colour, and the focused panel's frame one dashed pixel (accepted)
+
+The owner asked on 2026-12-21, as part of the same feature as D127, for
+two more changes. D127 had landed and is accepted, so they are recorded
+here rather than added to it.
+
+- **A space's unread dot takes its colour.** The dot on a space in the
+  space rail says that a room in it is unread; it was the theme's muted
+  grey on every space, and the accent's highlight colour where a room
+  mentions the account. A plain unread dot now takes the space's
+  identity colour behind its own switch,
+  `appearance.identity_colours.space_rail_unread`, on by default, as the
+  account rail's presence dot takes the account's (D127); off, it is the
+  muted grey again. A mention keeps its meaning: its dot keeps the
+  highlight colour and is 9 px across against a space's 7, so the two
+  differ by size and not by hue alone, whatever the space's colour.
+- **The focused panel's frame is one pixel, dashed.** The owner found
+  the frame distracting. It stays on the group's own edge, one pixel at
+  scale 1 and scaled with the display (`border_1`, as before), and is
+  now drawn dashed: gpui-pre 0.3.14 has `BorderStyle::Dashed`
+  (`Styled::border_dashed`), whose shaders draw dashes twice the
+  border's width with a gap of one width (`gpui-pre-windows`
+  `shaders.hlsl`, read 2026-12-21). D117's colour rule and the core's
+  rule for when the frame shows (UC-12) stand. The navigator's target
+  beacon of the mockup stays distinguishable: it stands 3 px inside the
+  panel, is 1.5 px wide with longer dashes, is always in the
+  `focus_ring` colour, and carries its "Opens here" tag.
+
+Reason: the owner's choice. A mention's colour carries meaning, so it is
+kept and told apart by size, which WCAG 2.2 SC 1.4.1 asks of a
+difference that would otherwise rest on colour.

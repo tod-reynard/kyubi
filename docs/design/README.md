@@ -189,7 +189,8 @@ The navigator occupies the dedicated left dock with three layers:
      (built 2026-12-18 from `hashed_colors`, D106). Active spaces carry
      a 3 px left edge bar in the space's colour and no ring (D127), a
      bottom-left live pip when open on screen, and a top-right
-     unread/mention badge.
+     unread/mention badge, in the space's colour for unread and a size
+     larger in the highlight colour for a mention (D128).
    - **Create or join (`+`):** Placed directly after the last space in
      the space rail (and at the bottom of the G5 space switcher popover)
      in a subtle dashed tile that illuminates on hover or open. Clicking

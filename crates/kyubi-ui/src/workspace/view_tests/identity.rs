@@ -648,3 +648,143 @@ fn account_colours_follow_the_user_id_in_any_order(cx: &mut TestAppContext) {
         }
     }
 }
+
+/// Sets room 1's unread counts, and its mentions, in account 0's list.
+fn unread(workspace: &gpui::Entity<Workspace>, cx: &mut VisualTestContext, mentions: u64) {
+    workspace.update(cx, |ws, cx| {
+        if let Some(model) = ws.accounts.get_mut(0) {
+            model.rooms = model
+                .rooms
+                .iter()
+                .cloned()
+                .map(|mut e| {
+                    if e.room == RoomKey(1) {
+                        e.messages = 2;
+                        e.notifications = 2;
+                        e.highlights = mentions;
+                    }
+                    e
+                })
+                .collect();
+        }
+        cx.notify();
+    });
+    draw(cx);
+}
+
+/// A space whose room is unread has its dot in the space's colour, and
+/// in the theme's muted grey with `space_rail_unread` off. A mention's dot
+/// keeps the highlight colour and is larger than a space's own, so the two
+/// differ by size whatever the space's hue (D128).
+#[gpui::test]
+fn a_space_s_unread_dot_takes_its_colour(cx: &mut TestAppContext) {
+    let (workspace, cx) = opened(cx);
+    let nav = navigator(&workspace, cx);
+    let dot: &'static str = format!("navtab-{nav}-10-unread").leak();
+    let (space, muted, highlight) = workspace.update(cx, |ws, _| {
+        let t = &ws.tokens;
+        (t.hashed(SPACE), t.text_muted, t.highlight_badge)
+    });
+    unread(&workspace, cx, 0);
+    let on = painted_over(cx, dot);
+    assert!(
+        on.iter().any(|c| same(*c, space)),
+        "the dot is in its space's colour: {on:?}"
+    );
+    let plain = cx.debug_bounds(dot).map(|b| b.size.width);
+
+    workspace.update(cx, |ws, cx| {
+        ws.identity_colours = identity::only(Element::SpaceRailUnread, false);
+        cx.notify();
+    });
+    draw(cx);
+    let off = painted_over(cx, dot);
+    assert!(
+        off.iter().any(|c| same(*c, muted)) && !off.iter().any(|c| same(*c, space)),
+        "off, the dot is the muted grey: {off:?}"
+    );
+
+    workspace.update(cx, |ws, cx| {
+        ws.identity_colours = identity::switches(true);
+        cx.notify();
+    });
+    unread(&workspace, cx, 1);
+    let mention = painted_over(cx, dot);
+    assert!(
+        mention.iter().any(|c| same(*c, highlight)) && !mention.iter().any(|c| same(*c, space)),
+        "a mention's dot keeps the highlight colour: {mention:?}"
+    );
+    let larger = cx.debug_bounds(dot).map(|b| b.size.width);
+    assert!(
+        matches!((plain, larger), (Some(a), Some(b)) if b > a),
+        "a mention's dot is larger: {plain:?} and {larger:?}"
+    );
+}
+
+/// The focused group's frame in a split centre is one pixel wide, scaled
+/// with the display, and dashed, in the colour D117 gives it (D128).
+#[gpui::test]
+fn the_focused_frame_is_one_dashed_pixel(cx: &mut TestAppContext) {
+    let (handle, _) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    seed(&workspace, cx);
+    cx.dispatch_action(crate::actions::OpenNavigator);
+    cx.run_until_parked();
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    draw(cx);
+    workspace.update_in(cx, |ws, window, cx| {
+        let beside = OpenKind::Beside(Axis::Horizontal, Side::After);
+        ws.open_room(0, RoomKey(2), beside, window, cx);
+    });
+    draw(cx);
+    let (group, frame, room) = workspace.update(cx, |ws, _| {
+        let focus = ws.layout.focus();
+        let panel = ws.layout.focused_panel();
+        (
+            super::super::node_name(focus),
+            ws.group_frame(focus, Some(panel)),
+            ws.tokens.hashed(OTHER_ROOM),
+        )
+    });
+    assert!(same(frame, room), "the frame is the shown room's colour");
+    let selector: &'static str = format!("group-{group}").leak();
+    let bounds = cx.debug_bounds(selector);
+    assert!(bounds.is_some(), "{selector} is drawn");
+    let framed = cx.update(|window, _| {
+        let scale = window.scale_factor();
+        let want = bounds.map(|b| b.scale(scale));
+        let near = |a: gpui::ScaledPixels, b: gpui::ScaledPixels| (a.0 - b.0).abs() < 0.5;
+        let quads: Vec<_> = window
+            .painted_quads()
+            .into_iter()
+            .filter(|q| {
+                want.is_some_and(|w| {
+                    near(q.bounds.origin.x, w.origin.x)
+                        && near(q.bounds.origin.y, w.origin.y)
+                        && near(q.bounds.size.width, w.size.width)
+                        && near(q.bounds.size.height, w.size.height)
+                })
+            })
+            .filter(|q| q.border_widths.left.0 > 0. && same(q.border_color, frame))
+            .collect();
+        (scale, quads)
+    });
+    let (scale, quads) = framed;
+    assert!(!quads.is_empty(), "the focused group is framed");
+    for q in quads {
+        assert_eq!(
+            q.border_style,
+            gpui::BorderStyle::Dashed,
+            "the frame is dashed"
+        );
+        let w = q.border_widths;
+        for width in [w.top.0, w.right.0, w.bottom.0, w.left.0] {
+            assert!(
+                (width - scale).abs() < 1e-3,
+                "the frame is one pixel at scale {scale}: {width}"
+            );
+        }
+    }
+}

@@ -1258,9 +1258,21 @@ html[data-style="iron98"] .acct-av {
   color: var(--text);
   box-shadow: 0 0 0 1.5px var(--bg);
 }
+/* An unread badge takes the space's colour (D128, the "Unread badge" toggle),
+   under the background's ink; unticked, the theme's grey. A mention keeps the
+   highlight colour and is a size larger, so it differs from a space's own
+   badge whatever the space's hue. */
+.space-unread:not(.mention) {
+  background: var(--sp-unread, var(--unread-badge));
+  color: var(--sp-unread-ink, var(--text));
+}
 .space-unread.mention {
   background: var(--highlight-badge);
   color: var(--on-accent);
+  min-width: 16px;
+  height: 16px;
+  top: -1px;
+  right: -1px;
 }
 #left-dock.rail-wide .space-unread {
   position: static;
@@ -1775,9 +1787,12 @@ html[data-style="iron98"] .tab-group {
   border: 1px solid var(--divider);
 }
 
-/* Focused tab group framed in warm copper accent ONLY when >= 2 groups */
+/* Focused tab group framed ONLY when >= 2 groups: one pixel, dashed, on the
+   group's own edge (D128), in the colour D117 gives it. The target beacon
+   below is another frame: set 3px inside the panel, 1.5px wide with longer
+   dashes, always in the focus-ring colour, and tagged "Opens here". */
 #centre-stage.is-split .tab-group.focused {
-  border: 1px solid var(--accent);
+  border: 1px dashed var(--accent);
   z-index: 2;
 }
 
@@ -3697,6 +3712,7 @@ const HC_GROUPS = [
   { title: 'Space rail', items: [
     ['spaceAvatar', 'Fallback avatar', true],
     ['spaceBar', 'Selection indicator (beside the space)', false],
+    ['spaceUnread', "Unread badge (a mention keeps the highlight colour)", false],
   ] },
   { title: 'Room list', items: [
     ['spaceHeadName', 'Space name at the top', false],
@@ -4589,7 +4605,7 @@ function renderLeftDock() {
     const avSize = state.railMode === 'wide' ? 22 : 28;
     return `
       <button class="space-btn ${active ? 'active' : ''}"
-        style="--sp-c: var(${acct.colorVar}); --sp-ind: ${hcOn('spaceBar') ? userColorFor(spaceIdOf(sp)).color : `var(${acct.colorVar})`};"
+        style="--sp-c: var(${acct.colorVar}); --sp-ind: ${hcOn('spaceBar') ? userColorFor(spaceIdOf(sp)).color : `var(${acct.colorVar})`};${hcOn('spaceUnread') ? ` --sp-unread: ${userColorFor(spaceIdOf(sp)).color}; --sp-unread-ink: var(--bg);` : ''}"
         data-space-btn="${spKey}"
         title="${esc(acct.name)}: ${esc(sp.name)} — click to browse, ctrl-click to multi-select">
         ${live ? '<span class="space-live-pip"></span>' : ''}

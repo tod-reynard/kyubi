@@ -30,6 +30,7 @@ pub(super) enum Element {
     AccountRailIndicator,
     SpaceRailAvatar,
     SpaceRailIndicator,
+    SpaceRailUnread,
     RoomListSpaceName,
     RoomListSpaceAvatar,
     RoomListSubspaceName,
@@ -54,12 +55,13 @@ pub(super) enum Element {
 
 impl Element {
     /// Every element, in the order of the settings.
-    pub(super) const ALL: [Self; 25] = [
+    pub(super) const ALL: [Self; 26] = [
         Self::AccountRailAvatar,
         Self::AccountRailPresence,
         Self::AccountRailIndicator,
         Self::SpaceRailAvatar,
         Self::SpaceRailIndicator,
+        Self::SpaceRailUnread,
         Self::RoomListSpaceName,
         Self::RoomListSpaceAvatar,
         Self::RoomListSubspaceName,
@@ -90,6 +92,7 @@ impl Element {
             Self::AccountRailIndicator => "account_rail_indicator",
             Self::SpaceRailAvatar => "space_rail_avatar",
             Self::SpaceRailIndicator => "space_rail_indicator",
+            Self::SpaceRailUnread => "space_rail_unread",
             Self::RoomListSpaceName => "room_list_space_name",
             Self::RoomListSpaceAvatar => "room_list_space_avatar",
             Self::RoomListSubspaceName => "room_list_subspace_name",
@@ -122,6 +125,7 @@ impl Element {
             Self::AccountRailIndicator => s.account_rail_indicator,
             Self::SpaceRailAvatar => s.space_rail_avatar,
             Self::SpaceRailIndicator => s.space_rail_indicator,
+            Self::SpaceRailUnread => s.space_rail_unread,
             Self::RoomListSpaceName => s.room_list_space_name,
             Self::RoomListSpaceAvatar => s.room_list_space_avatar,
             Self::RoomListSubspaceName => s.room_list_subspace_name,
@@ -168,6 +172,7 @@ pub(super) fn switches(on: bool) -> IdentityColours {
         account_rail_indicator: on,
         space_rail_avatar: on,
         space_rail_indicator: on,
+        space_rail_unread: on,
         room_list_space_name: on,
         room_list_space_avatar: on,
         room_list_subspace_name: on,
@@ -202,6 +207,7 @@ pub(super) fn only(element: Element, on: bool) -> IdentityColours {
         Element::AccountRailIndicator => &mut all.account_rail_indicator,
         Element::SpaceRailAvatar => &mut all.space_rail_avatar,
         Element::SpaceRailIndicator => &mut all.space_rail_indicator,
+        Element::SpaceRailUnread => &mut all.space_rail_unread,
         Element::RoomListSpaceName => &mut all.room_list_space_name,
         Element::RoomListSpaceAvatar => &mut all.room_list_space_avatar,
         Element::RoomListSubspaceName => &mut all.room_list_subspace_name,
