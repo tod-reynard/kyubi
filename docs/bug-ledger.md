@@ -78,6 +78,7 @@ found is answered under I or V, which would have come before it.
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background | 2: B56, B71 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace") |
 | G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths | 4: B82, B83, B85, B86 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
+| U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 1: B88 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
 
 ## Entries
 
@@ -2304,6 +2305,31 @@ found is answered under I or V, which would have come before it.
   element with its own switch, the seed comes from the user ID as soon
   as either fact names it, and an account's elements are neutral until
   then.
+
+### B88. 2026-12-21, a line feed in an identifier forges a line of its tooltip
+
+- **Found by**: the verus-auditor's audit of component 48's restated
+  spec (D89), reading the shell's call: `id_draw::tip_text`.
+- **Where**: `kyubi-ui`'s `workspace/id_draw.rs`, unverified shell.
+- **What goes wrong**: a tooltip that names an escaped identifier added
+  a line "As written: " and the identifier's own characters. An
+  identifier may hold a line feed (a room alias's localpart, or a
+  historical user ID's), so the tooltip drew a second line the
+  identifier wrote itself, which could read as another "As written"
+  line; a bidirectional control could reorder the line.
+- **Since**: D124's tooltip (`26f6e62d6`, 2026-12-21).
+- **Would have caught it first**: hostile text
+  ([U](#checks-the-entries-call-for)): identifiers holding controls and
+  bidirectional characters through every tooltip, judged by the
+  tooltip's lines being the design's and holding no control from its
+  input. The tooltip's tests fed only a Cyrillic look-alike.
+- **Regression test**:
+  `workspace::id_draw::tests::controls_in_an_identifier_forge_no_tooltip_line`,
+  a line feed, NUL, DEL and a C1 control in one identifier.
+- **Fixed by**: this entry's commit (D130): the tooltip no longer writes
+  the identifier out; it names each escaped character by its escape and
+  its Unicode name, and every character it draws from the identifier is
+  printable ASCII.
 
 ### B90. 2026-12-21, the line breaks between a formatted body's tags draw as empty lines
 

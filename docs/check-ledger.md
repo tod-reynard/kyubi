@@ -2529,4 +2529,80 @@ Backfilled on 2026-12-19 (issue 2).
   workspace.
 - **Bug**: none.
 - **Follow-up**: run the test with `--workspace` and a package filter.
+
+### 2026-12-21, `just deny` on the escaped characters' names, slip
+
+- **Check**: `just deny`, run locally before the commit that adds the
+  dependency (it builds nothing).
+- **Change under test**: D130's tooltip names, which made
+  `unicode_names2` 4.0.0 a dependency of `kyubi-ui`.
+- **What failed**: `build-script-not-allowed` on `unicode_names2`, and
+  its licence `Unicode-DFS-2016`, which the allow list lacks.
+- **Cause**: the crate's licence was read before it was added, but not
+  whether it has a build script; `deny.toml` lists every crate allowed
+  one. Its `build.rs` only generates the name tables from the Unicode
+  data the crate ships and reaches no network or tool.
+- **Bug**: none.
+- **Follow-up**: `deny.toml` allows its build script and the licence for
+  this crate alone, with the reasons; [dependencies.md](dependencies.md)
+  records both. `just deny` passes both workspaces.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, clippy of identifiers that wrap whole, slip
+
+- **Check**: clippy in `check` run 50780494755 at `17704dad5`, and the
+  build of on-ci run 50780521668 (`kyubi-ui` and `kyubi-media` tests),
+  which never reached a test.
+- **Change under test**: D130's tooltip names and whole-identifier
+  wrapping in `kyubi-ui`.
+- **What failed**: seven warnings, denied: six `unused_qualifications`
+  in `navigator_view.rs`, whose `gpui::Div` paths the new `Div` import
+  made redundant, and `needless_pass_by_value` on the timeline dialog's
+  answers, which the change iterated by reference.
+- **Cause**: the code was written without a local clippy run (D93), and
+  the file's existing qualified paths were not searched when the import
+  was added.
+- **Bug**: none.
+- **Follow-up**: the paths use the import, and the dialog consumes its
+  answers; the next push's `check` reads them.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, a cut identifier held to the hint's whole width, wrong expectation
+
+- **Check**: the kyubi-ui view test
+  `the_composer_s_hint_never_splits_an_identifier` in on-ci run
+  50782277867 at `85588f5ff`; the other 603 tests passed.
+- **Change under test**: D130's whole-identifier wrapping in the
+  composer's hint.
+- **What failed**: at a 400 px window the own user ID's localpart was
+  cut, and the test asked that the identifier's box then be as wide as
+  the hint; it was narrower.
+- **Cause**: the identifier is a word with the space after it, so a word
+  that fills a line leaves the identifier the line less that space. The
+  layout was right; the test forgot the space.
+- **Bug**: none.
+- **Follow-up**: a cut identifier must start its line and end at most
+  one character's width short of the hint's right edge.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, Kani on the words of a wrapped text lost its runner, bound too wide
+
+- **Check**: `kani.yml` run 50780577995, dispatched for
+  `id_words::model_check::words_cover_the_text_and_never_cut_an_identifier`
+  in `kyubi-media`.
+- **Change under test**: D130's word splitter, `id_words`, and its
+  harness.
+- **What failed**: the harness step was cancelled after about an hour
+  with no verdict, and the job hung in its closing step: the runner was
+  lost, as §9 of testing-and-automation.md records for wide bounds
+  before.
+- **Cause**: the first bound, texts of up to five characters from an
+  alphabet of eight built in a symbolic `String`, was not tried smaller
+  first.
+- **Bug**: none known; the harness gave no answer.
+- **Follow-up**: up to four characters from an alphabet of six, run
+  50793885551, had no verdict after 45 minutes and was cancelled. The
+  harness is replaced by an exhaustive unit test of the same property
+  over every text of up to five characters of the eight, and §9 lists
+  `id_words` among the code Kani does not cover, with why.
 - **Model**: `claude-opus-5-5`, in Claude Code.

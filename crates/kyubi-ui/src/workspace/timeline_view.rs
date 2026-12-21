@@ -33,8 +33,9 @@ use kyubi_matrix::account::rows::{
 
 use super::head_line::{self, HeadText};
 use super::id_draw;
+use super::id_words::id_halves;
 use super::identity::Element;
-use super::navigator_view::{id_text, id_tip, tip};
+use super::navigator_view::{id_tip, id_wrap, tip};
 use super::{
     DrawnRows, Workspace, labels, row_actions, send_as, send_status, thread_rows, trust_mark,
 };
@@ -127,18 +128,6 @@ enum SenderText {
     Name(String),
     /// A user ID, `alone` in the name's place.
     Id { id: String, alone: bool },
-}
-
-/// A user ID's localpart with its sigil, and its server part from the
-/// colon on: the first gives way in a narrow line, and the second, which
-/// a look-alike on another server changes, stays whole (D123). An ID with
-/// no colon is all localpart.
-pub(super) fn id_halves(id: &str) -> (&str, &str) {
-    match id.get(1..).and_then(|rest| rest.find(':')) {
-        // The colon is ASCII, so the place before it is a boundary.
-        Some(at) => id.split_at(at + 1),
-        None => (id, ""),
-    }
 }
 
 /// What a row's sender line draws: the display name and then the user ID,
@@ -628,9 +617,11 @@ impl Workspace {
     /// A composer's input, with its hint drawn over it while it is empty:
     /// smaller and fainter than any other text, so it is never taken for a
     /// draft, and on a second line in a narrow panel, where the input's own
-    /// placeholder would cut off the room. The hint has no role, so it is
+    /// placeholder would cut off the room; it wraps between words only,
+    /// never inside an identifier (D130). The hint has no role, so it is
     /// not in the accessibility tree. `id` is the input's
-    /// `accessibility_id`, which hint mode names its target by (D122).
+    /// `accessibility_id`, which hint mode names its target by (D122), and
+    /// the tests name the hint's identifiers after (`{id}-hint-id-{n}`).
     pub(super) fn hinted_input(
         &self,
         model: &AccountModel,
@@ -640,6 +631,7 @@ impl Workspace {
     ) -> Div {
         let empty = state.read(cx).value().is_empty();
         let focus = state.read(cx).focus_handle(cx);
+        let hint = format!("{id}-hint");
         div()
             .relative()
             .child(Textarea::new(state))
@@ -658,8 +650,9 @@ impl Workspace {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .line_clamp(2)
-                                .child(self.composer_hint_text(model, room)),
+                                .max_h(scaled(28.))
+                                .overflow_hidden()
+                                .child(self.composer_hint_text(model, room, &hint)),
                         ),
                 )
             })
@@ -667,8 +660,10 @@ impl Workspace {
 
     /// The composer's hint as drawn: the user ID and the room in their
     /// identity colours, as faint as the rest, where their switches are on
-    /// (D116; both off by default, so the hint keeps its dim grey).
-    fn composer_hint_text(&self, model: &AccountModel, room: RoomKey) -> StyledText {
+    /// (D116; both off by default, so the hint keeps its dim grey),
+    /// wrapped between words only (D130). `name` names its parts for the
+    /// tests.
+    fn composer_hint_text(&self, model: &AccountModel, room: RoomKey, name: &str) -> Div {
         let parts = Self::composer_hint_parts(model, room);
         let user = model
             .drawn_id()
@@ -689,7 +684,7 @@ impl Workspace {
                 Some((drawn.moved_range(&range?), style))
             })
             .collect::<Vec<_>>();
-        id_draw::styled(drawn, &colours)
+        id_draw::wrapped(&drawn, &colours, name)
     }
 
     /// Whether the room is encrypted, in words and a lock. A room whose
@@ -779,6 +774,7 @@ impl Workspace {
     ) -> AnyElement {
         let t = &self.tokens;
         let text = text.into();
+        let name = format!("{id}-text");
         div()
             .id(SharedString::from(id))
             .role(Role::AlertDialog)
@@ -794,7 +790,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap(px(5.))
-            .child(id_text(text.drawn, ids))
+            .child(id_wrap(&text.drawn, ids, &name))
             .child(
                 div()
                     .flex()
@@ -803,7 +799,11 @@ impl Workspace {
                     .gap(px(12.))
                     .text_size(scaled(12.))
                     .text_color(t.text_muted)
-                    .children(answers.into_iter().map(|answer| id_text(answer, ids))),
+                    .children(
+                        answers.into_iter().enumerate().map(|(n, answer)| {
+                            id_wrap(&answer, ids, &format!("{name}-answer-{n}"))
+                        }),
+                    ),
             )
             .into_any_element()
     }

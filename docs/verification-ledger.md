@@ -39657,3 +39657,165 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   `0x7F`; NUL is escaped though no identifier's grammar admits it; the
   space is printable and so drawn as it is, and a space at either end of
   an alias's localpart stays a gap.
+
+### 2026-12-21, Identifier escapes, controls escaped, audited, not a proof attempt
+
+- **Component and properties**:
+  [48. Identifier escapes](verification.md#48-identifier-escapes), IE-1
+  to IE-7 as restated for [D130](architecture.md#decision-records): the
+  spec frozen in `4a617ac3c` (code in `ba5a21370`), audited before its
+  proof (D89). Nothing proved or changed by the audit.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: as in the entry above.
+
+- **Model and effort**: Claude Fable 5.2 (`claude-fable-5-2`), as the
+  verus-auditor, a T3 Code child task told to read the agent definition;
+  the system turns gave a reasoning-effort setting of 30. No switch of
+  model; the advisor tool was not called; no subagent.
+
+- **Size**: none; the audit reads and changes nothing.
+
+- **Effort**: one session, about 08:43 to 08:48 UTC. No run of Verus or
+  of any build.
+
+- **Exec bugs a failed proof exposed**: none; no proof was attempted.
+
+- **Second statements**: none new.
+
+- **Mutants**: none run. The audit found that the plan credits (23),
+  controls left plain, and (24), DEL left plain, in part to
+  `lemma_ie6_escapes_in_values`, which states only `spec_escape` and so
+  cannot reject them; the prover's entry below records the correction.
+
+- **Second check**: none.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: verdict, prove as is, with no finding against the
+  contract of `escape_identifier`, which holds the three things D130
+  asks (only printable ASCII drawn, each escape reading back, printable
+  ASCII unchanged). Findings outside the contract:
+  - Section 48's readings said a server name and a user ID hold no space
+    or control. A historical user ID's localpart, like a room alias's or
+    room ID's, may hold any code point but `:` and NUL (spec v1.17,
+    Appendices; `ruma-identifiers-validation` 0.14.1 refuses only those
+    two). Changed: the reading names them, and whether a space is marked
+    is put to the owner as [Q400](open-questions.md#for-the-user).
+  - The shell's tooltip wrote an escaped identifier out "as written", so
+    a line feed in it would forge a line of the tooltip. Changed by
+    D130's answer to Q399: the tooltip names each escaped character and
+    no longer writes the identifier out.
+  - The property test's item in `TODO.md` built its reference over
+    `char::is_ascii`. Changed: printable ASCII,
+    `c == ' ' || c.is_ascii_graphic()`.
+  - Texts that still said "outside ASCII": the table of section 48's
+    owners, `design-language.md`, the mockup's escape and tooltip, the
+    shell's module comment, `kyubi-core`'s crate comment, and D124's
+    heading. Changed with D130.
+  - The private `lemma_escape` ensured escape characters below `0x80`
+    where printable ASCII is meant; the prover changed it (entry below).
+
+  The readings the spec chose (one escape style for controls and the
+  rest, NUL escaped, the space drawn as it is) were found sound. Not
+  reviewed by a person.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: as in the entry above; the proof is the entry
+  below.
+
+### 2026-12-21, Identifier escapes, controls escaped, verified
+
+- **Component and properties**:
+  [48. Identifier escapes](verification.md#48-identifier-escapes), IE-1
+  to IE-7 as restated for [D130](architecture.md#decision-records),
+  against the spec frozen in `4a617ac3c` (code in `ba5a21370`). Proved:
+  the whole contract of `escape_identifier` and the eight lemmas, among
+  them the three the freeze left open, `lemma_ie5_pieces_in_values`,
+  `lemma_ie3_controls_read_back` and `lemma_ie3_styled_text_in_values`.
+  Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-5`, as the verus-prover, a T3 Code child task
+    told to read the agent definition; the system turns gave a
+    reasoning-effort setting of 15. No switch of model; the advisor tool
+    was not called; no subagent was started; no escalation.
+
+- **Size**: `id_escape.rs` grows from 1,190 to 1,643 lines; the diff
+  adds 459 lines and removes 6. Exec: the body of `escape_identifier`
+  and the five helpers `one`, `plain`, `escape`, `push_hex` and `digit`,
+  taken back from `26f6e62d6`; the body's only change is its plain test,
+  `0x20 <= c && c <= 0x7E` where it was `c < 0x80`, with the proof
+  blocks' IE-1, IE-4 and IE-5 clauses restated to match the contract.
+  Proof: the private `lemma_escape` now ensures each character of an
+  escape is from `0x20` to `0x7E` instead of below `0x80` (the spec
+  audit's point; private, so no spec change), with the same body; one
+  new private lemma, `lemma_enc_all_push`; the three lemma bodies.
+
+- **Effort**: one session, about 08:51 to 09:10 UTC. Attempts until the
+  proof first went through: one. The merge of the frozen spec,
+  `16466a44f`, at 08:51; the proof, `61dabd4c7`, pushed at 08:55.
+  `check-verus` 50764578883 on it, 08:55 to 09:01: `kyubi-core` 5,164
+  verified, 0 errors, with `--no-cheating`; `kyubi-settings` and
+  `kyubi-media` 0 verified, 0 errors; the erasure stage of `kyubi-core`
+  passed. `check` 50764578909 on it passed. The API scan
+  (`scripts/verus-api-check.py`, in `just lint`): 431 files, 0 findings.
+  No failed run.
+
+- **Exec bugs a failed proof exposed**: none; no proof failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it. One note for the mutation pass, from the spec
+  audit and checked against the code: (23), controls left plain, and
+  (24), DEL left plain, credit in part `lemma_ie6_escapes_in_values`'s
+  tab and `0x7F` cases, but that lemma states only `spec_escape` of a
+  character, which neither mutant changes, so it cannot reject them;
+  credit only IE-1, IE-5, IE-4's premise and the cases of
+  `lemma_ie5_pieces_in_values` and `lemma_ie3_styled_text_in_values`.
+
+- **Second check**: none yet: `TODO.md`, "The identifier escapes'
+  property test".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none. vstd's specifications of
+  `String::new`, `String::push`, `str::chars`, `Vec::pop` and
+  `Vec::push` at the pinned release carry the exec side, as before.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing of the component; the shell's call is
+  outside it, as section 48's *Not proved* says.
+
+- **Notes**: the plan of the proof is the first proof's (entry
+  "Identifier escapes, verified"), over `spec_printable`. The new values
+  lemmas build each identifier one character at a time:
+  `lemma_ie5_pieces_in_values` through `lemma_pieces_push`, stating at
+  each step whether the last piece is an escape, and
+  `lemma_ie3_styled_text_in_values` through `lemma_pieces_styled` into
+  `spec_enc_all`, one `lemma_enc_all_push` a character, with the
+  escapes' values from `lemma_ie6_escapes_in_values`.
+  `lemma_ie3_controls_read_back` takes `lemma_escape`'s read-back of
+  NUL, the tab, `0x1F` and DEL; the three refusals follow from the
+  digits' value, 9 or `0x7F`, against `9` (`0x39`), the space (`0x20`)
+  and `~` (`0x7E`).

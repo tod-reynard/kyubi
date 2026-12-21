@@ -2169,9 +2169,10 @@ html[data-style="irc"] .msg-body { display: inline; }
 .msg-mxid { display: inline-flex; min-width: 0; flex: 0 1 auto; font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); white-space: nowrap; }
 .msg-mxid .mx-local { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .msg-mxid .mx-server { flex: none; }
-/* D124: a character outside ASCII in an identifier is drawn escaped as
-   U+ and its code point, on a tint, and the ID's tooltip shows the
-   original. */
+/* D124, D130: a character outside printable ASCII in an identifier (a
+   control, DEL, or one above U+007F) is drawn escaped as U+ and its code
+   point, on a tint, and the ID's tooltip names each escaped character by
+   its Unicode name. */
 .mx-esc { background: var(--surface-raised); color: var(--text); border-radius: 2px; padding: 0 1px; }
 .msg-time { margin-left: auto; flex: none; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); }
 .msg-status { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); }
@@ -2396,11 +2397,18 @@ html[data-style="irc"] .msg-body { display: inline; }
   pointer-events: none;
   color: var(--text-muted);
   font-size: 11.8px;
-  white-space: nowrap;
+  line-height: 14px;
+  max-height: 28px;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 #centre-stage.is-split .composer-placeholder { font-size: 10.6px; }
+/* D130: the placeholder wraps between words, at most two lines, and an
+   identifier never breaks: one that does not fit moves to the next line
+   whole, and one wider than a line is cut at its end. */
+.composer-placeholder .cl-id, .composer-placeholder .cl-room {
+  display: inline-block; max-width: 100%; vertical-align: bottom;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .composer-input:not(:placeholder-shown) + .composer-placeholder,
 .composer-input:focus + .composer-placeholder.hide-on-focus { display: none; }
 .composer-placeholder .cl-id, .composer-placeholder .cl-room { font-family: var(--font-mono); }
@@ -4855,21 +4863,35 @@ function renderLeftDock() {
    ========================================================================== */
 // D123: a sender's user ID on the sender line, in two halves: the
 // localpart, which gives way, and the server part, which stays whole.
-// D124: each character outside ASCII is drawn as U+ and its code point
-// (at least four uppercase hex digits) on a tint; the tooltip shows the
-// original.
+// D124, D130: each character outside printable ASCII (a control, DEL,
+// or one above U+007F) is drawn as U+ and its code point (at least four
+// uppercase hex digits) on a tint; the tooltip gives the ID as drawn,
+// then each escaped character once, its escape and its Unicode name (a
+// control's alias). The app looks the names up; the mockup knows a few.
+const MX_NAMES = { 0x9: 'CHARACTER TABULATION', 0x200B: 'ZERO WIDTH SPACE',
+  0x430: 'CYRILLIC SMALL LETTER A', 0x43E: 'CYRILLIC SMALL LETTER O' };
+const mxPrintable = cp => cp >= 0x20 && cp <= 0x7E;
+const mxEscape = cp => `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
 function mxEscHtml(text) {
   return Array.from(text).map(ch => {
     const cp = ch.codePointAt(0);
-    if (cp < 0x80) return esc(ch);
-    return `<span class="mx-esc">U+${cp.toString(16).toUpperCase().padStart(4, '0')}</span>`;
+    if (mxPrintable(cp)) return esc(ch);
+    return `<span class="mx-esc">${mxEscape(cp)}</span>`;
   }).join('');
+}
+function mxTip(mxid) {
+  const cps = [...new Set(Array.from(mxid).map(ch => ch.codePointAt(0)).filter(cp => !mxPrintable(cp)))];
+  if (!cps.length) return '';
+  const drawn = Array.from(mxid).map(ch => mxPrintable(ch.codePointAt(0)) ? ch : mxEscape(ch.codePointAt(0))).join('');
+  const lines = cps.map(cp => MX_NAMES[cp] ? `${mxEscape(cp)} ${MX_NAMES[cp]}` : mxEscape(cp));
+  return [drawn, ...lines].join('\n');
 }
 function mxidHtml(mxid) {
   const colon = mxid.indexOf(':', 1);
   const local = colon < 0 ? mxid : mxid.slice(0, colon);
   const server = colon < 0 ? '' : mxid.slice(colon);
-  const tip = /[^\x00-\x7f]/.test(mxid) ? ` title="${esc(mxid)}"` : '';
+  const named = mxTip(mxid);
+  const tip = named ? ` title="${esc(named)}"` : '';
   return `<span class="msg-mxid"${tip}><span class="mx-local">${mxEscHtml(local)}</span><span class="mx-server">${mxEscHtml(server)}</span></span>`;
 }
 

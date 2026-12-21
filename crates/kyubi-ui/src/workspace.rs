@@ -84,6 +84,7 @@ mod hint_tests;
 mod hints;
 mod history;
 pub(crate) mod id_draw;
+mod id_words;
 mod identity;
 mod invites;
 pub use invites::{FailedInviteSnap, InviteSnap};
@@ -2725,8 +2726,8 @@ impl Workspace {
             .rounded_sm()
             .border_color(if strong { colour } else { t.divider })
             .text_color(if strong { t.text } else { t.text_muted })
-            .child(div().size_2().rounded_sm().bg(colour))
-            .child(navigator_view::id_text(text.to_owned(), ids))
+            .child(div().flex_none().size_2().rounded_sm().bg(colour))
+            .child(navigator_view::id_wrap(text, ids, "marker"))
     }
 
     /// The marks of [`Self::crypto_marks`] for an accessible label: each

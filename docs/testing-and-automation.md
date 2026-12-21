@@ -950,6 +950,15 @@ Not covered by Kani, and why:
   into `kyubi-media` under `cfg(kani)` through `#[path]`, as the fuzz
   targets include files. The others are worth a harness once their
   arithmetic is split out so.
+- `kyubi-ui`'s `workspace::id_words`, the words a text holding
+  identifiers wraps between (EX-2, D130): split out as above, its
+  harness over texts of up to five characters of eight in a `String`
+  lost its runner after an hour on 2026-12-21, and one of up to four
+  characters of six ran 45 minutes without a verdict. A unit test,
+  `id_words::tests::words_cover_the_text_and_never_cut_an_identifier`,
+  states the same property over every text of up to five characters of
+  the eight and every placement of one identifier, about 754,000 cases,
+  as `every_condition_set_reads_back` does for `CondSet`.
 
 **How it runs.** `just kani [<crate>|all] [<harness>]` runs
 `scripts/kani.sh`, which runs

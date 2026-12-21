@@ -1,18 +1,25 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Matrix identifiers as drawn (D123, D124): in the monospace face, with
-//! each character outside ASCII escaped as `U+` and its code point on a
-//! tint. Which characters are escaped, and how, is the verified core's
+//! Matrix identifiers as drawn (D123, D124, D130): in the monospace face,
+//! with each character outside printable ASCII (a control, DEL, or any
+//! character above U+007F) escaped as `U+` and its code point on a tint.
+//! Which characters are escaped, and how, is the verified core's
 //! (`kyubi_core::id_escape`, component 48); this module only splices the
-//! core's pieces into the text around them and styles the result. What it
-//! makes is drawn text only, never a label or a snapshot (D92).
+//! core's pieces into the text around them, styles the result and names
+//! the escaped characters in tooltips. What it makes is drawn text only,
+//! never a label or a snapshot (D92).
 
 use std::ops::Range;
 
-use gpui::{HighlightStyle, Hsla, SharedString, StyledText, hsla};
+use gpui::{
+    Div, HighlightStyle, Hsla, InteractiveElement as _, ParentElement as _, SharedString,
+    Styled as _, StyledText, div, hsla, relative,
+};
 use kyubi_core::id_escape::escape_identifier;
 
+use super::head_line::on_line_baseline;
+use super::id_words::{Part, parts, words};
 use crate::assets::MONO;
 
 /// The tint under an escaped character: a grey at a quarter strength,
@@ -28,8 +35,8 @@ pub(crate) struct Drawn {
     pub(crate) ids: Vec<Range<usize>>,
     /// Each escape's bytes in `text`, in order.
     pub(crate) escapes: Vec<Range<usize>>,
-    /// For each identifier, in order, whether the core escaped any of it.
-    pub(crate) escaped_ids: Vec<bool>,
+    /// The character each escape stands for, beside `escapes`.
+    originals: Vec<String>,
     /// Each identifier's bytes in the text given and in `text`, to move a
     /// place in the one to the other.
     moves: Vec<(Range<usize>, Range<usize>)>,
@@ -74,7 +81,7 @@ impl Drawn {
 /// `text` with the identifiers at `at` drawn as the core escapes them.
 /// `at` holds byte ranges of `text` in order, without overlaps, each on
 /// character boundaries, as `navigator_view::id_ranges` gives them; a
-/// range that is not is drawn as it is and counts as not escaped.
+/// range that is not is drawn as it is.
 pub(crate) fn draw_ids(text: &str, at: &[Range<usize>]) -> Drawn {
     let mut drawn = Drawn {
         text: String::with_capacity(text.len()),
@@ -84,23 +91,19 @@ pub(crate) fn draw_ids(text: &str, at: &[Range<usize>]) -> Drawn {
     for range in at {
         let (Some(before), Some(id)) = (text.get(from..range.start), text.get(range.clone()))
         else {
-            // Kept in step with `at`, which `tip_text` reads beside it.
-            drawn.escaped_ids.push(false);
             continue;
         };
         drawn.text.push_str(before);
         let start = drawn.text.len();
-        let mut escaped = false;
         for piece in escape_identifier(id) {
             let piece_start = drawn.text.len();
             drawn.text.push_str(&piece.drawn);
             if piece.escaped {
                 drawn.escapes.push(piece_start..drawn.text.len());
-                escaped = true;
+                drawn.originals.push(piece.original);
             }
         }
         drawn.ids.push(start..drawn.text.len());
-        drawn.escaped_ids.push(escaped);
         drawn.moves.push((range.clone(), start..drawn.text.len()));
         from = range.end;
     }
@@ -114,20 +117,19 @@ pub(crate) fn draw_id(id: &str) -> Drawn {
 }
 
 /// A name that is a user ID for want of a display name, or is not: drawn
-/// as one identifier when `is_id`, as it is otherwise.
-pub(crate) fn name_or_id(text: &str, is_id: bool) -> StyledText {
+/// as one identifier when `is_id`, as it is otherwise, and wrapped between
+/// words only, so a user ID never breaks (D130).
+pub(crate) fn name_or_id(text: &str, is_id: bool) -> Div {
     let whole = 0..text.len();
-    styled(
-        draw_ids(
-            text,
-            if is_id {
-                std::slice::from_ref(&whole)
-            } else {
-                &[]
-            },
-        ),
-        &[],
-    )
+    let drawn = draw_ids(
+        text,
+        if is_id {
+            std::slice::from_ref(&whole)
+        } else {
+            &[]
+        },
+    );
+    wrapped(&drawn, &[], "name")
 }
 
 /// `drawn` as styled text: each identifier in the monospace face, each
@@ -175,35 +177,227 @@ pub(crate) fn styled(drawn: Drawn, colours: &[(Range<usize>, HighlightStyle)]) -
         .with_font_family_overrides(ids)
 }
 
-/// The text of a tooltip that names identifiers: the text as drawn and,
-/// where any of them holds an escape, a line with each such identifier as
-/// written, in the monospace face (D124).
+/// The bytes of `drawn.text` at `range` as drawn, with the identifiers,
+/// escapes and `colours` that fall within it.
+fn styled_part(
+    drawn: &Drawn,
+    colours: &[(Range<usize>, HighlightStyle)],
+    range: &Range<usize>,
+) -> StyledText {
+    let within = |r: &Range<usize>| {
+        let start = r.start.max(range.start);
+        let end = r.end.min(range.end);
+        (start < end).then(|| start - range.start..end - range.start)
+    };
+    let part = Drawn {
+        text: drawn.text.get(range.clone()).unwrap_or_default().to_owned(),
+        ids: drawn.ids.iter().filter_map(within).collect(),
+        escapes: drawn.escapes.iter().filter_map(within).collect(),
+        ..Drawn::default()
+    };
+    let colours: Vec<(Range<usize>, HighlightStyle)> = colours
+        .iter()
+        .filter_map(|(r, style)| Some((within(r)?, *style)))
+        .collect();
+    styled(part, &colours)
+}
+
+/// `drawn` laid out to wrap between words only, never inside an
+/// identifier (D130): an identifier that does not fit at the end of a line
+/// moves to the next one whole, and one wider than a whole line keeps its
+/// server part and cuts its localpart short, as a sender line's user ID
+/// does (D125). Every part stands on the baseline a line of the text style
+/// has, so the sans words and the monospace identifiers share one device
+/// pixel row. `name` names the parts for the tests: the whole is `name`,
+/// an identifier `{name}-id-{n}`, its halves `-local` and `-server`.
+pub(crate) fn wrapped(
+    drawn: &Drawn,
+    colours: &[(Range<usize>, HighlightStyle)],
+    name: &str,
+) -> Div {
+    let mut ids = 0;
+    let mut lines = div().flex().flex_col().min_w_0();
+    for line in words(&drawn.text, &drawn.ids) {
+        let mut row = div().flex().flex_row().flex_wrap().min_w_0();
+        for word in line {
+            let mut boxed = div()
+                .flex()
+                .flex_row()
+                .min_w_0()
+                .max_w(relative(1.))
+                .whitespace_nowrap();
+            for part in parts(&drawn.text, &drawn.ids, &word) {
+                let piece = |range: &Range<usize>| {
+                    let at = range.start;
+                    let name = name.to_owned();
+                    on_line_baseline(styled_part(drawn, colours, range), move || {
+                        format!("{name}-at-{at}")
+                    })
+                };
+                boxed = boxed.child(match part {
+                    Part::Plain(range) => div().flex_none().child(piece(&range)),
+                    Part::Id { local, server } => {
+                        let id = format!("{name}-id-{ids}");
+                        ids += 1;
+                        let (at_local, at_server) = (format!("{id}-local"), format!("{id}-server"));
+                        div()
+                            .flex()
+                            .flex_row()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(piece(&local))
+                                    .debug_selector(move || at_local),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .child(piece(&server))
+                                    .debug_selector(move || at_server),
+                            )
+                            .debug_selector(move || id)
+                    }
+                });
+            }
+            row = row.child(boxed);
+        }
+        lines = lines.child(row);
+    }
+    let name = name.to_owned();
+    lines.debug_selector(move || name)
+}
+
+/// The text of a tooltip that names identifiers (D130): the text as drawn
+/// and, where any of them holds an escape, one line for each character
+/// escaped in them, once and in order: its escape as the core draws it, in
+/// the monospace face on the tint, then its Unicode name. The identifiers
+/// are not written out: a line feed in one would forge a line of the
+/// tooltip, and a direction control would reorder it.
 pub(crate) fn tip_text(text: &str, at: &[Range<usize>]) -> Drawn {
     let mut drawn = draw_ids(text, at);
-    let written: Vec<&str> = at
+    let mut named: Vec<&str> = Vec::new();
+    let escapes: Vec<(Range<usize>, String)> = drawn
+        .escapes
         .iter()
-        .zip(drawn.escaped_ids.clone())
-        .filter(|(_, escaped)| *escaped)
-        .filter_map(|(range, _)| text.get(range.clone()))
+        .cloned()
+        .zip(drawn.originals.iter().cloned())
         .collect();
-    if !written.is_empty() {
-        drawn.text.push_str("\nAs written: ");
-        for (i, id) in written.into_iter().enumerate() {
-            if i > 0 {
-                drawn.text.push_str(", ");
-            }
-            let start = drawn.text.len();
-            drawn.text.push_str(id);
-            drawn.ids.push(start..drawn.text.len());
+    for (range, original) in &escapes {
+        if named.contains(&original.as_str()) {
+            continue;
+        }
+        named.push(original.as_str());
+        let Some(escape) = drawn.text.get(range.clone()).map(str::to_owned) else {
+            continue;
+        };
+        drawn.text.push('\n');
+        let start = drawn.text.len();
+        drawn.text.push_str(&escape);
+        drawn.ids.push(start..drawn.text.len());
+        drawn.escapes.push(start..drawn.text.len());
+        if let Some(name) = original.chars().next().and_then(char_name) {
+            drawn.text.push(' ');
+            drawn.text.push_str(&name);
         }
     }
     drawn
 }
 
+/// The Unicode name of `c`, or for a control, which has none, its first
+/// `control` alias in Unicode 17.0's `NameAliases.txt` (`figment` for the
+/// three C1 code points without one). Unicode data, looked up in a
+/// library's tables (EX-3); `None` for a code point with neither.
+fn char_name(c: char) -> Option<String> {
+    let code = u32::from(c);
+    let alias = match code {
+        0..=0x1F => usize::try_from(code).ok(),
+        0x7F..=0x9F => usize::try_from(code - 0x7F + 0x20).ok(),
+        _ => None,
+    };
+    match alias {
+        Some(at) => CONTROL_ALIASES.get(at).map(|alias| (*alias).to_owned()),
+        None => unicode_names2::name(c).map(|name| name.to_string()),
+    }
+}
+
+/// The aliases of U+0000 to U+001F and then U+007F to U+009F, generated
+/// from Unicode 17.0's `NameAliases.txt` (2025-04-23): each code point's
+/// first `control` alias, else its first `figment`.
+const CONTROL_ALIASES: [&str; 65] = [
+    "NULL",
+    "START OF HEADING",
+    "START OF TEXT",
+    "END OF TEXT",
+    "END OF TRANSMISSION",
+    "ENQUIRY",
+    "ACKNOWLEDGE",
+    "ALERT",
+    "BACKSPACE",
+    "CHARACTER TABULATION",
+    "LINE FEED",
+    "LINE TABULATION",
+    "FORM FEED",
+    "CARRIAGE RETURN",
+    "SHIFT OUT",
+    "SHIFT IN",
+    "DATA LINK ESCAPE",
+    "DEVICE CONTROL ONE",
+    "DEVICE CONTROL TWO",
+    "DEVICE CONTROL THREE",
+    "DEVICE CONTROL FOUR",
+    "NEGATIVE ACKNOWLEDGE",
+    "SYNCHRONOUS IDLE",
+    "END OF TRANSMISSION BLOCK",
+    "CANCEL",
+    "END OF MEDIUM",
+    "SUBSTITUTE",
+    "ESCAPE",
+    "INFORMATION SEPARATOR FOUR",
+    "INFORMATION SEPARATOR THREE",
+    "INFORMATION SEPARATOR TWO",
+    "INFORMATION SEPARATOR ONE",
+    "DELETE",
+    "PADDING CHARACTER",
+    "HIGH OCTET PRESET",
+    "BREAK PERMITTED HERE",
+    "NO BREAK HERE",
+    "INDEX",
+    "NEXT LINE",
+    "START OF SELECTED AREA",
+    "END OF SELECTED AREA",
+    "CHARACTER TABULATION SET",
+    "CHARACTER TABULATION WITH JUSTIFICATION",
+    "LINE TABULATION SET",
+    "PARTIAL LINE FORWARD",
+    "PARTIAL LINE BACKWARD",
+    "REVERSE LINE FEED",
+    "SINGLE SHIFT TWO",
+    "SINGLE SHIFT THREE",
+    "DEVICE CONTROL STRING",
+    "PRIVATE USE ONE",
+    "PRIVATE USE TWO",
+    "SET TRANSMIT STATE",
+    "CANCEL CHARACTER",
+    "MESSAGE WAITING",
+    "START OF GUARDED AREA",
+    "END OF GUARDED AREA",
+    "START OF STRING",
+    "SINGLE GRAPHIC CHARACTER INTRODUCER",
+    "SINGLE CHARACTER INTRODUCER",
+    "CONTROL SEQUENCE INTRODUCER",
+    "STRING TERMINATOR",
+    "OPERATING SYSTEM COMMAND",
+    "PRIVACY MESSAGE",
+    "APPLICATION PROGRAM COMMAND",
+];
+
 #[cfg(test)]
 mod tests {
     use std::ops::Range;
 
+    use super::super::id_words::{Part, parts, words};
     use super::{draw_id, draw_ids, tip_text};
 
     /// A byte range, written apart from an array literal.
@@ -251,16 +445,104 @@ mod tests {
         assert_eq!(drawn.moved(0), 0);
     }
 
-    /// D124: a tooltip naming an escaped identifier says it as drawn and
-    /// then as written; one that names only ASCII identifiers says nothing
-    /// more.
+    /// D130: a tooltip naming an escaped identifier says it as drawn and
+    /// then names each escaped character on a line of its own, its escape
+    /// in the monospace face on the tint, then its Unicode name; the
+    /// identifier as written never appears. One that names only ASCII
+    /// identifiers says nothing more.
     #[test]
-    fn a_tooltip_shows_an_escaped_identifier_as_written() {
+    fn a_tooltip_names_each_escaped_character() {
         let text = "Sent by @m\u{430}ra:x";
         let tip = tip_text(text, &[at(8, text.len())]);
-        assert_eq!(tip.text, "Sent by @mU+0430ra:x\nAs written: @m\u{430}ra:x");
-        assert_eq!(tip.ids.len(), 2);
+        assert_eq!(
+            tip.text,
+            "Sent by @mU+0430ra:x\nU+0430 CYRILLIC SMALL LETTER A"
+        );
+        assert_eq!(tip.ids, [at(8, 20), at(21, 27)]);
+        assert_eq!(tip.escapes, [at(10, 16), at(21, 27)]);
+        assert!(!tip.text.contains('\u{430}'));
         let plain = tip_text("Sent by @mara:x", &[at(8, 15)]);
         assert_eq!(plain.text, "Sent by @mara:x");
+    }
+
+    /// D130: a control has no Unicode name, so the tooltip gives its
+    /// alias; a character the identifier holds twice is named once, in
+    /// the order it first comes.
+    #[test]
+    fn a_tooltip_names_controls_by_alias_and_each_character_once() {
+        let id = "@a\u{200b}b\tc\u{200b}:x";
+        let tip = tip_text(id, &[at(0, id.len())]);
+        assert_eq!(
+            tip.text,
+            "@aU+200BbU+0009cU+200B:x\nU+200B ZERO WIDTH SPACE\nU+0009 CHARACTER TABULATION"
+        );
+    }
+
+    /// D130: a line feed, a NUL, DEL and a C1 control in an identifier
+    /// add no line to the tooltip of their own: each is a named escape on
+    /// the line the tooltip gives it, and the tooltip holds no control.
+    #[test]
+    fn controls_in_an_identifier_forge_no_tooltip_line() {
+        let id = "@a\nNext line\u{0}\u{7f}\u{85}:x";
+        let tip = tip_text(id, &[at(0, id.len())]);
+        let lines: Vec<&str> = tip.text.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                "@aU+000ANext lineU+0000U+007FU+0085:x",
+                "U+000A LINE FEED",
+                "U+0000 NULL",
+                "U+007F DELETE",
+                "U+0085 NEXT LINE",
+            ]
+        );
+        assert!(!tip.text.chars().any(|c| c != '\n' && c.is_control()));
+    }
+
+    /// D130: a code point with no name, unassigned in Unicode 17.0, is
+    /// listed by its escape alone.
+    #[test]
+    fn an_unnamed_code_point_is_listed_by_its_escape() {
+        let id = "@a\u{378}:x";
+        let tip = tip_text(id, &[at(0, id.len())]);
+        assert_eq!(tip.text, "@aU+0378:x\nU+0378");
+    }
+
+    /// D130: a wrapped text breaks only where a space is followed by
+    /// anything else outside every identifier, and at a line feed: an
+    /// identifier with a space in it is one word, punctuation after it
+    /// clings to it, and each identifier parts where its server part
+    /// starts.
+    #[test]
+    fn a_wrapped_text_breaks_between_words_only() {
+        let text = "To @a b:x, and #r:y\nnext  line";
+        let id = text.find('@').unwrap_or(0);
+        let room = text.find('#').unwrap_or(0);
+        let drawn = draw_ids(text, &[at(id, id + 6), at(room, room + 4)]);
+        let lines: Vec<Vec<&str>> = words(&drawn.text, &drawn.ids)
+            .iter()
+            .map(|line| {
+                line.iter()
+                    .map(|word| drawn.text.get(word.clone()).unwrap_or_default())
+                    .collect()
+            })
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                vec!["To ", "@a b:x, ", "and ", "#r:y"],
+                vec!["next  ", "line"]
+            ]
+        );
+        assert_eq!(
+            parts(&drawn.text, &drawn.ids, &at(3, 12)),
+            [
+                Part::Id {
+                    local: at(3, 7),
+                    server: at(7, 9)
+                },
+                Part::Plain(at(9, 12)),
+            ]
+        );
     }
 }
