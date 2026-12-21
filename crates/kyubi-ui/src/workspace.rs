@@ -596,6 +596,7 @@ impl Workspace {
         };
         self.identity_colours = identity;
         self.focus_border = setting.focus_border;
+        crate::emoji::set_style(setting.emoji);
         let expand = setting.expand_palette;
         let setting = match setting.mode {
             kyubi_settings::groups::AppearanceMode::System => AppearanceMode::System,

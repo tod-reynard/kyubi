@@ -21,6 +21,7 @@ mod composer_tests;
 mod conflict_tests;
 #[cfg(test)]
 mod contrast_tests;
+mod emoji;
 pub mod features;
 #[cfg(test)]
 mod hint_tests;

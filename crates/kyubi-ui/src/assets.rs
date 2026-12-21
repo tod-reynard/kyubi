@@ -6,7 +6,11 @@
 //! ([design-language.md](../../docs/design-language.md)).
 //!
 //! The typefaces are Source Sans 3 and Source Code Pro, unmodified from
-//! their upstream releases (OFL-1.1; docs/dependencies.md, Bundled fonts).
+//! their upstream releases (OFL-1.1; docs/dependencies.md, Bundled fonts),
+//! and the two emoji faces `appearance.emoji` may choose (D133): Twemoji,
+//! built as a COLRv0 font from the project's SVGs by
+//! `scripts/build-twemoji-font.sh` (CC-BY-4.0), and OpenMoji's own COLRv0
+//! font, unmodified (CC-BY-SA-4.0).
 //! The icons are the Suzuri proposal's, drawn as masks in the colour the
 //! view gives them.
 
@@ -22,6 +26,16 @@ pub const SANS: &str = "Source Sans 3";
 /// look-alike characters apart and gives every character one width, which
 /// `tests::the_monospace_face_tells_look_alike_characters_apart` checks.
 pub const MONO: &str = "Source Code Pro";
+/// The family name of the bundled Twemoji face (D133).
+pub const TWEMOJI: &str = "Twemoji";
+/// The family name of the bundled OpenMoji face (D133).
+pub const OPENMOJI: &str = "OpenMoji";
+
+/// The emoji faces' files: Twemoji, then OpenMoji (D133).
+const EMOJI_FACES: [&[u8]; 2] = [
+    include_bytes!("../assets/fonts/Twemoji.ttf"),
+    include_bytes!("../assets/fonts/OpenMoji-Color.ttf"),
+];
 
 /// The monospace face's files, regular and semibold.
 const MONO_FACES: [&[u8]; 2] = [
@@ -30,7 +44,7 @@ const MONO_FACES: [&[u8]; 2] = [
 ];
 
 /// The bundled faces.
-const FONTS: [&[u8]; 7] = [
+const FONTS: [&[u8]; 9] = [
     include_bytes!("../assets/fonts/SourceSans3-Regular.ttf"),
     include_bytes!("../assets/fonts/SourceSans3-It.ttf"),
     include_bytes!("../assets/fonts/SourceSans3-Semibold.ttf"),
@@ -38,6 +52,8 @@ const FONTS: [&[u8]; 7] = [
     include_bytes!("../assets/fonts/SourceSans3-Bold.ttf"),
     MONO_FACES[0],
     MONO_FACES[1],
+    EMOJI_FACES[0],
+    EMOJI_FACES[1],
 ];
 
 /// Declares the icons: a variant, and the file it is drawn from.
@@ -207,10 +223,12 @@ pub(crate) fn add_fonts(cx: &App) {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Assets, COMPONENT_ICONS, Icon, MONO_FACES};
+    use super::{Assets, COMPONENT_ICONS, EMOJI_FACES, Icon, MONO_FACES, OPENMOJI, TWEMOJI};
     use gpui::AssetSource as _;
+    use skrifa::Tag;
     use skrifa::outline::{DrawSettings, OutlinePen};
     use skrifa::prelude::{FontRef, LocationRef, MetadataProvider as _, Size};
+    use skrifa::string::StringId;
 
     /// The characters a look-alike Matrix ID swaps for one another, each
     /// set of which the monospace face must draw as glyphs of their own
@@ -296,6 +314,36 @@ mod tests {
                         assert_ne!(outline_a, outline_b, "face {at}: {a} and {b} look alike");
                     }
                 }
+            }
+        }
+    }
+
+    /// D133: each bundled emoji face parses, has the family name kyubi asks
+    /// GPUI for, is a colour font with a `COLR` table, and draws the heart,
+    /// every regional indicator and the variation selector.
+    #[test]
+    fn the_emoji_faces_load_with_their_names_and_colours() {
+        for (bytes, family) in EMOJI_FACES.iter().zip([TWEMOJI, OPENMOJI]) {
+            let face = FontRef::new(bytes).expect("the face parses");
+            let named = face
+                .localized_strings(StringId::FAMILY_NAME)
+                .english_or_first()
+                .map(|name| name.to_string());
+            assert_eq!(named.as_deref(), Some(family), "the face's family name");
+            assert!(
+                face.table_data(Tag::new(b"COLR")).is_some(),
+                "{family} has colour layers"
+            );
+            let charmap = face.charmap();
+            for c in ['\u{2764}', '\u{fe0f}', '\u{1f600}']
+                .into_iter()
+                .chain('\u{1f1e6}'..='\u{1f1ff}')
+            {
+                assert!(
+                    charmap.map(c).is_some(),
+                    "{family} draws U+{:04X}",
+                    u32::from(c)
+                );
             }
         }
     }

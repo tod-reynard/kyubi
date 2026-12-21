@@ -86,6 +86,7 @@ fn defaults_are_the_documented_ones() {
         ("appearance.mode", json!("system")),
         ("appearance.focus_border", json!("room")),
         ("appearance.expand_palette", json!(true)),
+        ("appearance.emoji", json!("system")),
         (
             "appearance.identity_colours.account_rail_avatar",
             json!(true),
