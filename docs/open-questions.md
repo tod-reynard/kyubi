@@ -1342,7 +1342,13 @@ document in brackets at the end of an entry is the one that raised it.
   `accent`): should any of them be? ([Q117](#for-the-user) is now
   answered by D91 and D98, with canonical theme values in
   [docs/design/themes/](design/themes/), so this question now settles
-  the validator's pair table on its own.) [verification.md,
+  the validator's pair table on its own.) *Changed by D140, 2026-12-21:*
+  a theme has no account colours, so the indicators held to 3:1 are
+  `focus_ring`, `border` and `accent` alone. Since then nothing the
+  validator runs at load holds a colour that marks an account: a theme's
+  `hashed_colors` anchors are checked against the surfaces only for the
+  built-in themes, by a test. Should the validator hold a theme file's
+  anchors to a ratio on the four surfaces too? [verification.md,
   ui-and-keyboard.md]
 
 - **Q178. How does the members view order and filter a room's members?**
@@ -1410,7 +1416,12 @@ document in brackets at the end of an entry is the one that raised it.
   account's colour, `order` modulo 8 of the old numbers, and accept
   neighbours of one colour. And whose orders are counted: all of the
   registry's, or those of the window's profile (D37)?
-  [accounts-and-crypto.md, verification.md]
+  [accounts-and-crypto.md, verification.md] *Moot, 2026-12-21:* the user
+  decided that nothing takes a colour from an account's place in the
+  list ([D140](architecture.md#decision-records)). An account's colour
+  is its identity colour or neutral, so a removal changes no account's
+  colour; `auto`, `accounts.marker_color` and MK-1 to MK-3 are removed,
+  and the registry's `order` is left as it is (no renumbering).
 
 - **Q192. Are the readings of the account state's other edges right?**
   The States diagram of
@@ -4230,6 +4241,23 @@ document in brackets at the end of an entry is the one that raised it.
   2026-12-21 ([D132](architecture.md#decision-records)):* attachments
   broadcast as text does: processed and reviewed once, uploaded by each
   target's account. Polls stay out.
+
+- **Q411. Is a reaction key drawn as emoji even without `U+FE0F`?**
+  (Raised 2026-12-21, [D133](architecture.md#decision-records).) D133
+  follows Unicode: a heart sent as bare `U+2764`, with no variation
+  selector, has text presentation and is drawn in the text face, as a
+  monochrome heart. A reaction key is almost always meant as an emoji,
+  and a client that sends one without the selector would show a symbol
+  in kyubi. Should a reaction key that is one grapheme cluster whose
+  first character has `Emoji=Yes`, and no `U+FE0E`, be drawn as emoji?
+  The recommendation is yes for reaction keys only, and only for a first
+  character outside ASCII (so `1`, `#` and `*` stay text), with
+  Unicode's rule everywhere else.
+  [verification.md §50](verification.md#50-emoji-presentation) *Answered
+  by the user, 2026-12-21 ([D133](architecture.md#decision-records)):*
+  yes: in a reaction key, a cluster led by an `Emoji=Yes` character
+  outside ASCII and not followed by `U+FE0E` is drawn as emoji, decided
+  in the verified core (EP-8).
 
 ## Settled by a test or prototype
 

@@ -93,7 +93,7 @@ document and are **proposed**. The properties to prove belong in
 | What `enter` does in the composer: accept the selected completion while a completion menu is open (`completing`), otherwise send; `secondary-enter` always sends | the key pressed, whether a completion menu is open and which entry is selected | [Composer](#composer), [The composer](#the-composer) |
 | Whether a receipt or typing notice is sent, and from which account (D11) | focus, composer focus and draft state, tail state, window activity | [Focus rules](#focus-rules) |
 | The theme mode | `appearance.mode` and the OS appearance, both as enums | [Following the OS](#following-the-os) |
-| An `auto` account marker colour (`accounts.marker_color`); theme contrast checks | the registry's `order` and the palette; 8-bit colour channels, with an integer linearization table | [accounts-and-crypto.md](accounts-and-crypto.md#account-markers); [Themes and appearance](#themes-and-appearance) |
+| Theme contrast checks | 8-bit colour channels, with an integer linearization table | [Themes and appearance](#themes-and-appearance) |
 | Announcements: which events, coalescing, rate and politeness | events for the focused panel, the clock | [Accessibility](#accessibility) |
 
 What stays in `kyubi-ui` falls under D15's exception classes: GPUI calls
@@ -2174,6 +2174,7 @@ Context `TimelineEvent`, on the selected row. The row's context carries
 | `g s` | view the event source (JSON) | yes |
 | `g n` | say the event's notes in the status line: its shield, edited, pinned, the key pool's and its send state, as the icons before its time show them (`timeline::ShowRowNotes`, D138) | yes |
 | `g h` | reveal the message's spoilers, or mask them again (`timeline::ToggleSpoilers`; also a click on the masked text) | yes |
+| `g d` | open the message's collapsed `details`, or close them again (`timeline::ToggleDetails`, D139; also a click on a summary) | yes |
 | `g r` | select the root of the thread this reply is in, where replies show inline; a root not loaded opens in an event panel (D68) (`timeline::SelectThreadRoot`) | yes |
 | `space p p` / `space p u` | pin the event / unpin it, or the pinned list's selected entry (`pins::Pin` / `pins::Unpin`; pins module, only where the user may send `m.room.pinned_events`) | yes |
 | `space r r` / `space r e` / `space r u` | report the room / this event / its sender to the account's own homeserver, through the report dialog (`reporting::ReportRoom` / `ReportEvent` / `ReportUser`; reporting module) | yes |
@@ -3157,13 +3158,15 @@ built.
 only when focus came from the keyboard
 ([research/gpui.md](research/gpui.md) §4). kyubi uses it for a 2 px ring
 in the `focus_ring` token, offset 1 px, on the focused element. The
-focused tab group gets a 1 px dashed frame (D128) and an active-coloured
-tab bar *always*, mouse or not, because which panel has focus decides
-which account sends receipts. Both indicators must reach 3:1 contrast
-against adjacent colours (WCAG 2.2 SC 1.4.11,
+focused tab group gets a quiet 1 px solid frame (D141) and an
+active-coloured tab bar *always*, mouse or not, because which panel has
+focus decides which account sends receipts. The ring and the tab bar
+must reach 3:1 contrast against adjacent colours (WCAG 2.2 SC 1.4.11,
 <https://www.w3.org/TR/WCAG22/#non-text-contrast>); the theme validator
-checks this
-([Themes and appearance](#themes-and-appearance)).
+checks this ([Themes and appearance](#themes-and-appearance)). The frame
+is quieter on purpose: its colour is mixed 40% into the theme's
+`border`, below 3:1 by the owner's choice
+([D141](architecture.md#decision-records)).
 
 ## Keymap files, feature bindings and conflicts
 
@@ -3646,6 +3649,15 @@ handling, and stable accessibility IDs.
   again. An action on a row whose answer is not in yet (`o` on a row
   never drawn) parses it on the spot.
 
+- **Details.** A `details` block is drawn collapsed: its `summary` (or
+  "Details" when it has none) is a line with a chevron, and what it
+  holds shows only once it is opened. A click on the summary, or `g d`
+  (`timeline::ToggleDetails`) on the selected message, opens or closes
+  it; the panel keeps which blocks are open, and the snapshot's row says
+  `rich.details`. Thread panels and the event panel draw every block
+  open. Matrix does not list the `open` attribute, so every block starts
+  closed ([D139](architecture.md#decision-records)).
+
 - **Spoilers.** A spoiler's text is drawn masked, in the colour of its
   own background. *Built (2026-12-13):* `g h`
   (`timeline::ToggleSpoilers`, in the palette under `standard`) reveals
@@ -3935,7 +3947,6 @@ kyubi's themes follow R7's three formats.
 | Text | `text`, `text_muted`, `text_disabled`, `link`, `code_background` |
 | State | `accent`, `on_accent` (text on `accent` and `highlight_badge`; D91), `focus_ring`, `selection`, `hover`, `danger`, `warning`, `success` |
 | Matrix | `mention_highlight`, `unread_badge`, `highlight_badge`, `own_message`, `spoiler`, `shield_warning`, `shield_error` |
-| Accounts | `account_1` … `account_8`: accent colours for identity markers |
 | Hashed | `anchors`: the identity palette's few anchors, which `[hashed.expansion]` (`allowed`, `lightness_band`, `chroma_band`, `gap`, in OKLab) lets the core grow from; a seed picks one of the palette's colours for everything that names a person, room or space ([Hashed colours](#hashed-colours); D116, D117, D120; a list of 24 `hashed_colors` until 2026-12-20, `user_colors` until 2026-12-18, D106) |
 | Hints | `hint_label_background`, `hint_label_text` |
 
@@ -3946,12 +3957,14 @@ TOMLs in [design/themes/](design/themes/)). The first two are built
 [Suzuri](design-language.md#colour-and-type) (D91, D98); the
 high-contrast two and theme files are not. A theme validator, run on
 load and in CI for the built-ins, checks text tokens against their
-surfaces for 4.5:1 contrast and `focus_ring`, `border`, `accent` and the
-account colours for 3:1 (WCAG 2.2 SC 1.4.3 and 1.4.11). Failures are
-diagnostics; the theme still loads. The contrast check is a `kyubi-core`
-function over 8-bit colour channels (D15). It uses an integer table for
-sRGB linearization, so it needs no floating point. It is specified since
-2026-12-07 as component 37 of
+surfaces for 4.5:1 contrast and `focus_ring`, `border` and `accent` for
+3:1 (WCAG 2.2 SC 1.4.3 and 1.4.11). There are no account colours to
+check: an account is in its identity colour or neutral (D140), and the
+built-in themes' identity colours are checked by a test (Hashed colours,
+below). Failures are diagnostics; the theme still loads. The contrast
+check is a `kyubi-core` function over 8-bit colour channels (D15). It
+uses an integer table for sRGB linearization, so it needs no floating
+point. It is specified since 2026-12-07 as component 37 of
 [verification.md](verification.md#37-theme-contrast), and a test runs it
 over the two built-in themes since 2026-12-16: the only pairs it finds
 are those of `text_disabled`, which WCAG asks nothing of and the design
@@ -3990,11 +4003,13 @@ parts:
    labels and the snapshot, and while the user ID is not known, it is
    the `label` from the account registry, "Account N"
    ([architecture.md](architecture.md#on-disk-layout)).
-2. **The colour**: the account-scope setting `accounts.marker_color`.
-   Its default, `auto`, is resolved by `kyubi-core` from the registry's
-   `order` to one of eight palette colours (D15), and each palette
-   colour is one of the theme's `account_1` … `account_8` tokens, so it
-   adapts to light, dark and high contrast.
+2. **The colour**: the identity colour of the account's user ID where
+   the element's switch in `appearance.identity_colours` is on and the
+   ID is known, and neutral otherwise (D116, D127, D140;
+   [Hashed colours](#hashed-colours)). Nothing takes a colour from the
+   account's place in the list: `accounts.marker_color`, its `auto`
+   choice by position and the theme tokens `account_1` … `account_8`
+   were removed on 2026-12-21.
 3. **The tag**: the account-scope setting `accounts.marker_tag`, a text
    of up to three characters, empty by default. Tabs, room-list entries
    and chips show the tag where one is set and the name otherwise.
@@ -4009,18 +4024,14 @@ The markers are local presentation only. They are never sent to a server
 or written into a device name
 ([privacy-and-security.md](privacy-and-security.md)).
 
-*As built (M3, 2026-12-01):* `kyubi-ui` reads `accounts.marker_color`
-and `accounts.marker_tag` through the settings store for each account's
-own context, after the account starts and after every settings write.
-`auto` takes its palette position from the core's `marker_colour` over
-the account's registry `order` (MK-1), since 2026-12-07 from
-`auto_marker_colour` over its position among the registry's orders
-(MK-2, MK-3), which differs only once an account was removed; a palette
-name pins its position. A marker is a swatch of the theme's `account_1`
-… `account_8` token at that position beside its text: the tag or the
-label on the rail and on entries, the label in timeline and composer
-headers. The semantic snapshot's rail carries each account's `colour`
-and `tag`.
+*As built (M3, 2026-12-01; colour since 2026-12-21, D140):* `kyubi-ui`
+reads `accounts.marker_tag` through the settings store for each
+account's own context, after the account starts and after every settings
+write. A marker is a swatch beside its text, in the account's identity
+colour (`account_marker`) or the muted text colour: the tag or the label
+on the rail and on entries, the label in timeline and composer headers.
+The semantic snapshot's rail carries each account's `tag`; its `colour`,
+a palette place, went with automation protocol 33.
 
 *Built (2026-12-13):* the marker's encryption states. On the rail, in a
 timeline's header and in its composer's header the marker is followed by
@@ -4091,7 +4102,7 @@ D106).
   one-line message's row is no taller than it was with the 28-pixel
   avatar before.
 - **Drawn one pixel to one device pixel** (since 2026-12-21,
-  [D140](architecture.md#decision-records)). The 96-pixel PNG is decoded
+  [D143](architecture.md#decision-records)). The 96-pixel PNG is decoded
   once and, at each size it is drawn at, resized on the CPU to exactly
   the device pixels it covers, in premultiplied alpha, so GPUI, which
   samples once per screen pixel without mipmaps, draws each pixel once
@@ -4116,9 +4127,10 @@ account, room or space takes its identity colour from its ID, each on
 its own setting; a seed is a hue plus a relative lightness and chroma,
 matched to the nearest palette colour; and a theme carries a few anchors
 that the palette can be expanded from. Because the account rail then
-takes an account's colour from its user ID, the rule below that keeps
-`hashed_colors` apart from `account_1` … `account_8` applies only where
-those settings are off.
+takes an account's colour from its user ID, the rule below that kept
+`hashed_colors` apart from `account_1` … `account_8` applied only where
+those settings were off; since 2026-12-21 there are no account colours
+to keep apart (D140).
 
 *Built (2026-12-20)* of that, in `kyubi-ui`'s `workspace/identity.rs`:
 each element of D116 has its switch,
@@ -4132,18 +4144,21 @@ then, and with the switch off, neutral: a plain tile or the muted grey,
 D127); a space's, a subspace's and a room's by the room ID; a person's
 name, fallback avatar and @-mention pill (its text and its wash) by
 their user ID. With it off, a name keeps the theme's text colour, a bar
-or a ring its accent, link or marker colour, and a fallback avatar its
-initials in muted ink on a plain raised tile. The member list's avatars
-are no element of D116 and always take their colour. The head of the
-room tree shows the space's avatar. Since 2026-12-21 (D127) neither rail
-rings its chosen account or space; the account's presence dot takes its
-identity colour too, and a space's unread dot its space's, where a
-mention's dot keeps the highlight colour and is larger (D128). While the
-centre is split, the focused group's frame, one pixel and dashed (D128),
-takes the colour of the room its active tab shows, or the accent where
-it shows none (`appearance.focus_border`, `room` by default; `accent` or
-a neutral grey instead, D117). Round avatars, a person's, carry no ring.
-The semantic snapshot lists the switches that are on
+or a ring its accent or link colour, an account's mark, swatch or bar
+the muted text colour, and a fallback avatar its initials in muted ink
+on a plain raised tile; no element takes a colour from an account's
+place (D140), and the room title bar's accent off is the muted text
+colour too. The member list's avatars are no element of D116 and always
+take their colour. The head of the room tree shows the space's avatar.
+Since 2026-12-21 (D127) neither rail rings its chosen account or space;
+the account's presence dot takes its identity colour too, and a space's
+unread dot its space's, where a mention's dot keeps the highlight colour
+and is larger (D128). While the centre is split, the focused group's
+frame, one solid pixel (D141), takes the colour of the room its active
+tab shows, or the accent where it shows none (`appearance.focus_border`,
+`room` by default; `accent` or a neutral grey instead, D117), mixed 40%
+into the theme's `border` (D141). Round avatars, a person's, carry no
+ring. The semantic snapshot lists the switches that are on
 (`identity_colours`) and `focus_border`.
 
 *Built (2026-12-20, the core's part)*, by
@@ -4206,9 +4221,9 @@ diagnostic naming the new key (open in `TODO.md`, Design language).
   contrast against each background a message can have (WCAG 2.2 SC
   1.4.3). Fallback avatar initials are drawn in `background`. Under
   high-contrast themes, sender names fall back to `text` unless every
-  entry meets 7:1. Keep `hashed_colors` distinct from `account_1` …
-  `account_8` where possible so own-account markers remain obvious;
-  colour is never the only identity cue (WCAG 2.2 SC 1.4.1).
+  entry meets 7:1. Colour is never the only identity cue (WCAG 2.2 SC
+  1.4.1). (The advice to keep `hashed_colors` apart from `account_1` …
+  `account_8` went with those tokens, D140.)
 
 ## Accessibility
 

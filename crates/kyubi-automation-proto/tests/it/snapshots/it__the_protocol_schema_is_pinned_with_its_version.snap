@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 31,
+  "protocol_version": 33,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1872,7 +1872,7 @@ expression: schema
         ]
       },
       "RailSnapshot": {
-        "description": "One marker of the navigator's account rail.",
+        "description": "One marker of the navigator's account rail. It carries no colour: an\naccount's colour is its identity colour or neutral, never a palette place\n(protocol 33, D140).",
         "type": "object",
         "properties": {
           "ref": {
@@ -1882,13 +1882,6 @@ expression: schema
           "label": {
             "description": "Its label, or a length marker.",
             "type": "string"
-          },
-          "colour": {
-            "description": "Its marker colour's position in the eight-colour palette, from 0.",
-            "type": "integer",
-            "format": "uint8",
-            "minimum": 0,
-            "maximum": 255
           },
           "tag": {
             "description": "Its marker tag, or a length marker; none when no tag is set.",
@@ -1905,7 +1898,6 @@ expression: schema
         "required": [
           "ref",
           "label",
-          "colour",
           "selected"
         ]
       },
@@ -2233,6 +2225,14 @@ expression: schema
               "string",
               "null"
             ]
+          },
+          "details": {
+            "description": "`open` or `closed` for each of the body's `details` blocks, in\ndocument order (`timeline::ToggleDetails`, D139); its summary line\nis `kyubi.panel.timeline.<p>.row.<k>.details.<n>`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
           }
         },
         "required": [

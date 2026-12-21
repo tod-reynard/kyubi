@@ -1104,15 +1104,8 @@ fn two_accounts_send_read_and_pool_keys_in_their_own_panels() {
         .filter_map(|r| r["ref"].as_str())
         .collect();
     assert_eq!(rail, ["acct:1", "acct:2"]);
-    // Each marker's `auto` colour is the core's, from the registry order
-    // (MK-1): neighbours differ. No tag is set yet.
-    let colours: Vec<u64> = nav["rail"]
-        .as_array()
-        .expect("the rail")
-        .iter()
-        .filter_map(|r| r["colour"].as_u64())
-        .collect();
-    assert_eq!(colours, [0, 1]);
+    // A marker carries no colour of its own (D140). No tag is set yet.
+    assert!(nav["rail"][0].get("colour").is_none());
     assert!(nav["rail"][0]["tag"].is_null());
     // The tab keys, through the real keymap with the navigator focused.
     ctl.run(&["keys", "]"]);
@@ -4494,19 +4487,18 @@ fn listed_accounts(snapshot: &Value, n: usize) -> Option<Vec<(String, String, St
     (accounts.len() == n).then_some(accounts)
 }
 
-/// The navigator's rail, as `(ref, label, colour)`, with the navigator
-/// opened by its action.
-fn rail(ctl: &Ctl) -> Vec<(String, String, u64)> {
+/// The navigator's rail, as `(ref, label)`, with the navigator opened by
+/// its action.
+fn rail(ctl: &Ctl) -> Vec<(String, String)> {
     ctl.act("workspace::OpenNavigator", None);
     ctl.until("the rail of two accounts", Duration::from_secs(30), |s| {
-        let rail: Vec<(String, String, u64)> = model(s, "navigator")?["rail"]
+        let rail: Vec<(String, String)> = model(s, "navigator")?["rail"]
             .as_array()?
             .iter()
             .map(|r| {
                 (
                     r["ref"].as_str().unwrap_or_default().to_owned(),
                     r["label"].as_str().unwrap_or_default().to_owned(),
-                    r["colour"].as_u64().unwrap_or(u64::MAX),
                 )
             })
             .collect();
@@ -4520,7 +4512,7 @@ fn rail(ctl: &Ctl) -> Vec<(String, String, u64)> {
 /// `launch` of the same instance quits the app and starts it again on the
 /// same root, and nothing logs in after it. The new process lists both
 /// accounts with the `acct-id`s and labels they had, the navigator's rail
-/// shows them in the same order with the same marker colours, and each
+/// shows them in the same order, and each
 /// reaches `syncing` after its start delay (D11:
 /// `privacy.timing.startup_delay_max_secs`, 30 seconds by default, so the
 /// wait allows for it). Each then shows, in its own `general` panel, a

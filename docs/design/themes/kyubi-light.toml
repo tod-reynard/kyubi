@@ -49,16 +49,6 @@ spoiler = "#C8D3D5"           # Masked spoiler block fill
 shield_warning = "#805500"    # Unverified device or pooled-key notice
 shield_error = "#B81D2B"      # Decryption failure or identity mismatch
 
-[accounts]
-account_1 = "#195D9E"       # Slate cobalt / blue (>= 5.68:1)
-account_2 = "#A93B1F"       # Rust oxide / orange (>= 5.28:1)
-account_3 = "#0D6A6D"       # Deep kingfisher teal (>= 5.34:1)
-account_4 = "#B22B64"       # Deep camellia / magenta (>= 5.14:1)
-account_5 = "#176C40"       # Deep pine jade / green (>= 5.41:1)
-account_6 = "#7439AE"       # Royal wisteria / purple (>= 5.99:1)
-account_7 = "#805500"       # Burnished ochre / gold (>= 5.47:1)
-account_8 = "#404DC2"       # Deep periwinkle / slate (>= 5.76:1)
-
 [hashed]
 # The identity palette's anchors: eight hues 45 degrees apart, every third
 # of Suzuri's 24 `hashed_colors` (D116). The core grows the palette from

@@ -458,12 +458,12 @@ impl Workspace {
             .border_b_1()
             .border_color(t.divider)
             .child(
-                // The room's colour where its switch is on (D116), and the
-                // account's otherwise (D38).
+                // The room's colour where its switch is on (D116), and
+                // neutral otherwise (D140).
                 account_edge(
                     entry
                         .and(self.identity(Element::TitleBarAccent, face.seed))
-                        .unwrap_or_else(|| t.account(model.marker.colour)),
+                        .unwrap_or(t.text_muted),
                     4.,
                 )
                 .debug_selector(|| format!("timeline-header-{p}-accent")),
@@ -932,7 +932,7 @@ impl Workspace {
                             .items_center()
                             .gap(px(9.))
                             .child(
-                                self.account_avatar_as(account, 18., Some(Element::ComposerAvatar))
+                                self.account_avatar(account, 18., Element::ComposerAvatar)
                                     .debug_selector(|| format!("composer-{p}-avatar")),
                             )
                             .children(self.crypto_marks(account, format!("composer-{p}-crypto")))
@@ -1205,7 +1205,7 @@ impl Workspace {
                                     .truncate()
                                     .text_color(colour)
                                     .child(head_line::on_baseline(
-                                        StyledText::new(name),
+                                        crate::emoji::text(name),
                                         baseline,
                                         move || format!("row-{p}-{key}-name"),
                                     ))
@@ -1524,7 +1524,12 @@ impl Workspace {
                             .hover(|d| d.border_color(t.border))
                     }
                 })
-                .child(div().max_w(px(160.)).truncate().child(key.clone()))
+                .child(
+                    div()
+                        .max_w(px(160.))
+                        .truncate()
+                        .child(crate::emoji::reaction_key(key.clone())),
+                )
                 .child(div().font_family(MONO).child(n.to_string()))
         };
         Some(

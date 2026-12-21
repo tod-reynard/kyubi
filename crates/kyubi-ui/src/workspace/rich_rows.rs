@@ -28,6 +28,11 @@
 //! the sanitizer cut short ends with a "Message shortened" control that
 //! selects the row and shows its source, as `g s` does.
 //!
+//! A `details` block is drawn collapsed until `timeline::ToggleDetails`
+//! (or a click on its summary) opens it, which the panel keeps by row and
+//! the block's place among the row's `details` (D139); panels that take no
+//! click draw it open.
+//!
 //! A `MatrixLink` node is drawn as a pill, one that names a user as
 //! `@Display Name`, and a `Link` node as a link. A tooltip says whom or
 //! what either names, since its text is the sender's own. A click on either runs [`actions::OpenLink`], which asks the core's
@@ -44,8 +49,8 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Bounds, Context, FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveText,
-    IntoElement, ParentElement, Pixels, Rgba, Role, SharedString, StrikethroughStyle, StyledText,
-    TextLayout, UnderlineStyle, Window, canvas, div, fill, point, prelude::*, px,
+    IntoElement, ParentElement, Pixels, Rgba, Role, SharedString, StrikethroughStyle, TextLayout,
+    UnderlineStyle, Window, canvas, div, fill, point, prelude::*, px,
 };
 use kyubi_core::egress::{LinkAction, link_action_for};
 use kyubi_core::ids::{MatrixUri, UriKind};
@@ -63,6 +68,7 @@ use super::link_opener::{LinkAsk, facts};
 use super::navigator_view::tip;
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
+use crate::assets::{Icon, icon};
 use crate::snapshot::RichSnap;
 use crate::syntax::{self, Syntax};
 use crate::theme::Tokens;
@@ -111,6 +117,27 @@ pub mod actions {
         /// absent.
         #[serde(default)]
         pub row: Option<u64>,
+    }
+
+    /// Open a message's collapsed `details` blocks, or close them again
+    /// (D139). With no arguments, the selected message of the focused
+    /// timeline panel: every block opens when any is closed, and every
+    /// block closes when all are open.
+    #[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize, JsonSchema, Action)]
+    #[action(namespace = timeline)]
+    pub struct ToggleDetails {
+        /// The timeline panel's ID, as the snapshot gives it; the focused
+        /// panel when absent. A click names the panel it was in.
+        #[serde(default)]
+        pub panel: Option<u64>,
+        /// The row's key, as the snapshot gives it; the selected row when
+        /// absent.
+        #[serde(default)]
+        pub row: Option<u64>,
+        /// The block's place among the message's `details`, from 0, in
+        /// document order; all of them when absent.
+        #[serde(default)]
+        pub details: Option<usize>,
     }
 }
 
@@ -171,7 +198,39 @@ struct Block {
     /// A code block's highlighting, when its language is one the
     /// highlighter knows (D136).
     syntax: Vec<(Range<usize>, Syntax)>,
+    /// Where the block stands among the message's `details` (D139).
+    fold: Fold,
 }
+
+/// Where a block stands among a message's `details` elements, each named by
+/// its place among them in document order (D139).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Fold {
+    /// The `details` the block is inside, outermost first, but for the one
+    /// it summarises: it shows only while each of these is open.
+    inside: Vec<usize>,
+    /// The `details` whose `summary` the block is: the line that stays in
+    /// sight and opens and closes it.
+    summary: Option<usize>,
+}
+
+impl Fold {
+    /// Where a block finished now stands: inside each `details` open on the
+    /// walk, and the summary of `summary`, which it is not inside.
+    fn at(details: &[(usize, usize)], summary: Option<usize>) -> Self {
+        Self {
+            inside: details
+                .iter()
+                .map(|(d, _)| *d)
+                .filter(|d| Some(*d) != summary)
+                .collect(),
+            summary,
+        }
+    }
+}
+
+/// What a `details` with no `summary` shows in its place, as browsers do.
+const DETAILS_LABEL: &str = "Details";
 
 impl Block {
     fn new(kind: BlockKind, indent: usize) -> Self {
@@ -185,6 +244,7 @@ impl Block {
             spoilers: Vec::new(),
             language: None,
             syntax: Vec::new(),
+            fold: Fold::default(),
         }
     }
 
@@ -271,6 +331,8 @@ pub(super) struct Prepared {
     /// order.
     links: Vec<String>,
     shortened: bool,
+    /// How many `details` the message holds (D139).
+    details: usize,
 }
 
 impl Prepared {
@@ -520,8 +582,13 @@ pub(super) const FORMATTED_EMPTY_TEXT: &str = "Formatted text with nothing to sh
 
 /// What a node open on the walk's stack is.
 enum Open {
-    /// A block, and whether it is a quote or a code block.
-    Block { quote: bool, code: bool },
+    /// A block, whether it is a quote or a code block, and whether it is a
+    /// `details` or a `summary`.
+    Block {
+        quote: bool,
+        code: bool,
+        fold: Option<Folding>,
+    },
     /// An ordered or bullet list, with its next number.
     List(Option<u64>),
     /// An inline with the styles in force before it.
@@ -529,6 +596,15 @@ enum Open {
     /// A link: the styles before it, the link's start in the current
     /// block's text, and its place in [`Prepared::links`].
     Link(Inline, usize, usize),
+}
+
+/// What a block open on the walk does to the blocks inside it (D139).
+#[derive(Clone, Copy)]
+enum Folding {
+    /// A `details`, which the walk's stack of them holds too.
+    Details,
+    /// A `summary`.
+    Summary,
 }
 
 /// Turns the sanitizer's tokens into blocks. Branches only on what the core
@@ -547,12 +623,23 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
     let mut opens_pill = false;
     // The marker of a list item, put before the item's first text.
     let mut marker: Option<String> = None;
+    // The `details` open on the walk, with the number of blocks drawn
+    // before each, the one whose `summary` is open, and how many there
+    // have been (D139).
+    let mut details: Vec<(usize, usize)> = Vec::new();
+    let mut summary: Option<usize> = None;
+    let mut folds = 0_usize;
 
     let indent = |stack: &[Open], quote: usize| {
         quote + stack.iter().filter(|o| matches!(o, Open::List(_))).count()
     };
-    let finish = |current: &mut Block, blocks: &mut Vec<Block>, kind: BlockKind, indent: usize| {
+    let finish = |current: &mut Block,
+                  blocks: &mut Vec<Block>,
+                  kind: BlockKind,
+                  indent: usize,
+                  fold: Fold| {
         let mut done = std::mem::replace(current, Block::new(kind, indent));
+        done.fold = fold;
         done.trim_end();
         if done.kind == BlockKind::Rule {
             blocks.push(done);
@@ -650,10 +737,25 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
                         );
                     }
                     let level = indent(&stack, quote);
-                    finish(&mut current, &mut blocks, block_kind, level);
+                    let fold = Fold::at(&details, summary);
+                    finish(&mut current, &mut blocks, block_kind, level, fold);
+                    let folding = match kind {
+                        Kind::Details => {
+                            details.push((folds, blocks.len()));
+                            folds += 1;
+                            Some(Folding::Details)
+                        }
+                        // A summary is its innermost details' own.
+                        Kind::Summary => {
+                            summary = details.last().map(|(d, _)| *d);
+                            Some(Folding::Summary)
+                        }
+                        _ => None,
+                    };
                     stack.push(list.unwrap_or(Open::Block {
                         quote: matches!(kind, Kind::Quote),
                         code: matches!(kind, Kind::CodeBlock),
+                        fold: folding,
                     }));
                     continue;
                 }
@@ -719,9 +821,16 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
                     }
                 }
                 Some(closed @ (Open::Block { .. } | Open::List(_))) => {
-                    if let Open::Block { quote: q, code: c } = closed {
+                    let mut folding = None;
+                    if let Open::Block {
+                        quote: q,
+                        code: c,
+                        fold,
+                    } = closed
+                    {
                         quote -= usize::from(q);
                         code &= !c;
+                        folding = fold;
                     }
                     let level = indent(&stack, quote);
                     let kind = if quote > 0 {
@@ -731,7 +840,15 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
                     } else {
                         BlockKind::Text
                     };
-                    finish(&mut current, &mut blocks, kind, level);
+                    let fold = Fold::at(&details, summary);
+                    finish(&mut current, &mut blocks, kind, level, fold);
+                    match folding {
+                        Some(Folding::Summary) => summary = None,
+                        Some(Folding::Details) => {
+                            close_details(&mut blocks, &mut details, level);
+                        }
+                        None => {}
+                    }
                 }
                 None => {}
             },
@@ -757,8 +874,15 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
             RichToken::Break { .. } => current.text.push('\n'),
             RichToken::Rule { .. } => {
                 let level = indent(&stack, quote);
-                finish(&mut current, &mut blocks, BlockKind::Rule, level);
-                finish(&mut current, &mut blocks, BlockKind::Text, level);
+                let fold = Fold::at(&details, summary);
+                finish(
+                    &mut current,
+                    &mut blocks,
+                    BlockKind::Rule,
+                    level,
+                    fold.clone(),
+                );
+                finish(&mut current, &mut blocks, BlockKind::Text, level, fold);
             }
             RichToken::Image { alt, .. } => {
                 let shown = match alt {
@@ -774,11 +898,42 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
         }
     }
     let level = indent(&stack, quote);
-    finish(&mut current, &mut blocks, BlockKind::Text, level);
+    finish(
+        &mut current,
+        &mut blocks,
+        BlockKind::Text,
+        level,
+        Fold::at(&details, summary),
+    );
+    // A body cut short may leave `details` open.
+    while !details.is_empty() {
+        close_details(&mut blocks, &mut details, level);
+    }
     Prepared {
         blocks,
         links,
         shortened,
+        details: folds,
+    }
+}
+
+/// Ends the innermost `details` of the walk: one that drew no summary gets
+/// [`DETAILS_LABEL`] where it began, as a browser shows it (D139).
+fn close_details(blocks: &mut Vec<Block>, details: &mut Vec<(usize, usize)>, indent: usize) {
+    let Some((d, start)) = details.pop() else {
+        return;
+    };
+    let start = start.min(blocks.len());
+    let summarised = blocks
+        .get(start..)
+        .unwrap_or_default()
+        .iter()
+        .any(|b| b.fold.summary == Some(d));
+    if !summarised {
+        let mut label = Block::new(BlockKind::Text, indent);
+        label.text.push_str(DETAILS_LABEL);
+        label.fold = Fold::at(details, Some(d));
+        blocks.insert(start, label);
     }
 }
 
@@ -1224,8 +1379,15 @@ impl Workspace {
                 .timeline_ui
                 .get(&p)
                 .is_some_and(|ui| ui.spoilers.contains(&key));
+        // A `details` is closed until the panel opens it; one that cannot
+        // take a click is drawn open, so nothing in it is out of reach
+        // (D139).
+        let open = |d: usize| !interactive || self.details_open(p, key, d);
         let mut column = div().flex().flex_col().gap(px(4.)).min_w_0();
         for (at, block) in rich.blocks.iter().enumerate() {
+            if !block.fold.inside.iter().all(|d| open(*d)) {
+                continue;
+            }
             let left = px(16.0 * f32::from(u16::try_from(block.indent).unwrap_or(u16::MAX)));
             if block.kind == BlockKind::Rule {
                 column = column.child(div().my_1().ml(left).h(px(1.)).bg(t.divider));
@@ -1252,15 +1414,16 @@ impl Workspace {
                 }
                 (r.clone(), style)
             });
-            let styled = StyledText::new(SharedString::from(block.text.clone()))
-                .with_highlights(under_syntax(message_styles, &block.syntax, t));
-            let styled = styled.with_font_family_overrides(
-                block
-                    .styles
-                    .iter()
-                    .filter(|(_, s)| s.code)
-                    .map(|(r, _)| (r.clone(), SharedString::from(crate::assets::MONO))),
-            );
+            let highlights = under_syntax(message_styles, &block.syntax, t);
+            let code: Vec<(Range<usize>, SharedString)> = block
+                .styles
+                .iter()
+                .filter(|(_, s)| s.code)
+                .map(|(r, _)| (r.clone(), SharedString::from(crate::assets::MONO)))
+                .collect();
+            // Emoji take the emoji face, inside a code span too (D133).
+            let styled =
+                crate::emoji::styled(SharedString::from(block.text.clone()), highlights, code);
             // The pills are painted under the text, at the places its
             // layout gives once it is placed. One in a masked spoiler would
             // show through the mask that something is there.
@@ -1373,7 +1536,10 @@ impl Workspace {
                 BlockKind::Small => line.text_xs().text_color(t.text_muted),
                 BlockKind::Text | BlockKind::Rule => line,
             };
-            column = column.child(line);
+            column = match block.fold.summary {
+                Some(d) => column.child(self.summary_line(line, (p, key, d), open(d), interactive)),
+                None => column.child(line),
+            };
         }
         if rich.shortened && !interactive {
             column = column.child(
@@ -1414,6 +1580,74 @@ impl Workspace {
         column.into_any_element()
     }
 
+    /// A `details`' summary line, `(p, key, d)` naming the panel, the row
+    /// and the block's place among the row's `details`: a chevron that
+    /// says whether it is `open` before the text, and, where it is
+    /// `interactive`, a control that opens and closes it (D139).
+    fn summary_line(
+        &self,
+        text: gpui::Div,
+        (p, key, d): (u64, RowKey, usize),
+        open: bool,
+        interactive: bool,
+    ) -> AnyElement {
+        let t = &self.tokens;
+        let which = if open {
+            Icon::ChevronDown
+        } else {
+            Icon::ChevronRight
+        };
+        let line = div()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .min_w_0()
+            .child(icon(which, 12.).flex_none().text_color(t.text_muted))
+            .child(text.min_w_0());
+        if !interactive {
+            return line.into_any_element();
+        }
+        let toggle = move |window: &mut Window, cx: &mut App| {
+            window.dispatch_action(
+                Box::new(actions::ToggleDetails {
+                    panel: Some(p),
+                    row: Some(key.0),
+                    details: Some(d),
+                }),
+                cx,
+            );
+        };
+        line.id(SharedString::from(format!("details-{p}-{}-{d}", key.0)))
+            .role(Role::Button)
+            .aria_label(if open {
+                "Close details"
+            } else {
+                "Open details"
+            })
+            .aria_expanded(open)
+            .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+                toggle(window, cx);
+            })
+            .pressable(
+                format!("kyubi.panel.timeline.{p}.row.{}.details.{d}", key.0),
+                move |_, window, cx| {
+                    // The click is the summary's, and not the row's too.
+                    cx.stop_propagation();
+                    toggle(window, cx);
+                },
+            )
+            .cursor_pointer()
+            .into_any_element()
+    }
+
+    /// Whether timeline panel `p` shows the `details` at place `d` of row
+    /// `key` open (D139).
+    pub(super) fn details_open(&self, p: u64, key: RowKey, d: usize) -> bool {
+        self.timeline_ui
+            .get(&p)
+            .is_some_and(|ui| ui.details.contains(&(key, d)))
+    }
+
     /// What a timeline row's snapshot says of its rich text, from the
     /// cache: whether its body was cut short and whether its spoilers are
     /// revealed in panel `p`. Both are false for a body not parsed yet. A
@@ -1440,6 +1674,17 @@ impl Workspace {
         };
         let revealed = self.spoilers_revealed(p, row.key);
         RichSnap {
+            details: rich.as_ref().map_or_else(Vec::new, |r| {
+                (0..r.details)
+                    .map(|d| {
+                        if self.details_open(p, row.key, d) {
+                            "open"
+                        } else {
+                            "closed"
+                        }
+                    })
+                    .collect()
+            }),
             shortened: rich.as_ref().is_some_and(|r| r.shortened),
             spoilers: rich
                 .as_ref()
@@ -1499,6 +1744,65 @@ impl Workspace {
         }
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// `timeline::ToggleDetails`: opens a message's `details` blocks in a
+    /// timeline panel, or closes them again (D139). One block named by its
+    /// place turns over; with none named, every block opens when any is
+    /// closed, and every block closes when all are open.
+    pub(super) fn toggle_details(
+        &mut self,
+        action: &actions::ToggleDetails,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match self.find_details(action) {
+            Ok((panel, row, place, count)) => {
+                let open = &mut self.timeline_ui.entry(panel).or_default().details;
+                match action.details {
+                    Some(d) => {
+                        if !open.remove(&(row, d)) {
+                            open.insert((row, d));
+                        }
+                    }
+                    None if (0..count).all(|d| open.contains(&(row, d))) => {
+                        open.retain(|(r, _)| *r != row);
+                    }
+                    None => open.extend((0..count).map(|d| (row, d))),
+                }
+                if let Some(list) = self.lists.list(panel) {
+                    list.remeasure_items(place..place + 1);
+                }
+                self.status = None;
+            }
+            Err(why) => self.status = Some(why.into()),
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// The timeline panel and row `action` names, with the row's place in
+    /// the room's timeline and how many `details` its message holds, where
+    /// it holds one, and the one `action` names if it names one (D139).
+    fn find_details(
+        &self,
+        action: &actions::ToggleDetails,
+    ) -> Result<(u64, RowKey, usize, usize), &'static str> {
+        const NONE: &str = "Refused: the message has no details to open";
+        let (panel, account, room) = self.find_panel(action.panel)?;
+        let row = self.find_row(panel, action.row)?;
+        let html = self.row_html(account, room, row)?.ok_or(NONE)?;
+        let place = self
+            .accounts
+            .get(account)
+            .and_then(|m| m.timelines.get(&room))
+            .and_then(|rows| rows.iter().position(|r| r.key == row))
+            .ok_or("Refused: no such message")?;
+        let count = prepared_now(&html, background(&self.tokens)).map_or(0, |rich| rich.details);
+        match action.details {
+            _ if count == 0 => Err(NONE),
+            Some(d) if d >= count => Err("Refused: the message has no such details"),
+            _ => Ok((panel, row, place, count)),
+        }
     }
 
     /// The timeline panel and row `action` names, with the row's place in
@@ -1717,7 +2021,7 @@ impl Workspace {
 mod tests {
     use kyubi_core::rich_text::Rgb;
 
-    use super::{BlockKind, prepare};
+    use super::{BlockKind, DETAILS_LABEL, Fold, prepare};
 
     const WHITE: Rgb = Rgb {
         red: 255,
@@ -1908,6 +2212,80 @@ mod tests {
                     (BlockKind::Small, "small bold"),
                     (BlockKind::Text, "H2O"),
                 ]
+        );
+    }
+
+    /// The text of each block of `html` with where it stands among the
+    /// message's `details`.
+    fn folds(html: &str) -> (Vec<(String, Fold)>, usize) {
+        let rich = prepare(html, WHITE).expect("kept");
+        let blocks = rich
+            .blocks
+            .iter()
+            .map(|b| (b.text.clone(), b.fold.clone()))
+            .collect();
+        (blocks, rich.details)
+    }
+
+    fn fold(inside: &[usize], summary: Option<usize>) -> Fold {
+        Fold {
+            inside: inside.to_vec(),
+            summary,
+        }
+    }
+
+    /// A `details`' summary is its own line, outside what it folds, and
+    /// what follows it is inside; what is after the `details` is not
+    /// (D139).
+    #[test]
+    fn a_summary_folds_what_its_details_holds() {
+        let (blocks, count) = folds(
+            "<p>before</p><details><summary>More</summary><p>one</p>two</details><p>after</p>",
+        );
+        assert_eq!(count, 1);
+        assert_eq!(
+            blocks,
+            vec![
+                ("before".to_owned(), fold(&[], None)),
+                ("More".to_owned(), fold(&[], Some(0))),
+                ("one".to_owned(), fold(&[0], None)),
+                ("two".to_owned(), fold(&[0], None)),
+                ("after".to_owned(), fold(&[], None)),
+            ]
+        );
+    }
+
+    /// A `details` with no `summary` shows "Details" where it begins, as a
+    /// browser does; a nested one is inside its parent, and its summary
+    /// too.
+    #[test]
+    fn a_details_without_a_summary_is_labelled_and_nesting_is_kept() {
+        let (blocks, count) =
+            folds("<details><summary>Outer</summary><details><p>inner</p></details></details>");
+        assert_eq!(count, 2);
+        assert_eq!(
+            blocks,
+            vec![
+                ("Outer".to_owned(), fold(&[], Some(0))),
+                (DETAILS_LABEL.to_owned(), fold(&[0], Some(1))),
+                ("inner".to_owned(), fold(&[0, 1], None)),
+            ]
+        );
+    }
+
+    /// Line breaks between the tags of a `details` draw nothing (D136), and
+    /// a summary with inline styles keeps them.
+    #[test]
+    fn a_details_lays_out_as_html_does() {
+        let (blocks, _) = folds(
+            "<details>\n  <summary><b>Log</b></summary>\n  <pre><code>a\nb\n</code></pre>\n</details>",
+        );
+        assert_eq!(
+            blocks,
+            vec![
+                ("Log".to_owned(), fold(&[], Some(0))),
+                ("a\nb".to_owned(), fold(&[0], None)),
+            ]
         );
     }
 

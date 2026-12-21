@@ -15,7 +15,7 @@
 //! pending
 //! invites after a failed history share ([`invite`]), the actions each
 //! verification step allows ([`key_verification`]), the log
-//! redactor ([`redact`]), the `auto` account marker colour ([`markers`]), the
+//! redactor ([`redact`]), the
 //! navigator's selection moves ([`navigator`]), the screen-capture exclusion
 //! ([`capture`]), timed delays ([`timing`]), the feature gate ([`gate`]), the
 //! poll tally ([`poll`]), the thread rules ([`thread_rules`]), which
@@ -40,6 +40,8 @@
 //! and the edits of the query its quick keys make ([`log_filter`]). For
 //! every identifier the window draws: the pieces it is drawn as, runs of
 //! printable ASCII and escapes of every other character ([`id_escape`]).
+//! For every text the window draws through its own text elements: which
+//! clusters are drawn as emoji, and in which face ([`emoji`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token
@@ -93,6 +95,8 @@ pub mod dirs;
 
 pub mod egress;
 
+pub mod emoji;
+
 pub mod gate;
 
 pub mod id_escape;
@@ -112,8 +116,6 @@ pub mod keys;
 pub mod log_filter;
 
 pub mod logs;
-
-pub mod markers;
 
 pub mod members;
 

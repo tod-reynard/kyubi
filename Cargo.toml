@@ -82,10 +82,10 @@ jiff = "1.0.2"
 unicode_names2 = "4.0.0"
 
 # The Matrix stack (D4).
-matrix-sdk = { version = "0.20.0", features = ["bundled-sqlite", "qrcode", "sso-login"] }
-matrix-sdk-base = "0.20.0"
-matrix-sdk-test = "0.20.0"
-matrix-sdk-ui = { version = "0.20.0", features = ["experimental-search"] }
+matrix-sdk = { version = "0.20.1", features = ["bundled-sqlite", "qrcode", "sso-login"] }
+matrix-sdk-base = "0.20.1"
+matrix-sdk-test = "0.20.1"
+matrix-sdk-ui = { version = "0.20.1", features = ["experimental-search"] }
 ruma = "0.18.0"
 eyeball = "0.8.8"
 eyeball-im = "0.9.1"
@@ -156,6 +156,11 @@ insta = { version = "1.49.0", features = ["json", "yaml"] }
 # apart (D123): the version swash already locks. A dev-dependency only;
 # chosen over ttf-parser, which RUSTSEC-2026-0192 marks unmaintained.
 skrifa = "0.44.0"
+# Emoji presentation (D133): grapheme clusters and the Emoji and
+# Emoji_Presentation properties the shell hands the core (EX-3), at the
+# versions the lockfile already holds through gpui-pre and rustybuzz.
+unicode-properties = { version = "0.1.3", default-features = false, features = ["emoji"] }
+unicode-segmentation = "1.13.3"
 directories = "6.0.0"
 # The Windows icon resource of the kyubi binary (its build script): the
 # version gpui already locks for its manifest. A build-dependency only.

@@ -304,7 +304,7 @@ impl Workspace {
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
             .when(!syncing, |d| d.child(edge))
             .child(
-                self.account_avatar_as(i, 26., Some(Element::AccountRailAvatar))
+                self.account_avatar(i, 26., Element::AccountRailAvatar)
                     .when(!syncing, |d| d.opacity(0.6))
                     .debug_selector(|| format!("rail-{p}-{}-avatar", i + 1)),
             )
@@ -338,13 +338,17 @@ impl Workspace {
             Presence::Visible => (back, colour),
         };
         Some(
-            Self::mark_edge(edge).top(px(-1.5)).left(px(-1.5)).child(
-                div()
-                    .size(px(5.))
-                    .rounded_full()
-                    .bg(fill)
-                    .debug_selector(|| format!("rail-{p}-{place}-presence")),
-            ),
+            Self::mark_edge(edge)
+                .top(px(-1.5))
+                .left(px(-1.5))
+                .debug_selector(|| format!("rail-{p}-{place}-presence-edge"))
+                .child(
+                    div()
+                        .size(px(5.))
+                        .rounded_full()
+                        .bg(fill)
+                        .debug_selector(|| format!("rail-{p}-{place}-presence")),
+                ),
         )
     }
 
@@ -1018,9 +1022,10 @@ impl Workspace {
         let t = &self.tokens;
         let raw = panel.raw();
         let focused = panel == self.layout.focused_panel();
-        let avatar = self
-            .panel_account(panel)
-            .map(|account| self.account_avatar(account, 14.));
+        let avatar = self.panel_account(panel).map(|account| {
+            self.account_avatar(account, 14., Element::OnScreenAvatar)
+                .debug_selector(|| format!("onscreen-{p}-{raw}-avatar"))
+        });
         let name = self.tab_title(panel);
         let row = div().id(SharedString::from(format!("onscreen-{p}-{raw}")));
         self.draggable(row, What::Panel(raw), name.clone())

@@ -13,7 +13,7 @@
 //! action by name, as the palette does, so every click is also a named
 //! action. A thumbnail is drawn from bytes the module holds and never
 //! fetched (architecture, One network constructor), decoded by
-//! `kyubi-media` and resized to the device pixels it covers (D140).
+//! `kyubi-media` and resized to the device pixels it covers (D143).
 
 use std::sync::Arc;
 
@@ -142,7 +142,7 @@ impl WidgetKit for RowKit {
 
     fn media_thumbnail(&self, bytes: Arc<[u8]>, label: SharedString) -> AnyElement {
         // Decoded by kyubi's own decoders off the main thread, and drawn at
-        // one pixel per device pixel (D140).
+        // one pixel per device pixel (D143).
         let body = match picture::thumbnail(&bytes) {
             Shown::Ready(picture, (width, height)) => picture.w(width).h(height).into_any_element(),
             Shown::Waiting(asking) => asking.into_any_element(),

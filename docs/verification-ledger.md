@@ -39819,3 +39819,790 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   NUL, the tab, `0x1F` and DEL; the three refusals follow from the
   digits' value, 9 or `0x7F`, against `9` (`0x39`), the space (`0x20`)
   and `~` (`0x7E`).
+
+### 2026-12-21, Emoji presentation, not verified
+
+- **Component and properties**:
+  [50. Emoji presentation](verification.md#50-emoji-presentation), a new
+  component, EP-1 to EP-8, in a new module, `kyubi-core::emoji`
+  (`emoji_runs` and its types `EmojiChar`, `TextKind`, `EmojiSetting`,
+  `EmojiPlatform`, `Face` and `Run`). Specified and frozen; audited
+  (D89); frozen again with the audit's answers and EP-8, reaction keys;
+  not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-5`, as the
+  verus-specifier, a child task of the session that wrote D133 (Claude
+  Code harness), told to read the agent definition; the harness ran it
+  with a reasoning-effort setting of 15. No switch of model; no subagent
+  was started. The revision after the audit: `claude-opus-5-5`, as the
+  verus-specifier, a second child task of the same session, told to read
+  the agent definition, at a reasoning-effort setting of 15; no switch
+  of model, no subagent. The audit: Fable 5.2 at `high`, as the
+  verus-auditor, started by the same session.
+
+- **Size**: as first frozen, `emoji.rs` 768 lines, 560 without blank and
+  comment lines; 16 specification functions (two of them constructors
+  for the lemmas' examples), five lemmas with empty bodies, one exec
+  function, a stub of four lines. As frozen again, `emoji.rs` 1,128
+  lines, 854 without blank and comment lines; the same 16 specification
+  functions, seven lemmas with empty bodies, one exec function, a stub
+  of five lines. And `Debug` impls in `fmt.rs`, `TextKind`'s added with
+  it: `EmojiChar`'s prints its three flags and never its code, which is
+  a message's.
+
+- **Effort**: one session. Draft commits `a550ae0` (the module) and
+  `042f2ea` (EP-4's clause on ASCII text, added after reading the
+  shell's caller); the first frozen commit, `4454456`, held this entry
+  first. Runs on CI: `check` 50801657767 on `a550ae0` failed in clippy's
+  `doc_markdown` on "OpenMoji" (the shell's author added it to
+  `doc-valid-idents` in `02e6b44`, with its check-ledger entry) and in
+  `md-check` on D133's links to this section, which the frozen commit
+  adds; `check` 50802730644 on `042f2ea`: clippy passed, `md-check` the
+  same. The branch's `check-verus` runs were cancelled by later pushes
+  of the shell's author, so Verus ran through `on-ci.yml` on
+  `ci/emoji-spec` at `042f2ea`: runs 50802735262 and 50804157129, well
+  formed, 5,173 verified and 4 errors, every one in `emoji.rs`:
+  `emoji_runs`, whose stub fails the first clause and EP-1, and the
+  lemmas `lemma_ep4_presentation_in_values`, `lemma_ep6_flags_in_values`
+  and `lemma_ep3_clusters_are_drawn_apart`. `lemma_ep5_faces_in_values`
+  and `lemma_ep4_text_whatever_the_face` verified with their empty
+  bodies, since `spec_face` unfolds in its module. verusfmt 0.7.4,
+  installed in run 50803481005 (not on this machine), gave the layout
+  the frozen file has. No run failed on a type or a well-formedness
+  error. The revision after the audit: draft commit `b4fdd44`, then the
+  revised frozen commit, which holds this entry as it now reads. Runs on
+  CI of `b4fdd44`, on `ci/emoji-spec`: 50809042986 (Verus) and
+  50809047643 (verusfmt 0.7.4), which stopped at a parse error the draft
+  made in `spec_face`'s `match` (check ledger), fixed in `465526f`. Of
+  `465526f`: Verus, run 50810153438, well formed, 5,174 verified and 6
+  errors, every one in `emoji.rs`: the stub of `emoji_runs`, which fails
+  the first clause and EP-1, and the lemmas
+  `lemma_ep4_presentation_in_values`, `lemma_ep6_flags_in_values`,
+  `lemma_ep3_clusters_are_drawn_apart`,
+  `lemma_ep8_reaction_keys_in_values` and
+  `lemma_ep8_a_key_only_adds_emoji` (its third clause, which needs the
+  two sequences equal by extension); `lemma_ep5_faces_in_values` and
+  `lemma_ep4_text_whatever_the_face` verified as before. verusfmt 0.7.4,
+  run 50810157125, asked only that a comment not stand first after
+  `ensures` in `lemma_ep8_reaction_keys_in_values`; the frozen commit
+  moves it, and its `kyubi-core` is otherwise `465526f`'s.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  The contract's first clause is
+  `spec_expand(runs@) == spec_char_faces(text@, setting, platform)`;
+  every property is stated again without `spec_char_faces`, and the
+  literal clauses together fix the answer. EP-1: the clauses on each
+  run's `chars`, on `spec_total` and on the empty text. EP-2: the clause
+  on neighbours. EP-3: the clause that a run starts at a set
+  `starts_cluster`, the clause that a character whose flag is not set
+  has the face of the one before, `lemma_ep3_clusters_are_drawn_apart`
+  and the unset first flag in `lemma_ep4_presentation_in_values`. EP-4:
+  five literal clauses over a cluster's first character (an emoji
+  cluster meets the rule; `Emoji_Presentation`, `U+FE0F` second and a
+  mark later each make it emoji; ASCII without `Emoji_Presentation` is
+  text), `lemma_ep4_presentation_in_values` (23 cases) and
+  `lemma_ep4_text_whatever_the_face`. EP-5: the literal clauses on each
+  character's face, and the table `lemma_ep5_faces_in_values`. EP-6: the
+  literal clause on flags under `System`, the flag rows of the table,
+  and `lemma_ep6_flags_in_values`. EP-7: the signature. Added after the
+  audit: the ends of the marks' ranges and their outside neighbours in
+  `lemma_ep4_presentation_in_values` (now 29 cases: `U+1F3FB`,
+  `U+1F3FA`, `U+1F400`, `U+E0020`, `U+E001F`, `U+E0080`), and of the
+  regional indicators' and tags' ranges in `lemma_ep6_flags_in_values`
+  (`U+1F1E6` with `U+1F1FF`, `U+1F1E5` and `U+1F200` second and first,
+  `U+1F3F4` with `U+E0020`, `U+E007F`, `U+E001F` and `U+E0080`). EP-8:
+  the literal clause that a key cluster led by an `Emoji=Yes` character
+  of code `0x80` or more, without `U+FE0E` second, is not `Text`; the
+  alternative EP-4's first literal clause gains, which holds every other
+  key cluster and all prose to EP-4; the ASCII clause, which holds for
+  keys too; `lemma_ep8_reaction_keys_in_values` (17 cases); and
+  `lemma_ep8_a_key_only_adds_emoji`, the relation that a key draws in
+  the same face every cluster prose draws as emoji, and a text whose
+  every character is ASCII or lacks `Emoji` the same in both.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stub. Misreadings, applied to the specification functions and
+  the body together: (1) EP-4, `U+FE0E` ignored after a character with
+  `Emoji_Presentation` (`spec_is_emoji` tests the selector only when
+  `presentation` is false): EP-4's first literal clause, and U+1F600
+  U+FE0E in `lemma_ep4_presentation_in_values`; (2) EP-4, `U+FE0F`
+  anywhere in the cluster: the first literal clause, and U+2764 U+0301
+  U+FE0F; (3) EP-4, `Emoji=Yes` enough (the presentation, selector and
+  mark test dropped): the first literal clause, the heart and the digit
+  alone, and the ASCII clause; (4) EP-4, the marks not counted
+  (`spec_holds_mark` false): the clause on marks, and U+0031 U+20E3,
+  U+261D U+1F3FD and U+2764 U+200D U+1F525; (5) EP-4, marks looked for
+  to the text's end rather than the cluster's: the first literal clause,
+  and the heart before a keycap cluster; (6) EP-4, the second character
+  read across a cluster's end (the next character of the text): the
+  clause on `Emoji_Presentation`, and U+1F600 then a `U+FE0E` that
+  starts its own cluster; (7) EP-4, `presentation` taken without
+  `emoji`: the first literal clause and its case; (8) EP-3, the first
+  character a start only when its flag is set: the literal clauses'
+  `k == 0`, EP-1, and the heart whose flag is unset. As the audit found,
+  dropping `k == 0` from `spec_starts` alone is an equivalent mutant,
+  since `spec_cluster_start` gives 0 at `k <= 0` whatever `spec_starts`
+  says; applied, the misreading changes `spec_cluster_start` too, so
+  that the characters before the first set flag lie in no cluster and
+  are `Text`, and then EP-4's clause on `U+FE0F` second (whose `k == 0`
+  names the first character) and U+2764 U+FE0F with its first flag unset
+  reject it; (9) EP-5, no fallback to `System` without bundled colour
+  faces: EP-5's first literal clause and the table; (10) EP-6, a flag in
+  Twemoji where bundled colour faces are not drawn: EP-5's first clause,
+  the table and the flags lemma's third case; (11) EP-6, flags in
+  Twemoji under every setting: EP-5's clause for `OpenMoji` and the
+  flags lemma's `OpenMoji` case; (12) EP-6, the flags test turned round
+  (`system_flags` for `!system_flags`): EP-5's last clause, EP-6's
+  clause, the table and the flags lemma; (13) EP-6, a lone regional
+  indicator a flag (one character enough): EP-6's clause and its case;
+  (14) EP-6, `U+1F3F4` and anything a flag: EP-6's clause and the pirate
+  flag; (15) EP-5, a text cluster given the setting's face where bundled
+  faces are drawn: EP-4's first literal clause, the table's text row and
+  `lemma_ep4_text_whatever_the_face`; (16) EP-4, the ZWJ left out of the
+  marks: the clause on marks and the heart on fire; (17) EP-4, the tag
+  range ending at `U+E007E`: it does not survive, as the audit found:
+  U+2764 U+E007F in `lemma_ep4_presentation_in_values` and EP-4's fourth
+  literal clause (on marks) reject it. Slips, the body alone: (18) the
+  last run one character short: EP-1's total; (19) runs not merged
+  across clusters of one face: EP-2; (20) an empty run first: EP-1; (21)
+  the cluster start not moved at a set flag, one cluster for the whole
+  text: the first clause and EP-3; (22) `0xFE0F` written for `0xFE0E` in
+  the selector test: the first clause and EP-4's clauses; (23) the
+  modifier range ending at `U+1F3FE`: the first clause and the clause on
+  marks; (24) the run's face taken from its last cluster rather than
+  each: EP-4's first literal clause and the first clause (not EP-2, as
+  the audit found); (25) `Face::Twemoji` for `Face::OpenMoji`: EP-5.
+  Added after the audit: misreadings, (26) EP-8, the key rule for ASCII
+  too (the `code >= 0x80` test dropped): EP-4's first literal clause,
+  the ASCII clause, and `1` as a key; (27) EP-8, the key rule in prose
+  too (`kind` not read): the first literal clause, and the bare heart
+  and the two bare hearts as prose; (28) EP-8, the key rule over a
+  `U+FE0E` second (the selector test left out of the key alternative,
+  written as a disjunct of the whole rule): the first literal clause,
+  and U+2764 U+FE0E and U+1F600 U+FE0E as keys; (29) EP-8, the key rule
+  without `Emoji=Yes` (any character above ASCII): the first literal
+  clause, `é` as a key, and `lemma_ep8_a_key_only_adds_emoji`'s third
+  clause; (30) EP-8, the key rule for the key's first cluster only, or
+  for a key of one cluster only: EP-8's literal clause, and the two bare
+  hearts and `a` then a heart as keys; (31) EP-4, the mark and tag
+  ranges and the regional indicators' moved by one at either end: the
+  clauses on marks and on flags and the cases at each end. Slips: (32)
+  `> 0x80` for `>= 0x80`: EP-8's literal clause and `U+0080` as a key;
+  (33) the key alternative tested for `kind == Prose` (turned round):
+  the first literal clause, EP-8's clause and the cases of both kinds.
+
+- **Second check**: partial. `kyubi-ui`'s `emoji::tests`, written with
+  the shell from D133 by its author, check a heart with and without its
+  selector, a flag on each platform and plain text through
+  `overrides_with`; they wait on the proof. The test that does not come
+  from the specification is the `TODO.md` item "The emoji presentation's
+  property test", for neither Verus role (D77); the component's row in
+  verification.md's *Property tests in the shell* says so. With EP-8 the
+  item also names the same texts read as reaction keys, against D133's
+  bullet on them.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited (D89) by the verus-auditor, Fable 5.2 at
+  `high`, on the first frozen commit `4454456` on 2026-12-21: no WRONG,
+  no WEAK, five DOUBTs and three notes on the mutation plan. The
+  findings and what became of them: (1) DOUBT, Q411's recommended answer
+  contradicts the frozen rule, under which a bare `U+2764` reaction key
+  draws as text. Answered by the design: D133 gained a proposed bullet,
+  "Reaction keys", that builds Q411's recommendation until the owner
+  answers (`1f43b6a`); the spec states it as EP-8, with a new argument
+  `kind: TextKind`, a literal clause, an alternative in EP-4's first
+  literal clause, a values lemma and a relational lemma. Q411 stays open
+  for the owner. (2) DOUBT, `U+FE0E` makes any emoji text, also where
+  Unicode lists no text presentation sequence (`U+1F600 U+FE0E`). Kept:
+  D133 keeps the simplification on purpose and says so since `1f43b6a`;
+  section 50 records it as a reading that follows D133. (3) DOUBT, a
+  mark after any `Emoji=Yes` first character makes the cluster emoji
+  where Unicode defines no sequence (`U+2764 U+1F3FD`, `U+0031 U+200D`;
+  `U+0031 U+20E3` is right). Kept, as (2). (4) DOUBT, a platform with
+  neither bundled colour faces nor flags is not in D133. D133 now says
+  such a platform keeps its own face for flags, which the spec already
+  gives (`System`); section 50 records it as a reading that follows
+  D133. The auditor also showed that EP-6's "chosen or fallen back to"
+  names an empty case in its second half (a bundled face falls back only
+  where bundled colour faces are not drawn, and the flag rule needs them
+  drawn); section 50, `spec_face`'s comment and the table lemma's now
+  say "where the setting is `System`", and no clause changed. (5) DOUBT,
+  `kyubi-ui`'s `merge` and `partition` lay byte ranges over each other
+  outside the core. Not part of component 50's contract: the session
+  that started the audit takes it up apart, and the shell is not changed
+  here. The notes on the mutation plan, applied to *Mutants*: (8) is an
+  equivalent mutant as written and now changes `spec_cluster_start` too;
+  (17) does not survive; (24) is rejected by EP-4's first literal
+  clause, not EP-2; and value cases at the range ends the audit called
+  thin are added (*Second statements*).
+
+  The revision checked by the specifier against D133 as `1f43b6a` left
+  it and Q411: each new misreading and slip traced to the clause that
+  rejects it (*Mutants* 26 to 33); the determinacy of the contract with
+  the new argument (EP-4's literal clauses and EP-8's together fix which
+  cluster starts are text for either kind; a stub that gives no runs
+  still fails EP-1, one that gives a single `Text` run fails EP-8's
+  clause for a bare heart as a key); and the shell: the ASCII clause
+  holds for keys too, so `overrides_with`'s skip of ASCII text stays
+  right for them, and the reaction row of `timeline_view.rs`
+  (`crate::emoji::text(key)`) is the planned `ReactionKey` caller, in
+  the same milestone. EP-8 and the revision have not been audited; an
+  audit of them before the proof is for the session that started this
+  task to decide.
+
+  As first frozen, checked by the specifier against D133, the research
+  of 2026-12-21 and Q411, with each wrong rule the brief named traced to
+  the clause that rejects it (*Mutants*), and against the shell's caller
+  `kyubi-ui::emoji::overrides_with` (`e531e6f`, `d1d5c05`), which needs
+  the runs to add up to the characters (EP-1), and which skips an ASCII
+  text, now resting on EP-4's ASCII clause. The libraries' sources were
+  read at the locked versions: `unicode-properties` 0.1.5 (Unicode 18.0,
+  no `Emoji_Presentation` method; the shell reads it from
+  `emoji_status()`, as verification.md states) and
+  `unicode-segmentation` 1.13.3 (Unicode 17.0). The determinacy of the
+  contract: a stub that gives no runs fails EP-1 (the run above), and
+  one that gives a single `Text` run fails EP-4's clauses for any emoji.
+  Not on the high-stakes list: it decides how text is drawn, not what
+  leaves the machine, what is shown in clear or what is kept secret. Not
+  reviewed by a person.
+
+  The revision (`e5d4909`, comments in `cbf49a8` after the owner
+  answered Q411) audited again (D89) by the verus-auditor, Fable 5.2 at
+  `high`, on 2026-12-21: no WRONG, no WEAK, two DOUBTs and three notes.
+  It checked determinacy on a bounded domain with its own transcription
+  (9,480 texts by two kinds, three settings and four platforms: one
+  answer each, equal to `spec_char_faces`), that all 66 value cases
+  hold, and that mutants 26 to 33 are each rejected by a literal clause
+  and a value case. (1) DOUBT, EP-8 covers every cluster of a key while
+  Q411's question named a key of one cluster: kept, as D133 states it
+  and the owner chose "Reactions always emoji"; mutant 30 stays a
+  misreading. (2) DOUBT, D133's Reason said a bare heart stays text and
+  its list of the shell's inputs left out the kind: D133 corrected
+  (Reason scoped to message text, the kind added). Notes: a key mutant
+  that reads `U+FE0E` anywhere in the cluster is caught by clause E
+  alone, with no value case (`U+2764 U+0301 U+FE0E` as a key would add
+  one; the spec is frozen and the case is left for the property test's
+  TODO item); a comment at the tags' range cases named two of four
+  neighbours that start a cluster of their own, corrected; and the
+  feature API's `RowKit::reaction_row` draws its key as a plain string,
+  outside this contract (`TODO.md`'s item on plain-string sites).
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body of `emoji_runs` and the three lemmas
+  that fail, the verus-prover's; the shell's reading of the Unicode
+  properties and cluster boundaries (EX-3) and the face overrides it
+  gives GPUI (EX-2).
+
+- **Notes**: the caller is `kyubi-ui`'s `emoji::overrides_with`, written
+  in parallel with the spec. Q411 (reaction keys without `U+FE0F`) is
+  open; EP-8 specifies D133's proposed bullet, which builds its
+  recommended answer, and goes with `TextKind` if the owner answers
+  otherwise. The revision changes the exec signature: `emoji_runs` takes
+  `kind: TextKind` after `text`, so `kyubi-ui`'s `emoji::overrides_with`
+  does not compile against it until the shell passes the kind (the
+  reaction row of `timeline_view.rs` a `ReactionKey`, every other caller
+  `Prose`); the session that started this task updates it.
+
+### 2026-12-21, Emoji presentation, verified
+
+- **Component and properties**:
+  [50. Emoji presentation](verification.md#50-emoji-presentation), EP-1
+  to EP-8, against the spec frozen in `e5d4909` (whose `emoji.rs`
+  `cbf49a8` and `01d0183` changed in comments only). Proved: the whole
+  contract of `emoji_runs` and the five lemmas the stub left failing,
+  `lemma_ep4_presentation_in_values`, `lemma_ep6_flags_in_values`,
+  `lemma_ep3_clusters_are_drawn_apart`,
+  `lemma_ep8_reaction_keys_in_values` and
+  `lemma_ep8_a_key_only_adds_emoji`; `lemma_ep5_faces_in_values` and
+  `lemma_ep4_text_whatever_the_face` verified before with their empty
+  bodies and are unchanged. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-5`, as the verus-prover, a child task of the
+    session that wrote D133 (Claude Code harness), told to read the
+    agent definition; the reasoning-effort setting was not shown to the
+    task. No switch of model; no subagent was started; no escalation to
+    the specifier.
+
+- **Size**: `emoji.rs` grows from 1,128 to 2,701 lines; the diff against
+  `01d0183` removes only the stub's seven lines. Counted as the
+  non-blank, non-comment lines of the formatted file, by a script over
+  its sections: exec, 183 lines: eight private helpers (`in_range`,
+  `is_mark`, `holds_mark`, `cluster_end`, `cluster_is_emoji`,
+  `cluster_is_flag`, `face_of`, `same_face`; 133 lines with their
+  contracts and two loop invariants) and the body of `emoji_runs` (50
+  lines with its invariant and proof blocks). Proof, 1,288 lines: four
+  private specification functions (46 lines, `spec_runs_ok` opaque), 27
+  private lemmas (704 lines) and the bodies of the five public lemmas
+  (538 lines, most of them the 66 value cases' calls). Ratio of proof to
+  exec about 7 to 1.
+
+- **Effort**: one session, from about 13:45 to 14:35 UTC. Verus runs
+  until the proof first went through: three; every run went through
+  `on-ci.yml` on `ci/emoji-spec`. Failed runs, with their cause: (1)
+  `c9b9a16`, the whole crate with `--no-cheating`, run 50817148053:
+  5,210 verified, 2 errors, both in `emoji_runs` (its loop and its body)
+  at the resource limit; every lemma verified at the first try. The
+  cause was matching loops: the loop invariant restated EP-2 with the
+  contract's trigger, `runs@[i]` with `runs@[i + 1]` in its body, and
+  the private lemmas that give the literal clauses kept the contract's
+  `text@[k]` triggers with `text@[k + 1]` in their bodies, so each
+  instance made the term that triggered the next once they stood as
+  hypotheses. The same commit failed clippy (run 50817152327: `ptr_arg`
+  on three helpers that took `&Vec`; check ledger). (2) `d2305fa`, the
+  loop's proof moved into lemmas over an opaque predicate and the
+  helpers on slices, the module alone, run 50818806685: 53 verified, 4
+  errors, all at the resource limit (`lemma_runs_grow`,
+  `lemma_runs_push`, `lemma_runs_end`, `emoji_runs`), the same loops now
+  in the revealed predicate and the lemmas' ensures. (3) `2798221`, the
+  neighbours stated over two bound variables (`runs[r]`, `runs[q]`,
+  `q == r + 1`) and the literal clauses' copies triggered on `faces[k]`:
+  the module alone, run 50819604118, 57 verified, 0 errors; the crate
+  with `--no-cheating` and `--check-toolchain`, run 50820260021, 5,218
+  verified, 0 errors, and the API scan 0 findings; clippy and rustdoc
+  clean, run 50820264982, which also gave verusfmt 0.7.4's layout,
+  applied in `a6dd533`. The gate on `a6dd533`, run 50822143331:
+  `just verus kyubi-core`
+  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`),
+  5,218 verified, 0 errors, no warning in `emoji.rs`, and
+  `just api-check`, 433 files, 0 findings. Run 50821283405 on `a6dd533`:
+  `verusfmt --check` clean, clippy clean, `just erase kyubi-core` built,
+  and `kyubi-ui`'s emoji tests passed (11 tests matching `emoji`).
+  Verification time of the final version: the crate's verification took
+  141 s in run 50820260021 (`--time`), the same order as before; the
+  module's own share was not measured. The proof was not trimmed: each
+  trim costs a CI run.
+
+- **Exec bugs a failed proof exposed**: none; every failed run was a
+  resource limit, none showed a wrong answer.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier, the audits and the revision wrote it.
+
+- **Second check**: partial, as in the entry above. `kyubi-ui`'s
+  `emoji::tests` (a bare heart as text and as a reaction key, a heart
+  with its selector, a flag on each platform, plain text, ranges and
+  highlights) passed on the proved body in run 50821283405. The test
+  that does not come from the specification is still the `TODO.md` item
+  "The emoji presentation's property test".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none. vstd's specifications of
+  `Vec::as_slice`, `Vec::new`, `Vec::push`, `Vec::set`
+  (`VecAdditionalExecFns`), `len` and indexing at the pinned release
+  carry the exec side.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. No slip or misreading was noticed that the spec
+  lets through. One note for the specifier, about triggers and not about
+  what the spec says: the contract's EP-2 clause (`runs@[i]`, with
+  `runs@[i + 1]` in its body) and its literal clauses for EP-4, EP-6 and
+  EP-8 (`text@[k]`, with `text@[k + 1]` in their bodies) make matching
+  loops wherever they are assumed, which is how the first two runs
+  failed; a verified caller of `emoji_runs` would meet them. The proof
+  keeps its own copies with other triggers and proves the contract's
+  from them.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing of the component; the shell's reading of
+  the Unicode properties and cluster boundaries (EX-3) and the face
+  overrides it gives GPUI (EX-2), as section 50's *Not proved* says.
+
+- **Notes**: the plan of the proof. The body walks the text cluster by
+  cluster through helpers each proved equal to its specification
+  function (`cluster_end` to `spec_cluster_end`, `cluster_is_emoji` with
+  `holds_mark` and `is_mark` to `spec_is_emoji`, `cluster_is_flag`,
+  `face_of`), and grows the last run when the cluster's face is the same
+  or pushes a new one. Its loop keeps one opaque predicate,
+  `spec_runs_ok`: the runs spell out the faces before place `i`, add up
+  to `i`, keep EP-1, EP-2, EP-3's run starts and the ASCII clause, and
+  `i` is a cluster start; `lemma_runs_push` and `lemma_runs_grow` carry
+  it over a step, by `lemma_cluster_faces` (the faces up to the
+  cluster's end are those before it and the cluster's face once a place,
+  from `lemma_cluster_start_in` and `lemma_next_start`), and
+  `lemma_runs_end` reads the contract's clauses on runs off it. The
+  literal clauses on faces come from `lemma_start_facts` (a cluster
+  start's own start, whether it has a second character, and a witness
+  for a mark in it) and `lemma_mark_in_cluster`. EP-3's relation rests
+  on two lemmas that move cluster starts and next starts across a cut,
+  `lemma_concat_cluster_start` and `lemma_concat_next_start`, and one
+  that a cluster's answer depends on its own characters alone,
+  `lemma_cluster_shift`. The value lemmas reduce every case to one or
+  two clusters (`lemma_one_cluster`, `lemma_two_clusters`, and EP-3's
+  relation for the one case of three) under
+  `reveal_with_fuel(spec_holds_mark, 4)`; their 66 calls were generated
+  from the lemmas' `ensures` by a script outside the tree, so that each
+  names exactly its case's characters.
+
+### 2026-12-21, Theme contrast without account colours, and the account markers retired, not verified
+
+- **Component and properties**:
+  [37. Theme contrast](verification.md#37-theme-contrast), BC-1 to BC-5,
+  in `kyubi-core::theme`, specified again for
+  [D140](architecture.md#decision-records): the account colours leave
+  the check. `Token::Account(usize)` and `ThemeColours::accounts` are
+  removed, `spec_indicator` and `spec_checked` lose their `accounts`
+  argument, and the indicators checked at 3:1 beside each surface are
+  the focus ring, the border and the accent: 29 pairs in all. BC-1 is
+  unchanged (`meets` and its proof stay as they were). BC-2 to BC-5 are
+  amended, and `contrast_findings` gains a second statement, the
+  design's sentence written out as a table of the 29 pairs
+  (`spec_design_pairs`), its answer being that table less the pairs that
+  pass (`spec_failing_in`). Specified and frozen; not audited, not
+  proved. And
+  [22. Account markers and selection moves](verification.md#22-account-markers-and-selection-moves):
+  MK-1 to MK-3 retired by D140, `kyubi-core::markers` deleted; NV-1 to
+  NV-7 untouched. Retiring is not a proof attempt; it is recorded here
+  because it changes what the ledger's two entries of component 22
+  ("Account markers and selection moves", "Account markers (the position
+  after a removal)") describe.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-5`, as the
+  verus-specifier, a child task of a T3 Code session (Claude Code
+  harness) working beside the session's implementer in the same
+  worktree, told to read the agent definition; the harness ran it with a
+  reasoning-effort setting of 15. No switch of model; the advisor tool
+  was not called and no subagent was started.
+
+- **Size**: `theme.rs` from 1,495 lines to 1,355 (1,043 without blank
+  and comment lines), components 37 and 42 together. Removed from
+  component 37: the private exec functions `check`, `check_surface` and
+  `surface_colour`, and the private `spec_surface_done`,
+  `lemma_surface_step` and `lemma_hint_labels_last`, which carried the
+  old body's proof; the body of `contrast_findings` is a stub of two
+  lines. Added: three specification functions (`spec_pairs_on`,
+  `spec_design_pairs`, `spec_failing_in`), two clauses of
+  `contrast_findings`, and two lemmas with empty bodies. `markers.rs`
+  (301 lines) deleted; `fmt.rs` loses the `Debug` lines of the removed
+  variant and field.
+
+- **Effort**: one session, from about 13:07 UTC. Runs on CI of an
+  off-branch commit holding exactly this change on top of D140's
+  (`ci/theme-contrast-d130-spec`, 579c01500):
+  - on-ci 50809032101 (`setup=verus`):
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`:
+    well formed, 5,142 verified and 3 errors, every one in `theme.rs`:
+    the stub of `contrast_findings` (it fails `spec_findings` and the
+    table clause), and the two new lemmas,
+    `lemma_bc2_bc4_the_design_table` (only its clause that every checked
+    pair is in the table; its length, order and `no_duplicates` clauses
+    went through without a hint) and `lemma_bc3_bc4_worked_examples`.
+    `lemma_bc2`, `lemma_bc3` and `lemma_bc4`, whose statements lost the
+    `accounts` argument, verified as they stand. The 42 warnings are all
+    in `layout/`, none in a file this change touches. The command's
+    later stages did not run: a `head` in its pipe ended the shell under
+    `pipefail`.
+  - on-ci 50809912040 (`setup=build`): the erasure build, clippy with
+    all targets and rustdoc of `kyubi-core` with warnings denied, and
+    the API scan: passed (the build and clippy of `kyubi-core` with
+    warnings denied, rustdoc with `-D warnings`, `verus-api-check`: 430
+    files, 0 findings).
+  - After the audit, of an off-branch commit holding exactly the amended
+    lemma on top of fb7bd8f0b (`ci/theme-contrast-d130-audit`,
+    fa7b859cf): on-ci 50812316420 (`setup=verus`), the same gate: well
+    formed, 5,142 verified and the same 3 errors (the stub and the two
+    lemmas with empty bodies, the widened
+    `lemma_bc3_bc4_worked_examples` among them); its later stages did
+    not run, a `grep` that found nothing ended the shell under
+    `pipefail`. on-ci 50813184909 (`setup=build`), the build, clippy,
+    rustdoc and API scan again: passed (`verus-api-check`: 430 files, 0
+    findings).
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: named under each property in verification.md.
+  BC-1: unchanged, the clauses of `meets` and
+  `lemma_bc1_what_a_contrast_is`. BC-2:
+  `lemma_bc2_the_pairs_the_design_names` (the rule in literal token
+  names), the table of 29 pairs and `lemma_bc2_bc4_the_design_table` (a
+  pair is checked exactly when it is in the table), and the table clause
+  of `contrast_findings`. BC-3: the literal clause of
+  `contrast_findings`, the table clause with `spec_failing_in`, and
+  `lemma_bc3_bc4_worked_examples` (a theme of one colour fails the 29
+  pairs in order; black on white fails none; from it, each foreground
+  made white fails exactly its four pairs, each surface made black
+  exactly its seven, either hint label token changed exactly the hint
+  pair, and the grey `#888888` its four pairs as `link` and none as
+  `border`; each answer stated by `spec_findings` and by
+  `spec_failing_in`, since the audit). BC-4: the table clause,
+  `lemma_bc2_bc4_the_design_table`'s order clause, `no_duplicates`,
+  `lemma_bc4_the_findings_come_once_in_one_order` and the order of the
+  worked examples. BC-5: the signatures, and the table clause, which
+  fixes the answer from the theme alone.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stub. Misreadings, each applied to the body and the
+  specification function it names together: (1) BC-2, the accent (or the
+  ring, or the border) checked at 4.5:1 as text (`spec_indicator`'s arm
+  moved into the text need): `lemma_bc2_the_pairs_the_design_names`, the
+  table lemma's membership clause, and the table clause of
+  `contrast_findings`; (2) BC-2, `text_disabled` exempt as an inactive
+  component (dropped from `spec_text_token`): the same three, and the
+  `text_disabled` case of the worked examples; (3) BC-2, `border` read
+  as a line and not an indicator (dropped from `spec_indicator`): the
+  same three; (4) BC-2, the account colours kept, or another token
+  checked in their place, say `divider` (added to `spec_indicator`):
+  `lemma_bc2`'s literal list, the table lemma, and the table clause; (5)
+  BC-4, the indicators before the text tokens on a surface
+  (`spec_fore_rank` with the ring at 0): the table lemma's order clause
+  and the table clause; (6) BC-4, `surface` before `background`
+  (`spec_back_rank` swapped): the same two; (7) BC-4, the hint labels
+  first (`spec_back_rank` of the hint labels' background below 0): the
+  same two; (8) BC-3, the pairs that pass listed instead of those that
+  fail (`spec_fails` without its `!`): the worked examples (one colour,
+  black on white) and the table clause; (9) BC-2, the indicators checked
+  against the hint labels' background as well (`spec_surface` widened):
+  `lemma_bc2` and the table lemma. Applied instead to the table
+  (`spec_design_pairs`) and the body together, (10) the table in another
+  order, or with a pair left out: `spec_findings` and
+  `lemma_bc2_bc4_the_design_table`. Slips, the body alone: (11) the
+  `overlay` surface skipped; (12) the hint labels' pair pushed before
+  the surfaces; (13) `focus_ring` read against `surface` while the
+  finding names `background`; (14) `border` checked with the accent's
+  colour; (15) every pair pushed whatever its contrast; (16) the accent
+  checked twice on one surface. Each fails `spec_findings` or the table
+  clause, and (16) `no_duplicates` too. Added after the audit (D89),
+  misreadings of which field a token reads, applied to `spec_colour` and
+  the body together, which no statement but the worked examples reaches:
+  (17) `Border` and `FocusRing` reading each other's field; (18)
+  `SurfaceRaised` and `Overlay` swapped; (19) `HintLabelText` reading
+  `text`; (20) `HintLabelBackground` reading `background`; (21) `Text`,
+  `TextMuted` and `Link` rotated. Each fails the case of
+  `lemma_bc3_bc4_worked_examples` that makes the token concerned white
+  or black. And (22) BC-1, text asked 3:1 (`spec_meets`' text arm with
+  the non-text factor): `lemma_bc1_what_a_contrast_is` and the `#888888`
+  case as `link`.
+
+- **Second check**: `kyubi-ui`'s `contrast_tests`, the row "Theme
+  contrast" of verification.md's *Property tests in the shell*: it
+  exists, written from the design and not by either Verus role, and ran
+  the design's table for 0, 1, 8 and 11 account colours; the session's
+  implementer reshapes it to the 29 pairs in the same feature, so it is
+  complete once that lands. The row "The marker position (MK-2, MK-3)"
+  is marked retired, its test removed with the functions. No `TODO.md`
+  item is needed.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D140, D116, D117,
+  D127 and D128, ui-and-keyboard.md's contrast sentence and the readings
+  of 2026-12-07, and against the callers: `kyubi-ui`'s `theme.rs`
+  (`ThemeColours` built from the built-in themes, `contrast_findings` in
+  `theme::tests`), `contrast_tests.rs` and
+  `tests/core/identity_colours.rs`, which builds a `ThemeColours` for PX
+  and so loses its `accounts` field too. Components 42 and 47 read
+  `ThemeColours`' surfaces and `spec_meets` and nothing of the account
+  colours, so neither changes. The determinacy of the contract: the
+  table clause alone names the answer, so the stub that finds nothing
+  fails it for a theme of one colour, and an answer of the whole table
+  fails it for black on white. Neither component is on the high-stakes
+  list. Not reviewed by a person.
+
+  Audited (D89) at fb7bd8f0b by the verus-auditor, whose definition
+  names `claude-fable-5-2` at `high`; the coordinating session relayed
+  its findings, and the specifier did not see the run itself. It cleared
+  the spec for the prover, with one WEAK finding and one DOUBT, and no
+  WRONG.
+
+  - WEAK, finding 1: which field of the theme a token reads is stated
+    once, in `spec_colour`, and both statements of `contrast_findings`
+    go through it, so swapping two of its arms together with the body
+    survives every statement (`Border` and `FocusRing`, `SurfaceRaised`
+    and `Overlay`, `HintLabelText` reading `text`, `HintLabelBackground`
+    reading `background`, `Text`, `TextMuted` and `Link`): the worked
+    examples pinned only `text_disabled` and `accent`, the mixed
+    examples were stated by `spec_findings` alone, and no example lay
+    between 3:1 and 4.5:1. Answered by changing the spec, in the lemma
+    alone, as the auditor proposed: `lemma_bc3_bc4_worked_examples` now
+    makes each of the seven foregrounds white in turn (exactly its four
+    pairs), each surface black in turn (exactly its seven pairs, in
+    order), `hint_label_text` white and `hint_label_background` black
+    (exactly the hint pair each), and uses the grey `#888888`, about
+    3.5:1 on white, as `link` (its four pairs) and as `border` (none);
+    each answer is stated by `spec_findings` and as `spec_failing_in` of
+    the table. The contract of `contrast_findings` is unchanged. Mutants
+    (17) to (22) are the planned misreadings it answers. In the commit
+    on top of fb7bd8f0b that holds this paragraph.
+  - DOUBT, finding 2: since D140 nothing the validator runs at load
+    checks a colour that marks an account; a user theme's
+    `hashed_colors` anchors are held against no surface (the built-in
+    themes' are, by the shell test
+    `names_and_filled_controls_can_be_read`). No change to the spec:
+    checking the anchors would be a new pair the design does not name.
+    Recorded as a reading of D140 in section 37, under Q177; the
+    coordinating session puts it to the owner.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body of `contrast_findings` and the two new
+  lemmas, the verus-prover's; the old body and its private helpers are
+  in the history (`crates/kyubi-core/src/theme.rs` at d80052d60), and
+  without the account loop they are the obvious place to start.
+
+- **Notes**: `contrast_findings` has no exec caller in the running app
+  yet; the shell calls it from `theme::tests` over the built-in themes,
+  and the user theme loader that would call it at load does not exist
+  (Q177). `kyubi-core::markers`' only callers were `kyubi-ui`'s
+  `Marker::new` and `tests/core/markers.rs`, which the implementer
+  removes in the same feature.
+
+### 2026-12-21, Theme contrast without account colours, verified
+
+- **Component and properties**:
+  [37. Theme contrast](verification.md#37-theme-contrast), BC-1 to BC-5,
+  against the spec frozen in `fb7bd8f0b` and widened after its audit in
+  `388e170c6`. Proved: the whole contract of `contrast_findings` (both
+  statements, `spec_findings` and the literal clause, `no_duplicates`,
+  the table clause
+  `found@ == spec_failing_in(*theme, spec_design_pairs())` and the bound
+  of 29), `lemma_bc2_bc4_the_design_table` and
+  `lemma_bc3_bc4_worked_examples` as widened. `meets` and the other
+  lemmas of the component verified as they stood. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above (`claude-opus-5-5` as the
+    verus-specifier; audit by the verus-auditor, `claude-fable-5-2`).
+  - Proof: `claude-opus-5-5`, as the verus-prover, a T3 Code child task
+    told to read the agent definition; the system turns gave a
+    reasoning-effort setting of 15. No switch of model; the advisor tool
+    was not called; no subagent was started; no escalation.
+
+- **Size**: `theme.rs` grows from 1,393 to 1,992 lines; the diff adds
+  586 non-blank lines and removes the stub's 6. Exec: the body of
+  `contrast_findings`, four calls of `check_surface` and the hint
+  labels' `check`, and three private helpers, `colour_of` (a token's
+  field), `check` (one pair, carrying the table's prefix as a `Ghost`
+  argument) and `check_surface` (the seven pairs of a surface). Proof:
+  five private specification functions (`spec_in_order`, `spec_black`,
+  `spec_white`, `spec_grey`, `spec_four`) and twelve private lemmas,
+  with the two bodies. `rich_text.rs` gains one `pub(crate)` lemma,
+  `lemma_hs7_the_luminance_of_888888` (the luminance of `#888888`,
+  24,620,000), since `spec_linear` is closed and opaque there and no
+  public lemma gave a value near 136.
+
+- **Effort**: one session, from about 13:50 UTC to about 14:25 UTC.
+  Attempts until the proof first went through: one; every proof
+  obligation verified on the first Verus run that reached it. Runs on
+  CI, of off-branch commits on `ci/theme-contrast-proof` holding the
+  change on top of `a4b9fc1f6`:
+  - on-ci 50816289642 (`c67e8bb21`, `setup=verus`, a focused run of the
+    `theme` module): failed before Verus ran: the command left out
+    `CARGO_BUILD_WARNINGS=warn`, and `missing_docs` on the methods
+    `verus!` adds to `pub` enums (Q56) was denied. A wrong command, not
+    the change (check ledger).
+  - on-ci 50817150292 (`c67e8bb21`, the same with warnings allowed):
+    passed.
+  - on-ci 50817696752 (`c67e8bb21`, the gate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`):
+    passed (exit 0); its result line fell outside the output kept.
+  - on-ci 50817773562 (`c67e8bb21`, `setup=gui`): clippy failed,
+    `semicolon_if_nothing_returned` on the proof block that ended
+    `check_surface` (check ledger). Fixed in `1175e42ea` by stating the
+    last step about the value the last check will make, ahead of it.
+  - on-ci 50818905245 (`1175e42ea`, `setup=gui`): the erasure build,
+    clippy with all targets and rustdoc with `-D warnings` of
+    `kyubi-core`, and nextest of the shell's contrast tests
+    (`contrast_tests`' four,
+    `theme::tests::the_built_in_themes_have_their_contrast` and
+    `html::corpus::colours_keep_their_contrast_or_go`): passed, 6 of 6.
+  - on-ci 50818895438 (`1175e42ea`, `just verify`): passed; its filter
+    kept too little of the output to read `kyubi-core`'s count.
+  - on-ci 50819987987 (`1175e42ea`, `just verify`, the result lines
+    kept):
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    5,160 verified, 0 errors; `kyubi-socks` 124 verified, 0 errors;
+    `kyubi-settings` and `kyubi-media` 0 and 0; `verus-api-check`: 430
+    files, 0 findings.
+  - The `ci` and `fuzz` runs the branch's pushes started were cancelled
+    (50816276768, 50816276810, 50818890225, 50818890262).
+
+  The proof was not trimmed: each trim costs a CI run.
+
+- **Exec bugs a failed proof exposed**: none; no proof failed.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier and the audit wrote it.
+
+- **Second check**: `kyubi-ui`'s `contrast_tests`, reshaped to the 29
+  pairs in `a4b9fc1f6`, ran against this body in on-ci 50818905245 and
+  passed.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable. The `#888888` cases of the worked examples could
+  not be proved from `theme.rs` alone, since nothing public in
+  `rich_text` gave that grey's luminance; the added lemma states it from
+  the table.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing of the component; calling it from the
+  user theme loader stays open (Q177).
+
+- **Notes**: the plan of the proof. `check` takes the pairs checked so
+  far as a ghost argument and leaves `spec_failing_in` of that prefix
+  with the pair pushed, which unfolds `spec_failing_in` once
+  (`drop_last` of the push is the prefix); `check_surface` chains seven
+  of them into the prefix plus `spec_pairs_on(back)`, and the body's
+  prefixes join into `spec_design_pairs()`. The other clauses follow
+  from the table clause: `lemma_failing_in` (an induction: what fails is
+  the table's pairs that do not meet their need, no more of them than
+  the table holds) and `lemma_failing_in_order` (a table in order stays
+  in order) with the table lemma give `spec_findings`, and the order
+  gives `no_duplicates`. The table lemma's missing direction took a
+  witness: `lemma_on_a_surface` finds a checked pair among its surface's
+  seven by its foreground, and the table index is the surface's offset
+  plus that place. Each worked example is proved by `spec_findings` of
+  the expected list, from a helper per shape (one colour, nothing fails,
+  one foreground, one surface, the hint labels) over a theme described
+  token by token, and `lemma_one_list` against the table less what
+  passes gives the second statement. The closures of the lemma's
+  statement were taken as the same terms as the helpers'.

@@ -109,17 +109,12 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   silent (2026-12-07). Each reading is listed in its section of
   [verification.md](docs/verification.md) "for the owner to confirm".
   Since 2026-12-07 (M6 R6-A) the shell calls the removal (ST-13 to
-  ST-17) and the marker position (MK-2, MK-3), so an answer to Q191 or
-  Q193 that changes them now changes behaviour too: for Q191, the marker
-  commit is reverted and removal renumbers; for Q193, the run's steps or
-  a registry field change. The other functions are not called yet, and a
-  change to them costs a specification and no behaviour:
-  - **first**, because a specification waits on it:
-    [Q191](docs/open-questions.md#for-the-user) (the plan's U11),
-    whether the marker colour after a removal follows a counted position
-    or `order` is renumbered. MK-2 and MK-3 specify the first, in a
-    commit of their own, and their proof is in another commit of its own
-    (2026-12-07, M6 R5-C);
+  ST-17), so an answer to Q193 that changes it now changes behaviour
+  too: the run's steps or a registry field change. (The marker position,
+  MK-2 and MK-3, and with it Q191, went with D140 on 2026-12-21: no
+  colour comes from an account's place.) The other functions are not
+  called yet, and a change to them costs a specification and no
+  behaviour:
   - three more questions in
     [open-questions.md](docs/open-questions.md#for-the-user): Q192 (the
     account state's other edges: a soft sign-out answered with another
@@ -788,6 +783,56 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Design language
 
+- [ ] Draw the bundled emoji faces in colour on macOS and Linux
+      ([D133](docs/architecture.md#decision-records)). D133 was built on
+      gpui-pre 0.3.14, which took colour on macOS only from Apple Color
+      Emoji and on Linux only from a face named `NotoColorEmoji`, so
+      `kyubi_ui::emoji::platform` says bundled faces are drawn in colour
+      on Windows only, and `appearance.emoji`'s `twemoji` and `openmoji`
+      draw as `system` elsewhere. gpui 0.3.0 (D137) reads colour from
+      the font's tables: `has_color_glyphs` in `gpui_renderer_wgpu`
+      0.3.0's `cosmic_text_system.rs` and `COLR`/`sbix` in
+      `gpui_platform_apple` 0.3.0's `text_system.rs` (read in the
+      registry source, 2026-12-21; untried). Done when `platform()` says
+      the bundled faces are drawn in colour on every system and a
+      screenshot on each shows Twemoji and OpenMoji in colour.
+
+- [ ] Emoji in the composer
+      ([D133](docs/architecture.md#decision-records)). The composer is
+      gpui-component's `Input`, which lays out its own text with no face
+      overrides, so a heart typed with `U+FE0F` is drawn in Source Sans
+      3 there while it is drawn as emoji once sent. Done when the input
+      draws the core's emoji runs (an upstream option, or kyubi's own
+      text element) and a view test shows the heart's run in the emoji
+      face.
+
+- [ ] Every emoji sequence drawn as Unicode presents it (bug-ledger
+      family U, [B89](docs/bug-ledger.md#entries),
+      [D133](docs/architecture.md#decision-records)). A view test that
+      draws every sequence of Unicode's emoji test list, and every
+      character a bundled text face has a glyph for, through each kind
+      of text site and each `appearance.emoji` value, and reads from the
+      shaped glyphs that a sequence with emoji presentation comes from a
+      colour face and one with text presentation from the text face.
+      Done when it runs in every `kyubi-ui` run on each OS.
+
+- [ ] Emoji in text drawn as plain strings
+      ([D133](docs/architecture.md#decision-records)). Since 2026-12-21
+      message bodies, reaction keys, the reaction picker, sender names
+      and the names drawn through `id_draw::styled` (the navigator's
+      rows and tooltips among them) take the emoji face. Text handed to
+      a `div` as a plain string does not: room and space names in tabs
+      and headers, the status line, notices, the member list's names
+      where they are not drawn through `id_draw`, row heads' marks, and
+      the feature API's `RowKit::reaction_row` (`widgets.rs`), which
+      draws a key as a plain string and should go through
+      `emoji::reaction_key` once a module calls it. A sender name's
+      measured width (`head_line::Shaped`) is shaped in the text face,
+      so a name with emoji may be cut a little early. Done when every
+      site that draws text a user or a server wrote goes through
+      `kyubi_ui::emoji`, and a view test per kind of site shows an emoji
+      run.
+
 - [ ] The rest of Suzuri's window
   ([design-language.md](docs/design-language.md#what-the-spec-shows-and-the-app-does-not),
   [design/README.md](docs/design/README.md),
@@ -948,7 +993,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 - [ ] Image sampling over every drawn frame: the bug ledger's family M
       ([bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),
-      B92, [D140](docs/architecture.md#decision-records)). Every raster
+      B92, [D143](docs/architecture.md#decision-records)). Every raster
       image is drawn through `kyubi-ui`'s `picture` at its device size,
       and `kyubi-media`'s `sized` tests judge the resize, but nothing
       reads what a frame paints. Wanted: after every step of the
@@ -962,7 +1007,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] Attachments shrink in straight alpha: `kyubi_media::encode`
       resizes with `resize_exact` on straight RGBA, so a transparent
       image a re-encode shrinks gets a dark rim at its transparent edges
-      (B92's second half, fixed for avatars by D140). Proposed: shrink
+      (B92's second half, fixed for avatars by D143). Proposed: shrink
       with `sized::resample` in premultiplied alpha, as `avatar_png` now
       does. It changes what leaves the machine, so it takes the
       `shell-reviewer` (D90). Done when `encode` resizes in
@@ -1298,6 +1343,41 @@ What M6 built is under Done. What is left of the rules in
       `u32::from_str_radix` and `char::from_u32`. Done when the test
       exists, fails on the frozen spec's stub and passes on the proved
       body.
+
+- [ ] Emoji presentation, component 50 (EP-1 to EP-8;
+      [verification.md §50](docs/verification.md#50-emoji-presentation),
+      [D133](docs/architecture.md#decision-records)): the spec of
+      `kyubi-core::emoji::emoji_runs` was frozen on 2026-12-21 (ledger
+      entry "Emoji presentation"), audited twice by the verus-auditor
+      ([D89](docs/architecture.md#decision-records)) and frozen again
+      with EP-8, reaction keys. The shell's call is `kyubi-ui`'s
+      `emoji::overrides_with`. The verus-prover proved the body and the
+      five lemmas the stub left failing on 2026-12-21 (ledger entry
+      "Emoji presentation, verified"; on-ci run 50822143331,
+      `just verus kyubi-core`, 5,218 verified, 0 errors, and the API
+      scan clean). Left: the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)) over the
+      misreadings and slips the ledger entry plans. Done when the
+      mutation pass has run with each survivor fixed or explained.
+
+- [ ] The emoji presentation's property test (EP-1 to EP-6 and EP-8;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), in `kyubi-ui`, written from D133 and
+      UTS #51 without reading `emoji`'s specification functions: the
+      face of an emoji cluster, a flag and a text cluster under every
+      `EmojiSetting` and all four `EmojiPlatform`s, the inputs built
+      through a `match` with no wildcard; texts from Unicode's
+      `emoji-test.txt` (keycaps, modifiers, joiner sequences, tag flags,
+      regional-indicator pairs) and text-presentation characters
+      (`U+2764`, `U+263A`, `U+2122`, digits) with and without each
+      selector, read through `unicode-properties` and
+      `unicode-segmentation` as the shell reads them, against a
+      reference written from D133's sentence; the same texts as reaction
+      keys, against D133's bullet on reaction keys (Q411); and random
+      texts mixing them, the runs adding up to the characters, no two
+      neighbours of one face, and every run edge a grapheme boundary.
+      Done when the test exists, fails on the frozen spec's stub and
+      passes on the proved body.
 
 - [ ] Layout contracts that a wrong body meets, for the verus-specifier
   ([audit batch L1](docs/audits/2026-12-16-core-specs/L1.md), L1-1 to
@@ -3859,16 +3939,17 @@ What M6 built is under Done. What is left of the rules in
   `workspace::MoveToWindow`; `open_within` takes the rows alone, and
   `Layout::single` and the loaders take the window's profile.
 
-- [ ] Removing an account, and the marker colour after it
+- [ ] Removing an account
   ([accounts-and-crypto.md](docs/accounts-and-crypto.md#account-markers)).
   Until an account was removed, each account's registry `order` (ST-7:
   one more than the greatest in use) was also its position, and
   `kyubi-ui` passed the `order` value to `marker_colour` (MK-1). Removal
   leaves a gap, and the two differ: orders 0 and 8 would give neighbours
-  one colour. Done when removal exists and the position comes from a
-  core function over the registry's orders, with its property, or the
-  design says `order` is renumbered on removal. Both parts are built
-  since 2026-12-07 (M6 R6-A); what is left is listed below.
+  one colour. *The marker colour part is gone since 2026-12-21*
+  ([D140](docs/architecture.md#decision-records)): an account's colour
+  is its identity colour or neutral, never its place, so `order` is not
+  renumbered and nothing reads it for a colour. Done when removal is
+  finished as listed below; it is built since 2026-12-07 (M6 R6-A).
 
   The removal itself was specified on 2026-12-07 by the verus-specifier
   as `kyubi_core::storage`'s `Removals` (`idle`, `running`, `begin`,
@@ -4036,6 +4117,10 @@ What M6 built is under Done. What is left of the rules in
     other entries' `order` alone. Tested: `marker_colour_and_tag` in
     `kyubi-ui/src/accounts.rs` (the orders 0 and 8 get two colours), run
     by CI. Left: the owner's answer to Q191.
+    *Superseded 2026-12-21 by D140:* MK-1 to MK-3,
+    `kyubi_core::markers`, `Marker`'s colour, `Manager::orders` and
+    `accounts.marker_color` are removed, Q191 is moot, and nothing of
+    the marker position is left.
 
 - [ ] The Unix startup check of file modes (from "The
       privacy-and-security batch", now under Done).
@@ -4619,12 +4704,13 @@ What M6 built is under Done. What is left of the rules in
       ratio over the sanitizer's luminance table. `contrast_findings`
       takes a theme's colours as `ThemeColours` and answers each pair
       the design names that lacks its contrast: the four text tokens on
-      the four surfaces, the focus ring, the border, the accent and the
-      account colours beside the four surfaces, and the hint labels'
-      text on their background. "Account badge shapes", which
-      verification.md's list named beside it, is closed without a
-      specification: the design replaced the badge shape with the
-      marker's colour and tag, and the `auto` colour is MK-1.
+      the four surfaces, the focus ring, the border, the accent and
+      (until D140, 2026-12-21) the account colours beside the four
+      surfaces, and the hint labels' text on their background. "Account
+      badge shapes", which verification.md's list named beside it, is
+      closed without a specification: the design replaced the badge
+      shape with the marker's colour and tag, and the `auto` colour is
+      MK-1.
 
       Proved by the verus-prover on 2026-12-07, without a change to the
       specification (ledger entry "Theme contrast"): the private
@@ -4637,7 +4723,9 @@ What M6 built is under Done. What is left of the rules in
       shell: run the check in the user theme loader (converting each
       token to an opaque colour and showing findings as diagnostics
       while still loading) and cover the high-contrast built-in themes
-      once added. The owner's answer to
+      once added. Since D140 (2026-12-21, specified, audited and proved
+      again; ledger entries of that day) the account colours are gone
+      from the pairs, 29 in all. The owner's answer to
       [Q177](docs/open-questions.md#for-the-user) may change the pairs.
       Done when the theme loader and all four built-in themes run the
       check.
@@ -6965,8 +7053,11 @@ What is left:
       beside the renderer choice. The protocol's `RichSnapshot` doc
       comment still says "What a timeline row draws of its HTML body",
       while a fallback row now carries `rich.spoilers` too; fix it with
-      the shell call. Specified 2026-12-15 by the verus-specifier and
-      frozen, not proved (M6 task 21C):
+      the shell call. `timeline::ToggleDetails` (D139) is decided in the
+      shell the same way, by `Workspace::find_details` (the message's
+      parsed body holds a `details`); give it a core function beside
+      `toggle_taken` when this item is built. Specified 2026-12-15 by
+      the verus-specifier and frozen, not proved (M6 task 21C):
       `kyubi_core::renderer::spoiler_text`, which says which text of a
       row the toggle reads (none, the message's formatted body, or the
       representation the fallback shows), and `toggle_taken`, which says
@@ -10423,8 +10514,23 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `timeline_look::a_sender_s_avatar_spans_the_head_and_the_first_body_line`
       at rem 16 and 20.
 
+- [x] A message's `details` collapsed until opened
+      ([D139](docs/architecture.md#decision-records)). Done 2026-12-21:
+      `rich_rows.rs` records where each block stands among a message's
+      `details` and draws a summary line with a chevron, the blocks
+      inside only while it is open, and "Details" for a `details` with
+      no summary; `timeline::ToggleDetails` (`g d`, or a click on a
+      summary) opens and closes one block or all; the snapshot's row
+      says `rich.details` (automation protocol 32); thread and event
+      panels draw every block open. Tested: `rich_rows::tests` (a
+      summary folds what follows it, a missing summary is labelled and
+      nesting is kept, white space between the tags draws nothing) and
+      `view_tests::rich::details_open_and_close`, with the whole
+      `kyubi-ui` library suite, in a cloud checkout on Linux. Not yet
+      looked at in the running app.
+
 - [x] Avatars and thumbnails drawn one pixel to one device pixel
-      ([D140](docs/architecture.md#decision-records), B92). Done
+      ([D143](docs/architecture.md#decision-records), B92). Done
       2026-12-21: avatars of people, rooms, spaces and accounts and a
       module's `media_thumbnail` are painted by `kyubi-ui`'s
       `picture::pictured`, a canvas that counts its device pixels

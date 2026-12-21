@@ -2607,6 +2607,96 @@ Backfilled on 2026-12-19 (issue 2).
   `id_words` among the code Kani does not cover, with why.
 - **Model**: `claude-opus-5-5`, in Claude Code.
 
+### 2026-12-21, clippy's doc_markdown on a face's name, slip
+
+- **Check**: the `check` workflow's clippy job, run 50801657767 at
+  `a550ae0`.
+- **Change under test**: D133's emoji faces: the shell side in `e531e6f`
+  and the draft spec of component 50 in `a550ae0`.
+- **What failed**: `clippy::doc_markdown` (pedantic, denied by
+  `build.warnings`) on "OpenMoji" in three doc comments of
+  `kyubi-core::emoji`. The build stopped there, so `kyubi-ui` and
+  `kyubi-settings` were not reached; their doc comments name OpenMoji
+  and COLRv0 too and would have failed the same way.
+- **Cause**: clippy takes a word with two capitals and a lower-case
+  letter for an identifier wanting backticks. Both are proper names in
+  prose.
+- **Bug**: none.
+- **Follow-up**: both names join `doc-valid-idents` in `clippy.toml`.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, clippy's pedantic lints in the emoji shell, slip
+
+- **Check**: the `check` workflow's clippy job, run 50802179807 at
+  `02e6b44`.
+- **Change under test**: D133's shell side, `kyubi-ui::emoji`.
+- **What failed**: `trivially_copy_pass_by_ref` on `family(&Face)`, and
+  `assert_is_empty` on five test assertions of the form
+  `assert!(….is_empty())`. Everything type-checked.
+- **Cause**: written without a local clippy run (D93); the core's `Face`
+  is `Copy`, and the house lint set prefers `assert_eq!` so a failure
+  shows the value.
+- **Bug**: none.
+- **Follow-up**: `family` takes `Face` by value; the tests compare with
+  an empty list.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, the revised emoji spec did not parse, slip
+
+- **Check**: `cargo verus verify -p kyubi-core` and verusfmt 0.7.4,
+  through `on-ci.yml` on `ci/emoji-spec`, runs 50809042986 and
+  50809047643 at `b4fdd44`.
+- **Change under test**: the revised spec of component 50, emoji
+  presentation, with the argument `kind: TextKind` (EP-8).
+- **What failed**: both stopped at a parse error in `emoji.rs`:
+  `expected =>` at a `TextKind::Prose,` line inside `spec_face`'s
+  `match setting`.
+- **Cause**: the new argument was put into the lemmas' calls of
+  `spec_char_faces` by a pattern over lines that begin with twelve
+  spaces and `EmojiSetting::`, which also matched the three arms of
+  `spec_face`'s `match`. Nothing local parses a `verus!` body (D93).
+- **Bug**: none.
+- **Follow-up**: the three lines taken out of the `match`; every other
+  match of the pattern checked to be a call's argument.
+- **Model**: `claude-opus-5-5`, in Claude Code, as the verus-specifier.
+
+### 2026-12-21, clippy's ptr_arg on the emoji proof's helpers, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets --all-features`
+  through `on-ci.yml` on `ci/emoji-spec`, run 50817152327 at `c9b9a16`.
+- **Change under test**: the first proof of component 50, emoji
+  presentation: the body of `emoji_runs` and its private helpers in
+  `kyubi-core::emoji`.
+- **What failed**: `clippy::ptr_arg` (on by default, denied by
+  `build.warnings`) on `holds_mark`, `cluster_end` and
+  `cluster_is_flag`, which took `&Vec<EmojiChar>` where a slice will do.
+- **Cause**: the private helpers copied the public function's argument
+  type, which the frozen signature fixes; nothing local runs clippy
+  (D93).
+- **Bug**: none.
+- **Follow-up**: `d2305fa`: the helpers take `&[EmojiChar]`, and
+  `emoji_runs` passes `text.as_slice()`; clippy clean in runs
+  50820264982 and 50821283405.
+- **Model**: `claude-opus-5-5`, in Claude Code, as the verus-prover.
+
+### 2026-12-21, emoji branch fails to resolve on gpui 0.3.0, conflict
+
+- **Check**: `cargo clippy -q -p kyubi-ui --all-targets` in the cloud
+  container, on a trial merge of `origin/master` at `fe4151a` into the
+  emoji branch, before landing.
+- **Change under test**: D133's shell in `kyubi-ui`, which asked for
+  `unicode-properties` `^0.1.5`.
+- **What failed**: dependency resolution: `gpui_platform_web` 0.3.0,
+  which D137 brought in through `gpui_platform`, requires
+  `unicode-properties = "=0.1.3"`.
+- **Cause**: two branches changed the dependency graph at once; the
+  merge of the lockfile was clean as text and wrong as a graph, and
+  `land.py` merges without resolving.
+- **Bug**: none.
+- **Follow-up**: the workspace asks for `0.1.3` (same API, Unicode
+  16.0.0); `docs/dependencies.md` and §50's inputs say why. Clippy and
+  `kyubi-ui`'s emoji tests clean afterwards.
+
 ### 2026-12-21, the end-to-end test of SAS with a peer device timed out once, unknown
 
 - **Check**: the end-to-end test
@@ -2679,4 +2769,144 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the pin and the three documents that name the version
   say 0.20.1, in the bump's commit.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, a focused Verus run of `kyubi-core` stopped by warnings denied, wrong check
+
+- **Check**: Verus, `cargo verus focus -p kyubi-core` on the `theme`
+  module, on-ci run 50816289642 (`setup=verus`).
+- **Change under test**: `c67e8bb21` on `ci/theme-contrast-proof`, the
+  body and proof of `contrast_findings` (component 37).
+- **What failed**: "warnings are denied by `build.warnings`
+  configuration", over 2,019 warnings, before Verus reported anything.
+- **Cause**: the command left out `CARGO_BUILD_WARNINGS=warn`, which
+  `just verus` sets because `missing_docs` fires on the methods `verus!`
+  adds to `pub` enums (Q56); on-ci's environment denies warnings.
+- **Bug**: none.
+- **Follow-up**: the run again with `CARGO_BUILD_WARNINGS=warn`, on-ci
+  50817150292, passed.
+- **Model**: `claude-opus-5-5`, in Claude Code, as the verus-prover.
+
+### 2026-12-21, clippy's `semicolon_if_nothing_returned` on a proof block ending `check_surface`, slip
+
+- **Check**: clippy (pedantic) of `kyubi-core` with all targets, on-ci
+  run 50817773562 (`setup=gui`).
+- **Change under test**: `c67e8bb21` on `ci/theme-contrast-proof`, the
+  body and proof of `contrast_findings` (component 37).
+- **What failed**: `semicolon_if_nothing_returned` at the `proof { }`
+  block that ended the private `check_surface`, under warnings denied.
+- **Cause**: the erased `proof` block is the function's last expression;
+  the same slip as the earlier entries on proof blocks that end a
+  function or a branch.
+- **Bug**: none.
+- **Follow-up**: `1175e42ea` states the last step about the value the
+  last `check` will make, ahead of it, so the function ends on the call;
+  clippy passed in on-ci 50818905245. Landed in the proof's commit.
+- **Model**: `claude-opus-5-5`, in Claude Code, as the verus-prover.
+
+### 2026-12-21, an account's hollow presence dot read for its fill alone, wrong expectation
+
+- **Check**: nextest, `kyubi-ui`'s
+  `workspace::view_tests::identity::no_account_takes_a_colour_from_its_place`,
+  on-ci run 50814670252 (`setup=gui`).
+- **Change under test**: `a4b9fc1f6`, the shell of D140 (an account in
+  its identity colour or neutral, never by its place).
+- **What failed**: with a new-tab panel in front of the third account's
+  only panel, the account rail's presence dot over `rail-<p>-3-presence`
+  held only the background colour, not the account's identity colour.
+- **Cause**: the test's. While every panel of an account is behind other
+  tabs the dot is hollow: its colour is on the edge around the fill,
+  which the selector did not name. The drawing was right.
+- **Bug**: none.
+- **Follow-up**: the edge carries its own selector,
+  `rail-<p>-<n>-presence-edge`, and the test reads the dot's fill and
+  edge together.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, D140's colour test never drew a tab's account avatar, wrong setup
+
+- **Check**: nextest, `kyubi-ui`'s
+  `workspace::view_tests::identity::no_account_takes_a_colour_from_its_place`,
+  on-ci run 50824986783 (`setup=gui`).
+- **Change under test**: `2c2ab0696`, D140's docs and the presence dot's
+  edge selector.
+- **What failed**: the test's last assertion, that every account element
+  was drawn at least once: `tab_account_avatar` never was.
+- **Cause**: the test's. It opened the second account's room from the
+  first account's timeline, which was alone in the centre, so the room
+  landed in a new group to its right (LT-16) and no group held two
+  accounts' tabs. A tab shows its account's avatar only in such a group.
+- **Bug**: none.
+- **Follow-up**: every room opens from the navigator, so the first two
+  share its target group.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, D141's solid frame looked for as one bordered quad, wrong expectation
+
+- **Check**: nextest, `kyubi-ui`'s
+  `workspace::view_tests::identity::the_focused_frame_is_one_quiet_solid_pixel`,
+  on-ci runs 50838702130 and 50840874809 (`setup=gui`).
+- **Change under test**: `be4abb284`, the focused panel's frame one
+  quiet solid pixel (D141).
+- **What failed**: no painted quad over the focused group's bounds had
+  border widths, so the frame was "not drawn". The screenshots of the
+  same commit (on-ci 50838692863) showed it drawn, solid and quiet.
+- **Cause**: the test's. gpui-pre 0.3.14's `Window::insert_quad`, like
+  gpui 0.3.0's, draws a plain border (square corners, solid, opaque) as
+  four quads of the border's colour as background over the whole bounds,
+  each clipped by its content mask to one edge's strip; only the dashed
+  border of D128 stayed one quad with border widths, which the test had
+  read.
+- **Bug**: none.
+- **Follow-up**: the test reads the four strips: their background in the
+  frame's colour, each mask one device pixel thick, solid.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, clippy refused single-letter names in D141's frame test
+
+- **Check**: `just land`'s CI, the clippy stage (ubuntu-26.04) on the
+  landing commit `34689c246`, job 156975347042.
+- **Change under test**: D140 and D141 together, rebased on gpui 0.3.0
+  (D137).
+- **What failed**: `clippy::many_single_char_names` (pedantic, warnings
+  denied) in `the_focused_frame_is_one_quiet_solid_pixel`: five
+  single-letter bindings in scope, the frame's, room's and border's
+  channels and the weight.
+- **Cause**: the test's names. No run before the landing ran clippy on
+  the test: the CI test runs on the branch build tests without clippy,
+  and the branch's `check.yml` runs only on a push of the branch itself.
+- **Bug**: none.
+- **Follow-up**: the bindings have names. Push the branch, so
+  `check.yml` lints it, before landing a test written after the last
+  push.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, `outage::a_wake_brings_an_offline_account_back_before_its_delay` again, flake
+
+- **Check**: the same end-to-end test, the `e2e` job 157044545493 (mock
+  tier) of landing run 50878691541 on `ci/landing` at `f16654168`: 29 of
+  30 passed.
+- **Change under test**: the workspace requirements of the matrix-sdk
+  family raised to 0.20.1 and documents; the lockfile is master's, so
+  the built graph is the one master's landing tested.
+- **What failed**: "no Syncing within 20s: []" at `outage.rs:136`, the
+  message of the entries of 2026-12-19 and 2026-12-20.
+- **Cause**: inferred, as there: the order D111 leaves open.
+- **Bug**: none new; the open limit of B2's remainder.
+- **Follow-up**: landed again unchanged but for this entry, as AGENTS.md
+  allows once; a second failure would be treated as real.
+- **Model**: none; the test's code predates this change.
+
+### 2026-12-21, the faces test fails on the first OpenMoji rename, wrong cause
+
+- **Check**: `cargo test -p kyubi --test faces` through `on-ci.yml` on
+  Windows, run 50891499752.
+- **Change under test**: B93's first fix, which renamed only OpenMoji's
+  style from "Color" to "Regular".
+- **What failed**: "OpenMoji" still did not resolve through DirectWrite.
+- **Cause**: DirectWrite finds a face by its weight-width-slope family,
+  name 21, which the release sets to "OpenMoji Color"; the style was not
+  what it read.
+- **Bug**: B93 (not fixed by that commit).
+- **Follow-up**: the script drops names 21 and 22 as well.
 - **Model**: `claude-opus-5-5`, in Claude Code.

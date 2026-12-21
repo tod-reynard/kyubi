@@ -31,7 +31,6 @@ fn inventory_collects_every_first_setting() {
         "appearance.mode",
         "keymap.preset",
         "keyboard.hint_alphabet",
-        "accounts.marker_color",
         "accounts.marker_tag",
         "window.default_profile",
         "composer.confirm_send",
@@ -86,6 +85,7 @@ fn defaults_are_the_documented_ones() {
         ("appearance.mode", json!("system")),
         ("appearance.focus_border", json!("room")),
         ("appearance.expand_palette", json!(true)),
+        ("appearance.emoji", json!("system")),
         (
             "appearance.identity_colours.account_rail_avatar",
             json!(true),
@@ -97,9 +97,19 @@ fn defaults_are_the_documented_ones() {
             json!(false),
         ),
         ("appearance.identity_colours.timeline_mentions", json!(true)),
+        ("appearance.identity_colours.on_screen_avatar", json!(true)),
+        (
+            "appearance.identity_colours.account_manager_avatar",
+            json!(true),
+        ),
+        (
+            "appearance.identity_colours.verification_avatar",
+            json!(true),
+        ),
+        ("appearance.identity_colours.status_bar_avatar", json!(true)),
+        ("appearance.identity_colours.account_marker", json!(true)),
         ("keymap.preset", json!("kyubi")),
         ("keyboard.hint_alphabet", json!("asdfghjklqwertyuiop")),
-        ("accounts.marker_color", json!("auto")),
         ("accounts.marker_tag", json!("")),
         ("window.default_profile", json!("default")),
         ("composer.confirm_send", json!("never")),
@@ -191,7 +201,6 @@ fn documented_scopes_and_merge_kinds() {
     let schema = value_schema(device_name);
     assert_eq!(schema.get("type"), Some(&json!("string")));
     assert_eq!(schema.get("maxLength"), None, "no bound before Q261");
-    assert_eq!(meta("accounts.marker_color").max_scope, Scope::Account);
     assert_eq!(meta("accounts.marker_tag").max_scope, Scope::Account);
     assert_eq!(meta("encryption.backup_download").max_scope, Scope::Account);
     // accounts-and-crypto.md, MSC4153: account scope, tighten-only, the

@@ -3407,7 +3407,6 @@ impl fmt::Debug for crate::theme::Token {
             Self::FocusRing => f.write_str("FocusRing"),
             Self::Border => f.write_str("Border"),
             Self::Accent => f.write_str("Accent"),
-            Self::Account(position) => f.debug_tuple("Account").field(position).finish(),
             Self::HintLabelText => f.write_str("HintLabelText"),
             Self::HintLabelBackground => f.write_str("HintLabelBackground"),
         }
@@ -3428,7 +3427,6 @@ impl fmt::Debug for crate::theme::ThemeColours {
             .field("focus_ring", &self.focus_ring)
             .field("border", &self.border)
             .field("accent", &self.accent)
-            .field("accounts", &self.accounts)
             .field("hint_label_text", &self.hint_label_text)
             .field("hint_label_background", &self.hint_label_background)
             .finish()
@@ -5405,6 +5403,49 @@ impl fmt::Debug for crate::id_escape::Piece {
             .field("escaped", &self.escaped)
             .field("drawn_len", &self.drawn.len())
             .field("original_len", &self.original.len())
+            .finish()
+    }
+}
+
+// A character of a text as the emoji runs read it (EP-1 to EP-8). Its code
+// is a message's: the flags are printed, never the code.
+impl fmt::Debug for crate::emoji::EmojiChar {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EmojiChar")
+            .field("emoji", &self.emoji)
+            .field("presentation", &self.presentation)
+            .field("starts_cluster", &self.starts_cluster)
+            .finish_non_exhaustive()
+    }
+}
+
+debug_variants!(crate::emoji::TextKind { Prose, ReactionKey });
+debug_variants!(crate::emoji::EmojiSetting {
+    System,
+    Twemoji,
+    OpenMoji
+});
+debug_variants!(crate::emoji::Face {
+    Text,
+    System,
+    Twemoji,
+    OpenMoji
+});
+
+impl fmt::Debug for crate::emoji::EmojiPlatform {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EmojiPlatform")
+            .field("bundled_colour", &self.bundled_colour)
+            .field("system_flags", &self.system_flags)
+            .finish()
+    }
+}
+
+impl fmt::Debug for crate::emoji::Run {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Run")
+            .field("chars", &self.chars)
+            .field("face", &self.face)
             .finish()
     }
 }

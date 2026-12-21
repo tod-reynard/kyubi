@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Images made the size they are drawn at, so that the GPU never shrinks
-//! them ([D140](../../../docs/architecture.md#decision-records)).
+//! them ([D143](../../../docs/architecture.md#decision-records)).
 //!
 //! GPUI uploads an image at its own size and samples it once per screen
 //! pixel, bilinearly and without mipmaps. Drawn at less than half its size,

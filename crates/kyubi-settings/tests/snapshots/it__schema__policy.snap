@@ -7,49 +7,6 @@ expression: s
   "title": "kyubi policy",
   "type": "object",
   "properties": {
-    "accounts.marker_color": {
-      "description": "The colour of this account's marker. auto picks a palette colour\nfrom the account's position in the account order.",
-      "type": "string",
-      "enum": [
-        "auto",
-        "blue",
-        "orange",
-        "teal",
-        "magenta",
-        "green",
-        "purple",
-        "gold",
-        "slate"
-      ],
-      "enumDescriptions": [
-        "A palette colour chosen from the account's position in the account\norder, so accounts next to each other differ.",
-        "Blue.",
-        "Orange.",
-        "Teal.",
-        "Magenta.",
-        "Green.",
-        "Purple.",
-        "Gold.",
-        "Slate."
-      ],
-      "markdownEnumDescriptions": [
-        "A palette colour chosen from the account's position in the account\norder, so accounts next to each other differ.",
-        "Blue.",
-        "Orange.",
-        "Teal.",
-        "Magenta.",
-        "Green.",
-        "Purple.",
-        "Gold.",
-        "Slate."
-      ],
-      "title": "Marker color",
-      "markdownDescription": "The colour of this account's marker. `auto` picks a palette colour\nfrom the account's position in the account order.",
-      "default": "auto",
-      "x-kyubi-max-scope": "account",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
     "accounts.marker_tag": {
       "type": "string",
       "maxLength": 3,
@@ -78,6 +35,31 @@ expression: s
         "privacy"
       ],
       "x-kyubi-safe-order": "subset"
+    },
+    "appearance.emoji": {
+      "description": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji or OpenMoji.",
+      "type": "string",
+      "enum": [
+        "system",
+        "twemoji",
+        "openmoji"
+      ],
+      "enumDescriptions": [
+        "The system's emoji face, with Twemoji's flags where it has none.",
+        "Twemoji, bundled with kyubi.",
+        "OpenMoji, bundled with kyubi."
+      ],
+      "markdownEnumDescriptions": [
+        "The system's emoji face, with Twemoji's flags where it has none.",
+        "Twemoji, bundled with kyubi.",
+        "OpenMoji, bundled with kyubi."
+      ],
+      "title": "Emoji",
+      "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji or OpenMoji.",
+      "default": "system",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
     },
     "appearance.expand_palette": {
       "type": "boolean",
@@ -110,6 +92,26 @@ expression: s
       "title": "Focus border",
       "markdownDescription": "The colour of the focused panel's border while the centre is split:\nthe colour of the room it shows, the theme's accent, or a neutral\ngrey.",
       "default": "room",
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.identity_colours.account_manager_avatar": {
+      "type": "boolean",
+      "title": "Account manager avatar",
+      "description": "An account's fallback avatar in the account manager.",
+      "markdownDescription": "An account's fallback avatar in the account manager.",
+      "default": true,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.identity_colours.account_marker": {
+      "type": "boolean",
+      "title": "Account marker",
+      "description": "The swatch beside an account's tag or ID in lists and headers.",
+      "markdownDescription": "The swatch beside an account's tag or ID in lists and headers.",
+      "default": true,
       "x-kyubi-max-scope": "application",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -180,6 +182,16 @@ expression: s
       "description": "The account's user ID in the composer's placeholder text.",
       "markdownDescription": "The account's user ID in the composer's placeholder text.",
       "default": false,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.identity_colours.on_screen_avatar": {
+      "type": "boolean",
+      "title": "On screen avatar",
+      "description": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
+      "markdownDescription": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
+      "default": true,
       "x-kyubi-max-scope": "application",
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
@@ -284,6 +296,26 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.identity_colours.status_bar_avatar": {
+      "type": "boolean",
+      "title": "Status bar avatar",
+      "description": "An account's fallback avatar in the status bar.",
+      "markdownDescription": "An account's fallback avatar in the status bar.",
+      "default": true,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.identity_colours.tab_account_avatar": {
+      "type": "boolean",
+      "title": "Tab account avatar",
+      "description": "An account's fallback avatar on the tab of a panel it is in.",
+      "markdownDescription": "An account's fallback avatar on the tab of a panel it is in.",
+      "default": true,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.identity_colours.tab_avatar": {
       "type": "boolean",
       "title": "Tab avatar",
@@ -369,6 +401,16 @@ expression: s
       "title": "Title bar name",
       "description": "The room's name in its title bar.",
       "markdownDescription": "The room's name in its title bar.",
+      "default": true,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "appearance.identity_colours.verification_avatar": {
+      "type": "boolean",
+      "title": "Verification avatar",
+      "description": "An account's fallback avatar in the verification panel.",
+      "markdownDescription": "An account's fallback avatar in the verification panel.",
       "default": true,
       "x-kyubi-max-scope": "application",
       "x-kyubi-merge": "replace",
@@ -1230,49 +1272,6 @@ expression: s
     "accounts": {
       "type": "object",
       "properties": {
-        "marker_color": {
-          "description": "The colour of this account's marker. auto picks a palette colour\nfrom the account's position in the account order.",
-          "type": "string",
-          "enum": [
-            "auto",
-            "blue",
-            "orange",
-            "teal",
-            "magenta",
-            "green",
-            "purple",
-            "gold",
-            "slate"
-          ],
-          "enumDescriptions": [
-            "A palette colour chosen from the account's position in the account\norder, so accounts next to each other differ.",
-            "Blue.",
-            "Orange.",
-            "Teal.",
-            "Magenta.",
-            "Green.",
-            "Purple.",
-            "Gold.",
-            "Slate."
-          ],
-          "markdownEnumDescriptions": [
-            "A palette colour chosen from the account's position in the account\norder, so accounts next to each other differ.",
-            "Blue.",
-            "Orange.",
-            "Teal.",
-            "Magenta.",
-            "Green.",
-            "Purple.",
-            "Gold.",
-            "Slate."
-          ],
-          "title": "Marker color",
-          "markdownDescription": "The colour of this account's marker. `auto` picks a palette colour\nfrom the account's position in the account order.",
-          "default": "auto",
-          "x-kyubi-max-scope": "account",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
         "marker_tag": {
           "type": "string",
           "maxLength": 3,
@@ -1314,6 +1313,31 @@ expression: s
     "appearance": {
       "type": "object",
       "properties": {
+        "emoji": {
+          "description": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji or OpenMoji.",
+          "type": "string",
+          "enum": [
+            "system",
+            "twemoji",
+            "openmoji"
+          ],
+          "enumDescriptions": [
+            "The system's emoji face, with Twemoji's flags where it has none.",
+            "Twemoji, bundled with kyubi.",
+            "OpenMoji, bundled with kyubi."
+          ],
+          "markdownEnumDescriptions": [
+            "The system's emoji face, with Twemoji's flags where it has none.",
+            "Twemoji, bundled with kyubi.",
+            "OpenMoji, bundled with kyubi."
+          ],
+          "title": "Emoji",
+          "markdownDescription": "The face emoji are drawn in: the system's own, or the bundled\nTwemoji or OpenMoji.",
+          "default": "system",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "expand_palette": {
           "type": "boolean",
           "title": "Expand palette",
@@ -1345,6 +1369,26 @@ expression: s
           "title": "Focus border",
           "markdownDescription": "The colour of the focused panel's border while the centre is split:\nthe colour of the room it shows, the theme's accent, or a neutral\ngrey.",
           "default": "room",
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "identity_colours.account_manager_avatar": {
+          "type": "boolean",
+          "title": "Account manager avatar",
+          "description": "An account's fallback avatar in the account manager.",
+          "markdownDescription": "An account's fallback avatar in the account manager.",
+          "default": true,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "identity_colours.account_marker": {
+          "type": "boolean",
+          "title": "Account marker",
+          "description": "The swatch beside an account's tag or ID in lists and headers.",
+          "markdownDescription": "The swatch beside an account's tag or ID in lists and headers.",
+          "default": true,
           "x-kyubi-max-scope": "application",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -1415,6 +1459,16 @@ expression: s
           "description": "The account's user ID in the composer's placeholder text.",
           "markdownDescription": "The account's user ID in the composer's placeholder text.",
           "default": false,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "identity_colours.on_screen_avatar": {
+          "type": "boolean",
+          "title": "On screen avatar",
+          "description": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
+          "markdownDescription": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
+          "default": true,
           "x-kyubi-max-scope": "application",
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
@@ -1519,6 +1573,26 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "identity_colours.status_bar_avatar": {
+          "type": "boolean",
+          "title": "Status bar avatar",
+          "description": "An account's fallback avatar in the status bar.",
+          "markdownDescription": "An account's fallback avatar in the status bar.",
+          "default": true,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "identity_colours.tab_account_avatar": {
+          "type": "boolean",
+          "title": "Tab account avatar",
+          "description": "An account's fallback avatar on the tab of a panel it is in.",
+          "markdownDescription": "An account's fallback avatar on the tab of a panel it is in.",
+          "default": true,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "identity_colours.tab_avatar": {
           "type": "boolean",
           "title": "Tab avatar",
@@ -1609,6 +1683,16 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "identity_colours.verification_avatar": {
+          "type": "boolean",
+          "title": "Verification avatar",
+          "description": "An account's fallback avatar in the verification panel.",
+          "markdownDescription": "An account's fallback avatar in the verification panel.",
+          "default": true,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "mode": {
           "description": "Whether kyubi is light, dark, or follows the system.",
           "type": "string",
@@ -1637,6 +1721,26 @@ expression: s
         "identity_colours": {
           "type": "object",
           "properties": {
+            "account_manager_avatar": {
+              "type": "boolean",
+              "title": "Account manager avatar",
+              "description": "An account's fallback avatar in the account manager.",
+              "markdownDescription": "An account's fallback avatar in the account manager.",
+              "default": true,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "account_marker": {
+              "type": "boolean",
+              "title": "Account marker",
+              "description": "The swatch beside an account's tag or ID in lists and headers.",
+              "markdownDescription": "The swatch beside an account's tag or ID in lists and headers.",
+              "default": true,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "account_rail_avatar": {
               "type": "boolean",
               "title": "Account rail avatar",
@@ -1703,6 +1807,16 @@ expression: s
               "description": "The account's user ID in the composer's placeholder text.",
               "markdownDescription": "The account's user ID in the composer's placeholder text.",
               "default": false,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "on_screen_avatar": {
+              "type": "boolean",
+              "title": "On screen avatar",
+              "description": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
+              "markdownDescription": "An account's fallback avatar in the navigator's list of what is on\nscreen.",
+              "default": true,
               "x-kyubi-max-scope": "application",
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
@@ -1807,6 +1921,26 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
+            "status_bar_avatar": {
+              "type": "boolean",
+              "title": "Status bar avatar",
+              "description": "An account's fallback avatar in the status bar.",
+              "markdownDescription": "An account's fallback avatar in the status bar.",
+              "default": true,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "tab_account_avatar": {
+              "type": "boolean",
+              "title": "Tab account avatar",
+              "description": "An account's fallback avatar on the tab of a panel it is in.",
+              "markdownDescription": "An account's fallback avatar on the tab of a panel it is in.",
+              "default": true,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
             "tab_avatar": {
               "type": "boolean",
               "title": "Tab avatar",
@@ -1892,6 +2026,16 @@ expression: s
               "title": "Title bar name",
               "description": "The room's name in its title bar.",
               "markdownDescription": "The room's name in its title bar.",
+              "default": true,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "verification_avatar": {
+              "type": "boolean",
+              "title": "Verification avatar",
+              "description": "An account's fallback avatar in the verification panel.",
+              "markdownDescription": "An account's fallback avatar in the verification panel.",
               "default": true,
               "x-kyubi-max-scope": "application",
               "x-kyubi-merge": "replace",

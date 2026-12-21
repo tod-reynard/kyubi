@@ -59,7 +59,6 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
             rail: vec![RailSnapshot {
                 reference: "acct:1".to_owned(),
                 label: text("Alice"),
-                colour: 0,
                 tag: None,
                 selected: true,
             }],
@@ -124,6 +123,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                     rich: Some(RichSnapshot {
                         shortened: true,
                         spoilers: Some("masked".to_owned()),
+                        details: vec!["closed".to_owned()],
                     }),
                 },
                 RowSnapshot {

@@ -93,7 +93,6 @@ fn theme(surfaces: [Rgb; 4]) -> ThemeColours {
         focus_ring: black,
         border: black,
         accent: black,
-        accounts: Vec::new(),
         hint_label_text: black,
         hint_label_background: black,
     }

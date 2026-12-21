@@ -123,7 +123,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | Crate | Kind | Holds | Depends on |
 |---|---|---|---|
 | `kyubi` | bin | Startup, argument parsing, wiring, the tokio runtime, the window; the `kyubi config check\|schema\|defaults\|path\|get\|convert` subcommands | everything below, `gpui_platform` |
-| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D140), `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
+| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
 | `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
@@ -3108,7 +3108,7 @@ keep a record of failed checks and found bugs.
 Reason: the owner's choices. The ledgers exist to show which checks
 prevent bugs, so that the effort spent on checks follows evidence.
 
-### D106. One hashed palette for people, rooms and spaces (accepted)
+### D106. One hashed palette for people, rooms and spaces (accepted; keeping `hashed_colors` apart from the account colours superseded by D140)
 
 The owner asked on 2026-12-18 that people, rooms, spaces and profiles
 take their colours from one hashed palette.
@@ -3546,7 +3546,7 @@ identifier appears as its tag, never in clear". Growing is the smallest
 change under which every byte of every match is redacted, and it changes
 no value whose matches do not overlap.
 
-### D116. Identity colours on every element that names an account, room or space, grown from anchors in the theme (accepted; the rails' selection rings superseded by D127)
+### D116. Identity colours on every element that names an account, room or space, grown from anchors in the theme (accepted; the rails' selection rings superseded by D127; the marker's colour as an account's colour with a switch off superseded by D140)
 
 The owner asked on 2026-12-20 that everything with a stable ID take its
 colour from that ID, as people's names do, each element on its own
@@ -4014,7 +4014,7 @@ allowed as what let the bug through. A wrapper rather than a
 hand-written text element because GPUI's own `StyledText` keeps
 truncation, escapes' tints and hit testing as they are.
 
-### D127. No selection ring in the rails, and an account's colours wait for its user ID (accepted; the colours with a switch off proposed; extended by D128)
+### D127. No selection ring in the rails, and an account's colours wait for its user ID (accepted; the colours with a switch off proposed, accepted by D140; extended by D128)
 
 The owner asked on 2026-12-21 for two changes. This supersedes D116's
 and D117's selection rings in the account rail and the space rail; the
@@ -4059,7 +4059,7 @@ guessed, before it is known; the marker's colour is the account's
 registry place, not its ID, so drawing it first and the ID's colour
 later is the change the owner saw.
 
-### D128. The space rail's dots in the space's colour, and the focused panel's frame one dashed pixel (accepted)
+### D128. The space rail's dots in the space's colour, and the focused panel's frame one dashed pixel (accepted; its dashed frame superseded by D141 on 2026-12-21)
 
 The owner asked on 2026-12-21, as part of the same feature as D127, for
 two more changes. D127 had landed and is accepted, so they are recorded
@@ -4238,6 +4238,87 @@ the common relations in one line. The acting accounts are named on every
 row and in the confirmation (D38), which is what protects them here:
 D11's delays hide that two accounts act together, and a broadcast says
 so in its text.
+
+### D133. Emoji are drawn in an emoji face chosen by the verified core, with Twemoji and OpenMoji bundled (accepted)
+
+The owner reported on 2026-12-21 that a heart reaction draws as a
+monochrome symbol on Windows while other emoji are in colour, that
+Windows draws no country flags, and asked for the heart to be fixed and
+for Twemoji and OpenMoji to be bundled
+([research of that day](research/2026-12-21-emoji-and-icon-sets.md)).
+
+- **Why the heart is a symbol.** Kyubi sends `U+2764 U+FE0F`, but the
+  bundled text face, Source Sans 3 (D91, D97), has its own glyph for
+  `U+2764` and ignores the variation selector, and GPUI takes another
+  face only for a character the first one lacks. So do `☺`, `✔`, `‼`,
+  `⁉`, `™`, `©`, `®`, `▶` and `↔` with `U+FE0F`.
+- **The rule.** Text is split into grapheme clusters, and each is drawn
+  as emoji or as text, by a simplification of Unicode's presentation
+  rules (UTS #51). A cluster is emoji when its first character has
+  `Emoji=Yes`, the next is not `U+FE0E`, and either the first has
+  `Emoji_Presentation=Yes`, or the next is `U+FE0F`, or the cluster
+  holds a keycap (`U+20E3`), an emoji modifier (`U+1F3FB` to `U+1F3FF`),
+  a zero-width joiner or a tag character (`U+E0020` to `U+E007F`). Every
+  other cluster is text and keeps the face it had. Consecutive clusters
+  with the same face are one run. Where the simplification differs from
+  Unicode, it is kept on purpose (the audit of 2026-12-21 found both):
+  `U+FE0E` makes any emoji text, also after a character Unicode lists no
+  text sequence for (`U+1F600 U+FE0E`), and a mark after any `Emoji=Yes`
+  character makes the cluster emoji, also where Unicode defines no
+  sequence (`U+2764 U+1F3FD`). Both are rare, and both keep the rule to
+  the two properties the shell reads.
+- **Reaction keys** (the owner's answer to
+  [Q411](open-questions.md#for-the-user), 2026-12-21). In a reaction
+  key, a cluster whose first character has `Emoji=Yes`, is not ASCII,
+  and is not followed by `U+FE0E` is emoji even without `U+FE0F` or
+  `Emoji_Presentation`, so a bare `U+2764` reaction shows in colour.
+  Every other cluster of a key, and all message text, names and the
+  picker, follow the rule above.
+- **The setting.** `appearance.emoji` is `system` (the default),
+  `twemoji` or `openmoji`. `system` draws emoji in the platform's face
+  (Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji); the other two
+  in the bundled face.
+- **Flags.** Where the platform's face has no country flags (Windows), a
+  flag under `system` is drawn in Twemoji. A flag is two regional
+  indicators, or `U+1F3F4` followed by tag characters.
+- **Where a bundled face is not drawn in colour.** gpui-pre 0.3.14, on
+  which this was built, draws a bundled COLRv0 face in colour on Windows
+  only: on macOS and Linux it takes colour only from Apple Color Emoji
+  and Noto Color Emoji, by name. There, `twemoji` and `openmoji` draw as
+  `system`, and flags stay with the platform's face, which has them,
+  until a screenshot shows that gpui 0.3.0 (D137), which reads colour
+  from the font's tables, draws them (`TODO.md`). A platform whose face
+  lacks flags while bundled faces are not drawn keeps its own face for
+  flags too; no platform kyubi supports is such.
+- **Decided in the verified core** (D15). Which clusters are emoji and
+  which face each run takes is a choice over plain data: component 50,
+  "Emoji presentation"
+  ([verification.md](verification.md#50-emoji-presentation)). The shell
+  supplies each character's code point, its `Emoji` and
+  `Emoji_Presentation` properties and whether it starts a grapheme
+  cluster, from `unicode-properties` and `unicode-segmentation` (EX-3),
+  whether the text is a reaction key, the setting, and two facts of the
+  platform: whether bundled colour faces are drawn and whether the
+  platform's face has flags.
+- **The bundled faces**
+  ([dependencies.md](dependencies.md#bundled-fonts)). Twemoji 17.0.3
+  (graphics CC BY 4.0), built as a COLRv0 font by
+  `scripts/build-twemoji-font.sh` from the project's SVGs, since no
+  current font build exists; OpenMoji 17.0.0's COLRv0 font, unmodified
+  (CC BY-SA 4.0, which may be used one way in GPLv3 work; kyubi is
+  GPL-3.0-or-later). Both need their authors named, which `LICENSES/`,
+  `REUSE.toml` and the bundled-fonts table do.
+- **Where it applies.** Message bodies, reaction keys, the reaction
+  picker, and display names and room names drawn through kyubi's own
+  text elements. The composer is gpui-component's input, which kyubi
+  does not lay out, and keeps the platform's behaviour (`TODO.md`).
+
+Reason: the owner's request. The split follows Unicode rather than a
+list of code points, so in message text a heart sent without `U+FE0F`
+stays text as the sender's own client would show it, and one with it is
+emoji whatever the text face holds. A reaction key is meant as an emoji,
+so there a bare heart is emoji too (Q411). `system` stays the default so
+that kyubi looks like the platform until the owner chooses otherwise.
 
 ### D135. Decrypt from any device by default, with the SDK's shield before the row's time; `encryption.send_to` registered (accepted)
 
@@ -4475,7 +4556,131 @@ length. Icons keep the head one line in a narrow panel. The key's
 warning colour stands in for the visibility the badge's words had, since
 D46 makes acting on such a row ask first.
 
-### D140. Raster images are drawn one pixel to one device pixel, resized on the CPU (accepted)
+### D139. A message's `details` are collapsed until the reader opens them (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 that a message's `details` blocks be drawn
+as they are in a browser: the sanitizer kept `details` and `summary`
+(HS-1), but the timeline drew every block inside them, so a collapsed
+log or answer showed in full.
+
+- **Drawing.** A `details`' `summary` is a line of its own with a
+  chevron before it, pointing right while the block is closed and down
+  while it is open; the blocks inside the `details` are drawn only while
+  it is open, and a nested `details` only while each one around it is. A
+  `details` with no `summary` shows "Details" where it begins, as
+  browsers do. A `details` starts closed: Matrix's attribute list (spec
+  v1.20, `m.room.message` msgtypes, read 2026-12-21 at tag `v1.20` of
+  `matrix-spec`) does not list `open`, so the sanitizer drops it and a
+  sender cannot have one start open (**proposed**; keeping `open` would
+  add it to HS-2 in the verified sanitizer).
+- **Opening and closing.** A click on a summary opens or closes its
+  `details`. `timeline::ToggleDetails` (`g d`, in the palette under
+  `standard`) does the same with a block named by its place among the
+  message's `details`; with none named, on the selected message, it
+  opens every block when any is closed and closes every block when all
+  are open. The timeline panel keeps which blocks are open, by row and
+  place, and carries them when a row's key changes, as it does revealed
+  spoilers. The summary line is a button with `aria-expanded` and the
+  accessibility ID `kyubi.panel.timeline.<p>.row.<k>.details.<n>`, and
+  the snapshot's row says `rich.details`, `open` or `closed` for each
+  block (automation protocol 32).
+- **Other panels.** Thread panels and the event panel, which draw rich
+  text read only (D136), draw every `details` open with its chevron
+  down, so nothing in them is out of reach while they take no click
+  (**proposed**). Copying a row, its label and its snapshot text keep
+  the whole text, closed blocks included.
+- **Where the rule lives.** Whether a row takes the toggle is decided in
+  the shell, as `timeline::ToggleSpoilers`' is: its message's parsed
+  body holds a `details`. Both choices belong in `kyubi-core` beside
+  RN-14 and RN-15, whose shell call is still to be built; the
+  [TODO.md](../TODO.md) item for the spoiler toggle covers this one too.
+
+Reason: the owner's request, and the spec's own suggestion that clients
+render the tags they allow. Drawing the open state from the panel, as
+spoilers are, keeps the cache of parsed bodies shared between panels and
+free of what a reader did.
+
+### D140. No colour by an account's place: an account is in its identity colour or neutral (accepted)
+
+The owner decided on 2026-12-21 that nothing takes a colour from an
+account's place in the list. An account's colour is either on, the
+identity colour of its user ID (D116, UC-7), or off, a neutral colour.
+
+- **Colour by order is gone.** The theme tokens `account_1` …
+  `account_8`, the account-scope setting `accounts.marker_color` (`auto`
+  by the account's place, or a palette name), and the core's `auto`
+  marker colour (component 22's MK-1 to MK-3, `kyubi-core::markers`) are
+  removed. [Q191](open-questions.md#for-the-user), which asked how that
+  colour follows a removal, has nothing left to answer. The marker's
+  tag, `accounts.marker_tag`, stays.
+- **On or off, per element.** An element that names an account is in the
+  account's identity colour where its switch in
+  `appearance.identity_colours` is on and the user ID is known, and
+  neutral otherwise: a fallback avatar a plain raised tile under muted
+  ink, a mark, swatch or bar the theme's muted text colour. This accepts
+  D127's reading for a switch that is off. Every element that took the
+  marker's colour gets a switch in D116's pattern, on by default: an
+  account's avatar on a tab (`tab_account_avatar`), in the status bar
+  (`status_bar_avatar`), in the account manager
+  (`account_manager_avatar`), in the navigator's "On screen" list
+  (`on_screen_avatar`) and in the verification panel
+  (`verification_avatar`), and the swatch beside an account's tag or ID
+  in lists and headers (`account_marker`). A room's title bar keeps its
+  accent bar in the room's colour (D116); with that switch off the bar
+  is neutral, where it was the account's marker colour (D38).
+- **The theme's contrast checks** (component 37, BC-1 to BC-5) no longer
+  name account colours: the indicators checked at 3:1 on each surface
+  are the focus ring, the border and the accent.
+- **Themes.** The built-in themes and the documented token list lose
+  `account_1` … `account_8`. No theme file is loaded yet; once a loader
+  exists, a file that still sets them gets the reader's `unknown-key`
+  warning and loads. A settings file that still sets
+  `accounts.marker_color` gets that warning today.
+- **Superseded.** The rule of D106 and of
+  [ui-and-keyboard.md](ui-and-keyboard.md#hashed-colours) that keeps
+  `hashed_colors` apart from the account colours, the colour of
+  [accounts-and-crypto.md](accounts-and-crypto.md#account-markers)'s
+  account markers, and D38's account colour on a title bar.
+
+Reason: the owner's choice. A colour by place changes when accounts are
+reordered or removed, and it disagreed with the user ID's colour that
+the same account takes elsewhere (bug B87); one colour per account, from
+its ID, or none, cannot disagree with itself.
+
+### D141. The focused panel's frame one quiet solid pixel (accepted)
+
+The owner did not like D128's dashed frame and decided on 2026-12-21
+that it is solid and quiet instead. D128 is accepted, so its dashed part
+is superseded here; its space rail dots stand.
+
+- **Solid, one pixel.** The focused group's frame in a split centre is
+  `border_1` as before, one device pixel at scale 1 and scaled with the
+  display, in GPUI's default solid style. It is still a full frame on
+  the group's own edge, and the core's rule for when it shows (UC-12)
+  stands.
+- **Quiet colour.** The colour D117 gives it, the shown room's by
+  default and the accent or neutral as `appearance.focus_border` says
+  (neutral is now the theme's `text`, where it was `text` at 72% over
+  the background), is mixed 40% into the theme's ordinary `border`: each
+  channel is 0.6 of the border's and 0.4 of the frame colour's, opaque.
+  The mix is `kyubi-ui`'s `identity::quiet_frame`, GPUI's own
+  source-over `Hsla::blend` at a fixed weight. It chooses nothing, so it
+  is drawing (D15's rendering class) and stays out of the core; which
+  colour is mixed remains the core's decision (UC-12, D117, D120).
+- **Lower contrast, on purpose.** The frame no longer reaches the 3:1
+  that ui-and-keyboard.md's focus-visible styling asked of it (WCAG 2.2
+  SC 1.4.11); that requirement is superseded for the frame. The theme
+  validator never checked the frame, which is a mix and not a token.
+- **The mockup** draws it the same way, with CSS `color-mix` at 40% into
+  `--border`. The navigator's target beacon stays dashed, 1.5 px, 3 px
+  inside the panel and in the `focus_ring` colour, so the two now differ
+  by line style as well as by width, place and colour.
+
+Reason: the owner's choice. Even dashed, the frame was a strong line
+around half the window; a quiet solid edge still says which group has
+focus, at a glance, without drawing the eye.
+
+### D143. Raster images are drawn one pixel to one device pixel, resized on the CPU (accepted)
 
 On 2026-12-21 the owner compared kyubi's space rail with Sable's, a
 browser-based client, and found kyubi's avatars jagged at their edges

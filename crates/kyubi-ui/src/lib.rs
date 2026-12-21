@@ -22,6 +22,7 @@ mod conflict_tests;
 #[cfg(test)]
 mod contrast_tests;
 mod device_px;
+mod emoji;
 pub mod features;
 #[cfg(test)]
 mod hint_tests;

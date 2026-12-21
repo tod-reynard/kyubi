@@ -91,10 +91,6 @@ pub struct Tokens {
     pub hint_label_background: Hsla,
     /// A hint label's text.
     pub hint_label_text: Hsla,
-    /// The account marker palette, `account_1` to `account_8`: blue,
-    /// orange, teal, magenta, green, purple, gold and slate, in palette
-    /// order (accounts-and-crypto.md, Account markers).
-    pub accounts: [Hsla; 8],
     /// The identity palette (D116, D117): the theme's anchors, grown from
     /// them by the core when the theme allows it and the user's
     /// `appearance.expand_palette` is on. [`Tokens::hashed`] picks one of its
@@ -132,7 +128,6 @@ struct Values {
     state: [u32; 8],
     matrix: [u32; 5],
     hints: [u32; 2],
-    accounts: [u32; 8],
     /// The identity palette's anchors (D116): eight hues 45 degrees apart,
     /// every third of Suzuri's 24 `hashed_colors`.
     anchors: [u32; 8],
@@ -167,16 +162,6 @@ const LIGHT: Values = Values {
         0x00c8_d3d5,
     ],
     hints: [0x001d_130d, 0x00fd_e6c4],
-    accounts: [
-        0x0019_5d9e,
-        0x00a9_3b1f,
-        0x000d_6a6d,
-        0x00b2_2b64,
-        0x0017_6c40,
-        0x0074_39ae,
-        0x0080_5500,
-        0x0040_4dc2,
-    ],
     anchors: [
         0x009c_3535,
         0x0075_5902,
@@ -218,16 +203,6 @@ const DARK: Values = Values {
         0x0031_3b40,
     ],
     hints: [0x00fd_e6c4, 0x001e_120a],
-    accounts: [
-        0x006e_b4f5,
-        0x00eb_7b62,
-        0x005b_c7c5,
-        0x00f2_80a8,
-        0x0069_c982,
-        0x00ba_92f5,
-        0x00e6_b543,
-        0x009f_a6ff,
-    ],
     anchors: [
         0x00ed_8a8a,
         0x00c9_a740,
@@ -303,7 +278,6 @@ impl Tokens {
             spoiler,
             hint_label_background,
             hint_label_text,
-            accounts: v.accounts.map(hsla),
             identity: Arc::new(IdentityPalette::of(Vec::new())),
         };
         tokens.identity = grown(mode, expand, || {
@@ -326,19 +300,9 @@ impl Tokens {
             focus_ring: to_rgb(self.focus_ring),
             border: to_rgb(self.border),
             accent: to_rgb(self.accent),
-            accounts: self.accounts.map(to_rgb).to_vec(),
             hint_label_text: to_rgb(self.hint_label_text),
             hint_label_background: to_rgb(self.hint_label_background),
         }
-    }
-
-    /// The colour of account marker `colour`, or the accent for a place
-    /// the palette does not have.
-    pub fn account(&self, colour: u8) -> Hsla {
-        self.accounts
-            .get(usize::from(colour))
-            .copied()
-            .unwrap_or(self.accent)
     }
 
     /// The identity colour of the person, room or space whose seed is

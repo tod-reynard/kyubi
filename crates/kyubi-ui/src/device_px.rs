@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! How many device pixels a picture covers, and how large a thumbnail is
-//! drawn (EX-1, floating-point pixel geometry; D140).
+//! drawn (EX-1, floating-point pixel geometry; D143).
 //!
 //! Plain numbers only and no other crate, so that Kani builds it in
 //! `kyubi-media`, which includes this file under `cfg(kani)`: Kani cannot

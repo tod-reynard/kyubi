@@ -67,6 +67,20 @@ pub enum FocusBorder {
     Neutral,
 }
 
+/// The face emoji are drawn in (D133).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum EmojiStyle {
+    /// The system's emoji face, with Twemoji's flags where it has none.
+    #[default]
+    System,
+    /// Twemoji, bundled with kyubi.
+    Twemoji,
+    /// OpenMoji, bundled with kyubi.
+    #[serde(rename = "openmoji")]
+    OpenMoji,
+}
+
 /// # Appearance
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance", order = 100)]
@@ -86,6 +100,11 @@ pub struct Appearance {
     /// theme's anchors are the whole palette.
     #[setting(max_scope = "application", keywords = ["identity", "palette", "colour", "expand"])]
     pub expand_palette: bool,
+
+    /// The face emoji are drawn in: the system's own, or the bundled
+    /// Twemoji or OpenMoji.
+    #[setting(max_scope = "application", keywords = ["emoji", "twemoji", "openmoji", "flags"])]
+    pub emoji: EmojiStyle,
 }
 
 impl Default for Appearance {
@@ -95,6 +114,7 @@ impl Default for Appearance {
             mode: AppearanceMode::default(),
             focus_border: FocusBorder::default(),
             expand_palette: true,
+            emoji: EmojiStyle::default(),
         }
     }
 }
@@ -102,7 +122,8 @@ impl Default for Appearance {
 /// # Identity colours
 /// Which elements take the colour kyubi gives the account, room or space
 /// they name, the same in every theme. Off, an element keeps the theme's
-/// colour, and a fallback avatar its initials on a plain tile.
+/// colour, and a fallback avatar its initials on a plain tile; an account's
+/// element is never coloured by the account's place in the list (D140).
 #[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "appearance.identity_colours", order = 105)]
 pub struct IdentityColours {
@@ -152,6 +173,9 @@ pub struct IdentityColours {
     /// A room's fallback avatar on its tab.
     #[setting(max_scope = "application", keywords = ["tab", "avatar", "colour"])]
     pub tab_avatar: bool,
+    /// An account's fallback avatar on the tab of a panel it is in.
+    #[setting(max_scope = "application", keywords = ["tab", "account", "avatar", "colour"])]
+    pub tab_account_avatar: bool,
     /// The mark over the active tab.
     #[setting(max_scope = "application", keywords = ["tab", "indicator", "colour"])]
     pub tab_indicator: bool,
@@ -186,6 +210,22 @@ pub struct IdentityColours {
     /// The pills of @-mentions in messages.
     #[setting(max_scope = "application", keywords = ["mention", "pill", "colour"])]
     pub timeline_mentions: bool,
+    /// An account's fallback avatar in the navigator's list of what is on
+    /// screen.
+    #[setting(max_scope = "application", keywords = ["account", "avatar", "navigator", "colour"])]
+    pub on_screen_avatar: bool,
+    /// An account's fallback avatar in the account manager.
+    #[setting(max_scope = "application", keywords = ["account", "manager", "avatar", "colour"])]
+    pub account_manager_avatar: bool,
+    /// An account's fallback avatar in the verification panel.
+    #[setting(max_scope = "application", keywords = ["account", "verification", "avatar", "colour"])]
+    pub verification_avatar: bool,
+    /// An account's fallback avatar in the status bar.
+    #[setting(max_scope = "application", keywords = ["account", "status", "avatar", "colour"])]
+    pub status_bar_avatar: bool,
+    /// The swatch beside an account's tag or ID in lists and headers.
+    #[setting(max_scope = "application", keywords = ["account", "marker", "swatch", "colour"])]
+    pub account_marker: bool,
 }
 
 impl Default for IdentityColours {
@@ -208,6 +248,7 @@ impl Default for IdentityColours {
             room_list_indicator: true,
             tab_name: true,
             tab_avatar: true,
+            tab_account_avatar: true,
             tab_indicator: true,
             title_bar_name: true,
             title_bar_avatar: true,
@@ -219,6 +260,11 @@ impl Default for IdentityColours {
             timeline_names: true,
             timeline_avatars: true,
             timeline_mentions: true,
+            on_screen_avatar: true,
+            account_manager_avatar: true,
+            verification_avatar: true,
+            status_bar_avatar: true,
+            account_marker: true,
         }
     }
 }
@@ -267,32 +313,6 @@ impl Default for Keyboard {
     }
 }
 
-/// An account marker's colour: `auto`, or one of the palette's eight names.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum MarkerColor {
-    /// A palette colour chosen from the account's position in the account
-    /// order, so accounts next to each other differ.
-    #[default]
-    Auto,
-    /// Blue.
-    Blue,
-    /// Orange.
-    Orange,
-    /// Teal.
-    Teal,
-    /// Magenta.
-    Magenta,
-    /// Green.
-    Green,
-    /// Purple.
-    Purple,
-    /// Gold.
-    Gold,
-    /// Slate.
-    Slate,
-}
-
 /// An account marker's short tag: up to three characters.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -313,16 +333,14 @@ impl JsonSchema for MarkerTag {
 }
 
 /// # Account markers
-/// How each account is marked on panels, tabs and composers. Colour is never
-/// the only signal: the tag or the account's label is always shown too.
+/// How each account is marked on panels, tabs and composers. Its colour is
+/// the account's identity colour or neutral
+/// (`appearance.identity_colours.account_marker`), never its place in the
+/// list (D140), and never the only signal: the tag or the account's label is
+/// always shown too.
 #[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
 #[setting(group = "accounts", order = 200)]
 pub struct AccountMarkers {
-    /// The colour of this account's marker. `auto` picks a palette colour
-    /// from the account's position in the account order.
-    #[setting(max_scope = "account", keywords = ["colour", "color"])]
-    pub marker_color: MarkerColor,
-
     /// A short tag of up to three characters shown beside the marker's
     /// colour. Empty shows the account's label instead.
     #[setting(max_scope = "account")]

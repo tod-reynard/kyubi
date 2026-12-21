@@ -16,7 +16,7 @@
 //! marker's for an account.
 //!
 //! An image is decoded from a PNG kyubi wrote, never from a server's bytes,
-//! and drawn resized to the device pixels it covers (D140, `picture`).
+//! and drawn resized to the device pixels it covers (D143, `picture`).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -185,7 +185,7 @@ fn lettered(frame: Div, letters: String, size: f32, back: Hsla, ink: Hsla) -> Di
 }
 
 /// `image` covering `frame`, cut to `shape`, at one pixel of it per device
-/// pixel (D140).
+/// pixel (D143).
 fn with_picture(frame: Div, shape: Shape, size: f32, image: Rc<Picture>) -> Div {
     let cut = match radius(shape, size) {
         None => Cut::Round,
@@ -246,23 +246,12 @@ impl Workspace {
         }
     }
 
-    /// The avatar of account `account`: its own image, or its marker's tag
-    /// or its initials on the marker's colour.
-    pub(super) fn account_avatar(&self, account: usize, size: f32) -> Div {
-        self.account_avatar_as(account, size, None)
-    }
-
     /// The avatar of account `account` drawn as `element` (D116): its own
     /// image, or its marker's tag or its initials, on the colour of its user
     /// ID where the element's switch is on and the ID is known, and else on
-    /// a plain raised tile under muted ink (D127). An avatar drawn as no
-    /// element of D116 is on its marker's colour.
-    pub(super) fn account_avatar_as(
-        &self,
-        account: usize,
-        size: f32,
-        element: Option<Element>,
-    ) -> Div {
+    /// a plain raised tile under muted ink (D127). Never on a colour from
+    /// the account's place in the list (D140).
+    pub(super) fn account_avatar(&self, account: usize, size: f32, element: Element) -> Div {
         let frame = frame(Shape::Account, size);
         let Some(model) = self.accounts.get(account) else {
             return frame;
@@ -272,14 +261,11 @@ impl Workspace {
             .as_ref()
             .and_then(|profile| self.face_image(account, None, profile.face));
         let t = &self.tokens;
-        let (back, ink) = match element {
-            None => (t.account(model.marker.colour), t.background),
-            Some(element) => self
-                .account_identity(element, account)
-                .map_or((t.surface_raised, t.text_muted), |colour| {
-                    (colour, t.background)
-                }),
-        };
+        let (back, ink) = self
+            .account_identity(element, account)
+            .map_or((t.surface_raised, t.text_muted), |colour| {
+                (colour, t.background)
+            });
         match image {
             Some(image) => with_picture(frame, Shape::Account, size, image),
             None => lettered(frame, self.account_initials(account), size, back, ink),

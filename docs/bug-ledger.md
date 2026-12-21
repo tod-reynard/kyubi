@@ -64,13 +64,13 @@ found is answered under I or V, which would have come before it.
 | W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it | 26: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 23: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 3: B2, B4, B39 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
-| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 1: B1 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
+| P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 2: B1, B91 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 2: B7, B51 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
 | R. Library sequences | random sequences of calls through the real library | an invariant kyubi relies on (a record inside an account span carries its account; every room the client holds is listed) | 2: B6, B80 | no |
 | S. Idle soak | an hour of an idle app with fixture accounts on each OS | rate budgets on log events (wakes, restarts, requests a minute) | 1: B11 | no; `TODO.md`, "An idle soak with rate budgets" |
 | T. Account timing | runs of two or more accounts in more than one profile, under random user actions that reach several accounts (settings changes, undecryptable rows, paging keys, drags that span frames) while the shell is busy, on a virtual clock | D11's budget, read from each account's request instants: no two accounts' requests that one action caused are closer than the least gap | 4: B52, B53, B54, B55 | no; `TODO.md`, "Account timing under D11's budget" |
 | F. Fuzzers | fuzzed input to parsers and boundaries | no panic; round trips; an invariant of the output (masked text stays masked, an empty result says so) | 6: B17, B21, B22, B23, B59, B74 | yes, nightly (`fuzz.yml`), judging no panic, round trips and limits only |
-| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's) | 1: B16 | nightly only on macOS |
+| O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 2: B16, B93 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 5: B40, B41, B44, B45, B48 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 1: B49 | yes, with every change |
@@ -79,6 +79,7 @@ found is answered under I or V, which would have come before it.
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background | 2: B56, B71 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace") |
 | G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths | 4: B82, B83, B85, B86 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
 | U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 1: B88 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
+| V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one; a sequence with text presentation is drawn in the text face | 1: B89 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
 | M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it | 1: B92 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
 
 ## Entries
@@ -2332,6 +2333,35 @@ found is answered under I or V, which would have come before it.
   its Unicode name, and every character it draws from the identifier is
   printable ASCII.
 
+### B89. 2026-12-21, a heart sent with its emoji selector is drawn as a monochrome symbol
+
+- **Found by**: the owner using the app on Windows: a heart reaction
+  drew as a black text heart while other emoji were in colour.
+- **Where**: `kyubi-ui`'s text drawing (message bodies, reaction keys,
+  the reaction picker, names), unverified shell, and the bundled text
+  face.
+- **What goes wrong**: kyubi sends and receives the heart as
+  `U+2764 U+FE0F`. Source Sans 3, the bundled text face (D91, D97), has
+  its own glyph for `U+2764` and ignores the variation selector, and
+  GPUI changes face only for a character the face lacks, so the heart is
+  drawn from Source Sans 3. `☺`, `✔`, `‼`, `⁉`, `™`, `©`, `®`, `▶` and
+  `↔` with `U+FE0F` are drawn the same way. On every system, not only
+  Windows.
+- **Since**: the bundled text face (D91, 2026-12-16).
+- **Would have caught it first**: Unicode's emoji test list drawn
+  through each text site with each emoji setting on each OS, judged by
+  Unicode's presentation rules read from the shaped glyphs
+  ([V](#checks-the-entries-call-for)): the heart with `U+FE0F` would be
+  the first of the list's sequences drawn from a monochrome glyph. The
+  check does not exist.
+- **Regression test**:
+  `emoji::tests::a_heart_with_its_selector_is_emoji` in `kyubi-ui`, and
+  the core's component 50
+  ([verification.md](verification.md#50-emoji-presentation)).
+- **Fixed by**: D133's commits: the core splits text into emoji and text
+  runs by Unicode's rules, and the shell draws emoji runs in an emoji
+  face by name.
+
 ### B90. 2026-12-21, the line breaks between a formatted body's tags draw as empty lines
 
 - **Found by**: the owner using the app: a notice laid out as paragraphs
@@ -2362,6 +2392,44 @@ found is answered under I or V, which would have come before it.
   space outside `pre` and `code`, and the renderer drops it at the edges
   of a block.
 
+### B91. 2026-12-21, a hostile homeserver can win trust or read history through matrix-sdk 0.20.0
+
+- **Found by**: upstream (matrix-org's advisories of 2026-12-17), seen
+  in kyubi by `cargo deny` (check ledger, 2026-12-21, "cargo deny on
+  matrix-sdk 0.20.0", `upstream`).
+- **Where**: `matrix-sdk-crypto` and `matrix-sdk` 0.20.0 (dependencies),
+  reached from `kyubi-matrix`'s account actor (emoji verification,
+  `request_verification`, `recover`) and `account/links.rs`
+  (`Client::create_dm`), unverified shell.
+- **What goes wrong**: six defects, each needing a malicious homeserver.
+  During emoji verification it can add a second master signing key to an
+  identity, or swap the running verification for another
+  (RUSTSEC-2026-0699, -0700), and steal the account's secrets; it can
+  inject its own master key into QR verification of own devices (-0701),
+  which kyubi does not offer; entering the recovery key marks the
+  identity the server supplies as verified even when no private key was
+  imported (-0702); a verification request in a direct room whose other
+  user is not a member re-invites them with history sharing (MSC4268, on
+  in kyubi), which the server can steer to share an encrypted room's
+  history (-0703); and `create_room`, under `create_dm`, trusts the
+  server about whether the new room is encrypted, so withholding
+  `m.room.encryption` gets the first messages sent in clear (-0704).
+- **Since**: the matrix-sdk family as first locked; upstream marks -0703
+  as present from 0.12.0.
+- **Would have caught it first**: no check kyubi runs would have come
+  before upstream's. The nearest is a hostile-homeserver end-to-end run
+  (family [P](#checks-the-entries-call-for) extended to a relay that
+  rewrites `/keys/query`, `/sync` and to-device responses), judging that
+  no identity becomes verified, no key is shared and no event leaves
+  unencrypted without the step the design names; it does not exist.
+  `cargo deny` caught it on the advisories' publication, as designed.
+- **Regression test**: none in kyubi; upstream's tests in 0.20.1
+  (`tests/integration/encryption/room_creation.rs` and the crypto
+  crate's machine and verification tests).
+- **Fixed by**: upstream in the matrix-sdk family 0.20.1, locked in
+  `ec69e3e`; the commit of this entry raises the workspace requirements
+  to 0.20.1 so no resolve can fall back to 0.20.0.
+
 ### B92. 2026-12-21, avatars and thumbnails are drawn jagged
 
 - **Found by**: the owner using the app, comparing kyubi's space rail
@@ -2390,6 +2458,36 @@ found is answered under I or V, which would have come before it.
   and `sized::tests::a_transparent_edge_draws_no_dark_fringe` in
   `kyubi-media`; `picture::tests::each_size_is_made_once` and
   `picture::tests::a_thumbnail_is_decoded_when_drawn` in `kyubi-ui`.
-- **Fixed by**: this entry's commit (D140): pictures are resized on the
+- **Fixed by**: this entry's commit (D143): pictures are resized on the
   CPU in premultiplied alpha to exactly the device pixels they cover,
   and painted one to one.
+
+### B93. 2026-12-21, the OpenMoji setting draws emoji in Segoe UI Emoji on Windows
+
+- **Found by**: the owner using the app on Windows: choosing `openmoji`
+  for `appearance.emoji` changed nothing in messages or reactions.
+- **Where**: the bundled OpenMoji face (`kyubi-ui`'s `assets/fonts/`),
+  and every text site that names it.
+- **What goes wrong**: OpenMoji 17.0.0's COLRv0 font calls its style
+  "Color" and its weight-width-slope family (name 21) "OpenMoji Color".
+  DirectWrite finds a face by that family, so on Windows GPUI's request
+  for "OpenMoji" finds no face (`Failed to select font`, read through
+  gpui 0.3.0's `DirectWriteTextSystem` on a Windows runner, 2026-12-21;
+  a first fix that renamed only the style still failed there). The emoji
+  runs then fall back to Segoe UI Emoji, as under `system`. Twemoji,
+  which has no name 21 and whose style is "Regular", was not affected.
+- **Since**: D133 (`6778612`, 2026-12-21).
+- **Would have caught it first**: every family name kyubi asks for,
+  resolved through each OS's own text system rather than a test
+  platform's ([O](#checks-the-entries-call-for)): the `kyubi` crate's
+  `faces` test now does this on Windows. The emoji test list drawn per
+  setting and judged by the face of the shaped glyphs
+  ([V](#checks-the-entries-call-for)) would have caught it too; it does
+  not exist.
+- **Regression test**:
+  `faces::every_bundled_family_resolves_by_its_name` and
+  `faces::an_emoji_run_is_drawn_from_the_face_asked_for` in the `kyubi`
+  crate (Windows).
+- **Fixed by**: this entry's commit: `scripts/rename-openmoji-font.py`
+  drops names 21 and 22, calls the style "Regular", and leaves every
+  other table as released.
