@@ -91,7 +91,13 @@ pub(super) fn id_tip(
     ids: &[&str],
 ) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
     let text = text.into();
-    let drawn = id_draw::tip_text(&text, &id_ranges(&text, ids));
+    drawn_tip(id_draw::tip_text(&text, &id_ranges(&text, ids)))
+}
+
+/// A tooltip that says `drawn`, a text [`id_draw::tip_text`] made.
+pub(super) fn drawn_tip(
+    drawn: id_draw::Drawn,
+) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
     move |window, cx| {
         let drawn = drawn.clone();
         Tooltip::element(move |_, _| id_draw::styled(drawn.clone(), &[])).build(window, cx)

@@ -2174,8 +2174,18 @@ html[data-style="irc"] .msg-body { display: inline; }
    point, on a tint, and the ID's tooltip names each escaped character by
    its Unicode name. */
 .mx-esc { background: var(--surface-raised); color: var(--text); border-radius: 2px; padding: 0 1px; }
-.msg-time { margin-left: auto; flex: none; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); }
-.msg-status { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); }
+/* D138: the row's notes and its time stand together at the row's right
+   edge, the time last, so every row's time ends in one column. Each note
+   is a small symbolic icon, muted, its full text in its tooltip; a
+   security note keeps its colour: a key-pool row's key in the warning
+   colour, a red shield in the danger colour. `g n` (timeline::ShowRowNotes)
+   says the selected row's notes in the status line. */
+.msg-marks { margin-left: auto; flex: none; display: inline-flex; align-items: baseline; gap: 6px; }
+.msg-note { display: inline-flex; align-self: center; color: var(--text-muted); }
+.msg-note svg { width: 11px; height: 11px; }
+.msg-note.warn { color: var(--warning); }
+.msg-note.danger { color: var(--danger); }
+.msg-time { flex: none; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); }
 
 .msg-body {
   font-size: var(--base-size);
@@ -2270,21 +2280,6 @@ html[data-style="irc"] .msg-body { display: inline; }
   background: var(--accent-wash);
   border-color: var(--accent-line);
   color: var(--text);
-}
-
-/* D46 key pool notice */
-.keypool-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-  padding: 4px 8px;
-  border-radius: var(--r-control);
-  background: var(--warning-wash);
-  border: 1px solid var(--warning-line);
-  color: var(--warning);
-  font-size: 11.2px;
-  font-weight: 550;
 }
 
 /* Poll card */
@@ -3314,6 +3309,8 @@ const IC = {
   dm: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.2h10a1 1 0 011 1v6a1 1 0 01-1 1H6.2L3.5 14v-1.8H3a1 1 0 01-1-1v-6a1 1 0 011-1z"/></svg>',
   tray: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M2.4 9.5l1.4-5.5h8.4l1.4 5.5v3a1 1 0 01-1 1H3.4a1 1 0 01-1-1v-3z"/><path d="M2.4 9.5h3.2l1 1.6h2.8l1-1.6h3.2"/></svg>',
   key: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.4" cy="8" r="2.7"/><path d="M8.1 8h5.7M11.6 8v2.2M13.5 8v1.6"/></svg>',
+  pencil: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 2.9l2.5 2.5-7.4 7.4-3.2.7.7-3.2 7.4-7.4zM9.2 4.3l2.5 2.5"/></svg>',
+  clock: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.6"/><path d="M8 4.9V8l2.2 1.5"/></svg>',
   expand: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5v9M6 8h7.5M10.5 5l3 3-3 3"/></svg>',
   collapse: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 3.5v9M10 8H2.5M5.5 5l-3 3 3 3"/></svg>',
   cloud: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 12.2h7a2.6 2.6 0 00.3-5.2A3.7 3.7 0 004.8 6a2.8 2.8 0 00-.2 6.2z"/></svg>',
@@ -3971,12 +3968,12 @@ const ROOMS = {
     ],
     extraThreads: 3,
     messages: [
-      { sender: 'Mara', mxid: '@mara:work.example', init: 'M', time: '09:12', text: 'Pushed the arena proof for <code>close_panel</code> in <code>kyubi-core::layout</code>. Every region stays disjoint, and closing a thread place clears its link instead of dangling.', code: `<span class="kw">pub fn</span> close_panel(&amp;<span class="kw">mut</span> self, id: <span class="ty">PanelId</span>) -&gt; <span class="ty">Result</span>&lt;(), <span class="ty">LayoutError</span>&gt;\n  <span class="kw">ensures</span>\n    self.well_formed(),\n    <span class="kw">forall</span>|p| self.has(p) &lt;==&gt; old(self).has(p) &amp;&amp; p != id,` },
-      { sender: 'Ren', mxid: '@ren:work.example', init: 'R', time: '09:18', text: 'Verified cleanly in 38 s with zero additions to <code>trusted.rs</code>. Started a thread on basis-point weight normalization after <code>merge</code>.', threadBtn: { id: 'th-wf14', count: 4, last: '09:24' }, reacts: [{ lbl: '+1', n: 3, mine: true }, { lbl: 'verus', n: 2, mine: false }] },
-      { sender: 'Mara', mxid: '@m\u0430ra:work.example', init: 'M', time: '09:21', text: 'A look-alike of Mara: the a in this user ID is Cyrillic, so it is drawn escaped (D124).' },
+      { sender: 'Mara', mxid: '@mara:work.example', init: 'M', time: '09:12', pinned: true, text: 'Pushed the arena proof for <code>close_panel</code> in <code>kyubi-core::layout</code>. Every region stays disjoint, and closing a thread place clears its link instead of dangling.', code: `<span class="kw">pub fn</span> close_panel(&amp;<span class="kw">mut</span> self, id: <span class="ty">PanelId</span>) -&gt; <span class="ty">Result</span>&lt;(), <span class="ty">LayoutError</span>&gt;\n  <span class="kw">ensures</span>\n    self.well_formed(),\n    <span class="kw">forall</span>|p| self.has(p) &lt;==&gt; old(self).has(p) &amp;&amp; p != id,` },
+      { sender: 'Ren', mxid: '@ren:work.example', init: 'R', time: '09:18', edited: true, text: 'Verified cleanly in 38 s with zero additions to <code>trusted.rs</code>. Started a thread on basis-point weight normalization after <code>merge</code>.', threadBtn: { id: 'th-wf14', count: 4, last: '09:24' }, reacts: [{ lbl: '+1', n: 3, mine: true }, { lbl: 'verus', n: 2, mine: false }] },
+      { sender: 'Mara', mxid: '@m\u0430ra:work.example', init: 'M', time: '09:21', shield: 'red', text: 'A look-alike of Mara: the a in this user ID is Cyrillic, so it is drawn escaped (D124).' },
       { sender: 'Ines', mxid: '@ines:work.example', init: 'I', time: '09:26', selected: true, mention: true, replyTo: { who: 'Ren', mxid: '@ren:work.example', text: 'Verified cleanly in 38 s with zero additions to trusted.rs.' }, text: '<span class="mention-chip">@kai</span> quick check before we land the G2 navigator spec — which preview promotion trigger do you want as default?', poll: { q: 'When should a preview tab become kept?', opts: [{ t: 'Double-click, KeepOpen, or typing a draft', pct: 67, n: 4, chosen: true }, { t: 'Explicit double-click / KeepOpen only', pct: 22, n: 2 }, { t: 'Immediately when focus enters panel', pct: 11, n: 1 }], total: 7 } },
       { unreadRule: true },
-      { sender: 'Kai', mxid: '@kai:work.example', init: 'K', time: '09:31', own: true, status: 'sent', text: 'Voted for draft-to-promote. Single-clicking rooms to read stays clean with zero tab bar when only one panel is open.' },
+      { sender: 'Kai', mxid: '@kai:work.example', init: 'K', time: '09:31', own: true, status: 'sending', text: 'Voted for draft-to-promote. Single-clicking rooms to read stays clean with zero tab bar when only one panel is open.' },
     ],
     members: {
       Admins: [
@@ -4028,7 +4025,7 @@ const ROOMS = {
     messages: [
       { sender: 'Sora', mxid: '@sora:onion.example', init: 'S', time: '08:54', text: 'Tested the <code>.onion</code> homeserver login through <code>kyubi-tor</code>. Zero direct sockets recorded on the leak harness; DNS resolved over <code>socks5h</code>.' },
       { sender: 'Nori', mxid: '@nori:onion.example', init: 'N', time: '09:14', text: 'Guard rotation completed cleanly on circuit 2. Attached relay latency log after stripping local filenames.' },
-      { sender: 'Sora', mxid: '@sora:onion.example', init: 'S', time: '09:22', text: 'Cross-checked the earlier encrypted archive snapshot too — history is readable once local pooling is on.', keyPool: 'Decrypted via local key pool (Kai) — acting asks first' },
+      { sender: 'Sora', mxid: '@sora:onion.example', init: 'S', time: '09:22', text: 'Cross-checked the earlier encrypted archive snapshot too — history is readable once local pooling is on.', keyPool: 'Decrypted with keys from your account @kai:work.example' },
     ],
     members: {
       Joined: [
@@ -4895,6 +4892,22 @@ function mxidHtml(mxid) {
   return `<span class="msg-mxid"${tip}><span class="mx-local">${mxEscHtml(local)}</span><span class="mx-server">${mxEscHtml(server)}</span></span>`;
 }
 
+/* D138: a row's notes as the head draws them before its time: the
+   shield (D135), edited, pinned, the key pool's (D46), and the send
+   state. The tooltip gives each note's full text; the app's draws an
+   identifier in it in the monospace face, escaped (D123, D124). */
+const SHIELD_WORDS = { red: 'Sent from a device its owner has not verified', grey: 'The sender\'s identity is not verified' };
+function rowNotesHtml(m) {
+  const notes = [];
+  if (m.shield) notes.push([IC.shieldWarn, m.shield === 'red' ? 'danger' : '', SHIELD_WORDS[m.shield]]);
+  if (m.edited) notes.push([IC.pencil, '', 'Edited']);
+  if (m.pinned) notes.push([IC.pin, '', 'Pinned in this room']);
+  if (m.keyPool) notes.push([IC.key, 'warn', m.keyPool]);
+  if (m.status === 'sending') notes.push([IC.clock, '', 'Sending']);
+  if (m.status === 'failed') notes.push([IC.warn, '', 'Not sent: the homeserver refused it']);
+  return notes.map(([svg, cls, tip]) => `<span class="msg-note ${cls}" title="${esc(tip)}">${svg}</span>`).join('');
+}
+
 function renderMessagesHtml(msgs, t) {
   return msgs.map(m => {
     if (m.unreadRule) {
@@ -4915,9 +4928,8 @@ function renderMessagesHtml(msgs, t) {
           <div class="msg-head">
             <span class="msg-sender" style="color:${uc.color};">${esc(m.sender)}</span>
             ${m.mxid ? mxidHtml(m.mxid) : ''}
-            <span class="msg-time">${esc(m.time)}</span>
             ${m.root ? '<span class="st-tag st-info">thread root</span>' : ''}
-            ${m.status ? `<span class="msg-status">${esc(m.status)}</span>` : ''}
+            <span class="msg-marks">${rowNotesHtml(m)}<span class="msg-time">${esc(m.time)}</span></span>
           </div>
           ${m.replyTo ? `<div class="reply-quote"><strong${replyUc ? ` style="color:${replyUc.color};"` : ''}>${esc(m.replyTo.who)}</strong><span class="truncate">${esc(m.replyTo.text)}</span></div>` : ''}
           <div class="msg-body">${colourMentions(m.text)}</div>
@@ -4950,7 +4962,6 @@ function renderMessagesHtml(msgs, t) {
               </div>
             </div>
           ` : ''}
-          ${m.keyPool ? `<div class="keypool-badge">${IC.key}<span>${esc(m.keyPool)}</span></div>` : ''}
           ${m.selected ? `
             <div class="msg-foot-bar">
               <span>Verified device · Megolm v1</span>
@@ -4959,6 +4970,7 @@ function renderMessagesHtml(msgs, t) {
                 <span><span class="kbd">t</span> thread</span>
                 <span><span class="kbd">+</span> react</span>
                 <span><span class="kbd">g s</span> source</span>
+                <span><span class="kbd">g n</span> notes</span>
               </span>
             </div>
           ` : ''}

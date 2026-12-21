@@ -5798,6 +5798,18 @@ What M6 built is under Done. What is left of the rules in
 ## Testing and automation
 
 - [ ] The end-to-end test
+      `e2ee::sas_verification_between_a_peer_device_and_kyubi_ends_trusted`
+      timed out once on Linux "waiting for the incoming request"
+      (landing job 156837694474, 2026-12-21,
+      [check-ledger.md](docs/check-ledger.md)) and passed when landed
+      again unchanged. The cause is not known: the peer's request may
+      reach kyubi's actor later than the test waits, or not at all.
+      Intended outcome: the cause is shown from the test's logs, and the
+      test waits on the request's arrival rather than a span if that is
+      the cause. Done when the cause is recorded and the test passes 20
+      Linux runs in a row.
+
+- [ ] The end-to-end test
       `outage::a_recovered_account_starts_its_delays_over` failed twice
       on Windows landings of changes it cannot reach (2026-12-20, jobs
       156212282895 and 156327104355,
@@ -10377,6 +10389,23 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       cross-account confirmation shown first.
 
 ## Done
+
+- [x] A row's notes as icons before its time, and the time last
+      ([D138](docs/architecture.md#decision-records)). Done 2026-12-21:
+      every row head drawn through `row_frame` (timeline, thread and
+      event panels; messages, undecryptable and hidden rows, module and
+      fallback rows) ends with the time; the shield, edited, pinned, the
+      key pool's and the send state are icons before it
+      (`workspace/row_notes.rs`; new `key`, `pencil` and `clock` icons),
+      each a `Status` labelled with its kind, its whole text in its
+      tooltip with an identifier escaped and in the monospace face; the
+      key is drawn in the warning colour; `timeline::ShowRowNotes`
+      (`g n`) says the selected row's notes in the status line. The
+      mockup shows the same. Tested: `workspace::view_tests::row_notes`
+      (the time ends nine row kinds' heads in one column at two widths;
+      each note's icon and tooltip text; the snapshot and the status
+      line hold no identifier), `row_notes::tests`, and
+      `timeline_look`'s baseline test with the time last.
 
 - [x] Formatted bodies laid out as HTML lays them out, highlighted code,
       and a fuller source panel

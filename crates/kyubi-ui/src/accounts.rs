@@ -109,6 +109,10 @@ actions!(
         CopySource,
         /// Copy the selected message's text to the clipboard.
         CopyText,
+        /// Say the selected row's notes in the status line: its shield,
+        /// edited, pinned, the key pool's and its send state, as the icons
+        /// before its time show them.
+        ShowRowNotes,
         /// Pick a reaction to the selected row from a list.
         PickReaction,
     ]

@@ -512,6 +512,8 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
         bare(">", accounts::Quote, TL),
         bare("g s", accounts::ViewSource, TL),
         bare("g c", accounts::CopySource, TL),
+        // The selected row's notes in the status line (D138).
+        bare("g n", accounts::ShowRowNotes, TL),
         // The source panel's copy and its scrolling (`source.rs`); its
         // paging keys wait on Q272, as the timeline's do.
         bare("g c", accounts::CopySource, SOURCE),

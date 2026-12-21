@@ -120,6 +120,7 @@ mod reporting;
 mod rich_rows;
 mod room_picker;
 pub(crate) mod row_actions;
+mod row_notes;
 mod select;
 #[cfg(test)]
 mod select_tests;
@@ -3003,38 +3004,6 @@ fn window_units(window: &Window) -> (u32, u32) {
     (em as u32, lines as u32)
 }
 
-/// A pending or failed row's send state as a `Status` node of its own
-/// (ui-and-keyboard.md, Accessibility), `.row.<k>.send` in panel `p` of
-/// `view` (a timeline or a thread panel); the row's label says it too.
-fn send_status(
-    view: &str,
-    p: u64,
-    r: &kyubi_matrix::account::rows::TimelineRow,
-    t: &Tokens,
-    below: gpui::Rems,
-) -> Option<AnyElement> {
-    let text = match r.send_state {
-        SendState::Sending => "sending".to_owned(),
-        SendState::Failed(failure) => format!("not sent: {}", failure.text()),
-        _ => return None,
-    };
-    Some(
-        div()
-            .id(SharedString::from(format!("send-{p}-{}", r.key.0)))
-            .role(Role::Status)
-            .aria_label(text.clone())
-            .accessibility_id(format!("kyubi.panel.{view}.{p}.row.{}.send", r.key.0))
-            .text_size(crate::theme::scaled(head_line::HeadText::Mark.face().2))
-            .text_color(t.text_muted)
-            .child(head_line::on_baseline(
-                gpui::StyledText::new(text),
-                below,
-                || format!("row-{p}-{}-send", r.key.0),
-            ))
-            .into_any_element(),
-    )
-}
-
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.frames = self.frames.wrapping_add(1);
@@ -3576,6 +3545,9 @@ impl Render for Workspace {
             )
             .on_action(cx.listener(|this, _: &accounts::CopyText, _, cx| {
                 this.copy_text(cx);
+            }))
+            .on_action(cx.listener(|this, _: &accounts::ShowRowNotes, _, cx| {
+                this.show_row_notes(cx);
             }))
             .on_action(cx.listener(|this, _: &accounts::PickReaction, w, cx| {
                 this.pick_reaction(w, cx);

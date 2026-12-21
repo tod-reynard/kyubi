@@ -1,21 +1,15 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The shield a timeline row's head draws before its time (D135): the
-//! shield matrix-sdk-ui gives the event, red or grey, with words for its
-//! code. Since D135 an account decrypts from any device by default, so the
-//! shield is where a message from a device its owner has not signed says
-//! so. Each shield is read one to one from the SDK's; kyubi never hides or
-//! downgrades one (accounts-and-crypto.md, Shields).
+//! The shield a timeline row's head draws among its notes, before its time
+//! (D135, D138, `row_notes.rs`): the shield matrix-sdk-ui gives the event,
+//! red or grey, with words for its code. Since D135 an account decrypts
+//! from any device by default, so the shield is where a message from a
+//! device its owner has not signed says so. Each shield is read one to one
+//! from the SDK's; kyubi never hides or downgrades one
+//! (accounts-and-crypto.md, Shields).
 
-use gpui::prelude::*;
-use gpui::{AnyElement, Hsla, Role, SharedString, div};
 use kyubi_matrix::account::rows::{RowPool, Shield, TimelineRow};
-
-use super::head_line;
-use super::navigator_view::tip;
-use crate::assets::{Icon, icon};
-use crate::theme::{Tokens, scaled};
 
 /// How strongly a shield warns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,37 +54,8 @@ pub(super) fn words(code: &'static str) -> &'static str {
     }
 }
 
-/// The shield before the time in the head of row `r` in panel `p` of
-/// `view`, as a `Status` node of its own (`.row.<k>.shield`), with its
-/// words in its tooltip and its label; the row's label says them too.
-/// View source (`timeline::ViewSource`) shows the same shield without
-/// pointing at it.
-pub(super) fn element(view: &str, p: u64, r: &TimelineRow, t: &Tokens) -> Option<AnyElement> {
-    let (level, words) = of(r)?;
-    let key = r.key.0;
-    let colour: Hsla = match level {
-        Level::Red => t.danger,
-        Level::Grey => t.text_muted,
-    };
-    Some(
-        div()
-            .id(SharedString::from(format!("shield-{p}-{key}")))
-            .role(Role::Status)
-            .aria_label(format!("warning: {words}"))
-            .accessibility_id(format!("kyubi.panel.{view}.{p}.row.{key}.shield"))
-            .tooltip(tip(capitalised(words)))
-            .flex_none()
-            .h(scaled(head_line::LINE))
-            .flex()
-            .items_center()
-            .debug_selector(|| format!("row-{p}-{key}-shield"))
-            .child(icon(Icon::ShieldWarning, 11.).text_color(colour))
-            .into_any_element(),
-    )
-}
-
 /// `words` with its first letter in capitals, for a tooltip.
-fn capitalised(words: &str) -> String {
+pub(super) fn capitalised(words: &str) -> String {
     let mut chars = words.chars();
     chars.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(chars).collect()
