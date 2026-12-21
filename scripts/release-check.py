@@ -14,12 +14,12 @@ vacuously (the same rule as the lint canary):
    dev crates (kyubi-automation, kyubi-automation-proto, kyubi-ctl,
    kyubi-e2e, kyubi-e2e-peer) nor wiremock, kyubi must have none of its
    dev features (`automation`, `automation-tcp`), and no package may have
-   a `test-support` or `testing` feature enabled (gpui-pre's,
-   gpui-pre-platform's and matrix-sdk's among them). `cargo tree` exits the
+   a `test-support` or `testing` feature enabled (gpui's,
+   gpui_platform's and matrix-sdk's among them). `cargo tree` exits the
    same way for an absent package as for any other error, so the check
    parses the output rather than trusting the exit code. Controls: the
    same matcher must find kyubi-automation, kyubi-automation-proto, kyubi's
-   `automation` feature and gpui-pre-platform's `test-support` in
+   `automation` feature and gpui_platform's `test-support` in
    `-p kyubi --features automation`, and kyubi-ctl, kyubi-e2e,
    kyubi-e2e-peer, wiremock and matrix-sdk's `testing` in the dev crates'
    own graph.
@@ -154,7 +154,7 @@ def main() -> int:
         "crate kyubi-automation",
         "crate kyubi-automation-proto",
         "kyubi feature automation",
-        "gpui-pre-platform feature test-support",
+        "gpui_platform feature test-support",
     ):
         check(want in auto, f"control: automation graph has {want}", failures)
     dev = dev_findings(tree(["kyubi-ctl", "kyubi-e2e"], "normal,dev", []))

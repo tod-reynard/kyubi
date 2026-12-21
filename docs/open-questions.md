@@ -4236,7 +4236,16 @@ document in brackets at the end of an entry is the one that raised it.
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot
   (D2) with its commit checked against Zed, or switch to a pinned Zed
   git revision and own the components? Decide before the first public
-  build.
+  build. *Partly answered, 2026-12-21, by
+  [D137](architecture.md#decision-records):* kyubi now depends on Zed's
+  own crates.io release, `gpui` 0.3.0 from `zed-industries/gpui` (`gpui`
+  itself trusted-published, its platform crates uploaded by a Zed team
+  member), which gpui-component 1.0.0 pins, so the one-person snapshot
+  is gone except for `gpui-pre-macros`. Left open: the source check of
+  the release against its commit and kyubi's own audit of
+  `gpui-pre-macros`
+  ([dependencies.md](dependencies.md#gpui-releases-source-checks)), and
+  a pinned git revision if the crates.io line stops keeping up.
 
 - **Q7. Servers without simplified sliding sync.** Which servers kyubi
   users run lack MSC4186? Check continuwuity, tuwunel, Dendrite and

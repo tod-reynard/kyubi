@@ -47,31 +47,30 @@ functions they call may differ from those in the code.
 
 ## Pins and the one GPUI
 
-Kyubi depends on GPUI through the `gpui-pre` snapshot that
-gpui-component pins exactly ([D2](../architecture.md#decision-records),
-proposed). The versions below were recorded in
-[dependencies.md](../dependencies.md#kyubi-ui-gpui-and-components) on
-2026-11-28 and 2026-11-29. Check them there, and against the crates.io
-API, before relying on them.
+Kyubi depends on GPUI through the official crates.io release that
+gpui-component pins exactly
+([D137](../architecture.md#decision-records), accepted 2026-12-21,
+superseding D2's `gpui-pre` snapshot). The versions below were recorded
+in [dependencies.md](../dependencies.md#kyubi-ui-gpui-and-components) on
+2026-12-21. Check them there, and against the crates.io API, before
+relying on them.
 
 | Crate | Pin | Notes |
 |---|---|---|
-| `gpui-pre`, renamed `gpui` in `[workspace.dependencies]` | `=0.3.14`, a snapshot of Zed commit `f126950` | the only GPUI in the graph |
-| `gpui-pre-platform` | `=0.3.14` | used only by the `kyubi` binary, for `application()` |
-| `gpui-pre-util`, renamed `gpui_util` | `=0.3.14` | used by the vendored `gpui_tokio` |
-| `gpui-component`, `gpui-base` | `=0.11.0` | `kyubi-ui` only; never the `gpui-fast` feature |
+| `gpui` | `=0.3.0`, from `zed-industries/gpui` commit `531fd5d` | the only GPUI in the graph |
+| `gpui_platform` | `=0.3.0`, features `font-kit`, `wayland`, `x11` | used only by the `kyubi` binary, for `application()` |
+| `gpui_util` | `=0.3.0` | used by the vendored `gpui_tokio` |
+| `gpui-component`, `gpui-base` | `=1.0.0` | `kyubi-ui` only; default features (their `gpui-pre` feature now selects the official `gpui`); never the `gpui-fast` feature |
 
-The workspace alias is
-`gpui = { package = "gpui-pre", version = "=0.3.14" }`. `deny.toml` bans
-the crates.io `gpui`, `gpui-unofficial`, `gpui-fast` and `gpui-ce`, and
-CI's feature-unification audit expects `cargo tree -i gpui-pre` to show
-one version
-([dependencies.md](../dependencies.md#feature-unification-audits)). The
-skill's first-move grep
-(`grep -A2 -E '^name = "gpui[a-z_-]*"$' Cargo.lock`) should show only
-`gpui-pre` and its `gpui-pre-*` companions at one version, plus
-`gpui-component` and `gpui-base`, all from the crates.io registry. A
-plain `gpui`, `gpui-unofficial`, `gpui-fast`, `gpui-ce` or `gpui-kit`
+The workspace alias is `gpui = "=0.3.0"`. `deny.toml` bans `gpui-pre`,
+`gpui-pre-platform`, `gpui-pre-util`, `gpui-unofficial`, `gpui-fast` and
+`gpui-ce`. The skill's first-move grep
+(`grep -A2 -E '^name = "gpui[a-z_-]*"$' Cargo.lock`) should show `gpui`,
+`gpui-macros` and the `gpui_*` crates at one version, `gpui-component`,
+`gpui-base`, `gpui-component-macros` and `gpui-kit-assets`, and one
+`gpui-pre-macros` (0.3.16, which gpui-component and gpui-base 1.0.0
+still derive with), all from the crates.io registry. Any other
+`gpui-pre*`, a `gpui-unofficial`, `gpui-fast`, `gpui-ce` or `gpui-kit`
 package, or a `git+` source, is a defect. The exception is `gpui-kit` as
 a dev-dependency for view tests, which
 [testing-and-automation.md](../testing-and-automation.md#4-gpui-view-tests)
@@ -80,6 +79,13 @@ proposes pending
 presence in a test build rewrites the macros' `gpui::` paths to
 `gpui_kit::` (the skill's gotcha "GPUI's macros emit literal `gpui::`
 paths") has not been checked. Settle that before adding it.
+
+Two calls changed shape with 0.3.0 and kyubi depends on both:
+`App::open_window` returns a `Task` whose build closure is `'static`, so
+`kyubi_ui::open_main_window` returns a task too and the binary's start
+continues when it resolves; and `Window::is_action_available_in` takes
+`cx` and counts app-wide action handlers, which the automation
+endpoint's `do --panel` check inherits.
 
 ## Crate placement
 
@@ -102,8 +108,9 @@ lives. What that means while writing it:
   A module that needs a gpui-component widget gets its view hosted in
   `kyubi-ui`. It never adds gpui-component to its own crate.
 - **`gpui_tokio`** is vendored at `crates/gpui_tokio`, copied from Zed's
-  `crates/gpui_tokio` at the commit the pinned snapshot names, with its
-  Apache-2.0 notice and an origin comment
+  `crates/gpui_tokio` at the commit that published the pinned `gpui`
+  (`d68056d` for 0.3.0; GPUI's own repository does not hold it), with
+  its Apache-2.0 notice and an origin comment
   ([dependencies.md](../dependencies.md#gpui_tokio-vendored);
   [D21](../architecture.md#decision-records), accepted). Take it from
   Zed, not from another client that also vendored it: theGrid did, and
@@ -144,7 +151,9 @@ fn run(tokio: tokio::runtime::Handle) {
         gpui_component::init(cx);                 // before any window, and before kyubi's keymap
         gpui_tokio::init_from_handle(cx, tokio);  // kyubi owns the runtime
         kyubi_ui::keymap::load_all(cx);           // snapshot component bindings, then layer kyubi's
-        // open the window with the last saved layout, root view wrapped in gpui_component::Root
+        // open the window with the last saved layout, root view wrapped in
+        // gpui_component::Root; `open_window` returns a Task (gpui 0.3.0),
+        // so whatever needs the window continues in a spawned task
     });
 }
 ```
@@ -918,15 +927,18 @@ Follow the skill's
 with kyubi's additions:
 
 - Bump only when gpui-component publishes a release that pins a new
-  snapshot, never `gpui-pre` alone
-  ([Bump cadence](../dependencies.md#bump-cadence)).
-- Run the snapshot commit check in
-  [gpui-pre snapshots: commit checks](../dependencies.md#gpui-pre-snapshots-commit-checks)
+  `gpui`, never `gpui` alone
+  ([Bump cadence](../dependencies.md#bump-cadence)). The workspace's
+  seven-day publish-age cooldown applies: a release resolves a week
+  after it is published.
+- Run the source check in
+  [GPUI releases: source checks](../dependencies.md#gpui-releases-source-checks)
   on every bump, recording it with `cargo vet`, before the bump lands.
   The supply-chain choice of source for a public build is
   [Q4](../open-questions.md#settled-by-a-test-or-prototype).
-- Re-copy `crates/gpui_tokio` from the new snapshot's Zed commit in the
-  same commit as the bump.
+- Compare `crates/gpui_tokio` with Zed's file at the commit that
+  published the release, and copy it again if it changed, in the same
+  commit as the bump.
 - In that same commit, update the version table in
   [dependencies.md](../dependencies.md#kyubi-ui-gpui-and-components),
   the [Pins](#pins-and-the-one-gpui) table here, and the gpui skill's

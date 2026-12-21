@@ -122,7 +122,7 @@ All crates live under `crates/` in one Cargo workspace, except
 
 | Crate | Kind | Holds | Depends on |
 |---|---|---|---|
-| `kyubi` | bin | Startup, argument parsing, wiring, the tokio runtime, the window; the `kyubi config check\|schema\|defaults\|path\|get\|convert` subcommands | everything below, `gpui-pre-platform` |
+| `kyubi` | bin | Startup, argument parsing, wiring, the tokio runtime, the window; the `kyubi config check\|schema\|defaults\|path\|get\|convert` subcommands | everything below, `gpui_platform` |
 | `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
@@ -133,7 +133,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | `kyubi-settings-macros` | proc-macro | `#[derive(Setting)]`: the all-`Option` content twin, schema keywords, `inventory` registration | `syn`, `quote` |
 | `kyubi-core` | lib, Verus `verify = true` | The layout tree; the settings resolver with space-chain selection and condition-block ordering; gate evaluation; the key-pool policy; Matrix identifier and URI parsers; the device-name generator and typed-name checker; the log redactor's span finder (the logging layer computes the keyed tags it inserts); and every other decision D15 places here | `vstd` only |
 | `kyubi-platform` | lib | Every `unsafe` operating-system call outside `kyubi-ui`'s window-handle and clipboard calls (D35): owner-only directory ACLs and their check on Windows, `WerAddExcludedApplication`, `prctl(PR_SET_DUMPABLE, 0)` on Linux, starting a child process with an explicit inherited-handle list, reading the host name and the OS user name, and the resume and network-change notifications that wake the accounts (D111) | `windows` (Windows), `libc` (Unix) |
-| `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit the pinned `gpui-pre` names | `gpui`, `gpui_util` (`gpui-pre-util`), tokio, `anyhow` |
+| `gpui_tokio` | lib, vendored | Zed's Apache-2.0 bridge between GPUI tasks and a tokio runtime, copied with its licence notice from the Zed commit that published the pinned `gpui` (D137) | `gpui`, `gpui_util`, tokio, `anyhow` |
 | `kyubi-tor` | bin, separate workspace `tor/`, Verus `verify = true` for a verified island | arti `TorClient`, the SOCKS5 bridge, the bootstrap reporter on stdout | `arti-client`, tokio |
 | `kyubi-socks` | lib, Verus, in `tor/` | The SOCKS5 subset parser and the credential-to-slot map (a slot is an account's isolated client, or a throwaway or per-destination one) | `vstd` only |
 | `kyubi-automation` | lib, dev-only (optional dependency of `kyubi` behind feature `automation`; `compile_error!` without `debug_assertions`) | The automation endpoint (D25): local-socket server, token and discovery file, request routing onto the GPUI main thread, action listing and dispatch, keystrokes, layout and focus readout from `kyubi-core`, the semantic snapshot and idle signal, screenshots, the redacted log ring buffer, fixture-session checks | `kyubi-core`, `kyubi-ui`, `kyubi-matrix`, `kyubi-feature-api`, `kyubi-platform`, `gpui` with `test-support`, tokio, `interprocess`, `serde_json`, `schemars` |
@@ -338,7 +338,7 @@ compile the same graph with the same compiler, and nobody has to explain
 why two compilers disagree. Rust 1.90, installed on the development
 machine on 2026-11-28, cannot build matrix-sdk 0.20.
 
-### D2. GPUI from the gpui-pre snapshot that gpui-component pins, behind a facade (proposed)
+### D2. GPUI from the gpui-pre snapshot that gpui-component pins, behind a facade (superseded by D137 on 2026-12-21)
 
 Depend on `gpui-component` 0.11 and on
 `gpui = { package = "gpui-pre", version = "=0.3.14" }`, exactly the
@@ -2480,7 +2480,7 @@ The owner answered on 2026-12-13 (open-questions.md has the answer):
   dependency; the numbers are settings because the trade between size
   and quality is the user's.
 
-### D86. gpui-pre-windows is built without debug assertions in every profile that has them (proposed)
+### D86. gpui-pre-windows is built without debug assertions in every profile that has them (superseded by D137 on 2026-12-21)
 
 Proposed on 2026-12-14 (M6 task 17D); the owner has not reviewed it. The
 root `Cargo.toml` sets `debug-assertions = false` for the package
@@ -4365,3 +4365,61 @@ pure-Rust regexes need no C library on any platform. Fetching the
 encrypted event from the account's own homeserver is the only way to
 show it with the SDK as it is, and it tells that server nothing it does
 not hold but that the panel was opened.
+
+### D137. GPUI from the official crates.io release that gpui-component pins (accepted)
+
+The owner chose it on 2026-12-21, on the migration plan of that day.
+Supersedes D2, and D86, whose Windows shader workaround the new
+`gpui_renderer_d3d11` no longer needs.
+
+- **The pins.** `gpui`, `gpui_platform` (features `font-kit`, `wayland`,
+  `x11`) and `gpui_util` at `=0.3.0`, and `gpui-component` and
+  `gpui-base` at `=1.0.0` with their default feature, which since 1.0.0
+  selects the official `gpui` (it is still named `gpui-pre`). GPUI is
+  bumped only when gpui-component bumps, as under D2. Only `kyubi-ui`
+  depends on gpui-component and gpui-base; feature crates use plain
+  `gpui` through the workspace alias.
+- **One GPUI.** `deny.toml` bans `gpui-pre`, `gpui-pre-platform`,
+  `gpui-pre-util`, `gpui-fast`, `gpui-unofficial` and `gpui-ce`.
+  `gpui-pre-macros` 0.3.16, which gpui-component and gpui-base 1.0.0
+  still require for one derive (`derive_inspector_reflection`), is the
+  one `gpui-pre` crate in the graph; it is a proc macro that expands to
+  `gpui::` paths.
+- **Windows shaders.** `gpui_renderer_d3d11` 0.3.0 compiles its HLSL
+  with `fxc.exe` in its build script in every profile and embeds the
+  result (`build.rs`, `compile_shaders`; `src/directx_renderer.rs`,
+  `include_bytes!`), so a binary built with debug assertions no longer
+  reads `shaders.hlsl` from the build machine's registry at run time.
+  D86's profile overrides are removed; dev builds regain the DXGI debug
+  layer where the machine has it, and fall back without it with a
+  warning.
+- **What moved in code.** `App::open_window` returns a task, so
+  `kyubi_ui::open_main_window` returns one and the binary's start
+  continues once it resolves (`window_opened`).
+  `Window::is_action_available_in` takes `cx` and counts app-wide action
+  handlers, so the automation endpoint dispatches an action aimed at a
+  panel when either the panel's path or the app handles it.
+- **Colour faces.** On Linux and macOS, 0.3.0 draws any face with a
+  `COLR`, `CBDT` or `sbix` table in colour, bundled faces included
+  (`gpui_renderer_wgpu`, `has_color_glyphs`; `gpui_platform_apple`,
+  `has_color_glyphs`), which is the condition D133 waits on. Linux draws
+  COLRv0 only (swash reads base-glyph records). Windows draws COLRv0 as
+  before. COLRv1 is drawn nowhere. Read in the sources, not yet seen on
+  screen.
+
+Reason: Zed released GPUI from its own repository
+(`zed-industries/gpui`, commit `531fd5d`) as `gpui` 0.3.0 on 2026-12-09,
+owned by Zed staff and the `zed-industries` crates.io team and published
+through trusted publishing (the platform crates were uploaded by hand by
+a Zed team member); gpui-component 1.0.0 (2026-12-14) moved to it; and
+`gpui-pre`, republished weekly until 0.3.16 on 2026-12-07, has had no
+release since (read from crates.io on 2026-12-21). On 2026-12-21 the
+root workspace type-checked and passed clippy with
+`--all-targets --all-features` on Linux against it, and the tests of
+`kyubi-ui`, `kyubi-automation` and the feature crates passed. The
+release cadence of the new line is unknown: 0.3.0 is its only release,
+and Zed itself now depends on `zed-industries/gpui` by git revision. If
+the crates.io line falls behind what kyubi needs, a pinned git revision
+is the fallback and needs its own record (Q4). gpui-component 1.1.0
+(2026-12-21) passes the workspace's seven-day publish-age cooldown on
+2026-12-28 and is then an ordinary bump.

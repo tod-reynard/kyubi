@@ -1,7 +1,6 @@
 # Vendored from zed-industries/zed at commit
-# f126950f9d3b62666f97437ae5d4ccac2272c4db, crates/gpui_tokio, the commit the
-# pinned gpui-pre 0.3.14 snapshot names. Upstream licence kept: Apache-2.0.
-# The dependency names map onto the gpui-pre family; see README.md.
+# d68056de83980c92283bc9db0479ab0576e06b15, crates/gpui_tokio, the commit that
+# published gpui 0.3.0. Upstream licence kept: Apache-2.0. See README.md.
 [package]
 name = "gpui_tokio"
 version = "0.1.0"

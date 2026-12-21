@@ -7,7 +7,7 @@
 //!
 //! The core protocol's `wl_data_device.set_selection` needs the serial of
 //! an input event on one of the client's focused surfaces, and GPUI keeps
-//! its connection, surfaces and serials to itself (gpui-pre-linux 0.3.14,
+//! its connection, surfaces and serials to itself (`gpui_platform_linux` 0.3.0,
 //! `src/linux/wayland/clipboard.rs`, read 2026-12-13). A data-control client
 //! needs neither a surface nor a serial. wlroots compositors (sway and
 //! others) and KDE's compositor offer one of the two protocols; GNOME's Mutter
@@ -44,7 +44,7 @@ use super::{HINT, HINT_VALUE, Release, Secret, os};
 use crate::secret_clipboard::ClipboardError;
 
 /// The text types offered, as GPUI offers a copied text
-/// (`TEXT_MIME_TYPES` in gpui-pre-linux's `wayland/clipboard.rs`).
+/// (`TEXT_MIME_TYPES` in `gpui_platform_linux`'s `wayland/clipboard.rs`).
 const TEXT_TYPES: [&str; 3] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
 
 /// How long a clear waits for the serving thread to catch up.

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// Origin: zed-industries/zed, commit f126950f9d3b62666f97437ae5d4ccac2272c4db,
+// Origin: zed-industries/zed, commit d68056de83980c92283bc9db0479ab0576e06b15,
 // crates/gpui_tokio/src/gpui_tokio.rs. Kyubi's changes: this header and the
 // two inner attributes below. The rest of the file is upstream's, byte for byte.
 

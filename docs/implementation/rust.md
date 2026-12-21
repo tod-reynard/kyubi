@@ -891,21 +891,16 @@ codegen-units = 1
 overflow-checks = true       # a missed checked_* stops one supervised task instead of wrapping
 
 [profile.dev.package]
-taffy = { opt-level = 3 }    # GPUI layout (a gpui-pre 0.3.14 dependency); Zed does the same
+taffy = { opt-level = 3 }    # GPUI layout (a gpui 0.3.0 dependency); Zed does the same
 resvg = { opt-level = 3 }
-gpui-pre-windows = { debug-assertions = false }   # D86: shaders compiled in, not read at run time
-
-[profile.automation-opt.package.gpui-pre-windows]
-debug-assertions = false
 ```
 
-`gpui-pre-windows` is built without debug assertions in both profiles
-that have them ([D86](../architecture.md#decision-records), proposed):
-with them it compiles its HLSL shaders at run time from the build
-machine's cargo registry path, so a binary built elsewhere, such as the
-CI automation build `just ctl-fetch` installs, cannot open its window.
-Keep the override on the package's name: a named-package override
-reaches its build script, which decides whether to compile the shaders.
+No GPUI crate needs a profile override. `gpui_renderer_d3d11` 0.3.0
+compiles its HLSL shaders into the binary in every profile, so a binary
+built elsewhere, such as the CI automation build `just ctl-fetch`
+installs, opens its window ([D137](../architecture.md#decision-records),
+superseding D86's override for `gpui-pre-windows`, whose debug builds
+read the shaders from the build machine's cargo registry at run time).
 
 The development profile takes the Cargo book's advice that the skill's
 `tooling.md` quotes: `debug = "line-tables-only"` for kyubi's crates and
@@ -975,8 +970,8 @@ Kyubi's bars, on top of the skill's table:
   follows D21; never GPL-2.0-only.
 - **MSRV**: at or below 1.100.
 - **Publisher**: a single-publisher crate on a sensitive path gets the
-  scrutiny D2 gives `gpui-pre`
-  ([commit checks](../dependencies.md#gpui-pre-snapshots-commit-checks)).
+  scrutiny D137 gives `gpui-pre-macros`
+  ([source checks](../dependencies.md#gpui-releases-source-checks)).
 - **Links**: a crate with a `links` value that collides across the
   workspaces is the reason `tor/` exists; check which workspace it may
   enter ([D5](../architecture.md#decision-records)).

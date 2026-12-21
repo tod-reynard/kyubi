@@ -7,7 +7,7 @@
 //!
 //! Kyubi posts OS notifications only through `App::show_system_notification`
 //! (toasts on Windows, `notify-rust` over D-Bus on Linux,
-//! `UNUserNotificationCenter` on macOS, in `gpui-pre` 0.3.14). Whether one
+//! `UNUserNotificationCenter` on macOS, in `gpui` 0.3.0). Whether one
 //! is posted and what it says is `kyubi_core::notify::decide_notification`,
 //! asked by each window's notifier (`workspace/notifier.rs`); this file
 //! sets the process's identity, which GPUI needs before it posts anything,

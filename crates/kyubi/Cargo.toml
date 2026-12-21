@@ -27,14 +27,14 @@ feature-spaces = ["dep:kyubi-feature-spaces"]
 # thread subscriptions (MSC3440, MSC3771, MSC3773, MSC4306, MSC4308).
 feature-threads = ["dep:kyubi-feature-threads"]
 # Compiles in the dev-only automation endpoint (D25). Never in a release build.
-automation = ["dep:kyubi-automation", "gpui-pre-platform/test-support"]
+automation = ["dep:kyubi-automation", "gpui_platform/test-support"]
 
 [dependencies]
 anyhow.workspace = true
 blake3.workspace = true
 directories.workspace = true
 gpui.workspace = true
-gpui-pre-platform.workspace = true
+gpui_platform.workspace = true
 getrandom.workspace = true
 gpui_tokio.workspace = true
 kyubi-automation = { workspace = true, optional = true }

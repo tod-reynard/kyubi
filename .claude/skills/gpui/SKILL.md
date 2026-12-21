@@ -8,10 +8,11 @@ description: >-
   light/dark appearance, images, AccessKit accessibility, async tasks and
   the gpui_tokio bridge, #[gpui::test] tests, and gpui-component or
   gpui-base widgets. Also for choosing, pinning or upgrading a GPUI
-  distribution (gpui-pre snapshots, a Zed git dependency, gpui-unofficial)
-  together with gpui-component. Source-first: the crates.io gpui 0.2.2
-  crate and its docs.rs pages are far behind current GPUI. Not for Rust
-  code that does not touch GPUI.
+  distribution (the official crates.io gpui 0.3 line, gpui-pre snapshots,
+  a Zed or zed-industries/gpui git dependency, gpui-unofficial) together
+  with gpui-component. Source-first: read the resolved source, not
+  docs.rs pages of an older gpui. Not for Rust code that does not touch
+  GPUI.
 ---
 
 # GPUI
@@ -24,6 +25,16 @@ commit `f126950`), `gpui-pre-macros` and `gpui-pre-platform` 0.3.14, and
 distribution, treat each one as a lead to verify in that source.
 Snippets in the references are **unchecked against a compiler**.
 
+Since 2026-12-09 Zed publishes GPUI from its own repository,
+`zed-industries/gpui`, as the crates.io `gpui` 0.3 line (0.3.0, with
+`gpui_platform`, `gpui_util` and the other crates under their upstream
+names), and gpui-component 1.0.0 (2026-12-14) depends on it by default.
+`gpui` 0.3.0 is close to `gpui-pre` 0.3.16 (about 1,500 changed lines in
+`src/`); notable breaks from 0.3.14: `App::open_window` returns a `Task`
+and its build closure is `'static`, and `Window::is_action_available_in`
+takes `cx` and counts global action handlers. The rest of this skill
+still cites the 0.3.14 snapshot.
+
 ## First move: read the project, then the pinned source
 
 1. **Read the project's own rules first**: its `AGENTS.md` or
@@ -35,9 +46,11 @@ Snippets in the references are **unchecked against a compiler**.
    right, and you say so.
 
 2. **Find the GPUI distribution and versions the workspace resolves.**
-   Projects use one of `gpui-pre` (weekly snapshots of Zed `main`), a
-   git dependency on `zed-industries/zed`, `gpui-unofficial`
-   (republished Zed release tags) or the stale crates.io `gpui`:
+   Projects use one of the crates.io `gpui` 0.3 line (Zed's own releases
+   since 2026-12-09), `gpui-pre` (weekly snapshots of Zed `main` until
+   0.3.16, 2026-12-07), a git dependency on `zed-industries/gpui` or
+   `zed-industries/zed`, `gpui-unofficial` (republished Zed release
+   tags), or the stale `gpui` 0.2.2:
 
    ```sh
    grep -A2 -E '^name = "gpui[a-z_-]*"$' Cargo.lock
@@ -45,8 +58,8 @@ Snippets in the references are **unchecked against a compiler**.
 
    A `source = "git+…"` line means a git dependency; its `#<sha>` is the
    commit to read. With no `Cargo.lock`, read the workspace
-   `Cargo.toml`; `gpui-component`'s own manifest pins its `gpui-pre`
-   with `=`.
+   `Cargo.toml`; `gpui-component`'s own manifest pins its GPUI with `=`
+   (`gpui-pre` up to 0.13.0, `gpui` from 1.0.0).
 
 3. **Locate the sources**: `cargo metadata --format-version 1` gives
    each package's `manifest_path`; after `cargo fetch` registry crates
@@ -64,7 +77,7 @@ Snippets in the references are **unchecked against a compiler**.
    is not the project's to edit.
 
 Never write code from the docs.rs pages of crates.io `gpui` 0.2.2
-(published 2025-10-22, the latest there when checked): it has no
+(published 2025-10-22, the latest until 0.3.0 on 2026-12-09): it has no
 AccessKit, no `ListState::set_follow_mode`, no
 `App::set_window_appearance`, and no `gpui_platform` crate, which Zed's
 current README tells users to start from
@@ -77,14 +90,15 @@ Defaults for a project with no rule of its own. Where the project's
 `AGENTS.md` or design documents say otherwise, they win.
 
 1. **One GPUI in the dependency graph.** Depend through one workspace
-   alias, for example
-   `gpui = { package = "gpui-pre", version = "=<the pin>" }`, and bump
-   it only when gpui-component bumps its own exact pin. Every crate that
-   uses GPUI's macros declares that alias directly (gotcha 21).
-   `cargo tree -d` must not list `gpui-pre`, and `Cargo.lock` must not
-   also hold a git `gpui`: two GPUI crates give two `App` types that do
-   not unify. Keep gpui-component in the crate that hosts the widgets;
-   plugin or feature crates can draw with plain GPUI elements.
+   alias, for example `gpui = "=<the pin>"` (or
+   `gpui = { package = "gpui-pre", version = "=<the pin>" }` on a
+   snapshot), and bump it only when gpui-component bumps its own exact
+   pin. Every crate that uses GPUI's macros declares that alias directly
+   (gotcha 21). `Cargo.lock` must hold one GPUI: `gpui` and `gpui-pre`
+   (other than gpui-component 1.x's `gpui-pre-macros`), or a registry
+   and a git `gpui`, give two `App` types that do not unify. Keep
+   gpui-component in the crate that hosts the widgets; plugin or feature
+   crates can draw with plain GPUI elements.
 
 2. **Views convert, a plain function decides, views carry out.** A view
    reads GPUI values (`WindowAppearance`, keystrokes, bindings, focus,

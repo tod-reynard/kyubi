@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The composer's key bindings over gpui-base 0.11.0's input, and what
-//! GPUI (gpui-pre 0.3.14) does with a pending sequence in a text input.
+//! GPUI (gpui 0.3.0) does with a pending sequence in a text input.
 //!
 //! Q44 (docs/open-questions.md) asks whether the composer's overrides of
 //! `Input`'s `enter`, `escape`, `up` and `tab`, and parenthesized

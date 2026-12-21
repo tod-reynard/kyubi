@@ -215,6 +215,24 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Workspace
 
+- [ ] Finish the move to `gpui` 0.3.0 (D137, landed 2026-12-21). The move
+  type-checked, passed clippy and the GPUI-facing tests on Linux; what
+  it left:
+      - **Citations.** Code comments that cite GPUI were re-read against
+      0.3.0 and updated, except `workspace/window_geometry.rs` (line
+      numbers in `gpui-pre-windows` and `gpui-pre-macos` `window.rs`)
+      and `walk_tests.rs`'s hover note (B69). About 270 lines across
+      `docs/` still cite `gpui-pre` 0.3.14 as read on their dates;
+      each claim a design or code path depends on is re-read in 0.3.0
+      and its citation updated. - **gpui-component 1.1.0**
+      (2026-12-21) resolves under the seven-day cooldown from
+      2026-12-28; bump `gpui-component` and `gpui-base` then, with the
+      GPUI it pins. - **On screen.** A bundled COLRv0 face drawn in
+      colour on macOS and Linux (D133's condition) is read in the
+      sources, not seen; an automation screenshot on each settles it.
+      Done when the citations name 0.3.0 or a dated earlier read, the
+      1.1.0 bump has landed, and the screenshots are recorded.
+
 - [ ] The form for a new account asks for the network policy, and offers
       more than a password. The account manager's form (built
       2026-12-17, `workspace/add_account.rs`) adds `direct` accounts by

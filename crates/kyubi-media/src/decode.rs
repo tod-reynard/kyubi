@@ -6,7 +6,7 @@
 //! [privacy-and-security.md](../../../docs/privacy-and-security.md#images)),
 //! and encoding to a target the caller gives (steps 5 and 6).
 //!
-//! `gpui-pre` turns on `image`'s TIFF, EXR, DDS, HDR, BMP, ICO, PNM, QOI, TGA
+//! `gpui` turns on `image`'s TIFF, EXR, DDS, HDR, BMP, ICO, PNM, QOI, TGA
 //! and farbfeld decoders, and feature unification gives them to this crate
 //! too ([dependencies.md](../../../docs/dependencies.md#kyubi-media-attachments),
 //! Q52). So nothing here asks `image` what a file is: [`ImageFormat`] has the

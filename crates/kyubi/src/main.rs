@@ -870,33 +870,55 @@ fn main() -> ExitCode {
         if let Some(modules) = modules.take() {
             kyubi_ui::features::install(modules, cx);
         }
-        match kyubi_ui::open_main_window(cx, presence) {
-            Ok((window, workspace)) => {
-                // A resume or a network change wakes every account (D107).
-                wakes::watch(&workspace, cx);
-                if let Some(start) = automation
-                    && let Err(e) = start(window.into(), workspace, &handle, cx)
-                {
-                    let _reported = refuse(&format!("the automation endpoint did not start: {e}"));
-                    failed_in_app.set(true);
-                    cx.quit();
-                }
-                if presence == kyubi_ui::WindowPresence::Shown {
-                    cx.activate(true);
-                }
-            }
-            Err(e) => {
-                let _reported = refuse(&format!("could not open the window: {e}"));
-                failed_in_app.set(true);
-                cx.quit();
-            }
-        }
+        // GPUI opens the window on the executor's next turn; the rest of
+        // the start follows once it is open.
+        let opening = kyubi_ui::open_main_window(cx, presence);
+        let handle = handle.clone();
+        cx.spawn(async move |cx| {
+            let opened = opening.await;
+            cx.update(|cx| {
+                window_opened(opened, automation, &handle, presence, &failed_in_app, cx);
+            });
+        })
+        .detach();
     });
     drop(runtime);
     if failed.get() {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+/// The rest of the start, once the window is open (or failed to open).
+fn window_opened(
+    opened: anyhow::Result<kyubi_ui::MainWindow>,
+    automation: Option<StartEndpoint>,
+    handle: &tokio::runtime::Handle,
+    presence: kyubi_ui::WindowPresence,
+    failed: &std::cell::Cell<bool>,
+    cx: &mut gpui::App,
+) {
+    match opened {
+        Ok((window, workspace)) => {
+            // A resume or a network change wakes every account (D107).
+            wakes::watch(&workspace, cx);
+            if let Some(start) = automation
+                && let Err(e) = start(window.into(), workspace, handle, cx)
+            {
+                let _reported = refuse(&format!("the automation endpoint did not start: {e}"));
+                failed.set(true);
+                cx.quit();
+            }
+            if presence == kyubi_ui::WindowPresence::Shown {
+                cx.activate(true);
+            }
+        }
+        Err(e) => {
+            let _reported = refuse(&format!("could not open the window: {e}"));
+            failed.set(true);
+            cx.quit();
+        }
     }
 }
 

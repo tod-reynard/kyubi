@@ -4,7 +4,7 @@
 //! Embeds the application icon in the Windows executable. `resources/kyubi.rc`
 //! names `resources/kyubi.ico` as icon resource 1, which Windows shows for the
 //! file and which gpui loads for the window and the taskbar
-//! (`gpui-pre-windows` 0.3.14, `platform.rs`, `load_icon`). The icon is made
+//! (`gpui_platform_windows` 0.3.0, `platform.rs`, `load_icon`). The icon is made
 //! from the brand mark by `scripts/make-windows-icon.py`. On other targets
 //! `embed-resource` compiles nothing.
 

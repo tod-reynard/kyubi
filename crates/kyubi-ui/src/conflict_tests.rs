@@ -8,7 +8,7 @@
 //! They check that the specification says what was meant, by neither
 //! Verus role and apart from it: from ui-and-keyboard.md's Conflict
 //! detection (step 2 and the table, as amended on 2026-12-19) and from
-//! `gpui-pre` 0.3.14's matcher (`src/keymap.rs`).
+//! `gpui` 0.3.0's matcher (`src/keymap.rs`).
 //!
 //! Two oracles are written. One reads a probe's lists the way the design
 //! reads the matcher's answers, for exhaustive runs over small keymaps

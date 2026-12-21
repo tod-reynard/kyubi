@@ -360,7 +360,7 @@ pub closed spec fn spec_longer_held(
 /// KT-15. Whether the sequence of a probe is also the start of a longer
 /// binding in its stack: the matcher's flag says so, or a binding the
 /// keymap holds is among the longer bindings the shell gave. The flag alone
-/// is not enough: `gpui-pre` 0.3.14 sets it only for a longer binding bound
+/// is not enough: `gpui` 0.3.0 sets it only for a longer binding bound
 /// after the binding that wins (`Keymap::resolve_bindings_for_input`). For
 /// one bound before it GPUI runs the short binding at once, so the longer
 /// one can never be typed, and only
@@ -889,7 +889,7 @@ pub struct Probe {
     /// order: the one that wins first.
     pub matched: Vec<Match>,
     /// The matcher's own flag (`Keymap::bindings_for_input`), that the
-    /// sequence is also the start of a longer binding. `gpui-pre` 0.3.14
+    /// sequence is also the start of a longer binding. `gpui` 0.3.0
     /// sets it only for a longer binding bound after the binding that wins,
     /// and then arms the one-second timeout.
     pub pending: bool,

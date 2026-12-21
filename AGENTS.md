@@ -85,8 +85,8 @@ weekly, arti monthly). Treat recall as stale:
   `matrix-spec-proposals`; a merged MSC is not in a released spec.
 - Date every version/status claim in design docs and link its source.
   Mark claims resting on inference or search snippets.
-- `gpui` 0.2.2 on crates.io is not what kyubi uses (D2); read the pinned
-  `gpui-pre` snapshot's source.
+- Kyubi uses crates.io `gpui` 0.3 (D137), not 0.2.2 or `gpui-pre`; read
+  the pinned release's source, not older docs.rs pages.
 
 ## Rules that bind from the first line of code
 

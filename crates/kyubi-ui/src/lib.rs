@@ -48,6 +48,9 @@ pub mod which_key;
 pub mod widgets;
 pub mod workspace;
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::{App, AppContext, Window, WindowAppearance, WindowHandle, WindowOptions};
 use gpui_component::{Root, TitleBar};
 use kyubi_core::appearance::{AppearanceMode, OsAppearance, ThemeMode};
@@ -95,13 +98,18 @@ pub enum WindowPresence {
     /// only). It still draws, takes actions and renders screenshots at full
     /// size. A window that was never shown would render a 1x1 screenshot,
     /// because GPUI sizes its drawing surface on the first normal show and
-    /// keeps that size while minimized (gpui-pre-windows 0.3.14, `events.rs`,
-    /// `handle_size_msg`).
+    /// keeps that size while minimized (`gpui_platform_windows` 0.3.0,
+    /// `events.rs`, `handle_size_msg`).
     Minimized,
 }
 
+/// The main window and its workspace, once open.
+pub type MainWindow = (WindowHandle<Root>, gpui::Entity<Workspace>);
+
 /// Opens the main window with a workspace in the classic default layout.
-/// Returns the window and its workspace.
+/// The returned task resolves to the window and its workspace: GPUI opens
+/// a window on a later turn of the foreground executor, not inside the
+/// call (`App::open_window`, gpui 0.3.0).
 ///
 /// The windows' saved layouts are read first, on this thread, so that a
 /// `Shown` window opens in its profile's saved state and bounds with no
@@ -111,11 +119,12 @@ pub enum WindowPresence {
 ///
 /// # Errors
 ///
-/// When the platform cannot open a window.
+/// The task fails when the platform cannot open a window, or the
+/// application is quitting.
 pub fn open_main_window(
     cx: &mut App,
     presence: WindowPresence,
-) -> anyhow::Result<(WindowHandle<Root>, gpui::Entity<Workspace>)> {
+) -> gpui::Task<anyhow::Result<MainWindow>> {
     let read = cx
         .try_global::<accounts::AccountsGlobal>()
         .map(|g| g.0.read_window_layouts());
@@ -123,8 +132,11 @@ pub fn open_main_window(
     let tracks = presence == WindowPresence::Shown;
     let (window_bounds, display_id) =
         workspace::window_geometry::opening(saved.as_ref().filter(|_| tracks), cx);
-    let mut workspace = None;
-    let window = cx.open_window(
+    // The build closure must be `'static`, so the workspace it makes comes
+    // back through a shared slot rather than a borrowed local.
+    let built = Rc::new(Cell::new(None));
+    let built_in_window = Rc::clone(&built);
+    let opening = cx.open_window(
         WindowOptions {
             window_bounds: Some(window_bounds),
             display_id,
@@ -135,22 +147,29 @@ pub fn open_main_window(
             app_owns_titlebar_drag: true,
             ..WindowOptions::default()
         },
-        |window, cx| {
+        move |window, cx| {
             let ws = cx.new(|cx| Workspace::new(window, cx));
-            workspace = Some(ws.clone());
+            built_in_window.set(Some(ws.clone()));
             cx.new(|cx| Root::new(ws, window, cx))
         },
-    )?;
-    let workspace =
-        workspace.ok_or_else(|| anyhow::anyhow!("the window opened without a workspace"))?;
-    // The registry's accounts, each started after its own delay, and the
-    // layout read above restored once they are listed.
-    workspace.update(cx, |ws, cx| {
-        ws.window_opened(saved, tracks);
-        ws.restore_accounts(read, cx);
-    });
-    if presence == WindowPresence::Minimized {
-        window.update(cx, |_, window, _| window.minimize_window())?;
-    }
-    Ok((window, workspace))
+    );
+    cx.spawn(async move |cx| {
+        let window = opening.await?;
+        let workspace = built
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("the window opened without a workspace"))?;
+        cx.update(|cx| {
+            // The registry's accounts, each started after its own delay, and
+            // the layout read above restored once they are listed.
+            workspace.update(cx, |ws, cx| {
+                ws.window_opened(saved, tracks);
+                ws.restore_accounts(read, cx);
+            });
+            if presence == WindowPresence::Minimized {
+                window.update(cx, |_, window, _| window.minimize_window())?;
+            }
+            anyhow::Ok(())
+        })?;
+        Ok((window, workspace))
+    })
 }

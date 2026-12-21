@@ -92,7 +92,7 @@ const STEPS: usize = 40;
 
 /// Actions the walk never takes: quitting ends the app the walk runs in,
 /// and GPUI's test window has no OS character palette
-/// (`show_character_palette` is `unimplemented!()` in gpui-pre 0.3.14).
+/// (`show_character_palette` is `unimplemented!()` in gpui 0.3.0).
 const NEVER: &[&str] = &["app::Quit", "input::ShowCharacterPalette"];
 
 /// The namespaces of actions only kyubi-ui's own tests declare.

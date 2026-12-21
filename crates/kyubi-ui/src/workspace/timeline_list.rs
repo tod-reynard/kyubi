@@ -19,7 +19,7 @@
 //! that records the row's place and bounds when the list prepaints it
 //! (`Record`); a render after a prepaint begins a new record, so of the
 //! passes an autoscroll request makes the list prepaint in one frame only
-//! the last counts (`gpui-pre` 0.3.14, `list.rs`, `prepaint_items`). The
+//! the last counts (`gpui` 0.3.0, `list.rs`, `prepaint_items`). The
 //! rows on screen are the recorded rows whose bounds meet the list's own
 //! (`ListState::viewport_bounds`), which leaves out a focused row the list
 //! draws off screen (`layout_items`). The lowest and highest of them are the

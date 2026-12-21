@@ -318,7 +318,7 @@ fn the_rows_carry_pool_marks_and_page_through_the_watch(cx: &mut TestAppContext)
     hidden.content = RowContent::Undecryptable;
     hidden.pool = Some(RowPool::Hidden { by: acct });
     // Read before the panel is drawn: a list whose rows do not fill the
-    // window moves its top up when laid out (gpui-pre's `list.rs`).
+    // window moves its top up when laid out (gpui's `list.rs`).
     let top = workspace.update(cx, |ws, cx| {
         ws.show_focused_rows(
             focus,

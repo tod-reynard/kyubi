@@ -663,7 +663,7 @@ pub enum ListDiff {
 }
 
 /// What the shell does with a panel's `ListState` for one diff (TL-1), by
-/// the names of GPUI's calls (`gpui-pre` 0.3.14, `src/elements/list.rs`).
+/// the names of GPUI's calls (`gpui` 0.3.0, `src/elements/list.rs`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ListCall {
     /// `splice(start..end, count)`: the rows of the range give way to
@@ -724,7 +724,7 @@ pub enum Move {
 /// are the mirror's, rows that nothing draws included, and `end` may lie
 /// past the end of the list. The panel takes them from the rows its list
 /// drew in its view in its latest layout of these rows, not from
-/// `gpui-pre` 0.3.14's `logical_scroll_top` and `bounds_for_item`, which
+/// `gpui` 0.3.0's `logical_scroll_top` and `bounds_for_item`, which
 /// name no row on screen at the end of a list aligned to the bottom
 /// (verification.md §36, reading 38).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -767,7 +767,7 @@ pub struct PageSeen {
     /// that layout drew the rows passed beside it; `None` while the list
     /// has not been laid out with them. A row drawn because it holds focus
     /// off screen is not in the view (verification.md §36, reading 43).
-    /// Never a place kept from a scroll event, and never `gpui-pre`
+    /// Never a place kept from a scroll event, and never `gpui`
     /// 0.3.14's `ListState::logical_scroll_top` alone, which answers the
     /// list's length, no row on screen, for a list aligned to the bottom
     /// that rests at its end (verification.md §36, reading 38).

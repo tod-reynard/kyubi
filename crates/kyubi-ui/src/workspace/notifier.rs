@@ -22,8 +22,8 @@
 //! through its account; `space o n` opens the latest the same way.
 //!
 //! Records are kept for the window's life: GPUI reports no dismissal or
-//! expiry (read in `gpui-pre-windows` 0.3.14's `system_notifications.rs`,
-//! 2026-12-05: only `Activated` is handled), so none is dropped (TODO.md,
+//! expiry (read in `gpui_platform_windows` 0.3.0's `system_notifications.rs`,
+//! 2026-12-21: only `Activated` is handled), so none is dropped (TODO.md,
 //! desktop notifications).
 //!
 //! "Do not disturb" (`notifications::DoNotDisturb`, `space n d`) is the

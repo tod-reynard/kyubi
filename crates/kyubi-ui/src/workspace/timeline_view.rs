@@ -1395,7 +1395,7 @@ impl Workspace {
             .child(
                 // The element with the hover style has an ID: GPUI keeps
                 // hover state, and repaints when the pointer reaches or
-                // leaves it, only for one that has (gpui-pre 0.3.14,
+                // leaves it, only for one that has (gpui 0.3.0,
                 // `Interactivity::paint_mouse_listeners`); without it the
                 // background waited for another repaint (bug B3).
                 div()
