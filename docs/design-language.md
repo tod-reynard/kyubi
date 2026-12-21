@@ -37,11 +37,11 @@ look and why. Sizes are design pixels, `scaled()` in
 
 Two warm and cool signals never change places. **Amber-copper**
 (`accent`) says where the keyboard is and what needs the user: the
-focused panel's frame, a mention, the count of mentions, the line above
-new messages. **Kingfisher teal** (`link`, `selection`) says what is
-chosen: the selected message, the browsed space, the open room, a link.
-Everything else is mineral grey on four surfaces, from `background` at
-the window's edges to `overlay` on top.
+focused panel's frame (one dashed pixel), a mention, the count of
+mentions, the line above new messages. **Kingfisher teal** (`link`,
+`selection`) says what is chosen: the selected message, the browsed
+space, the open room, a link. Everything else is mineral grey on four
+surfaces, from `background` at the window's edges to `overlay` on top.
 
 The values are the tokens of
 [Theme files and tokens](ui-and-keyboard.md#theme-files-and-tokens), in
@@ -90,7 +90,8 @@ have a radius of 5, accounts' avatars 7, overlays 8.
   button for creating or joining a space or room
   ([design/README.md](design/README.md#navigator-left-dock-d94)). The
   browsed one has a bar at its left edge. A dot says a room in it is
-  unread, in the accent where one mentions the account.
+  unread, in the space's colour, or larger and in the accent where one
+  mentions the account (D128).
 - **The tree** beside them has plain rooms first and then subspaces,
   each with its rooms under a guide line. Each has its avatar, and a
   direct room without one its other person's. An open padlock marks a

@@ -274,6 +274,16 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
+    "appearance.identity_colours.space_rail_unread": {
+      "type": "boolean",
+      "title": "Space rail unread",
+      "description": "The dot on a space with an unread room, in the space rail. A\nmention's dot keeps the highlight colour.",
+      "markdownDescription": "The dot on a space with an unread room, in the space rail. A\nmention's dot keeps the highlight colour.",
+      "default": true,
+      "x-kyubi-max-scope": "application",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "appearance.identity_colours.tab_avatar": {
       "type": "boolean",
       "title": "Tab avatar",
@@ -1464,6 +1474,16 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
+        "identity_colours.space_rail_unread": {
+          "type": "boolean",
+          "title": "Space rail unread",
+          "description": "The dot on a space with an unread room, in the space rail. A\nmention's dot keeps the highlight colour.",
+          "markdownDescription": "The dot on a space with an unread room, in the space rail. A\nmention's dot keeps the highlight colour.",
+          "default": true,
+          "x-kyubi-max-scope": "application",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
         "identity_colours.tab_avatar": {
           "type": "boolean",
           "title": "Tab avatar",
@@ -1737,6 +1757,16 @@ expression: s
               "title": "Space rail indicator",
               "description": "The mark beside the chosen space in the space rail.",
               "markdownDescription": "The mark beside the chosen space in the space rail.",
+              "default": true,
+              "x-kyubi-max-scope": "application",
+              "x-kyubi-merge": "replace",
+              "x-kyubi-sync": "never"
+            },
+            "space_rail_unread": {
+              "type": "boolean",
+              "title": "Space rail unread",
+              "description": "The dot on a space with an unread room, in the space rail. A\nmention's dot keeps the highlight colour.",
+              "markdownDescription": "The dot on a space with an unread room, in the space rail. A\nmention's dot keeps the highlight colour.",
               "default": true,
               "x-kyubi-max-scope": "application",
               "x-kyubi-merge": "replace",
