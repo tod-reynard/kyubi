@@ -275,6 +275,14 @@ async fn act(
                 .map_err(failed)?;
             Ok(json!({ "peer": call.role, "room": room, "reacted": true }))
         }
+        "name" => {
+            // The peer's display name in this room alone, by its own
+            // membership event, as a per-room nickname is set.
+            peer.set_room_display_name(&target.room_id, needs_text()?)
+                .await
+                .map_err(failed)?;
+            Ok(json!({ "peer": call.role, "room": room, "named": true }))
+        }
         "link" => {
             // A message whose HTML links another fixture room by its
             // ID, as a `matrix.to` link; its plain body names the room.
@@ -343,13 +351,14 @@ pub(crate) fn run(
             | "leave"
             | "link"
             | "thread"
+            | "name"
             | "verify"
             | "cross-sign"
     ) {
         return Err(Failure::new(
             2,
             "Usage",
-            "peer takes `send`, `wait`, `react`, `pin`, `invite`, `join`, `leave`, `link`, `thread`, `verify` or `cross-sign`",
+            "peer takes `send`, `wait`, `react`, `pin`, `invite`, `join`, `leave`, `link`, `thread`, `name`, `verify` or `cross-sign`",
         ));
     }
     if call.verb == "thread" && call.root.is_none() {

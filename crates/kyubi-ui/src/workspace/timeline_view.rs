@@ -118,6 +118,15 @@ impl SenderPart<'_> {
     }
 }
 
+/// A part of a sender line as the line keeps it once built, owning its
+/// text.
+enum SenderText {
+    /// The display name.
+    Name(String),
+    /// A user ID, `alone` in the name's place.
+    Id { id: String, alone: bool },
+}
+
 /// A user ID's localpart with its sigil, and its server part from the
 /// colon on: the first gives way in a narrow line, and the second, which
 /// a look-alike on another server changes, stays whole (D123). An ID with
@@ -1119,110 +1128,150 @@ impl Workspace {
 
     /// A row's sender line (D123, D125): the display name in the sender's
     /// colour, then the user ID in the monospace face, muted and smaller, as
-    /// the member list draws it. The line takes the row's free space up to
-    /// the time, and the ID may use all of it. Only when the row is too
-    /// narrow does anything give way: the name first, down to 40 pixels, then
-    /// the ID's localpart, which ends in an ellipsis while its server part
-    /// stays whole. A sender without a display name has the user ID alone, in
-    /// their colour. Each text is moved down onto the head's one baseline.
+    /// the member list draws it, one gap after the name whatever the name's
+    /// length. The line takes the row's free space up to the time, and the
+    /// ID may use all of it. Only when the row is too narrow does anything
+    /// give way: the name first, down to 40 pixels or its own width if that
+    /// is less, then the ID's localpart, which ends in an ellipsis while its
+    /// server part stays whole. A sender without a display name has the user
+    /// ID alone, in their colour. Each text is moved down onto the head's
+    /// one baseline.
     ///
     /// The order is exact, not weighted: the ID never shrinks and is at most
     /// the line's content box, which the line's left padding makes the line
     /// less the name's least width and the gap; the name takes that padding
     /// back with a negative margin, so it gives way alone until it is at its
-    /// least, and then the ID is held to what is left (EX-1).
-    fn sender_line(&self, p: u64, r: &TimelineRow) -> Div {
+    /// least, and then the ID is held to what is left (EX-1). The least
+    /// width is the name's shaped width where that is under 40 pixels, so a
+    /// short name is never padded out to 40 (bug B86); the line is built
+    /// once layout knows that width.
+    fn sender_line(&self, p: u64, r: &TimelineRow) -> AnyElement {
         let t = &self.tokens;
         let key = r.key.0;
         let colour = self
             .identity(Element::TimelineNames, r.face.seed)
             .unwrap_or(t.text);
+        let muted = t.text_muted;
         let baseline = self.head_baseline.below_top();
-        let parts = sender_parts(r);
-        let named = parts.iter().any(|part| matches!(part, SenderPart::Name(_)));
-        div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_row()
-            .items_start()
-            .gap(scaled(SENDER_GAP))
-            .when(named, |d| d.pl(scaled(NAME_LEAST + SENDER_GAP)))
-            .debug_selector(|| format!("row-{p}-{key}-sender"))
-            .children(parts.into_iter().map(|part| {
-                let text = part.head_text();
-                let (_, weight, size) = text.face();
-                let on_line = |d: Div| {
-                    d.text_size(scaled(size))
-                        .font_weight(weight)
-                        .when_some(part.family(), gpui::Styled::font_family)
+        let parts: Vec<(HeadText, Option<&'static str>, SenderText)> = sender_parts(r)
+            .into_iter()
+            .map(|part| {
+                let text = match part {
+                    SenderPart::Name(name) => SenderText::Name(name.to_owned()),
+                    SenderPart::Id { id, alone } => SenderText::Id {
+                        id: id.to_owned(),
+                        alone,
+                    },
                 };
-                match part {
-                    SenderPart::Name(name) => on_line(
-                        div()
-                            .min_w(scaled(NAME_LEAST))
-                            .ml(scaled(-(NAME_LEAST + SENDER_GAP)))
-                            .truncate()
-                            .text_color(colour)
-                            .child(head_line::on_baseline(
-                                StyledText::new(name.to_owned()),
-                                baseline,
-                                move || format!("row-{p}-{key}-name"),
-                            ))
-                            .debug_selector(|| format!("row-{p}-{key}-name")),
-                    )
-                    .into_any_element(),
-                    SenderPart::Id { id, alone } => {
-                        // D124: each half is drawn as the core escapes it;
-                        // cut between characters, the halves draw as the
-                        // whole ID does (IE-3).
-                        let (local, server) = id_halves(id);
-                        let (local, server) = (id_draw::draw_id(local), id_draw::draw_id(server));
-                        let escaped = local.escaped() || server.escaped();
-                        let drawn = on_line(
-                            div()
-                                .flex_shrink_0()
-                                .max_w(relative(1.))
-                                .min_w_0()
-                                .flex()
-                                .flex_row()
-                                .text_color(if alone { colour } else { t.text_muted })
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .truncate()
-                                        .child(head_line::on_baseline(
-                                            id_draw::styled(local, &[]),
-                                            baseline,
-                                            move || format!("row-{p}-{key}-user-id-local"),
-                                        ))
-                                        .debug_selector(|| format!("row-{p}-{key}-user-id-local")),
-                                )
-                                .child(
-                                    div()
-                                        .flex_none()
-                                        .whitespace_nowrap()
-                                        .child(head_line::on_baseline(
-                                            id_draw::styled(server, &[]),
-                                            baseline,
-                                            move || format!("row-{p}-{key}-user-id-server"),
-                                        ))
-                                        .debug_selector(|| format!("row-{p}-{key}-user-id-server")),
-                                )
-                                .debug_selector(|| format!("row-{p}-{key}-user-id")),
-                        );
-                        if escaped {
-                            // The tooltip shows the ID as written (D124).
-                            drawn
-                                .id(SharedString::from(format!("row-{p}-{key}-user-id")))
-                                .tooltip(id_tip(id.to_owned(), &[id]))
-                                .into_any_element()
-                        } else {
-                            drawn.into_any_element()
+                (part.head_text(), part.family(), text)
+            })
+            .collect();
+        let name = parts.iter().find_map(|(_, _, text)| match text {
+            SenderText::Name(name) => Some(name.clone()),
+            SenderText::Id { .. } => None,
+        });
+        // `least`: the name's least width in design pixels, for a line with
+        // a name.
+        let line = move |least: Option<f32>| -> AnyElement {
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_row()
+                .items_start()
+                .gap(scaled(SENDER_GAP))
+                .when_some(least, |d, least| d.pl(scaled(least + SENDER_GAP)))
+                .debug_selector(|| format!("row-{p}-{key}-sender"))
+                .children(parts.into_iter().map(|(text, family, part)| {
+                    let (_, weight, size) = text.face();
+                    let on_line = |d: Div| {
+                        d.text_size(scaled(size))
+                            .font_weight(weight)
+                            .when_some(family, gpui::Styled::font_family)
+                    };
+                    match part {
+                        SenderText::Name(name) => {
+                            let least = least.unwrap_or(NAME_LEAST);
+                            on_line(
+                                div()
+                                    .min_w(scaled(least))
+                                    .ml(scaled(-(least + SENDER_GAP)))
+                                    .truncate()
+                                    .text_color(colour)
+                                    .child(head_line::on_baseline(
+                                        StyledText::new(name),
+                                        baseline,
+                                        move || format!("row-{p}-{key}-name"),
+                                    ))
+                                    .debug_selector(|| format!("row-{p}-{key}-name")),
+                            )
+                            .into_any_element()
+                        }
+                        SenderText::Id { id, alone } => {
+                            // D124: each half is drawn as the core escapes
+                            // it; cut between characters, the halves draw as
+                            // the whole ID does (IE-3).
+                            let (local, server) = id_halves(&id);
+                            let (local, server) =
+                                (id_draw::draw_id(local), id_draw::draw_id(server));
+                            let escaped = local.escaped() || server.escaped();
+                            let drawn = on_line(
+                                div()
+                                    .flex_shrink_0()
+                                    .max_w(relative(1.))
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_row()
+                                    .text_color(if alone { colour } else { muted })
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(head_line::on_baseline(
+                                                id_draw::styled(local, &[]),
+                                                baseline,
+                                                move || format!("row-{p}-{key}-user-id-local"),
+                                            ))
+                                            .debug_selector(|| {
+                                                format!("row-{p}-{key}-user-id-local")
+                                            }),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .whitespace_nowrap()
+                                            .child(head_line::on_baseline(
+                                                id_draw::styled(server, &[]),
+                                                baseline,
+                                                move || format!("row-{p}-{key}-user-id-server"),
+                                            ))
+                                            .debug_selector(|| {
+                                                format!("row-{p}-{key}-user-id-server")
+                                            }),
+                                    )
+                                    .debug_selector(|| format!("row-{p}-{key}-user-id")),
+                            );
+                            if escaped {
+                                // The tooltip names what is escaped (D124).
+                                drawn
+                                    .id(SharedString::from(format!("row-{p}-{key}-user-id")))
+                                    .tooltip(id_tip(id.clone(), &[id.as_str()]))
+                                    .into_any_element()
+                            } else {
+                                drawn.into_any_element()
+                            }
                         }
                     }
-                }
-            }))
+                }))
+                .into_any_element()
+        };
+        match name {
+            Some(name) => head_line::shaped(name, HeadText::Name, move |width| {
+                line(Some(width.min(NAME_LEAST)))
+            })
+            .into_any_element(),
+            None => line(None),
+        }
     }
 
     /// A message as every panel draws it: the sender's avatar, then their

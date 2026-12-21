@@ -22,8 +22,9 @@
 //! lengths in floating point and decides nothing but where text is drawn.
 
 use gpui::{
-    App, Bounds, Element, ElementId, FontWeight, GlobalElementId, InspectorElementId, LayoutId,
-    Pixels, Rems, StyledText, TextSystem, Window, font, point, px,
+    AnyElement, App, Bounds, Element, ElementId, FontWeight, GlobalElementId, Hsla,
+    InspectorElementId, IntoElement, LayoutId, Pixels, Rems, SharedString, StyledText, TextRun,
+    TextSystem, Window, font, point, px,
 };
 
 use crate::assets::{MONO, SANS};
@@ -117,6 +118,102 @@ impl HeadBaseline {
     /// The baseline below the head's top, scaled with the window's text.
     pub(crate) const fn below_top(self) -> Rems {
         scaled(self.0)
+    }
+}
+
+/// An element built once the width a text of the head is shaped to is
+/// known: at layout time, from GPUI's own shaping of the text in its face
+/// at the window's text size. The width is in design pixels, as `scaled`
+/// takes them. A sender line takes its display name's least width from it,
+/// so a name narrower than the least is never padded to it (bug B86).
+pub(crate) struct Shaped {
+    text: SharedString,
+    face: HeadText,
+    build: Option<Box<dyn FnOnce(f32) -> AnyElement>>,
+}
+
+/// The element `build` makes of `text`'s shaped width in `face`, in design
+/// pixels.
+pub(crate) fn shaped(
+    text: impl Into<SharedString>,
+    face: HeadText,
+    build: impl FnOnce(f32) -> AnyElement + 'static,
+) -> Shaped {
+    Shaped {
+        text: text.into(),
+        face,
+        build: Some(Box::new(build)),
+    }
+}
+
+impl Element for Shaped {
+    type RequestLayoutState = AnyElement;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let (family, weight, size) = self.face.face();
+        let rem = window.rem_size();
+        let run = TextRun {
+            len: self.text.len(),
+            font: gpui::Font {
+                weight,
+                ..font(family)
+            },
+            color: Hsla::default(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let width = window
+            .text_system()
+            .shape_line(self.text.clone(), scaled(size).to_pixels(rem), &[run], None)
+            .width;
+        // EX-1: pixels back to the design pixels `scaled` takes.
+        let design = f32::from(width) / f32::from(rem).max(1.) * 16.;
+        let mut element = self
+            .build
+            .take()
+            .map_or_else(|| gpui::Empty.into_any_element(), |build| build(design));
+        (element.request_layout(window, cx), element)
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        element: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        element.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        element: &mut Self::RequestLayoutState,
+        (): &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        element.paint(window, cx);
     }
 }
 

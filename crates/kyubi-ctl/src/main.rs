@@ -275,15 +275,16 @@ enum Command {
         /// The peer's role in the fixture, such as `peer-a`.
         role: String,
         /// `send`, `wait`, `react`, `pin`, `invite`, `join`, `leave`, `link`,
-        /// `thread`, `verify` or `cross-sign`.
+        /// `thread`, `name`, `verify` or `cross-sign`.
         verb: String,
         /// The room's name in the fixture, such as `general`; every verb
         /// but `cross-sign` takes one.
         room: Option<String>,
         /// The text for `send`, `wait` and `thread`; the text of the message
         /// to react to, for `react`, or to pin, for `pin`; the invited role for
-        /// `invite`; the linked room's name for `link`; for `verify`, the
-        /// role the peer asks to verify, or none to answer a request.
+        /// `invite`; the linked room's name for `link`; the display name the
+        /// peer takes in the room, for `name`; for `verify`, the role the peer
+        /// asks to verify, or none to answer a request.
         text: Option<String>,
         /// The reaction's key, for `react`.
         #[arg(long, default_value = "\u{1f44d}")]
