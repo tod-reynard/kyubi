@@ -4231,6 +4231,23 @@ document in brackets at the end of an entry is the one that raised it.
   broadcast as text does: processed and reviewed once, uploaded by each
   target's account. Polls stay out.
 
+- **Q411. Is a reaction key drawn as emoji even without `U+FE0F`?**
+  (Raised 2026-12-21, [D133](architecture.md#decision-records).) D133
+  follows Unicode: a heart sent as bare `U+2764`, with no variation
+  selector, has text presentation and is drawn in the text face, as a
+  monochrome heart. A reaction key is almost always meant as an emoji,
+  and a client that sends one without the selector would show a symbol
+  in kyubi. Should a reaction key that is one grapheme cluster whose
+  first character has `Emoji=Yes`, and no `U+FE0E`, be drawn as emoji?
+  The recommendation is yes for reaction keys only, and only for a first
+  character outside ASCII (so `1`, `#` and `*` stay text), with
+  Unicode's rule everywhere else.
+  [verification.md §50](verification.md#50-emoji-presentation) *Answered
+  by the user, 2026-12-21 ([D133](architecture.md#decision-records)):*
+  yes: in a reaction key, a cluster led by an `Emoji=Yes` character
+  outside ASCII and not followed by `U+FE0E` is drawn as emoji, decided
+  in the verified core (EP-8).
+
 ## Settled by a test or prototype
 
 - **Q4. GPUI source for a public release.** Keep the `gpui-pre` snapshot

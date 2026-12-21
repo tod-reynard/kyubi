@@ -136,7 +136,8 @@ pub(crate) fn name_or_id(text: &str, is_id: bool) -> Div {
 /// escape on the tint, and each of `colours` (ranges of `drawn.text`) in
 /// its style. The text is cut wherever any of them starts or ends, so each
 /// run of it lies wholly inside or outside each, which GPUI's face
-/// overrides need.
+/// overrides need. Emoji outside the identifiers take the emoji face
+/// (D133); an identifier is drawn escaped, so holds none.
 pub(crate) fn styled(drawn: Drawn, colours: &[(Range<usize>, HighlightStyle)]) -> StyledText {
     let mut cuts: Vec<usize> = drawn
         .ids
@@ -172,9 +173,7 @@ pub(crate) fn styled(drawn: Drawn, colours: &[(Range<usize>, HighlightStyle)]) -
         .iter()
         .map(|range| (range.clone(), mono.clone()))
         .collect();
-    StyledText::new(SharedString::from(drawn.text))
-        .with_highlights(highlights)
-        .with_font_family_overrides(ids)
+    crate::emoji::styled(SharedString::from(drawn.text), highlights, ids)
 }
 
 /// The bytes of `drawn.text` at `range` as drawn, with the identifiers,

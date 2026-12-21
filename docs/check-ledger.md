@@ -2607,6 +2607,96 @@ Backfilled on 2026-12-19 (issue 2).
   `id_words` among the code Kani does not cover, with why.
 - **Model**: `claude-opus-5-5`, in Claude Code.
 
+### 2026-12-21, clippy's doc_markdown on a face's name, slip
+
+- **Check**: the `check` workflow's clippy job, run 50801657767 at
+  `a550ae0`.
+- **Change under test**: D133's emoji faces: the shell side in `e531e6f`
+  and the draft spec of component 50 in `a550ae0`.
+- **What failed**: `clippy::doc_markdown` (pedantic, denied by
+  `build.warnings`) on "OpenMoji" in three doc comments of
+  `kyubi-core::emoji`. The build stopped there, so `kyubi-ui` and
+  `kyubi-settings` were not reached; their doc comments name OpenMoji
+  and COLRv0 too and would have failed the same way.
+- **Cause**: clippy takes a word with two capitals and a lower-case
+  letter for an identifier wanting backticks. Both are proper names in
+  prose.
+- **Bug**: none.
+- **Follow-up**: both names join `doc-valid-idents` in `clippy.toml`.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, clippy's pedantic lints in the emoji shell, slip
+
+- **Check**: the `check` workflow's clippy job, run 50802179807 at
+  `02e6b44`.
+- **Change under test**: D133's shell side, `kyubi-ui::emoji`.
+- **What failed**: `trivially_copy_pass_by_ref` on `family(&Face)`, and
+  `assert_is_empty` on five test assertions of the form
+  `assert!(….is_empty())`. Everything type-checked.
+- **Cause**: written without a local clippy run (D93); the core's `Face`
+  is `Copy`, and the house lint set prefers `assert_eq!` so a failure
+  shows the value.
+- **Bug**: none.
+- **Follow-up**: `family` takes `Face` by value; the tests compare with
+  an empty list.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, the revised emoji spec did not parse, slip
+
+- **Check**: `cargo verus verify -p kyubi-core` and verusfmt 0.7.4,
+  through `on-ci.yml` on `ci/emoji-spec`, runs 50809042986 and
+  50809047643 at `b4fdd44`.
+- **Change under test**: the revised spec of component 50, emoji
+  presentation, with the argument `kind: TextKind` (EP-8).
+- **What failed**: both stopped at a parse error in `emoji.rs`:
+  `expected =>` at a `TextKind::Prose,` line inside `spec_face`'s
+  `match setting`.
+- **Cause**: the new argument was put into the lemmas' calls of
+  `spec_char_faces` by a pattern over lines that begin with twelve
+  spaces and `EmojiSetting::`, which also matched the three arms of
+  `spec_face`'s `match`. Nothing local parses a `verus!` body (D93).
+- **Bug**: none.
+- **Follow-up**: the three lines taken out of the `match`; every other
+  match of the pattern checked to be a call's argument.
+- **Model**: `claude-opus-5-5`, in Claude Code, as the verus-specifier.
+
+### 2026-12-21, clippy's ptr_arg on the emoji proof's helpers, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets --all-features`
+  through `on-ci.yml` on `ci/emoji-spec`, run 50817152327 at `c9b9a16`.
+- **Change under test**: the first proof of component 50, emoji
+  presentation: the body of `emoji_runs` and its private helpers in
+  `kyubi-core::emoji`.
+- **What failed**: `clippy::ptr_arg` (on by default, denied by
+  `build.warnings`) on `holds_mark`, `cluster_end` and
+  `cluster_is_flag`, which took `&Vec<EmojiChar>` where a slice will do.
+- **Cause**: the private helpers copied the public function's argument
+  type, which the frozen signature fixes; nothing local runs clippy
+  (D93).
+- **Bug**: none.
+- **Follow-up**: `d2305fa`: the helpers take `&[EmojiChar]`, and
+  `emoji_runs` passes `text.as_slice()`; clippy clean in runs
+  50820264982 and 50821283405.
+- **Model**: `claude-opus-5-5`, in Claude Code, as the verus-prover.
+
+### 2026-12-21, emoji branch fails to resolve on gpui 0.3.0, conflict
+
+- **Check**: `cargo clippy -q -p kyubi-ui --all-targets` in the cloud
+  container, on a trial merge of `origin/master` at `fe4151a` into the
+  emoji branch, before landing.
+- **Change under test**: D133's shell in `kyubi-ui`, which asked for
+  `unicode-properties` `^0.1.5`.
+- **What failed**: dependency resolution: `gpui_platform_web` 0.3.0,
+  which D137 brought in through `gpui_platform`, requires
+  `unicode-properties = "=0.1.3"`.
+- **Cause**: two branches changed the dependency graph at once; the
+  merge of the lockfile was clean as text and wrong as a graph, and
+  `land.py` merges without resolving.
+- **Bug**: none.
+- **Follow-up**: the workspace asks for `0.1.3` (same API, Unicode
+  16.0.0); `docs/dependencies.md` and §50's inputs say why. Clippy and
+  `kyubi-ui`'s emoji tests clean afterwards.
+
 ### 2026-12-21, the end-to-end test of SAS with a peer device timed out once, unknown
 
 - **Check**: the end-to-end test

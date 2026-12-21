@@ -1195,7 +1195,7 @@ impl Workspace {
                                     .truncate()
                                     .text_color(colour)
                                     .child(head_line::on_baseline(
-                                        StyledText::new(name),
+                                        crate::emoji::text(name),
                                         baseline,
                                         move || format!("row-{p}-{key}-name"),
                                     ))
@@ -1514,7 +1514,12 @@ impl Workspace {
                             .hover(|d| d.border_color(t.border))
                     }
                 })
-                .child(div().max_w(px(160.)).truncate().child(key.clone()))
+                .child(
+                    div()
+                        .max_w(px(160.))
+                        .truncate()
+                        .child(crate::emoji::reaction_key(key.clone())),
+                )
                 .child(div().font_family(MONO).child(n.to_string()))
         };
         Some(

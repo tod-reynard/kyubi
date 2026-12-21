@@ -1,0 +1,458 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Emoji drawn in an emoji face (D133).
+//!
+//! The bundled text face, Source Sans 3, has its own glyphs for some
+//! characters that are also emoji (`U+2764` among them) and ignores the
+//! variation selector `U+FE0F`, and GPUI takes another face only for a
+//! character the first one lacks. So this module finds the runs of a text
+//! that are emoji and gives them an emoji face by name, through GPUI's
+//! face overrides.
+//!
+//! Which clusters are emoji and which face each run takes is the core's
+//! answer (`kyubi_core::emoji`, component 50 of `docs/verification.md`).
+//! The shell supplies each character's code point, its `Emoji` and
+//! `Emoji_Presentation` properties from `unicode-properties`, and whether
+//! it starts a grapheme cluster from `unicode-segmentation` (EX-3: Unicode
+//! tables owned by a library), then turns the answer's runs, counted in
+//! characters, into byte ranges.
+
+use std::ops::Range;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+use gpui::{HighlightStyle, SharedString, StyledText};
+use kyubi_core::emoji::{EmojiChar, EmojiPlatform, EmojiSetting, Face, TextKind, emoji_runs};
+use kyubi_settings::groups::EmojiStyle;
+use unicode_properties::{EmojiStatus, UnicodeEmoji as _};
+use unicode_segmentation::UnicodeSegmentation as _;
+
+use crate::assets::{OPENMOJI, TWEMOJI};
+
+/// The family name of the platform's own emoji face.
+const SYSTEM: &str = if cfg!(windows) {
+    "Segoe UI Emoji"
+} else if cfg!(target_os = "macos") {
+    "Apple Color Emoji"
+} else {
+    "Noto Color Emoji"
+};
+
+/// `appearance.emoji` as of the window's last read of the settings: 0 for
+/// `system`, 1 for `twemoji`, 2 for `openmoji`. Text is drawn in many
+/// places that have no window at hand, and the setting has application
+/// scope, so one value serves them all.
+static STYLE: AtomicU8 = AtomicU8::new(0);
+
+/// Records `appearance.emoji`, which the next frame draws with.
+pub(crate) fn set_style(style: EmojiStyle) {
+    let value = match style {
+        EmojiStyle::System => 0,
+        EmojiStyle::Twemoji => 1,
+        EmojiStyle::OpenMoji => 2,
+    };
+    STYLE.store(value, Ordering::Relaxed);
+}
+
+/// `appearance.emoji` as last recorded.
+pub(crate) fn style() -> EmojiStyle {
+    match STYLE.load(Ordering::Relaxed) {
+        1 => EmojiStyle::Twemoji,
+        2 => EmojiStyle::OpenMoji,
+        _ => EmojiStyle::System,
+    }
+}
+
+/// The two facts of this platform the core's choice of face takes. A
+/// bundled COLRv0 face was drawn in colour on Windows only with gpui-pre
+/// 0.3.14; gpui 0.3.0 reads colour tables everywhere, which is untried
+/// (`TODO.md`, "Draw the bundled emoji faces in colour on macOS and
+/// Linux"). Segoe UI Emoji is the platform face without country flags
+/// (D133).
+pub(crate) fn platform() -> EmojiPlatform {
+    EmojiPlatform {
+        bundled_colour: cfg!(windows),
+        system_flags: !cfg!(windows),
+    }
+}
+
+/// The setting as the core takes it.
+fn setting(style: EmojiStyle) -> EmojiSetting {
+    match style {
+        EmojiStyle::System => EmojiSetting::System,
+        EmojiStyle::Twemoji => EmojiSetting::Twemoji,
+        EmojiStyle::OpenMoji => EmojiSetting::OpenMoji,
+    }
+}
+
+/// The family a face is drawn in; none for text, which keeps its face.
+fn family(face: Face) -> Option<&'static str> {
+    match face {
+        Face::Text => None,
+        Face::System => Some(SYSTEM),
+        Face::Twemoji => Some(TWEMOJI),
+        Face::OpenMoji => Some(OPENMOJI),
+    }
+}
+
+/// Whether a character has `Emoji_Presentation=Yes`.
+fn has_emoji_presentation(c: char) -> bool {
+    matches!(
+        c.emoji_status(),
+        EmojiStatus::EmojiPresentation
+            | EmojiStatus::EmojiPresentationAndModifierBase
+            | EmojiStatus::EmojiPresentationAndEmojiComponent
+            | EmojiStatus::EmojiPresentationAndModifierAndEmojiComponent
+    )
+}
+
+/// `text`'s characters as the core takes them: each with its code point,
+/// its `Emoji` and `Emoji_Presentation` properties, and whether it starts
+/// an extended grapheme cluster.
+pub(crate) fn chars(text: &str) -> Vec<EmojiChar> {
+    text.graphemes(true)
+        .flat_map(|cluster| {
+            cluster.chars().enumerate().map(|(at, c)| EmojiChar {
+                code: u32::from(c),
+                emoji: c.is_emoji_char(),
+                presentation: has_emoji_presentation(c),
+                starts_cluster: at == 0,
+            })
+        })
+        .collect()
+}
+
+/// The byte ranges of `text`, read as `kind`, to draw in an emoji face,
+/// each with the face's family, in order and apart, under `style` on
+/// `platform`.
+pub(crate) fn overrides_with(
+    text: &str,
+    kind: TextKind,
+    style: EmojiStyle,
+    platform: EmojiPlatform,
+) -> Vec<(Range<usize>, SharedString)> {
+    // Every ASCII character is text: an ASCII digit, `#` or `*` is emoji
+    // only with `U+FE0F` or `U+20E3` after it, and EP-8's reaction-key rule
+    // leaves out codes below `0x80` (EP-4's ASCII clause holds for both
+    // kinds).
+    if text.is_ascii() {
+        return Vec::new();
+    }
+    let runs = emoji_runs(&chars(text), kind, setting(style), platform);
+    // The byte offset of each character, and the text's end.
+    let bounds: Vec<usize> = text
+        .char_indices()
+        .map(|(at, _)| at)
+        .chain(std::iter::once(text.len()))
+        .collect();
+    let last = bounds.len().saturating_sub(1);
+    let mut out: Vec<(Range<usize>, SharedString)> = Vec::new();
+    let mut from = 0usize;
+    for run in runs {
+        let to = from.saturating_add(run.chars).min(last);
+        if let (Some(family), Some(&start), Some(&end)) =
+            (family(run.face), bounds.get(from), bounds.get(to))
+            && start < end
+        {
+            match out.last_mut() {
+                Some((range, kept)) if range.end == start && kept.as_str() == family => {
+                    range.end = end;
+                }
+                _ => out.push((start..end, SharedString::new_static(family))),
+            }
+        }
+        from = to;
+    }
+    out
+}
+
+/// The byte ranges of `text`, read as `kind`, to draw in an emoji face,
+/// under the recorded setting on this platform.
+pub(crate) fn overrides(text: &str, kind: TextKind) -> Vec<(Range<usize>, SharedString)> {
+    overrides_with(text, kind, style(), platform())
+}
+
+/// `base` face overrides with `emoji` ones laid over them: inside an emoji
+/// range the emoji face wins, and what is left of a base range outside
+/// every emoji range keeps its face. Both lists are in order and apart;
+/// so is the answer, as GPUI's overrides need.
+pub(crate) fn merge(
+    base: &[(Range<usize>, SharedString)],
+    emoji: &[(Range<usize>, SharedString)],
+) -> Vec<(Range<usize>, SharedString)> {
+    let mut out: Vec<(Range<usize>, SharedString)> = emoji.to_vec();
+    for (range, family) in base {
+        let mut at = range.start;
+        for (cut, _) in emoji
+            .iter()
+            .filter(|(cut, _)| cut.start < range.end && range.start < cut.end)
+        {
+            if at < cut.start {
+                out.push((at..cut.start, family.clone()));
+            }
+            at = at.max(cut.end);
+        }
+        if at < range.end {
+            out.push((at..range.end, family.clone()));
+        }
+    }
+    out.sort_by_key(|(range, _)| range.start);
+    out
+}
+
+/// `highlights` cut wherever a highlight or an override starts or ends, so
+/// that every run GPUI makes of them lies wholly inside or outside each
+/// override, which its overrides need: a run is given an override's face
+/// only when the run lies within it. Parts no highlight covers are given
+/// the default style. The highlights are in order and apart.
+pub(crate) fn partition(
+    len: usize,
+    highlights: &[(Range<usize>, HighlightStyle)],
+    overrides: &[(Range<usize>, SharedString)],
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let mut cuts: Vec<usize> = highlights
+        .iter()
+        .map(|(range, _)| range)
+        .chain(overrides.iter().map(|(range, _)| range))
+        .flat_map(|range| [range.start, range.end])
+        .chain([0, len])
+        .filter(|at| *at <= len)
+        .collect();
+    cuts.sort_unstable();
+    cuts.dedup();
+    cuts.windows(2)
+        .filter_map(|pair| {
+            let part = pair.first().copied()?..pair.get(1).copied()?;
+            let style = highlights
+                .iter()
+                .find(|(range, _)| range.start <= part.start && part.end <= range.end)
+                .map_or_else(HighlightStyle::default, |(_, style)| *style);
+            Some((part, style))
+        })
+        .collect()
+}
+
+/// `text` with `highlights` and face `overrides`, its emoji drawn in the
+/// emoji face the setting chooses (D133). Without emoji it is the text as
+/// GPUI would draw it from the highlights and overrides alone.
+pub(crate) fn styled(
+    text: SharedString,
+    highlights: Vec<(Range<usize>, HighlightStyle)>,
+    overrides: Vec<(Range<usize>, SharedString)>,
+) -> StyledText {
+    styled_as(text, TextKind::Prose, highlights, overrides)
+}
+
+/// [`styled`] for a text read as `kind`.
+fn styled_as(
+    text: SharedString,
+    kind: TextKind,
+    highlights: Vec<(Range<usize>, HighlightStyle)>,
+    overrides: Vec<(Range<usize>, SharedString)>,
+) -> StyledText {
+    let emoji = self::overrides(&text, kind);
+    if emoji.is_empty() {
+        let styled = StyledText::new(text).with_highlights(highlights);
+        return if overrides.is_empty() {
+            styled
+        } else {
+            styled.with_font_family_overrides(overrides)
+        };
+    }
+    let overrides = merge(&overrides, &emoji);
+    let highlights = partition(text.len(), &highlights, &overrides);
+    StyledText::new(text)
+        .with_highlights(highlights)
+        .with_font_family_overrides(overrides)
+}
+
+/// `text` as it is, its emoji drawn in the emoji face the setting chooses.
+pub(crate) fn text(text: impl Into<SharedString>) -> StyledText {
+    styled(text.into(), Vec::new(), Vec::new())
+}
+
+/// A reaction key, its emoji drawn in the emoji face the setting chooses.
+/// A cluster led by an `Emoji=Yes` character outside ASCII is emoji even
+/// without `U+FE0F` (D133's reaction keys, Q411, EP-8).
+pub(crate) fn reaction_key(key: impl Into<SharedString>) -> StyledText {
+    styled_as(key.into(), TextKind::ReactionKey, Vec::new(), Vec::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{FontWeight, HighlightStyle, SharedString};
+    use kyubi_core::emoji::{EmojiPlatform, TextKind};
+    use kyubi_settings::groups::EmojiStyle;
+
+    use super::{chars, merge, overrides_with, partition};
+
+    const WINDOWS: EmojiPlatform = EmojiPlatform {
+        bundled_colour: true,
+        system_flags: false,
+    };
+    const ELSEWHERE: EmojiPlatform = EmojiPlatform {
+        bundled_colour: false,
+        system_flags: true,
+    };
+
+    fn ranges(
+        text: &str,
+        style: EmojiStyle,
+        platform: EmojiPlatform,
+    ) -> Vec<(usize, usize, String)> {
+        overrides_with(text, TextKind::Prose, style, platform)
+            .into_iter()
+            .map(|(range, family)| (range.start, range.end, family.to_string()))
+            .collect()
+    }
+
+    fn none() -> Vec<(usize, usize, String)> {
+        Vec::new()
+    }
+
+    fn system() -> String {
+        super::SYSTEM.to_owned()
+    }
+
+    /// The shell's facts: the heart with its selector is one cluster of two
+    /// characters, the first `Emoji=Yes` without `Emoji_Presentation`.
+    #[test]
+    fn the_facts_of_a_heart_and_a_flag() {
+        let heart = chars("\u{2764}\u{fe0f}");
+        assert_eq!(heart.len(), 2);
+        assert_eq!(
+            heart
+                .first()
+                .map(|c| (c.code, c.emoji, c.presentation, c.starts_cluster)),
+            Some((0x2764, true, false, true))
+        );
+        assert_eq!(
+            heart.get(1).map(|c| (c.code, c.starts_cluster)),
+            Some((0xfe0f, false))
+        );
+        let flag = chars("\u{1f1ef}\u{1f1f5} ok");
+        assert_eq!(
+            flag.iter().map(|c| c.starts_cluster).collect::<Vec<_>>(),
+            [true, false, true, true, true]
+        );
+        assert!(flag.first().is_some_and(|c| c.emoji && c.presentation));
+        assert!(chars("a").first().is_some_and(|c| !c.emoji));
+    }
+
+    // The tests below call the core's `emoji_runs` and wait on its proof
+    // (component 50): until then its body is the frozen spec's stub.
+
+    /// D133: "I ❤️ you" draws the heart and its selector in the emoji face.
+    #[test]
+    fn a_heart_with_its_selector_is_emoji() {
+        assert_eq!(
+            ranges("I \u{2764}\u{fe0f} you", EmojiStyle::System, ELSEWHERE),
+            [(2, 8, system())]
+        );
+        assert_eq!(
+            ranges("I \u{2764}\u{fe0f} you", EmojiStyle::Twemoji, WINDOWS),
+            [(2, 8, "Twemoji".to_owned())]
+        );
+        assert_eq!(
+            ranges("I \u{2764}\u{fe0f} you", EmojiStyle::OpenMoji, WINDOWS),
+            [(2, 8, "OpenMoji".to_owned())]
+        );
+        // Where no bundled face is drawn in colour, the setting draws as
+        // `system`.
+        assert_eq!(
+            ranges("I \u{2764}\u{fe0f} you", EmojiStyle::Twemoji, ELSEWHERE),
+            [(2, 8, system())]
+        );
+    }
+
+    /// D133: a bare heart has text presentation and keeps the text face.
+    #[test]
+    fn a_bare_heart_is_text() {
+        assert_eq!(ranges("\u{2764}", EmojiStyle::System, WINDOWS), none());
+        assert_eq!(ranges("\u{2764}", EmojiStyle::Twemoji, WINDOWS), none());
+    }
+
+    /// D133's reaction keys (Q411, answered 2026-12-21): a bare heart as a
+    /// key is emoji, while `1` as a key and a heart with `U+FE0E` stay text.
+    #[test]
+    fn a_bare_heart_as_a_reaction_key_is_emoji() {
+        let key = |text: &str| -> Vec<(usize, usize, String)> {
+            overrides_with(text, TextKind::ReactionKey, EmojiStyle::System, WINDOWS)
+                .into_iter()
+                .map(|(range, family)| (range.start, range.end, family.to_string()))
+                .collect()
+        };
+        assert_eq!(key("\u{2764}"), [(0, 3, system())]);
+        assert_eq!(key("1"), none());
+        assert_eq!(key("\u{2764}\u{fe0e}"), none());
+    }
+
+    /// D133: a flag under `system` is drawn in Twemoji where the platform's
+    /// face has none, and in the platform's face where it has them.
+    #[test]
+    fn a_flag_takes_twemoji_where_the_platform_has_none() {
+        assert_eq!(
+            ranges("\u{1f1ef}\u{1f1f5} ok", EmojiStyle::System, WINDOWS),
+            [(0, 8, "Twemoji".to_owned())]
+        );
+        assert_eq!(
+            ranges("\u{1f1ef}\u{1f1f5} ok", EmojiStyle::System, ELSEWHERE),
+            [(0, 8, system())]
+        );
+        assert_eq!(
+            ranges("\u{1f1ef}\u{1f1f5} ok", EmojiStyle::OpenMoji, WINDOWS),
+            [(0, 8, "OpenMoji".to_owned())]
+        );
+    }
+
+    /// Plain text, ASCII or not, has no override.
+    #[test]
+    fn plain_text_has_none() {
+        assert_eq!(ranges("hello", EmojiStyle::Twemoji, WINDOWS), none());
+        assert_eq!(
+            ranges("r\u{e9}sum\u{e9} \u{43e}", EmojiStyle::Twemoji, WINDOWS),
+            none()
+        );
+        assert_eq!(ranges("1 # *", EmojiStyle::Twemoji, WINDOWS), none());
+    }
+
+    /// A code span's face gives way to the emoji inside it, and keeps the
+    /// rest of its range on both sides.
+    #[test]
+    fn an_emoji_inside_a_code_span_takes_the_emoji_face() {
+        let mono = SharedString::new_static("Source Code Pro");
+        let emoji = SharedString::new_static("Twemoji");
+        let merged = merge(&[(0..10, mono.clone())], &[(4..8, emoji.clone())]);
+        assert_eq!(merged, [(0..4, mono.clone()), (4..8, emoji), (8..10, mono)]);
+    }
+
+    /// Ranges apart from each other pass through merged, in order.
+    #[test]
+    fn ranges_apart_pass_through_in_order() {
+        let mono = SharedString::new_static("Source Code Pro");
+        let emoji = SharedString::new_static("Twemoji");
+        let merged = merge(&[(10..12, mono.clone())], &[(0..4, emoji.clone())]);
+        assert_eq!(merged, [(0..4, emoji), (10..12, mono)]);
+    }
+
+    /// The highlights are cut at each override's edges, keep their styles
+    /// inside, and the parts between them take the default style.
+    #[test]
+    fn highlights_are_cut_at_the_overrides() {
+        let bold = HighlightStyle {
+            font_weight: Some(FontWeight::BOLD),
+            ..HighlightStyle::default()
+        };
+        let emoji = SharedString::new_static("Twemoji");
+        let parts = partition(12, &[(0..8, bold)], &[(2..6, emoji)]);
+        assert_eq!(
+            parts,
+            [
+                (0..2, bold),
+                (2..6, bold),
+                (6..8, bold),
+                (8..12, HighlightStyle::default()),
+            ]
+        );
+    }
+}

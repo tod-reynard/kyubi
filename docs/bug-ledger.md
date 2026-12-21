@@ -79,6 +79,7 @@ found is answered under I or V, which would have come before it.
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background | 2: B56, B71 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace") |
 | G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths | 4: B82, B83, B85, B86 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
 | U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 1: B88 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
+| V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one; a sequence with text presentation is drawn in the text face | 1: B89 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
 
 ## Entries
 
@@ -2330,6 +2331,35 @@ found is answered under I or V, which would have come before it.
   the identifier out; it names each escaped character by its escape and
   its Unicode name, and every character it draws from the identifier is
   printable ASCII.
+
+### B89. 2026-12-21, a heart sent with its emoji selector is drawn as a monochrome symbol
+
+- **Found by**: the owner using the app on Windows: a heart reaction
+  drew as a black text heart while other emoji were in colour.
+- **Where**: `kyubi-ui`'s text drawing (message bodies, reaction keys,
+  the reaction picker, names), unverified shell, and the bundled text
+  face.
+- **What goes wrong**: kyubi sends and receives the heart as
+  `U+2764 U+FE0F`. Source Sans 3, the bundled text face (D91, D97), has
+  its own glyph for `U+2764` and ignores the variation selector, and
+  GPUI changes face only for a character the face lacks, so the heart is
+  drawn from Source Sans 3. `☺`, `✔`, `‼`, `⁉`, `™`, `©`, `®`, `▶` and
+  `↔` with `U+FE0F` are drawn the same way. On every system, not only
+  Windows.
+- **Since**: the bundled text face (D91, 2026-12-16).
+- **Would have caught it first**: Unicode's emoji test list drawn
+  through each text site with each emoji setting on each OS, judged by
+  Unicode's presentation rules read from the shaped glyphs
+  ([V](#checks-the-entries-call-for)): the heart with `U+FE0F` would be
+  the first of the list's sequences drawn from a monochrome glyph. The
+  check does not exist.
+- **Regression test**:
+  `emoji::tests::a_heart_with_its_selector_is_emoji` in `kyubi-ui`, and
+  the core's component 50
+  ([verification.md](verification.md#50-emoji-presentation)).
+- **Fixed by**: D133's commits: the core splits text into emoji and text
+  runs by Unicode's rules, and the shell draws emoji runs in an emoji
+  face by name.
 
 ### B90. 2026-12-21, the line breaks between a formatted body's tags draw as empty lines
 

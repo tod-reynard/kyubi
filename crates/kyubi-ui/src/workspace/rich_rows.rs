@@ -44,8 +44,8 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Bounds, Context, FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveText,
-    IntoElement, ParentElement, Pixels, Rgba, Role, SharedString, StrikethroughStyle, StyledText,
-    TextLayout, UnderlineStyle, Window, canvas, div, fill, point, prelude::*, px,
+    IntoElement, ParentElement, Pixels, Rgba, Role, SharedString, StrikethroughStyle, TextLayout,
+    UnderlineStyle, Window, canvas, div, fill, point, prelude::*, px,
 };
 use kyubi_core::egress::{LinkAction, link_action_for};
 use kyubi_core::ids::{MatrixUri, UriKind};
@@ -1252,15 +1252,16 @@ impl Workspace {
                 }
                 (r.clone(), style)
             });
-            let styled = StyledText::new(SharedString::from(block.text.clone()))
-                .with_highlights(under_syntax(message_styles, &block.syntax, t));
-            let styled = styled.with_font_family_overrides(
-                block
-                    .styles
-                    .iter()
-                    .filter(|(_, s)| s.code)
-                    .map(|(r, _)| (r.clone(), SharedString::from(crate::assets::MONO))),
-            );
+            let highlights = under_syntax(message_styles, &block.syntax, t);
+            let code: Vec<(Range<usize>, SharedString)> = block
+                .styles
+                .iter()
+                .filter(|(_, s)| s.code)
+                .map(|(r, _)| (r.clone(), SharedString::from(crate::assets::MONO)))
+                .collect();
+            // Emoji take the emoji face, inside a code span too (D133).
+            let styled =
+                crate::emoji::styled(SharedString::from(block.text.clone()), highlights, code);
             // The pills are painted under the text, at the places its
             // layout gives once it is placed. One in a masked spoiler would
             // show through the mask that something is there.

@@ -59,8 +59,10 @@ server name, so that a look-alike shows as one, while display names and
 room names stay in the text face
 ([D123](architecture.md#decision-records)). Both are in the binary
 ([dependencies.md](dependencies.md#bundled-fonts)), so kyubi looks the
-same on every system. Panels are square with 1 px dividers; controls
-have a radius of 5, accounts' avatars 7, overlays 8.
+same on every system. Emoji are drawn in an emoji face, the system's or
+the bundled Twemoji or OpenMoji as `appearance.emoji` says
+([D133](architecture.md#decision-records)). Panels are square with 1 px
+dividers; controls have a radius of 5, accounts' avatars 7, overlays 8.
 
 ### Window
 

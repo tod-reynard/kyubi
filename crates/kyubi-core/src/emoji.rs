@@ -9,7 +9,7 @@
 //! one [`EmojiChar`] per character, and whether the text is a reaction key.
 //! [`emoji_runs`] decides, cluster by cluster, whether it is drawn as emoji or
 //! as text by Unicode's presentation rule (UTS #51) as D133 states it, with
-//! D133's proposed rule for reaction keys (Q411), which face each emoji
+//! D133's rule for reaction keys (Q411, answered 2026-12-21), which face each emoji
 //! cluster takes from
 //! the `appearance.emoji` setting and two facts of the platform, and merges
 //! consecutive clusters of one face into [`Run`]s of characters. The shell
@@ -291,6 +291,217 @@ pub open spec fn spec_platform(bundled_colour: bool, system_flags: bool) -> Emoj
     EmojiPlatform { bundled_colour, system_flags }
 }
 
+// What follows up to `emoji_runs` is the proof's own: private specification
+// functions, and the exec helpers `emoji_runs` is built from, each proved
+// against the specification function it computes.
+// EP-4. Whether every character is ASCII without `Emoji_Presentation`, as the
+// premise of the contract's clause on ASCII text writes it.
+spec fn spec_ascii(text: Seq<EmojiChar>) -> bool {
+    forall|k: int| 0 <= k < text.len() ==> (#[trigger] text[k]).code < 0x80 && !text[k].presentation
+}
+
+// EP-8. Whether every character is ASCII or lacks `Emoji`, as the premise of
+// the third clause of `lemma_ep8_a_key_only_adds_emoji` writes it.
+spec fn spec_no_key_emoji(text: Seq<EmojiChar>) -> bool {
+    forall|k: int| 0 <= k < text.len() ==> (#[trigger] text[k]).code < 0x80 || !text[k].emoji
+}
+
+// The face of a text that is a single cluster.
+spec fn spec_one_face(
+    text: Seq<EmojiChar>,
+    kind: TextKind,
+    setting: EmojiSetting,
+    platform: EmojiPlatform,
+) -> Face {
+    spec_face(
+        setting,
+        platform,
+        spec_is_emoji(text, 0, text.len() as int, kind),
+        spec_is_flag(text, 0, text.len() as int),
+    )
+}
+
+// The loop of `emoji_runs` once its runs reach place `i`: `i` is the text's
+// end or a cluster start, and the runs spell out the faces of the places
+// before `i` and keep EP-1, EP-2, EP-3's clause on run starts and the clause
+// on ASCII text.
+#[verifier::opaque]
+spec fn spec_runs_ok(
+    text: Seq<EmojiChar>,
+    kind: TextKind,
+    setting: EmojiSetting,
+    platform: EmojiPlatform,
+    runs: Seq<Run>,
+    i: int,
+) -> bool {
+    &&& 0 <= i <= text.len()
+    &&& i < text.len() ==> spec_starts(text, i)
+    &&& spec_expand(runs) == spec_char_faces(text, kind, setting, platform).take(i)
+    &&& spec_total(runs) == i
+    &&& (runs.len() == 0 <==> i == 0)
+    &&& forall|r: int| 0 <= r < runs.len() ==> (#[trigger] runs[r]).chars >= 1
+    &&& forall|r: int, q: int|
+        #![trigger runs[r], runs[q]]
+        0 <= r && q == r + 1 && q < runs.len() ==> runs[r].face != runs[q].face
+    &&& forall|r: int|
+        #![trigger spec_total(runs.take(r))]
+        0 < r < runs.len() ==> {
+            &&& 0 < spec_total(runs.take(r)) < i
+            &&& text[spec_total(runs.take(r)) as int].starts_cluster
+        }
+    &&& spec_ascii(text) ==> forall|r: int|
+        0 <= r < runs.len() ==> (#[trigger] runs[r]).face == Face::Text
+}
+
+// Whether `code` lies from `low` to `high`, both included.
+fn in_range(code: u32, low: u32, high: u32) -> (r: bool)
+    ensures
+        r == (low <= code <= high),
+{
+    if code < low {
+        false
+    } else {
+        code <= high
+    }
+}
+
+// EP-4. `spec_mark`.
+fn is_mark(code: u32) -> (r: bool)
+    ensures
+        r == spec_mark(code),
+{
+    let modifier = in_range(code, 0x1F3FB, 0x1F3FF);
+    let tag = in_range(code, 0xE0020, 0xE007F);
+    code == 0x20E3 || modifier || code == 0x200D || tag
+}
+
+// EP-4. `spec_holds_mark` over the places `from` to `end - 1`.
+fn holds_mark(text: &[EmojiChar], from: usize, end: usize) -> (r: bool)
+    requires
+        from <= end <= text@.len(),
+    ensures
+        r == spec_holds_mark(text@, from as int, end as int),
+{
+    let mut j = from;
+    while j < end
+        invariant
+            from <= j <= end <= text@.len(),
+            spec_holds_mark(text@, from as int, end as int) == spec_holds_mark(
+                text@,
+                j as int,
+                end as int,
+            ),
+        decreases end - j,
+    {
+        if is_mark(text[j].code) {
+            return true;
+        }
+        j += 1;
+    }
+    false
+}
+
+// EP-3. The end of the cluster that starts at `s`: `spec_cluster_end`.
+fn cluster_end(text: &[EmojiChar], s: usize) -> (e: usize)
+    requires
+        s < text@.len(),
+    ensures
+        e == spec_cluster_end(text@, s as int),
+        s < e <= text@.len(),
+{
+    let mut j = s + 1;
+    while j < text.len() && !text[j].starts_cluster
+        invariant
+            s < j <= text@.len(),
+            spec_next_start(text@, j as int) == spec_next_start(text@, s as int + 1),
+        decreases text@.len() - j,
+    {
+        j += 1;
+    }
+    j
+}
+
+// EP-4, EP-8. `spec_is_emoji` for the cluster from `s` to `e - 1`.
+fn cluster_is_emoji(text: &[EmojiChar], s: usize, e: usize, kind: TextKind) -> (r: bool)
+    requires
+        s < e <= text@.len(),
+    ensures
+        r == spec_is_emoji(text@, s as int, e as int, kind),
+{
+    let first = text[s];
+    let second_text = s + 1 < e && text[s + 1].code == 0xFE0E;
+    let second_emoji = s + 1 < e && text[s + 1].code == 0xFE0F;
+    let mark = holds_mark(text, s + 1, e);
+    let key = matches!(kind, TextKind::ReactionKey) && first.code >= 0x80;
+    first.emoji && !second_text && (first.presentation || second_emoji || mark || key)
+}
+
+// EP-6. `spec_is_flag` for the cluster from `s` to `e - 1`.
+fn cluster_is_flag(text: &[EmojiChar], s: usize, e: usize) -> (r: bool)
+    requires
+        s < e <= text@.len(),
+    ensures
+        r == spec_is_flag(text@, s as int, e as int),
+{
+    if s + 1 < e {
+        let first = text[s].code;
+        let second = text[s + 1].code;
+        let first_regional = in_range(first, 0x1F1E6, 0x1F1FF);
+        let second_regional = in_range(second, 0x1F1E6, 0x1F1FF);
+        let second_tag = in_range(second, 0xE0020, 0xE007F);
+        (first_regional && second_regional) || (first == 0x1F3F4 && second_tag)
+    } else {
+        false
+    }
+}
+
+// EP-5, EP-6. `spec_face`.
+fn face_of(setting: EmojiSetting, platform: EmojiPlatform, emoji: bool, flag: bool) -> (face: Face)
+    ensures
+        face == spec_face(setting, platform, emoji, flag),
+{
+    if emoji {
+        match setting {
+            EmojiSetting::System => {
+                if flag && !platform.system_flags && platform.bundled_colour {
+                    Face::Twemoji
+                } else {
+                    Face::System
+                }
+            },
+            EmojiSetting::Twemoji => {
+                if platform.bundled_colour {
+                    Face::Twemoji
+                } else {
+                    Face::System
+                }
+            },
+            EmojiSetting::OpenMoji => {
+                if platform.bundled_colour {
+                    Face::OpenMoji
+                } else {
+                    Face::System
+                }
+            },
+        }
+    } else {
+        Face::Text
+    }
+}
+
+// Whether two faces are the same.
+fn same_face(a: Face, b: Face) -> (r: bool)
+    ensures
+        r == (a == b),
+{
+    match a {
+        Face::Text => matches!(b, Face::Text),
+        Face::System => matches!(b, Face::System),
+        Face::Twemoji => matches!(b, Face::Twemoji),
+        Face::OpenMoji => matches!(b, Face::OpenMoji),
+    }
+}
+
 /// Splits a text into the runs it is drawn in (D133).
 ///
 /// - EP-1: every run holds at least one character, and the runs hold the
@@ -312,7 +523,7 @@ pub open spec fn spec_platform(bundled_colour: bool, system_flags: bool) -> Emoj
 /// - EP-7: no precondition, no panic, for any codes and flags.
 /// - EP-8: in a reaction key, a cluster whose first character has
 ///   `Emoji=Yes` and is not ASCII, and whose second is not `U+FE0E`, is emoji
-///   (D133's proposed rule, pending Q411); in prose it follows EP-4 alone.
+///   (D133's rule, the owner's answer to Q411); in prose it follows EP-4 alone.
 pub fn emoji_runs(
     text: &Vec<EmojiChar>,
     kind: TextKind,
@@ -455,13 +666,836 @@ pub fn emoji_runs(
                 }
             }),
 {
-    // A stub (D71): the verus-prover writes the body. It gives no runs, which
-    // EP-1 refuses for any text but the empty one.
-    let _ = text;
-    let _ = kind;
-    let _ = setting;
-    let _ = platform;
-    Vec::new()
+    // One pass over the clusters: each cluster's face is computed from its
+    // characters, and added to the last run when that run has the same face,
+    // or as a new run otherwise.
+    let chars = text.as_slice();
+    let n = chars.len();
+    let mut runs: Vec<Run> = Vec::new();
+    let mut i: usize = 0;
+    proof {
+        lemma_runs_begin(text@, kind, setting, platform);
+    }
+    while i < n
+        invariant
+            n == text@.len(),
+            chars@ == text@,
+            i <= n,
+            spec_runs_ok(text@, kind, setting, platform, runs@, i as int),
+        decreases n - i,
+    {
+        let e = cluster_end(chars, i);
+        let emoji = cluster_is_emoji(chars, i, e, kind);
+        let flag = cluster_is_flag(chars, i, e);
+        let face = face_of(setting, platform, emoji, flag);
+        let len = runs.len();
+        if len > 0 && same_face(runs[len - 1].face, face) {
+            let last = runs[len - 1];
+            proof {
+                lemma_runs_last(text@, kind, setting, platform, runs@, i as int);
+            }
+            let grown = Run { chars: last.chars + (e - i), face };
+            proof {
+                lemma_runs_grow(text@, kind, setting, platform, runs@, i as int, grown);
+            }
+            runs.set(len - 1, grown);
+        } else {
+            let fresh = Run { chars: e - i, face };
+            proof {
+                lemma_runs_push(text@, kind, setting, platform, runs@, i as int, fresh);
+            }
+            runs.push(fresh);
+        }
+        i = e;
+    }
+    proof {
+        lemma_runs_end(text@, kind, setting, platform, runs@);
+        lemma_faces_follow(text@, kind, setting, platform, spec_expand(runs@));
+        lemma_faces_emoji_rule(text@, kind, setting, platform, spec_expand(runs@));
+        lemma_faces_made_emoji(text@, kind, setting, platform, spec_expand(runs@));
+        lemma_faces_ep5(text@, kind, setting, platform, spec_expand(runs@));
+        lemma_faces_flags(text@, kind, setting, platform, spec_expand(runs@));
+    }
+    runs
+}
+
+// The proof's lemmas follow, up to the property lemmas.
+// EP-3. The cluster that holds place `k` starts at or before it, at a start.
+proof fn lemma_cluster_start_bounds(text: Seq<EmojiChar>, k: int)
+    requires
+        0 <= k,
+    ensures
+        0 <= spec_cluster_start(text, k) <= k,
+        spec_starts(text, spec_cluster_start(text, k)),
+    decreases k,
+{
+    if k > 0 && !spec_starts(text, k) {
+        lemma_cluster_start_bounds(text, k - 1);
+    }
+}
+
+// EP-3. The next start at or after `j` lies from `j` to the text's end, no
+// place before it is a start, and it is a start unless it is the end.
+proof fn lemma_next_start(text: Seq<EmojiChar>, j: int)
+    requires
+        0 <= j <= text.len(),
+    ensures
+        j <= spec_next_start(text, j) <= text.len(),
+        forall|m: int| j <= m < spec_next_start(text, j) ==> !(#[trigger] spec_starts(text, m)),
+        spec_next_start(text, j) < text.len() ==> spec_starts(text, spec_next_start(text, j)),
+    decreases text.len() - j,
+{
+    if j < text.len() && !spec_starts(text, j) {
+        lemma_next_start(text, j + 1);
+    }
+}
+
+// EP-3. A place of the cluster that starts at `s` has its cluster start there.
+proof fn lemma_cluster_start_in(text: Seq<EmojiChar>, s: int, k: int)
+    requires
+        0 <= s <= k < text.len(),
+        spec_starts(text, s),
+        k < spec_next_start(text, s + 1),
+    ensures
+        spec_cluster_start(text, k) == s,
+    decreases k - s,
+{
+    if k > s {
+        lemma_next_start(text, s + 1);
+        assert(!spec_starts(text, k));
+        lemma_cluster_start_in(text, s, k - 1);
+    }
+}
+
+// EP-4. A mark at a place from `j` to `e - 1` makes `spec_holds_mark` true.
+proof fn lemma_mark_found(text: Seq<EmojiChar>, j: int, e: int, m: int)
+    requires
+        j <= m < e,
+        spec_mark(text[m].code),
+    ensures
+        spec_holds_mark(text, j, e),
+    decreases m - j,
+{
+    if j < m {
+        lemma_mark_found(text, j + 1, e, m);
+    }
+}
+
+// EP-4. Where `spec_holds_mark` is true, a place from `j` to `e - 1` holds a
+// mark.
+proof fn lemma_mark_witness(text: Seq<EmojiChar>, j: int, e: int) -> (m: int)
+    requires
+        spec_holds_mark(text, j, e),
+    ensures
+        j <= m < e,
+        spec_mark(text[m].code),
+    decreases e - j,
+{
+    if spec_mark(text[j].code) {
+        j
+    } else {
+        lemma_mark_witness(text, j + 1, e)
+    }
+}
+
+// EP-3. `spec_holds_mark` reads only the places it is given: over the places
+// of another text that hold the same characters, it answers the same.
+proof fn lemma_holds_mark_shift(
+    x: Seq<EmojiChar>,
+    y: Seq<EmojiChar>,
+    j: int,
+    e: int,
+    j2: int,
+    e2: int,
+)
+    requires
+        e2 - j2 == e - j,
+        forall|m: int| j <= m < e ==> #[trigger] x[m] == y[m - j + j2],
+    ensures
+        spec_holds_mark(x, j, e) == spec_holds_mark(y, j2, e2),
+    decreases e - j,
+{
+    if j < e {
+        assert(x[j] == y[j2]);
+        lemma_holds_mark_shift(x, y, j + 1, e, j2 + 1, e2);
+    }
+}
+
+// EP-3. Whether a cluster is emoji, and whether it is a flag, depends on its
+// own characters alone.
+proof fn lemma_cluster_shift(
+    x: Seq<EmojiChar>,
+    y: Seq<EmojiChar>,
+    s: int,
+    e: int,
+    s2: int,
+    e2: int,
+    kind: TextKind,
+)
+    requires
+        0 <= s < e,
+        e2 - s2 == e - s,
+        forall|m: int| s <= m < e ==> #[trigger] x[m] == y[m - s + s2],
+    ensures
+        spec_is_emoji(x, s, e, kind) == spec_is_emoji(y, s2, e2, kind),
+        spec_is_flag(x, s, e) == spec_is_flag(y, s2, e2),
+{
+    assert(x[s] == y[s2]);
+    if s + 1 < e {
+        assert(x[s + 1] == y[s2 + 1]);
+    }
+    lemma_holds_mark_shift(x, y, s + 1, e, s2 + 1, e2);
+}
+
+// EP-3. In `a + b`, cut where a cluster starts, a place of `a` has the cluster
+// start it has in `a`, and a place of `b` the one it has in `b`, moved by the
+// length of `a`.
+proof fn lemma_concat_cluster_start(a: Seq<EmojiChar>, b: Seq<EmojiChar>, k: int)
+    requires
+        b.len() == 0 || b[0].starts_cluster,
+        0 <= k < a.len() + b.len(),
+    ensures
+        k < a.len() ==> spec_cluster_start(a + b, k) == spec_cluster_start(a, k),
+        k >= a.len() ==> spec_cluster_start(a + b, k) == spec_cluster_start(b, k - a.len())
+            + a.len(),
+    decreases k,
+{
+    let t = a + b;
+    if k < a.len() {
+        assert(t[k] == a[k]);
+        if k > 0 && !spec_starts(a, k) {
+            lemma_concat_cluster_start(a, b, k - 1);
+        }
+    } else {
+        assert(t[k] == b[k - a.len()]);
+        if k > a.len() && !spec_starts(b, k - a.len()) {
+            lemma_concat_cluster_start(a, b, k - 1);
+            assert(spec_cluster_start(b, k - 1 - a.len()) == spec_cluster_start(
+                b,
+                k - a.len() - 1,
+            ));
+        }
+    }
+}
+
+// EP-3. The same for the next start: before the cut it is the one in `a`, and
+// from the cut on the one in `b`, moved by the length of `a`.
+proof fn lemma_concat_next_start(a: Seq<EmojiChar>, b: Seq<EmojiChar>, j: int)
+    requires
+        b.len() == 0 || b[0].starts_cluster,
+        0 <= j <= a.len() + b.len(),
+    ensures
+        j <= a.len() ==> spec_next_start(a + b, j) == spec_next_start(a, j),
+        j >= a.len() ==> spec_next_start(a + b, j) == spec_next_start(b, j - a.len()) + a.len(),
+    decreases a.len() + b.len() - j,
+{
+    let t = a + b;
+    if j < a.len() {
+        assert(t[j] == a[j]);
+        if !spec_starts(a, j) {
+            lemma_concat_next_start(a, b, j + 1);
+        }
+    } else if j < t.len() {
+        assert(t[j] == b[j - a.len()]);
+        if !spec_starts(b, j - a.len()) {
+            lemma_concat_next_start(a, b, j + 1);
+            assert(spec_next_start(b, j + 1 - a.len()) == spec_next_start(b, j - a.len() + 1));
+        }
+    }
+}
+
+// EP-3. A text that is one cluster has that cluster's face at every place.
+proof fn lemma_one_cluster(
+    t: Seq<EmojiChar>,
+    kind: TextKind,
+    setting: EmojiSetting,
+    platform: EmojiPlatform,
+)
+    requires
+        t.len() >= 1,
+        forall|m: int| 1 <= m < t.len() ==> !(#[trigger] t[m]).starts_cluster,
+    ensures
+        spec_char_faces(t, kind, setting, platform) =~= Seq::new(
+            t.len(),
+            |_k: int| spec_one_face(t, kind, setting, platform),
+        ),
+{
+    lemma_next_start(t, 1);
+    let e = spec_next_start(t, 1);
+    if e < t.len() {
+        assert(spec_starts(t, e));
+        assert(!t[e].starts_cluster);
+    }
+    assert(spec_cluster_end(t, 0) == t.len());
+    assert forall|k: int| 0 <= k < t.len() implies #[trigger] spec_cluster_start(t, k) == 0 by {
+        lemma_cluster_start_in(t, 0, k);
+    }
+}
+
+// EP-3. A text of two clusters is drawn as its two clusters, each in its face.
+proof fn lemma_two_clusters(
+    a: Seq<EmojiChar>,
+    b: Seq<EmojiChar>,
+    kind: TextKind,
+    setting: EmojiSetting,
+    platform: EmojiPlatform,
+)
+    requires
+        a.len() >= 1,
+        forall|m: int| 1 <= m < a.len() ==> !(#[trigger] a[m]).starts_cluster,
+        b.len() >= 1,
+        b[0].starts_cluster,
+        forall|m: int| 1 <= m < b.len() ==> !(#[trigger] b[m]).starts_cluster,
+    ensures
+        spec_char_faces(a + b, kind, setting, platform) =~= Seq::new(
+            a.len(),
+            |_k: int| spec_one_face(a, kind, setting, platform),
+        ) + Seq::new(b.len(), |_k: int| spec_one_face(b, kind, setting, platform)),
+{
+    lemma_ep3_clusters_are_drawn_apart(a, b, kind, setting, platform);
+    lemma_one_cluster(a, kind, setting, platform);
+    lemma_one_cluster(b, kind, setting, platform);
+}
+
+// EP-3, EP-4, EP-6. What the contract's literal clauses read of a cluster
+// that starts at `k`: its start, whether it has a second character, and where
+// its marks lie.
+proof fn lemma_start_facts(text: Seq<EmojiChar>)
+    ensures
+        forall|k: int|
+            #![trigger spec_cluster_start(text, k)]
+            0 <= k < text.len() && (k == 0 || text[k].starts_cluster) ==> {
+                &&& spec_cluster_start(text, k) == k
+                &&& k < spec_cluster_end(text, k) <= text.len()
+                &&& (k + 1 < spec_cluster_end(text, k)) == (k + 1 < text.len() && !text[k
+                    + 1].starts_cluster)
+                &&& (spec_holds_mark(text, k + 1, spec_cluster_end(text, k)) ==> exists|j: int|
+                    #![trigger text[j]]
+                    k < j < text.len() && (forall|m: int|
+                        k < m <= j ==> !(#[trigger] text[m]).starts_cluster) && (text[j].code
+                        == 0x20E3 || (0x1F3FB <= text[j].code <= 0x1F3FF) || text[j].code == 0x200D
+                        || (0xE0020 <= text[j].code <= 0xE007F)))
+            },
+{
+    assert forall|k: int|
+        #![trigger spec_cluster_start(text, k)]
+        0 <= k < text.len() && (k == 0 || text[k].starts_cluster) implies {
+        &&& spec_cluster_start(text, k) == k
+        &&& k < spec_cluster_end(text, k) <= text.len()
+        &&& (k + 1 < spec_cluster_end(text, k)) == (k + 1 < text.len() && !text[k
+            + 1].starts_cluster)
+        &&& (spec_holds_mark(text, k + 1, spec_cluster_end(text, k)) ==> exists|j: int|
+            #![trigger text[j]]
+            k < j < text.len() && (forall|m: int|
+                k < m <= j ==> !(#[trigger] text[m]).starts_cluster) && (text[j].code == 0x20E3 || (
+            0x1F3FB <= text[j].code <= 0x1F3FF) || text[j].code == 0x200D || (0xE0020
+                <= text[j].code <= 0xE007F)))
+    } by {
+        let e = spec_cluster_end(text, k);
+        lemma_next_start(text, k + 1);
+        if k + 1 < text.len() && !text[k + 1].starts_cluster {
+            lemma_next_start(text, k + 2);
+        }
+        if spec_holds_mark(text, k + 1, e) {
+            let j = lemma_mark_witness(text, k + 1, e);
+            assert forall|m: int| k < m <= j implies !(#[trigger] text[m]).starts_cluster by {
+                assert(!spec_starts(text, m));
+            }
+        }
+    }
+}
+
+// EP-4. A mark after a cluster's first character, with no start between
+// them, lies in the cluster, which then has a second character.
+proof fn lemma_mark_in_cluster(text: Seq<EmojiChar>, k: int, j: int)
+    requires
+        0 <= k < j < text.len(),
+        forall|m: int| k < m <= j ==> !(#[trigger] text[m]).starts_cluster,
+        spec_mark(text[j].code),
+    ensures
+        k + 1 < spec_cluster_end(text, k),
+        spec_holds_mark(text, k + 1, spec_cluster_end(text, k)),
+{
+    let e = spec_cluster_end(text, k);
+    lemma_next_start(text, k + 1);
+    if e <= j {
+        assert(spec_starts(text, e));
+        assert(!text[e].starts_cluster);
+        assert(false);
+    }
+    lemma_mark_found(text, k + 1, e, j);
+}
+
+// EP-4. A text of ASCII characters without `Emoji_Presentation` has every
+// character `Text`, in prose and in a reaction key.
+proof fn lemma_ascii_faces(
+    text: Seq<EmojiChar>,
+    kind: TextKind,
+    setting: EmojiSetting,
+    platform: EmojiPlatform,
+)
+    ensures
+        spec_ascii(text) ==> forall|k: int|
+            0 <= k < text.len() ==> #[trigger] spec_char_faces(text, kind, setting, platform)[k]
+                == Face::Text,
+{
+    if spec_ascii(text) {
+        assert forall|k: int| 0 <= k < text.len() implies #[trigger] spec_char_faces(
+            text,
+            kind,
+            setting,
+            platform,
+        )[k] == Face::Text by {
+            lemma_cluster_start_bounds(text, k);
+            let s = spec_cluster_start(text, k);
+            lemma_next_start(text, s + 1);
+            let e = spec_next_start(text, s + 1);
+            assert(text[s].code < 0x80 && !text[s].presentation);
+            if s + 1 < e {
+                assert(text[s + 1].code < 0x80);
+            }
+            if spec_holds_mark(text, s + 1, e) {
+                let j = lemma_mark_witness(text, s + 1, e);
+                assert(text[j].code < 0x80);
+            }
+        }
+    }
+}
+
+// EP-1, EP-2, EP-3. Pushing a run spells its face out after the runs before
+// it, adds its characters to the total, and leaves the runs before it as they
+// were.
+proof fn lemma_push_run(runs: Seq<Run>, fresh: Run)
+    ensures
+        spec_expand(runs.push(fresh)) =~= spec_expand(runs) + Seq::new(
+            fresh.chars as nat,
+            |_k: int| fresh.face,
+        ),
+        spec_total(runs.push(fresh)) == spec_total(runs) + fresh.chars,
+        runs.push(fresh).take(runs.len() as int) == runs,
+        forall|r: int| 0 <= r < runs.len() ==> #[trigger] runs.push(fresh).take(r) == runs.take(r),
+{
+    assert(runs.push(fresh).drop_last() =~= runs);
+    assert(runs.push(fresh).take(runs.len() as int) =~= runs);
+    assert forall|r: int| 0 <= r < runs.len() implies #[trigger] runs.push(fresh).take(r)
+        == runs.take(r) by {
+        assert(runs.push(fresh).take(r) =~= runs.take(r));
+    }
+}
+
+// EP-1, EP-2, EP-3. Growing the last run by `d` characters of its face spells
+// `d` more of that face out, adds `d` to the total, and leaves the runs before
+// it as they were.
+proof fn lemma_grow_run(runs: Seq<Run>, grown: Run, d: nat)
+    requires
+        runs.len() > 0,
+        grown.chars == runs[runs.len() - 1].chars + d,
+        grown.face == runs[runs.len() - 1].face,
+    ensures
+        spec_expand(runs.update(runs.len() - 1, grown)) =~= spec_expand(runs) + Seq::new(
+            d,
+            |_k: int| grown.face,
+        ),
+        spec_total(runs.update(runs.len() - 1, grown)) == spec_total(runs) + d,
+        forall|r: int|
+            0 <= r < runs.len() ==> #[trigger] runs.update(runs.len() - 1, grown).take(r)
+                == runs.take(r),
+{
+    let longer = runs.update(runs.len() - 1, grown);
+    assert(longer.drop_last() =~= runs.drop_last());
+    assert forall|r: int| 0 <= r < runs.len() implies #[trigger] longer.take(r) == runs.take(r) by {
+        assert(longer.take(r) =~= runs.take(r));
+    }
+}
+
+// EP-1 to EP-3, EP-4's clause on ASCII text. The loop of `emoji_runs` at its
+// end: the runs spell out every place's face and keep the contract's
+// clauses on runs.
+proof fn lemma_runs_end(
+    text: Seq<EmojiChar>,
+    kind: TextKind,
+    setting: EmojiSetting,
+    platform: EmojiPlatform,
+    runs: Seq<Run>,
+)
+    requires
+        spec_runs_ok(text, kind, setting, platform, runs, text.len() as int),
+    ensures
+        spec_expand(runs) == spec_char_faces(text, kind, setting, platform),
+        forall|i: int| 0 <= i < runs.len() ==> (#[trigger] runs[i]).chars >= 1,
+        spec_total(runs) == text.len(),
+        runs.len() == 0 <==> text.len() == 0,
+        forall|i: int, q: int|
+            #![trigger runs[i], runs[q]]
+            0 <= i && q == i + 1 && q < runs.len() ==> runs[i].face != runs[q].face,
+        forall|i: int|
+            #![trigger spec_total(runs.take(i))]
+            0 < i < runs.len() ==> {
+                &&& 0 < spec_total(runs.take(i)) < text.len()
+                &&& text[spec_total(runs.take(i)) as int].starts_cluster
+            },
+        (forall|k: int|
+            0 <= k < text.len() ==> (#[trigger] text[k]).code < 0x80 && !text[k].presentation) ==> {
+            &&& runs.len() <= 1
+            &&& forall|i: int| 0 <= i < runs.len() ==> (#[trigger] runs[i]).face == Face::Text
+        },
+{
+    reveal(spec_runs_ok);
+    let faces = spec_char_faces(text, kind, setting, platform);
+    assert(faces.take(text.len() as int) =~= faces);
+    if spec_ascii(text) && runs.len() >= 2 {
+        assert(runs[0].face == Face::Text);
+        assert(runs[1].face == Face::Text);
+        assert(runs[0].face != runs[1].face);
+    }
+}
+
+// The loop's start: no runs, at place 0.
+proof fn lemma_runs_begin(
+    text: Seq<EmojiChar>,
+    kind: TextKind,
+    setting: EmojiSetting,
+    platform: EmojiPlatform,
+)
+    ensures
+        spec_runs_ok(text, kind, setting, platform, Seq::<Run>::empty(), 0),
+{
+    reveal(spec_runs_ok);
+    assert(spec_char_faces(text, kind, setting, platform).take(0) =~= Seq::<Face>::empty());
+    assert(spec_expand(Seq::<Run>::empty()) =~= Seq::<Face>::empty());
+}
+
+// The last run holds no more characters than the runs hold together, `i`.
+proof fn lemma_runs_last(
+    text: Seq<EmojiChar>,
+    kind: TextKind,
+    setting: EmojiSetting,
+    platform: EmojiPlatform,
+    runs: Seq<Run>,
+    i: int,
+)
+    requires
+        spec_runs_ok(text, kind, setting, platform, runs, i),
+        runs.len() > 0,
+    ensures
+        runs[runs.len() - 1].chars <= i,
+{
+    reveal(spec_runs_ok);
+}
+
+// EP-3. The faces up to the end of the cluster that starts at `i` are those
+// before `i` and then the cluster's face once for each of its places.
+proof fn lemma_cluster_faces(
+    text: Seq<EmojiChar>,
+    kind: TextKind,
+    setting: EmojiSetting,
+    platform: EmojiPlatform,
+    i: int,
+)
+    requires
+        0 <= i < text.len(),
+        spec_starts(text, i),
+    ensures
+        i < spec_cluster_end(text, i) <= text.len(),
+        spec_cluster_end(text, i) < text.len() ==> spec_starts(text, spec_cluster_end(text, i)),
+        spec_cluster_start(text, i) == i,
+        spec_char_faces(text, kind, setting, platform).take(spec_cluster_end(text, i))
+            =~= spec_char_faces(text, kind, setting, platform).take(i) + Seq::new(
+            (spec_cluster_end(text, i) - i) as nat,
+            |_k: int| spec_cluster_face(text, i, kind, setting, platform),
+        ),
+{
+    let faces = spec_char_faces(text, kind, setting, platform);
+    let e = spec_cluster_end(text, i);
+    lemma_next_start(text, i + 1);
+    assert forall|k: int| i <= k < e implies #[trigger] faces[k] == spec_cluster_face(
+        text,
+        i,
+        kind,
+        setting,
+        platform,
+    ) by {
+        lemma_cluster_start_in(text, i, k);
+    }
+    lemma_cluster_start_in(text, i, i);
+}
+
+// The loop's step that adds a run for the cluster that starts at `i`.
+proof fn lemma_runs_push(
+    text: Seq<EmojiChar>,
+    kind: TextKind,
+    setting: EmojiSetting,
+    platform: EmojiPlatform,
+    runs: Seq<Run>,
+    i: int,
+    fresh: Run,
+)
+    requires
+        spec_runs_ok(text, kind, setting, platform, runs, i),
+        i < text.len(),
+        fresh.chars == spec_cluster_end(text, i) - i,
+        fresh.face == spec_cluster_face(text, i, kind, setting, platform),
+        runs.len() == 0 || runs[runs.len() - 1].face != fresh.face,
+    ensures
+        spec_runs_ok(text, kind, setting, platform, runs.push(fresh), spec_cluster_end(text, i)),
+{
+    reveal(spec_runs_ok);
+    let faces = spec_char_faces(text, kind, setting, platform);
+    let e = spec_cluster_end(text, i);
+    let longer = runs.push(fresh);
+    lemma_cluster_faces(text, kind, setting, platform, i);
+    lemma_push_run(runs, fresh);
+    lemma_ascii_faces(text, kind, setting, platform);
+    assert(spec_expand(longer) =~= faces.take(e));
+    if spec_ascii(text) {
+        assert(faces[i] == Face::Text);
+    }
+    assert forall|r: int| #![trigger spec_total(longer.take(r))] 0 < r < longer.len() implies {
+        &&& 0 < spec_total(longer.take(r)) < e
+        &&& text[spec_total(longer.take(r)) as int].starts_cluster
+    } by {
+        if r < runs.len() {
+            assert(spec_total(longer.take(r)) == spec_total(runs.take(r)));
+        } else {
+            assert(spec_total(longer.take(r)) == spec_total(runs));
+        }
+    }
+}
+
+// The loop's step that grows the last run by the cluster that starts at `i`,
+// of the same face.
+proof fn lemma_runs_grow(
+    text: Seq<EmojiChar>,
+    kind: TextKind,
+    setting: EmojiSetting,
+    platform: EmojiPlatform,
+    runs: Seq<Run>,
+    i: int,
+    grown: Run,
+)
+    requires
+        spec_runs_ok(text, kind, setting, platform, runs, i),
+        i < text.len(),
+        runs.len() > 0,
+        grown.chars == runs[runs.len() - 1].chars + (spec_cluster_end(text, i) - i),
+        grown.face == runs[runs.len() - 1].face,
+        grown.face == spec_cluster_face(text, i, kind, setting, platform),
+    ensures
+        spec_runs_ok(
+            text,
+            kind,
+            setting,
+            platform,
+            runs.update(runs.len() - 1, grown),
+            spec_cluster_end(text, i),
+        ),
+{
+    reveal(spec_runs_ok);
+    let faces = spec_char_faces(text, kind, setting, platform);
+    let e = spec_cluster_end(text, i);
+    let longer = runs.update(runs.len() - 1, grown);
+    lemma_cluster_faces(text, kind, setting, platform, i);
+    lemma_grow_run(runs, grown, (e - i) as nat);
+    lemma_ascii_faces(text, kind, setting, platform);
+    assert(spec_expand(longer) =~= faces.take(e));
+    if spec_ascii(text) {
+        assert(faces[i] == Face::Text);
+    }
+    assert forall|r: int| 0 <= r < longer.len() implies #[trigger] longer[r].face == runs[r].face
+        && longer[r].chars >= runs[r].chars by {}
+    assert forall|r: int| #![trigger spec_total(longer.take(r))] 0 < r < longer.len() implies {
+        &&& 0 < spec_total(longer.take(r)) < e
+        &&& text[spec_total(longer.take(r)) as int].starts_cluster
+    } by {
+        assert(spec_total(longer.take(r)) == spec_total(runs.take(r)));
+    }
+}
+
+// EP-3. A character that starts no cluster has the face of the one before it.
+proof fn lemma_faces_follow(
+    text: Seq<EmojiChar>,
+    kind: TextKind,
+    setting: EmojiSetting,
+    platform: EmojiPlatform,
+    faces: Seq<Face>,
+)
+    requires
+        faces == spec_char_faces(text, kind, setting, platform),
+    ensures
+        forall|m: int|
+            0 < m < text.len() && !(#[trigger] text[m]).starts_cluster ==> faces[m] == faces[m - 1],
+{
+    assert forall|m: int|
+        0 < m < text.len() && !(#[trigger] text[m]).starts_cluster implies faces[m] == faces[m
+        - 1] by {
+        assert(!spec_starts(text, m));
+        assert(spec_cluster_start(text, m) == spec_cluster_start(text, m - 1));
+    }
+}
+
+// EP-4, EP-8. An emoji cluster meets the rule, in literal terms.
+proof fn lemma_faces_emoji_rule(
+    text: Seq<EmojiChar>,
+    kind: TextKind,
+    setting: EmojiSetting,
+    platform: EmojiPlatform,
+    faces: Seq<Face>,
+)
+    requires
+        faces == spec_char_faces(text, kind, setting, platform),
+    ensures
+        forall|k: int|
+            #![trigger faces[k]]
+            0 <= k < text.len() && (k == 0 || text[k].starts_cluster) && faces[k] != Face::Text
+                ==> {
+                &&& text[k].emoji
+                &&& !(k + 1 < text.len() && !text[k + 1].starts_cluster && text[k + 1].code
+                    == 0xFE0E)
+                &&& {
+                    ||| text[k].presentation
+                    ||| (k + 1 < text.len() && !text[k + 1].starts_cluster && text[k + 1].code
+                        == 0xFE0F)
+                    ||| exists|j: int|
+                        #![trigger text[j]]
+                        k < j < text.len() && (forall|m: int|
+                            k < m <= j ==> !(#[trigger] text[m]).starts_cluster) && (text[j].code
+                            == 0x20E3 || (0x1F3FB <= text[j].code <= 0x1F3FF) || text[j].code
+                            == 0x200D || (0xE0020 <= text[j].code <= 0xE007F))
+                    ||| (kind == TextKind::ReactionKey && text[k].code >= 0x80)
+                }
+            },
+{
+    lemma_start_facts(text);
+}
+
+// EP-4, EP-8. `Emoji_Presentation`, `U+FE0F` second, a mark in the cluster or
+// the rule for reaction keys each make a cluster emoji, in literal terms.
+proof fn lemma_faces_made_emoji(
+    text: Seq<EmojiChar>,
+    kind: TextKind,
+    setting: EmojiSetting,
+    platform: EmojiPlatform,
+    faces: Seq<Face>,
+)
+    requires
+        faces == spec_char_faces(text, kind, setting, platform),
+    ensures
+        forall|k: int|
+            #![trigger faces[k]]
+            0 <= k < text.len() && (k == 0 || text[k].starts_cluster) && text[k].emoji
+                && text[k].presentation && !(k + 1 < text.len() && !text[k + 1].starts_cluster
+                && text[k + 1].code == 0xFE0E) ==> faces[k] != Face::Text,
+        forall|k: int|
+            #![trigger faces[k]]
+            0 <= k < text.len() && (k == 0 || text[k].starts_cluster) && text[k].emoji && k + 1
+                < text.len() && !text[k + 1].starts_cluster && text[k + 1].code == 0xFE0F
+                ==> faces[k] != Face::Text,
+        forall|k: int, j: int|
+            #![trigger faces[k], text[j]]
+            {
+                &&& 0 <= k
+                &&& k < j < text.len()
+                &&& (k == 0 || text[k].starts_cluster)
+                &&& (forall|m: int| k < m <= j ==> !(#[trigger] text[m]).starts_cluster)
+                &&& text[k].emoji
+                &&& text[k + 1].code != 0xFE0E
+                &&& {
+                    ||| text[j].code == 0x20E3
+                    ||| 0x1F3FB <= text[j].code <= 0x1F3FF
+                    ||| text[j].code == 0x200D
+                    ||| 0xE0020 <= text[j].code <= 0xE007F
+                }
+            } ==> faces[k] != Face::Text,
+        forall|k: int|
+            #![trigger faces[k]]
+            {
+                &&& 0 <= k < text.len()
+                &&& (k == 0 || text[k].starts_cluster)
+                &&& kind == TextKind::ReactionKey
+                &&& text[k].emoji
+                &&& text[k].code >= 0x80
+                &&& !(k + 1 < text.len() && !text[k + 1].starts_cluster && text[k + 1].code
+                    == 0xFE0E)
+            } ==> faces[k] != Face::Text,
+{
+    lemma_start_facts(text);
+    assert forall|k: int, j: int|
+        #![trigger faces[k], text[j]]
+        {
+            &&& 0 <= k
+            &&& k < j < text.len()
+            &&& (k == 0 || text[k].starts_cluster)
+            &&& (forall|m: int| k < m <= j ==> !(#[trigger] text[m]).starts_cluster)
+            &&& text[k].emoji
+            &&& text[k + 1].code != 0xFE0E
+            &&& {
+                ||| text[j].code == 0x20E3
+                ||| 0x1F3FB <= text[j].code <= 0x1F3FF
+                ||| text[j].code == 0x200D
+                ||| 0xE0020 <= text[j].code <= 0xE007F
+            }
+        } implies faces[k] != Face::Text by {
+        lemma_mark_in_cluster(text, k, j);
+    }
+}
+
+// EP-5. The face of an emoji character, in literal terms.
+proof fn lemma_faces_ep5(
+    text: Seq<EmojiChar>,
+    kind: TextKind,
+    setting: EmojiSetting,
+    platform: EmojiPlatform,
+    faces: Seq<Face>,
+)
+    requires
+        faces == spec_char_faces(text, kind, setting, platform),
+    ensures
+        forall|k: int|
+            0 <= k < text.len() && (#[trigger] faces[k]) != Face::Text ==> {
+                &&& !platform.bundled_colour ==> faces[k] == Face::System
+                &&& platform.bundled_colour && setting == EmojiSetting::Twemoji ==> faces[k]
+                    == Face::Twemoji
+                &&& platform.bundled_colour && setting == EmojiSetting::OpenMoji ==> faces[k]
+                    == Face::OpenMoji
+                &&& setting == EmojiSetting::System ==> (faces[k] == Face::System || faces[k]
+                    == Face::Twemoji)
+                &&& setting == EmojiSetting::System && platform.system_flags ==> faces[k]
+                    == Face::System
+            },
+{
+}
+
+// EP-6. Flags under `System`, in literal terms.
+proof fn lemma_faces_flags(
+    text: Seq<EmojiChar>,
+    kind: TextKind,
+    setting: EmojiSetting,
+    platform: EmojiPlatform,
+    faces: Seq<Face>,
+)
+    requires
+        faces == spec_char_faces(text, kind, setting, platform),
+    ensures
+        forall|k: int|
+            #![trigger faces[k]]
+            {
+                &&& 0 <= k < text.len()
+                &&& (k == 0 || text[k].starts_cluster)
+                &&& setting == EmojiSetting::System
+                &&& platform.bundled_colour
+                &&& !platform.system_flags
+                &&& faces[k] != Face::Text
+            } ==> (faces[k] == Face::Twemoji <==> {
+                &&& k + 1 < text.len()
+                &&& !text[k + 1].starts_cluster
+                &&& {
+                    ||| (0x1F1E6 <= text[k].code <= 0x1F1FF && 0x1F1E6 <= text[k + 1].code
+                        <= 0x1F1FF)
+                    ||| (text[k].code == 0x1F3F4 && 0xE0020 <= text[k + 1].code <= 0xE007F)
+                }
+            }),
+{
+    lemma_start_facts(text);
 }
 
 /// EP-4, in values: the design's cases under `System`, on a platform whose face
@@ -474,8 +1508,8 @@ pub fn emoji_runs(
 /// too, and text with the characters either side of the modifiers' range; a
 /// heart is emoji with the first tag character or the cancel tag alone, text
 /// with the characters either side of the tags' range, and emoji with a
-/// zero-width joiner and fire. Two of those neighbours (`U+1F3FA`, `U+1F400`)
-/// start a cluster of their own in real text; the cases join them to the one
+/// zero-width joiner and fire. All four of those neighbours (`U+1F3FA`,
+/// `U+1F400`, `U+E001F`, `U+E0080`) start a cluster of their own in real text; the cases join them to the one
 /// before, as the core takes the flags as given, so that the range alone
 /// decides. `a` with `U+FE0F` is text; a heart with a combining mark and then
 /// `U+FE0F` is text, as the selector is not second. A keycap in the next
@@ -710,6 +1744,234 @@ pub proof fn lemma_ep4_presentation_in_values()
             spec_platform(true, true),
         ) == seq![Face::Text, Face::System, Face::System],
 {
+    reveal_with_fuel(spec_holds_mark, 4);
+    lemma_one_cluster(
+        seq![spec_char(0x2764, true, false, true)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x2764, true, false, true), spec_char(0xFE0F, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x2764, true, false, true), spec_char(0xFE0E, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F600, true, true, true)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F600, true, true, true), spec_char(0xFE0E, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F600, true, true, true), spec_char(0xFE0F, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_two_clusters(
+        seq![spec_char(0x1F600, true, true, true)],
+        seq![spec_char(0xFE0E, false, false, true)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    assert(seq![spec_char(0x1F600, true, true, true), spec_char(0xFE0E, false, false, true)]
+        =~= seq![spec_char(0x1F600, true, true, true)] + seq![
+        spec_char(0xFE0E, false, false, true),
+    ]);
+    lemma_one_cluster(
+        seq![spec_char(0x31, true, false, true)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![
+            spec_char(0x31, true, false, true),
+            spec_char(0xFE0F, false, false, false),
+            spec_char(0x20E3, false, false, false),
+        ],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x31, true, false, true), spec_char(0x20E3, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![
+            spec_char(0x31, true, false, true),
+            spec_char(0xFE0E, false, false, false),
+            spec_char(0x20E3, false, false, false),
+        ],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x261D, true, false, true), spec_char(0x1F3FD, true, true, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x261D, true, false, true), spec_char(0x1F3FF, true, true, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x2764, true, false, true), spec_char(0xE007F, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![
+            spec_char(0x2764, true, false, true),
+            spec_char(0x200D, false, false, false),
+            spec_char(0x1F525, true, true, false),
+        ],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x261D, true, false, true), spec_char(0x1F3FB, true, true, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x261D, true, false, true), spec_char(0x1F3FA, true, true, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x261D, true, false, true), spec_char(0x1F400, true, true, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x2764, true, false, true), spec_char(0xE0020, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x2764, true, false, true), spec_char(0xE001F, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x2764, true, false, true), spec_char(0xE0080, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x61, false, false, true), spec_char(0xFE0F, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![
+            spec_char(0x2764, true, false, true),
+            spec_char(0x301, false, false, false),
+            spec_char(0xFE0F, false, false, false),
+        ],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_two_clusters(
+        seq![spec_char(0x2764, true, false, true)],
+        seq![spec_char(0x31, true, false, true), spec_char(0x20E3, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    assert(seq![
+        spec_char(0x2764, true, false, true),
+        spec_char(0x31, true, false, true),
+        spec_char(0x20E3, false, false, false),
+    ] =~= seq![spec_char(0x2764, true, false, true)] + seq![
+        spec_char(0x31, true, false, true),
+        spec_char(0x20E3, false, false, false),
+    ]);
+    lemma_one_cluster(
+        seq![spec_char(0x2764, true, false, false), spec_char(0xFE0F, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x61, false, true, true)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_two_clusters(
+        seq![spec_char(0x1F600, true, true, true)],
+        seq![spec_char(0x62, false, false, true)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x61, false, false, true)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_ep3_clusters_are_drawn_apart(
+        seq![spec_char(0x61, false, false, true)],
+        seq![spec_char(0x1F600, true, true, true)] + seq![spec_char(0x62, false, false, true)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    assert(seq![
+        spec_char(0x61, false, false, true),
+        spec_char(0x1F600, true, true, true),
+        spec_char(0x62, false, false, true),
+    ] =~= seq![spec_char(0x61, false, false, true)] + (seq![spec_char(0x1F600, true, true, true)]
+        + seq![spec_char(0x62, false, false, true)]));
+    lemma_two_clusters(
+        seq![spec_char(0x2764, true, false, true)],
+        seq![spec_char(0x2764, true, false, true), spec_char(0xFE0F, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    assert(seq![
+        spec_char(0x2764, true, false, true),
+        spec_char(0x2764, true, false, true),
+        spec_char(0xFE0F, false, false, false),
+    ] =~= seq![spec_char(0x2764, true, false, true)] + seq![
+        spec_char(0x2764, true, false, true),
+        spec_char(0xFE0F, false, false, false),
+    ]);
 }
 
 /// EP-5, EP-6, in values: the face of a cluster for every setting and
@@ -929,6 +2191,158 @@ pub proof fn lemma_ep6_flags_in_values()
             spec_platform(true, false),
         ) == seq![Face::Twemoji, Face::Twemoji, Face::System],
 {
+    reveal_with_fuel(spec_holds_mark, 4);
+    lemma_one_cluster(
+        seq![spec_char(0x1F1E9, true, true, true), spec_char(0x1F1EA, true, true, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, false),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F1E9, true, true, true), spec_char(0x1F1EA, true, true, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F1E9, true, true, true), spec_char(0x1F1EA, true, true, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(false, false),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F1E9, true, true, true), spec_char(0x1F1EA, true, true, false)],
+        TextKind::Prose,
+        EmojiSetting::OpenMoji,
+        spec_platform(true, false),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F1E9, true, true, true), spec_char(0x1F1EA, true, true, false)],
+        TextKind::Prose,
+        EmojiSetting::Twemoji,
+        spec_platform(false, false),
+    );
+    lemma_one_cluster(
+        seq![
+            spec_char(0x1F3F4, true, true, true),
+            spec_char(0xE0067, false, false, false),
+            spec_char(0xE0062, false, false, false),
+            spec_char(0xE0065, false, false, false),
+            spec_char(0xE006E, false, false, false),
+            spec_char(0xE0067, false, false, false),
+            spec_char(0xE007F, false, false, false),
+        ],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, false),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F1E9, true, true, true)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, false),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F3F4, true, true, true)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, false),
+    );
+    lemma_one_cluster(
+        seq![
+            spec_char(0x1F3F4, true, true, true),
+            spec_char(0x200D, false, false, false),
+            spec_char(0x2620, true, false, false),
+            spec_char(0xFE0F, false, false, false),
+        ],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, false),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F1E6, true, true, true), spec_char(0x1F1FF, true, true, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, false),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F1E6, true, true, true), spec_char(0x1F1E5, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, false),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F1FF, true, true, true), spec_char(0x1F200, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, false),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F1E5, true, true, true), spec_char(0x1F1E6, true, true, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, false),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F200, true, true, true), spec_char(0x1F1FF, true, true, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, false),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F3F4, true, true, true), spec_char(0xE0020, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, false),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F3F4, true, true, true), spec_char(0xE007F, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, false),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F3F4, true, true, true), spec_char(0xE001F, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, false),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F3F4, true, true, true), spec_char(0xE0080, false, false, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, false),
+    );
+    lemma_two_clusters(
+        seq![spec_char(0x1F1E9, true, true, true), spec_char(0x1F1EA, true, true, false)],
+        seq![spec_char(0x1F1EB, true, true, true), spec_char(0x1F1F7, true, true, false)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, false),
+    );
+    assert(seq![
+        spec_char(0x1F1E9, true, true, true),
+        spec_char(0x1F1EA, true, true, false),
+        spec_char(0x1F1EB, true, true, true),
+        spec_char(0x1F1F7, true, true, false),
+    ] =~= seq![spec_char(0x1F1E9, true, true, true), spec_char(0x1F1EA, true, true, false)] + seq![
+        spec_char(0x1F1EB, true, true, true),
+        spec_char(0x1F1F7, true, true, false),
+    ]);
+    lemma_two_clusters(
+        seq![spec_char(0x1F1E9, true, true, true), spec_char(0x1F1EA, true, true, false)],
+        seq![spec_char(0x1F600, true, true, true)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, false),
+    );
+    assert(seq![
+        spec_char(0x1F1E9, true, true, true),
+        spec_char(0x1F1EA, true, true, false),
+        spec_char(0x1F600, true, true, true),
+    ] =~= seq![spec_char(0x1F1E9, true, true, true), spec_char(0x1F1EA, true, true, false)] + seq![
+        spec_char(0x1F600, true, true, true),
+    ]);
 }
 
 /// EP-3, as a relation: a text cut where a cluster starts is drawn as its two
@@ -951,6 +2365,32 @@ pub proof fn lemma_ep3_clusters_are_drawn_apart(
             platform,
         ) + spec_char_faces(b, kind, setting, platform),
 {
+    let t = a + b;
+    let fa = spec_char_faces(a, kind, setting, platform);
+    let fb = spec_char_faces(b, kind, setting, platform);
+    let ft = spec_char_faces(t, kind, setting, platform);
+    assert forall|k: int| 0 <= k < t.len() implies #[trigger] ft[k] == (fa + fb)[k] by {
+        lemma_concat_cluster_start(a, b, k);
+        if k < a.len() {
+            let s = spec_cluster_start(a, k);
+            lemma_cluster_start_bounds(a, k);
+            lemma_next_start(a, s + 1);
+            let e = spec_next_start(a, s + 1);
+            lemma_concat_next_start(a, b, s + 1);
+            lemma_cluster_shift(a, t, s, e, s, e, kind);
+        } else {
+            let k2 = k - a.len();
+            let s = spec_cluster_start(b, k2);
+            lemma_cluster_start_bounds(b, k2);
+            lemma_next_start(b, s + 1);
+            let e = spec_next_start(b, s + 1);
+            let s2 = s + a.len();
+            lemma_concat_next_start(a, b, s2 + 1);
+            assert(spec_next_start(b, s2 + 1 - a.len()) == e);
+            lemma_cluster_shift(b, t, s, e, s2, e + a.len(), kind);
+        }
+    }
+    assert(ft =~= fa + fb);
 }
 
 /// EP-4, as a relation: whether a character is drawn as text does not depend
@@ -1098,6 +2538,128 @@ pub proof fn lemma_ep8_reaction_keys_in_values()
             spec_platform(false, false),
         ) == seq![Face::System],
 {
+    reveal_with_fuel(spec_holds_mark, 4);
+    lemma_one_cluster(
+        seq![spec_char(0x2764, true, false, true)],
+        TextKind::ReactionKey,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x2764, true, false, true)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_two_clusters(
+        seq![spec_char(0x2764, true, false, true)],
+        seq![spec_char(0x2764, true, false, true)],
+        TextKind::ReactionKey,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    assert(seq![spec_char(0x2764, true, false, true), spec_char(0x2764, true, false, true)]
+        =~= seq![spec_char(0x2764, true, false, true)] + seq![
+        spec_char(0x2764, true, false, true),
+    ]);
+    lemma_two_clusters(
+        seq![spec_char(0x2764, true, false, true)],
+        seq![spec_char(0x2764, true, false, true)],
+        TextKind::Prose,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    assert(seq![spec_char(0x2764, true, false, true), spec_char(0x2764, true, false, true)]
+        =~= seq![spec_char(0x2764, true, false, true)] + seq![
+        spec_char(0x2764, true, false, true),
+    ]);
+    lemma_one_cluster(
+        seq![spec_char(0x31, true, false, true)],
+        TextKind::ReactionKey,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x31, true, false, true), spec_char(0x20E3, false, false, false)],
+        TextKind::ReactionKey,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x2764, true, false, true), spec_char(0xFE0E, false, false, false)],
+        TextKind::ReactionKey,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x1F600, true, true, true), spec_char(0xFE0E, false, false, false)],
+        TextKind::ReactionKey,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_two_clusters(
+        seq![spec_char(0x2764, true, false, true)],
+        seq![spec_char(0xFE0E, false, false, true)],
+        TextKind::ReactionKey,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    assert(seq![spec_char(0x2764, true, false, true), spec_char(0xFE0E, false, false, true)]
+        =~= seq![spec_char(0x2764, true, false, true)] + seq![
+        spec_char(0xFE0E, false, false, true),
+    ]);
+    lemma_one_cluster(
+        seq![spec_char(0xA9, true, false, true)],
+        TextKind::ReactionKey,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0xE9, false, false, true)],
+        TextKind::ReactionKey,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x80, true, false, true)],
+        TextKind::ReactionKey,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x7F, true, false, true)],
+        TextKind::ReactionKey,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_two_clusters(
+        seq![spec_char(0x61, false, false, true)],
+        seq![spec_char(0x2764, true, false, true)],
+        TextKind::ReactionKey,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    assert(seq![spec_char(0x61, false, false, true), spec_char(0x2764, true, false, true)] =~= seq![
+        spec_char(0x61, false, false, true),
+    ] + seq![spec_char(0x2764, true, false, true)]);
+    lemma_one_cluster(
+        seq![spec_char(0x2764, true, false, true), spec_char(0x301, false, false, false)],
+        TextKind::ReactionKey,
+        EmojiSetting::System,
+        spec_platform(true, true),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x2764, true, false, true)],
+        TextKind::ReactionKey,
+        EmojiSetting::Twemoji,
+        spec_platform(true, false),
+    );
+    lemma_one_cluster(
+        seq![spec_char(0x2764, true, false, true)],
+        TextKind::ReactionKey,
+        EmojiSetting::OpenMoji,
+        spec_platform(false, false),
+    );
 }
 
 /// EP-8, as a relation: a reaction key draws as emoji every cluster that prose
@@ -1123,6 +2685,16 @@ pub proof fn lemma_ep8_a_key_only_adds_emoji(
             platform,
         ),
 {
+    let key = spec_char_faces(text, TextKind::ReactionKey, setting, platform);
+    let prose = spec_char_faces(text, TextKind::Prose, setting, platform);
+    if spec_no_key_emoji(text) {
+        assert forall|k: int| 0 <= k < text.len() implies #[trigger] key[k] == prose[k] by {
+            lemma_cluster_start_bounds(text, k);
+            let s = spec_cluster_start(text, k);
+            assert(text[s].code < 0x80 || !text[s].emoji);
+        }
+        assert(key =~= prose);
+    }
 }
 
 } // verus!

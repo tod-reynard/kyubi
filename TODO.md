@@ -788,6 +788,56 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 ## Design language
 
+- [ ] Draw the bundled emoji faces in colour on macOS and Linux
+      ([D133](docs/architecture.md#decision-records)). D133 was built on
+      gpui-pre 0.3.14, which took colour on macOS only from Apple Color
+      Emoji and on Linux only from a face named `NotoColorEmoji`, so
+      `kyubi_ui::emoji::platform` says bundled faces are drawn in colour
+      on Windows only, and `appearance.emoji`'s `twemoji` and `openmoji`
+      draw as `system` elsewhere. gpui 0.3.0 (D137) reads colour from
+      the font's tables: `has_color_glyphs` in `gpui_renderer_wgpu`
+      0.3.0's `cosmic_text_system.rs` and `COLR`/`sbix` in
+      `gpui_platform_apple` 0.3.0's `text_system.rs` (read in the
+      registry source, 2026-12-21; untried). Done when `platform()` says
+      the bundled faces are drawn in colour on every system and a
+      screenshot on each shows Twemoji and OpenMoji in colour.
+
+- [ ] Emoji in the composer
+      ([D133](docs/architecture.md#decision-records)). The composer is
+      gpui-component's `Input`, which lays out its own text with no face
+      overrides, so a heart typed with `U+FE0F` is drawn in Source Sans
+      3 there while it is drawn as emoji once sent. Done when the input
+      draws the core's emoji runs (an upstream option, or kyubi's own
+      text element) and a view test shows the heart's run in the emoji
+      face.
+
+- [ ] Every emoji sequence drawn as Unicode presents it (bug-ledger
+      family U, [B89](docs/bug-ledger.md#entries),
+      [D133](docs/architecture.md#decision-records)). A view test that
+      draws every sequence of Unicode's emoji test list, and every
+      character a bundled text face has a glyph for, through each kind
+      of text site and each `appearance.emoji` value, and reads from the
+      shaped glyphs that a sequence with emoji presentation comes from a
+      colour face and one with text presentation from the text face.
+      Done when it runs in every `kyubi-ui` run on each OS.
+
+- [ ] Emoji in text drawn as plain strings
+      ([D133](docs/architecture.md#decision-records)). Since 2026-12-21
+      message bodies, reaction keys, the reaction picker, sender names
+      and the names drawn through `id_draw::styled` (the navigator's
+      rows and tooltips among them) take the emoji face. Text handed to
+      a `div` as a plain string does not: room and space names in tabs
+      and headers, the status line, notices, the member list's names
+      where they are not drawn through `id_draw`, row heads' marks, and
+      the feature API's `RowKit::reaction_row` (`widgets.rs`), which
+      draws a key as a plain string and should go through
+      `emoji::reaction_key` once a module calls it. A sender name's
+      measured width (`head_line::Shaped`) is shaped in the text face,
+      so a name with emoji may be cut a little early. Done when every
+      site that draws text a user or a server wrote goes through
+      `kyubi_ui::emoji`, and a view test per kind of site shows an emoji
+      run.
+
 - [ ] The rest of Suzuri's window
   ([design-language.md](docs/design-language.md#what-the-spec-shows-and-the-app-does-not),
   [design/README.md](docs/design/README.md),
@@ -1274,6 +1324,41 @@ What M6 built is under Done. What is left of the rules in
       `u32::from_str_radix` and `char::from_u32`. Done when the test
       exists, fails on the frozen spec's stub and passes on the proved
       body.
+
+- [ ] Emoji presentation, component 50 (EP-1 to EP-8;
+      [verification.md §50](docs/verification.md#50-emoji-presentation),
+      [D133](docs/architecture.md#decision-records)): the spec of
+      `kyubi-core::emoji::emoji_runs` was frozen on 2026-12-21 (ledger
+      entry "Emoji presentation"), audited twice by the verus-auditor
+      ([D89](docs/architecture.md#decision-records)) and frozen again
+      with EP-8, reaction keys. The shell's call is `kyubi-ui`'s
+      `emoji::overrides_with`. The verus-prover proved the body and the
+      five lemmas the stub left failing on 2026-12-21 (ledger entry
+      "Emoji presentation, verified"; on-ci run 50822143331,
+      `just verus kyubi-core`, 5,218 verified, 0 errors, and the API
+      scan clean). Left: the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)) over the
+      misreadings and slips the ledger entry plans. Done when the
+      mutation pass has run with each survivor fixed or explained.
+
+- [ ] The emoji presentation's property test (EP-1 to EP-6 and EP-8;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), in `kyubi-ui`, written from D133 and
+      UTS #51 without reading `emoji`'s specification functions: the
+      face of an emoji cluster, a flag and a text cluster under every
+      `EmojiSetting` and all four `EmojiPlatform`s, the inputs built
+      through a `match` with no wildcard; texts from Unicode's
+      `emoji-test.txt` (keycaps, modifiers, joiner sequences, tag flags,
+      regional-indicator pairs) and text-presentation characters
+      (`U+2764`, `U+263A`, `U+2122`, digits) with and without each
+      selector, read through `unicode-properties` and
+      `unicode-segmentation` as the shell reads them, against a
+      reference written from D133's sentence; the same texts as reaction
+      keys, against D133's bullet on reaction keys (Q411); and random
+      texts mixing them, the runs adding up to the characters, no two
+      neighbours of one face, and every run edge a grapheme boundary.
+      Done when the test exists, fails on the frozen spec's stub and
+      passes on the proved body.
 
 - [ ] Layout contracts that a wrong body meets, for the verus-specifier
   ([audit batch L1](docs/audits/2026-12-16-core-specs/L1.md), L1-1 to

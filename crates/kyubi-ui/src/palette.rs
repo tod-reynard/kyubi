@@ -599,7 +599,7 @@ impl Render for Palette {
                                 .min_w_0()
                                 .truncate()
                                 .text_color(t.text)
-                                .child(entry.title.clone()),
+                                .child(crate::emoji::text(entry.title.clone())),
                         )
                         .child(
                             div()

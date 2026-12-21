@@ -4239,6 +4239,87 @@ row and in the confirmation (D38), which is what protects them here:
 D11's delays hide that two accounts act together, and a broadcast says
 so in its text.
 
+### D133. Emoji are drawn in an emoji face chosen by the verified core, with Twemoji and OpenMoji bundled (accepted)
+
+The owner reported on 2026-12-21 that a heart reaction draws as a
+monochrome symbol on Windows while other emoji are in colour, that
+Windows draws no country flags, and asked for the heart to be fixed and
+for Twemoji and OpenMoji to be bundled
+([research of that day](research/2026-12-21-emoji-and-icon-sets.md)).
+
+- **Why the heart is a symbol.** Kyubi sends `U+2764 U+FE0F`, but the
+  bundled text face, Source Sans 3 (D91, D97), has its own glyph for
+  `U+2764` and ignores the variation selector, and GPUI takes another
+  face only for a character the first one lacks. So do `☺`, `✔`, `‼`,
+  `⁉`, `™`, `©`, `®`, `▶` and `↔` with `U+FE0F`.
+- **The rule.** Text is split into grapheme clusters, and each is drawn
+  as emoji or as text, by a simplification of Unicode's presentation
+  rules (UTS #51). A cluster is emoji when its first character has
+  `Emoji=Yes`, the next is not `U+FE0E`, and either the first has
+  `Emoji_Presentation=Yes`, or the next is `U+FE0F`, or the cluster
+  holds a keycap (`U+20E3`), an emoji modifier (`U+1F3FB` to `U+1F3FF`),
+  a zero-width joiner or a tag character (`U+E0020` to `U+E007F`). Every
+  other cluster is text and keeps the face it had. Consecutive clusters
+  with the same face are one run. Where the simplification differs from
+  Unicode, it is kept on purpose (the audit of 2026-12-21 found both):
+  `U+FE0E` makes any emoji text, also after a character Unicode lists no
+  text sequence for (`U+1F600 U+FE0E`), and a mark after any `Emoji=Yes`
+  character makes the cluster emoji, also where Unicode defines no
+  sequence (`U+2764 U+1F3FD`). Both are rare, and both keep the rule to
+  the two properties the shell reads.
+- **Reaction keys** (the owner's answer to
+  [Q411](open-questions.md#for-the-user), 2026-12-21). In a reaction
+  key, a cluster whose first character has `Emoji=Yes`, is not ASCII,
+  and is not followed by `U+FE0E` is emoji even without `U+FE0F` or
+  `Emoji_Presentation`, so a bare `U+2764` reaction shows in colour.
+  Every other cluster of a key, and all message text, names and the
+  picker, follow the rule above.
+- **The setting.** `appearance.emoji` is `system` (the default),
+  `twemoji` or `openmoji`. `system` draws emoji in the platform's face
+  (Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji); the other two
+  in the bundled face.
+- **Flags.** Where the platform's face has no country flags (Windows), a
+  flag under `system` is drawn in Twemoji. A flag is two regional
+  indicators, or `U+1F3F4` followed by tag characters.
+- **Where a bundled face is not drawn in colour.** gpui-pre 0.3.14, on
+  which this was built, draws a bundled COLRv0 face in colour on Windows
+  only: on macOS and Linux it takes colour only from Apple Color Emoji
+  and Noto Color Emoji, by name. There, `twemoji` and `openmoji` draw as
+  `system`, and flags stay with the platform's face, which has them,
+  until a screenshot shows that gpui 0.3.0 (D137), which reads colour
+  from the font's tables, draws them (`TODO.md`). A platform whose face
+  lacks flags while bundled faces are not drawn keeps its own face for
+  flags too; no platform kyubi supports is such.
+- **Decided in the verified core** (D15). Which clusters are emoji and
+  which face each run takes is a choice over plain data: component 50,
+  "Emoji presentation"
+  ([verification.md](verification.md#50-emoji-presentation)). The shell
+  supplies each character's code point, its `Emoji` and
+  `Emoji_Presentation` properties and whether it starts a grapheme
+  cluster, from `unicode-properties` and `unicode-segmentation` (EX-3),
+  whether the text is a reaction key, the setting, and two facts of the
+  platform: whether bundled colour faces are drawn and whether the
+  platform's face has flags.
+- **The bundled faces**
+  ([dependencies.md](dependencies.md#bundled-fonts)). Twemoji 17.0.3
+  (graphics CC BY 4.0), built as a COLRv0 font by
+  `scripts/build-twemoji-font.sh` from the project's SVGs, since no
+  current font build exists; OpenMoji 17.0.0's COLRv0 font, unmodified
+  (CC BY-SA 4.0, which may be used one way in GPLv3 work; kyubi is
+  GPL-3.0-or-later). Both need their authors named, which `LICENSES/`,
+  `REUSE.toml` and the bundled-fonts table do.
+- **Where it applies.** Message bodies, reaction keys, the reaction
+  picker, and display names and room names drawn through kyubi's own
+  text elements. The composer is gpui-component's input, which kyubi
+  does not lay out, and keeps the platform's behaviour (`TODO.md`).
+
+Reason: the owner's request. The split follows Unicode rather than a
+list of code points, so in message text a heart sent without `U+FE0F`
+stays text as the sender's own client would show it, and one with it is
+emoji whatever the text face holds. A reaction key is meant as an emoji,
+so there a bare heart is emoji too (Q411). `system` stays the default so
+that kyubi looks like the platform until the owner chooses otherwise.
+
 ### D135. Decrypt from any device by default, with the SDK's shield before the row's time; `encryption.send_to` registered (accepted)
 
 On 2026-12-21 the owner reported that kyubi did not show messages from

@@ -91,6 +91,10 @@ Sketches show the shape of a spec; the syntax must be checked against
   - [43. The navigator's sidebar](#43-the-navigators-sidebar)
   - [44. Drops](#44-drops)
   - [45. Sync restarts](#45-sync-restarts)
+  - [46. The log viewer's query](#46-the-log-viewers-query)
+  - [47. Palette expansion](#47-palette-expansion)
+  - [48. Identifier escapes](#48-identifier-escapes)
+  - [50. Emoji presentation](#50-emoji-presentation)
 - [Order of work](#order-of-work)
 - [Property tests in the shell](#property-tests-in-the-shell)
 - [CI](#ci)
@@ -162,6 +166,7 @@ attempt, successful or not, is recorded in
 | 46 | The log viewer's query | `kyubi-core::log_filter` | LV-1 to LV-16 | The log viewer's query parses from any text, each malformed term reported with its place and ignored; a record is kept when every key the query names has a term that holds, every bare word holds and no negated term holds, so an empty query keeps every record, `level:` keeps exactly the records at that level or above and a negated term never widens the result; the matcher reads only the record's shape, in which the `acct-id` is the one value; the quick keys' edits replace the query's `level:` or `acct:` terms and keep the rest in order ([D108](architecture.md#decision-records)); specified 2026-12-18, not proved yet |
 | 47 | Palette expansion | `kyubi-core::palette` | PX-1 to PX-8 | A theme's palette grows from its anchors, when the theme allows it and the user's switch is on, by colours of the sRGB grid of step 5 within the theme's bands around the anchors' lightness and chroma at their hue, with at least the anchors' least contrast on each surface, each the farthest from those before it and at least the theme's gap from every other, until no colour could join; the anchors come first and unchanged; OKLab in fixed point with integer roots ([D116](architecture.md#decision-records), [D117](architecture.md#decision-records)); specified and verified 2026-12-20 |
 | 48 | Identifier escapes | `kyubi-core::id_escape` | IE-1 to IE-7 | An identifier is drawn as pieces: each longest run of printable ASCII (`0x20` to `0x7E`) as it is, and each other character, a control, DEL or one above `0x7F`, as an escape of its own, `U+` and its code point in four to six uppercase hexadecimal digits, which reads back as that character; the pieces' originals joined are the identifier, a printable ASCII identifier is one plain piece, and two identifiers drawn as the same characters in the same styles are one, whatever the parts they are drawn in ([D123](architecture.md#decision-records), [D124](architecture.md#decision-records), [D130](architecture.md#decision-records), [Q397, Q398](open-questions.md#for-the-user)); specified 2026-12-20, verified 2026-12-21; restated for D130, frozen again and verified 2026-12-21 |
+| 50 | Emoji presentation | `kyubi-core::emoji` | EP-1 to EP-8 | A text is drawn in runs of characters that hold it whole, each longest and none cut inside a grapheme cluster; a cluster is emoji exactly by Unicode's presentation rule as D133 states it (`Emoji=Yes` first, no `U+FE0E` second, and `Emoji_Presentation`, `U+FE0F` second, or a keycap, modifier, joiner or tag character in the cluster), and text otherwise, whatever the setting; in a reaction key, also a cluster led by an `Emoji=Yes` character above ASCII without `U+FE0E` ([Q411](open-questions.md#for-the-user), answered 2026-12-21); an emoji cluster takes the setting's face, `System` where bundled colour faces are not drawn, and under `System` a flag takes Twemoji where the platform's face has no flags ([D133](architecture.md#decision-records)); specified 2026-12-21, revised after the audit the same day, verified 2026-12-21 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -466,6 +471,7 @@ existing one:
 | Which of a room's members the members view lists under a filter, and in which order; where its selection is once the list has changed | [38. Member order and filter](#38-member-order-and-filter) | [ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289 |
 | Which edit of a custom event applies, and whether any does; which reactions a reaction row counts, how it groups them, in which order, and which group holds the account's own | [39. Custom-event edits and reaction rows](#39-custom-event-edits-and-reaction-rows) | [features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19 |
 | Which characters of an identifier the window draws escaped, and how an escape reads | [48. Identifier escapes](#48-identifier-escapes) | [D123, D124, D130](architecture.md#decision-records) |
+| Which grapheme clusters of a text are drawn as emoji, which face each takes from `appearance.emoji` and the platform, and the runs they are drawn in | [50. Emoji presentation](#50-emoji-presentation) | [D133](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -21931,6 +21937,294 @@ snapshot (D92, D123: only the drawn text carries an identifier).
 
 **Effort.** Measured, not estimated: the ledger entries give it.
 
+### 50. Emoji presentation
+
+**Purpose.** The bundled text face, Source Sans 3, has its own glyph for
+`U+2764` and some other characters that are also emoji, and ignores the
+variation selector `U+FE0F`; GPUI takes another face only for a
+character the first one lacks, so a heart sent as `U+2764 U+FE0F` draws
+as a monochrome symbol
+([D133](architecture.md#decision-records),
+[research of 2026-12-21](research/2026-12-21-emoji-and-icon-sets.md)).
+D133 has the text split into grapheme clusters, each drawn as emoji or
+as text by Unicode's presentation rule (UTS #51), each emoji cluster in
+the face the `appearance.emoji` setting and the platform give it, and
+consecutive clusters of one face drawn as one run. In a reaction key,
+D133's bullet on reaction keys, the owner's answer to
+[Q411](open-questions.md#for-the-user) of 2026-12-21, also draws as
+emoji a cluster led by a non-ASCII `Emoji=Yes` character without
+`U+FE0E`, so a bare `U+2764` reaction shows in colour. Which clusters
+are emoji and which face each takes is a choice over plain data, so
+under D15 it is decided in the core: `kyubi-core::emoji::emoji_runs`,
+specified and frozen on 2026-12-21 by the verus-specifier, and frozen
+again the same day with the audit's answers and the rule for reaction
+keys (ledger entry "Emoji presentation"). The verus-prover proved its
+body and lemmas the same day (ledger entry "Emoji presentation,
+verified").
+
+*Sketch (as frozen):*
+
+```rust
+pub struct EmojiChar { pub code: u32, pub emoji: bool, pub presentation: bool, pub starts_cluster: bool }
+pub enum TextKind { Prose, ReactionKey }
+pub enum EmojiSetting { System, Twemoji, OpenMoji }
+pub struct EmojiPlatform { pub bundled_colour: bool, pub system_flags: bool }
+pub enum Face { Text, System, Twemoji, OpenMoji }
+pub struct Run { pub chars: usize, pub face: Face }
+pub fn emoji_runs(text: &Vec<EmojiChar>, kind: TextKind, setting: EmojiSetting, platform: EmojiPlatform) -> (runs: Vec<Run>)
+    ensures spec_expand(runs@) == spec_char_faces(text@, kind, setting, platform), /* and the clauses below */;
+```
+
+**What the shell supplies** (`kyubi-ui`'s `emoji::chars`, EX-3), and
+what is assumed of the libraries, read in their sources at the locked
+versions on 2026-12-21:
+
+- one `EmojiChar` for each `char` of the text, in order, with
+  `code = u32::from(c)`. The core assumes no range: a code above
+  `0x10FFFF` or a surrogate is taken and compared as a number;
+- `emoji` from `unicode-properties` 0.1.3's `is_emoji_char()`, which is
+  `Emoji=Yes`, and `presentation` from its `emoji_status()`: the crate
+  has no method for `Emoji_Presentation`, and the four `EmojiStatus`
+  variants whose name begins `EmojiPresentation` are the ones its table
+  documents as `Emoji_Presentation=YES`. Its data is Unicode 16.0.0
+  (`UNICODE_VERSION`); `gpui_platform_web` 0.3.0 pins it to `=0.1.3`
+  (D137), so the 17.0 emoji are read as text until gpui moves on. The
+  core does not assume the two flags agree with each other (a character
+  with `presentation` and without `emoji` is text);
+- `starts_cluster` from `unicode-segmentation` 1.13.3's extended
+  grapheme clusters (`graphemes(true)`): set on the first character of
+  each cluster. Its data is Unicode 17.0.0, a version ahead of the
+  properties'. Where the two differ the segmentation is the newer, so a
+  cluster is never split for want of data; a character new in 18.0 may
+  still split from a cluster it belongs to, which the rule then reads as
+  a cluster of its own. Under the segmentation rules `U+FE0E`, `U+FE0F`,
+  the keycap, the modifiers, the joiner and the tag characters never
+  start a cluster after a character, so the marks the rule reads lie in
+  the cluster they follow;
+- the setting, and two facts of the platform: whether bundled colour
+  faces are drawn (`cfg!(windows)`, as gpui-pre 0.3.14 did; gpui 0.3.0
+  is untried, `TODO.md`) and whether the platform's emoji face has
+  country flags (not on Windows);
+- the kind of text: `ReactionKey` for the key of a reaction as it is
+  shown on the reaction (the timeline's reaction row draws the key of an
+  `m.annotation`), `Prose` for every other text: message text, names,
+  the picker and a reaction's key quoted in other text. The core takes
+  the kind as given.
+
+The shell walks the runs, turns each run's characters into a byte range
+and gives every run whose face is not `Text` that face's family.
+
+**Properties.**
+
+- EP-1. The runs hold the text. Every run holds at least one character;
+  the runs' character counts add up to the text's length, so that each
+  character is in exactly one run, in order; an empty text has no runs.
+  Second statement: the literal clauses (each run's `chars` at least
+  one, `spec_total` equal to the length, no runs exactly for no text),
+  apart from `spec_char_faces`.
+- EP-2. Runs are longest: two runs next to each other have different
+  faces. Second statement: the literal clause on neighbours.
+- EP-3. Clusters. A cluster starts at the text's first character and at
+  every other character whose `starts_cluster` is set, and holds the
+  characters up to the next start. Every character of a cluster has the
+  cluster's face, so a run starts only where a cluster starts. Second
+  statements: the literal clauses (a run starts at a character whose
+  `starts_cluster` is set; a character whose flag is not set has the
+  face of the one before it); `lemma_ep3_clusters_are_drawn_apart`, the
+  relation that a text cut where a cluster starts draws as its two parts
+  drawn one after the other; and the case of
+  `lemma_ep4_presentation_in_values` whose first character has its flag
+  unset.
+- EP-4. Presentation (UTS #51 as D133 states it). A cluster is emoji
+  exactly when its first character has `Emoji=Yes`, its second, if it
+  has one, is not `U+FE0E`, and either the first has
+  `Emoji_Presentation=Yes`, or the second is `U+FE0F`, or a keycap
+  `U+20E3`, an emoji modifier `U+1F3FB` to `U+1F3FF`, a zero-width
+  joiner `U+200D` or a tag character `U+E0020` to `U+E007F` follows the
+  first character in the cluster. Every other cluster is `Text`, but
+  where EP-8 makes a cluster of a reaction key emoji. Second statements:
+  four literal clauses over each cluster's first character, written with
+  the codes and flags and not with `spec_is_emoji` (an emoji cluster
+  meets the three conditions; each of `Emoji_Presentation`, `U+FE0F`
+  second and a mark later in the cluster makes an emoji cluster emoji);
+  a fifth, that a text of ASCII characters without `Emoji_Presentation`
+  is one `Text` run, on which the shell's skip of ASCII text rests;
+  `lemma_ep4_presentation_in_values` (a heart alone, with `U+FE0F`, with
+  `U+FE0E`; a grinning face with either selector, and with a `U+FE0E`
+  that starts its own cluster; a digit alone, as a keycap with and
+  without `U+FE0F` and with `U+FE0E`; a finger with a modifier, the last
+  one too; a heart with the cancel tag alone, and with a joiner and
+  fire; `a` with `U+FE0F`; a heart, a combining mark and `U+FE0F`; a
+  keycap in the next cluster; mixed texts); and
+  `lemma_ep4_text_whatever_the_face`, the relation that whether a
+  character is text does not depend on the setting or the platform. The
+  values lemma also holds the ends of the marks' ranges and the
+  characters just outside them, which the audit found thin: `U+1F3FB`
+  and `U+1F3FF` are marks and `U+1F3FA` and `U+1F400` are not; `U+E0020`
+  and `U+E007F` are and `U+E001F` and `U+E0080` are not.
+- EP-5. The face of an emoji cluster: the setting's face, except that
+  `Twemoji` and `OpenMoji` become `System` where bundled colour faces
+  are not drawn. Second statements: the literal clauses on each
+  character's face for each setting and platform, apart from
+  `spec_face`; and `lemma_ep5_faces_in_values`, the whole table of
+  `spec_face` over the three settings, the four platforms, and a flag or
+  not, with a text cluster `Text` under all of them.
+- EP-6. Flags. Where the setting is `System`, an emoji cluster that is a
+  flag takes `Twemoji` exactly where the platform's face has no flags
+  and bundled colour faces are drawn. A bundled face that falls back to
+  `System` (EP-5) does so only where bundled colour faces are not drawn,
+  so its flags stay `System`; a platform whose face lacks flags while
+  bundled faces are not drawn keeps its own face for them, as D133 says.
+  A flag is a cluster whose first two characters are regional indicators
+  (`U+1F1E6` to `U+1F1FF`), or whose first is `U+1F3F4` and second a tag
+  character. Second statements: the literal clause that, in that case,
+  an emoji cluster is `Twemoji` exactly when its first two characters
+  are of either kind; the flag rows of `lemma_ep5_faces_in_values`; and
+  `lemma_ep6_flags_in_values` (a pair of regional indicators under each
+  setting and platform that differ, the England tag flag, a lone
+  regional indicator, a lone `U+1F3F4`, the pirate flag's joiner
+  sequence, two flags side by side, a flag beside another emoji; and the
+  ends of the ranges and the characters just outside them: `U+1F1E6` and
+  `U+1F1FF` are regional indicators, `U+1F1E5` and `U+1F200`, second or
+  first, are not; `U+1F3F4` with `U+E0020` or `U+E007F` is a flag, and
+  with `U+E001F` or `U+E0080` not).
+- EP-7. Totality. `emoji_runs` has no precondition and never panics, for
+  any codes and flags.
+- EP-8. Reaction keys (D133's bullet on reaction keys, the owner's
+  answer to [Q411](open-questions.md#for-the-user) of 2026-12-21). Where
+  the text is a `ReactionKey`, a cluster whose first character has
+  `Emoji=Yes` and a code of `0x80` or more, and whose second, if it has
+  one, is not `U+FE0E`, is emoji, whether or not it has
+  `Emoji_Presentation`, `U+FE0F` or a mark; every other cluster of a key
+  follows EP-4, and `Prose` follows EP-4 alone. The face of an emoji
+  cluster in a key is EP-5's and EP-6's. Second statements: the literal
+  clause that such a cluster of a key is not `Text`, and the alternative
+  EP-4's first literal clause gains (or the text is a key and the first
+  character lies above ASCII), so that a key cluster led by ASCII, by a
+  character without `Emoji`, or with `U+FE0E` second, and any prose
+  cluster, is held to EP-4; the ASCII clause, which holds for keys too;
+  `lemma_ep8_reaction_keys_in_values` (a bare heart as a key and as
+  prose; two bare hearts, as a key and as prose; `1` and a keycap as
+  keys; a heart and a grinning face with `U+FE0E` as keys; a heart then
+  a `U+FE0E` of its own cluster; `©`, the first `Emoji=Yes` character
+  above ASCII, and `é`, which lacks `Emoji`; `U+0080` and `U+007F` each
+  given `Emoji`, the ASCII bound; `a` then a heart, a heart with a
+  combining mark; a heart under `Twemoji` and under `OpenMoji` without
+  bundled colour); and `lemma_ep8_a_key_only_adds_emoji`, the relation
+  that every cluster prose draws as emoji a key draws in the same face,
+  and that a text whose every character is ASCII or lacks `Emoji` draws
+  the same as a key and as prose.
+
+The literal clauses of EP-1 to EP-6 and EP-8 together fix the answer
+without `spec_char_faces`: EP-4's five clauses and EP-8's fix which
+cluster starts are text, EP-5's and EP-6's fix each emoji start's face,
+EP-3's carry it to the rest of the cluster, and EP-1 and EP-2 leave one
+way to cut the faces into runs. A stub that gives no runs fails EP-1 for
+any text but the empty one; one that gives a single `Text` run fails
+EP-4 for any emoji.
+
+Which clause rejects each wrong rule, as the misreadings and slips of
+the ledger entry plan them: `U+FE0E` ignored after a character with
+`Emoji_Presentation`, by EP-4's first literal clause and the grinning
+face with `U+FE0E`; `U+FE0F` taken anywhere in the cluster, by the first
+literal clause and the heart with a combining mark; `Emoji=Yes` taken as
+enough, by the first literal clause, the heart and the digit alone; the
+marks not counted, by the clause on marks and the keycap, modifier and
+joiner cases; marks counted past the cluster's end, by the first literal
+clause and the keycap in the next cluster; a `U+FE0E` in the next
+cluster read as the second character, by the clause on
+`Emoji_Presentation` and its case; `presentation` taken without `emoji`,
+by the first literal clause and its case; the first character not taken
+as a start (in `spec_starts` and `spec_cluster_start` both, since
+`spec_cluster_start` gives 0 at the first place whatever `spec_starts`
+says), by EP-4's clause on `U+FE0F` second, whose `k == 0` names it, and
+the case whose first flag is unset; the range ends of the marks, the
+tags and the regional indicators moved by one, by the clauses on marks
+and on flags and the cases at each end; the fallback to `System` left
+out, or a flag in `Twemoji` where bundled faces are not drawn, by EP-5's
+first clause and the table; a flag in `Twemoji` under `OpenMoji` or
+`Twemoji`, by EP-5's clauses, the table and the `OpenMoji` case; the
+flags test turned round, by EP-5's last clause, EP-6's clause and the
+table; a lone regional indicator or `U+1F3F4` with anything after it
+taken as a flag, by EP-6's clause and its cases; a text cluster given
+the setting's face, by EP-4's first literal clause and the table's text
+row; one run for each cluster, by EP-2; a run cut inside a cluster, by
+EP-3; the rule for keys applied to ASCII, by EP-4's first literal
+clause, the ASCII clause and `1` as a key; applied in prose, by the
+first literal clause and the bare heart as prose; applied over a
+`U+FE0E` second, or without `Emoji=Yes`, by the first literal clause,
+the heart with `U+FE0E` as a key and `é`; applied only to a key's first
+cluster, or only to a key of one cluster, by EP-8's clause and the two
+hearts as a key; the bound written `> 0x80`, by EP-8's clause and
+`U+0080`.
+
+**Readings chosen**, where D133 is silent:
+
+- The first character of the text starts the first cluster whatever its
+  `starts_cluster` says; every other character starts one exactly when
+  its flag is set.
+- "The next character" is the cluster's second character. A `U+FE0E` or
+  `U+FE0F` later in the cluster, or at the start of the next one, does
+  not count (a heart, a combining mark and `U+FE0F` is text).
+- "The cluster holds" a mark means a character after the first, in the
+  same cluster. The first character being a modifier does not count as
+  holding one; a lone modifier has `Emoji_Presentation` and is emoji by
+  that.
+- `U+FE0E` second makes a cluster text even when it also holds a mark
+  (`U+0031 U+FE0E U+20E3` is text), as D133's sentence orders the
+  conditions.
+- The core takes the two properties as the shell gives them: a character
+  with `presentation` and without `emoji` starts a text cluster.
+- A flag needs two characters in one cluster. Any two regional
+  indicators count, not only the 258 pairs Unicode recommends; `U+1F3F4`
+  needs a tag character right after it and nothing more (the cancel tag
+  at the end is not checked). A text cluster that looks like a flag
+  stays `Text`. The pirate and rainbow flags are joiner sequences, not
+  flags, and stay in the platform's face, which has them.
+- Under `Twemoji` or `OpenMoji` with bundled colour faces drawn, a flag
+  takes the chosen face, which has the flags: only `System` has the
+  special case.
+- A text cluster's face is `Text`, which the shell draws in the face the
+  text had ("keeps the face it had").
+- `U+FE0E` second makes any emoji cluster text, also one whose first
+  character Unicode lists no text presentation sequence for
+  (`U+1F600 U+FE0E` is text). This follows D133, which keeps the
+  simplification on purpose since the audit of 2026-12-21 found it.
+- A mark after any `Emoji=Yes` first character makes the cluster emoji,
+  also where Unicode defines no such sequence (`U+2764 U+1F3FD`,
+  `U+0031 U+200D`). This follows D133, which keeps it on purpose since
+  the same audit.
+- A platform whose face lacks flags while bundled colour faces are not
+  drawn keeps its own face for flags (`System`). This follows D133,
+  which says so since the same audit; no platform kyubi supports is
+  such.
+- Reaction keys (EP-8), following D133's bullet, the owner's answer to
+  Q411 (2026-12-21): "ASCII" is a code below `0x80`, so `1`, `#` and `*`
+  in a key follow EP-4; "not followed by `U+FE0E`" is the cluster's
+  second character, as in EP-4; the rule holds for every cluster of a
+  key, not only a key of one cluster (two bare hearts as a key are one
+  emoji run); and the caller, not the core, says which text is a key.
+- A run counts `char`s, Unicode scalar values as Rust gives them, not
+  bytes, UTF-16 units or clusters; the shell converts.
+
+**Cost.** One pass over the characters, and a look at most to the end of
+each cluster; at most one run for each character.
+
+**Not proved.** That the shell's flags are Unicode's: the properties
+come from `unicode-properties` and the cluster starts from
+`unicode-segmentation` (EX-3), and their tables are the libraries'. That
+the shell gives the runs' faces to GPUI over the right byte ranges, and
+that GPUI draws a named face over the text face (text shaping, EX-2).
+That the platform facts are right: that a bundled COLRv0 face is drawn
+in colour on Windows (gpui-pre 0.3.14; gpui 0.3.0 also reads colour
+tables on macOS and Linux, untried), and that Segoe UI Emoji lacks
+country flags, both read in the research of 2026-12-21. That the bundled
+faces have a glyph for every cluster the rule gives them. The composer,
+which keeps the platform's behaviour (D133, `TODO.md`). That the shell
+calls a reaction key a `ReactionKey` and nothing else one.
+
+**Effort.** Measured, not estimated: the ledger entry gives it.
+
 ## Order of work
 
 **Proposed.** Every function in a verified crate verifies from its first
@@ -22112,6 +22406,7 @@ island lands.
 | The log viewer's query | `kyubi-ui` | Built 2026-12-18 by neither Verus role ([D77](architecture.md#decision-records)), in `log_filter_tests.rs`, written from [plans/log-viewer.md](plans/log-viewer.md), D108 and the prose of LV-1 to LV-16 and Q365 without reading the specification functions: the plan's example query (LV-5 to LV-9, LV-11, LV-12); malformed terms named with their place and ignored, the terms around them still filtering (LV-2 to LV-4); case variants of keys, level names and `acct:` tags (LV-5 to LV-7, LV-10); `age:` and `since:` at their edges (LV-8, Q365 (d)); terms of one key joined by or, keys and bare words by and (LV-11, LV-12); the quick keys' edits on worked texts (LV-14, LV-15, Q365 (f)); random queries over records of random shapes against a matcher written apart with the standard library (LV-1 to LV-13), and random texts against a rewriting written apart (LV-14, LV-15). The view tests in `workspace/view_tests/log_view.rs` filter through the same calls. All passed against the proved core in `on-ci.yml` run 50420472811 (2026-12-19) |
 | Palette expansion | `kyubi-ui` | Built 2026-12-20 in `tests/core/identity_colours.rs`, by neither Verus role (D77): PX-2's cases, and the growth of `kyubi-light`'s anchors and of 12 random themes held to PX-3 to PX-6 in floating-point OKLab and WCAG's ratio (the anchors first, the grid, the least chroma, each surface's floor, the gap within 0.002); `theme.rs` holds every grown colour of both built-in themes to 4.5:1 on eight backgrounds. Open in [TODO.md](../TODO.md) ("Property tests of identity colours"): the fixed-point OKLab against the formula over the grid, and the expansion against a floating-point reimplementation of the mockup's `derivedPalette` |
 | Identifier escapes | `kyubi-ui` | Not built: `escape_identifier` is called by `workspace::id_draw`; its spec was restated for [D130](architecture.md#decision-records) and frozen again on 2026-12-21, and is not proved. Its test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The identifier escapes' property test"), for neither Verus role ([D77](architecture.md#decision-records)): every code point at the edges (`0x00`, `0x1F`, `0x20`, `0x7E`, `0x7F`, `0x80`, `0xFF`, `0x7FF`, `0x800`, `0xFFFF`, `0x10000`, `0xFFFFF`, `0x100000`, `0x10FFFF`) alone and between printable ASCII, and random identifiers mixing ASCII, controls and other scripts, against a reference written with the standard library from the sentences of D124 and D130: runs split by `c == ' ' || c.is_ascii_graphic()`, each other character as `format!("U+{:04X}", c as u32)`; the drawn texts all printable ASCII, the originals joined back into the identifier, and each escape read back by `u32::from_str_radix` and `char::from_u32`; the design's `#rооm` example |
+| Emoji presentation | `kyubi-ui` | Not built: `emoji_runs` is specified and frozen (2026-12-21, again after the audit with EP-8, reaction keys) and proved (2026-12-21). `kyubi-ui`'s `emoji::tests`, written with the shell from D133, check a heart with and without its selector, a flag on each platform and plain text through `overrides_with`, which is partial. The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The emoji presentation's property test"), for neither Verus role ([D77](architecture.md#decision-records)): the face of every cluster over every setting and both platform facts, built through a `match` with no wildcard; the sequences of Unicode's `emoji-test.txt` and text-presentation characters with and without each selector, against a reference written from UTS #51 and D133 with `unicode-properties` and `unicode-segmentation`; random texts mixing them, the runs adding up to the characters and every run edge on a grapheme boundary |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real
