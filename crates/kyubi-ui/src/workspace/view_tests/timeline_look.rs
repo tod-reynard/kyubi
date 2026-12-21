@@ -636,6 +636,58 @@ fn a_row_head_paints_one_baseline_row_with_the_time_at_its_right_edge(cx: &mut T
     cx.update(|window, _| window.set_rem_size(px(16.)));
 }
 
+/// Bug B86: the user ID follows the display name at one gap, the same for
+/// a name of 1, 2, 10 or 40 characters in a wide panel, and every name
+/// starts at the same place. A name narrower than the name's least width
+/// is not padded out to it.
+#[gpui::test]
+fn a_user_id_follows_its_name_at_one_gap_whatever_the_name_s_length(cx: &mut TestAppContext) {
+    let long = "abcdefghij".repeat(4);
+    let names = ["A", "Bo", "Carolinexy", long.as_str()];
+    let rows: Vec<TimelineRow> = names
+        .iter()
+        .zip(1_u64..)
+        .map(|(name, key)| {
+            let mut row = sent_by(key, Some(name), &format!("@user{key}:example.org"));
+            row.time = Some(1_766_000_000_000);
+            row
+        })
+        .collect();
+    let (_workspace, cx, panel) = shown(cx, rows);
+    cx.simulate_resize(gpui::size(px(1600.), px(900.)));
+    draw(cx);
+    let mut gaps = Vec::new();
+    let mut starts = Vec::new();
+    for (name, key) in names.iter().zip(1_u64..) {
+        let drawn = head_part(cx, panel, key, "name").expect("the name is drawn");
+        let id = head_part(cx, panel, key, "user-id").expect("the user ID is drawn");
+        let gap = f32::from(id.left()) - f32::from(drawn.right());
+        assert!(
+            (gap - 6.).abs() < 0.01,
+            "a {}-character name is followed by its user ID {gap} px on, not 6: {drawn:?}, {id:?}",
+            name.len()
+        );
+        // The test platform draws a character 0.6 of its size wide.
+        let whole = f32::from(u16::try_from(name.len()).unwrap_or(u16::MAX)) * 0.6 * 13.;
+        assert!(
+            (f32::from(drawn.size.width) - whole).abs() <= SNAP,
+            "a {}-character name is drawn {} px wide, its own width {whole}",
+            name.len(),
+            f32::from(drawn.size.width)
+        );
+        gaps.push(gap);
+        starts.push(f32::from(drawn.left()));
+    }
+    assert!(
+        gaps.iter().all(|gap| gap.total_cmp(&gaps[0]).is_eq()),
+        "one gap for every name: {gaps:?}"
+    );
+    assert!(
+        starts.iter().all(|at| at.total_cmp(&starts[0]).is_eq()),
+        "every name starts at one place: {starts:?}"
+    );
+}
+
 /// LT-23, LT-27, bug B84: a dock that yields to the centre's least width
 /// draws no frame, and the centre takes its width. One text unit more than
 /// the left dock and the centre's least width need, the dock is drawn; one
@@ -671,11 +723,12 @@ fn a_yielded_dock_leaves_its_width_to_the_centre(cx: &mut TestAppContext) {
 
 /// D125, bug B83, as a property over seeded draws of display names, user
 /// IDs and window widths: a user ID is cut only where its row has no room
-/// for it. Where the name and the whole ID fit the sender line, neither is
-/// cut; where only the name's least width and the whole ID fit, the name
-/// gives way and the ID is whole; otherwise the ID takes the line less the
-/// name's least width and the gap, its localpart shortens and its server
-/// part stays whole. The test platform draws every character 0.6 of its
+/// for it. The name's least width is 40 pixels, or its own width where
+/// that is less (B86). Where the name and the whole ID fit the sender line,
+/// neither is cut; where only the name's least width and the whole ID fit,
+/// the name gives way and the ID is whole; otherwise the ID takes the line
+/// less the name's least width and the gap, its localpart shortens and its
+/// server part stays whole. The test platform draws every character 0.6 of its
 /// size wide, so the widths of the whole texts are known.
 #[gpui::test]
 fn a_user_id_is_cut_only_where_its_row_has_no_room_for_it(cx: &mut TestAppContext) {
@@ -727,13 +780,14 @@ fn a_user_id_is_cut_only_where_its_row_has_no_room_for_it(cx: &mut TestAppContex
                 size(cx, "user-id-local"),
                 size(cx, "user-id-server"),
             );
-            let name_whole = wide(name.len(), 13.).max(40.);
+            let name_whole = wide(name.len(), 13.);
+            let least = name_whole.min(40.);
             let local_whole = wide(local.len() + 1, 10.);
             let server_whole = wide(host.len() + 1, 10.);
             let id_whole = local_whole + server_whole;
             // A row within a pixel of either edge is left out: rounding
             // decides it, not the order in which the parts give way.
-            if [name_whole + 6. + id_whole, 46. + id_whole]
+            if [name_whole + 6. + id_whole, least + 6. + id_whole]
                 .iter()
                 .any(|edge| (edge - line).abs() < SNAP)
             {
@@ -751,7 +805,7 @@ fn a_user_id_is_cut_only_where_its_row_has_no_room_for_it(cx: &mut TestAppContex
             );
             assert!(local_at <= local_whole + SNAP, "{case}");
             assert!(
-                name_at >= 40. - SNAP,
+                name_at >= least - SNAP,
                 "the name keeps its least width, {case}"
             );
             if name_whole + 6. + id_whole <= line {
@@ -760,14 +814,15 @@ fn a_user_id_is_cut_only_where_its_row_has_no_room_for_it(cx: &mut TestAppContex
                     "nothing is cut where it all fits, {case}"
                 );
                 whole_somewhere = true;
-            } else if 46. + id_whole <= line {
+            } else if least + 6. + id_whole <= line {
                 assert!(
                     (local_at - local_whole).abs() <= SNAP,
                     "the name gives way before the ID, {case}"
                 );
             } else {
                 assert!(
-                    (local_at + server_at - (line - 46.).max(server_whole)).abs() <= 2. * SNAP,
+                    (local_at + server_at - (line - least - 6.).max(server_whole)).abs()
+                        <= 2. * SNAP,
                     "the ID takes the line less the name's least width and the gap, {case}"
                 );
                 cut_somewhere = true;

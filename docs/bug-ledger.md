@@ -77,7 +77,7 @@ found is answered under I or V, which would have come before it.
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 2: B58, B81 | no |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background | 2: B56, B71 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace") |
-| G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box | 3: B82, B83, B85 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
+| G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths | 4: B82, B83, B85, B86 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
 
 ## Entries
 
@@ -2242,3 +2242,32 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: none yet.
 - **Fixed by**: open; `TODO.md`, "A row head narrower than its least
   width".
+
+### B86. 2026-12-21, a short display name is padded out to 40 px before its user ID
+
+- **Found by**: the owner, in the installed build (`26f6e62d6`): after a
+  two-character display name the user ID stood about 50 px on, not at
+  the usual small gap.
+- **Where**: `kyubi-ui`'s `workspace/timeline_view.rs`, the sender line
+  of D125, unverified shell.
+- **What goes wrong**: D125 lets the name give way down to 40 px before
+  the ID is cut. The name's box carried that floor as a least width for
+  every name, so a name narrower than 40 px was padded out to 40 and its
+  ID drawn after the padding: a floor meant for a name being cut acted
+  on names that were never cut. The ID's room was also held to the line
+  less 40 px rather than less the short name, so a long ID after a short
+  name was cut with room to spare.
+- **Since**: D125 (`26f6e62d6`, 2026-12-21).
+- **Would have caught it first**: text geometry
+  ([G](#checks-the-entries-call-for)): random name lengths, judged by
+  the gap between two texts of a line being the same constant whatever
+  their lengths. D125's tests drew names of random length but judged
+  only cutting and baselines.
+- **Regression test**:
+  `view_tests::timeline_look::a_user_id_follows_its_name_at_one_gap_whatever_the_name_s_length`,
+  names of 1, 2, 10 and 40 characters; the cut-ID property test now
+  takes the least width as 40 px or the name's own width, whichever is
+  less.
+- **Fixed by**: this entry's commit: the sender line is built at layout
+  time, once GPUI has shaped the name, and takes the least of the name's
+  width and 40 px as its least width and padding.

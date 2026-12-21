@@ -745,6 +745,29 @@ impl Peer {
             .map_err(PeerError::at("leave"))
     }
 
+    /// Sets this peer's display name in one room it has joined, by its own
+    /// membership event there, as a client's per-room nickname does.
+    ///
+    /// # Errors
+    ///
+    /// When the room is unknown, the peer is not logged in, or the request
+    /// fails.
+    pub async fn set_room_display_name(&self, room: &RoomId, name: &str) -> Result<(), PeerError> {
+        use matrix_sdk::ruma::events::room::member::{MembershipState, RoomMemberEventContent};
+        let me = self
+            .client
+            .user_id()
+            .ok_or(PeerError::NoSession)?
+            .to_owned();
+        let mut content = RoomMemberEventContent::new(MembershipState::Join);
+        content.displayname = Some(name.to_owned());
+        self.room(room)?
+            .send_state_event_for_key(&me, content)
+            .await
+            .map(drop)
+            .map_err(PeerError::at("room display name"))
+    }
+
     /// Sends a plain-text message and returns its event ID.
     ///
     /// # Errors
