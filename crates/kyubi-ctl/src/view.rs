@@ -186,7 +186,6 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     Node::new("button", marker.label.clone())
                         .with_ref(marker.reference.clone())
                         .flag("selected", marker.selected)
-                        .attr("colour", marker.colour.to_string())
                         .attr_opt("tag", marker.tag.clone()),
                 );
             }

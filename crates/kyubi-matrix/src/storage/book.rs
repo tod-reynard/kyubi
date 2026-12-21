@@ -192,7 +192,7 @@ impl AccountBook {
 
     /// Deletes `acct`'s entry and writes the sealed registry before
     /// returning; the other entries, their `order` among them, stay as they
-    /// are (MK-2: the position is counted, Q191). An entry that is not
+    /// are. An entry that is not
     /// there is already deleted, and the registry is not written, so a
     /// removal's last step can be carried out again. Blocking: call it from
     /// `spawn_blocking`.

@@ -107,7 +107,7 @@ has shipped this model for live multi-account since v26.10.0
 `acct-id` (`acct-` followed by a random UUID) to the fields below:
 identity (the label), homeserver, network policy, order and `enabled`,
 and nothing else. Everything else about an account that the user can
-change, such as its marker colour, is an account-scope setting in
+change, such as its marker tag, is an account-scope setting in
 `<config>/accounts/<acct-id>/settings.*`
 ([configuration.md](configuration.md#account)). Those settings stay on
 the machine: settings sync, which would carry them in account data under
@@ -741,81 +741,46 @@ those views follow.
 ### Account markers
 
 **Status: proposed**, and the name decided
-([D96](architecture.md#decision-records)). Each account has a marker
-made of its name, its colour, an optional short tag and its avatar. The
-name is drawn as the user ID. The registry's `label`, "Account N",
-stands in for it in accessible labels and the snapshot, and wherever the
-user ID is not known. The colour is the account-scope setting
-`accounts.marker_color` ([configuration.md](configuration.md#account)).
-The tag is a 1–3 character text, the account-scope setting
-`accounts.marker_tag`. Neither is stored in `accounts.enc`. The avatar
-is fetched through that account's own client
-([Avatars](ui-and-keyboard.md#avatars)). Colour is never the only
-signal: wherever a marker appears, its avatar, tag or name is there too,
-so the marker works in high-contrast themes and for colour-blind users.
-Where an account sends, in a composer, its user ID is written out beside
-the avatar (D92); a timeline's header has the account's colour, and its
-label in the accessible name.
+([D96](architecture.md#decision-records)); its colour decided by
+[D140](architecture.md#decision-records). Each account has a marker made
+of its name, its colour, an optional short tag and its avatar. The name
+is drawn as the user ID. The registry's `label`, "Account N", stands in
+for it in accessible labels and the snapshot, and wherever the user ID
+is not known. The tag is a 1–3 character text, the account-scope setting
+`accounts.marker_tag` ([configuration.md](configuration.md#account)),
+not stored in `accounts.enc`. The avatar is fetched through that
+account's own client ([Avatars](ui-and-keyboard.md#avatars)). Colour is
+never the only signal: wherever a marker appears, its avatar, tag or
+name is there too, so the marker works in high-contrast themes and for
+colour-blind users. Where an account sends, in a composer, its user ID
+is written out beside the avatar (D92).
 
-**Default colours (proposed).** The palette is fixed and has eight
-colours. Each name maps to one of the theme's accent tokens, so every
-theme, light, dark and high contrast included, gives it its own value
-([ui-and-keyboard.md](ui-and-keyboard.md#themes-and-appearance)):
-
-| Position | Name | Theme token |
-|---|---|---|
-| 0 | `blue` | `account_1` |
-| 1 | `orange` | `account_2` |
-| 2 | `teal` | `account_3` |
-| 3 | `magenta` | `account_4` |
-| 4 | `green` | `account_5` |
-| 5 | `purple` | `account_6` |
-| 6 | `gold` | `account_7` |
-| 7 | `slate` | `account_8` |
-
-The names are proposed. There is no red, so that a marker is never
-mistaken for a red shield ([Shields](#shields)). A theme should give
-neighbouring positions clearly different hues, because the default
-assignment puts them on accounts next to each other in the order.
-
-`accounts.marker_color` defaults to `auto`. `kyubi-core` resolves `auto`
-for each account from the registry's `order` alone ([D15][dr]): the
-account at position *i*, counting from 0, gets the palette colour at
-position *i* mod 8. A new account takes the next position, so the first
-eight accounts get eight different colours, and accounts next to each
-other in the order always differ. The user can change the colour in the
-account manager or the account's settings file, by setting a palette
-name. That value replaces `auto` and pins the colour. An `auto` colour
-follows the order, so it changes when the user reorders accounts or
-removes one earlier in the order. From a ninth `auto` account on,
-colours repeat, and the tag and name keep the markers apart.
-
-Once an account can be removed, the registry's `order` values have gaps
-and are positions no longer. Two readings are open
-([Q191](open-questions.md#for-the-user)): the position is counted from
-the orders and no `order` is renumbered, or removal renumbers the later
-accounts. The first is specified, in a commit of its own, as
-`marker_position` and `auto_marker_colour`
-([verification.md §22](verification.md#22-account-markers-and-selection-moves),
-MK-2 and MK-3, 2026-12-07, proved the same day), and waits on the owner.
-Under both, the accounts after a removed one move up one colour, as the
-paragraph above says.
-*Built, 2026-12-07 (M6 R6-A), under the first reading:* `kyubi-ui`
-passes the registry's orders, read when the markers are refreshed, to
-`auto_marker_colour`, and removal leaves the other entries' `order` as
-it was; an answer for renumbering replaces that commit.
+**The colour is the account's identity colour, or none** (D140). An
+element that marks an account takes the identity colour of its user ID
+(D116, [Hashed colours](ui-and-keyboard.md#hashed-colours)) where its
+switch in `appearance.identity_colours` is on and the user ID is known,
+and is neutral otherwise: a fallback avatar a plain raised tile under
+muted ink, a swatch, mark or bar the theme's muted text colour (D127).
+No colour comes from the account's place in the list, so reordering or
+removing accounts changes no account's colour, and an account has one
+colour everywhere. There is no palette of account colours and no setting
+that picks one: the theme tokens `account_1` … `account_8`, the setting
+`accounts.marker_color` and its `auto` choice by position (component
+22's MK-1 to MK-3) were removed on 2026-12-21. A settings file that
+still sets `accounts.marker_color` loads, with the reader's
+`unknown-key` warning for that key.
 
 A marker appears on every room-list entry, every panel's tab and header,
 every composer, every notification (by default), every verification
 prompt, every invite, and every command-palette entry whose action
 applies to one account.
 
-Built (M3, 2026-12-01): the `auto` colour is the verified
-`kyubi_core::markers::marker_colour` (MK-1), since 2026-12-07
-`auto_marker_colour` (MK-3), and the navigator, timeline headers and
-composers draw colour, tag and label as
+Built (M3, 2026-12-01; colour since 2026-12-21, D140): the navigator,
+timeline headers, composers, tabs, the status bar, the account manager
+and the verification panel draw the identity colour or neutral, tag and
+label as
 [ui-and-keyboard.md](ui-and-keyboard.md#account-identity-markers)
-describes. Panel tabs, notifications and the rest come with their views.
+describes. Notifications and the rest come with their views.
 
 ### The merged room list
 
@@ -953,9 +918,9 @@ sends from the wrong account.
    the user labels sensitive. Whether a given send needs the
    confirmation, from the resolved value and whether this session has
    already confirmed one, is part of the `kyubi-core` send-as check.
-5. **Visual difference.** The composer's border uses the account's
-   resolved marker colour (`accounts.marker_color`, with `auto` resolved
-   as in [Account markers](#account-markers)), and its placeholder text
+5. **Visual difference.** The composer's accent bar is in the account's
+   identity colour, or neutral with `composer_accent` off
+   ([Account markers](#account-markers), D140), and its placeholder text
    names the account's user ID and the room's address, or in a direct
    room the other people's user IDs (D92, D104). A draft stands alone:
    the avatar and the colour still name the account.
@@ -2351,7 +2316,6 @@ in
 
 | Setting | Max scope | Merge kind | Default |
 |---|---|---|---|
-| `accounts.marker_color` | account | replace | `auto`: the palette colour at the account's position in the registry order, mod 8; or a palette name, which pins it ([Account markers](#account-markers)) |
 | `accounts.marker_tag` | account | replace | empty: the marker shows the user ID |
 | `accounts.store_profile` | application | replace | `low-memory` |
 | `accounts.cross_verify` | application | replace | `[]` |

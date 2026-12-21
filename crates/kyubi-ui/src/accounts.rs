@@ -439,13 +439,10 @@ pub struct AccountModel {
     /// that is paused or locked. Never in an accessible label, a snapshot
     /// or a log line.
     pub user_id: Option<String>,
-    /// Its registry `order`: its `auto` marker colour is decided from its
-    /// position among the registry's orders (MK-2, MK-3).
-    pub order: u32,
     /// The profile it belongs to (D37), whose layers its settings resolve
     /// with.
     pub profile: String,
-    /// Its marker's colour and tag, from its settings.
+    /// Its marker's tag, from its settings.
     pub marker: Marker,
     /// Whether `notifications.muted` resolves `true` for it (D66), read
     /// with its marker: a muted account adds nothing to the badge total.
@@ -692,42 +689,19 @@ pub fn list_diff<T: Clone>(diff: &VectorDiff<T>) -> ListDiff {
 }
 
 /// An account marker's look (accounts-and-crypto.md, Account markers):
-/// the palette position of its colour, and its tag, if one is set.
+/// its tag, if one is set. Its colour is the account's identity colour or
+/// neutral, never its place in the list (D140), so the marker holds none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Marker {
-    /// The position of its colour in the eight-colour palette.
-    pub colour: u8,
     /// Its tag (`accounts.marker_tag`), when not empty.
     pub tag: Option<String>,
 }
 
 impl Marker {
-    /// The marker of the account whose registry `order` is `order`, among
-    /// the registry's `orders`, from its `accounts.marker_color` and
-    /// `accounts.marker_tag`. `auto` is the core's decision: the account's
-    /// position among the orders, modulo the palette (MK-2, MK-3), which
-    /// is `order` itself until an account is removed; a palette name pins
-    /// its position and never reaches the core, as accounts-and-crypto.md
-    /// says.
-    pub fn new(
-        orders: &[u32],
-        order: u32,
-        markers: &kyubi_settings::groups::AccountMarkers,
-    ) -> Self {
-        use kyubi_settings::groups::MarkerColor;
-        let colour = match markers.marker_color {
-            MarkerColor::Auto => kyubi_core::markers::auto_marker_colour(orders, order),
-            MarkerColor::Blue => 0,
-            MarkerColor::Orange => 1,
-            MarkerColor::Teal => 2,
-            MarkerColor::Magenta => 3,
-            MarkerColor::Green => 4,
-            MarkerColor::Purple => 5,
-            MarkerColor::Gold => 6,
-            MarkerColor::Slate => 7,
-        };
+    /// The marker an account's `accounts.marker_tag` gives.
+    pub fn new(markers: &kyubi_settings::groups::AccountMarkers) -> Self {
         let tag = (!markers.marker_tag.0.is_empty()).then(|| markers.marker_tag.0.clone());
-        Self { colour, tag }
+        Self { tag }
     }
 }
 
@@ -738,35 +712,20 @@ pub fn state_name(state: AccountState) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use kyubi_settings::groups::{AccountMarkers, MarkerColor, MarkerTag};
+    use kyubi_settings::groups::{AccountMarkers, MarkerTag};
 
     use super::Marker;
 
-    /// `auto` takes the core's palette position from the account's
-    /// position among the registry's orders (MK-2, MK-3): its `order`
-    /// while no account was removed, and after a removal the count of the
-    /// smaller orders, so the orders 0 and 8 left side by side get two
-    /// colours; a palette name pins its own position; an empty tag is
-    /// none.
+    /// A marker is its tag; an empty tag is none.
     #[test]
-    fn marker_colour_and_tag() {
-        let auto = AccountMarkers::default();
-        let ten: Vec<u32> = (0..10).collect();
-        assert_eq!(Marker::new(&ten, 0, &auto).colour, 0);
-        assert_eq!(Marker::new(&ten, 1, &auto).colour, 1);
-        assert_eq!(Marker::new(&ten, 9, &auto).colour, 1);
-        assert_eq!(Marker::new(&ten, 0, &auto).tag, None);
-        // Orders 1 to 7 removed: 8 is the second account, not the ninth.
-        assert_eq!(Marker::new(&[0, 8], 0, &auto).colour, 0);
-        assert_eq!(Marker::new(&[8, 0], 8, &auto).colour, 1);
-        let pinned = AccountMarkers {
-            marker_color: MarkerColor::Slate,
+    fn marker_tag() {
+        assert_eq!(Marker::new(&AccountMarkers::default()).tag, None);
+        let tagged = AccountMarkers {
             marker_tag: MarkerTag("W".to_owned()),
         };
         assert_eq!(
-            Marker::new(&ten, 3, &pinned),
+            Marker::new(&tagged),
             Marker {
-                colour: 7,
                 tag: Some("W".to_owned())
             }
         );

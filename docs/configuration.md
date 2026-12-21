@@ -220,8 +220,8 @@ its condition hold ([the initial set](#the-initial-set)).
 ### account
 
 - **For.** Behaviour of one local account: presence, the account's
-  marker colour and tag (`accounts.marker_color`,
-  `accounts.marker_tag`), notification defaults for its rooms.
+  marker tag (`accounts.marker_tag`; its colour is its identity colour,
+  D140), notification defaults for its rooms.
 
 - **Stored.** The top level of `<config>/accounts/<acct-id>/settings.*`.
   The directory carries the random `acct-id`, never the MXID.
@@ -232,9 +232,9 @@ its condition hold ([the initial set](#the-initial-set)).
   its `order`, and whether it is `enabled`. These must be known before
   the account starts and before any settings file is trusted, so no
   scope file can set them. Whether an account starts at launch is its
-  `enabled` flag; there is no setting for it. The marker colour and tag
-  are presentation, needed only once the account is shown, so they are
-  settings (proposed). The registry's fields are listed in
+  `enabled` flag; there is no setting for it. The marker tag is
+  presentation, needed only once the account is shown, so it is a
+  setting (proposed). The registry's fields are listed in
   [accounts-and-crypto.md](accounts-and-crypto.md#the-account-registry-and-acct-ids).
 
 - **Example (JSONC).**
@@ -243,7 +243,7 @@ its condition hold ([the initial set](#the-initial-set)).
   {
     "$schema": "../../schemas/account.schema.json",
     "privacy.presence.publish": false,
-    "accounts.marker_color": "teal",
+    "accounts.marker_tag": "W",
     // Rooms and spaces are seen through this account only.
     "rooms": { "!Vb3q...": { "composer.send_key": "ctrl-enter" } }
   }
@@ -1031,9 +1031,12 @@ named here first and the sibling documents are to adopt them:
   [third-party egress](#third-party-egress-keys) paths that are not in
   the first release. A module's switch is its `features.<id>` flag (see
   the naming convention below), so the widget and integration-manager
-  switches are flags;
-- `accounts.marker_color`, which replaces a `color` field in the
-  registry, and its `auto` default.
+  switches are flags.
+
+`accounts.marker_color`, which was here with its `auto` default, was
+removed on 2026-12-21 ([D140](architecture.md#decision-records)): an
+account's colour is its identity colour or neutral. A file that still
+sets it gets the reader's `unknown-key` warning.
 
 The other groups show examples only. `features.*` follows the module IDs
 of [features-and-mscs.md](features-and-mscs.md). "Ordered" means
@@ -1044,10 +1047,10 @@ security-ordered, with the safe end first.
 | `appearance.mode` | **`system`**, `light`, `dark` | application | replace | R3. Read since 2026-12-16. Application scope while gpui-component's theme is one global ([ui-and-keyboard.md](ui-and-keyboard.md#themes-and-appearance)) |
 | `appearance.light_theme` | theme name (runtime enum), default `kyubi-light` | application | replace | same reason |
 | `appearance.dark_theme` | theme name (runtime enum), default `kyubi-dark` | application | replace | same reason |
-| `appearance.focus_border` | **`room`**, `accent`, `neutral` | application | replace | the focused panel's border while the centre is split: the colour of the room its active tab shows (the accent where it shows none), the theme's accent, or a neutral grey ([D117](architecture.md#decision-records)), drawn one pixel wide and dashed (D128). Read since 2026-12-20 |
+| `appearance.focus_border` | **`room`**, `accent`, `neutral` | application | replace | the focused panel's border while the centre is split: the colour of the room its active tab shows (the accent where it shows none), the theme's accent, or a neutral grey ([D117](architecture.md#decision-records)), drawn one solid pixel wide and mixed 40% into the theme's `border` ([D141](architecture.md#decision-records)). Read since 2026-12-20 |
 | `appearance.expand_palette` | **`true`**, `false` | application | replace | whether the theme's identity palette grows from its anchors to as many colours as the theme allows (the built-in themes: about 80, at least 0.04 apart in OKLab), so that fewer people, rooms and spaces share one; off, the anchors are the palette ([D117, D120](architecture.md#decision-records)). Read since 2026-12-20 |
 | `appearance.emoji` | **`system`**, `twemoji`, `openmoji` | application | replace | the face emoji are drawn in: the platform's own (with Twemoji's flags where it has none), or the bundled Twemoji or OpenMoji ([D133](architecture.md#decision-records)). On macOS and Linux the bundled faces draw as `system` until they are shown to draw in colour there (`TODO.md`). Read since 2026-12-21 |
-| `appearance.identity_colours.<element>` | booleans, **`true`** but `composer_user_id` and `composer_room_alias` (**`false`**) | application | replace | one switch per element that names an account, room or space ([D116](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#hashed-colours)): `account_rail_{avatar,presence,indicator}`, `space_rail_{avatar,indicator,unread}`, `room_list_{space_name,space_avatar,subspace_name,subspace_avatar,name,avatar,indicator}`, `tab_{name,avatar,indicator}`, `title_bar_{name,avatar,accent}`, `composer_{accent,avatar,user_id,room_alias}`, `timeline_{names,avatars,mentions}`. Read since 2026-12-20; the rails' `ring` switches removed and `account_rail_presence` added 2026-12-21 (D127), `space_rail_unread` added the same day (D128) |
+| `appearance.identity_colours.<element>` | booleans, **`true`** but `composer_user_id` and `composer_room_alias` (**`false`**) | application | replace | one switch per element that names an account, room or space ([D116](architecture.md#decision-records), [ui-and-keyboard.md](ui-and-keyboard.md#hashed-colours)): `account_rail_{avatar,presence,indicator}`, `space_rail_{avatar,indicator,unread}`, `room_list_{space_name,space_avatar,subspace_name,subspace_avatar,name,avatar,indicator}`, `tab_{name,avatar,account_avatar,indicator}`, `title_bar_{name,avatar,accent}`, `composer_{accent,avatar,user_id,room_alias}`, `timeline_{names,avatars,mentions}`, `on_screen_avatar`, `account_manager_avatar`, `verification_avatar`, `status_bar_avatar`, `account_marker`. An account's element off, or before its user ID is known, is neutral, never in a colour from its place (D140). Read since 2026-12-20; the rails' `ring` switches removed and `account_rail_presence` added 2026-12-21 (D127), `space_rail_unread` added the same day (D128), and the five account avatars and `account_marker` the same day (D140) |
 | `keymap.preset` | **`kyubi`**, `vim-like`, `standard` | application | replace | the default keymap's preset ([D101](architecture.md#decision-records)); read at startup |
 | `keyboard.which_key_delay` | milliseconds, bounded, default 300 | profile | replace | kyubi's overlay delay, not GPUI's fixed chord timeout |
 | `keyboard.hint_alphabet` | string of hint characters, default `asdfghjklqwertyuiop` (D122) | profile | replace | |
@@ -1105,8 +1108,7 @@ security-ordered, with the safe end first.
 | `broadcast.preselect` | **`room`**, `group`, `shown`, `open` | profile | replace | what the broadcast picker starts with checked ([D132](architecture.md#decision-records)); not built |
 | `composer.spellcheck.languages` | set of language tags | room | union | |
 | `composer.aliases` | map: alias to command | account | deep-merge | |
-| `accounts.marker_color` | **`auto`**, or a palette colour name | account | replace | the marker's colour on panels, tabs and composers; the palette is [accounts-and-crypto.md](accounts-and-crypto.md#account-markers)'s. `auto` is a `kyubi-core` palette assignment (proposed): the account at position *i* in the registry's `order` (counting from 0) gets palette colour *i* mod *n*, for a palette of *n* colours (8 in that palette). Its only inputs are the registry order and the palette. Among accounts left on `auto`, two next to each other in the order differ in colour, and each has its own colour while there are no more accounts than colours; an explicitly chosen colour may still match an `auto` one. Whether an account starts at launch is the registry's `enabled` flag, not a setting |
-| `accounts.marker_tag` | text of up to 3 characters, default empty | account | replace | the marker's short tag, shown beside the colour so colour is never the only signal. Empty shows the `label` instead ([accounts-and-crypto.md](accounts-and-crypto.md#account-markers)) |
+| `accounts.marker_tag` | text of up to 3 characters, default empty | account | replace | the marker's short tag, shown beside its identity colour or neutral swatch (D140) so colour is never the only signal. Empty shows the `label` instead ([accounts-and-crypto.md](accounts-and-crypto.md#account-markers)) |
 | `accounts.settings_sync` | **`false`**, `true` | account | replace | not built: kyubi writes no account data until it has a domain ([D39](architecture.md#decision-records)). restricted; never synced itself. `true` writes account data in kyubi's namespace ([Q18](open-questions.md#for-the-user)), which tells the homeserver the client's name, so it stays off by default and the UI says so when it is turned on ([D23](architecture.md#decision-records)) |
 | `accounts.store_profile` | **`low-memory`**, `default` | application | replace | |
 | `accounts.cross_verify` | list of `acct-id` pairs, default empty | application | replace | |
@@ -2084,10 +2086,10 @@ are the ones [research/config.md](research/config.md) §4.7 lists, in its
 order. Properties 12 to 16, and the derived policy values in property 4,
 are new in this document and are still to be stated in verification.md.
 So are properties for the other `kyubi-core` decisions placed here:
-`permits`, the window's profile pick, the marker colour's `auto` choice,
-condition evaluation, space candidacy and parent-event validity, the
-`m.media_preview_config` resolution and its meet, the expected values
-after an edit, and the sync padding and upload delays.
+`permits`, the window's profile pick, condition evaluation, space
+candidacy and parent-event validity, the `m.media_preview_config`
+resolution and its meet, the expected values after an edit, and the sync
+padding and upload delays.
 
 1. **Precedence.** For a `replace` setting that is not security-ordered,
    the result is the value of the highest-precedence permitted layer

@@ -87,7 +87,7 @@ fn condition_blocks_hold_only_what_the_answer_permits() {
 fn account_files_have_room_and_space_tables() {
     let s = schema(SchemaFile::Account);
     let ok = json!({
-        "accounts.marker_color": "teal",
+        "accounts.marker_tag": "W",
         "rooms": { "!r:example.org": {
             "settings_parent": "!s:example.org",
             "composer.send_key": "ctrl-enter",
@@ -99,7 +99,7 @@ fn account_files_have_room_and_space_tables() {
     assert!(valid(&s, &ok));
     assert!(!valid(
         &s,
-        &json!({ "rooms": { "!r:example.org": { "accounts.marker_color": "teal" } } })
+        &json!({ "rooms": { "!r:example.org": { "accounts.marker_tag": "W" } } })
     ));
     assert!(!valid(
         &s,

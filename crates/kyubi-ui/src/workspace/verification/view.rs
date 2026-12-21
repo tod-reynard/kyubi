@@ -29,6 +29,7 @@ use crate::a11y::Pressable as _;
 use crate::assets::{Icon, MONO, icon};
 use crate::theme::{RADIUS_CONTROL, scaled};
 use crate::workspace::Workspace;
+use crate::workspace::identity::Element;
 use crate::workspace::navigator_view::tip;
 
 /// How wide the panel's text runs.
@@ -219,7 +220,10 @@ impl Workspace {
                             .items_center()
                             .gap(px(8.))
                             .text_color(t.text_muted)
-                            .child(self.account_avatar(account, 20.))
+                            .child(
+                                self.account_avatar(account, 20., Element::VerificationAvatar)
+                                    .debug_selector(|| format!("verification-{p}-avatar")),
+                            )
                             .child(div().child(crate::workspace::id_draw::name_or_id(
                                 model.drawn_name(),
                                 model.drawn_id().is_some(),

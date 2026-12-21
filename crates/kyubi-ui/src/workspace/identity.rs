@@ -40,6 +40,7 @@ pub(super) enum Element {
     RoomListIndicator,
     TabName,
     TabAvatar,
+    TabAccountAvatar,
     TabIndicator,
     TitleBarName,
     TitleBarAvatar,
@@ -51,11 +52,16 @@ pub(super) enum Element {
     TimelineNames,
     TimelineAvatars,
     TimelineMentions,
+    OnScreenAvatar,
+    AccountManagerAvatar,
+    VerificationAvatar,
+    StatusBarAvatar,
+    AccountMarker,
 }
 
 impl Element {
     /// Every element, in the order of the settings.
-    pub(super) const ALL: [Self; 26] = [
+    pub(super) const ALL: [Self; 32] = [
         Self::AccountRailAvatar,
         Self::AccountRailPresence,
         Self::AccountRailIndicator,
@@ -71,6 +77,7 @@ impl Element {
         Self::RoomListIndicator,
         Self::TabName,
         Self::TabAvatar,
+        Self::TabAccountAvatar,
         Self::TabIndicator,
         Self::TitleBarName,
         Self::TitleBarAvatar,
@@ -82,6 +89,11 @@ impl Element {
         Self::TimelineNames,
         Self::TimelineAvatars,
         Self::TimelineMentions,
+        Self::OnScreenAvatar,
+        Self::AccountManagerAvatar,
+        Self::VerificationAvatar,
+        Self::StatusBarAvatar,
+        Self::AccountMarker,
     ];
 
     /// The element's setting, under `appearance.identity_colours`.
@@ -102,6 +114,7 @@ impl Element {
             Self::RoomListIndicator => "room_list_indicator",
             Self::TabName => "tab_name",
             Self::TabAvatar => "tab_avatar",
+            Self::TabAccountAvatar => "tab_account_avatar",
             Self::TabIndicator => "tab_indicator",
             Self::TitleBarName => "title_bar_name",
             Self::TitleBarAvatar => "title_bar_avatar",
@@ -113,6 +126,11 @@ impl Element {
             Self::TimelineNames => "timeline_names",
             Self::TimelineAvatars => "timeline_avatars",
             Self::TimelineMentions => "timeline_mentions",
+            Self::OnScreenAvatar => "on_screen_avatar",
+            Self::AccountManagerAvatar => "account_manager_avatar",
+            Self::VerificationAvatar => "verification_avatar",
+            Self::StatusBarAvatar => "status_bar_avatar",
+            Self::AccountMarker => "account_marker",
         }
     }
 
@@ -135,6 +153,7 @@ impl Element {
             Self::RoomListIndicator => s.room_list_indicator,
             Self::TabName => s.tab_name,
             Self::TabAvatar => s.tab_avatar,
+            Self::TabAccountAvatar => s.tab_account_avatar,
             Self::TabIndicator => s.tab_indicator,
             Self::TitleBarName => s.title_bar_name,
             Self::TitleBarAvatar => s.title_bar_avatar,
@@ -146,6 +165,11 @@ impl Element {
             Self::TimelineNames => s.timeline_names,
             Self::TimelineAvatars => s.timeline_avatars,
             Self::TimelineMentions => s.timeline_mentions,
+            Self::OnScreenAvatar => s.on_screen_avatar,
+            Self::AccountManagerAvatar => s.account_manager_avatar,
+            Self::VerificationAvatar => s.verification_avatar,
+            Self::StatusBarAvatar => s.status_bar_avatar,
+            Self::AccountMarker => s.account_marker,
         }
     }
 }
@@ -159,9 +183,22 @@ pub(super) fn focus_border_name(border: FocusBorder) -> &'static str {
     }
 }
 
-/// How strongly the neutral border of the focused panel shows the text
-/// colour over the background, as the mockup's has it.
-pub(super) const NEUTRAL_FRAME: f32 = 0.72;
+/// How much of its colour the focused panel's frame shows over the theme's
+/// ordinary border (D141): the rest is the border's.
+pub(super) const FRAME_WEIGHT: f32 = 0.4;
+
+/// The focused panel's frame in `colour`, the room's, the accent or the
+/// text as the core's rule picks it (UC-12, D117), mixed `FRAME_WEIGHT`
+/// into the theme's ordinary `border` so that it reads as a quiet edge
+/// (D141). The mix is GPUI's own source-over blend of a fixed weight and
+/// decides nothing, so it stays here with the drawing rather than in the
+/// core (D15's rendering class); which colour it mixes is the core's.
+pub(super) fn quiet_frame(border: Hsla, colour: Hsla) -> Hsla {
+    border.blend(Hsla {
+        a: FRAME_WEIGHT,
+        ..colour
+    })
+}
 
 /// Every switch on, or every switch off, for tests.
 #[cfg(test)]
@@ -182,6 +219,7 @@ pub(super) fn switches(on: bool) -> IdentityColours {
         room_list_indicator: on,
         tab_name: on,
         tab_avatar: on,
+        tab_account_avatar: on,
         tab_indicator: on,
         title_bar_name: on,
         title_bar_avatar: on,
@@ -193,6 +231,11 @@ pub(super) fn switches(on: bool) -> IdentityColours {
         timeline_names: on,
         timeline_avatars: on,
         timeline_mentions: on,
+        on_screen_avatar: on,
+        account_manager_avatar: on,
+        verification_avatar: on,
+        status_bar_avatar: on,
+        account_marker: on,
     }
 }
 
@@ -217,6 +260,7 @@ pub(super) fn only(element: Element, on: bool) -> IdentityColours {
         Element::RoomListIndicator => &mut all.room_list_indicator,
         Element::TabName => &mut all.tab_name,
         Element::TabAvatar => &mut all.tab_avatar,
+        Element::TabAccountAvatar => &mut all.tab_account_avatar,
         Element::TabIndicator => &mut all.tab_indicator,
         Element::TitleBarName => &mut all.title_bar_name,
         Element::TitleBarAvatar => &mut all.title_bar_avatar,
@@ -228,6 +272,11 @@ pub(super) fn only(element: Element, on: bool) -> IdentityColours {
         Element::TimelineNames => &mut all.timeline_names,
         Element::TimelineAvatars => &mut all.timeline_avatars,
         Element::TimelineMentions => &mut all.timeline_mentions,
+        Element::OnScreenAvatar => &mut all.on_screen_avatar,
+        Element::AccountManagerAvatar => &mut all.account_manager_avatar,
+        Element::VerificationAvatar => &mut all.verification_avatar,
+        Element::StatusBarAvatar => &mut all.status_bar_avatar,
+        Element::AccountMarker => &mut all.account_marker,
     };
     *field = on;
     all

@@ -110,7 +110,7 @@ fn the_scope_answer_drops_keys_with_one_warning_each() {
   "log.filter": "debug",
   "[dm]": { "accounts.marker_tag": "x", "composer.send_key": "ctrl-enter" },
   "grants.share_with": ["acct-1"],
-  "rooms": { "!r:example.org": { "grants.share_with": ["acct-1"], "accounts.marker_color": "teal" } }
+  "rooms": { "!r:example.org": { "grants.share_with": ["acct-1"], "accounts.marker_tag": "W" } }
 }"#;
     let read = read_jsonc(text, FileKind::Account);
     let mut got = codes(&read);
@@ -203,6 +203,27 @@ fn diagnostics_have_lines_and_character_columns() {
     assert_eq!((d.start.line, d.start.column), (2, 31));
 }
 
+/// A file from before D140 that still sets `accounts.marker_color` loads:
+/// the removed key draws the `unknown-key` warning alone, and the tag
+/// beside it is read.
+#[test]
+fn a_removed_marker_colour_is_an_unknown_key() {
+    let read = read_jsonc(
+        "{\n  \"accounts.marker_color\": \"teal\",\n  \"accounts.marker_tag\": \"W\"\n}",
+        FileKind::Account,
+    );
+    let found: Vec<(&str, Severity)> = read
+        .diagnostics
+        .iter()
+        .map(|d| (d.code, d.severity))
+        .collect();
+    assert_eq!(found, [("unknown-key", Severity::Warning)]);
+    assert_eq!(
+        read.top().and_then(|top| top.get("accounts.marker_tag")),
+        Some(&json!("W"))
+    );
+}
+
 #[test]
 fn new_files_reference_their_schema_relative_to_themselves() {
     use kyubi_settings::edit::{EditOp, SettingEdit};
@@ -255,7 +276,8 @@ fn new_files_reference_their_schema_relative_to_themselves() {
 
 #[test]
 fn toml_and_yaml_files_go_through_the_same_pipeline_with_positions() {
-    let toml = "[accounts]\nmarker_tag = 3\n\n[rooms.\"!r:example.org\"]\naccounts.marker_color = \"teal\"\n";
+    let toml =
+        "[accounts]\nmarker_tag = 3\n\n[rooms.\"!r:example.org\"]\naccounts.marker_tag = \"W\"\n";
     let root = kyubi_settings::toml::parse(toml).expect("parses");
     let read = read_root(&root, toml, FileKind::Account);
     let mut found: Vec<(&str, usize, usize)> = read
@@ -264,11 +286,12 @@ fn toml_and_yaml_files_go_through_the_same_pipeline_with_positions() {
         .map(|d| (d.code, d.start.line, d.start.column))
         .collect();
     found.sort_unstable();
-    // `marker_tag = 3` is not a string; the marker colour may not be set in a
+    // `marker_tag = 3` is not a string; the marker tag may not be set in a
     // room. A dotted key is reported at its last segment.
     assert_eq!(found, [("max-scope", 5, 10), ("type", 2, 14)]);
 
-    let yaml = "accounts:\n  marker_tag: 3\nrooms:\n  \"!r:example.org\":\n    accounts.marker_color: teal\n";
+    let yaml =
+        "accounts:\n  marker_tag: 3\nrooms:\n  \"!r:example.org\":\n    accounts.marker_tag: W\n";
     let parsed = kyubi_settings::yaml::parse(yaml).expect("parses");
     let read = read_root(&parsed.root, yaml, FileKind::Account);
     let mut found: Vec<(&str, usize, usize)> = read

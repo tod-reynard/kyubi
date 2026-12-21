@@ -67,7 +67,7 @@ use kyubi_matrix::account::spaces::{
 use super::space_edit::EditUi;
 use super::{PanelKind, Workspace, move_in};
 use crate::a11y::Pressable as _;
-use crate::accounts::{Marker, Reader, Text};
+use crate::accounts::{Reader, Text};
 use crate::features::ModulesGlobal;
 use crate::snapshot::{LeaveRoomSnap, ModelSnap, SpaceEntrySnap, SpaceLeaveSnap, SpacePreviewSnap};
 use crate::views::ViewKind;
@@ -2029,20 +2029,12 @@ impl Workspace {
         } else {
             ui.name.clone()
         };
-        let (label, drawn, marker, short) = self.accounts.get(account).map_or_else(
-            || {
-                (
-                    String::new(),
-                    String::new(),
-                    Marker::default(),
-                    String::new(),
-                )
-            },
+        let (label, drawn, short) = self.accounts.get(account).map_or_else(
+            || (String::new(), String::new(), String::new()),
             |a| {
                 (
                     a.label.clone(),
                     a.drawn_name().to_owned(),
-                    a.marker.clone(),
                     Self::marker_text(Reader::Eye, a),
                 )
             },
@@ -2159,7 +2151,7 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .gap_2()
-                    .child(self.marker(&marker, &short, true, own_id.as_deref().as_slice()))
+                    .child(self.marker(account, &short, true, own_id.as_deref().as_slice()))
                     .child(
                         div()
                             .flex_1()
@@ -2266,7 +2258,7 @@ impl Workspace {
                         .flex()
                         .flex_row()
                         .gap_2()
-                        .child(self.marker(&marker, &short, true, own_id.as_deref().as_slice()))
+                        .child(self.marker(account, &short, true, own_id.as_deref().as_slice()))
                         .child(
                             div()
                                 .flex_1()
@@ -2327,7 +2319,7 @@ impl Workspace {
                     .gap_2()
                     .border_b_1()
                     .border_color(t.divider)
-                    .child(self.marker(&marker, &short, true, own_id.as_deref().as_slice()))
+                    .child(self.marker(account, &short, true, own_id.as_deref().as_slice()))
                     .child(space_name.clone()),
             )
             .child(

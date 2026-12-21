@@ -46,7 +46,6 @@ expression: regions
                                     RailSnap {
                                         account: 1,
                                         label: "Account 1",
-                                        colour: 0,
                                         tag: None,
                                         selected: true,
                                     },

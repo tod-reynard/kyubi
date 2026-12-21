@@ -94,22 +94,13 @@ Canonical theme definitions live in [themes/](themes/):
 | [themes/suzuri-floating-cards.toml](themes/suzuri-floating-cards.toml) | Illustrative runtime-theming child (cards & bubbles) | Inherits `kyubi-dark` |
 | [themes/iron-98.toml](themes/iron-98.toml) | Illustrative runtime-theming child (inset bevels & gradient warning demo) | Inherits `kyubi-light` |
 
-### Account marker slots
+### Account colours
 
-All four built-in themes order `[accounts]` identically to
-[accounts-and-crypto.md](../accounts-and-crypto.md#account-markers) and
-`crates/kyubi-ui/src/theme.rs`:
-
-| Slot | Hue | `kyubi-dark` | `kyubi-light` | `kyubi-high-contrast-dark` | `kyubi-high-contrast-light` |
-|---|---|---|---|---|---|
-| `account_1` | Blue | `#6EB4F5` | `#195D9E` | `#9AD0FF` | `#0A3F73` |
-| `account_2` | Orange | `#EB7B62` | `#A93B1F` | `#FF9D85` | `#7B210B` |
-| `account_3` | Teal | `#5BC7C5` | `#0D6A6D` | `#7CE8E6` | `#05474A` |
-| `account_4` | Magenta | `#F280A8` | `#B22B64` | `#FFA8C8` | `#821244` |
-| `account_5` | Green | `#69C982` | `#176C40` | `#86E89F` | `#094A29` |
-| `account_6` | Purple | `#BA92F5` | `#7439AE` | `#D9B5FF` | `#521A87` |
-| `account_7` | Gold | `#E6B543` | `#805500` | `#FFD56B` | `#573700` |
-| `account_8` | Slate | `#9FA6FF` | `#404DC2` | `#B9C0FF` | `#243096` |
+The built-in themes have no account colour tokens since 2026-12-21
+([D140](../architecture.md#decision-records)): an account is drawn in
+the identity colour of its user ID, from `[hashed]`, or neutral. The
+eight `account_1` … `account_8` slots that the themes carried until then
+are in this file's history.
 
 ### Computed WCAG 2.2 contrast ratios
 
@@ -127,7 +118,6 @@ applicable surfaces):
 | `on_accent` on `accent` | `6.44:1` | `5.32:1` | `9.05:1` | `8.15:1` |
 | `focus_ring` across all 4 surfaces | `6.61:1` | `4.46:1` | `9.39:1` | `7.09:1` |
 | `danger` / `warning` / `success` min | `5.86:1` | `5.41:1` | `8.80:1` | `8.73:1` |
-| `account_1..8` on `surface` | `6.23:1` | `5.81:1` | `9.47:1` | `9.91:1` |
 | `hashed_colors` (24 hues) on `bg` / `surface` | `7.08:1` | `5.15:1` | `10.31:1` | `8.15:1` |
 | `hashed_colors` across all reading washes | `5.45:1` | `4.98:1` | `7.20:1` | `7.58:1` |
 | `hint_label_text` on `hint_label_background` | `15.09:1` | `15.02:1` | `16.61:1` | `17.50:1` |

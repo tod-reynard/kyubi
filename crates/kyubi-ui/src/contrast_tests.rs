@@ -126,8 +126,8 @@ fn greys_and_the_known_cases() {
 }
 
 /// A theme of black on white: every text token and every indicator black,
-/// every surface white, with `accounts` account colours.
-fn plain(accounts: usize) -> ThemeColours {
+/// every surface white.
+fn plain() -> ThemeColours {
     ThemeColours {
         background: WHITE,
         surface: WHITE,
@@ -140,7 +140,6 @@ fn plain(accounts: usize) -> ThemeColours {
         focus_ring: BLACK,
         border: BLACK,
         accent: BLACK,
-        accounts: vec![BLACK; accounts],
         hint_label_text: BLACK,
         hint_label_background: WHITE,
     }
@@ -155,9 +154,9 @@ const SURFACES: [Token; 4] = [
 
 /// The design's sentence as a table, in the order the findings come in:
 /// "text tokens against their surfaces for 4.5:1 contrast and `focus_ring`,
-/// `border`, `accent` and the account colours for 3:1", then the hint
-/// labels.
-fn pairs(accounts: usize) -> Vec<ContrastFinding> {
+/// `border` and `accent` for 3:1", then the hint labels. No account colour
+/// is checked: an account has none of its own (D140).
+fn pairs() -> Vec<ContrastFinding> {
     let mut all = Vec::new();
     for back in SURFACES {
         for fore in [
@@ -172,11 +171,7 @@ fn pairs(accounts: usize) -> Vec<ContrastFinding> {
                 need: Need::Text,
             });
         }
-        let accounts = (0..accounts).map(Token::Account);
-        for fore in [Token::FocusRing, Token::Border, Token::Accent]
-            .into_iter()
-            .chain(accounts)
-        {
+        for fore in [Token::FocusRing, Token::Border, Token::Accent] {
             all.push(ContrastFinding {
                 fore,
                 back,
@@ -205,7 +200,6 @@ fn set(theme: &mut ThemeColours, token: Token, colour: Rgb) {
         Token::FocusRing => theme.focus_ring = colour,
         Token::Border => theme.border = colour,
         Token::Accent => theme.accent = colour,
-        Token::Account(position) => theme.accounts[position] = colour,
         Token::HintLabelText => theme.hint_label_text = colour,
         Token::HintLabelBackground => theme.hint_label_background = colour,
     }
@@ -215,18 +209,16 @@ fn set(theme: &mut ThemeColours, token: Token, colour: Rgb) {
 /// colour fails every pair of the table, in the table's order, each once.
 #[test]
 fn the_pairs_are_the_designs() {
-    for accounts in [0, 1, 8, 11] {
-        let none: [ContrastFinding; 0] = [];
-        assert_eq!(contrast_findings(&plain(accounts)), none);
-        let mut grey = plain(accounts);
-        for pair in pairs(accounts) {
-            set(&mut grey, pair.fore, rgb(128, 128, 128));
-            set(&mut grey, pair.back, rgb(128, 128, 128));
-        }
-        let found = contrast_findings(&grey);
-        assert_eq!(found, pairs(accounts), "{accounts} account colours");
-        assert_eq!(found.len(), 4 * (7 + accounts) + 1);
+    let none: [ContrastFinding; 0] = [];
+    assert_eq!(contrast_findings(&plain()), none);
+    let mut grey = plain();
+    for pair in pairs() {
+        set(&mut grey, pair.fore, rgb(128, 128, 128));
+        set(&mut grey, pair.back, rgb(128, 128, 128));
     }
+    let found = contrast_findings(&grey);
+    assert_eq!(found, pairs());
+    assert_eq!(found.len(), 4 * 7 + 1);
 }
 
 /// BC-2, BC-3: changing one foreground fails exactly its pairs. A grey of
@@ -237,7 +229,7 @@ fn one_colour_fails_exactly_its_pairs() {
     assert!(!meets(weak, WHITE, Need::Text) && meets(weak, WHITE, Need::NonText));
     let faint = rgb(0xdd, 0xdd, 0xdd);
     assert!(!meets(faint, WHITE, Need::NonText));
-    let table = pairs(8);
+    let table = pairs();
     for token in [
         Token::Text,
         Token::TextMuted,
@@ -246,11 +238,9 @@ fn one_colour_fails_exactly_its_pairs() {
         Token::FocusRing,
         Token::Border,
         Token::Accent,
-        Token::Account(0),
-        Token::Account(7),
         Token::HintLabelText,
     ] {
-        let mut theme = plain(8);
+        let mut theme = plain();
         set(&mut theme, token, weak);
         let wanted: Vec<ContrastFinding> = table
             .iter()
@@ -268,7 +258,7 @@ fn one_colour_fails_exactly_its_pairs() {
     }
     // One dark surface fails every pair on it and no other.
     for back in SURFACES {
-        let mut theme = plain(8);
+        let mut theme = plain();
         set(&mut theme, back, BLACK);
         let wanted: Vec<ContrastFinding> = table
             .iter()
@@ -278,7 +268,7 @@ fn one_colour_fails_exactly_its_pairs() {
         assert_eq!(contrast_findings(&theme), wanted, "{back:?} black");
     }
     // The hint labels' background is read for the hint labels alone.
-    let mut theme = plain(8);
+    let mut theme = plain();
     set(&mut theme, Token::HintLabelBackground, BLACK);
     assert_eq!(contrast_findings(&theme), [table[table.len() - 1]]);
 }

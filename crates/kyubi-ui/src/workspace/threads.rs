@@ -2223,7 +2223,7 @@ impl Workspace {
                         .text_color(t.text_muted)
                         .child("Replying in thread as")
                         .child(self.marker(
-                            &model.marker,
+                            account,
                             model.drawn_name(),
                             true,
                             model.drawn_id().as_slice(),
@@ -2250,7 +2250,7 @@ impl Workspace {
                     .flex_row()
                     .gap_2()
                     .child(self.marker(
-                        &model.marker,
+                        account,
                         model.drawn_name(),
                         true,
                         model.drawn_id().as_slice(),
@@ -2511,7 +2511,7 @@ impl Workspace {
                     .flex_row()
                     .gap_2()
                     .child(self.marker(
-                        &model.marker,
+                        account,
                         model.drawn_name(),
                         true,
                         model.drawn_id().as_slice(),

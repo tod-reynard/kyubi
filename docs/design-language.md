@@ -37,7 +37,7 @@ look and why. Sizes are design pixels, `scaled()` in
 
 Two warm and cool signals never change places. **Amber-copper**
 (`accent`) says where the keyboard is and what needs the user: the
-focused panel's frame (one dashed pixel), a mention, the count of
+focused panel's frame (one quiet solid pixel), a mention, the count of
 mentions, the line above new messages. **Kingfisher teal** (`link`,
 `selection`) says what is chosen: the selected message, the browsed
 space, the open room, a link. Everything else is mineral grey on four
@@ -250,8 +250,9 @@ choices a proposal makes:
   an avatar, a device name or anything else that leaves the machine.
 - **Contrast**: the validator's pairs in
   [Theme files and tokens](ui-and-keyboard.md#theme-files-and-tokens),
-  4.5:1 for text and 3:1 for `border`, `accent`, `focus_ring` and the
-  account colours, and colour never the only signal
+  4.5:1 for text and 3:1 for `border`, `accent` and `focus_ring` (no
+  account colours since D140: an account is in its identity colour or
+  neutral), and colour never the only signal
   ([Account identity markers](ui-and-keyboard.md#account-identity-markers)).
 - **The glossary's terms** in mockups and rules: region, dock, tab
   group, panel, link.

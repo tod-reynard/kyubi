@@ -2771,6 +2771,116 @@ Backfilled on 2026-12-19 (issue 2).
   say 0.20.1, in the bump's commit.
 - **Model**: `claude-opus-5-5`, in Claude Code.
 
+### 2026-12-21, a focused Verus run of `kyubi-core` stopped by warnings denied, wrong check
+
+- **Check**: Verus, `cargo verus focus -p kyubi-core` on the `theme`
+  module, on-ci run 50816289642 (`setup=verus`).
+- **Change under test**: `c67e8bb21` on `ci/theme-contrast-proof`, the
+  body and proof of `contrast_findings` (component 37).
+- **What failed**: "warnings are denied by `build.warnings`
+  configuration", over 2,019 warnings, before Verus reported anything.
+- **Cause**: the command left out `CARGO_BUILD_WARNINGS=warn`, which
+  `just verus` sets because `missing_docs` fires on the methods `verus!`
+  adds to `pub` enums (Q56); on-ci's environment denies warnings.
+- **Bug**: none.
+- **Follow-up**: the run again with `CARGO_BUILD_WARNINGS=warn`, on-ci
+  50817150292, passed.
+- **Model**: `claude-opus-5-5`, in Claude Code, as the verus-prover.
+
+### 2026-12-21, clippy's `semicolon_if_nothing_returned` on a proof block ending `check_surface`, slip
+
+- **Check**: clippy (pedantic) of `kyubi-core` with all targets, on-ci
+  run 50817773562 (`setup=gui`).
+- **Change under test**: `c67e8bb21` on `ci/theme-contrast-proof`, the
+  body and proof of `contrast_findings` (component 37).
+- **What failed**: `semicolon_if_nothing_returned` at the `proof { }`
+  block that ended the private `check_surface`, under warnings denied.
+- **Cause**: the erased `proof` block is the function's last expression;
+  the same slip as the earlier entries on proof blocks that end a
+  function or a branch.
+- **Bug**: none.
+- **Follow-up**: `1175e42ea` states the last step about the value the
+  last `check` will make, ahead of it, so the function ends on the call;
+  clippy passed in on-ci 50818905245. Landed in the proof's commit.
+- **Model**: `claude-opus-5-5`, in Claude Code, as the verus-prover.
+
+### 2026-12-21, an account's hollow presence dot read for its fill alone, wrong expectation
+
+- **Check**: nextest, `kyubi-ui`'s
+  `workspace::view_tests::identity::no_account_takes_a_colour_from_its_place`,
+  on-ci run 50814670252 (`setup=gui`).
+- **Change under test**: `a4b9fc1f6`, the shell of D140 (an account in
+  its identity colour or neutral, never by its place).
+- **What failed**: with a new-tab panel in front of the third account's
+  only panel, the account rail's presence dot over `rail-<p>-3-presence`
+  held only the background colour, not the account's identity colour.
+- **Cause**: the test's. While every panel of an account is behind other
+  tabs the dot is hollow: its colour is on the edge around the fill,
+  which the selector did not name. The drawing was right.
+- **Bug**: none.
+- **Follow-up**: the edge carries its own selector,
+  `rail-<p>-<n>-presence-edge`, and the test reads the dot's fill and
+  edge together.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, D140's colour test never drew a tab's account avatar, wrong setup
+
+- **Check**: nextest, `kyubi-ui`'s
+  `workspace::view_tests::identity::no_account_takes_a_colour_from_its_place`,
+  on-ci run 50824986783 (`setup=gui`).
+- **Change under test**: `2c2ab0696`, D140's docs and the presence dot's
+  edge selector.
+- **What failed**: the test's last assertion, that every account element
+  was drawn at least once: `tab_account_avatar` never was.
+- **Cause**: the test's. It opened the second account's room from the
+  first account's timeline, which was alone in the centre, so the room
+  landed in a new group to its right (LT-16) and no group held two
+  accounts' tabs. A tab shows its account's avatar only in such a group.
+- **Bug**: none.
+- **Follow-up**: every room opens from the navigator, so the first two
+  share its target group.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, D141's solid frame looked for as one bordered quad, wrong expectation
+
+- **Check**: nextest, `kyubi-ui`'s
+  `workspace::view_tests::identity::the_focused_frame_is_one_quiet_solid_pixel`,
+  on-ci runs 50838702130 and 50840874809 (`setup=gui`).
+- **Change under test**: `be4abb284`, the focused panel's frame one
+  quiet solid pixel (D141).
+- **What failed**: no painted quad over the focused group's bounds had
+  border widths, so the frame was "not drawn". The screenshots of the
+  same commit (on-ci 50838692863) showed it drawn, solid and quiet.
+- **Cause**: the test's. gpui-pre 0.3.14's `Window::insert_quad`, like
+  gpui 0.3.0's, draws a plain border (square corners, solid, opaque) as
+  four quads of the border's colour as background over the whole bounds,
+  each clipped by its content mask to one edge's strip; only the dashed
+  border of D128 stayed one quad with border widths, which the test had
+  read.
+- **Bug**: none.
+- **Follow-up**: the test reads the four strips: their background in the
+  frame's colour, each mask one device pixel thick, solid.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, clippy refused single-letter names in D141's frame test
+
+- **Check**: `just land`'s CI, the clippy stage (ubuntu-26.04) on the
+  landing commit `34689c246`, job 156975347042.
+- **Change under test**: D140 and D141 together, rebased on gpui 0.3.0
+  (D137).
+- **What failed**: `clippy::many_single_char_names` (pedantic, warnings
+  denied) in `the_focused_frame_is_one_quiet_solid_pixel`: five
+  single-letter bindings in scope, the frame's, room's and border's
+  channels and the weight.
+- **Cause**: the test's names. No run before the landing ran clippy on
+  the test: the CI test runs on the branch build tests without clippy,
+  and the branch's `check.yml` runs only on a push of the branch itself.
+- **Bug**: none.
+- **Follow-up**: the bindings have names. Push the branch, so
+  `check.yml` lints it, before landing a test written after the last
+  push.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
 ### 2026-12-21, `outage::a_wake_brings_an_offline_account_back_before_its_delay` again, flake
 
 - **Check**: the same end-to-end test, the `e2e` job 157044545493 (mock

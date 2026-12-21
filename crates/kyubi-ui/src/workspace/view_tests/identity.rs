@@ -7,7 +7,9 @@
 //! defaults, the focused panel's border, round avatars drawn without a
 //! ring, and the rails' chosen account and space marked without one
 //! (D127). An account's elements follow its user ID whichever of its facts
-//! comes first, and are neutral before it is known (bug B87).
+//! comes first, and are neutral before it is known (bug B87); none takes a
+//! colour from the account's place in the list, and with its switch off
+//! each is neutral (D140).
 //!
 //! What GPUI's test scene holds is quads, so the elements drawn as a tile,
 //! a bar or a ring are checked in the frame. A name is text, whose colour
@@ -15,13 +17,13 @@
 //! the drawing code asks ([`Workspace::identity`]) and the snapshot.
 
 use gpui::{Hsla, TestAppContext, VisualTestContext};
-use kyubi_core::layout::{Axis, OpenKind, Side};
+use kyubi_core::layout::{Axis, OpenKind, PanelId, Side};
 use kyubi_matrix::account::actor::AccountState;
 use kyubi_matrix::account::avatars::{Face, Profile, seed as id_seed};
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey, SpaceTab};
 use kyubi_settings::groups::{FocusBorder, IdentityColours};
 
-use super::super::identity::{self, Element, NEUTRAL_FRAME};
+use super::super::identity::{self, Element, FRAME_WEIGHT, quiet_frame};
 use super::super::{PanelKind, Workspace};
 use super::message_row;
 use super::navigator::{browsing, hearing, painted_over};
@@ -405,9 +407,10 @@ fn a_name_takes_its_colour_through_its_switch(cx: &mut TestAppContext) {
 }
 
 /// With the centre split, the focused group's frame is the colour of the
-/// room its active panel shows, by default; the accent or a neutral grey
-/// as `appearance.focus_border` says; the accent where the panel shows no
-/// room; and nothing for a group not focused (D117).
+/// room its active panel shows, by default; the accent or the text as
+/// `appearance.focus_border` says; the accent where the panel shows no
+/// room; and nothing for a group not focused (D117). Each is mixed into
+/// the theme's ordinary border (D141).
 #[gpui::test]
 fn the_focused_frame_takes_its_room_s_colour(cx: &mut TestAppContext) {
     let (handle, _) = hearing();
@@ -430,15 +433,20 @@ fn the_focused_frame_takes_its_room_s_colour(cx: &mut TestAppContext) {
         assert_eq!(ws.panel_kind(panel), PanelKind::Timeline(0, RoomKey(2)));
         let t = ws.tokens.clone();
         ws.focus_border = FocusBorder::Room;
-        assert_eq!(ws.group_frame(focus, Some(panel)), t.hashed(OTHER_ROOM));
-        assert_eq!(ws.group_frame(focus, None), t.accent, "no room shown");
-        ws.focus_border = FocusBorder::Accent;
-        assert_eq!(ws.group_frame(focus, Some(panel)), t.accent);
-        ws.focus_border = FocusBorder::Neutral;
+        let quiet = |colour| quiet_frame(t.border, colour);
         assert_eq!(
             ws.group_frame(focus, Some(panel)),
-            t.text.opacity(NEUTRAL_FRAME)
+            quiet(t.hashed(OTHER_ROOM))
         );
+        assert_eq!(
+            ws.group_frame(focus, None),
+            quiet(t.accent),
+            "no room shown"
+        );
+        ws.focus_border = FocusBorder::Accent;
+        assert_eq!(ws.group_frame(focus, Some(panel)), quiet(t.accent));
+        ws.focus_border = FocusBorder::Neutral;
+        assert_eq!(ws.group_frame(focus, Some(panel)), quiet(t.text));
         let other = ws
             .layout
             .reading_order(kyubi_core::layout::Region::Centre)
@@ -532,7 +540,7 @@ enum Fact {
     KeysRead,
     /// Its own profile, which names its user ID too.
     Profile,
-    /// Its marker, read again from the settings with a new colour.
+    /// Its marker, read again from the settings with a tag.
     Marker,
 }
 
@@ -610,7 +618,7 @@ fn account_colours_follow_the_user_id_in_any_order(cx: &mut TestAppContext) {
                             });
                         }
                         Some(Fact::Marker) => {
-                            model.marker.colour = (marker.colour + 3) % 8;
+                            model.marker.tag = Some("W".to_owned());
                         }
                     }
                 }
@@ -722,9 +730,12 @@ fn a_space_s_unread_dot_takes_its_colour(cx: &mut TestAppContext) {
 }
 
 /// The focused group's frame in a split centre is one pixel wide, scaled
-/// with the display, and dashed, in the colour D117 gives it (D128).
+/// with the display, and solid (D141, superseding D128's dashes), in the
+/// colour D117 gives it mixed 40% into the theme's ordinary border: each
+/// channel is 0.6 of the border's and 0.4 of the room's, so the frame is
+/// opaque and nearer the border than the room colour.
 #[gpui::test]
-fn the_focused_frame_is_one_dashed_pixel(cx: &mut TestAppContext) {
+fn the_focused_frame_is_one_quiet_solid_pixel(cx: &mut TestAppContext) {
     let (handle, _) = hearing();
     let (workspace, cx) = browsing(cx, handle);
     seed(&workspace, cx);
@@ -739,24 +750,63 @@ fn the_focused_frame_is_one_dashed_pixel(cx: &mut TestAppContext) {
         ws.open_room(0, RoomKey(2), beside, window, cx);
     });
     draw(cx);
-    let (group, frame, room) = workspace.update(cx, |ws, _| {
+    let (group, frame, room, border) = workspace.update(cx, |ws, _| {
         let focus = ws.layout.focus();
         let panel = ws.layout.focused_panel();
         (
             super::super::node_name(focus),
             ws.group_frame(focus, Some(panel)),
             ws.tokens.hashed(OTHER_ROOM),
+            ws.tokens.border,
         )
     });
-    assert!(same(frame, room), "the frame is the shown room's colour");
+    let (mixed, hue, base) = (frame.to_rgb(), room.to_rgb(), border.to_rgb());
+    let channels = [
+        (mixed.r, hue.r, base.r),
+        (mixed.g, hue.g, base.g),
+        (mixed.b, hue.b, base.b),
+    ];
+    for (got, of_room, of_border) in channels {
+        let want = of_border * (1. - FRAME_WEIGHT) + of_room * FRAME_WEIGHT;
+        assert!(
+            (got - want).abs() < 2. / 255.,
+            "the frame is the room's colour 40% into the border: {got} against {want}"
+        );
+    }
+    assert!(
+        (mixed.a - 1.).abs() < 1e-3,
+        "the frame is opaque: {}",
+        mixed.a
+    );
+    assert!(
+        !same(frame, room),
+        "the frame is not the room's full colour"
+    );
     let selector: &'static str = format!("group-{group}").leak();
     let bounds = cx.debug_bounds(selector);
     assert!(bounds.is_some(), "{selector} is drawn");
-    let framed = cx.update(|window, _| {
+    // GPUI draws a plain solid border (square corners, opaque colour) as
+    // four quads of the border's colour over the whole bounds, each
+    // clipped by its content mask to one edge's strip; a dashed one stayed
+    // a single quad with border widths. The frame is matched by its
+    // channels, within a step of eight bits, since it went through GPUI's
+    // RGB blend.
+    let close = |painted: Hsla| {
+        let painted = painted.to_rgb();
+        [
+            (painted.r, mixed.r),
+            (painted.g, mixed.g),
+            (painted.b, mixed.b),
+            (painted.a, mixed.a),
+        ]
+        .iter()
+        .all(|(x, y)| (x - y).abs() < 1. / 255.)
+    };
+    let (scale, strips, seen) = cx.update(|window, _| {
         let scale = window.scale_factor();
         let want = bounds.map(|b| b.scale(scale));
         let near = |a: gpui::ScaledPixels, b: gpui::ScaledPixels| (a.0 - b.0).abs() < 0.5;
-        let quads: Vec<_> = window
+        let there: Vec<_> = window
             .painted_quads()
             .into_iter()
             .filter(|q| {
@@ -767,24 +817,306 @@ fn the_focused_frame_is_one_dashed_pixel(cx: &mut TestAppContext) {
                         && near(q.bounds.size.height, w.size.height)
                 })
             })
-            .filter(|q| q.border_widths.left.0 > 0. && same(q.border_color, frame))
             .collect();
-        (scale, quads)
+        let seen: Vec<String> = there
+            .iter()
+            .map(|q| {
+                format!(
+                    "{:?} {:?} {:?}",
+                    q.background.as_solid().map(Hsla::to_rgb),
+                    q.border_color.to_rgb(),
+                    q.border_style
+                )
+            })
+            .collect();
+        let strips: Vec<_> = there
+            .into_iter()
+            .filter(|q| q.background.as_solid().is_some_and(close))
+            .map(|q| (q.content_mask.bounds, q.border_style))
+            .collect();
+        (scale, strips, seen)
     });
-    let (scale, quads) = framed;
-    assert!(!quads.is_empty(), "the focused group is framed");
-    for q in quads {
-        assert_eq!(
-            q.border_style,
-            gpui::BorderStyle::Dashed,
-            "the frame is dashed"
+    assert_eq!(
+        strips.len(),
+        4,
+        "the focused group is framed on four edges in {:?}; quads there: {seen:?}",
+        frame.to_rgb()
+    );
+    for (mask, style) in strips {
+        assert_eq!(style, gpui::BorderStyle::Solid, "the frame is solid");
+        let thin = mask.size.width.0.min(mask.size.height.0);
+        assert!(
+            (thin - scale).abs() < 1e-3,
+            "the frame is one pixel at scale {scale}: a strip {thin} thick"
         );
-        let w = q.border_widths;
-        for width in [w.top.0, w.right.0, w.bottom.0, w.left.0] {
-            assert!(
-                (width - scale).abs() < 1e-3,
-                "the frame is one pixel at scale {scale}: {width}"
-            );
+    }
+}
+
+/// Three accounts' user IDs.
+const IDS: [&str; 3] = ["@ada:example.org", "@bea:example.org", "@cyd:example.org"];
+
+/// Every element drawn in an account's colour (D116, D140), each with its
+/// neutral look: an avatar a plain raised tile, a mark the muted grey.
+const ACCOUNT_ELEMENTS: [(Element, bool); 11] = [
+    (Element::AccountRailAvatar, true),
+    (Element::AccountRailPresence, false),
+    (Element::AccountRailIndicator, false),
+    (Element::TabAccountAvatar, true),
+    (Element::ComposerAccent, false),
+    (Element::ComposerAvatar, true),
+    (Element::OnScreenAvatar, true),
+    (Element::AccountManagerAvatar, true),
+    (Element::VerificationAvatar, true),
+    (Element::StatusBarAvatar, true),
+    (Element::AccountMarker, false),
+];
+
+/// Every element of an account drawn in `workspace` now: its selector, the
+/// account's place and the element.
+fn account_elements(
+    workspace: &gpui::Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Vec<(&'static str, usize, Element)> {
+    let nav = navigator(workspace, cx);
+    let (panels, accounts) = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        let panels: Vec<(u64, PanelKind, Option<usize>)> = ws
+            .layout
+            .panels()
+            .into_iter()
+            .map(|p: PanelId| (p.raw(), ws.panel_kind(p), ws.panel_account(p)))
+            .collect();
+        (panels, ws.accounts.len())
+    });
+    let mut wanted: Vec<(String, usize, Element)> = Vec::new();
+    for i in 0..accounts {
+        let n = i + 1;
+        wanted.push((
+            format!("rail-{nav}-{n}-avatar"),
+            i,
+            Element::AccountRailAvatar,
+        ));
+        wanted.push((
+            format!("rail-{nav}-{n}-presence"),
+            i,
+            Element::AccountRailPresence,
+        ));
+        wanted.push((
+            format!("rail-{nav}-{n}-indicator"),
+            i,
+            Element::AccountRailIndicator,
+        ));
+        wanted.push((format!("status-{i}-avatar"), i, Element::StatusBarAvatar));
+        wanted.push((format!("marker-{i}-swatch"), i, Element::AccountMarker));
+    }
+    for (p, kind, account) in panels {
+        if kind == PanelKind::View(ViewKind::AccountManager) {
+            for i in 0..accounts {
+                wanted.push((
+                    format!("account-{p}-{i}-avatar"),
+                    i,
+                    Element::AccountManagerAvatar,
+                ));
+            }
+        }
+        let Some(i) = account else {
+            continue;
+        };
+        if matches!(kind, PanelKind::Verification(_)) {
+            wanted.push((
+                format!("verification-{p}-avatar"),
+                i,
+                Element::VerificationAvatar,
+            ));
+        }
+        wanted.push((format!("composer-{p}-accent"), i, Element::ComposerAccent));
+        wanted.push((format!("composer-{p}-avatar"), i, Element::ComposerAvatar));
+        wanted.push((format!("tab-{p}-account"), i, Element::TabAccountAvatar));
+        wanted.push((
+            format!("onscreen-{nav}-{p}-avatar"),
+            i,
+            Element::OnScreenAvatar,
+        ));
+    }
+    let mut drawn = Vec::new();
+    for (selector, i, element) in wanted {
+        let selector: &'static str = selector.leak();
+        if cx.debug_bounds(selector).is_some() {
+            drawn.push((selector, i, element));
         }
     }
+    drawn
+}
+
+/// Gives account `i` the user ID `IDS[ids[i]]`, known from its stored
+/// session, and no profile.
+fn give_ids(workspace: &gpui::Entity<Workspace>, cx: &mut VisualTestContext, ids: [usize; 3]) {
+    workspace.update(cx, |ws, cx| {
+        for (model, id) in ws.accounts.iter_mut().zip(ids) {
+            model.user_id = Some(IDS[id].to_owned());
+            model.own_profile = None;
+        }
+        cx.notify();
+    });
+    draw(cx);
+}
+
+/// Checks every account element drawn now against the switches: in the
+/// colour of the user ID its account has (`ids`) where its switch is on,
+/// and neutral, in no account's colour, where it is off. Adds each element
+/// it saw to `seen`.
+fn check_account_elements(
+    workspace: &gpui::Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    ids: [usize; 3],
+    at: &str,
+    seen: &mut Vec<Element>,
+) {
+    let (switches, colours, raised, muted) = workspace.update(cx, |ws, _| {
+        let t = &ws.tokens;
+        (
+            ws.identity_colours.clone(),
+            IDS.map(|id| t.hashed(id_seed(id))),
+            t.surface_raised,
+            t.text_muted,
+        )
+    });
+    for (selector, i, element) in account_elements(workspace, cx) {
+        let mut got = painted_over(cx, selector);
+        // A hollow presence dot, while the account's panels are all behind
+        // other tabs, has its colour on its edge.
+        if element == Element::AccountRailPresence {
+            let edge: &'static str = format!("{selector}-edge").leak();
+            got.extend(painted_over(cx, edge));
+        }
+        let key = element.key();
+        if element.on(&switches) {
+            let want = colours[ids[i]];
+            assert!(
+                got.iter().any(|c| same(*c, want)),
+                "{at}: {key} on, {selector} is in account {i}'s ID's colour, {got:?}"
+            );
+        } else {
+            let tile = ACCOUNT_ELEMENTS
+                .iter()
+                .any(|(e, tile)| *e == element && *tile);
+            let want = if tile { raised } else { muted };
+            assert!(
+                got.iter().any(|c| same(*c, want))
+                    && !got.iter().any(|c| colours.iter().any(|o| same(*c, *o))),
+                "{at}: {key} off, {selector} is neutral, {got:?}"
+            );
+        }
+        if !seen.contains(&element) {
+            seen.push(element);
+        }
+    }
+}
+
+/// The checks of [`check_account_elements`] in every order of the IDs
+/// with every switch on and every switch off, and with each switch alone
+/// on and alone off.
+fn check_all(
+    workspace: &gpui::Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    phase: &str,
+    seen: &mut Vec<Element>,
+) {
+    for ids in shuffles() {
+        for on in [true, false] {
+            workspace.update(cx, |ws, cx| {
+                ws.identity_colours = identity::switches(on);
+                cx.notify();
+            });
+            give_ids(workspace, cx, ids);
+            let at = format!("{phase}, IDs {ids:?}, every switch {on}");
+            check_account_elements(workspace, cx, ids, &at, seen);
+        }
+    }
+    for (element, _) in ACCOUNT_ELEMENTS {
+        for on in [true, false] {
+            workspace.update(cx, |ws, cx| {
+                ws.identity_colours = identity::only(element, on);
+                cx.notify();
+            });
+            give_ids(workspace, cx, [2, 0, 1]);
+            let at = format!("{phase}, {} alone {on}", element.key());
+            check_account_elements(workspace, cx, [2, 0, 1], &at, seen);
+        }
+    }
+}
+
+/// Every order of three accounts' user IDs.
+fn shuffles() -> [[usize; 3]; 6] {
+    [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ]
+}
+
+/// D140's general check: no element takes a colour from an account's place
+/// in the list. Three accounts, their rooms open in two groups (one of
+/// them holding two accounts' tabs), the navigator, a new-tab panel, the
+/// account manager and a verification panel are drawn with the accounts'
+/// user IDs shuffled over their places in every order; each element of an
+/// account is in the colour of the ID its account has, whatever its
+/// place, with every switch on, and neutral with every switch off. Each
+/// switch alone colours its own element, and off leaves it neutral.
+#[gpui::test]
+fn no_account_takes_a_colour_from_its_place(cx: &mut TestAppContext) {
+    let handles = (0..3).map(|_| hearing().0).collect();
+    let (workspace, cx) = super::workspace_of(cx, handles);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_view(ViewKind::Navigator, window, cx);
+    });
+    draw(cx);
+    let mut seen = Vec::new();
+
+    // Each account's room 1: the first two as tabs of one group, the
+    // third beside them. Each opens from the navigator: a room opened from
+    // a timeline alone in the centre lands in a new group to its right.
+    for (account, open) in [
+        (0, OpenKind::Target),
+        (1, OpenKind::Target),
+        (2, OpenKind::Beside(Axis::Horizontal, Side::After)),
+    ] {
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.open_view(ViewKind::Navigator, window, cx);
+            ws.open_room(account, RoomKey(1), open, window, cx);
+        });
+        draw(cx);
+    }
+    check_all(&workspace, cx, "rooms", &mut seen);
+
+    // A new-tab panel, which lists each account's rooms with its marker.
+    cx.dispatch_action(crate::actions::NewTab);
+    draw(cx);
+    check_all(&workspace, cx, "a new tab", &mut seen);
+
+    // The account manager, then account 1's verification panel.
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_view(ViewKind::AccountManager, window, cx);
+    });
+    draw(cx);
+    check_all(&workspace, cx, "the account manager", &mut seen);
+    workspace.update_in(cx, |ws, window, cx| {
+        let open = super::super::verification::actions::Open { account: Some(1) };
+        ws.open_verification(&open, window, cx);
+    });
+    draw(cx);
+    check_all(&workspace, cx, "verification", &mut seen);
+
+    let missed: Vec<&str> = ACCOUNT_ELEMENTS
+        .iter()
+        .filter(|(e, _)| !seen.contains(e))
+        .map(|(e, _)| e.key())
+        .collect();
+    assert!(
+        missed.is_empty(),
+        "every account element was drawn: {missed:?} were not"
+    );
 }

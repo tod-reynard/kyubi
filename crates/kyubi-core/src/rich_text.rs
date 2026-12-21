@@ -3838,6 +3838,16 @@ pub proof fn lemma_hs7_linear_in_values(c: int)
     reveal(spec_linear_12);
 }
 
+/// HS-7, in values: the luminance of the grey `#888888`, which the worked
+/// examples of `crate::theme` (BC-3) hold against white.
+pub(crate) proof fn lemma_hs7_the_luminance_of_888888()
+    ensures
+        spec_luminance(Rgb { red: 0x88, green: 0x88, blue: 0x88 }) == 24_620_000,
+{
+    reveal(spec_linear);
+    reveal(spec_linear_8);
+}
+
 /// HS-7. What the contrast check computes: two colours have a contrast of
 /// at least 4.5:1 exactly when twice the lighter luminance plus 0.05 is at
 /// least nine times the darker plus 0.05, in hundred-millionths.

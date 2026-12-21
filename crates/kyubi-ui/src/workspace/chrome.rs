@@ -20,7 +20,7 @@ use kyubi_core::identity::{FocusBorder, Frame, focus_frame};
 use kyubi_core::layout::{NodeId, PanelId, Region, Visibility};
 use kyubi_matrix::account::actor::AccountState;
 
-use super::identity::{Element, NEUTRAL_FRAME};
+use super::identity::{Element, quiet_frame};
 use super::navigator_view::{id_text, id_tip, tip};
 use super::{PanelKind, Workspace, node_name, region_name};
 use crate::a11y::{self, Pressable as _};
@@ -334,7 +334,7 @@ impl Workspace {
                 )
                 .when(mixed, |d| {
                     d.child(
-                        self.account_avatar(account, 13.)
+                        self.account_avatar(account, 13., Element::TabAccountAvatar)
                             .debug_selector(|| format!("tab-{p}-account")),
                     )
                 }),
@@ -538,7 +538,10 @@ impl Workspace {
                     .flex_row()
                     .items_center()
                     .gap(px(5.))
-                    .child(self.account_avatar(i, 14.))
+                    .child(
+                        self.account_avatar(i, 14., Element::StatusBarAvatar)
+                            .debug_selector(|| format!("status-{i}-avatar")),
+                    )
                     .child(
                         div()
                             .font_family(MONO)
@@ -612,8 +615,9 @@ impl Workspace {
     /// The colour of a group's frame, as the core decides it (UC-12, D117,
     /// D120): for the focused one of a split centre, the colour of the room
     /// its `active` panel shows, or the theme's accent where it shows none,
-    /// or the accent or a neutral grey as `appearance.focus_border` says;
-    /// nothing for a lone centre group or a group in a dock.
+    /// or the accent or the text as `appearance.focus_border` says, mixed
+    /// into the theme's ordinary border ([`quiet_frame`], D141); nothing for
+    /// a lone centre group or a group in a dock.
     pub(super) fn group_frame(&self, id: NodeId, active: Option<PanelId>) -> gpui::Hsla {
         let border = match self.focus_border {
             kyubi_settings::groups::FocusBorder::Room => FocusBorder::Room,
@@ -632,9 +636,9 @@ impl Workspace {
             room,
         ) {
             Frame::Clear => transparent_black(),
-            Frame::Accent => t.accent,
-            Frame::Neutral => t.text.opacity(NEUTRAL_FRAME),
-            Frame::Identity(seed) => t.hashed(seed),
+            Frame::Accent => quiet_frame(t.border, t.accent),
+            Frame::Neutral => quiet_frame(t.border, t.text),
+            Frame::Identity(seed) => quiet_frame(t.border, t.hashed(seed)),
         }
     }
 }

@@ -1342,7 +1342,13 @@ document in brackets at the end of an entry is the one that raised it.
   `accent`): should any of them be? ([Q117](#for-the-user) is now
   answered by D91 and D98, with canonical theme values in
   [docs/design/themes/](design/themes/), so this question now settles
-  the validator's pair table on its own.) [verification.md,
+  the validator's pair table on its own.) *Changed by D140, 2026-12-21:*
+  a theme has no account colours, so the indicators held to 3:1 are
+  `focus_ring`, `border` and `accent` alone. Since then nothing the
+  validator runs at load holds a colour that marks an account: a theme's
+  `hashed_colors` anchors are checked against the surfaces only for the
+  built-in themes, by a test. Should the validator hold a theme file's
+  anchors to a ratio on the four surfaces too? [verification.md,
   ui-and-keyboard.md]
 
 - **Q178. How does the members view order and filter a room's members?**
@@ -1410,7 +1416,12 @@ document in brackets at the end of an entry is the one that raised it.
   account's colour, `order` modulo 8 of the old numbers, and accept
   neighbours of one colour. And whose orders are counted: all of the
   registry's, or those of the window's profile (D37)?
-  [accounts-and-crypto.md, verification.md]
+  [accounts-and-crypto.md, verification.md] *Moot, 2026-12-21:* the user
+  decided that nothing takes a colour from an account's place in the
+  list ([D140](architecture.md#decision-records)). An account's colour
+  is its identity colour or neutral, so a removal changes no account's
+  colour; `auto`, `accounts.marker_color` and MK-1 to MK-3 are removed,
+  and the registry's `order` is left as it is (no renumbering).
 
 - **Q192. Are the readings of the account state's other edges right?**
   The States diagram of

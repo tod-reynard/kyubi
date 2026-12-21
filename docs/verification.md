@@ -19376,11 +19376,12 @@ so it needs no floating point"
 verus-specifier and proved by the verus-prover the same day (ledger
 entry "Theme contrast"), and specified again without the account colours
 on 2026-12-21 (ledger entry "Theme contrast without account colours"),
-frozen with a stub body for the verus-prover. Since 2026-12-16 (D91,
-D98), `kyubi-ui`'s `theme.rs` holds Suzuri's light and dark palettes and
-`theme::tests` runs `contrast_findings` over both built-in themes;
-calling it from the user theme loader and covering the two high-contrast
-themes remain open
+frozen with a stub body for the verus-prover, which wrote the body and
+proved it the same day (ledger entry "Theme contrast without account
+colours, verified"). Since 2026-12-16 (D91, D98), `kyubi-ui`'s
+`theme.rs` holds Suzuri's light and dark palettes and `theme::tests`
+runs `contrast_findings` over both built-in themes; calling it from the
+user theme loader and covering the two high-contrast themes remain open
 ([Q177](open-questions.md#for-the-user)).
 
 **Account badge shapes are not specified, because the design has none.**

@@ -4059,7 +4059,7 @@ guessed, before it is known; the marker's colour is the account's
 registry place, not its ID, so drawing it first and the ID's colour
 later is the change the owner saw.
 
-### D128. The space rail's dots in the space's colour, and the focused panel's frame one dashed pixel (accepted)
+### D128. The space rail's dots in the space's colour, and the focused panel's frame one dashed pixel (accepted; its dashed frame superseded by D141 on 2026-12-21)
 
 The owner asked on 2026-12-21, as part of the same feature as D127, for
 two more changes. D127 had landed and is accepted, so they are recorded
@@ -4646,3 +4646,36 @@ Reason: the owner's choice. A colour by place changes when accounts are
 reordered or removed, and it disagreed with the user ID's colour that
 the same account takes elsewhere (bug B87); one colour per account, from
 its ID, or none, cannot disagree with itself.
+
+### D141. The focused panel's frame one quiet solid pixel (accepted)
+
+The owner did not like D128's dashed frame and decided on 2026-12-21
+that it is solid and quiet instead. D128 is accepted, so its dashed part
+is superseded here; its space rail dots stand.
+
+- **Solid, one pixel.** The focused group's frame in a split centre is
+  `border_1` as before, one device pixel at scale 1 and scaled with the
+  display, in GPUI's default solid style. It is still a full frame on
+  the group's own edge, and the core's rule for when it shows (UC-12)
+  stands.
+- **Quiet colour.** The colour D117 gives it, the shown room's by
+  default and the accent or neutral as `appearance.focus_border` says
+  (neutral is now the theme's `text`, where it was `text` at 72% over
+  the background), is mixed 40% into the theme's ordinary `border`: each
+  channel is 0.6 of the border's and 0.4 of the frame colour's, opaque.
+  The mix is `kyubi-ui`'s `identity::quiet_frame`, GPUI's own
+  source-over `Hsla::blend` at a fixed weight. It chooses nothing, so it
+  is drawing (D15's rendering class) and stays out of the core; which
+  colour is mixed remains the core's decision (UC-12, D117, D120).
+- **Lower contrast, on purpose.** The frame no longer reaches the 3:1
+  that ui-and-keyboard.md's focus-visible styling asked of it (WCAG 2.2
+  SC 1.4.11); that requirement is superseded for the frame. The theme
+  validator never checked the frame, which is a mix and not a token.
+- **The mockup** draws it the same way, with CSS `color-mix` at 40% into
+  `--border`. The navigator's target beacon stays dashed, 1.5 px, 3 px
+  inside the panel and in the `focus_ring` colour, so the two now differ
+  by line style as well as by width, place and colour.
+
+Reason: the owner's choice. Even dashed, the frame was a strong line
+around half the window; a quiet solid edge still says which group has
+focus, at a glance, without drawing the eye.
