@@ -12,9 +12,10 @@
 //! built-in themes. Each finding is a diagnostic; the theme still loads.
 //!
 //! The pairs checked are the design's: the text tokens on each surface at
-//! 4.5:1 (WCAG 2.2 SC 1.4.3), and the focus ring, the border, the accent and
-//! the account colours on each surface at 3:1 (SC 1.4.11), with the hint
-//! labels' text on their own background. The luminance of a colour is the
+//! 4.5:1 (WCAG 2.2 SC 1.4.3), and the focus ring, the border and the accent on
+//! each surface at 3:1 (SC 1.4.11), with the hint labels' text on their own
+//! background. The account colours left the check with the tokens
+//! `account_1` to `account_8` (D140). The luminance of a colour is the
 //! rich-text sanitizer's (HS-7), from its integer table, so nothing here is
 //! floating point.
 //!
@@ -71,27 +72,21 @@ pub closed spec fn spec_text_token(token: Token) -> bool {
 }
 
 /// BC-2. Whether a token is one the design asks 3:1 of: the focus ring, the
-/// border, the accent, or one of the `accounts` account colours the theme
-/// gives.
-pub closed spec fn spec_indicator(token: Token, accounts: int) -> bool {
-    token is FocusRing || token is Border || token is Accent || (token matches Token::Account(
-        position,
-    ) && position < accounts)
+/// border or the accent.
+pub closed spec fn spec_indicator(token: Token) -> bool {
+    token is FocusRing || token is Border || token is Accent
 }
 
-/// BC-2. Whether a pair of tokens is checked at a need, in a theme with
-/// `accounts` account colours: a text token on a surface as text, an
-/// indicator on a surface as what is not text, and the hint labels' text on
-/// their background as text.
-pub closed spec fn spec_checked(accounts: int, finding: ContrastFinding) -> bool {
+/// BC-2. Whether a pair of tokens is checked at a need: a text token on a
+/// surface as text, an indicator on a surface as what is not text, and the
+/// hint labels' text on their background as text.
+pub closed spec fn spec_checked(finding: ContrastFinding) -> bool {
     ||| spec_surface(finding.back) && spec_text_token(finding.fore) && finding.need is Text
-    ||| spec_surface(finding.back) && spec_indicator(finding.fore, accounts)
-        && finding.need is NonText
+    ||| spec_surface(finding.back) && spec_indicator(finding.fore) && finding.need is NonText
     ||| finding.fore is HintLabelText && finding.back is HintLabelBackground && finding.need is Text
 }
 
-/// The colour a theme gives a token. An account colour the theme does not
-/// have is never read (BC-2).
+/// The colour a theme gives a token.
 pub closed spec fn spec_colour(theme: ThemeColours, token: Token) -> Rgb {
     match token {
         Token::Background => theme.background,
@@ -105,11 +100,6 @@ pub closed spec fn spec_colour(theme: ThemeColours, token: Token) -> Rgb {
         Token::FocusRing => theme.focus_ring,
         Token::Border => theme.border,
         Token::Accent => theme.accent,
-        Token::Account(position) => if position < theme.accounts@.len() {
-            theme.accounts@[position as int]
-        } else {
-            theme.background
-        },
         Token::HintLabelText => theme.hint_label_text,
         Token::HintLabelBackground => theme.hint_label_background,
     }
@@ -118,7 +108,7 @@ pub closed spec fn spec_colour(theme: ThemeColours, token: Token) -> Rgb {
 /// BC-3. Whether a pair is a finding of a theme: it is checked, and its two
 /// colours do not have the contrast its need asks for.
 pub closed spec fn spec_fails(theme: ThemeColours, finding: ContrastFinding) -> bool {
-    spec_checked(theme.accounts@.len() as int, finding) && !spec_meets(
+    spec_checked(finding) && !spec_meets(
         spec_colour(theme, finding.fore),
         spec_colour(theme, finding.back),
         finding.need,
@@ -138,9 +128,10 @@ pub closed spec fn spec_back_rank(token: Token) -> int {
     }
 }
 
-/// BC-4. Where a foreground stands in the order of the findings: the text
-/// tokens, the indicators, the account colours by position, the hint
-/// labels' text.
+/// BC-4. Where a foreground stands in the order of the findings on a
+/// surface: the four text tokens, then the focus ring, the border and the
+/// accent. The hint labels' text is alone on its background, and any rank
+/// orders it.
 pub closed spec fn spec_fore_rank(token: Token) -> int {
     match token {
         Token::Text => 0,
@@ -150,7 +141,6 @@ pub closed spec fn spec_fore_rank(token: Token) -> int {
         Token::FocusRing => 4,
         Token::Border => 5,
         Token::Accent => 6,
-        Token::Account(position) => 7 + position,
         _ => 0,
     }
 }
@@ -172,30 +162,55 @@ pub closed spec fn spec_findings(theme: ThemeColours, found: Seq<ContrastFinding
         0 <= j < k < found.len() ==> spec_listed_before(#[trigger] found[j], #[trigger] found[k])
 }
 
-/// The findings while one surface is checked, once the foregrounds ranked
-/// below `upto` are: those there before, then the failing pairs on `back`
-/// with those foregrounds, in their order.
-closed spec fn spec_surface_done(
-    theme: ThemeColours,
-    start: Seq<ContrastFinding>,
-    found: Seq<ContrastFinding>,
-    back: Token,
-    upto: int,
-) -> bool {
-    &&& start.len() <= found.len()
-    &&& forall|k: int|
-        0 <= k < start.len() ==> spec_back_rank((#[trigger] found[k]).back) < spec_back_rank(back)
-    &&& forall|k: int|
-        start.len() <= k < found.len() ==> (#[trigger] found[k]).back == back && spec_fore_rank(
-            found[k].fore,
-        ) < upto
-    &&& forall|finding: ContrastFinding| #[trigger]
-        found.contains(finding) <==> start.contains(finding) || (finding.back == back && spec_fails(
-            theme,
-            finding,
-        ) && spec_fore_rank(finding.fore) < upto)
-    &&& forall|j: int, k: int|
-        0 <= j < k < found.len() ==> spec_listed_before(#[trigger] found[j], #[trigger] found[k])
+/// BC-2 and BC-4, the design's sentence written out as a table: on one
+/// surface, `text`, `text_muted`, `text_disabled` and `link` as text, then
+/// `focus_ring`, `border` and `accent` as what is not text.
+closed spec fn spec_pairs_on(back: Token) -> Seq<ContrastFinding> {
+    seq![
+        ContrastFinding { fore: Token::Text, back, need: Need::Text },
+        ContrastFinding { fore: Token::TextMuted, back, need: Need::Text },
+        ContrastFinding { fore: Token::TextDisabled, back, need: Need::Text },
+        ContrastFinding { fore: Token::Link, back, need: Need::Text },
+        ContrastFinding { fore: Token::FocusRing, back, need: Need::NonText },
+        ContrastFinding { fore: Token::Border, back, need: Need::NonText },
+        ContrastFinding { fore: Token::Accent, back, need: Need::NonText },
+    ]
+}
+
+/// BC-2 and BC-4, the design's sentence written out as a table: the 29
+/// pairs it names, in the order the findings come in. `background`,
+/// `surface`, `surface_raised` and `overlay` in turn, each with its seven
+/// pairs, and `hint_label_text` on `hint_label_background` last.
+pub closed spec fn spec_design_pairs() -> Seq<ContrastFinding> {
+    spec_pairs_on(Token::Background) + spec_pairs_on(Token::Surface) + spec_pairs_on(
+        Token::SurfaceRaised,
+    ) + spec_pairs_on(Token::Overlay) + seq![
+        ContrastFinding {
+            fore: Token::HintLabelText,
+            back: Token::HintLabelBackground,
+            need: Need::Text,
+        },
+    ]
+}
+
+/// BC-3, a second time: the pairs of a table whose colours do not meet
+/// their need, kept in the table's order.
+pub closed spec fn spec_failing_in(theme: ThemeColours, pairs: Seq<ContrastFinding>) -> Seq<
+    ContrastFinding,
+>
+    decreases pairs.len(),
+{
+    if pairs.len() == 0 {
+        Seq::empty()
+    } else {
+        let rest = spec_failing_in(theme, pairs.drop_last());
+        let pair = pairs.last();
+        if spec_meets(spec_colour(theme, pair.fore), spec_colour(theme, pair.back), pair.need) {
+            rest
+        } else {
+            rest.push(pair)
+        }
+    }
 }
 
 /// What a pair of colours is asked to reach (BC-1).
@@ -232,9 +247,6 @@ pub enum Token {
     Border,
     /// `accent`.
     Accent,
-    /// The account colour at this palette position, from 0: `account_1` is
-    /// position 0.
-    Account(usize),
     /// `hint_label_text`.
     HintLabelText,
     /// `hint_label_background`.
@@ -265,9 +277,6 @@ pub struct ThemeColours {
     pub border: Rgb,
     /// `accent`.
     pub accent: Rgb,
-    /// The account colours, `account_1` first. A theme has eight; every one
-    /// given is checked.
-    pub accounts: Vec<Rgb>,
     /// `hint_label_text`.
     pub hint_label_text: Rgb,
     /// `hint_label_background`.
@@ -314,142 +323,6 @@ pub fn meets(fore: Rgb, back: Rgb, need: Need) -> (ok: bool)
     }
 }
 
-/// Adds the pair to the findings when its colours do not meet its need.
-fn check(
-    found: &mut Vec<ContrastFinding>,
-    fore: Token,
-    fore_colour: Rgb,
-    back: Token,
-    back_colour: Rgb,
-    need: Need,
-)
-    ensures
-        final(found)@ == if spec_meets(fore_colour, back_colour, need) {
-            old(found)@
-        } else {
-            old(found)@.push(ContrastFinding { fore, back, need })
-        },
-{
-    if !meets(fore_colour, back_colour, need) {
-        found.push(ContrastFinding { fore, back, need });
-    }
-}
-
-/// Adds the findings of one surface: the text tokens on it, then the
-/// indicators and the account colours beside it.
-fn check_surface(theme: &ThemeColours, found: &mut Vec<ContrastFinding>, back: Token)
-    requires
-        spec_surface(back),
-        forall|k: int|
-            0 <= k < old(found)@.len() ==> spec_back_rank((#[trigger] old(found)@[k]).back)
-                < spec_back_rank(back),
-        forall|j: int, k: int|
-            0 <= j < k < old(found)@.len() ==> spec_listed_before(
-                #[trigger] old(found)@[j],
-                #[trigger] old(found)@[k],
-            ),
-    ensures
-        forall|finding: ContrastFinding| #[trigger]
-            final(found)@.contains(finding) <==> old(found)@.contains(finding) || (finding.back
-                == back && spec_fails(*theme, finding)),
-        forall|k: int|
-            0 <= k < final(found)@.len() ==> spec_back_rank((#[trigger] final(found)@[k]).back)
-                <= spec_back_rank(back),
-        forall|j: int, k: int|
-            0 <= j < k < final(found)@.len() ==> spec_listed_before(
-                #[trigger] final(found)@[j],
-                #[trigger] final(found)@[k],
-            ),
-{
-    let ghost start = found@;
-    let colour = surface_colour(theme, back);
-    let ghost before = found@;
-    check(found, Token::Text, theme.text, back, colour, Need::Text);
-    proof {
-        lemma_surface_step(*theme, start, before, found@, back, Token::Text, Need::Text);
-    }
-    let ghost before = found@;
-    check(found, Token::TextMuted, theme.text_muted, back, colour, Need::Text);
-    proof {
-        lemma_surface_step(*theme, start, before, found@, back, Token::TextMuted, Need::Text);
-    }
-    let ghost before = found@;
-    check(found, Token::TextDisabled, theme.text_disabled, back, colour, Need::Text);
-    proof {
-        lemma_surface_step(*theme, start, before, found@, back, Token::TextDisabled, Need::Text);
-    }
-    let ghost before = found@;
-    check(found, Token::Link, theme.link, back, colour, Need::Text);
-    proof {
-        lemma_surface_step(*theme, start, before, found@, back, Token::Link, Need::Text);
-    }
-    let ghost before = found@;
-    check(found, Token::FocusRing, theme.focus_ring, back, colour, Need::NonText);
-    proof {
-        lemma_surface_step(*theme, start, before, found@, back, Token::FocusRing, Need::NonText);
-    }
-    let ghost before = found@;
-    check(found, Token::Border, theme.border, back, colour, Need::NonText);
-    proof {
-        lemma_surface_step(*theme, start, before, found@, back, Token::Border, Need::NonText);
-    }
-    let ghost before = found@;
-    check(found, Token::Accent, theme.accent, back, colour, Need::NonText);
-    proof {
-        lemma_surface_step(*theme, start, before, found@, back, Token::Accent, Need::NonText);
-    }
-    let mut position: usize = 0;
-    while position < theme.accounts.len()
-        invariant
-            spec_surface(back),
-            colour == spec_colour(*theme, back),
-            position <= theme.accounts@.len(),
-            spec_surface_done(*theme, start, found@, back, 7 + position),
-            forall|finding: ContrastFinding|
-                finding.back == back && #[trigger] spec_fails(*theme, finding) ==> spec_fore_rank(
-                    finding.fore,
-                ) < 7 + theme.accounts@.len(),
-        decreases theme.accounts.len() - position,
-    {
-        let ghost before = found@;
-        check(
-            found,
-            Token::Account(position),
-            theme.accounts.as_slice()[position],
-            back,
-            colour,
-            Need::NonText,
-        );
-        proof {
-            lemma_surface_step(
-                *theme,
-                start,
-                before,
-                found@,
-                back,
-                Token::Account(position),
-                Need::NonText,
-            );
-        }
-        position += 1;
-    }
-}
-
-/// The colour a theme gives a surface.
-fn surface_colour(theme: &ThemeColours, back: Token) -> (colour: Rgb)
-    requires
-        spec_surface(back),
-    ensures
-        colour == spec_colour(*theme, back),
-{
-    match back {
-        Token::Surface => theme.surface,
-        Token::SurfaceRaised => theme.surface_raised,
-        Token::Overlay => theme.overlay,
-        _ => theme.background,
-    }
-}
-
 /// Decides which of a theme's colours do not have the contrast the design
 /// asks of them. The answer lists each failing pair once, surface by
 /// surface.
@@ -457,49 +330,41 @@ fn surface_colour(theme: &ThemeColours, back: Token) -> (colour: Rgb)
 /// - BC-2: the pairs checked are each of `text`, `text_muted`,
 ///   `text_disabled` and `link` on each of `background`, `surface`,
 ///   `surface_raised` and `overlay` at 4.5:1; each of `focus_ring`,
-///   `border`, `accent` and the account colours given on each of those
-///   surfaces at 3:1; and `hint_label_text` on `hint_label_background` at
-///   4.5:1.
+///   `border` and `accent` on each of those surfaces at 3:1; and
+///   `hint_label_text` on `hint_label_background` at 4.5:1. No account
+///   colour is checked (D140).
 /// - BC-3: a pair is in the answer exactly when it is checked and its
 ///   colours do not reach its ratio. A theme with no finding meets every
 ///   pair.
 /// - BC-4: the findings come surface by surface, on each the text tokens,
-///   then the indicators, then the account colours by position, and the
-///   hint labels last; none comes twice.
-/// - BC-5: the function has no precondition and never panics, whatever
-///   the colours and however many account colours there are.
+///   then the focus ring, the border and the accent, and the hint labels
+///   last; none comes twice.
+/// - BC-5: the function has no precondition and never panics, whatever the
+///   colours.
 pub fn contrast_findings(theme: &ThemeColours) -> (found: Vec<ContrastFinding>)
     ensures
         spec_findings(*theme, found@),
         // BC-3. Exactly the checked pairs that fail.
         forall|finding: ContrastFinding| #[trigger]
-            found@.contains(finding) <==> spec_checked(theme.accounts@.len() as int, finding)
-                && !spec_meets(
+            found@.contains(finding) <==> spec_checked(finding) && !spec_meets(
                 spec_colour(*theme, finding.fore),
                 spec_colour(*theme, finding.back),
                 finding.need,
             ),
         // BC-4. None twice.
         found@.no_duplicates(),
+        // BC-2 to BC-4, a second time: the design's 29 pairs as a table, in
+        // their order, less those whose colours meet their need.
+        found@ == spec_failing_in(*theme, spec_design_pairs()),
+        // BC-2. At most the 29 pairs the design names.
+        found@.len() <= 29,
 {
-    let mut found: Vec<ContrastFinding> = Vec::new();
-    check_surface(theme, &mut found, Token::Background);
-    check_surface(theme, &mut found, Token::Surface);
-    check_surface(theme, &mut found, Token::SurfaceRaised);
-    check_surface(theme, &mut found, Token::Overlay);
-    let ghost before = found@;
-    check(
-        &mut found,
-        Token::HintLabelText,
-        theme.hint_label_text,
-        Token::HintLabelBackground,
-        theme.hint_label_background,
-        Need::Text,
-    );
-    proof {
-        lemma_hint_labels_last(*theme, before, found@);
-    }
-    found
+    // A stub (D71): the verus-prover writes the body. It finds nothing,
+    // which the contract refuses for any theme with a pair that fails, such
+    // as a theme of one colour. It reads its argument so that the build
+    // without Verus has none unused.
+    let _ = theme;
+    Vec::new()
 }
 
 /// UC-3. The hue of a colour on the HSV colour wheel, in hundredths of a
@@ -1202,11 +1067,11 @@ pub proof fn lemma_bc1_what_a_contrast_is(fore: Rgb, back: Rgb, need: Need)
 
 /// BC-2. The pairs the design names: a pair is checked exactly when it is
 /// one of the four text tokens on one of the four surfaces, as text; or the
-/// focus ring, the border, the accent or an account colour the theme gives
-/// on one of the four surfaces, as what is not text; or the hint labels'
-/// text on their background, as text. Nothing else is checked, and no pair
-/// at both needs.
-pub proof fn lemma_bc2_the_pairs_the_design_names(accounts: int, finding: ContrastFinding)
+/// focus ring, the border or the accent on one of the four surfaces, as
+/// what is not text; or the hint labels' text on their background, as
+/// text. No account colour is checked (D140).
+/// Nothing else is checked, and no pair at both needs.
+pub proof fn lemma_bc2_the_pairs_the_design_names(finding: ContrastFinding)
     ensures
         ({
             let surface = finding.back is Background || finding.back is Surface
@@ -1214,14 +1079,12 @@ pub proof fn lemma_bc2_the_pairs_the_design_names(accounts: int, finding: Contra
             let text = finding.fore is Text || finding.fore is TextMuted
                 || finding.fore is TextDisabled || finding.fore is Link;
             let indicator = finding.fore is FocusRing || finding.fore is Border
-                || finding.fore is Accent || (finding.fore matches Token::Account(position)
-                && position < accounts);
-            spec_checked(accounts, finding) <==> (surface && text && finding.need is Text) || (
-            surface && indicator && finding.need is NonText) || (finding.fore is HintLabelText
+                || finding.fore is Accent;
+            spec_checked(finding) <==> (surface && text && finding.need is Text) || (surface
+                && indicator && finding.need is NonText) || (finding.fore is HintLabelText
                 && finding.back is HintLabelBackground && finding.need is Text)
         }),
-        spec_checked(accounts, finding) ==> !spec_checked(
-            accounts,
+        spec_checked(finding) ==> !spec_checked(
             ContrastFinding {
                 fore: finding.fore,
                 back: finding.back,
@@ -1246,13 +1109,12 @@ pub proof fn lemma_bc3_the_findings_are_exactly_the_pairs_that_fail(
     requires
         spec_findings(theme, found),
     ensures
-        found.contains(finding) <==> spec_checked(theme.accounts@.len() as int, finding)
-            && !spec_meets(
+        found.contains(finding) <==> spec_checked(finding) && !spec_meets(
             spec_colour(theme, finding.fore),
             spec_colour(theme, finding.back),
             finding.need,
         ),
-        found.len() == 0 && spec_checked(theme.accounts@.len() as int, finding) ==> spec_meets(
+        found.len() == 0 && spec_checked(finding) ==> spec_meets(
             spec_colour(theme, finding.fore),
             spec_colour(theme, finding.back),
             finding.need,
@@ -1340,98 +1202,134 @@ proof fn lemma_one_list(one: Seq<ContrastFinding>, other: Seq<ContrastFinding>)
     }
 }
 
-/// One check of a surface: the foreground ranked `upto` on `back` at its
-/// need, whose finding is added when its colours do not meet the need.
-proof fn lemma_surface_step(
-    theme: ThemeColours,
-    start: Seq<ContrastFinding>,
-    before: Seq<ContrastFinding>,
-    after: Seq<ContrastFinding>,
-    back: Token,
-    fore: Token,
-    need: Need,
-)
-    requires
-        spec_surface(back),
-        spec_surface_done(theme, start, before, back, spec_fore_rank(fore)),
-        spec_checked(theme.accounts@.len() as int, ContrastFinding { fore, back, need }),
-        after == if spec_meets(spec_colour(theme, fore), spec_colour(theme, back), need) {
-            before
-        } else {
-            before.push(ContrastFinding { fore, back, need })
-        },
+/// BC-2 and BC-4, in values: the design's sentence written out as a table
+/// (`spec_design_pairs`) holds 29 pairs; a pair is checked exactly when it
+/// is in the table; and each pair of the table is listed before every pair
+/// after it, so the table is in the order of the findings and holds no
+/// pair twice.
+pub proof fn lemma_bc2_bc4_the_design_table(finding: ContrastFinding)
     ensures
-        spec_surface_done(theme, start, after, back, spec_fore_rank(fore) + 1),
+        spec_design_pairs().len() == 29,
+        spec_checked(finding) <==> spec_design_pairs().contains(finding),
+        forall|j: int, k: int|
+            0 <= j < k < 29 ==> spec_listed_before(
+                #[trigger] spec_design_pairs()[j],
+                #[trigger] spec_design_pairs()[k],
+            ),
+        spec_design_pairs().no_duplicates(),
 {
-    let new = ContrastFinding { fore, back, need };
-    let upto = spec_fore_rank(fore);
-    assert forall|finding: ContrastFinding|
-        finding.back == back && spec_checked(theme.accounts@.len() as int, finding)
-            && spec_fore_rank(finding.fore) == upto implies finding == new by {}
-    if !spec_meets(spec_colour(theme, fore), spec_colour(theme, back), need) {
-        assert(after[before.len() as int] == new);
-        assert forall|finding: ContrastFinding| #[trigger]
-            after.contains(finding) <==> before.contains(finding) || finding == new by {
-            if after.contains(finding) && finding != new {
-                let i = choose|i: int| 0 <= i < after.len() && after[i] == finding;
-            }
-            if before.contains(finding) {
-                let i = choose|i: int| 0 <= i < before.len() && before[i] == finding;
-                assert(after[i] == finding);
-            }
-        }
-    }
 }
 
-/// The hint labels' pair comes after the four surfaces, and with it the
-/// findings are exactly the pairs that fail.
-proof fn lemma_hint_labels_last(
-    theme: ThemeColours,
-    before: Seq<ContrastFinding>,
-    found: Seq<ContrastFinding>,
-)
-    requires
-        forall|finding: ContrastFinding| #[trigger]
-            before.contains(finding) <==> spec_surface(finding.back) && spec_fails(theme, finding),
-        forall|k: int| 0 <= k < before.len() ==> spec_back_rank((#[trigger] before[k]).back) <= 3,
-        forall|j: int, k: int|
-            0 <= j < k < before.len() ==> spec_listed_before(
-                #[trigger] before[j],
-                #[trigger] before[k],
-            ),
-        found == if spec_meets(theme.hint_label_text, theme.hint_label_background, Need::Text) {
-            before
-        } else {
-            before.push(
-                ContrastFinding {
-                    fore: Token::HintLabelText,
-                    back: Token::HintLabelBackground,
-                    need: Need::Text,
-                },
-            )
-        },
+/// BC-3 and BC-4, worked examples, each theme written out whole and each
+/// answer stated twice, by `spec_findings` and as the table's failing
+/// pairs (`spec_failing_in`). A theme of one colour fails every pair the
+/// design names, in the table's order, since no colour meets either need
+/// against itself (BC-1). Black text, focus ring, border, accent and hint
+/// labels' text, on white surfaces and a white hint labels' background,
+/// fail nothing. From that theme:
+///
+/// - each foreground made white in turn fails exactly its own four pairs,
+///   one on each surface in turn, at its own need;
+/// - each surface made black in turn fails exactly its own seven pairs, in
+///   the order of the table;
+/// - `hint_label_text` made white, or `hint_label_background` made black,
+///   fails exactly the hint labels' pair;
+/// - a grey of about 3.5:1 on white, `#888888`, fails its four pairs as
+///   `link`, which is text and asked 4.5:1, and none as `border`, which is
+///   asked 3:1.
+///
+/// So each token is read from its own field of the theme.
+pub proof fn lemma_bc3_bc4_worked_examples(colour: Rgb)
     ensures
-        spec_findings(theme, found),
-        found.no_duplicates(),
+        ({
+            let one = ThemeColours {
+                background: colour,
+                surface: colour,
+                surface_raised: colour,
+                overlay: colour,
+                text: colour,
+                text_muted: colour,
+                text_disabled: colour,
+                link: colour,
+                focus_ring: colour,
+                border: colour,
+                accent: colour,
+                hint_label_text: colour,
+                hint_label_background: colour,
+            };
+            &&& spec_findings(one, spec_design_pairs())
+            &&& spec_failing_in(one, spec_design_pairs()) == spec_design_pairs()
+        }),
+        ({
+            let black = Rgb { red: 0, green: 0, blue: 0 };
+            let white = Rgb { red: 255, green: 255, blue: 255 };
+            let grey = Rgb { red: 0x88, green: 0x88, blue: 0x88 };
+            let plain = ThemeColours {
+                background: white,
+                surface: white,
+                surface_raised: white,
+                overlay: white,
+                text: black,
+                text_muted: black,
+                text_disabled: black,
+                link: black,
+                focus_ring: black,
+                border: black,
+                accent: black,
+                hint_label_text: black,
+                hint_label_background: white,
+            };
+            let on = |fore: Token, back: Token, need: Need| ContrastFinding { fore, back, need };
+            // A foreground's four pairs, one on each surface in turn.
+            let four = |fore: Token, need: Need|
+                seq![
+                    on(fore, Token::Background, need),
+                    on(fore, Token::Surface, need),
+                    on(fore, Token::SurfaceRaised, need),
+                    on(fore, Token::Overlay, need),
+                ];
+            // A surface's seven pairs, in the order of the table.
+            let seven = |back: Token|
+                seq![
+                    on(Token::Text, back, Need::Text),
+                    on(Token::TextMuted, back, Need::Text),
+                    on(Token::TextDisabled, back, Need::Text),
+                    on(Token::Link, back, Need::Text),
+                    on(Token::FocusRing, back, Need::NonText),
+                    on(Token::Border, back, Need::NonText),
+                    on(Token::Accent, back, Need::NonText),
+                ];
+            let hint = seq![on(Token::HintLabelText, Token::HintLabelBackground, Need::Text)];
+            // The findings, stated both ways.
+            let finds = |theme: ThemeColours, found: Seq<ContrastFinding>|
+                spec_findings(theme, found) && spec_failing_in(theme, spec_design_pairs()) == found;
+            &&& finds(plain, Seq::empty())
+            &&& finds(ThemeColours { text: white, ..plain }, four(Token::Text, Need::Text))
+            &&& finds(
+                ThemeColours { text_muted: white, ..plain },
+                four(Token::TextMuted, Need::Text),
+            )
+            &&& finds(
+                ThemeColours { text_disabled: white, ..plain },
+                four(Token::TextDisabled, Need::Text),
+            )
+            &&& finds(ThemeColours { link: white, ..plain }, four(Token::Link, Need::Text))
+            &&& finds(
+                ThemeColours { focus_ring: white, ..plain },
+                four(Token::FocusRing, Need::NonText),
+            )
+            &&& finds(ThemeColours { border: white, ..plain }, four(Token::Border, Need::NonText))
+            &&& finds(ThemeColours { accent: white, ..plain }, four(Token::Accent, Need::NonText))
+            &&& finds(ThemeColours { background: black, ..plain }, seven(Token::Background))
+            &&& finds(ThemeColours { surface: black, ..plain }, seven(Token::Surface))
+            &&& finds(ThemeColours { surface_raised: black, ..plain }, seven(Token::SurfaceRaised))
+            &&& finds(ThemeColours { overlay: black, ..plain }, seven(Token::Overlay))
+            &&& finds(ThemeColours { hint_label_text: white, ..plain }, hint)
+            &&& finds(ThemeColours { hint_label_background: black, ..plain }, hint)
+            &&& finds(ThemeColours { link: grey, ..plain }, four(Token::Link, Need::Text))
+            &&& finds(ThemeColours { border: grey, ..plain }, Seq::empty())
+        }),
 {
-    let new = ContrastFinding {
-        fore: Token::HintLabelText,
-        back: Token::HintLabelBackground,
-        need: Need::Text,
-    };
-    if !spec_meets(theme.hint_label_text, theme.hint_label_background, Need::Text) {
-        assert(found[before.len() as int] == new);
-        assert forall|finding: ContrastFinding| #[trigger]
-            found.contains(finding) <==> before.contains(finding) || finding == new by {
-            if found.contains(finding) && finding != new {
-                let i = choose|i: int| 0 <= i < found.len() && found[i] == finding;
-            }
-            if before.contains(finding) {
-                let i = choose|i: int| 0 <= i < before.len() && before[i] == finding;
-                assert(found[i] == finding);
-            }
-        }
-    }
 }
 
 /// UC-2, for the identity colours (UC-7): the hue a seed asks for, as its
