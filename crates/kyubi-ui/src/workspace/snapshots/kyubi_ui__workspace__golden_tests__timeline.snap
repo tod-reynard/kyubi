@@ -32,6 +32,7 @@ PanelSnap {
                         RichSnap {
                             shortened: false,
                             spoilers: None,
+                            details: [],
                         },
                     ),
                 },
@@ -53,6 +54,7 @@ PanelSnap {
                         RichSnap {
                             shortened: false,
                             spoilers: None,
+                            details: [],
                         },
                     ),
                 },

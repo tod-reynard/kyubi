@@ -975,10 +975,11 @@ fn keystroke_for(c: char) -> Keystroke {
 /// Display text as the snapshot shows it: in clear only under the core's
 /// permit to show a snapshot's text, otherwise a length marker.
 /// A row's rich-text state as the protocol carries it.
-fn rich(r: kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
+fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
     RichSnapshot {
         shortened: r.shortened,
         spoilers: r.spoilers.map(str::to_owned),
+        details: r.details.iter().map(|d| (*d).to_owned()).collect(),
     }
 }
 
@@ -1140,7 +1141,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     reference: format!("msg:{}", r.key),
                     from: r.sender.map(|s| format!("user:{s}")),
                     time: r.time,
-                    rich: r.rich.map(rich),
+                    rich: r.rich.as_ref().map(rich),
                     own: r.own,
                     state: r.state.to_owned(),
                     failure: r.failure.map(str::to_owned),
@@ -1390,7 +1391,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     reference: format!("msg:{}", r.key),
                     from: r.sender.map(|s| format!("user:{s}")),
                     time: r.time,
-                    rich: r.rich.map(rich),
+                    rich: r.rich.as_ref().map(rich),
                     own: r.own,
                     state: r.state.to_owned(),
                     failure: r.failure.map(str::to_owned),
@@ -1486,7 +1487,7 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                     reference: format!("msg:{}", r.key),
                     from: r.sender.map(|s| format!("user:{s}")),
                     time: r.time,
-                    rich: r.rich.map(rich),
+                    rich: r.rich.as_ref().map(rich),
                     own: r.own,
                     state: r.state.to_owned(),
                     failure: r.failure.map(str::to_owned),

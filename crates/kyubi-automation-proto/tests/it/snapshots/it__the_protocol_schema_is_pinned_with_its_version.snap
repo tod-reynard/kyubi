@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 31,
+  "protocol_version": 32,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2233,6 +2233,14 @@ expression: schema
               "string",
               "null"
             ]
+          },
+          "details": {
+            "description": "`open` or `closed` for each of the body's `details` blocks, in\ndocument order (`timeline::ToggleDetails`, D139); its summary line\nis `kyubi.panel.timeline.<p>.row.<k>.details.<n>`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
           }
         },
         "required": [

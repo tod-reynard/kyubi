@@ -4556,6 +4556,50 @@ length. Icons keep the head one line in a narrow panel. The key's
 warning colour stands in for the visibility the badge's words had, since
 D46 makes acting on such a row ask first.
 
+### D139. A message's `details` are collapsed until the reader opens them (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 that a message's `details` blocks be drawn
+as they are in a browser: the sanitizer kept `details` and `summary`
+(HS-1), but the timeline drew every block inside them, so a collapsed
+log or answer showed in full.
+
+- **Drawing.** A `details`' `summary` is a line of its own with a
+  chevron before it, pointing right while the block is closed and down
+  while it is open; the blocks inside the `details` are drawn only while
+  it is open, and a nested `details` only while each one around it is. A
+  `details` with no `summary` shows "Details" where it begins, as
+  browsers do. A `details` starts closed: Matrix's attribute list (spec
+  v1.20, `m.room.message` msgtypes, read 2026-12-21 at tag `v1.20` of
+  `matrix-spec`) does not list `open`, so the sanitizer drops it and a
+  sender cannot have one start open (**proposed**; keeping `open` would
+  add it to HS-2 in the verified sanitizer).
+- **Opening and closing.** A click on a summary opens or closes its
+  `details`. `timeline::ToggleDetails` (`g d`, in the palette under
+  `standard`) does the same with a block named by its place among the
+  message's `details`; with none named, on the selected message, it
+  opens every block when any is closed and closes every block when all
+  are open. The timeline panel keeps which blocks are open, by row and
+  place, and carries them when a row's key changes, as it does revealed
+  spoilers. The summary line is a button with `aria-expanded` and the
+  accessibility ID `kyubi.panel.timeline.<p>.row.<k>.details.<n>`, and
+  the snapshot's row says `rich.details`, `open` or `closed` for each
+  block (automation protocol 32).
+- **Other panels.** Thread panels and the event panel, which draw rich
+  text read only (D136), draw every `details` open with its chevron
+  down, so nothing in them is out of reach while they take no click
+  (**proposed**). Copying a row, its label and its snapshot text keep
+  the whole text, closed blocks included.
+- **Where the rule lives.** Whether a row takes the toggle is decided in
+  the shell, as `timeline::ToggleSpoilers`' is: its message's parsed
+  body holds a `details`. Both choices belong in `kyubi-core` beside
+  RN-14 and RN-15, whose shell call is still to be built; the
+  [TODO.md](../TODO.md) item for the spoiler toggle covers this one too.
+
+Reason: the owner's request, and the spec's own suggestion that clients
+render the tags they allow. Drawing the open state from the panel, as
+spoilers are, keeps the cache of parsed bodies shared between panels and
+free of what a reader did.
+
 ### D140. Raster images are drawn one pixel to one device pixel, resized on the CPU (accepted)
 
 On 2026-12-21 the owner compared kyubi's space rail with Sable's, a
