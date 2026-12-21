@@ -946,6 +946,30 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       a workflow rather than a script run by hand. Done when the walk
       applies both after every step.
 
+- [ ] Image sampling over every drawn frame: the bug ledger's family M
+      ([bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),
+      B92, [D140](docs/architecture.md#decision-records)). Every raster
+      image is drawn through `kyubi-ui`'s `picture` at its device size,
+      and `kyubi-media`'s `sized` tests judge the resize, but nothing
+      reads what a frame paints. Wanted: after every step of the
+      workspace walk and in the avatar view tests, at scale factors 1,
+      1.25, 1.5 and 2, each image sprite's texture covers its device
+      bounds one to one, give or take a pixel; GPUI's scene is
+      crate-private, so this needs a hook in `paint::checks` or a
+      recorded `paint_image` call. Done when the walk applies it after
+      every step.
+
+- [ ] Attachments shrink in straight alpha: `kyubi_media::encode`
+      resizes with `resize_exact` on straight RGBA, so a transparent
+      image a re-encode shrinks gets a dark rim at its transparent edges
+      (B92's second half, fixed for avatars by D140). Proposed: shrink
+      with `sized::resample` in premultiplied alpha, as `avatar_png` now
+      does. It changes what leaves the machine, so it takes the
+      `shell-reviewer` (D90). Done when `encode` resizes in
+      premultiplied alpha and a test like
+      `a_transparent_edge_draws_no_dark_fringe` holds for a re-encoded
+      PNG and WebP.
+
 - [ ] A row head narrower than its least width (bug B85,
       [bug-ledger.md](docs/bug-ledger.md), D125): the sender line's left
       padding, the time and the marks do not shrink, so a head narrower
@@ -10389,6 +10413,22 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       cross-account confirmation shown first.
 
 ## Done
+
+- [x] Avatars and thumbnails drawn one pixel to one device pixel
+      ([D140](docs/architecture.md#decision-records), B92). Done
+      2026-12-21: avatars of people, rooms, spaces and accounts and a
+      module's `media_thumbnail` are painted by `kyubi-ui`'s
+      `picture::pictured`, a canvas that counts its device pixels
+      (`device_px::device_span`, with Kani harnesses built in
+      `kyubi-media`) and hands GPUI a picture resized to exactly them by
+      `kyubi_media::sized::cover` (Catmull-Rom, premultiplied alpha);
+      `avatar_png` shrinks in premultiplied alpha too; a thumbnail is
+      decoded by `kyubi_media::sized::picture` off the main thread.
+      Tested: `kyubi-media`'s `sized::tests` (an even tone from thin
+      lines, no dark fringe, exact sizes), `kyubi-ui`'s `picture::tests`
+      (sizes made once, BGRA, a thumbnail decoded when drawn),
+      `device_px::tests`, and the navigator's avatar test with a real
+      PNG.
 
 - [x] A row's notes as icons before its time, and the time last
       ([D138](docs/architecture.md#decision-records)). Done 2026-12-21:

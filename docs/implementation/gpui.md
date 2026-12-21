@@ -614,15 +614,28 @@ URL becomes `Resource::Uri`. Kyubi's use of each `ImageSource` variant:
 |---|---|
 | `Resource(Uri)` | never; GPUI's client is `NullHttpClient` |
 | `Resource(Path)`, `Resource(Embedded)` | bundled icons only |
-| `Image` | decrypted media and avatars |
-| `Render` | media kyubi decodes itself |
+| `Image` | decrypted media, until it is drawn through `picture` |
+| `Render` | not used: `picture` paints its `RenderImage`s itself |
 | `Custom` | not planned |
 
+- **Never shrink an image on the GPU**
+  ([D140](../architecture.md#decision-records), B92). GPUI 0.3.0 keeps
+  one mip level in its atlas and samples once per screen pixel, so an
+  `img()` drawn at less than about half its size aliases. Draw raster
+  images through `kyubi_ui::picture`: `pictured` is a `canvas` that, at
+  paint, counts the device pixels its bounds cover the way
+  `Window::paint_image` snaps them (`device_px::device_span`, half
+  towards zero per edge), and paints a `RenderImage` of exactly that
+  size, made by `kyubi_media::sized::cover` and swizzled to BGRA, which
+  is what `RenderImage` holds. `gpui` does not re-export `image::Frame`,
+  so `kyubi-ui` depends on `image` itself. Corners are cut by
+  `paint_image`'s own radii; an `overflow_hidden` parent clips only to
+  its rectangle.
 - **Avatars** (built 2026-12-16): `kyubi-media::avatar_png` decodes the
   server's bytes in the actor, scales them down and writes a PNG, and
-  `workspace/avatars.rs` gives that PNG to `img()` as an `Image`, kept
-  by account and interned key. Drawing only reads the workspace, so a
-  missing avatar is asked for over a channel and not in the frame.
+  `workspace/avatars.rs` decodes that PNG once into a `Picture` (D140),
+  kept by account and interned key. Drawing only reads the workspace, so
+  a missing avatar is asked for over a channel and not in the frame.
 - **Size.** When the event's `info` carries `w` and `h`, the row
   reserves the scaled box at once, so its height never changes. Without
   them it reports itself not ready with `set_item_measurement_readiness`

@@ -123,7 +123,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | Crate | Kind | Holds | Depends on |
 |---|---|---|---|
 | `kyubi` | bin | Startup, argument parsing, wiring, the tokio runtime, the window; the `kyubi config check\|schema\|defaults\|path\|get\|convert` subcommands | everything below, `gpui_platform` |
-| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
+| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D140), `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
 | `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
@@ -4474,3 +4474,52 @@ read down a column, and text notes after it pushed it left by their
 length. Icons keep the head one line in a narrow panel. The key's
 warning colour stands in for the visibility the badge's words had, since
 D46 makes acting on such a row ask first.
+
+### D140. Raster images are drawn one pixel to one device pixel, resized on the CPU (accepted)
+
+On 2026-12-21 the owner compared kyubi's space rail with Sable's, a
+browser-based client, and found kyubi's avatars jagged at their edges
+and outlines, and asked that every image and avatar drawn through
+`img()` be fixed, not only the rail's (B92).
+
+The cause is GPUI's drawing of an image, not kyubi's. GPUI 0.3.0 uploads
+an image to its sprite atlas at its own size, with one mip level
+(`MipLevels: 1` in `gpui_renderer_d3d11`'s `directx_atlas.rs`,
+`mip_level_count: 1` in `gpui_renderer_wgpu`'s `wgpu_atlas.rs`, read
+2026-12-21), and its fragment shader samples it once per screen pixel
+with a bilinear sampler. Kyubi's avatars are 96-pixel PNGs drawn at 13
+to 28 design pixels; at 100 % scale each screen pixel then reads 4 of
+the 9 to 49 pixels under it, and thin lines and edges break into stairs.
+A browser shrinks with every source pixel counted.
+
+- **One pixel to one device pixel.** A raster image `kyubi-ui` draws is
+  a `Picture` painted on a canvas: at paint time it counts the device
+  pixels its bounds cover, with each edge rounded as GPUI rounds it
+  (`device_px::device_span`, EX-1), and hands `Window::paint_image` a
+  picture of exactly that many pixels, so GPUI samples each once.
+  Avatars of people, rooms, spaces and accounts, and a module's
+  `media_thumbnail`, are drawn so; SVG icons and glyphs are not, since
+  GPUI rasterizes them at their device size already.
+- **Resized by `kyubi-media`, in premultiplied alpha.**
+  `kyubi_media::sized::cover` resizes with a Catmull-Rom cubic, which
+  counts every pixel under a screen pixel, is sharper than a tent and
+  rings less than Lanczos at a hard edge, and cuts to the target as
+  `object-fit: cover` does. Colours are weighed by their alpha first, so
+  a transparent pixel's black does not fringe an edge; `avatar_png`'s
+  shrink to 96 pixels does the same (with Lanczos, as before).
+- **Made once per size.** A picture keeps the last four sizes it was
+  drawn at; GPUI's atlas drops the textures of those released.
+- **Thumbnails decoded by kyubi.** A module's thumbnail is decoded by
+  `kyubi_media::sized::picture` (the decoder its sniffed type names,
+  under an avatar's limits, first frame only) on GPUI's background
+  executor once it is first painted, kept at most 720 pixels on its
+  shorter side, and drawn at its own size in logical pixels shrunk to
+  fit 240 by 240, as `img()` drew it before. GPUI's own decoder no
+  longer reads a module's bytes.
+
+Reason: the owner's request, and the cause above. Resizing on the CPU
+needs no change to GPUI: mipmaps in GPUI's atlas would fix every image
+for every GPUI app, but would need a `[patch.crates-io]` of three GPUI
+crates until upstream takes it. An avatar's resize is of a 96-pixel
+picture, once per size, on the main thread; a thumbnail's larger decode
+is off it.

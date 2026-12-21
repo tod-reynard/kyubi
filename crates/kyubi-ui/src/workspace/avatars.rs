@@ -15,15 +15,15 @@
 //! the name's initials stand on a colour: the sender's for a person, the
 //! marker's for an account.
 //!
-//! An image is decoded from a PNG kyubi wrote, never from a server's bytes.
+//! An image is decoded from a PNG kyubi wrote, never from a server's bytes,
+//! and drawn resized to the device pixels it covers (D140, `picture`).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::rc::Rc;
 
 use gpui::{
-    Context, Div, FontWeight, Hsla, Image, ImageFormat, ObjectFit, ParentElement as _, Styled as _,
-    StyledImage as _, div, img, px, relative,
+    Context, Div, FontWeight, Hsla, ParentElement as _, Pixels, Styled as _, div, px, relative,
 };
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::avatars::{AvatarImage, AvatarKey, AvatarWant, Face};
@@ -32,6 +32,7 @@ use tokio::sync::mpsc;
 
 use super::Workspace;
 use super::identity::Element;
+use crate::picture::{Cut, Picture, pictured};
 use crate::theme::{RADIUS_ACCOUNT, RADIUS_CONTROL, scaled};
 
 /// The outline an avatar is cut to: people are round, rooms and spaces are
@@ -49,7 +50,7 @@ type Want = (usize, AvatarWant);
 /// The window's avatar images.
 pub(super) struct AvatarsUi {
     /// The images, by the account that fetched them.
-    images: HashMap<(usize, AvatarKey), Arc<Image>>,
+    images: HashMap<(usize, AvatarKey), Rc<Picture>>,
     /// What was asked for and is not asked for again, whether or not it
     /// came. Drawing only reads the workspace, so it is behind a cell.
     asked: RefCell<HashSet<Want>>,
@@ -89,10 +90,14 @@ impl AvatarsUi {
         }
     }
 
-    /// Takes an image `account`'s actor fetched.
+    /// Takes an image `account`'s actor fetched. A PNG that does not decode
+    /// is dropped, and the initials stay.
     fn loaded(&mut self, account: usize, avatar: AvatarKey, image: &AvatarImage) {
-        let image = Image::from_bytes(ImageFormat::Png, image.0.to_vec());
-        self.images.insert((account, avatar), Arc::new(image));
+        let decoded = kyubi_media::prepare(kyubi_media::ImageFormat::Png, &image.0);
+        if let Ok(decoded) = decoded {
+            let picture = Picture::new(decoded.into_rgba8());
+            self.images.insert((account, avatar), Rc::new(picture));
+        }
     }
 
     /// Lets what did not come for account `of`, or for any where `of` is
@@ -113,9 +118,9 @@ impl AvatarsUi {
     }
 
     /// The image, or none, having asked for it.
-    fn image(&self, account: usize, want: AvatarWant) -> Option<Arc<Image>> {
+    fn image(&self, account: usize, want: AvatarWant) -> Option<Rc<Picture>> {
         if let Some(image) = self.images.get(&(account, want.avatar)) {
-            return Some(Arc::clone(image));
+            return Some(Rc::clone(image));
         }
         if self.asked.borrow_mut().insert((account, want)) {
             // The task ends only with the workspace.
@@ -150,12 +155,21 @@ fn frame(shape: Shape, size: f32) -> Div {
         .items_center()
         .justify_center()
         .overflow_hidden();
+    match radius(shape, size) {
+        None => frame.rounded_full(),
+        Some(radius) => frame.rounded(radius),
+    }
+}
+
+/// The radius of a `shape`'s corners at `size` design pixels: `None` for
+/// round.
+fn radius(shape: Shape, size: f32) -> Option<Pixels> {
     match shape {
-        Shape::Person => frame.rounded_full(),
-        Shape::Room if size < 20. => frame.rounded(px(3.)),
-        Shape::Room => frame.rounded(RADIUS_CONTROL),
-        Shape::Account if size < 24. => frame.rounded(px(4.)),
-        Shape::Account => frame.rounded(RADIUS_ACCOUNT),
+        Shape::Person => None,
+        Shape::Room if size < 20. => Some(px(3.)),
+        Shape::Room => Some(RADIUS_CONTROL),
+        Shape::Account if size < 24. => Some(px(4.)),
+        Shape::Account => Some(RADIUS_ACCOUNT),
     }
 }
 
@@ -170,16 +184,14 @@ fn lettered(frame: Div, letters: String, size: f32, back: Hsla, ink: Hsla) -> Di
         .child(letters)
 }
 
-/// `image` filling `frame`.
-fn pictured(frame: Div, shape: Shape, size: f32, image: Arc<Image>) -> Div {
-    let picture = img(image).size_full().object_fit(ObjectFit::Cover);
-    frame.child(match shape {
-        Shape::Person => picture.rounded_full(),
-        Shape::Room if size < 20. => picture.rounded(px(3.)),
-        Shape::Room => picture.rounded(RADIUS_CONTROL),
-        Shape::Account if size < 24. => picture.rounded(px(4.)),
-        Shape::Account => picture.rounded(RADIUS_ACCOUNT),
-    })
+/// `image` covering `frame`, cut to `shape`, at one pixel of it per device
+/// pixel (D140).
+fn with_picture(frame: Div, shape: Shape, size: f32, image: Rc<Picture>) -> Div {
+    let cut = match radius(shape, size) {
+        None => Cut::Round,
+        Some(radius) => Cut::Rounded(radius),
+    };
+    frame.child(pictured(image, cut).size_full())
 }
 
 impl Workspace {
@@ -206,7 +218,7 @@ impl Workspace {
     ) -> Div {
         let frame = frame(Shape::Person, size);
         if let Some(image) = self.face_image(account, Some(room), face) {
-            pictured(frame, Shape::Person, size, image)
+            with_picture(frame, Shape::Person, size, image)
         } else {
             let (back, ink) = self.fallback_tile(element, face.seed);
             lettered(frame, initials(name), size, back, ink)
@@ -227,7 +239,7 @@ impl Workspace {
     ) -> Div {
         let frame = frame(Shape::Room, size);
         if let Some(image) = self.face_image(account, Some(room), face) {
-            pictured(frame, Shape::Room, size, image)
+            with_picture(frame, Shape::Room, size, image)
         } else {
             let (back, ink) = self.fallback_tile(Some(element), face.seed);
             lettered(frame, initials(name), size, back, ink)
@@ -269,7 +281,7 @@ impl Workspace {
                 }),
         };
         match image {
-            Some(image) => pictured(frame, Shape::Account, size, image),
+            Some(image) => with_picture(frame, Shape::Account, size, image),
             None => lettered(frame, self.account_initials(account), size, back, ink),
         }
     }
@@ -292,7 +304,7 @@ impl Workspace {
         named.unwrap_or_else(|| (account + 1).to_string())
     }
 
-    fn face_image(&self, account: usize, room: Option<RoomKey>, face: Face) -> Option<Arc<Image>> {
+    fn face_image(&self, account: usize, room: Option<RoomKey>, face: Face) -> Option<Rc<Picture>> {
         let avatar = face.avatar?;
         self.avatars.image(account, AvatarWant { avatar, room })
     }

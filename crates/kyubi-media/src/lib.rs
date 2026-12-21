@@ -21,6 +21,8 @@
 //! - [`decode`] decodes the four image formats kyubi accepts, each through
 //!   the decoder kyubi names, and encodes to a target the caller gives;
 //! - [`avatar_png()`] makes a small PNG of an avatar the homeserver sent;
+//! - [`sized`] makes pictures the exact size the interface draws them at
+//!   (D140), and decodes a module's thumbnail for it;
 //! - [`ffmpeg`] runs the user's ffmpeg for HEIC, AVIF and video, with the
 //!   arguments that limit it.
 //!
@@ -40,6 +42,7 @@ mod item;
 mod metadata;
 mod parts;
 pub mod process;
+pub mod sized;
 pub mod sniff;
 
 // `kyubi-ui`'s placement of a restored window (D121), built here for Kani
@@ -49,6 +52,11 @@ pub mod sniff;
 #[cfg(kani)]
 #[path = "../../kyubi-ui/src/workspace/window_place.rs"]
 mod window_place;
+// `kyubi-ui`'s device pixels of a picture and a thumbnail's size (D140),
+// built here for Kani alone for the same reason.
+#[cfg(kani)]
+#[path = "../../kyubi-ui/src/device_px.rs"]
+mod device_px;
 
 use vstd::prelude::*;
 
