@@ -4111,7 +4111,36 @@ document in brackets at the end of an entry is the one that raised it.
   escaped in the monospace face, with a tooltip that says the identifier
   holds characters outside ASCII, as browsers show a mixed-script domain
   as punycode; the escape is drawn text only (D92). [architecture.md
-  D123, design-language.md]
+  D123, design-language.md] *Answered by the user, 2026-12-20
+  ([D124](architecture.md#decision-records)):* yes: each character
+  outside ASCII is drawn escaped, as `U+` and its code point, in the
+  monospace face, with a tooltip that shows the original; ASCII
+  characters stay as they are. The rule is decided in the verified core
+  ([verification.md §48](verification.md#48-identifier-escapes)).
+
+- **Q398. Are ASCII control characters in an identifier escaped too?**
+  (Raised 2026-12-20, [D124](architecture.md#decision-records).) D124
+  escapes only characters above U+007F, as the owner asked, and draws
+  ASCII as it is. A room alias's localpart may hold any character but
+  `:` and NUL (spec v1.17, Appendices, Identifier Grammar, read
+  2026-12-20), so it may hold a tab, a line feed, an escape or U+007F,
+  which draw as nothing or as a gap and so hide part of the alias.
+  Should U+0001 to U+001F and U+007F be drawn escaped the same way? The
+  recommendation is yes: they are as invisible as a look-alike, and the
+  core's rule would change in one comparison. [architecture.md D124]
+
+- **Q399. What does an identifier's tooltip show of an invisible
+  character?** (Raised 2026-12-20 by the verus-auditor's audit of
+  component 48, [D124](architecture.md#decision-records).) D124's
+  tooltip shows an escaped identifier as written. Of a format character
+  (a zero-width joiner, U+200B), a bidirectional control (U+202E, which
+  can also reorder the tooltip's own text) or a lone combining mark, the
+  original shows nothing useful, or misleads. Should the tooltip's "as
+  written" line draw such characters by their escape, or isolate the
+  identifier's direction, or leave them as they are? The recommendation
+  is to isolate the line's direction and keep the characters, since the
+  line above it already names each by its escape.
+  [verification.md §48](verification.md#48-identifier-escapes)
 
 ## Settled by a test or prototype
 

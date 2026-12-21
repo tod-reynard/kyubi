@@ -220,11 +220,10 @@ impl Workspace {
                             .gap(px(8.))
                             .text_color(t.text_muted)
                             .child(self.account_avatar(account, 20.))
-                            .child(
-                                div()
-                                    .when(model.drawn_id().is_some(), |d| d.font_family(MONO))
-                                    .child(model.drawn_name().to_owned()),
-                            ),
+                            .child(div().child(crate::workspace::id_draw::name_or_id(
+                                model.drawn_name(),
+                                model.drawn_id().is_some(),
+                            ))),
                     )
                     .child(self.render_device(p, state))
                     .children(trouble)

@@ -77,11 +77,13 @@ mod focused;
 mod golden_tests;
 #[cfg(test)]
 mod guard_tests;
+mod head_line;
 mod held_keys;
 #[cfg(test)]
 mod hint_tests;
 mod hints;
 mod history;
+pub(crate) mod id_draw;
 mod identity;
 mod invites;
 pub use invites::{FailedInviteSnap, InviteSnap};
@@ -256,6 +258,9 @@ pub struct Workspace {
     list_keys: Option<u64>,
     /// How many frames `render` has drawn (`frames`).
     frames: u64,
+    /// How far each text of a row's head is moved down to share one
+    /// baseline, measured in `render` (D125).
+    head_baselines: head_line::HeadBaselines,
     /// The resolved theme mode (AP-1).
     mode: ThemeMode,
     tokens: Tokens,
@@ -439,6 +444,7 @@ impl Workspace {
             focus_handles: HashMap::new(),
             list_keys: None,
             frames: 0,
+            head_baselines: head_line::HeadBaselines::default(),
             mode: ThemeMode::Light,
             tokens: Tokens::for_mode(ThemeMode::Light),
             identity_colours: kyubi_settings::groups::IdentityColours::default(),
@@ -2852,14 +2858,9 @@ impl Workspace {
                             div()
                                 .flex()
                                 .flex_col()
-                                .child(
-                                    div()
-                                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .when(a.drawn_id().is_some(), |d| {
-                                            d.font_family(crate::assets::MONO)
-                                        })
-                                        .child(a.drawn_name().to_owned()),
-                                )
+                                .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(
+                                    id_draw::name_or_id(a.drawn_name(), a.drawn_id().is_some()),
+                                ))
                                 .child(
                                     div()
                                         .text_size(crate::theme::scaled(11.5))
@@ -3005,7 +3006,7 @@ fn send_status(
             .role(Role::Status)
             .aria_label(text.clone())
             .accessibility_id(format!("kyubi.panel.{view}.{p}.row.{}.send", r.key.0))
-            .text_sm()
+            .text_size(crate::theme::scaled(head_line::HeadText::Mark.face().2))
             .text_color(t.text_muted)
             .child(text)
             .into_any_element(),
@@ -3015,6 +3016,7 @@ fn send_status(
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.frames = self.frames.wrapping_add(1);
+        self.head_baselines = head_line::HeadBaselines::measure(cx.text_system());
         self.window_units = window_units(window);
         self.settle_drag(cx);
         self.reconcile_navigator(window, cx);

@@ -77,6 +77,7 @@ found is answered under I or V, which would have come before it.
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 2: B58, B81 | no |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background | 2: B56, B71 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace") |
+| G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths | texts drawn on one line stand on one baseline, read from where each text was laid out and its face's metrics; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does | 2: B82, B83 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
 
 ## Entries
 
@@ -2125,3 +2126,56 @@ found is answered under I or V, which would have come before it.
   latest senders (`ThreadEntrySnap::root_sender`) and a reply preview's
   sender still fall back to the ID; `TODO.md`, "Identifiers in the
   monospace face: what D123 leaves open".
+
+### B82. 2026-12-20, a timeline row's user ID stands off its display name's baseline
+
+- **Found by**: the owner, in the installed build: the user ID after a
+  sender's display name sat visibly off the name's baseline.
+- **Where**: `kyubi-ui`'s `workspace/timeline_view.rs`, the sender line
+  of D123, unverified shell.
+- **What goes wrong**: the line aligned its texts with GPUI's
+  `items_baseline`, but GPUI gives its layout engine no text baseline,
+  so the engine lines up the bottoms of the items instead. The 13-pixel
+  name and the 10-pixel ID inherited a line height relative to their
+  sizes, so their line boxes differed in height and, bottoms aligned, so
+  did their baselines; the time beside them was centred on the head
+  instead.
+- **Since**: D123 (`69e2fd54f`, 2026-12-20).
+- **Would have caught it first**: text geometry
+  ([G](#checks-the-entries-call-for)): rows of texts in faces of
+  different sizes, judged by every text on a line standing on one
+  baseline as GPUI paints it. It did not exist.
+- **Regression test**:
+  `view_tests::timeline_look::a_row_head_stands_on_one_baseline_with_the_time_at_its_right_edge`.
+- **Fixed by**: this entry's commit (D125): every text of the head has
+  one line height and is moved down by the distance from its baseline to
+  the lowest one, from the text system's metrics
+  (`workspace/head_line.rs`). GPUI's own `TextSystem::baseline_offset`
+  is not used: it takes the font metrics' descent, which is negative,
+  where the shaped line GPUI paints with has it positive.
+
+### B83. 2026-12-20, a timeline row's user ID is cut though the row has room for it
+
+- **Found by**: the owner, in the installed build: user IDs ended in an
+  ellipsis, even a short localpart, with free space after the time.
+- **Where**: `kyubi-ui`'s `workspace/timeline_view.rs`, the sender line
+  of D123, unverified shell.
+- **What goes wrong**: the ID was held to `max_w(relative(0.6))`, three
+  fifths of the sender line. The line had no width of its own: it was as
+  wide as the name and the ID it held, so the ID was held to three
+  fifths of a box that existed to hold it, whatever the row's free
+  space.
+- **Since**: D123 (`69e2fd54f`, 2026-12-20).
+- **Would have caught it first**: text geometry
+  ([G](#checks-the-entries-call-for)): random names, IDs and widths,
+  judged by no text being cut where its whole width fits the space it is
+  given. It did not exist; D123's view test checked order and face, not
+  width.
+- **Regression test**:
+  `view_tests::timeline_look::a_user_id_is_cut_only_where_its_row_has_no_room_for_it`,
+  a property over seeded draws of names, IDs and window widths.
+- **Fixed by**: this entry's commit (D125): the sender line takes the
+  row's free space up to the time, which stands at the right edge; the
+  ID does not shrink and is held to the line less the name's least width
+  and the gap, so the name gives way first and the ID only where the row
+  has no room.

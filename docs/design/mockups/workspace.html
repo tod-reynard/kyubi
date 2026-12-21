@@ -2147,16 +2147,22 @@ html[data-style="irc"] .msg-body { display: inline; }
   gap: 7px;
   margin-bottom: 2px;
 }
-.msg-sender { font-weight: 650; font-size: 13px; color: var(--text); min-width: 40px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.msg-sender { flex: 0 1000 auto; font-weight: 650; font-size: 13px; color: var(--text); min-width: 40px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* D123: every Matrix ID drawn as text is in the monospace face, so a
    look-alike shows as one. After the display name, muted and smaller, as
-   the member list draws it; it takes at most 60% of the line, the name
-   gives way first, and past that the localpart ends in an ellipsis while
-   the server part stays whole. */
-.msg-mxid { display: inline-flex; min-width: 0; flex: 0 0 auto; max-width: 60%; font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); white-space: nowrap; }
+   the member list draws it. D125: the ID may use all the free space up to
+   the time, which stands at the row's right edge; when the row is too
+   narrow the name gives way first (its shrink weight is a thousand times
+   the ID's), and past that the localpart ends in an ellipsis while the
+   server part stays whole. Name, ID and time share one text baseline. */
+.msg-mxid { display: inline-flex; min-width: 0; flex: 0 1 auto; font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); white-space: nowrap; }
 .msg-mxid .mx-local { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .msg-mxid .mx-server { flex: none; }
-.msg-time { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); }
+/* D124: a character outside ASCII in an identifier is drawn escaped as
+   U+ and its code point, on a tint, and the ID's tooltip shows the
+   original. */
+.mx-esc { background: var(--surface-raised); color: var(--text); border-radius: 2px; padding: 0 1px; }
+.msg-time { margin-left: auto; flex: none; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); }
 .msg-status { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); }
 
 .msg-body {
@@ -3948,6 +3954,7 @@ const ROOMS = {
     messages: [
       { sender: 'Mara', mxid: '@mara:work.example', init: 'M', time: '09:12', text: 'Pushed the arena proof for <code>close_panel</code> in <code>kyubi-core::layout</code>. Every region stays disjoint, and closing a thread place clears its link instead of dangling.', code: `<span class="kw">pub fn</span> close_panel(&amp;<span class="kw">mut</span> self, id: <span class="ty">PanelId</span>) -&gt; <span class="ty">Result</span>&lt;(), <span class="ty">LayoutError</span>&gt;\n  <span class="kw">ensures</span>\n    self.well_formed(),\n    <span class="kw">forall</span>|p| self.has(p) &lt;==&gt; old(self).has(p) &amp;&amp; p != id,` },
       { sender: 'Ren', mxid: '@ren:work.example', init: 'R', time: '09:18', text: 'Verified cleanly in 38 s with zero additions to <code>trusted.rs</code>. Started a thread on basis-point weight normalization after <code>merge</code>.', threadBtn: { id: 'th-wf14', count: 4, last: '09:24' }, reacts: [{ lbl: '+1', n: 3, mine: true }, { lbl: 'verus', n: 2, mine: false }] },
+      { sender: 'Mara', mxid: '@m\u0430ra:work.example', init: 'M', time: '09:21', text: 'A look-alike of Mara: the a in this user ID is Cyrillic, so it is drawn escaped (D124).' },
       { sender: 'Ines', mxid: '@ines:work.example', init: 'I', time: '09:26', selected: true, mention: true, replyTo: { who: 'Ren', mxid: '@ren:work.example', text: 'Verified cleanly in 38 s with zero additions to trusted.rs.' }, text: '<span class="mention-chip">@kai</span> quick check before we land the G2 navigator spec — which preview promotion trigger do you want as default?', poll: { q: 'When should a preview tab become kept?', opts: [{ t: 'Double-click, KeepOpen, or typing a draft', pct: 67, n: 4, chosen: true }, { t: 'Explicit double-click / KeepOpen only', pct: 22, n: 2 }, { t: 'Immediately when focus enters panel', pct: 11, n: 1 }], total: 7 } },
       { unreadRule: true },
       { sender: 'Kai', mxid: '@kai:work.example', init: 'K', time: '09:31', own: true, status: 'sent', text: 'Voted for draft-to-promote. Single-clicking rooms to read stays clean with zero tab bar when only one panel is open.' },
@@ -4837,11 +4844,22 @@ function renderLeftDock() {
    ========================================================================== */
 // D123: a sender's user ID on the sender line, in two halves: the
 // localpart, which gives way, and the server part, which stays whole.
+// D124: each character outside ASCII is drawn as U+ and its code point
+// (at least four uppercase hex digits) on a tint; the tooltip shows the
+// original.
+function mxEscHtml(text) {
+  return Array.from(text).map(ch => {
+    const cp = ch.codePointAt(0);
+    if (cp < 0x80) return esc(ch);
+    return `<span class="mx-esc">U+${cp.toString(16).toUpperCase().padStart(4, '0')}</span>`;
+  }).join('');
+}
 function mxidHtml(mxid) {
   const colon = mxid.indexOf(':', 1);
   const local = colon < 0 ? mxid : mxid.slice(0, colon);
   const server = colon < 0 ? '' : mxid.slice(colon);
-  return `<span class="msg-mxid"><span class="mx-local">${esc(local)}</span><span class="mx-server">${esc(server)}</span></span>`;
+  const tip = /[^\x00-\x7f]/.test(mxid) ? ` title="${esc(mxid)}"` : '';
+  return `<span class="msg-mxid"${tip}><span class="mx-local">${mxEscHtml(local)}</span><span class="mx-server">${mxEscHtml(server)}</span></span>`;
 }
 
 function renderMessagesHtml(msgs, t) {

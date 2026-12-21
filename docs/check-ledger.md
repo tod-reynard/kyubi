@@ -2315,3 +2315,77 @@ Backfilled on 2026-12-19 (issue 2).
   advisory's named alternative, locked through `swash`; the next
   landing's CI checks it.
 - **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-20, type check of a row head on one baseline, slip
+
+- **Check**: `check.yml` run 50695803086 at `283708235` (clippy's type
+  check of `kyubi-ui`), with the same error in the kyubi-ui test run
+  50695811070 and the automation build of screenshot run 50695970872.
+- **Change under test**: D125's row head: one line height, offsets from
+  the text system's metrics, the time at the right edge.
+- **What failed**: `E0308` in `timeline_view.rs`'s `row_frame`: the
+  head's offsets were bound to `at`, which shadowed the `at` the frame
+  takes from its `RowFrame` and later passes to `when_some`.
+- **Cause**: a name reused in a long function, written without
+  compiling.
+- **Bug**: none.
+- **Follow-up**: the offsets are `lowered`; the next push's check
+  confirms it.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-20, row head geometry tests held to sub-pixel tolerances, wrong expectation
+
+- **Check**: the kyubi-ui tests, on-ci.yml run 50696572504 at
+  `11f377cf3`: 529 passed, 2 failed.
+- **Change under test**: D125's row head, by the view tests
+  `a_row_head_stands_on_one_baseline_with_the_time_at_its_right_edge`
+  and `a_user_id_is_cut_only_where_its_row_has_no_room_for_it`.
+- **What failed**: the first found the ID's baseline 0.125 px above the
+  name's and the time's 0.0625 px below; the second found a display name
+  149 px wide where its text is 148.2 px. Both asked for agreement
+  within 0.01 or 0.5 px.
+- **Cause**: layout rounds each box's edges to whole pixels, so a margin
+  of 1.125 px is drawn as 1 and a width can gain up to a pixel. The
+  tests compared drawn boxes as if they were the text's own float
+  geometry. The head is right; the expectations were finer than a pixel.
+- **Bug**: none.
+- **Follow-up**: the tests allow half a pixel for a baseline and one for
+  a width, and leave out a row within a pixel of either edge of the
+  shrink order, which rounding decides. A misaligned baseline of the
+  kind B82 records is several pixels off and still fails.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-20, clippy on the identifier escapes' shell, slip
+
+- **Check**: `check.yml` run 50697944549 at `fa520f451` (clippy of the
+  workspace, warnings denied).
+- **Change under test**: D124's shell, `workspace::id_draw` and its
+  callers.
+- **What failed**: `single_range_in_vec_init` on one-element arrays of
+  ranges (`&[0..id.len()]`, the reply quote's range and six test
+  literals) and `map_unwrap_or` on a style lookup.
+- **Cause**: written without compiling; the lint reads `[a..b]` as a
+  possible typo for a range of numbers.
+- **Bug**: none.
+- **Follow-up**: `std::slice::from_ref` for the one-range slices, a
+  range helper in the tests, `map_or_else` for the lookup; the next
+  push's check confirms it.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, clippy on the identifier escapes' proof, slip
+
+- **Check**: `check.yml` run 50699888214 (clippy, `clippy-root`) at
+  `473c467e5`.
+- **Change under test**: the verus-prover's body of
+  `kyubi-core::id_escape::escape_identifier` and its proof.
+- **What failed**: four `semicolon_if_nothing_returned` warnings,
+  denied, on the `proof` blocks that ended the branches of the loop's
+  `if`.
+- **Cause**: a proof block written after the statement it supports, at
+  the end of a branch, which the companion's findings of 2026-12-05
+  already name.
+- **Bug**: none.
+- **Follow-up**: `4cf8675bc` states each step about the value the push
+  will make, ahead of the push; clippy on `kyubi-core` passed in run
+  50700950043.
+- **Model**: `claude-opus-5-5`, in Claude Code.

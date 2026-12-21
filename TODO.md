@@ -874,7 +874,21 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       the view tests' text system gives every glyph one width. Done when
       (1) carries no ID into a label or snapshot and draws it in `MONO`,
       (3) is built or its setting does not exist, Q397 is answered and
-      built, and (5) is recorded with its date.
+      built (answered 2026-12-20 as D124; built with the item
+      "Identifier escapes, component 48"), and (5) is recorded with its
+      date.
+
+- [ ] Text geometry over every drawn row: the bug ledger's family G
+      ([bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),
+      B82 and B83, [D125](docs/architecture.md#decision-records)). Two
+      view tests check a timeline row's head (one baseline; a user ID
+      cut only where the row has no room). Left: the same two judgements
+      over every row and header the workspace walk draws (thread list
+      entries, the member list, the pinned list, tab titles), from where
+      each text was laid out and its face's metrics, so a text on a line
+      off the others' baseline or cut with room to spare is found
+      without being named. Done when the walk applies both after every
+      step.
 
 ## Accessibility
 
@@ -1151,21 +1165,23 @@ What M6 built is under Done. What is left of the rules in
 - [ ] Identifier escapes, component 48 (IE-1 to IE-7;
       [verification.md §48](docs/verification.md#48-identifier-escapes),
       [D123, D124](docs/architecture.md#decision-records)): the spec was
-      frozen on 2026-12-20 (ledger entry "Identifier escapes"). Left:
-      the audit by the verus-auditor
-      ([D89](docs/architecture.md#decision-records)) and the specifier's
-      answers; the verus-prover's body of `escape_identifier` and the
-      four lemmas (`lemma_ie6_escapes_in_values`,
-      `lemma_ie3_reading_in_values`, `lemma_ie5_pieces_in_values`,
-      `lemma_ie3_what_is_drawn_tells_the_identifier`); the independent
-      mutation pass ([D84](docs/architecture.md#decision-records)) over
-      the misreadings and slips the ledger entry plans; and the shell's
-      call wherever D123 draws an identifier in the monospace face, an
-      escaped piece in a style of its own with a tooltip of its
-      original, no escape in an accessible label or snapshot. Done when
-      Verus accepts the body and lemmas in the gate run, the mutation
-      pass has run with each survivor fixed or explained, and the shell
-      draws every identifier through it.
+      frozen on 2026-12-20 (ledger entry "Identifier escapes"), audited
+      by the verus-auditor
+      ([D89](docs/architecture.md#decision-records)) and revised the
+      same day (ledger entry "Identifier escapes, revised after the
+      audit"). The shell's call is built in `kyubi-ui`'s
+      `workspace::id_draw`: the sender line, the member list, the
+      composer's hint, the reply quote, the pinned list, the own
+      account's name and every `id_text` and `id_tip` draw through it,
+      an escape on a tint, and a tooltip says an escaped identifier as
+      written. The verus-prover proved the body and the six lemmas on
+      2026-12-21 (ledger entry "Identifier escapes, verified";
+      check-verus run 50700950037, 5,161 verified, 0 errors). Left: the
+      independent mutation pass
+      ([D84](docs/architecture.md#decision-records)) over the
+      misreadings and slips the ledger entries plan; and the answers to
+      [Q398 and Q399](docs/open-questions.md#for-the-user). Done when
+      the mutation pass has run with each survivor fixed or explained.
 
 - [ ] The identifier escapes' property test (IE-1 to IE-6;
       [verification.md](docs/verification.md#property-tests-in-the-shell)),

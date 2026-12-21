@@ -39404,3 +39404,104 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Left unverified**: the body of `escape_identifier` and the six
   lemmas, the verus-prover's.
+
+### 2026-12-21, Identifier escapes, verified
+
+- **Component and properties**:
+  [48. Identifier escapes](verification.md#48-identifier-escapes), IE-1
+  to IE-7, against the spec frozen in `07e7ee573` and revised in
+  `c3529fce5`. Proved: the whole contract of `escape_identifier` and the
+  six lemmas, `lemma_ie6_escapes_in_values`,
+  `lemma_ie3_reading_in_values`, `lemma_ie5_pieces_in_values`,
+  `lemma_ie3_what_is_drawn_tells_the_identifier`,
+  `lemma_ie3_styled_text_tells_the_identifier` and
+  `lemma_ie3_styled_text_joins`. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the two entries above.
+  - Proof: `claude-opus-5-5`, as the verus-prover, a T3 Code child task
+    told to read the agent definition; the system turns gave a
+    reasoning-effort setting of 15. No switch of model; the advisor tool
+    was not called; no subagent was started; no escalation.
+
+- **Size**: `id_escape.rs` grows from 372 to 1,398 lines; the diff adds
+  1,001 non-blank lines and removes 4 (the stub). Exec: the body of
+  `escape_identifier`, one `for` loop over `id.chars()` with a two-line
+  invariant, and five private helpers (`one`, `plain`, `escape`,
+  `push_hex`, recursive over the digit count, and `digit`), built with
+  `String::new`, `push` and `Vec::pop` and `push`. Proof: eight private
+  specification functions (`spec_pow16`, `spec_step`, `spec_piece_ok`,
+  `spec_pieces_ok`, `spec_origs`, `spec_tag`, `spec_enc`,
+  `spec_enc_all`) and sixteen private lemmas, with the six bodies.
+
+- **Effort**: one session, 00:00 to about 00:40 UTC. Attempts until the
+  proof first went through: one. The first push, `473c467e5` at 00:17,
+  verified the crate in `check-verus` run 50699888182: 5,161 verified, 0
+  errors, with `--no-cheating`, and the erasure stage passed. Failed
+  runs: `check` 50699888214 on the same commit, clippy's
+  `semicolon_if_nothing_returned` on four proof blocks that ended a
+  branch of the loop (check-ledger entry of this date); fixed in
+  `4cf8675bc` at 00:27 by stating each step about the value the push
+  will make, ahead of the push. `check-verus` 50700950037 on it: 5,161
+  verified, 0 errors, erasure passed. `check` 50700950043 on it found
+  `kyubi-core` clean and failed on clippy warnings in `kyubi-ui`'s
+  `workspace::id_draw` and `timeline_view.rs`, the shell work the branch
+  holds from before this session, which this attempt does not touch. The
+  verified count is the same in both runs because the second changes
+  only where the loop's proof blocks stand. The API scan
+  (`scripts/verus-api-check.py`, in `just lint`) found nothing. The
+  proof was not trimmed: each trim costs a CI run, and the brief asked
+  for the proof, not its shortest form.
+
+- **Exec bugs a failed proof exposed**: none; no proof failed.
+
+- **Second statements**: as in the two entries above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier and the revision wrote it.
+
+- **Second check**: none yet: `TODO.md`, "The identifier escapes'
+  property test".
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none. vstd's specifications of
+  `String::new`, `String::push`, `str::chars`, `Vec::pop` and
+  `Vec::push` at the pinned release carry the exec side.
+
+- **Spec review**: the prover changed no specification function,
+  `requires`, `ensures` or public signature, and found no statement
+  false or unprovable.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: nothing of the component; the shell's call is
+  outside it, as section 48's *Not proved* says.
+
+- **Notes**: the plan of the proof. `spec_pieces` is restated as
+  `spec_step` on the last character; one induction gives every piece's
+  form and the neighbours (`lemma_pieces_ok`), one the join of the
+  originals (`lemma_pieces_join`, with vstd's `lemma_flatten_push`), and
+  one that the styled text is the characters' drawings in turn
+  (`lemma_pieces_styled` into `spec_enc_all`), from which the join of
+  parts follows by an induction on the second part. The styled lemma
+  reads an identifier back from the end of its drawn text: the last
+  character's style tells ASCII from an escape, and an escape's length
+  is fixed because its `U` matches no later character of another escape.
+  An escape reads back by `lemma_hex`, whose value clause needs `n`
+  below sixteen to the width; the code point's bound `0x10FFFF` came
+  from Verus's `char` type with no lemma. The leading-zero rule comes
+  from the value: digits that start with `0` read below `16^(len-1)`,
+  which a code point of five or six digits is not. The values lemma of
+  IE-6 went through on `reveal_with_fuel(spec_hex_digits, 7)` and the
+  sixteen digits; those of IE-3 and IE-5 build each literal one
+  character at a time. A closure written again in a lemma
+  (`spec_styled`'s, the contract's `|p: Piece| p.original@`) was taken
+  as the same term as the specification's.

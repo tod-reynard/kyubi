@@ -22,6 +22,7 @@ use kyubi_matrix::account::actor::{AccountState, Tab};
 use kyubi_matrix::account::rows::RoomKey;
 
 use super::add_account::actions as add_account;
+use super::id_draw;
 use super::identity::Element;
 use super::navigator::NavRow;
 use super::{PanelKind, Workspace, labels, notifier};
@@ -71,27 +72,22 @@ pub(super) fn id_ranges(text: &str, ids: &[&str]) -> Vec<Range<usize>> {
 /// look-alike identifier shows as one (D123). Text to draw only (D92).
 pub(super) fn id_text(text: impl Into<SharedString>, ids: &[&str]) -> StyledText {
     let text = text.into();
-    let mono = SharedString::from(MONO);
     let at = id_ranges(&text, ids);
-    StyledText::new(text).with_font_family_overrides(at.into_iter().map(|r| (r, mono.clone())))
+    id_draw::styled(id_draw::draw_ids(&text, &at), &[])
 }
 
 /// A tooltip that says `text`, with each of `ids` in it in the monospace
-/// face (D123).
+/// face (D123), escaped as drawn, and then as written where any of them
+/// holds an escape (D124).
 pub(super) fn id_tip(
     text: impl Into<SharedString>,
     ids: &[&str],
 ) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
     let text = text.into();
-    let at = id_ranges(&text, ids);
+    let drawn = id_draw::tip_text(&text, &id_ranges(&text, ids));
     move |window, cx| {
-        let (text, at) = (text.clone(), at.clone());
-        Tooltip::element(move |_, _| {
-            let mono = SharedString::from(MONO);
-            StyledText::new(text.clone())
-                .with_font_family_overrides(at.iter().map(|r| (r.clone(), mono.clone())))
-        })
-        .build(window, cx)
+        let drawn = drawn.clone();
+        Tooltip::element(move |_, _| id_draw::styled(drawn.clone(), &[])).build(window, cx)
     }
 }
 

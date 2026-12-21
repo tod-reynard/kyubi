@@ -96,7 +96,7 @@ use kyubi_matrix::account::members::{
 };
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
-use super::navigator_view::id_tip;
+use super::navigator_view::{id_text, id_tip};
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Reader;
 use crate::assets::{Icon, MONO};
@@ -1357,7 +1357,7 @@ impl Workspace {
                     } else {
                         t.hashed(member.face.seed)
                     })
-                    .child(member.user_id.clone()),
+                    .child(id_text(member.user_id.clone(), &[member.user_id.as_str()])),
             );
         div()
             .id(SharedString::from(format!("members-{panel}-{key}")))

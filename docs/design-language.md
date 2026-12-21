@@ -105,12 +105,15 @@ have a radius of 5, accounts' avatars 7, overlays 8.
 - The **header** has the room's avatar, its name, its topic, and whether
   it is encrypted, in words. The account is its colour down the left
   edge.
-- A **message** is its sender's avatar, name, user ID and time over its
-  text. The user ID is muted and smaller, in the monospace face; the
-  name gives way first in a narrow panel, and the ID's localpart before
-  its server part (D123). A sender who set no display name has the ID
-  alone, in their colour. A person is round where a room or space is
-  square, and has one colour everywhere
+- A **message** is its sender's avatar, name and user ID, with the time
+  at the row's right edge, over its text; all of them stand on one
+  baseline (D125). The user ID is muted and smaller, in the monospace
+  face, and is cut only when the row has no room for it: the name gives
+  way first, and the ID's localpart before its server part (D123, D125).
+  A character outside ASCII in it is drawn as `U+` and its code point on
+  a tint, with the ID as written in a tooltip (D124). A sender who set
+  no display name has the ID alone, in their colour. A person is round
+  where a room or space is square, and has one colour everywhere
   ([Hashed colours](ui-and-keyboard.md#hashed-colours)); a room or space
   without an avatar takes its colour from the same palette (D106). Rows
   use the panel's whole width ([D104](architecture.md#decision-records);

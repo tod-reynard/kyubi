@@ -3832,7 +3832,7 @@ focus usually is; one modifier and a home-row key is the cheapest one
 free on every system; and labelling whatever can be pressed keeps hint
 mode and the accessibility contract describing the same set.
 
-### D123. Every Matrix identifier drawn as text is in the monospace face, and a sender's line shows their user ID (accepted)
+### D123. Every Matrix identifier drawn as text is in the monospace face, and a sender's line shows their user ID (accepted; the sender line's widths superseded by D125)
 
 The owner decided it on 2026-12-20.
 
@@ -3892,3 +3892,85 @@ Reason: the owner's choice, for the reason above. Splitting the ID at
 its colon, where the owner asked that the server part stay visible where
 possible, was chosen when building it: a middle ellipsis would cut a
 long server name too, and CSS, in which the mockup is drawn, has none.
+
+### D124. Characters outside ASCII in an identifier are drawn escaped, decided in the verified core (accepted)
+
+The owner answered Q397 on 2026-12-20.
+
+- **The rule.** Wherever D123 draws a Matrix identifier as text, each of
+  its characters above U+007F is drawn as `U+` and its code point in
+  uppercase hexadecimal, at least four digits (`U+0430`, `U+1F600`), in
+  the monospace face on a tint that sets it apart from typed text. ASCII
+  characters are drawn as they are. A look-alike in another script, such
+  as `#rооm:server` with Cyrillic `о`, which no face tells apart from
+  `#room:server`, then reads `#rU+043EU+043Em:server`. Whether ASCII
+  control characters, which a room alias may hold and which draw as
+  nothing, are escaped too is [Q398](open-questions.md#for-the-user).
+- **The original is a tooltip away.** Where an escaped identifier is
+  drawn in an element that can carry a tooltip (a timeline's sender
+  line, the member list), the tooltip shows the identifier as written. A
+  tooltip that names an identifier draws it escaped and then as written.
+  The tooltip is drawn text only; labels, `accessibility_id`s and
+  snapshots still hold no identifier (D92, D25).
+- **Decided in the verified core** (D15). Which characters are escaped
+  and how is a choice over plain data, so it is `kyubi-core`'s, proved
+  as component 48, "Identifier escapes"
+  ([verification.md](verification.md#48-identifier-escapes)). It gives
+  an identifier as pieces, each a run of ASCII drawn as it is or one
+  escaped character, and proves that every drawn character is ASCII,
+  that the pieces' originals make up the identifier, that each escape
+  reads back to its character, that ASCII input is one piece drawn
+  unchanged, that only characters above U+007F are escaped, and that two
+  identifiers drawn as the same characters in the same styles are one,
+  even drawn in parts cut between characters, as the sender line draws a
+  user ID's two halves.
+- **Why pieces, not a string.** The owner asked that the output be
+  ASCII, round-trip, and leave ASCII unchanged. A plain string cannot do
+  all three: an escaped identifier and the ASCII text it escapes to
+  would draw alike, so the drawing could not be read back. The pieces
+  carry which characters are escapes, and the tint draws it.
+
+Reason: the owner's choice, on the recommendation in Q397. `U+` and the
+code point, rather than `\u{..}` or punycode, because it is the notation
+Unicode's own charts use and needs no knowledge of a programming
+language to read.
+
+### D125. A timeline row's head stands on one baseline, with the time at its right edge (accepted)
+
+The owner reported two bugs and asked for a change on 2026-12-20. This
+supersedes D123's widths for the sender line; the rest of D123 stands.
+
+- **The time stands at the right edge.** A row's head draws the sender
+  line on the left and the time, with the row's marks (edited, pinned,
+  the pool badge, the send state), flush right. The sender line takes
+  the free space between.
+- **The ID is cut only when the row has no room.** The display name and
+  the user ID are drawn whole whenever they fit the sender line. When
+  they do not, the name gives way first, down to 40 px; only then is the
+  ID cut, its localpart ending in an ellipsis and its server part, from
+  the first colon, staying whole. D123's cap of three fifths of the line
+  is gone: it was taken of a line as wide as its contents, so it cut IDs
+  in rows with room to spare (bug B83). The order is exact: the ID never
+  shrinks and is held to the line less the name's least width and the
+  gap, which the line reserves as padding and the name takes back with a
+  negative margin.
+- **One baseline.** The name, the ID and the time stand on one text
+  baseline. GPUI gives its layout engine no text baseline, so aligning
+  by baseline lines up the bottoms of the texts' boxes, and texts of
+  different sizes then stand at different heights (bug B82). Every text
+  of the head has one line height, 18 px, and is moved down by the
+  distance between its baseline and the lowest one, computed each frame
+  from the text system's metrics of its face and size (`kyubi-ui`'s
+  `workspace/head_line.rs`, EX-1). GPUI's `TextSystem::baseline_offset`
+  is not used: it reads the font metrics' descent, which is negative,
+  where the line GPUI paints with has it positive.
+- **Checked by text geometry.** View tests read where each text was laid
+  out: every text of a head stands on one baseline at a wide and a
+  narrow width, and, over seeded draws of names, IDs and widths, an ID
+  is cut only where its row has no room for it. They open the bug
+  ledger's family G.
+
+Reason: the owner's report and request. Exact order rather than flex
+weights because GPUI truncates as soon as a text is any fraction of a
+pixel too wide, and weights give the ID a small share of every
+shortfall.
