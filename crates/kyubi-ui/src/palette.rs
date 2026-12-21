@@ -15,9 +15,9 @@ use std::ops::Range;
 
 use gpui::{
     Action, AnyElement, App, Context, Entity, FocusHandle, Focusable, IntoElement,
-    KeyBindingContextPredicate, KeyContext, ListSizingBehavior, ParentElement, Render, Role,
-    ScrollStrategy, SharedString, Styled, Subscription, UniformListScrollHandle, WeakEntity,
-    Window, div, prelude::*, px, uniform_list,
+    KeyBindingContextPredicate, KeyContext, ParentElement, Render, Role, ScrollStrategy,
+    SharedString, Styled, Subscription, UniformListScrollHandle, WeakEntity, Window, div,
+    prelude::*, px, uniform_list,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 
@@ -581,9 +581,10 @@ impl Focusable for Palette {
 }
 
 impl Render for Palette {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let t = &self.tokens;
         let listed = self.order.len();
+        let in_view = u16::try_from(listed).map_or(IN_VIEW, |n| f32::from(n).min(IN_VIEW));
         let rows = uniform_list(
             "palette-rows",
             listed,
@@ -594,8 +595,11 @@ impl Render for Palette {
             }),
         )
         .track_scroll(&self.scroll)
-        .with_sizing_behavior(ListSizingBehavior::Infer)
-        .max_h(scaled(ROW_HEIGHT * IN_VIEW));
+        // Its own height rather than `ListSizingBehavior::Infer` under a
+        // maximum: a box around an inferred list is as tall as every entry
+        // (B116). It gives way in a window too short for it.
+        .h(scaled(ROW_HEIGHT * in_view))
+        .min_h_0();
         // Said rather than leaving the list empty.
         let nothing = (listed == 0).then(|| {
             div()
@@ -615,7 +619,9 @@ impl Render for Palette {
             .key_context("Palette mode=commands")
             .absolute()
             .child(crate::paint::overlay_mark())
+            .debug_selector(|| "palette".to_owned())
             .top(px(44.))
+            .max_h(window.viewport_size().height - px(56.))
             .left(px(120.))
             .right(px(120.))
             .mx_auto()
@@ -648,6 +654,7 @@ impl Render for Palette {
             .child(
                 div()
                     .h(px(34.))
+                    .flex_none()
                     .px(px(9.))
                     .flex()
                     .flex_row()
@@ -661,6 +668,7 @@ impl Render for Palette {
             .child(
                 div()
                     .id("palette-entries")
+                    .min_h_0()
                     .role(Role::ListBox)
                     .aria_label("Actions")
                     .flex()

@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-use gpui::{Entity, KeyBindingContextPredicate, TestAppContext, VisualTestContext};
+use gpui::{Entity, KeyBindingContextPredicate, TestAppContext, VisualTestContext, px};
 use kyubi_core::appearance::ThemeMode;
 use kyubi_core::layout::{OpenKind, Region, Visibility};
 use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
@@ -628,6 +628,35 @@ fn the_selection_goes_through_the_whole_list(cx: &mut TestAppContext) {
     });
     assert!(!open);
     assert_eq!(focused, PanelKind::View(ViewKind::Navigator), "find a room");
+}
+
+/// The palette is as tall as the entries in view, however many it lists,
+/// and stands inside a window too short for them (B116).
+#[gpui::test]
+fn the_palette_is_as_tall_as_what_it_shows(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let height = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        let palette = cx.debug_bounds("palette").expect("the palette is drawn");
+        let window = cx.update(|window, _| window.viewport_size());
+        assert!(
+            palette.bottom() <= window.height,
+            "{palette:?} in {window:?}"
+        );
+        palette.size.height
+    };
+    cx.simulate_resize(gpui::size(px(1200.), px(900.)));
+    let shown = open_palette(&workspace, cx);
+    assert!(shown.len() > 40, "{} entries", shown.len());
+    let every = height(cx);
+    assert!(every > px(12. * 28.) && every < px(14.5 * 28.), "{every:?}");
+    cx.simulate_input("zzz");
+    let none = height(cx);
+    assert!(none < px(4. * 28.), "{none:?}");
+    cx.dispatch_action(actions::palette::Close);
+    cx.simulate_resize(gpui::size(px(1200.), px(300.)));
+    open_palette(&workspace, cx);
+    height(cx);
 }
 
 /// A collapsed group that has focus again is offered back, and only then:

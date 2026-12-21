@@ -2481,3 +2481,22 @@ found is answered under I or V, which would have come before it.
   `every_entry_does_something_*` tests, and
   `the_first_entries_are_the_ones_everyone_needs`.
 - **Fixed by**: this entry's commit (D165).
+
+### B116. 2026-12-21, the command palette is as tall as the window whenever its list scrolls
+
+- **Found by**: Claude, in screenshots of the running app under Xvfb,
+  before D165's change landed.
+- **Where**: `kyubi-ui`'s `palette.rs`, unverified shell.
+- **What goes wrong**: the list had GPUI's `ListSizingBehavior::Infer`
+  under a maximum height. The list kept to the maximum, but the box
+  around it took the height of every entry, so the palette ran past the
+  window's foot with nothing below the twelfth entry.
+- **Since**: D165's branch; never on master.
+- **Would have caught it first**: every overlay a view test or the
+  workspace walk draws, judged by its bounds staying inside the window
+  (a judge for [Z](#checks-the-entries-call-for), which already collects
+  the overlays' bounds).
+- **Regression test**:
+  `workspace::palette_tests::the_palette_is_as_tall_as_what_it_shows`,
+  seen to fail on the old layout.
+- **Fixed by**: this entry's commit.
