@@ -61,7 +61,7 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys and pointer moves over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace | 24: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it | 25: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 23: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 3: B2, B4, B39 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 1: B1 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
@@ -77,7 +77,7 @@ found is answered under I or V, which would have come before it.
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 2: B58, B81 | no |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
 | Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background | 2: B56, B71 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace") |
-| G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths | texts drawn on one line stand on one baseline, read from where each text was laid out and its face's metrics; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does | 2: B82, B83 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
+| G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box | 3: B82, B83, B85 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
 
 ## Entries
 
@@ -2145,14 +2145,31 @@ found is answered under I or V, which would have come before it.
   ([G](#checks-the-entries-call-for)): rows of texts in faces of
   different sizes, judged by every text on a line standing on one
   baseline as GPUI paints it. It did not exist.
-- **Regression test**:
-  `view_tests::timeline_look::a_row_head_stands_on_one_baseline_with_the_time_at_its_right_edge`.
-- **Fixed by**: this entry's commit (D125): every text of the head has
-  one line height and is moved down by the distance from its baseline to
-  the lowest one, from the text system's metrics
+- **Regression test**: first
+  `view_tests::timeline_look::a_row_head_stands_on_one_baseline_with_the_time_at_its_right_edge`,
+  which compared laid-out boxes and font metrics within half a pixel;
+  replaced (see *Reopened*).
+- **Fixed by**: D125 (`26f6e62d6`), in part: every text of the head had
+  one line height and was moved down by the distance from its baseline
+  to the lowest one, from the text system's metrics
   (`workspace/head_line.rs`). GPUI's own `TextSystem::baseline_offset`
   is not used: it takes the font metrics' descent, which is negative,
   where the shaped line GPUI paints with has it positive.
+- **Reopened**: 2026-12-21, by the owner, from an ink profile of the CI
+  screenshot of D125 (on-ci run 50702568170): at 820 px the name's
+  baseline fell on device row 725 and the ID's and the time's on 726;
+  the same one-row gap at 1500 and 560 px. Two causes: layout rounds the
+  margins D125 computed (1.125 px drawn as 1), and GPUI paints from the
+  shaped line's ascent and descent, which are not the font's metrics.
+  The regression test passed because it had been relaxed to allow half a
+  pixel for layout rounding (check-ledger entry "2026-12-21, a relaxed
+  baseline test let B82 through").
+- **Fixed again by**: this entry's revision (D126): each text is placed
+  after shaping, so the baseline GPUI paints falls on one device pixel
+  row for the whole head, from the shaped line's own metrics. Regression
+  test, exact by device row at four scale factors and four text sizes:
+  `view_tests::timeline_look::a_row_head_paints_one_baseline_row_with_the_time_at_its_right_edge`;
+  and an ink profile of the CI screenshots.
 
 ### B83. 2026-12-20, a timeline row's user ID is cut though the row has room for it
 
@@ -2179,3 +2196,49 @@ found is answered under I or V, which would have come before it.
   ID does not shrink and is held to the line less the name's least width
   and the gap, so the name gives way first and the ID only where the row
   has no room.
+
+### B84. 2026-12-21, a dock that yields to the centre still takes its width
+
+- **Found by**: the owner, in a CI screenshot 560 px wide: the room list
+  was empty and the timeline did not widen into its place. The view test
+  of D126 then failed at 640 px and 22 px a rem, where the head it
+  measured was squeezed to 154 px.
+- **Where**: `kyubi-ui`'s `workspace.rs`, `render_dock`, unverified
+  shell.
+- **What goes wrong**: the core hides every group of a dock that yields
+  to the centre's least width (LT-23) or is auto-hidden without focus
+  (LT-27), but `render_dock` left out only a dock marked hidden. A
+  yielded dock drew its frame at its full width with nothing in it, so
+  the centre had less room than LT-23 yields to give it.
+- **Since**: the M1 shell and its verified layout (`f8e3d6f4b`,
+  `f9081ed53`, 2026-11-30).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with window resizes among its
+  steps, judged by no region drawing a frame with nothing drawn in it.
+  The walk does not resize the window and has no such rule.
+- **Regression test**:
+  `view_tests::timeline_look::a_yielded_dock_leaves_its_width_to_the_centre`.
+- **Fixed by**: this entry's commit: a dock draws its frame only when
+  the core draws one of its groups.
+
+### B85. 2026-12-21, a row head narrower than its least width draws its marks past its edge
+
+- **Found by**: reading the layout while answering the check-ledger
+  entry "2026-12-21, a row head's marks past its edge in a squeezed
+  centre": nothing seen in a build.
+- **Where**: `kyubi-ui`'s `workspace/timeline_view.rs`, the row head of
+  D125, unverified shell.
+- **What goes wrong**: the sender line's left padding (the name's least
+  width and the gap, D125's exact shrink order) is a least width layout
+  cannot take away, and the time and the marks do not shrink. A head
+  narrower than that padding, the marks and the gap between them, as in
+  a narrow split panel at a large text size, draws the time and the
+  marks past the head's right edge, where the panel cuts them.
+- **Since**: D125 (`26f6e62d6`, 2026-12-21).
+- **Would have caught it first**: text geometry
+  ([G](#checks-the-entries-call-for)) at panel widths down to the least
+  a panel may have, judged by every text of a line lying within the
+  line's box.
+- **Regression test**: none yet.
+- **Fixed by**: open; `TODO.md`, "A row head narrower than its least
+  width".

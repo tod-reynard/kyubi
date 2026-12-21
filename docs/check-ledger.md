@@ -2389,3 +2389,109 @@ Backfilled on 2026-12-19 (issue 2).
   will make, ahead of the push; clippy on `kyubi-core` passed in run
   50700950043.
 - **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, a relaxed baseline test let B82 through, wrong expectation
+
+- **Check**: the kyubi-ui view test
+  `a_row_head_stands_on_one_baseline_with_the_time_at_its_right_edge`,
+  which passed in on-ci run 50702554760 and in the landing of
+  `26f6e62d6`.
+- **Change under test**: D125's row head on one baseline (bug B82).
+- **What failed**: nothing failed, and that was the failure. The owner
+  measured the CI screenshot of the same build by ink profile: the user
+  ID and the time stood one device pixel below the display name.
+- **Cause**: the test compared laid-out boxes plus font metrics, not the
+  rows GPUI paints on, and the entry "2026-12-20, row head geometry
+  tests held to sub-pixel tolerances" relaxed it to half a pixel for
+  layout rounding. That rounding was the bug: a margin of 1.125 px drawn
+  as 1 moves a baseline across a device row. The relaxation read a wrong
+  result as a wrong expectation.
+- **Bug**: B82, reopened.
+- **Follow-up**: D126. The test now reads the device row each text's
+  baseline is painted on and compares the rows exactly, at scale factors
+  1, 1.25, 1.5 and 2 and four text sizes; CI screenshots are measured by
+  an ink profile before landing. A tolerance on a check of where text is
+  painted is to be justified against the device pixel, not against
+  layout rounding.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, type check of a row head painted on one device row, slip
+
+- **Check**: `check.yml` run 50759008156 at `868e63588` (clippy's type
+  check of `kyubi-ui`), with the same errors in the kyubi-ui test run
+  50759034247.
+- **Change under test**: D126's `OnBaseline` element, which paints each
+  text of a row head with its baseline on one device pixel row.
+- **What failed**: `E0119`, a second `IntoElement` for `OnBaseline`
+  beside GPUI's blanket impl for every `Element`; and `E0277` in
+  `row_frame`: the head's baseline was bound to `below`, which shadowed
+  the elements below the head that the frame takes and later passes to
+  `children`.
+- **Cause**: the same reused name as the entry "2026-12-20, type check
+  of a row head on one baseline", in the same function, and an impl
+  written from the custom-element pattern for views without checking the
+  locked `element.rs`. Both written without compiling.
+- **Bug**: none.
+- **Follow-up**: the baseline is `baseline` in both the sender line and
+  the frame, and the duplicate impl is gone; the next push's check
+  confirms it.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, a row head's time held to the head's edge past its marks, wrong expectation
+
+- **Check**: the kyubi-ui view test
+  `a_row_head_paints_one_baseline_row_with_the_time_at_its_right_edge`
+  in on-ci run 50760795337 at `15ad24a9b`.
+- **Change under test**: D126's row head, painted on one device pixel
+  row.
+- **What failed**: at scale 1, 16 px a rem and 1600 px wide, row 1's
+  time ended 48 px short of the head's right edge. Every baseline row
+  compared equal before it.
+- **Cause**: the test marks row 1 edited, so its baseline is probed for
+  a mark as well as for the time, and the "edited" mark stands after the
+  time. D125 puts the time and the marks after it at the right edge, not
+  the time alone; the test asked for the time alone.
+- **Bug**: none.
+- **Follow-up**: the marks' group carries a debug selector; the test
+  holds the group's right edge to the head's and the time to the group's
+  left edge.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, a row head's marks past its edge in a squeezed centre, bug found
+
+- **Check**: the kyubi-ui view test
+  `a_row_head_paints_one_baseline_row_with_the_time_at_its_right_edge`
+  in on-ci run 50762228024 at `8a69cede7`.
+- **Change under test**: D126's row head, painted on one device pixel
+  row.
+- **What failed**: at scale 1, 22 px a rem and 640 px wide, row 1's
+  marks (107 px) ended 24 px past the head's right edge; the head was
+  154 px wide. Every baseline row compared equal.
+- **Cause**: at 22 px a rem a 640 px window is 29 text units, less than
+  the centre's least width, so the left dock yields (LT-23); its frame
+  was still drawn at its full width, empty, and squeezed the centre
+  (B84). In a head that narrow the sender line's least width and the
+  marks do not fit (B85).
+- **Bug**: B84, fixed in the same commit; B85, open.
+- **Follow-up**: a yielded dock draws no frame, and a view test holds
+  it; `TODO.md` has B85.
+- **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, a cut-ID property found no row to cut once yielded docks gave back their width, wrong expectation
+
+- **Check**: the kyubi-ui view test
+  `a_user_id_is_cut_only_where_its_row_has_no_room_for_it` in on-ci run
+  50763787459 at `924ecf588`.
+- **Change under test**: B84's fix: a dock the core hides draws no
+  frame.
+- **What failed**: the test's closing assertion that its draws hold rows
+  that fit and rows that do not; every per-row assertion held.
+- **Cause**: its narrowest windows, 700 and 600 px, are under the left
+  dock and the centre's least width, so the dock yields. While the
+  yielded dock's empty frame still took its width (B84), those windows
+  left lines narrow enough to cut an ID; with the frame gone, the centre
+  has the whole window and every drawn ID fits. The widths were chosen
+  against the bug.
+- **Bug**: none new; B84.
+- **Follow-up**: the test also draws at 480 and 400 px.
+- **Model**: `claude-opus-5-5`, in Claude Code.

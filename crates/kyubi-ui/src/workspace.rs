@@ -260,7 +260,7 @@ pub struct Workspace {
     frames: u64,
     /// How far each text of a row's head is moved down to share one
     /// baseline, measured in `render` (D125).
-    head_baselines: head_line::HeadBaselines,
+    head_baseline: head_line::HeadBaseline,
     /// The resolved theme mode (AP-1).
     mode: ThemeMode,
     tokens: Tokens,
@@ -444,7 +444,7 @@ impl Workspace {
             focus_handles: HashMap::new(),
             list_keys: None,
             frames: 0,
-            head_baselines: head_line::HeadBaselines::default(),
+            head_baseline: head_line::HeadBaseline::default(),
             mode: ThemeMode::Light,
             tokens: Tokens::for_mode(ThemeMode::Light),
             identity_colours: kyubi_settings::groups::IdentityColours::default(),
@@ -2912,13 +2912,23 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> Option<AnyElement> {
         let root = self.layout.root(r)?;
-        if self.layout.dock_visibility(r) == Visibility::Hidden {
+        // LT-27: the core draws or hides each group. A dock whose groups
+        // are all hidden (hidden, auto-hidden without focus, or yielded to
+        // the centre's least width, LT-23) draws no frame either, so the
+        // centre takes its width.
+        let drawn = self
+            .layout
+            .reading_order(r)
+            .into_iter()
+            .any(|g| self.layout.draw_state(g, win.0, win.1) != Drawn::Hidden);
+        if !drawn {
             return None;
         }
         let size = self.layout.dock_size(r);
         let tree = self.render_node(root, win, cx);
         let dock = div()
             .id(SharedString::from(format!("region-{}", region_name(r))))
+            .debug_selector(|| format!("region-{}", region_name(r)))
             .role(Role::Group)
             .aria_label(match r {
                 Region::Left => "Left dock",
@@ -2994,6 +3004,7 @@ fn send_status(
     p: u64,
     r: &kyubi_matrix::account::rows::TimelineRow,
     t: &Tokens,
+    below: gpui::Rems,
 ) -> Option<AnyElement> {
     let text = match r.send_state {
         SendState::Sending => "sending".to_owned(),
@@ -3008,7 +3019,11 @@ fn send_status(
             .accessibility_id(format!("kyubi.panel.{view}.{p}.row.{}.send", r.key.0))
             .text_size(crate::theme::scaled(head_line::HeadText::Mark.face().2))
             .text_color(t.text_muted)
-            .child(text)
+            .child(head_line::on_baseline(
+                gpui::StyledText::new(text),
+                below,
+                || format!("row-{p}-{}-send", r.key.0),
+            ))
             .into_any_element(),
     )
 }
@@ -3016,7 +3031,7 @@ fn send_status(
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         self.frames = self.frames.wrapping_add(1);
-        self.head_baselines = head_line::HeadBaselines::measure(cx.text_system());
+        self.head_baseline = head_line::HeadBaseline::measure(cx.text_system());
         self.window_units = window_units(window);
         self.settle_drag(cx);
         self.reconcile_navigator(window, cx);

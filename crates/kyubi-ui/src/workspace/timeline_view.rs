@@ -1137,7 +1137,7 @@ impl Workspace {
         let colour = self
             .identity(Element::TimelineNames, r.face.seed)
             .unwrap_or(t.text);
-        let at = self.head_baselines;
+        let baseline = self.head_baseline.below_top();
         let parts = sender_parts(r);
         let named = parts.iter().any(|part| matches!(part, SenderPart::Name(_)));
         div()
@@ -1153,8 +1153,7 @@ impl Workspace {
                 let text = part.head_text();
                 let (_, weight, size) = text.face();
                 let on_line = |d: Div| {
-                    d.mt(scaled(at.offset(text)))
-                        .text_size(scaled(size))
+                    d.text_size(scaled(size))
                         .font_weight(weight)
                         .when_some(part.family(), gpui::Styled::font_family)
                 };
@@ -1165,7 +1164,11 @@ impl Workspace {
                             .ml(scaled(-(NAME_LEAST + SENDER_GAP)))
                             .truncate()
                             .text_color(colour)
-                            .child(name.to_owned())
+                            .child(head_line::on_baseline(
+                                StyledText::new(name.to_owned()),
+                                baseline,
+                                move || format!("row-{p}-{key}-name"),
+                            ))
                             .debug_selector(|| format!("row-{p}-{key}-name")),
                     )
                     .into_any_element(),
@@ -1188,14 +1191,22 @@ impl Workspace {
                                     div()
                                         .min_w_0()
                                         .truncate()
-                                        .child(id_draw::styled(local, &[]))
+                                        .child(head_line::on_baseline(
+                                            id_draw::styled(local, &[]),
+                                            baseline,
+                                            move || format!("row-{p}-{key}-user-id-local"),
+                                        ))
                                         .debug_selector(|| format!("row-{p}-{key}-user-id-local")),
                                 )
                                 .child(
                                     div()
                                         .flex_none()
                                         .whitespace_nowrap()
-                                        .child(id_draw::styled(server, &[]))
+                                        .child(head_line::on_baseline(
+                                            id_draw::styled(server, &[]),
+                                            baseline,
+                                            move || format!("row-{p}-{key}-user-id-server"),
+                                        ))
                                         .debug_selector(|| format!("row-{p}-{key}-user-id-server")),
                                 )
                                 .debug_selector(|| format!("row-{p}-{key}-user-id")),
@@ -1236,18 +1247,22 @@ impl Workspace {
         let key = r.key.0;
         // Drawn as selected only while the panel's list holds the keys.
         let marked = selected && shown;
-        let small = |text: String| {
+        // D125: every text of the head stands at the head's top and is
+        // painted with its baseline on one device pixel row; the sender
+        // line takes the free space, and the time and the marks stand at
+        // the right edge.
+        let baseline = self.head_baseline.below_top();
+        let mark = |text: String, what: &'static str| {
             div()
                 .flex_none()
                 .text_size(scaled(HeadText::Mark.face().2))
                 .text_color(t.text_muted)
-                .child(text)
+                .child(head_line::on_baseline(
+                    StyledText::new(text),
+                    baseline,
+                    move || format!("row-{p}-{key}-{what}"),
+                ))
         };
-        // D125: every text of the head has one line height and is moved
-        // down onto one baseline; the sender line takes the free space, and
-        // the time and the marks stand at the right edge.
-        let lowered = self.head_baselines;
-        let mark = |text: String| small(text).mt(scaled(lowered.offset(HeadText::Mark)));
         let head = div()
             .flex()
             .flex_row()
@@ -1263,18 +1278,18 @@ impl Workspace {
                     .flex_row()
                     .items_start()
                     .gap_x(px(8.))
+                    .debug_selector(|| format!("row-{p}-{key}-marks"))
                     .children(r.time.and_then(labels::clock).map(|time| {
                         let (_, _, size) = HeadText::Time.face();
-                        small(time)
+                        mark(time, "time")
                             .font_family(MONO)
                             .text_size(scaled(size))
-                            .mt(scaled(lowered.offset(HeadText::Time)))
                             .debug_selector(|| format!("row-{p}-{key}-time"))
                     }))
-                    .when(r.edited, |d| d.child(mark("edited".to_owned())))
+                    .when(r.edited, |d| d.child(mark("edited".to_owned(), "edited")))
                     .when(r.pinned, |d| {
                         d.child(
-                            mark("pinned".to_owned())
+                            mark("pinned".to_owned(), "pinned")
                                 .flex()
                                 .flex_row()
                                 .items_center()
@@ -1283,17 +1298,13 @@ impl Workspace {
                         )
                     })
                     .children(self.pool_badge(Reader::Eye, r).map(|badge| {
-                        mark(badge)
+                        mark(badge, "badge")
                             .id(SharedString::from(format!("badge-{p}-{key}")))
                             .role(Role::Status)
                             .aria_label(self.pool_badge(Reader::Tree, r).unwrap_or_default())
                             .accessibility_id(format!("kyubi.panel.{view}.{p}.row.{key}.badge"))
                     }))
-                    .children(send_status(view, p, r, t).map(|status| {
-                        div()
-                            .mt(scaled(lowered.offset(HeadText::Mark)))
-                            .child(status)
-                    })),
+                    .children(send_status(view, p, r, t, baseline)),
             );
         // One edge at most: the selection's says where the keys act, so it
         // goes before a mention's.

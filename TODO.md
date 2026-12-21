@@ -880,15 +880,27 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 - [ ] Text geometry over every drawn row: the bug ledger's family G
       ([bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),
-      B82 and B83, [D125](docs/architecture.md#decision-records)). Two
-      view tests check a timeline row's head (one baseline; a user ID
-      cut only where the row has no room). Left: the same two judgements
-      over every row and header the workspace walk draws (thread list
-      entries, the member list, the pinned list, tab titles), from where
-      each text was laid out and its face's metrics, so a text on a line
+      B82 and B83, [D125, D126](docs/architecture.md#decision-records)).
+      Two view tests check a timeline row's head: one painted baseline
+      row, compared exactly at four scale factors and four text sizes; a
+      user ID cut only where the row has no room. Left: the same two
+      judgements over every row and header the workspace walk draws
+      (thread list entries, the member list, the pinned list, tab
+      titles), from the device rows GPUI paints on, so a text on a line
       off the others' baseline or cut with room to spare is found
-      without being named. Done when the walk applies both after every
-      step.
+      without being named; and an ink-profile check of CI screenshots in
+      a workflow rather than a script run by hand. Done when the walk
+      applies both after every step.
+
+- [ ] A row head narrower than its least width (bug B85,
+      [bug-ledger.md](docs/bug-ledger.md), D125): the sender line's left
+      padding, the time and the marks do not shrink, so a head narrower
+      than them draws the marks past its edge. Proposed: below that
+      width, the time and the marks take a second line, or the name's
+      least width gives way too; either is a change to D125's rule and
+      needs a decision record. Done when the text-geometry test holds
+      every text of a head within the head's box down to the least width
+      a panel may have.
 
 ## Accessibility
 
