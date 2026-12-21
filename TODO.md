@@ -109,17 +109,12 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   silent (2026-12-07). Each reading is listed in its section of
   [verification.md](docs/verification.md) "for the owner to confirm".
   Since 2026-12-07 (M6 R6-A) the shell calls the removal (ST-13 to
-  ST-17) and the marker position (MK-2, MK-3), so an answer to Q191 or
-  Q193 that changes them now changes behaviour too: for Q191, the marker
-  commit is reverted and removal renumbers; for Q193, the run's steps or
-  a registry field change. The other functions are not called yet, and a
-  change to them costs a specification and no behaviour:
-  - **first**, because a specification waits on it:
-    [Q191](docs/open-questions.md#for-the-user) (the plan's U11),
-    whether the marker colour after a removal follows a counted position
-    or `order` is renumbered. MK-2 and MK-3 specify the first, in a
-    commit of their own, and their proof is in another commit of its own
-    (2026-12-07, M6 R5-C);
+  ST-17), so an answer to Q193 that changes it now changes behaviour
+  too: the run's steps or a registry field change. (The marker position,
+  MK-2 and MK-3, and with it Q191, went with D140 on 2026-12-21: no
+  colour comes from an account's place.) The other functions are not
+  called yet, and a change to them costs a specification and no
+  behaviour:
   - three more questions in
     [open-questions.md](docs/open-questions.md#for-the-user): Q192 (the
     account state's other edges: a soft sign-out answered with another
@@ -3898,16 +3893,17 @@ What M6 built is under Done. What is left of the rules in
   `workspace::MoveToWindow`; `open_within` takes the rows alone, and
   `Layout::single` and the loaders take the window's profile.
 
-- [ ] Removing an account, and the marker colour after it
+- [ ] Removing an account
   ([accounts-and-crypto.md](docs/accounts-and-crypto.md#account-markers)).
   Until an account was removed, each account's registry `order` (ST-7:
   one more than the greatest in use) was also its position, and
   `kyubi-ui` passed the `order` value to `marker_colour` (MK-1). Removal
   leaves a gap, and the two differ: orders 0 and 8 would give neighbours
-  one colour. Done when removal exists and the position comes from a
-  core function over the registry's orders, with its property, or the
-  design says `order` is renumbered on removal. Both parts are built
-  since 2026-12-07 (M6 R6-A); what is left is listed below.
+  one colour. *The marker colour part is gone since 2026-12-21*
+  ([D140](docs/architecture.md#decision-records)): an account's colour
+  is its identity colour or neutral, never its place, so `order` is not
+  renumbered and nothing reads it for a colour. Done when removal is
+  finished as listed below; it is built since 2026-12-07 (M6 R6-A).
 
   The removal itself was specified on 2026-12-07 by the verus-specifier
   as `kyubi_core::storage`'s `Removals` (`idle`, `running`, `begin`,
@@ -4075,6 +4071,10 @@ What M6 built is under Done. What is left of the rules in
     other entries' `order` alone. Tested: `marker_colour_and_tag` in
     `kyubi-ui/src/accounts.rs` (the orders 0 and 8 get two colours), run
     by CI. Left: the owner's answer to Q191.
+    *Superseded 2026-12-21 by D140:* MK-1 to MK-3,
+    `kyubi_core::markers`, `Marker`'s colour, `Manager::orders` and
+    `accounts.marker_color` are removed, Q191 is moot, and nothing of
+    the marker position is left.
 
 - [ ] The Unix startup check of file modes (from "The
       privacy-and-security batch", now under Done).
@@ -4658,12 +4658,13 @@ What M6 built is under Done. What is left of the rules in
       ratio over the sanitizer's luminance table. `contrast_findings`
       takes a theme's colours as `ThemeColours` and answers each pair
       the design names that lacks its contrast: the four text tokens on
-      the four surfaces, the focus ring, the border, the accent and the
-      account colours beside the four surfaces, and the hint labels'
-      text on their background. "Account badge shapes", which
-      verification.md's list named beside it, is closed without a
-      specification: the design replaced the badge shape with the
-      marker's colour and tag, and the `auto` colour is MK-1.
+      the four surfaces, the focus ring, the border, the accent and
+      (until D140, 2026-12-21) the account colours beside the four
+      surfaces, and the hint labels' text on their background. "Account
+      badge shapes", which verification.md's list named beside it, is
+      closed without a specification: the design replaced the badge
+      shape with the marker's colour and tag, and the `auto` colour is
+      MK-1.
 
       Proved by the verus-prover on 2026-12-07, without a change to the
       specification (ledger entry "Theme contrast"): the private
@@ -4676,7 +4677,9 @@ What M6 built is under Done. What is left of the rules in
       shell: run the check in the user theme loader (converting each
       token to an opaque colour and showing findings as diagnostics
       while still loading) and cover the high-contrast built-in themes
-      once added. The owner's answer to
+      once added. Since D140 (2026-12-21, specified, audited and proved
+      again; ledger entries of that day) the account colours are gone
+      from the pairs, 29 in all. The owner's answer to
       [Q177](docs/open-questions.md#for-the-user) may change the pairs.
       Done when the theme loader and all four built-in themes run the
       check.

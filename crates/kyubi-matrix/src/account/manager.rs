@@ -726,18 +726,6 @@ impl Manager {
         self
     }
 
-    /// The `order` of every account the registry lists, in no particular
-    /// order: what an `auto` marker colour's position is counted among
-    /// (MK-2). `None` when the registry cannot be read.
-    #[must_use]
-    pub fn orders(&self) -> Option<Vec<u32>> {
-        self.shared
-            .book
-            .registry()
-            .ok()
-            .map(|r| r.accounts.iter().map(|e| e.order).collect())
-    }
-
     /// Reads the windows' saved layouts, `<data>/session/windows.enc`
     /// (D110), on a blocking thread. A file that does not open under the
     /// state key is set aside as `windows.enc.rejected-<n>` before the

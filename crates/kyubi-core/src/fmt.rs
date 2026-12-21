@@ -3407,7 +3407,6 @@ impl fmt::Debug for crate::theme::Token {
             Self::FocusRing => f.write_str("FocusRing"),
             Self::Border => f.write_str("Border"),
             Self::Accent => f.write_str("Accent"),
-            Self::Account(position) => f.debug_tuple("Account").field(position).finish(),
             Self::HintLabelText => f.write_str("HintLabelText"),
             Self::HintLabelBackground => f.write_str("HintLabelBackground"),
         }
@@ -3428,7 +3427,6 @@ impl fmt::Debug for crate::theme::ThemeColours {
             .field("focus_ring", &self.focus_ring)
             .field("border", &self.border)
             .field("accent", &self.accent)
-            .field("accounts", &self.accounts)
             .field("hint_label_text", &self.hint_label_text)
             .field("hint_label_background", &self.hint_label_background)
             .finish()

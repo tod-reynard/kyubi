@@ -122,7 +122,7 @@ inherits = "kyubi-light"  # optional; built-in or another local theme name
   `code_background`, `accent`, `on_accent`, `focus_ring`, `selection`,
   `hover`, `danger`, `warning`, `success`, `mention_highlight`,
   `unread_badge`, `highlight_badge`, `own_message`, `spoiler`,
-  `shield_warning`, `shield_error`, `account_1..account_8`,
+  `shield_warning`, `shield_error` (`account_1..account_8` until D140),
   `hashed_colors` (list of swatches for sender display names and the
   fallback avatars of people, rooms and spaces; hashed IDs map to the
   nearest entry, see

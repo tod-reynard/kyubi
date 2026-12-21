@@ -47,16 +47,6 @@ spoiler = "#B7C4C7"
 shield_warning = "#573700"
 shield_error = "#870B18"
 
-[accounts]
-account_1 = "#0A3F73"       # blue (>= 9.26:1)
-account_2 = "#7B210B"       # orange (>= 8.84:1)
-account_3 = "#05474A"       # teal (>= 9.10:1)
-account_4 = "#821244"       # magenta (>= 8.61:1)
-account_5 = "#094A29"       # green (>= 9.02:1)
-account_6 = "#521A87"       # purple (>= 9.83:1)
-account_7 = "#573700"       # gold (>= 9.35:1)
-account_8 = "#243096"       # slate (>= 9.42:1)
-
 [hashed]
 # The identity palette's anchors: eight hues 45 degrees apart, every third
 # of Suzuri's 24 `hashed_colors` (D116). The core grows the palette from

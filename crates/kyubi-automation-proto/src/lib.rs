@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 32;
+pub const PROTOCOL_VERSION: u32 = 33;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1118,7 +1118,9 @@ pub struct SettingRowSnapshot {
     pub inactive_here: bool,
 }
 
-/// One marker of the navigator's account rail.
+/// One marker of the navigator's account rail. It carries no colour: an
+/// account's colour is its identity colour or neutral, never a palette place
+/// (protocol 33, D140).
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RailSnapshot {
     /// `acct:<n>`.
@@ -1126,8 +1128,6 @@ pub struct RailSnapshot {
     pub reference: String,
     /// Its label, or a length marker.
     pub label: String,
-    /// Its marker colour's position in the eight-colour palette, from 0.
-    pub colour: u8,
     /// Its marker tag, or a length marker; none when no tag is set.
     pub tag: Option<String>,
     /// Whether it is the browsed account.
