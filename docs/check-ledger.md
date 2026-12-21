@@ -2771,6 +2771,22 @@ Backfilled on 2026-12-19 (issue 2).
   say 0.20.1, in the bump's commit.
 - **Model**: `claude-opus-5-5`, in Claude Code.
 
+### 2026-12-21, `outage::a_wake_brings_an_offline_account_back_before_its_delay` again, flake
+
+- **Check**: the same end-to-end test, the `e2e` job 157044545493 (mock
+  tier) of landing run 50878691541 on `ci/landing` at `f16654168`: 29 of
+  30 passed.
+- **Change under test**: the workspace requirements of the matrix-sdk
+  family raised to 0.20.1 and documents; the lockfile is master's, so
+  the built graph is the one master's landing tested.
+- **What failed**: "no Syncing within 20s: []" at `outage.rs:136`, the
+  message of the entries of 2026-12-19 and 2026-12-20.
+- **Cause**: inferred, as there: the order D111 leaves open.
+- **Bug**: none new; the open limit of B2's remainder.
+- **Follow-up**: landed again unchanged but for this entry, as AGENTS.md
+  allows once; a second failure would be treated as real.
+- **Model**: none; the test's code predates this change.
+
 ### 2026-12-21, the faces test fails on the first OpenMoji rename, wrong cause
 
 - **Check**: `cargo test -p kyubi --test faces` through `on-ci.yml` on
