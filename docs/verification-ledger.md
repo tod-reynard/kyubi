@@ -39505,3 +39505,155 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   character at a time. A closure written again in a lemma
   (`spec_styled`'s, the contract's `|p: Piece| p.original@`) was taken
   as the same term as the specification's.
+
+### 2026-12-21, Identifier escapes, controls escaped, not verified
+
+- **Component and properties**:
+  [48. Identifier escapes](verification.md#48-identifier-escapes), IE-1
+  and IE-3 to IE-6 restated for [D130](architecture.md#decision-records)
+  (Q398 answered 2026-12-21): the ASCII controls, `0x00` to `0x1F`, and
+  DEL, `0x7F`, are escaped like characters above `0x7F`, and what is
+  drawn as it is is exactly printable ASCII, `0x20` to `0x7E`. Specified
+  and frozen again; not audited, not proved. `Piece`, the signature of
+  `escape_identifier`, one escape per character and the escape's form
+  are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-5`, as the
+  verus-specifier, a design child task of a T3 Code session (Claude Code
+  harness), told to read the agent definition; the system turns gave a
+  reasoning-effort setting of 15. No switch of model; the advisor tool
+  was not called and no subagent was started.
+
+- **Size**: `id_escape.rs` goes from 1,398 to 1,190 lines, 937 without
+  blank and comment lines; 21 specification functions, 24 proof
+  functions. Changed: `spec_ascii` becomes `spec_printable`
+  (`0x20 <= c <= 0x7E`), which `spec_pieces` and the private
+  `spec_step`, `spec_piece_ok` and `spec_enc` read, and
+  `lemma_pieces_ascii` is renamed `lemma_pieces_printable`, its proof
+  unchanged; the literal clauses of IE-1, IE-4 and IE-5 in the contract;
+  `lemma_ie6_escapes_in_values` gains `U+0000`, `U+0009`, `U+001F` and
+  `U+007F`; `lemma_ie5_pieces_in_values` is restated, its body emptied.
+  New, with empty bodies: `lemma_ie3_controls_read_back` and
+  `lemma_ie3_styled_text_in_values`. The body of `escape_identifier` is
+  a stub again (D71), returning no pieces, and its five exec helpers
+  (`one`, `plain`, `escape`, `push_hex`, `digit`), which the stub leaves
+  unused and the erased build would refuse as dead code, are removed;
+  their proved form is in `26f6e62d6` for the prover to take back.
+
+- **Effort**: one session, about 08:21 to 08:50 UTC. The draft commit
+  `ba5a21370`, pushed at 08:30 UTC, holds the frozen commit's
+  `kyubi-core`. `check-verus` 50760745682 on it, 08:30 to 08:37: well
+  formed, 5,153 verified and 4 errors, every one in `id_escape.rs` and
+  expected: `escape_identifier`, whose stub fails the first clause and
+  IE-2; `lemma_ie3_controls_read_back`, `lemma_ie5_pieces_in_values` and
+  `lemma_ie3_styled_text_in_values`, emptied or new. The erasure stage
+  of `kyubi-core` passed. Every proof kept verified as it stands: the
+  private lemmas over the renamed predicate, the three IE-3 relation
+  lemmas, `lemma_ie3_reading_in_values`, and
+  `lemma_ie6_escapes_in_values`, whose body (`reveal_with_fuel` and the
+  sixteen digits) proves its four new cases. `check` 50760745735 on the
+  same commit failed in `kyubi-ui` (`workspace::head_line`, E0119 and
+  E0277), code of the branch's base `868e63588` that this change does
+  not touch, fixed on the base's own branch in `15ad24a9b`; that run
+  reported no error or warning in `kyubi-core`.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: the contract's first clause is still
+  `spec_view(pieces@) == spec_pieces(id@)`, and every property is stated
+  again without `spec_pieces` or `spec_printable`. IE-1: the literal
+  clause, each drawn character from `0x20` to `0x7E`, and the styled
+  text of `lemma_ie3_styled_text_in_values`. IE-2: the `flatten` clause
+  and `lemma_ie5_pieces_in_values`. IE-3: `spec_decodes_to`;
+  `lemma_ie3_reading_in_values`; `lemma_ie3_controls_read_back` (new:
+  `U+0000` reads as NUL, `U+0009` as a tab and not as `9` or a space,
+  `U+001F`, `U+007F` as DEL and not as `~`); the three relation lemmas;
+  `lemma_ie3_styled_text_in_values` (new: `a`, tab, `b` draws a tinted
+  `U+0009` between plain letters; DEL then NUL one tinted run
+  `U+007FU+0000`; the space and the tilde plain). IE-4: the literal
+  clause over printable ASCII, and the plain cases of
+  `lemma_ie5_pieces_in_values`. IE-5: the literal clauses (an escape
+  exactly for one character not from `0x20` to `0x7E`; a plain run of
+  printable ASCII; neighbours), and `lemma_ie5_pieces_in_values` (the
+  space, the tilde and a backslash among letters one plain piece; DEL
+  and a tab among letters escaped one each; NUL and `0x1F` side by side
+  two escapes, then a plain space; the `#rооm` case; `0x80` and
+  `0x10FFFF` at the ends). IE-6: the literal clauses on the form, and
+  `lemma_ie6_escapes_in_values` (`U+0000`, `U+0009`, `U+001F`, `U+007F`
+  added to the ten before). IE-7: the signature.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stub. This plan replaces the first entry's (1), escaping
+  `0x7F`, (9), controls and the backslash escaped, and (10), controls
+  dropped, which D130 turns from wrong rules into the rule or into the
+  ones below; the first entry's (2) to (8) and (11) to (20), and the
+  revision's (21) and (22), stand. Misreadings, applied to the
+  specification function and the body together: (23) IE-5, controls left
+  plain, `spec_printable` as below `0x80` (the rule before D130): IE-1,
+  IE-5, IE-4's premise no longer met by a tab, and the tab cases of
+  `lemma_ie5_pieces_in_values`, `lemma_ie6_escapes_in_values` and
+  `lemma_ie3_styled_text_in_values`; (24) IE-5, DEL left plain, the
+  upper bound `0x7F`: IE-1, IE-5 and the `0x7F` cases of the same three
+  lemmas; (25) IE-5, NUL left plain, the range from `0x01` as Q398 put
+  it: IE-1, IE-5 and the NUL cases of `lemma_ie5_pieces_in_values` and
+  `lemma_ie3_styled_text_in_values`; (26) IE-5, the space escaped, the
+  lower bound above `0x20`: IE-5's "exactly when", IE-4 and the `' '`
+  cases; (27) IE-5, the tilde escaped, the upper bound below `0x7E`: the
+  same, and the `~` cases; (28) IE-5, a run of controls as one escape:
+  IE-5's one character an escape, and the NUL and `0x1F` case; (29)
+  IE-6, a control escaped in two digits (`U+09`): IE-6's length of six
+  at least, `U+0009` in `lemma_ie6_escapes_in_values` and
+  `lemma_ie3_styled_text_in_values`; (30) IE-6, a control in caret or C
+  notation (`^I`, `\t`): IE-6's `U` and `+`, and IE-3's reader; (31)
+  IE-3, a control escaped as the code point of its Control Pictures
+  glyph (`U+2409` for a tab): IE-3's value through `spec_decodes_to`,
+  `lemma_ie3_controls_read_back` and the lemmas' values. Slips, the body
+  alone: (32) the test `c as u32 > 0x20`: IE-5, IE-4; (33) the test
+  `c as u32 <= 0x7F`: IE-1, IE-5; (34) the controls' test written but
+  DEL's left out: IE-1, IE-5; (35) a control pushed as a plain piece of
+  its escape (escaped false): IE-3's plain piece drawn as its original,
+  IE-5; (36) a control dropped: IE-2.
+
+- **Second check**: none yet. The component's row in verification.md's
+  *Property tests in the shell* now asks for a reference split by
+  `c == ' ' || c.is_ascii_graphic()`; the `TODO.md` item "The identifier
+  escapes' property test" still names `char::is_ascii` and is outside
+  this change's paths: the coordinating session is told.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D130 as the
+  coordinating session gave it (the owner's answer to Q398, written by
+  that session), with each wrong rule traced to the clause that rejects
+  it (*Mutants*). Determinacy: the literal clauses alone still fix the
+  answer, since the escaped pieces are the characters not from `0x20` to
+  `0x7E` one by one, the plain pieces the longest runs between them, and
+  each escape's text is fixed by IE-3's value with IE-6's form; the stub
+  that returns no pieces fails IE-2, an answer of one plain piece for an
+  identifier with a tab fails IE-1 and IE-5, and the escape of every
+  character fails IE-5 and IE-4. The shell's caller, `kyubi-ui`'s
+  `workspace::id_draw`, reads only `drawn` and `escaped` and needs no
+  change; its module comment and `kyubi-core`'s crate comment still say
+  "outside ASCII" and are outside this change's paths. Not on the
+  high-stakes list, as in the first entry. Not yet audited (D89). Not
+  reviewed by a person.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the body of `escape_identifier`, its exec
+  helpers, and the three lemmas with empty bodies, the verus-prover's.
+
+- **Notes**: the readings D130 does not settle are listed in section 48:
+  an escaped control shares the one escape's style with an escape above
+  `0x7F`; NUL is escaped though no identifier's grammar admits it; the
+  space is printable and so drawn as it is, and a space at either end of
+  an alias's localpart stays a gap.
