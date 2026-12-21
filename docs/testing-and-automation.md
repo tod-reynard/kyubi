@@ -3788,11 +3788,12 @@ them, so do not start many together.
 
 ### CI as the gate
 
-**Decided** ([D93, D103](architecture.md#decision-records), 2026-12-17
-and 2026-12-18, superseding D76 of 2026-12-12 and D72 of 2026-12-06).
-Every commit on `origin/master` passed `gate` as that same commit,
-except a Verus feature's frozen spec, which lands right under its proof
-(D71), and local `master` is updated before `origin/master` is pushed.
+**Decided** ([D93, D103, D142](architecture.md#decision-records),
+2026-12-17 to 2026-12-21, superseding D76 of 2026-12-12 and D72 of
+2026-12-06). Every commit on `origin/master` passed `gate` as that same
+commit, except a Verus feature's frozen spec, which lands right under
+its proof (D71), and local `master` is updated before `origin/master` is
+pushed.
 
 `just land -F <message file>` (`scripts/land.py`) lands HEAD:
 
@@ -3807,8 +3808,12 @@ except a Verus feature's frozen spec, which lands right under its proof
 2. It pushes that commit to `ci/landing`, which the server accepts only
    if the branch does not exist. The branch is the lock: while another
    thread holds it, the script waits, then starts again at 1 from the
-   new master. A lock whose CI runs have been over for 30 minutes
-   belonged to a thread that died, and is taken over.
+   new master. A lock left behind is taken over by moving the branch to
+   the new landing's commit: at once when the lock's commit is on master
+   already, and otherwise when its CI runs have been over for 30
+   minutes, since its thread then died. A landing whose script was cut
+   off goes on with the CI run it has when the same command is run
+   again, as long as HEAD, the message and master are the same.
 3. It waits for `gate`, and for `a11y-linux` and `fuzz` where the change
    started them. The first failure ends it, with the command that prints
    the failed job's log.
@@ -3818,6 +3823,18 @@ except a Verus feature's frozen spec, which lands right under its proof
    only then pushes `refs/heads/master:refs/heads/master` to `origin`
    (rolling local `master` back if the push fails). It deletes
    `ci/landing`, which it also does when anything above fails.
+
+**Who frees the lock** ([D142](architecture.md#decision-records),
+2026-12-21). `just land` deletes `ci/landing` where the machine may
+delete branches. A cloud session's git proxy lets it push but not
+delete, so `.github/workflows/landing-lock.yml` does the same on GitHub:
+on each push to master, and when a workflow run on `ci/landing` ends, it
+runs `scripts/land.py --free`, which deletes the branch if its commit is
+on master or CI failed on it. Nobody has to delete the branch by hand. A
+failure in `ci` frees it when that whole run has ended, which can be
+later than `just land` gave up. A commit that passed but never landed
+keeps the lock until the next landing takes it over, 30 minutes after
+its runs ended.
 
 It takes as long as CI's slowest gating job, so it runs in the
 background. `just land-test` tests it against a throwaway repository. A

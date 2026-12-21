@@ -1,9 +1,10 @@
 # SPDX-FileCopyrightText: 2026 The Kyubi contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check a finished feature on CI, update local master, then push it (D93, D103; `just land`).
+"""Check a finished feature on CI, update local master, then push it (D93, D103, D142; `just land`).
 
     just land -F <message file>
     just land --first <rev> <message file> -F <message file>
+    python3 scripts/land.py --free    (landing-lock.yml, on GitHub)
 
 HEAD's commits become one commit on the latest origin/master, merged with
 whatever landed since the branch began. That commit is pushed to the branch
@@ -19,8 +20,15 @@ itself is `master`.
 One thread lands at a time. `ci/landing` is the lock: it is created only
 where it does not exist, which the server decides, and deleted at the end,
 whatever the end is. Another thread waits for it here, then starts from the
-new origin/master. A lock whose holder died is taken over once its CI run
-has been over for STALE_MINUTES.
+new origin/master. A machine that may push but not delete branches, as a
+cloud session's git proxy has it, leaves the lock to
+.github/workflows/landing-lock.yml, which runs `--free` on GitHub: that
+deletes the lock once its commit is on master or its CI has failed (D142). A
+lock still there is taken over, by moving it rather than deleting it: at once
+if its commit is on master, and if its holder died before that, once its CI
+run has been over for STALE_MINUTES. A landing whose script was cut off goes
+on from the CI run it has when it is started again, if neither the branch, the
+message nor master changed.
 
 `--first <rev> <file>` lands the tree of <rev>, an ancestor of HEAD, as a
 commit of its own before the rest: a Verus feature's frozen spec, then its
@@ -138,14 +146,19 @@ def remote(ref: str) -> str | None:
     return line.split()[0] if line else None
 
 
-def release(sha: str) -> None:
-    """Delete the lock if it is still ours."""
-    git("push", f"--force-with-lease={LOCK}:{sha}", "origin", f":{LOCK}", check=False)
+def release(sha: str) -> bool:
+    """Delete the lock if it is still at `sha`; whether this call did."""
+    return git("push", f"--force-with-lease={LOCK}:{sha}", "origin", f":{LOCK}", check=False).returncode == 0
 
 
 def age_minutes(stamp: str) -> float:
     when = dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
     return (dt.datetime.now(dt.timezone.utc) - when).total_seconds() / 60
+
+
+def landed(sha: str) -> bool:
+    """Whether `sha` is on origin/master as last fetched."""
+    return git("merge-base", "--is-ancestor", sha, "refs/remotes/origin/master", check=False).returncode == 0
 
 
 def stale(env: dict[str, str], holder: str) -> bool:
@@ -272,7 +285,9 @@ def acquire(args: argparse.Namespace, env: dict[str, str], head: str, branch: st
         check_local_master(base, head, branch, status_code=2)
         sha = build(args, head, base)
         # `--force-with-lease=<ref>:` (an empty expected value) lets the push
-        # through only if the branch does not exist.
+        # through only if the branch does not exist. One that is at this very
+        # commit already is up to date, which passes too: this is the same
+        # landing, whose script was cut off, and it goes on from there (D142).
         done = git("push", f"--force-with-lease={LOCK}:", "origin", f"{sha}:{LOCK}", check=False)
         if done.returncode == 0:
             return sha, base
@@ -283,9 +298,17 @@ def acquire(args: argparse.Namespace, env: dict[str, str], head: str, branch: st
                 continue
             raise Stop(2, "origin refused the push. In a clone of a repository you cannot push to, fork it "
                           f"and make the fork your origin:\n{done.stderr.strip()}")
-        if stale(env, holder):
-            say(f"the thread landing {holder[:9]} is gone; taking its place")
-            release(holder)
+        over = landed(holder)
+        if over or stale(env, holder):
+            say(f"{holder[:9]} has landed and left its lock; taking it" if over
+                else f"the thread landing {holder[:9]} is gone; taking its place")
+            # Moved, not deleted: not every machine may delete a branch
+            # (D142).
+            done = git("push", f"--force-with-lease={LOCK}:{holder}", "origin", f"{sha}:{LOCK}", check=False)
+            if done.returncode == 0:
+                return sha, base
+            if remote(LOCK) == holder:
+                raise Stop(2, f"origin refused to move ci/landing to this landing:\n{done.stderr.strip()}")
             continue
         if holder != waiting_for:
             say(f"another thread is landing {holder[:9]}; waiting for it")
@@ -293,46 +316,81 @@ def acquire(args: argparse.Namespace, env: dict[str, str], head: str, branch: st
         time.sleep(POLL_SECONDS)
 
 
+def verdict(env: dict[str, str], sha: str) -> tuple[dict | None, list[dict], dict[str, str]]:
+    """What CI says of `sha` on ci/landing so far: the ci run, None while
+    there is none; its jobs; and what failed, each with the gh command that
+    prints its log. Of each workflow the newest run counts."""
+    runs = gh_json(env, "run", "list", "--commit", sha, "--branch", "ci/landing", "--json",
+                   "databaseId,workflowName,status,conclusion,event")
+    latest: dict[str, dict] = {}
+    for run in runs if isinstance(runs, list) else []:
+        known = latest.get(run["workflowName"])
+        if run["event"] == "push" and (known is None or run["databaseId"] > known["databaseId"]):
+            latest[run["workflowName"]] = run
+    ci = latest.pop("ci", None)
+    if ci is None:
+        return None, [], {}
+    view = gh_json(env, "run", "view", str(ci["databaseId"]), "--json", "jobs")
+    jobs = view["jobs"] if isinstance(view, dict) else []
+    bad = ("failure", "cancelled", "timed_out", "startup_failure", "action_required")
+    # A finished job's log by itself: gh shows a run's logs only once the
+    # whole run is over.
+    failed = {j["name"]: f"api repos/{{owner}}/{{repo}}/actions/jobs/{j['databaseId']}/logs"
+              for j in jobs if j["conclusion"] in bad and j["name"] not in TRIAL_JOBS}
+    failed |= {name: f"run view {run['databaseId']} --log-failed"
+               for name, run in latest.items() if run["conclusion"] in bad}
+    if len(failed) > 1:
+        failed.pop("gate", None)
+    ci["others_over"] = all(run["status"] == "completed" for run in latest.values())
+    return ci, jobs, failed
+
+
 def watch(env: dict[str, str], sha: str) -> None:
     """Wait until the gate and every other workflow of the push have passed.
     The first failure ends it, so the lock is free for the next thread."""
     pushed = time.monotonic()
     while True:
-        runs = gh_json(env, "run", "list", "--commit", sha, "--branch", "ci/landing", "--json",
-                       "databaseId,workflowName,status,conclusion,event")
-        latest: dict[str, dict] = {}
-        for run in runs if isinstance(runs, list) else []:
-            known = latest.get(run["workflowName"])
-            if run["event"] == "push" and (known is None or run["databaseId"] > known["databaseId"]):
-                latest[run["workflowName"]] = run
-        ci = latest.pop("ci", None)
+        ci, jobs, failed = verdict(env, sha)
         if ci is None:
             if time.monotonic() - pushed > RUN_APPEARS_MINUTES * 60:
                 raise Stop(1, "no CI run appeared for the push. In a new fork, enable Actions on its Actions tab")
             time.sleep(POLL_SECONDS)
             continue
-        view = gh_json(env, "run", "view", str(ci["databaseId"]), "--json", "jobs")
-        jobs = view["jobs"] if isinstance(view, dict) else []
-        bad = ("failure", "cancelled", "timed_out", "startup_failure", "action_required")
-        # A finished job's log by itself: gh shows a run's logs only once the
-        # whole run is over.
-        failed = {j["name"]: f"api repos/{{owner}}/{{repo}}/actions/jobs/{j['databaseId']}/logs"
-                  for j in jobs if j["conclusion"] in bad and j["name"] not in TRIAL_JOBS}
-        failed |= {name: f"run view {run['databaseId']} --log-failed"
-                   for name, run in latest.items() if run["conclusion"] in bad}
-        if len(failed) > 1:
-            failed.pop("gate", None)
         if failed:
             logs = "\n  ".join(f"just gh {command}" for command in failed.values())
             raise Stop(1, f"CI failed on {sha[:9]}: {', '.join(failed)}. Read:\n  {logs}")
         gate = any(j["name"] == "gate" and j["conclusion"] == "success" for j in jobs)
-        if gate and all(run["status"] == "completed" for run in latest.values()):
+        if gate and ci["others_over"]:
             for job in jobs:
                 if job["name"] in TRIAL_JOBS and job["conclusion"] != "success":
                     say(f"note: the trial job {job['name']} is {job['conclusion'] or job['status']}; "
                         f"it blocks nothing (run {ci['databaseId']})")
             return
         time.sleep(POLL_SECONDS)
+
+
+def free() -> int:
+    """Delete the lock if its landing is over: its commit is on master, or CI
+    failed on it. landing-lock.yml runs this on GitHub, so a landing frees the
+    lock from whatever machine it ran (D142). A commit that passed and is not
+    on master yet is still being landed, or its thread died: `stale` judges."""
+    holder = remote(LOCK)
+    if holder is None:
+        say("ci/landing is free")
+        return 0
+    git("fetch", "--quiet", "origin", "+refs/heads/master:refs/remotes/origin/master")
+    if landed(holder):
+        why = "has landed"
+    else:
+        _, _, failed = verdict(origin_repo.environment(), holder)
+        if not failed:
+            say(f"{holder[:9]} is still landing; ci/landing stays")
+            return 0
+        why = f"failed CI ({', '.join(failed)})"
+    if not release(holder) and remote(LOCK) == holder:
+        raise Stop(1, f"{holder[:9]} {why}, but origin refused to delete ci/landing")
+    say(f"{holder[:9]} {why}; ci/landing is free")
+    return 0
 
 
 def land(args: argparse.Namespace) -> int:
@@ -357,7 +415,9 @@ def land(args: argparse.Namespace) -> int:
             raise Stop(1, f"master moved without this lock, or refused the push; land again:\n{done.stderr.strip()}")
         git("fetch", "--quiet", "origin", "+refs/heads/master:refs/remotes/origin/master", check=False)
     finally:
-        release(sha)
+        if not release(sha):
+            say("ci/landing was not deleted from here. Leave it: landing-lock.yml deletes it on GitHub once "
+                "this commit is on master or its CI run has ended in a failure (D142)")
     copy = remote(f"refs/heads/{branch}") if branch not in ("", "master", "main") else None
     # Origin's copy of the branch goes, if all it holds has landed.
     if copy is not None and git("merge-base", "--is-ancestor", copy, head, check=False).returncode == 0:
@@ -372,12 +432,15 @@ def land(args: argparse.Namespace) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(prog="just land", description=(__doc__ or "").splitlines()[0])
-    ap.add_argument("-F", "--message", required=True, metavar="FILE", help="the commit message")
+    what = ap.add_mutually_exclusive_group(required=True)
+    what.add_argument("-F", "--message", metavar="FILE", help="the commit message")
+    what.add_argument("--free", action="store_true",
+                      help="land nothing; delete ci/landing if its landing is over (landing-lock.yml, D142)")
     ap.add_argument("--first", nargs=2, metavar=("REV", "FILE"),
                     help="land this ancestor of HEAD as a commit of its own first (a frozen spec, D71)")
     args = ap.parse_args()
     try:
-        return land(args)
+        return free() if args.free else land(args)
     except Stop as stop:
         print(f"land: {stop}", file=sys.stderr, flush=True)
         return stop.status

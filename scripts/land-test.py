@@ -8,7 +8,8 @@ scripts/land.py runs against a bare git repository in a temporary directory,
 with gh's answers made up here: a landing is one commit on the latest master
 with the branch's changes merged, CI's failure lands nothing, the lock is
 free afterwards either way, a second thread waits for the first and a dead
-thread's lock is taken over, a conflict stops before anything is pushed, and
+thread's lock is taken over, a machine that may not delete branches leaves the
+lock to the workflow that may, a conflict stops before anything is pushed, and
 a frozen spec lands as a commit of its own. scripts/app-install.py installs,
 replaces and rolls back made-up files in a temporary directory.
 scripts/origin_repo.py reads the forms a remote's URL takes.
@@ -23,6 +24,7 @@ import contextlib
 import hashlib
 import importlib.util
 import io
+import re
 import subprocess
 import sys
 import tempfile
@@ -59,6 +61,7 @@ class Sandbox:
         self.conclusion = "success"
         self.holder_gone = False
         self.on_wait = lambda: None
+        self.other_runs: list[dict] = []
         subprocess.run(["git", "init", "-q", "--bare", "-b", "master", str(self.origin)], check=True)
         subprocess.run(["git", "init", "-q", "-b", "master", str(self.clone)], check=True)
         for key, value in (("user.name", "test"), ("user.email", "test@example.invalid"),
@@ -81,6 +84,13 @@ class Sandbox:
         self.git("commit", "-q", "-m", subject)
         return self.git("rev-parse", "HEAD")
 
+    def locked(self) -> str:
+        """The lock, held with a commit that is not on master."""
+        sha = self.commit("theirs", c="theirs\n")
+        self.git("push", "-q", "origin", f"HEAD:{land.LOCK}")
+        self.git("reset", "-q", "--hard", "HEAD^")
+        return sha
+
     def move_master(self, **files: str) -> None:
         """Another thread's commit on origin's master."""
         self.git("fetch", "-q", "origin", "master")
@@ -98,7 +108,7 @@ class Sandbox:
                              {"databaseId": 3, "name": "gui-windows", "conclusion": "failure", "status": "completed"}]}
         if "--branch" in args:
             return [{"databaseId": 1, "workflowName": "ci", "status": "completed",
-                     "conclusion": self.conclusion, "event": "push"}]
+                     "conclusion": self.conclusion, "event": "push"}, *self.other_runs]
         stamp = "2026-01-01T00:00:00Z" if self.holder_gone else "2999-01-01T00:00:00Z"
         return [{"status": "completed", "updatedAt": stamp}]
 
@@ -162,8 +172,8 @@ def test_failure() -> None:
 
 def test_lock() -> None:
     with sandbox() as box:
+        box.locked()
         box.commit("mine", b="b\n")
-        box.git("push", "-q", "origin", f"master:{land.LOCK}")
         waits = []
 
         def holder_lands() -> None:
@@ -178,11 +188,104 @@ def test_lock() -> None:
         expect("a second thread waits, then lands", (status, len(waits), "waiting" in report), (0, 2, True))
         expect("on top of what the first one landed", box.git("show", "origin/master:c"), "theirs")
     with sandbox() as box:
+        box.locked()
         box.commit("mine", b="b\n")
-        box.git("push", "-q", "origin", f"master:{land.LOCK}")
         box.holder_gone = True
         status, report = box.land()
         expect("a dead thread's lock is taken over", (status, "is gone" in report), (0, True))
+
+
+def test_free() -> None:
+    """A machine that may push but not delete branches lands, and what
+    landing-lock.yml runs on GitHub frees the lock behind it (D142)."""
+
+    def free(box: Sandbox) -> tuple[int, bool]:
+        """The exit status of `--free`, and whether the lock is free."""
+        land.ROOT, land.gh_json = box.clone, box.gh
+        origin_repo.environment = lambda: {"GH_REPO": "owner/name"}
+        with contextlib.redirect_stdout(io.StringIO()):
+            try:
+                status = land.free()
+            except land.Stop as stop:
+                status = stop.status
+        return status, box.remote(land.LOCK) == ""
+
+    def deletes(box: Sandbox, allowed: bool) -> None:
+        subprocess.run(["git", "config", "receive.denyDeletes", "false" if allowed else "true"],
+                       cwd=box.origin, check=True)
+
+    workflows = {}
+    for path in (HERE.parent / ".github" / "workflows").glob("*.yml"):
+        text = path.read_text(encoding="utf-8")
+        name = re.search(r"^name: (.+)$", text, re.M)
+        workflows[name[1] if name else path.name] = text
+    listed = re.search(r"^    workflows: \[(.+)\]$", workflows["landing-lock"], re.M)
+    expect("landing-lock.yml hears of every workflow a landing waits for",
+           sorted(listed[1].split(", ")) if listed else [],
+           sorted(name for name, text in workflows.items() if re.search(r'^    branches: \[.*"ci/\*\*"\]$', text, re.M)
+                  and "branches-ignore: [main, master" not in text))
+
+    with sandbox() as box:
+        expect("freeing a free lock does nothing", free(box), (0, True))
+        deletes(box, False)
+        box.commit("mine", b="b\n")
+        status, report = box.land()
+        landed = box.remote("refs/heads/master")
+        expect("a machine that may not delete branches lands and says who frees the lock",
+               (status, box.remote(land.LOCK) == landed, "landing-lock.yml" in report), (0, True, True))
+        expect("a refused deletion is an error on GitHub", free(box), (1, False))
+        deletes(box, True)
+        expect("a landed commit's lock is freed", free(box), (0, True))
+    with sandbox() as box:
+        box.locked()
+        box.conclusion = ""
+        expect("a lock whose CI still runs stays", free(box), (0, False))
+        box.other_runs = [{"databaseId": 5, "workflowName": "fuzz", "status": "completed",
+                           "conclusion": "failure", "event": "push"}]
+        box.other_runs.append({**box.other_runs[0], "databaseId": 6, "status": "in_progress", "conclusion": ""})
+        expect("so does one whose failed run has a newer one", free(box), (0, False))
+        box.other_runs.pop()
+        expect("a failure in another workflow of the push frees it", free(box), (0, True))
+    with sandbox() as box:
+        box.locked()
+        expect("a commit that passed and has not landed keeps its lock", free(box), (0, False))
+        box.conclusion = "failure"
+        expect("a failed gate frees it", free(box), (0, True))
+    with sandbox() as box:
+        deletes(box, False)
+        holder = box.locked()
+        box.commit("mine", b="b\n")
+        box.holder_gone = True
+        status, report = box.land()
+        expect("a dead thread's lock is taken over without deleting it", (
+            status, holder[:9] in report, box.remote(land.LOCK) == box.remote("refs/heads/master")), (0, True, True))
+        box.holder_gone = False
+        box.git("reset", "-q", "--hard", "origin/master")
+        box.commit("next", b="next\n")
+        status, report = box.land()
+        expect("a lock whose commit is on master is taken at once", (status, "left its lock" in report), (0, True))
+        box.git("reset", "-q", "--hard", "origin/master")
+        box.commit("cut off", b="cut off\n")
+        box.conclusion = ""
+
+        def cut_off() -> None:
+            raise land.Stop(9, "cut off")
+
+        box.on_wait = cut_off
+        box.land()
+        held, box.on_wait, box.conclusion = box.remote(land.LOCK), lambda: None, "success"
+        waits = []
+        box.on_wait = lambda: waits.append(1)
+        expect("a landing that was cut off goes on where it was", (
+            box.land()[0], waits, box.remote("refs/heads/master")), (0, [], held))
+        box.holder_gone = True
+        subprocess.run(["git", "config", "receive.denyNonFastForwards", "true"], cwd=box.origin, check=True)
+        box.git("reset", "-q", "--hard", "origin/master")
+        box.commit("more", b="more\n")
+        box.git("push", "-q", "-f", str(box.origin), f"HEAD:{land.LOCK}")
+        box.commit("else", b="else\n")
+        box.git("commit", "-q", "--amend", "-m", "another")
+        expect("a takeover origin refuses stops instead of trying for ever", box.land()[0], 2)
 
 
 def test_refusals() -> None:
@@ -427,7 +530,7 @@ def test_local_master() -> None:
 
 
 def main() -> int:
-    for test in (test_attention, test_landing, test_local_master, test_failure, test_lock, test_refusals, test_two_commits, test_install, test_urls):
+    for test in (test_attention, test_landing, test_local_master, test_failure, test_lock, test_free, test_refusals, test_two_commits, test_install, test_urls):
         test()
     for f in failures:
         print(f"land-test: FAILED: {f}", file=sys.stderr)

@@ -318,9 +318,9 @@ its work upstream by pull request.
    [this](docs/testing-and-automation.md#what-the-runs-after-a-landing-find).
 
 Never push to `origin/master` yourself, never force-push it, and never
-touch `ci/landing` or another agent's branch. Pushing any branch but
-your own or `ci/<task>`, or rewriting history already on `master`,
-requires the user's go-ahead.
+touch `ci/landing` (GitHub frees it, D142) or another agent's branch.
+Pushing any branch but your own or `ci/<task>`, or rewriting history
+already on `master`, requires the user's go-ahead.
 
 **Which paths a commit holds.** Do not create, switch or delete local
 branches, or stash, reset or rewrite history unless asked, except to
