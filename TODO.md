@@ -7026,8 +7026,11 @@ What is left:
       beside the renderer choice. The protocol's `RichSnapshot` doc
       comment still says "What a timeline row draws of its HTML body",
       while a fallback row now carries `rich.spoilers` too; fix it with
-      the shell call. Specified 2026-12-15 by the verus-specifier and
-      frozen, not proved (M6 task 21C):
+      the shell call. `timeline::ToggleDetails` (D139) is decided in the
+      shell the same way, by `Workspace::find_details` (the message's
+      parsed body holds a `details`); give it a core function beside
+      `toggle_taken` when this item is built. Specified 2026-12-15 by
+      the verus-specifier and frozen, not proved (M6 task 21C):
       `kyubi_core::renderer::spoiler_text`, which says which text of a
       row the toggle reads (none, the message's formatted body, or the
       representation the fallback shows), and `toggle_taken`, which says
@@ -10474,6 +10477,21 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       cross-account confirmation shown first.
 
 ## Done
+
+- [x] A message's `details` collapsed until opened
+      ([D139](docs/architecture.md#decision-records)). Done 2026-12-21:
+      `rich_rows.rs` records where each block stands among a message's
+      `details` and draws a summary line with a chevron, the blocks
+      inside only while it is open, and "Details" for a `details` with
+      no summary; `timeline::ToggleDetails` (`g d`, or a click on a
+      summary) opens and closes one block or all; the snapshot's row
+      says `rich.details` (automation protocol 32); thread and event
+      panels draw every block open. Tested: `rich_rows::tests` (a
+      summary folds what follows it, a missing summary is labelled and
+      nesting is kept, white space between the tags draws nothing) and
+      `view_tests::rich::details_open_and_close`, with the whole
+      `kyubi-ui` library suite, in a cloud checkout on Linux. Not yet
+      looked at in the running app.
 
 - [x] A row's notes as icons before its time, and the time last
       ([D138](docs/architecture.md#decision-records)). Done 2026-12-21:

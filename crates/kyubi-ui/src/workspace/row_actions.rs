@@ -57,6 +57,9 @@ pub(super) struct TimelineUi {
     pub(super) link: Option<super::link_opener::LinkAsk>,
     /// The rows whose spoilers are revealed (`timeline::ToggleSpoilers`).
     pub(super) spoilers: std::collections::HashSet<RowKey>,
+    /// The `details` blocks shown open, by row and place among the row's
+    /// `details` (`timeline::ToggleDetails`, D139).
+    pub(super) details: std::collections::HashSet<(RowKey, usize)>,
 }
 
 /// What the user does with a row, as the panel carries it out.
