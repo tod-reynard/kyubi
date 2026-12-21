@@ -4128,6 +4128,12 @@ document in brackets at the end of an entry is the one that raised it.
   Should U+0001 to U+001F and U+007F be drawn escaped the same way? The
   recommendation is yes: they are as invisible as a look-alike, and the
   core's rule would change in one comparison. [architecture.md D124]
+  *Answered by the user, 2026-12-21
+  ([D130](architecture.md#decision-records)):* yes: U+0000 to U+001F and
+  U+007F are drawn escaped like the characters above U+007F; the drawn
+  text is printable ASCII only, each escape reads back, and printable
+  ASCII is drawn unchanged
+  ([verification.md §48](verification.md#48-identifier-escapes)).
 
 - **Q399. What does an identifier's tooltip show of an invisible
   character?** (Raised 2026-12-20 by the verus-auditor's audit of
@@ -4140,6 +4146,26 @@ document in brackets at the end of an entry is the one that raised it.
   identifier's direction, or leave them as they are? The recommendation
   is to isolate the line's direction and keep the characters, since the
   line above it already names each by its escape.
+  [verification.md §48](verification.md#48-identifier-escapes) *Answered
+  by the user, 2026-12-21 ([D130](architecture.md#decision-records)):*
+  neither: the tooltip names each escaped character once, by its escape
+  and its Unicode name (`U+200B ZERO WIDTH SPACE`,
+  `U+0009 CHARACTER TABULATION`; a control by its alias), and no longer
+  writes the identifier out.
+
+- **Q400. Is a space in an identifier marked?** (Raised 2026-12-21 by
+  the verus-auditor's audit of component 48,
+  [D130](architecture.md#decision-records).) D130 draws printable ASCII,
+  U+0020 to U+007E, as it is, so a space in an identifier draws as a
+  gap. A room alias's or room ID's localpart, and a historical user
+  ID's, may hold one (spec v1.17, Appendices), and `#a b:example.org`
+  then reads like `#a` beside `b:example.org`; where a text wraps, the
+  identifier stays whole (D130), but the gap still looks like the end of
+  a word. Should a space inside an identifier be escaped as `U+0020`, or
+  marked another way (a visible-space glyph such as `␣`, or the tint
+  alone)? The recommendation is to escape it as the controls are: the
+  drawn text then holds no gap, the tooltip names it, and the core's
+  rule changes in one comparison.
   [verification.md §48](verification.md#48-identifier-escapes)
 
 - **Q402. What is the broadcast command called?** (Raised 2026-12-21,

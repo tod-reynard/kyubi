@@ -77,6 +77,9 @@ accesskit = "0.24.1"
 # Times in timeline rows' labels, in kyubi-ui only; the version
 # gpui-base and matrix-sdk-ui already resolve.
 jiff = "1.0.2"
+# The Unicode names an identifier's tooltip gives its escaped characters
+# (D130, EX-3), in kyubi-ui only.
+unicode_names2 = "4.0.0"
 
 # The Matrix stack (D4).
 matrix-sdk = { version = "0.20.0", features = ["bundled-sqlite", "qrcode", "sso-login"] }

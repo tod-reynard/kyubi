@@ -32,6 +32,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 tracing.workspace = true
 two-face.workspace = true
+unicode_names2.workspace = true
 
 # SetWindowDisplayAffinity on the window kyubi-ui holds (D35, D42).
 [target.'cfg(windows)'.dependencies]

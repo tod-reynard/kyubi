@@ -39,7 +39,7 @@
 //! ([`room_tree`]). For the log viewer: its query, which records it keeps,
 //! and the edits of the query its quick keys make ([`log_filter`]). For
 //! every identifier the window draws: the pieces it is drawn as, runs of
-//! ASCII and escapes of what is outside it ([`id_escape`]).
+//! printable ASCII and escapes of every other character ([`id_escape`]).
 //!
 //! Also here: attachment names, generated text and the attachment permit
 //! ([`attachment`]), the account state after a rejected token

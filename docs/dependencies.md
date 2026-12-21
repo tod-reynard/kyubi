@@ -380,6 +380,7 @@ the `gpui-pre` snapshot that gpui-component pins exactly.
 | `syntect` | `5.3.0` | 2025-09-27 | MIT | not declared | `kyubi-ui` (syntax highlighting of a message's code blocks, D136, `kyubi_ui::syntax`), chosen 2026-12-21 | no defaults; `parsing`, `regex-fancy` (pure-Rust `fancy-regex` 0.16.2, no Oniguruma C library) | API (locked source; crates.io, read 2026-12-21). The pair `gpui-component` 0.11.0's optional `syntect` feature names, which stays off: its highlighter is crate-private. Brings `bincode` 1.3.3, which RustSec marks unmaintained (RUSTSEC-2025-0141); it only decodes the syntax dump compiled into the binary, so the advisory is ignored in `deny.toml` with that reason until 2027-06-01 (class *Act* of the [acceptance rule](#acceptance-rule)) |
 | `two-face` | `0.5.3+bat-0.27.0` | 2026-11-28 | MIT OR Apache-2.0 | 1.82.0 | `kyubi-ui`: bat's syntax collection for `syntect`, about two hundred languages, loaded once on first use (D136), chosen 2026-12-21 | no defaults; `syntect-fancy` | API (crates.io, read 2026-12-21) |
 | `jiff` | `1.0.2` | 2026-11-21 | Unlicense OR MIT | 1.85 | through `gpui-base`, `gpui-component` and `matrix-sdk-ui`, and directly by `kyubi-ui` since 2026-12-13: a timeline row's label carries its time in the local zone (`TimeZone::system`, `TimeZone::to_datetime`), [ui-and-keyboard.md](ui-and-keyboard.md#accessibility) | defaults, which `gpui-base` already enables | API. The workspace's requirement is the version the lockfile already held, so the lockfile gains no package and no feature; 1.1.1 (2026-12-09) is the newest release, read from crates.io on 2026-12-13. `kyubi-core` stays free of it: the label is display, not a decision |
+| `unicode_names2` | `4.0.0` | 2026-09-08 | (MIT OR Apache-2.0) AND Unicode-DFS-2016 | 1.65.0 | `kyubi-ui` since 2026-12-21: the Unicode name an identifier's tooltip gives each escaped character (`U+200B ZERO WIDTH SPACE`, [D130](architecture.md#decision-records); EX-3), Unicode 17.0's names; C0 and C1 controls have none, and their aliases are a table in `id_draw` | none (defaults are empty; `no_std` off) | API and licence (crates.io, read 2026-12-21; `name` read in the crate's source, which returns no name for a control). The lockfile gained it and `unicode_names2_generator` 4.0.0, its build dependency, whose `phf_codegen` 0.11.3 and `rand` 0.8.8 it already held. Its build script generates the name tables from the Unicode data it ships, so `deny.toml` admits it among the build scripts and allows Unicode-DFS-2016 for this crate alone; `just deny` passes. No crate in the lockfile held Unicode names (the `unicode-*` crates there hold properties, not names) |
 | `objc2-app-kit` | `0.3.2` | 2025-10-04 | Zlib OR Apache-2.0 OR MIT | 1.71 | `kyubi-ui`, `cfg(target_os = "macos")` only: `NSPasteboard` for the marked secret copy (`kyubi_ui::secret_clipboard`, M6, 2026-12-13) | no defaults; `std`, `NSPasteboard`, both among `gpui-pre-macos`' own | API (crates.io, read 2026-12-13; signatures read in the registry source). Already in the lockfile through `gpui-pre-macos`, so the lockfile gains no package |
 | `objc2-foundation` | `0.3.2` | 2025-10-04 | MIT | 1.71 | `kyubi-ui`, `cfg(target_os = "macos")` only: the `NSData` and `NSString` the pasteboard calls take | no defaults; `std`, `NSData`, `NSString`, all among `gpui-pre-macos`' own | API (crates.io, read 2026-12-13). Already in the lockfile through `gpui-pre-macos` |
 | `x11rb` | `0.13.2` | 2025-08-29 | MIT OR Apache-2.0 | 1.64 | `kyubi-ui`, `cfg(any(target_os = "linux", target_os = "freebsd"))`: the secret copy's own X11 connection and selection owner, in pure Rust (`RustConnection`, no libxcb) | defaults (none); `gpui-pre-linux` enables more on the same crate | API (crates.io, read 2026-12-13). The version `gpui-pre-linux` resolves; 0.14.0 is in the lockfile too, through `xa11y-linux` (`kyubi-ctl`). The lockfile gains no package |
@@ -1421,11 +1422,14 @@ Recorded on 2026-11-29 from the M0 workspace commit.
   skip list with a reason per entry is still to be written
   ([TODO.md](../TODO.md#workspace)).
 - **Build scripts.** 134 crates across both graphs run a build script.
-  They are `deny.toml`'s `allow-build-scripts` list (Q57).
+  They are `deny.toml`'s `allow-build-scripts` list (Q57). Since
+  2026-12-21 `unicode_names2` is among them (D130): its build script,
+  read, generates its name tables from the Unicode data it ships.
 - **Licences outside the provisional table.** `CDLA-Permissive-2.0`
   (`webpki-root-certs`, through rustls-platform-verifier), allowed for
-  that crate alone; `Unlicense` (`async_executors` in `tor/`); `0BSD`,
-  `BSL-1.0`, `MIT-0`, `Unicode-3.0` and `Zlib`, each named in a
+  that crate alone; `Unicode-DFS-2016` (`unicode_names2`, D130), allowed
+  for that crate alone; `Unlicense` (`async_executors` in `tor/`);
+  `0BSD`, `BSL-1.0`, `MIT-0`, `Unicode-3.0` and `Zlib`, each named in a
   `deny.toml` comment. `nom-exif` gets its `[[licenses.clarify]]` entry,
   with the LICENSE file's CRC-32 `0x96600c02`. `self_cell` is
   `Apache-2.0 OR GPL-2.0-only` and passes through Apache-2.0.

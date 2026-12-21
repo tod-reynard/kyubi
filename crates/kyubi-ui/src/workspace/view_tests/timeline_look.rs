@@ -959,6 +959,74 @@ fn the_composer_s_hint_draws_its_identifiers_in_monospace(cx: &mut TestAppContex
     );
 }
 
+/// D130: the composer's hint wraps between words only. At every width,
+/// each identifier it names stands on one line, with its server part
+/// whole and inside the hint; one that does not fit at the end of a line
+/// starts the next, and its localpart is cut short only where the
+/// identifier, with the space after it, fills a whole line.
+#[gpui::test]
+fn the_composer_s_hint_never_splits_an_identifier(cx: &mut TestAppContext) {
+    let (workspace, cx, panel) = shown(cx, vec![message_row(1, false)]);
+    let own = "@averyverylonglocalpartindeed:example.net";
+    let people = ["@bob:example.org", "@eve:example.org"];
+    workspace.update(cx, |ws, cx| {
+        let model = ws.accounts.get_mut(0).expect("the account");
+        model.user_id = Some(own.to_owned());
+        let entry = model.rooms.get_mut(0).expect("room 1");
+        entry.direct = true;
+        entry.direct_with = people.iter().map(|id| (*id).to_owned()).collect();
+        cx.notify();
+    });
+    let hint = format!("kyubi.panel.timeline.{panel}.composer-hint");
+    let bounds = |cx: &mut VisualTestContext, what: String| {
+        let selector: &'static str = what.leak();
+        cx.debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} is drawn"))
+    };
+    // Each character of the hint, 12 pixels high, is 7.2 pixels wide.
+    let wide = |chars: usize| 7.2 * f32::from(u16::try_from(chars).unwrap_or(u16::MAX));
+    let (mut wrapped, mut cut) = (false, false);
+    for width in [1600., 900., 640., 480., 400., 320.] {
+        cx.simulate_resize(gpui::size(px(width), px(900.)));
+        draw(cx);
+        let whole = bounds(cx, hint.clone());
+        for (n, id) in std::iter::once(own).chain(people).enumerate() {
+            let case = format!("ID {n} at {width} px");
+            let (local_text, server_text) = id.split_at(id.find(':').unwrap_or(id.len()));
+            let at = bounds(cx, format!("{hint}-id-{n}"));
+            let local = bounds(cx, format!("{hint}-id-{n}-local"));
+            let server = bounds(cx, format!("{hint}-id-{n}-server"));
+            assert!(
+                (f32::from(server.size.width) - wide(server_text.len())).abs() <= SNAP,
+                "the server part is whole, {case}"
+            );
+            for part in [local, server] {
+                assert!(
+                    f32::from(part.top() - at.top()).abs() <= SNAP
+                        && f32::from(part.size.height - at.size.height).abs() <= SNAP,
+                    "both halves stand on the identifier's one line, {case}"
+                );
+            }
+            assert!(
+                at.right() <= whole.right() + px(SNAP) && at.left() >= whole.left() - px(SNAP),
+                "the identifier lies inside the hint, {case}"
+            );
+            if f32::from(local.size.width) < wide(local_text.len()) - SNAP {
+                // The word holds the identifier and the space after it.
+                assert!(
+                    f32::from(at.left() - whole.left()).abs() <= SNAP
+                        && f32::from(whole.right() - at.right()) <= wide(1) + SNAP,
+                    "a localpart is cut only where its identifier fills a line, {case}"
+                );
+                cut = true;
+            }
+            wrapped |= f32::from(at.top() - whole.top()) > SNAP;
+        }
+    }
+    assert!(wrapped, "some width moves an identifier to the next line");
+    assert!(cut, "some width is narrower than the longest identifier");
+}
+
 /// D123: where identifiers stand in a drawn text, for the monospace face:
 /// every place each stands, in order, and of two that overlap the one that
 /// starts first, or the longer, so a longer look-alike is drawn whole. A
@@ -966,8 +1034,8 @@ fn the_composer_s_hint_draws_its_identifiers_in_monospace(cx: &mut TestAppContex
 /// stays whole where the localpart gives way.
 #[test]
 fn identifiers_are_found_where_they_stand_in_a_text() {
+    use super::super::id_words::id_halves;
     use super::super::navigator_view::id_ranges;
-    use super::super::timeline_view::id_halves;
     assert_eq!(
         id_halves("@carol:example.org:8448"),
         ("@carol", ":example.org:8448")

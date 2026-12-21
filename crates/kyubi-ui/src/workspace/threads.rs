@@ -2171,6 +2171,13 @@ impl Workspace {
             self.thread_send_waiting(reader, panel)
                 .map(|(_, text)| text)
         };
+        let send_as = || {
+            super::navigator_view::id_wrap(
+                &format!("enter: send as {}", model.drawn_name()),
+                model.drawn_id().as_slice(),
+                &format!("thread-send-confirm-{p}-text"),
+            )
+        };
         let send_confirm = asked(Reader::Eye)
             .zip(asked(Reader::Tree))
             .map(|(text, said)| {
@@ -2192,10 +2199,7 @@ impl Workspace {
                             .flex_row()
                             .gap_2()
                             .text_color(t.text_muted)
-                            .child(super::navigator_view::id_text(
-                                format!("enter: send as {}", model.drawn_name()),
-                                model.drawn_id().as_slice(),
-                            ))
+                            .child(div().flex_1().min_w_0().child(send_as()))
                             .child("escape: cancel"),
                     )
             });

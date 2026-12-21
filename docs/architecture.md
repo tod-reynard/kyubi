@@ -3893,7 +3893,7 @@ its colon, where the owner asked that the server part stay visible where
 possible, was chosen when building it: a middle ellipsis would cut a
 long server name too, and CSS, in which the mockup is drawn, has none.
 
-### D124. Characters outside ASCII in an identifier are drawn escaped, decided in the verified core (accepted)
+### D124. Characters outside ASCII in an identifier are drawn escaped, decided in the verified core (accepted; the ASCII controls and the tooltip superseded by D130)
 
 The owner answered Q397 on 2026-12-20.
 
@@ -4119,6 +4119,67 @@ about 10 of 16 px inside a rimmed tile, so below 32 px it is an orange
 smudge. The owner preferred separate strokes, which recall Claude's
 mark, to a white-tipped version and to a swirl with pointed tails, and
 asked for more fur than even strokes.
+
+### D130. Control characters in an identifier are escaped too, a tooltip names each escaped character, and an identifier wraps whole (accepted)
+
+The owner answered Q398 and Q399 on 2026-12-21, and asked that an
+identifier never break across lines. This supersedes D124 in part: where
+D124 draws every ASCII character as it is and shows an escaped
+identifier "as written" in its tooltip. The rest of D124 stands.
+
+- **Controls are escaped (Q398).** The ASCII C0 controls (U+0000 to
+  U+001F) and DEL (U+007F) are drawn as `U+` and their code point, on
+  the tint, like the escapes above U+007F. Printable ASCII (U+0020 to
+  U+007E) is drawn as it is. Identifiers do hold controls: a historical
+  user ID's localpart and a room alias's or room ID's localpart may hold
+  any code point but `:` and NUL (spec v1.17, Appendices, read
+  2026-12-21 by the verus-auditor; `ruma-identifiers-validation` 0.14.1
+  refuses only those two). NUL is escaped too, since the rule takes any
+  text. Component 48 is restated and proved again: every drawn character
+  is printable ASCII, each escape reads back to its character, printable
+  ASCII is one piece drawn unchanged, and a piece is escaped exactly
+  when it stands for one character outside printable ASCII
+  ([verification.md](verification.md#48-identifier-escapes)). Whether a
+  space, which is printable and so drawn as a gap, is marked is
+  [Q400](open-questions.md#for-the-user).
+- **A tooltip names each escaped character (Q399).** Where a tooltip
+  names an identifier that holds an escape, it gives the text as drawn
+  and then one line for each character escaped in it, once, in order:
+  the escape as drawn, in the monospace face on the tint, then the
+  character's Unicode name, such as `U+200B ZERO WIDTH SPACE` or
+  `U+0430 CYRILLIC SMALL LETTER A`. A control, which has no name, takes
+  its first `control` alias from Unicode 17.0's `NameAliases.txt`
+  (`U+0009 CHARACTER TABULATION`), and the three C1 code points without
+  one take their `figment` alias. A character with neither has its
+  escape alone. The line that showed the identifier as written is gone:
+  written out, a line feed in an identifier could forge a line of the
+  tooltip and a bidirectional control could reorder it, and the names
+  say what each escape stands for. The names are Unicode data, looked up
+  in the shell from a library's tables (EX-3; `unicode_names2` 4.0.0,
+  Unicode 17). The tooltip is drawn text only (D92, D25).
+- **An identifier wraps whole.** Where text that holds identifiers may
+  take more than one line (the composer's hint, the timeline's and the
+  space browser's dialogs, the thread composer's note, account markers,
+  and a name that is a user ID), an identifier never breaks inside
+  itself: one that does not fit on its line moves to the next whole, and
+  one wider than a line is cut by D125's rule, its localpart ending in
+  an ellipsis while its server part stays whole. The text is laid out as
+  words that wrap between one another, each word a box that cannot
+  break, with an identifier and any punctuation that clings to it in one
+  word, so layout keeps the rule rather than an estimate of widths. The
+  pieces of a line, in the sans and the monospace face, are painted on
+  the line's one baseline as D126 paints a row head's. Where a text may
+  break is line breaking over plain data (EX-2), in `kyubi-ui`'s
+  `workspace::id_words`, checked exhaustively over every short text
+  where Kani did not finish (D109). The composer's hint shows two lines
+  at most; it no longer ends in an ellipsis.
+
+Reason: the owner's answers, on the recommendation in Q398 and, for
+Q399, the owner's choice of names over isolating the identifier as
+written. The whole-identifier rule is the owner's request: GPUI's own
+wrapping breaks a line inside an identifier wherever Unicode's line
+breaking allows (after a `-` or `/`) or, with no such place, between any
+two characters.
 
 ### D132. Sending one message to several rooms (accepted)
 

@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Focusable as _, FontWeight, Hsla, InteractiveElement as _,
+    AnyElement, App, Context, Div, Focusable as _, FontWeight, Hsla, InteractiveElement as _,
     IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, StyledText, Window, div, px, transparent_black, uniform_list,
 };
@@ -76,9 +76,16 @@ pub(super) fn id_text(text: impl Into<SharedString>, ids: &[&str]) -> StyledText
     id_draw::styled(id_draw::draw_ids(&text, &at), &[])
 }
 
+/// `text` as [`id_text`] draws it, laid out to wrap between words only,
+/// never inside one of `ids` (D130). `name` names its parts for the tests.
+pub(super) fn id_wrap(text: &str, ids: &[&str], name: &str) -> Div {
+    let at = id_ranges(text, ids);
+    id_draw::wrapped(&id_draw::draw_ids(text, &at), &[], name)
+}
+
 /// A tooltip that says `text`, with each of `ids` in it in the monospace
-/// face (D123), escaped as drawn, and then as written where any of them
-/// holds an escape (D124).
+/// face (D123), escaped as drawn (D124), and then a line naming each
+/// character escaped in them (D130).
 pub(super) fn id_tip(
     text: impl Into<SharedString>,
     ids: &[&str],
@@ -310,19 +317,14 @@ impl Workspace {
     /// The edge of a mark on an avatar's corner: a disc of its own under the
     /// mark, since GPUI lets an element's fill show faintly around its own
     /// border.
-    fn mark_edge(colour: Hsla) -> gpui::Div {
+    fn mark_edge(colour: Hsla) -> Div {
         div().absolute().p(px(1.5)).rounded_full().bg(colour)
     }
 
     /// The dot on the account at `place` (from 1) of navigator `p` with an
     /// open panel: filled while one is on screen, hollow while they are all
     /// behind other tabs.
-    fn presence_dot(
-        &self,
-        mark: Presence,
-        colour: Hsla,
-        (p, place): (u64, usize),
-    ) -> Option<gpui::Div> {
+    fn presence_dot(&self, mark: Presence, colour: Hsla, (p, place): (u64, usize)) -> Option<Div> {
         let back = self.tokens.background;
         let (edge, fill) = match mark {
             Presence::None => return None,
@@ -341,7 +343,7 @@ impl Workspace {
     }
 
     /// A count of mentions on the top right corner of an avatar.
-    fn corner_badge(&self, count: u64) -> gpui::Div {
+    fn corner_badge(&self, count: u64) -> Div {
         let t = &self.tokens;
         Self::mark_edge(t.background)
             .top(px(-3.5))
@@ -366,7 +368,7 @@ impl Workspace {
 
     /// An unread count at the end of a row: in the accent where it counts
     /// mentions, a dot where nothing in the room notifies.
-    fn count_pill(&self, count: u64, mentions: bool) -> gpui::Div {
+    fn count_pill(&self, count: u64, mentions: bool) -> Div {
         let t = &self.tokens;
         if count == 0 {
             return self.unread_dot(mentions);
@@ -393,7 +395,7 @@ impl Workspace {
             .child(count_text(count))
     }
 
-    fn unread_dot(&self, mentions: bool) -> gpui::Div {
+    fn unread_dot(&self, mentions: bool) -> Div {
         let t = &self.tokens;
         div()
             .flex_none()
@@ -490,7 +492,7 @@ impl Workspace {
         p: u64,
         (tab, seed): (Tab, Option<u64>),
         name: &str,
-        face: gpui::Div,
+        face: Div,
         mark: (bool, bool),
     ) -> AnyElement {
         let t = &self.tokens;
@@ -566,7 +568,7 @@ impl Workspace {
     /// grey where it is off or the tab is no space's. A dot for a mention
     /// keeps the highlight colour and is 9 px across against 7, so it is
     /// told from a space's own dot by its size whatever the space's hue.
-    fn space_dot(&self, seed: Option<u64>, mentions: bool) -> gpui::Div {
+    fn space_dot(&self, seed: Option<u64>, mentions: bool) -> Div {
         let t = &self.tokens;
         let (size, colour) = if mentions {
             (9., t.highlight_badge)

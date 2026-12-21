@@ -222,7 +222,9 @@ impl Element for Shaped {
 /// as the text alone would be, and moved only when it is painted.
 pub(crate) struct OnBaseline {
     text: StyledText,
-    baseline: Rems,
+    /// The baseline below the top of the box, or for `None` the baseline
+    /// of a line in the text style the text stands in ([`line_baseline`]).
+    baseline: Option<Rems>,
     /// The name the test build records the painted baseline under.
     #[cfg(test)]
     probe: Option<String>,
@@ -239,10 +241,56 @@ pub(crate) fn on_baseline(
 ) -> OnBaseline {
     OnBaseline {
         text,
-        baseline,
+        baseline: Some(baseline),
         #[cfg(test)]
         probe: Some(probe()),
     }
+}
+
+/// `text` with its baseline where a line of the text style it stands in
+/// has it ([`line_baseline`]), so texts in the sans and the monospace face
+/// that stand side by side in boxes of one line's height share one device
+/// pixel row: the pieces of a text whose identifiers wrap whole (D130).
+pub(crate) fn on_line_baseline(
+    text: StyledText,
+    #[cfg_attr(not(test), expect(unused_variables, reason = "only tests read probes"))]
+    probe: impl FnOnce() -> String,
+) -> OnBaseline {
+    OnBaseline {
+        text,
+        baseline: None,
+        #[cfg(test)]
+        probe: Some(probe()),
+    }
+}
+
+/// The baseline of a line in the text style `window` holds, below the
+/// line's top: the lower of the style's own face and the monospace face,
+/// at the style's size and line height, from the fonts' metrics, as
+/// [`HeadBaseline`] takes the head's.
+fn line_baseline(window: &Window) -> Pixels {
+    let style = window.text_style();
+    let rem = window.rem_size();
+    let size = style.font_size.to_pixels(rem);
+    let line = f32::from(style.line_height_in_pixels(rem));
+    let own = style.font();
+    let mono = gpui::Font {
+        family: SharedString::from(MONO),
+        ..own.clone()
+    };
+    let system = window.text_system();
+    let lowest = [own, mono]
+        .iter()
+        .map(|face| {
+            let id = system.resolve_font(face);
+            baseline(
+                line,
+                f32::from(system.ascent(id, size)),
+                f32::from(system.descent(id, size)).abs(),
+            )
+        })
+        .fold(0., f32::max);
+    px(lowest)
 }
 
 impl OnBaseline {
@@ -299,7 +347,11 @@ impl Element for OnBaseline {
     ) -> Self::PrepaintState {
         let moved = self.drawn_baseline().map_or(bounds, |drawn| {
             let scale = window.scale_factor();
-            let wanted = bounds.origin.y + self.baseline.to_pixels(window.rem_size());
+            let below = self.baseline.map_or_else(
+                || line_baseline(window),
+                |baseline| baseline.to_pixels(window.rem_size()),
+            );
+            let wanted = bounds.origin.y + below;
             // The device row the baseline is to fall on, back in logical
             // pixels; the line's top is moved so its own baseline lands
             // there, whatever its ascent.

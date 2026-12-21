@@ -161,7 +161,7 @@ attempt, successful or not, is recorded in
 | 45 | Sync restarts | `kyubi-core::sync_restart` | SY-1 to SY-10 | An account whose sync stopped on an error or a lost network starts it again after a delay drawn from its own seed in a window that doubles with each failure since its room list last reported `Running`, from 1–2 s to 30–60 s, never at once for any bounds, and never stops trying; a wake restarts it within 0–5 s; a restart is due only for an account that is syncing, offline or stopped on an error, never one signed out, paused, locked, stopped, unsupported or waiting for its Tor bridge ([D107](architecture.md#decision-records), [D11](architecture.md#decision-records), [D6](architecture.md#decision-records)); specified 2026-12-18, amended after its audit and verified the same day |
 | 46 | The log viewer's query | `kyubi-core::log_filter` | LV-1 to LV-16 | The log viewer's query parses from any text, each malformed term reported with its place and ignored; a record is kept when every key the query names has a term that holds, every bare word holds and no negated term holds, so an empty query keeps every record, `level:` keeps exactly the records at that level or above and a negated term never widens the result; the matcher reads only the record's shape, in which the `acct-id` is the one value; the quick keys' edits replace the query's `level:` or `acct:` terms and keep the rest in order ([D108](architecture.md#decision-records)); specified 2026-12-18, not proved yet |
 | 47 | Palette expansion | `kyubi-core::palette` | PX-1 to PX-8 | A theme's palette grows from its anchors, when the theme allows it and the user's switch is on, by colours of the sRGB grid of step 5 within the theme's bands around the anchors' lightness and chroma at their hue, with at least the anchors' least contrast on each surface, each the farthest from those before it and at least the theme's gap from every other, until no colour could join; the anchors come first and unchanged; OKLab in fixed point with integer roots ([D116](architecture.md#decision-records), [D117](architecture.md#decision-records)); specified and verified 2026-12-20 |
-| 48 | Identifier escapes | `kyubi-core::id_escape` | IE-1 to IE-7 | An identifier is drawn as pieces: each longest run of printable ASCII (`0x20` to `0x7E`) as it is, and each other character, a control, DEL or one above `0x7F`, as an escape of its own, `U+` and its code point in four to six uppercase hexadecimal digits, which reads back as that character; the pieces' originals joined are the identifier, a printable ASCII identifier is one plain piece, and two identifiers drawn as the same characters in the same styles are one, whatever the parts they are drawn in ([D123](architecture.md#decision-records), [D124](architecture.md#decision-records), [D130](architecture.md#decision-records), [Q397, Q398](open-questions.md#for-the-user)); specified 2026-12-20, verified 2026-12-21; restated for D130 and frozen again 2026-12-21, not proved |
+| 48 | Identifier escapes | `kyubi-core::id_escape` | IE-1 to IE-7 | An identifier is drawn as pieces: each longest run of printable ASCII (`0x20` to `0x7E`) as it is, and each other character, a control, DEL or one above `0x7F`, as an escape of its own, `U+` and its code point in four to six uppercase hexadecimal digits, which reads back as that character; the pieces' originals joined are the identifier, a printable ASCII identifier is one plain piece, and two identifiers drawn as the same characters in the same styles are one, whatever the parts they are drawn in ([D123](architecture.md#decision-records), [D124](architecture.md#decision-records), [D130](architecture.md#decision-records), [Q397, Q398](open-questions.md#for-the-user)); specified 2026-12-20, verified 2026-12-21; restated for D130, frozen again and verified 2026-12-21 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -465,7 +465,7 @@ existing one:
 | Which of a theme's colours lack the contrast the design asks of them, and whether two colours have a given contrast | [37. Theme contrast](#37-theme-contrast) | [ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens) |
 | Which of a room's members the members view lists under a filter, and in which order; where its selection is once the list has changed | [38. Member order and filter](#38-member-order-and-filter) | [ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289 |
 | Which edit of a custom event applies, and whether any does; which reactions a reaction row counts, how it groups them, in which order, and which group holds the account's own | [39. Custom-event edits and reaction rows](#39-custom-event-edits-and-reaction-rows) | [features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19 |
-| Which characters of an identifier the window draws escaped, and how an escape reads | [48. Identifier escapes](#48-identifier-escapes) | [D123, D124](architecture.md#decision-records) |
+| Which characters of an identifier the window draws escaped, and how an escape reads | [48. Identifier escapes](#48-identifier-escapes) | [D123, D124, D130](architecture.md#decision-records) |
 
 #### Decisions without a section yet
 
@@ -21753,16 +21753,18 @@ in the monospace face, with a tooltip that shows the original. The owner
 answered [Q398](open-questions.md#for-the-user) on 2026-12-21
 ([D130](architecture.md#decision-records)):
 the ASCII controls, `0x00` to `0x1F`, and DEL, `0x7F`, which a room
-alias's localpart may hold and which draw as nothing or as a gap, are
-escaped the same way (`U+0009`, `U+007F`). What is drawn as it is is
-exactly printable ASCII, `0x20` to `0x7E`, the space and the backslash
-among it; everything else is escaped, one piece per character. Which
-characters are escaped and how an escape reads is a choice over plain
-data, so under D15 it is decided in the core. The function is
-`kyubi-core::id_escape::escape_identifier`, specified and frozen on
-2026-12-20 by the verus-specifier (ledger entry "Identifier escapes"),
-and restated for D130 and frozen again on 2026-12-21 (ledger entry
-"Identifier escapes, controls escaped").
+alias's or a historical user ID's localpart may hold and which draw as
+nothing or as a gap, are escaped the same way (`U+0009`, `U+007F`). What
+is drawn as it is is exactly printable ASCII, `0x20` to `0x7E`, the
+space and the backslash among it; everything else is escaped, one piece
+per character. Which characters are escaped and how an escape reads is a
+choice over plain data, so under D15 it is decided in the core. The
+function is `kyubi-core::id_escape::escape_identifier`, specified and
+frozen on 2026-12-20 by the verus-specifier (ledger entry "Identifier
+escapes"), and restated for D130 and frozen again on 2026-12-21 (ledger
+entry "Identifier escapes, controls escaped"), and proved again by the
+verus-prover the same day (ledger entry "Identifier escapes, controls
+escaped, verified").
 
 The answer is a list of pieces, not one string. Over a plain string the
 three things asked of it cannot all hold: if every output is printable
@@ -21898,9 +21900,12 @@ form, by IE-6's `U` and `+`.
   identifier grammar admits NUL in no identifier: the function takes any
   `&str`.
 - The space (`0x20`) is printable and drawn as it is, as D130 states the
-  range. A space at either end of an alias's localpart draws as a gap
-  that IE-1 does not make visible; a server name and a user ID hold none
-  under the spec's grammar.
+  range. A space in a room alias's or room ID's localpart, or in a
+  historical user ID's, which may hold any code point but `:` and NUL
+  (spec v1.17, Appendices; `ruma-identifiers-validation` 0.14.1 refuses
+  only those two), draws as a gap that IE-1 does not make visible; a
+  server name holds none. Whether a space is marked is
+  [Q400](open-questions.md#for-the-user).
 - The empty identifier has no pieces. An identifier of any length is
   taken; its drawn text is at most eight characters for each of its own.
 - A server name in punycode (`xn--...`) is ASCII and is drawn as it is.
@@ -21910,18 +21915,19 @@ hold at most eight characters for each character of the identifier.
 
 **Not proved.** That the shell draws an escaped piece in a style a
 reader tells from plain text, in the monospace face, with the tooltip
-that shows its `original`, and what that tooltip shows of a control, a
-format, bidirectional or combining character
-([Q399](open-questions.md#for-the-user)); that it passes an identifier
-or its parts cut between characters, and draws the pieces in order;
-which strings it treats as identifiers, and finding identifiers inside a
-larger text (a message, a topic, a label that names one among words:
-D123's "only the identifiers change face"); that D123's ellipsis of a
-long localpart cuts no escape in two (text shaping, EX-2); that the
-monospace face tells printable ASCII look-alikes apart (D123's font
-check), which by IE-1 now covers every character drawn; that an escape
-is never in an accessible label or snapshot (D92, D123: only the drawn
-text carries an identifier).
+that names each escaped character (D130: its escape and its Unicode name
+or alias, looked up in the shell, EX-3, never the identifier written
+out); that it passes an identifier or its parts cut between characters,
+and draws the pieces in order; which strings it treats as identifiers,
+and finding identifiers inside a larger text (a message, a topic, a
+label that names one among words: D123's "only the identifiers change
+face"); that D123's ellipsis of a long localpart cuts no escape in two,
+and that a text holding identifiers wraps between words only, never
+inside one (D130; text shaping, EX-2, tested exhaustively over short
+texts in `id_words`); that the monospace face tells printable ASCII
+look-alikes apart (D123's font check), which by IE-1 now covers every
+character drawn; that an escape is never in an accessible label or
+snapshot (D92, D123: only the drawn text carries an identifier).
 
 **Effort.** Measured, not estimated: the ledger entries give it.
 
