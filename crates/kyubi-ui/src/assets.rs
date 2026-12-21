@@ -34,7 +34,7 @@ pub const OPENMOJI: &str = "OpenMoji";
 /// The emoji faces' files: Twemoji, then OpenMoji (D133).
 const EMOJI_FACES: [&[u8]; 2] = [
     include_bytes!("../assets/fonts/Twemoji.ttf"),
-    include_bytes!("../assets/fonts/OpenMoji-Color.ttf"),
+    include_bytes!("../assets/fonts/OpenMoji.ttf"),
 ];
 
 /// The monospace face's files, regular and semibold.
@@ -43,8 +43,14 @@ const MONO_FACES: [&[u8]; 2] = [
     include_bytes!("../assets/fonts/SourceCodePro-Semibold.ttf"),
 ];
 
+/// The family names kyubi asks the text system for, each a bundled face.
+/// Each must resolve under this name on every system; DirectWrite reads a
+/// style that is not a weight, width or slope into the family (B93), which
+/// the `kyubi` crate's `faces` test checks on Windows.
+pub const FAMILIES: [&str; 4] = [SANS, MONO, TWEMOJI, OPENMOJI];
+
 /// The bundled faces.
-const FONTS: [&[u8]; 9] = [
+pub const FONTS: [&[u8]; 9] = [
     include_bytes!("../assets/fonts/SourceSans3-Regular.ttf"),
     include_bytes!("../assets/fonts/SourceSans3-It.ttf"),
     include_bytes!("../assets/fonts/SourceSans3-Semibold.ttf"),
