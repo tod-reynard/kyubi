@@ -58,12 +58,12 @@ kyubi-ui = { path = "crates/kyubi-ui" }
 # Verus (D1). The same exact pin as tor/Cargo.toml.
 vstd = "=0.0.0-2026-11-22-0344"
 
-# GPUI: one snapshot, pinned exactly as gpui-component pins it (D2).
-gpui = { package = "gpui-pre", version = "=0.3.14" }
-gpui-pre-platform = { version = "=0.3.14", features = ["font-kit", "wayland", "x11"] }
-gpui_util = { package = "gpui-pre-util", version = "=0.3.14" }
-gpui-component = "=0.11.0"
-gpui-base = "=0.11.0"
+# GPUI: the official release, pinned exactly as gpui-component pins it (D137).
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11"] }
+gpui_util = "=0.3.0"
+gpui-component = "=1.0.0"
+gpui-base = "=1.0.0"
 # The HTML parser behind the rich-text sanitizer (EX-3, EX-5), in kyubi-ui only.
 html5ever = "0.39.0"
 # Syntax highlighting of code blocks in messages (D136), in kyubi-ui only:
@@ -71,7 +71,7 @@ html5ever = "0.39.0"
 # gpui-component's optional `syntect` feature names.
 syntect = { version = "5.3.0", default-features = false, features = ["parsing", "regex-fancy"] }
 two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
-# The version gpui-pre resolves, named by kyubi-ui's live region, whose
+# The version gpui resolves, named by kyubi-ui's live region, whose
 # `write_a11y_info` takes an `accesskit::Node`.
 accesskit = "0.24.1"
 # Times in timeline rows' labels, in kyubi-ui only; the version
@@ -158,7 +158,7 @@ insta = { version = "1.49.0", features = ["json", "yaml"] }
 skrifa = "0.44.0"
 directories = "6.0.0"
 # The Windows icon resource of the kyubi binary (its build script): the
-# version gpui-pre already locks for its manifest. A build-dependency only.
+# version gpui already locks for its manifest. A build-dependency only.
 embed-resource = "3.0.12"
 thiserror = "2.0.21"
 # The connect gate is a reqwest connector_layer: tower's Layer and Service
@@ -182,7 +182,7 @@ libc = "0.2.191"
 # The window handle GPUI hands out, for the one platform call kyubi-ui makes (D35, D42).
 raw-window-handle = "0.6.2"
 # The marked secret copy on macOS and Linux (kyubi-ui's `secret_clipboard`):
-# the versions gpui-pre's platform crates already resolve, with features
+# the versions gpui's platform crates already resolve, with features
 # they already enable, so the lockfile gains no crate.
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSString"] }
@@ -264,10 +264,6 @@ str_to_string = "warn"               # "x".to_owned(), not "x".to_string()
 inherits = "release"
 debug-assertions = true
 
-# Compiled shaders in the binary, as under `dev` below (D86).
-[profile.automation-opt.package.gpui-pre-windows]
-debug-assertions = false
-
 [profile.release]
 debug = "line-tables-only"   # symbolized crash backtraces for the local crash report
 lto = "thin"
@@ -289,16 +285,5 @@ debug = "line-tables-only"
 debug = false
 
 [profile.dev.package]
-taffy = { opt-level = 3 }    # GPUI layout (a gpui-pre 0.3.14 dependency); Zed does the same
+taffy = { opt-level = 3 }    # GPUI layout (a gpui 0.3.0 dependency); Zed does the same
 resvg = { opt-level = 3 }
-# D86: gpui-pre-windows 0.3.14 compiles its HLSL shaders with fxc.exe at
-# build time and embeds them only without debug assertions; with them, the
-# binary compiles `src/shaders.hlsl` at run time from the build machine's
-# cargo registry path, so a binary copied to another machine (CI's
-# automation build, which `just ctl-fetch` installs) cannot open a window.
-# A named-package override reaches the package's build script as well as
-# its library (Cargo 1.100, src/workspace/profiles.rs,
-# merge_toml_overrides), so no build-override is needed. Every Windows
-# build of the root workspace needs fxc.exe from the Windows SDK; the
-# crate loses its DXGI debug layer and live-object reports.
-gpui-pre-windows = { debug-assertions = false }

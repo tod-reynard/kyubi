@@ -10,10 +10,10 @@
 //! GPUI's scene and are unaffected (D25).
 //!
 //! The window handle comes from GPUI's `HasWindowHandle for Window`, which
-//! gpui-pre 0.3.14 implements by forwarding to the platform window
-//! (`src/window.rs`), and gpui-pre-windows 0.3.14 answers with a
+//! gpui 0.3.0 implements by forwarding to the platform window
+//! (`src/window.rs`), and `gpui_platform_windows` 0.3.0 answers with a
 //! `Win32WindowHandle` holding the `HWND` (`src/window.rs`, read
-//! 2026-12-01, Q39). D35 allows this one platform call in `kyubi-ui`,
+//! 2026-12-21, Q39). D35 allows this one platform call in `kyubi-ui`,
 //! which holds the window. Elsewhere the setting has no effect, and
 //! [`apply`] says so.
 

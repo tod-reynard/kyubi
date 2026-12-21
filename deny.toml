@@ -92,11 +92,14 @@ multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
 deny = [
-  # One GPUI (D2).
-  { crate = "gpui", reason = "the crates.io gpui is stale; kyubi uses gpui-pre (D2)" },
-  { crate = "gpui-unofficial", reason = "a second GPUI (D2)" },
-  { crate = "gpui-fast", reason = "a second GPUI (D2)" },
-  { crate = "gpui-ce", reason = "a second GPUI (D2)" },
+  # One GPUI, the official crate (D137). gpui-pre-macros alone of the gpui-pre
+  # family stays: gpui-component and gpui-base 1.x still derive with it.
+  { crate = "gpui-pre", reason = "a second GPUI; kyubi uses the official gpui (D137)" },
+  { crate = "gpui-pre-platform", reason = "a second GPUI (D137)" },
+  { crate = "gpui-pre-util", reason = "a second GPUI (D137)" },
+  { crate = "gpui-unofficial", reason = "a second GPUI (D137)" },
+  { crate = "gpui-fast", reason = "a second GPUI (D137)" },
+  { crate = "gpui-ce", reason = "a second GPUI (D137)" },
   # Rejected crates (docs/dependencies.md, Rejected crates).
   { crate = "serde_yaml", reason = "deprecated and archived" },
   { crate = "serde_yml", reason = "RUSTSEC-2025-0068" },
@@ -162,12 +165,11 @@ allow-build-scripts = [
   "generic-array",
   "getrandom",
   "glutin_wgl_sys",
+  "gpui",
   "gpui-component",
   "gpui-kit-assets",
-  "gpui-pre",
-  "gpui-pre-apple",
-  "gpui-pre-windows",
-  "gpui-pre-ztracing",
+  "gpui_platform_apple",
+  "gpui_renderer_d3d11",
   "heapless",
   "html5ever",
   "httparse",
@@ -264,9 +266,9 @@ allow-build-scripts = [
   "windows_x86_64_msvc",
   "wit-bindgen",
   "xa11y-macos",
-  "xim-parser",
   "yeslogic-fontconfig-sys",
   "zed-font-kit",
+  "zed-xim-parser",
   "zerocopy",
   "zmij",
   "zstd-safe",

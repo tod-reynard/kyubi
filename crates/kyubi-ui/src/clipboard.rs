@@ -8,7 +8,7 @@
 //!
 //! GPUI's `App::write_to_clipboard` returns nothing, so a copy made with it
 //! alone cannot be reported truthfully. What each platform can say
-//! (gpui-pre 0.3.14's sources, read 2026-12-15):
+//! (gpui 0.3.0's sources, read 2026-12-21):
 //!
 //! - **Windows and macOS**: the copy is made with the platform calls of
 //!   [`crate::secret_clipboard`], without its markers, and each call

@@ -3953,10 +3953,11 @@ the harness, but the fetched `kyubi.exe` exited with "could not open the
 window: Creating DirectX renderer": gpui-pre-windows compiles its
 shaders at run time from the build machine's cargo registry path when
 `debug_assertions` is on, as it is in every automation build. Since
-[D86](architecture.md#decision-records) (proposed) the root `Cargo.toml`
-builds that one crate without debug assertions, so its build script
-compiles the shaders into the binary. With it, the same day,
-`just ctl-fetch` installed the artifact of run 49238794224, and the
+[D86](architecture.md#decision-records) the root `Cargo.toml` built that
+one crate without debug assertions, so its build script compiled the
+shaders into the binary (since D137, 2026-12-21, `gpui_renderer_d3d11`
+does so in every profile and the override is gone). With it, the same
+day, `just ctl-fetch` installed the artifact of run 49238794224, and the
 fetched app launched against the harness, answered `snapshot` and
 rendered its window ([TODO.md](../TODO.md), "`just ctl-fetch` end to
 end", under Done). ci.yml's `gui-windows` job builds what

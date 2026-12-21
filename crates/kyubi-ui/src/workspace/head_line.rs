@@ -5,7 +5,7 @@
 //! (D125). GPUI gives the layout engine no text baseline, so a flex row
 //! aligned by baseline lines up the bottoms of its items instead; and one
 //! text layout cannot hold the name and the smaller user ID, since a text
-//! run carries no size of its own (gpui-pre 0.3.14, `TextRun`).
+//! run carries no size of its own (gpui 0.3.0, `TextRun`).
 //!
 //! GPUI paints a line's baseline below the top of its box by half the
 //! line's leading and then the ascent, both of the line as the platform
@@ -68,7 +68,7 @@ impl HeadText {
 
 /// How far below the top of its line box GPUI draws a line's baseline:
 /// half the line's leading, then the ascent. `descent` is the distance
-/// below the baseline, so not negative (gpui-pre 0.3.14,
+/// below the baseline, so not negative (gpui 0.3.0,
 /// `text_system/line.rs`, which reads both from the shaped line).
 pub(crate) fn baseline(line: f32, ascent: f32, descent: f32) -> f32 {
     (line - ascent - descent) / 2. + ascent
@@ -307,7 +307,7 @@ impl OnBaseline {
 }
 
 /// The device row GPUI paints a glyph whose baseline is at `y` on: it
-/// rounds half toward zero (gpui-pre 0.3.14, `Window::paint_glyph`).
+/// rounds half toward zero (gpui 0.3.0, `Window::paint_glyph`).
 #[cfg(test)]
 pub(crate) fn device_row(y: Pixels, scale_factor: f32) -> f32 {
     let at = f32::from(y) * scale_factor;

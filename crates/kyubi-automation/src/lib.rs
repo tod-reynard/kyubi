@@ -552,7 +552,10 @@ async fn handle(
                             }
                             // Along that panel's path, as if it were
                             // focused: `is_action_available` checks only the
-                            // focused element's path.
+                            // focused element's path. An action with an
+                            // app-wide handler is available on every path
+                            // and reaches that handler (gpui 0.3.0,
+                            // `Window::is_action_available_in`).
                             Some(handle) => {
                                 if !handle.is_rendered(window) {
                                     return Err(error(
@@ -560,10 +563,10 @@ async fn handle(
                                         "the panel is not drawn",
                                     ));
                                 }
-                                if !window.is_action_available_in(&*action, &handle) {
+                                if !window.is_action_available_in(&*action, &handle, cx) {
                                     return Err(error(
                                         ErrorCode::NotAvailable,
-                                        "the panel's dispatch path does not handle the action",
+                                        "neither the panel's dispatch path nor the app handles the action",
                                     ));
                                 }
                                 handle.dispatch_action(&*action, window, cx);
@@ -1846,8 +1849,11 @@ mod do_tests {
         cx.update(|cx| {
             kyubi_ui::init(cx, kyubi_ui::notify::Delivery::Withheld, Default::default());
         });
+        let opening =
+            cx.update(|cx| kyubi_ui::open_main_window(cx, kyubi_ui::WindowPresence::Shown));
         let (window, workspace) = cx
-            .update(|cx| kyubi_ui::open_main_window(cx, kyubi_ui::WindowPresence::Shown))
+            .foreground_executor()
+            .block_test(opening)
             .expect("a window");
         let window: AnyWindowHandle = window.into();
         cx.update(|cx| {
@@ -1959,6 +1965,17 @@ mod do_tests {
         assert!(matches!(answer, Response::Dispatched { .. }));
     }
 
+    /// An action that only an app-wide handler takes is dispatched along a
+    /// drawn panel's path too: GPUI counts global handlers as available on
+    /// every path (gpui 0.3.0), and the dispatch bubbles up to them.
+    #[gpui::test]
+    fn an_app_wide_action_aimed_at_a_panel_is_dispatched(cx: &mut TestAppContext) {
+        let (window, workspace) = open(cx);
+        let panel = Some(drawn(cx, &workspace));
+        let answer = dispatch(cx, window, &workspace, "do_tests::Quiet", panel);
+        assert!(matches!(answer, Response::Dispatched { .. }));
+    }
+
     /// A request refused after the mark: the panel is drawn and does not
     /// handle the action, so nothing is dispatched. The text that was in
     /// the line is passed as any later `do` would have passed it.
@@ -1980,7 +1997,7 @@ mod do_tests {
         assert!(matches!(code, ErrorCode::NotAvailable), "{message}");
         assert_eq!(
             message,
-            "the panel's dispatch path does not handle the action"
+            "neither the panel's dispatch path nor the app handles the action"
         );
         assert_eq!(
             line(cx, &workspace),

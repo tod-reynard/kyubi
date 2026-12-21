@@ -1835,7 +1835,7 @@ fn wait_for(cx: &mut VisualTestContext, mut done: impl FnMut() -> bool) {
 fn a_read_file_is_restored_set_aside_and_saved(cx: &mut TestAppContext) {
     // The manager's writer answers from a tokio thread, which may wake a
     // GPUI task while the test scheduler steps; GPUI's test scheduler
-    // allows that only once parking is (gpui-pre-scheduler 0.3.14
+    // allows that only once parking is (`gpui_scheduler` 0.3.0
     // `test_scheduler.rs`, `assert_correct_thread`).
     cx.executor().allow_parking();
     let (a, b) = (AcctId::new_random(), AcctId::new_random());
@@ -3034,8 +3034,10 @@ fn a_shown_window_opens_where_it_was_and_an_automation_window_does_not(cx: &mut 
     };
 
     // An automation window.
+    let opening = cx.update(|cx| crate::open_main_window(cx, crate::WindowPresence::Background));
     let (window, workspace) = cx
-        .update(|cx| crate::open_main_window(cx, crate::WindowPresence::Background))
+        .foreground_executor()
+        .block_test(opening)
         .expect("a window");
     cx.run_until_parked();
     assert_eq!(
@@ -3058,8 +3060,10 @@ fn a_shown_window_opens_where_it_was_and_an_automation_window_does_not(cx: &mut 
     cx.run_until_parked();
 
     // A shown window.
+    let opening = cx.update(|cx| crate::open_main_window(cx, crate::WindowPresence::Shown));
     let (window, workspace) = cx
-        .update(|cx| crate::open_main_window(cx, crate::WindowPresence::Shown))
+        .foreground_executor()
+        .block_test(opening)
         .expect("a window");
     cx.run_until_parked();
     assert_eq!(

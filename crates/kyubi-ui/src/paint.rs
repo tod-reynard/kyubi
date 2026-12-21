@@ -17,11 +17,11 @@
 //!   mark (bug B56).
 //!
 //! What the paint-order check can see: GPUI's test platform gives the
-//! frame's quads (`Window::painted_quads`, gpui-pre 0.3.14 with
+//! frame's quads (`Window::painted_quads`, gpui 0.3.0 with
 //! `test-support`), each with its place in the drawing order, bounds and
 //! content mask, and nothing that says which element painted it. Glyphs
 //! and icons are sprites, which only `Window::rendered_scene` gives, under
-//! gpui-pre's `bench-support` feature; that feature brings `criterion`,
+//! gpui's `bench-support` feature; that feature brings `criterion`,
 //! `bench_metrics` and `hdrhistogram`, two of them new to the lockfile, so
 //! it is not used and text is not checked.
 //!

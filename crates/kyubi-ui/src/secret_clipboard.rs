@@ -5,12 +5,12 @@
 //! sensitive, and clearing it later if it is still there
 //! ([privacy-and-security.md, Clipboard](../../docs/privacy-and-security.md#clipboard)).
 //!
-//! GPUI's clipboard cannot carry the marking. gpui-pre-windows 0.3.14's
+//! GPUI's clipboard cannot carry the marking. `gpui_platform_windows` 0.3.0's
 //! `write_to_clipboard` puts `CF_UNICODETEXT` and its own two registered
 //! formats ("GPUI internal text hash", "GPUI internal metadata") and no
-//! other (`src/clipboard.rs`, read 2026-12-07; Q40). gpui-pre-macos 0.3.14
+//! other (`src/clipboard.rs`, read 2026-12-21; Q40). `gpui_platform_macos` 0.3.0
 //! writes `NSPasteboardTypeString` and its own `zed-text-hash` and
-//! `zed-metadata` types (`src/pasteboard.rs`), and gpui-pre-linux 0.3.14
+//! `zed-metadata` types (`src/pasteboard.rs`), and `gpui_platform_linux` 0.3.0
 //! offers a fixed list of text types on Wayland (`TEXT_MIME_TYPES` in
 //! `src/linux/wayland/clipboard.rs`) and on X11 (`src/linux/x11/clipboard.rs`),
 //! none of them a marker (all read 2026-12-13). So a secret never goes

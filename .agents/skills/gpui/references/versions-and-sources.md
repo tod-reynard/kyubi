@@ -23,27 +23,32 @@ others). What reaches crates.io varies:
 
 | Option | What it is | Notes (checked 2026-11-28) |
 |---|---|---|
-| crates.io `gpui` | Zed's own published crate | **Stale.** Latest is 0.2.2 (2025-10-22). It lacks AccessKit (`accesskit`, `.role()`, `Application::new_inaccessible`), `ListState::set_follow_mode` and `App::set_window_appearance`, and `gpui_platform` is not published at all. Do not build on it. <https://crates.io/api/v1/crates/gpui> |
+| crates.io `gpui` 0.3 line plus `gpui_platform`, `gpui_util`, `gpui_platform_*`, `gpui_renderer_*` | Zed's own releases from `zed-industries/gpui` since 0.3.0 (2026-12-09); `.cargo_vcs_info.json` names the commit (`531fd5d` for 0.3.0) | **Current** (checked 2026-12-21). `gpui` is trusted-published; the platform crates were uploaded by hand by a Zed team member. Only one release so far, cadence unknown; Zed itself depends on `zed-industries/gpui` by git revision. gpui-component 1.0.0 pins it exactly. `gpui_tokio` is not published (it stays in Zed's repository). <https://crates.io/api/v1/crates/gpui> |
+| crates.io `gpui` 0.2.2 | The previous release line | **Stale.** 0.2.2 (2025-10-22). It lacks AccessKit (`accesskit`, `.role()`, `Application::new_inaccessible`), `ListState::set_follow_mode` and `App::set_window_appearance`, and `gpui_platform` is not published at all. Do not build on it. <https://crates.io/api/v1/crates/gpui> |
 | Git dependency on `zed-industries/zed` | `gpui`, `gpui_platform`, optionally `gpui_tokio`, at a commit | Upstream and current. Zed's README tells users to depend on `gpui` plus `gpui_platform` and start with `gpui_platform::application().run(…)`, which only works as a git dependency. See the patches note below. <https://github.com/zed-industries/zed/blob/main/crates/gpui/README.md> |
-| `gpui-pre` 0.3.x plus `gpui-pre-platform`, `-macros`, `-util`, `-windows`, `-linux`, `-macos`, `-wgpu`, … | Weekly snapshot of Zed `main`; the crate description names the commit ("snapshot of zed@f126950" for 0.3.14) | Roughly weekly since 0.3.0. Published by a single crates.io account without trusted publishing. `[lib] name = "gpui"`, so code still says `use gpui::*`. gpui-component pins it exactly. <https://crates.io/api/v1/crates/gpui-pre> |
+| `gpui-pre` 0.3.x plus `gpui-pre-platform`, `-macros`, `-util`, `-windows`, `-linux`, `-macos`, `-wgpu`, … | Weekly snapshot of Zed `main`; the crate description names the commit ("snapshot of zed@f126950" for 0.3.14) | Roughly weekly from 0.3.0 to 0.3.16 (2026-12-07); none since the official 0.3.0 (checked 2026-12-21). gpui-kit's bump script edits it (macro facade paths, crate-relative `actions!` paths). Published by a single crates.io account without trusted publishing. `[lib] name = "gpui"`, so code still says `use gpui::*`. gpui-component up to 0.13.0 pinned it exactly. <https://crates.io/api/v1/crates/gpui-pre> |
 | `gpui-unofficial` 1.x plus `gpui-platform-gpui-unofficial`, … | Automated republish of each Zed release tag; the version mirrors the tag | States it is not affiliated with Zed. <https://github.com/gpui-archipelago/gpui-unofficial> |
 
 Other forks exist (`gpui-ce`, Longbridge's `gpui-fast`,
 `parallax-gpui`); avoid them without a specific reason.
 
 **Default:** when the project uses gpui-component, depend on exactly the
-`gpui-pre` version that gpui-component pins, through one alias:
+GPUI that gpui-component pins. From gpui-component 1.0.0 (2026-12-14)
+that is the official crate:
 
 ```toml
 [workspace.dependencies]
-gpui = { package = "gpui-pre", version = "=0.3.14" }
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14" }
-gpui-component = "=0.11.0"
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11"] }
+gpui-component = "=1.0.0"
 ```
 
-gpui-kit's own workspace uses the same alias
-(<https://github.com/longbridge/gpui-kit/blob/main/Cargo.toml>,
-<https://crates.io/api/v1/crates/gpui-component/0.11.0/dependencies>).
+gpui-component 1.x still depends on `gpui-pre-macros` 0.3.16 for one
+derive; that proc macro is the one `gpui-pre` crate left in such a
+graph. Up to gpui-component 0.13.0, the pin was a `gpui-pre` snapshot
+through an alias such as
+`gpui = { package = "gpui-pre", version = "=0.3.14" }`
+(<https://crates.io/api/v1/crates/gpui-component/1.0.0/dependencies>).
 
 ## Licences
 
@@ -115,28 +120,28 @@ are `crates/base/` and `crates/component/`. Files that exist only in the
 
 ## Upgrading the pin
 
-gpui-component pins one `gpui-pre` snapshot exactly, so the two move
-together. Supply-chain checks matter because `gpui-pre` is republished
-weekly by a single account without trusted publishing.
+gpui-component pins one GPUI exactly (a `gpui-pre` snapshot up to
+0.13.0, the official `gpui` from 1.0.0), so the two move together.
 
 1. **Find the new pair.** Read the new gpui-component version's
    dependencies
    (`https://crates.io/api/v1/crates/gpui-component/<version>/dependencies`)
-   and note its exact `gpui-pre` requirement. gpui-base must be the same
-   version as gpui-component.
-2. **Identify the snapshot.** The `gpui-pre` crate description names the
-   Zed commit (`https://crates.io/api/v1/crates/gpui-pre/<version>`).
-   Confirm the commit exists in `zed-industries/zed`. Before a public
-   release, compare the published source with Zed's at that commit, or
-   record a `cargo vet` audit.
-3. **Bump together, in one commit:** the `gpui` alias (`gpui-pre`),
-   `gpui-pre-platform`, `gpui-pre-macros` if used directly,
-   `gpui-pre-util` (needed by a vendored `gpui_tokio`), `gpui-component`
-   and `gpui-base`, each with `=`. If the project vendors `gpui_tokio`,
-   diff it against Zed's `crates/gpui_tokio/src/gpui_tokio.rs` at the
-   new commit and update it if it changed.
-4. **Check the graph:** `cargo tree -d` lists no `gpui-pre` duplicate
-   and no second `gpui`.
+   and note its exact `gpui` (or `gpui-pre`) requirement. gpui-base must
+   be the same version as gpui-component.
+2. **Identify the source.** An official `gpui` release names its
+   `zed-industries/gpui` commit in each crate's `.cargo_vcs_info.json`;
+   a `gpui-pre` snapshot names its Zed commit in the crate description.
+   Before a public release, compare the published source with the
+   repository at that commit, or record a `cargo vet` audit.
+3. **Bump together, in one commit:** `gpui`, `gpui_platform`,
+   `gpui_util` (needed by a vendored `gpui_tokio`), `gpui-component` and
+   `gpui-base`, each with `=` (on a snapshot, the `gpui-pre*` crates
+   instead). If the project vendors `gpui_tokio`, diff it against Zed's
+   `crates/gpui_tokio/src/gpui_tokio.rs` at the commit that published
+   the release and update it if it changed.
+4. **Check the graph:** `Cargo.lock` holds one GPUI: no second `gpui`
+   and no `gpui-pre` beside it (gpui-component 1.x's `gpui-pre-macros`
+   excepted).
 5. **Re-check the skill's gotchas against the new source**, in
    particular: `#[gpui::action]` still absent; `KeyBinding::new` still
    panics; `PENDING_INPUT_TIMEOUT` still 1 s and crate-private;

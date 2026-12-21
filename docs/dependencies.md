@@ -74,7 +74,7 @@ open to revision before code depends on it) or **open**.
   - [Lockfiles and pins](#lockfiles-and-pins)
   - [cargo-deny](#cargo-deny)
   - [The first lockfiles](#the-first-lockfiles)
-  - [gpui-pre snapshots: commit checks](#gpui-pre-snapshots-commit-checks)
+  - [GPUI releases: source checks](#gpui-releases-source-checks)
   - [Feature-unification audits](#feature-unification-audits)
   - [Bump cadence](#bump-cadence)
 - [How to check a version claim](#how-to-check-a-version-claim)
@@ -195,8 +195,8 @@ from the same install:
 | AWS-LC | `aws-lc-sys` 0.47.0, through `aws-lc-rs` 1.19.0 (the rustls provider; see [TLS](#tls-one-crypto-provider)) | C/C++ compiler, and NASM or prebuilt NASM objects. CMake is needed only for FIPS builds, which kyubi does not use | [aws-lc-rs Windows requirements](https://aws.github.io/aws-lc-rs/requirements/windows.html) (src; the page is not versioned) |
 | SQLite | `libsqlite3-sys` with `bundled`, in both workspaces ([SQLite](#sqlite-bundled)) | C compiler | inferred from the `bundled` feature compiling SQLite's amalgamation |
 | arti's `compression` | `tor-dirmgr/compression` | C compiler | [research/tor-privacy.md](research/tor-privacy.md#27-storage-windows-size) (R) |
-| Windows application manifest | `gpui-pre`'s default `windows-manifest` feature, which pulls `embed-resource` | resource compiler from the Windows SDK (inferred) | API for the feature; the requirement is inferred |
-| HLSL shaders | `gpui-pre-windows` 0.3.14's build script, in every profile since [D86](architecture.md#decision-records) (2026-12-14) | `fxc.exe` from the Windows SDK, found through `GPUI_FXC_PATH`, `PATH` or the SDK's registry key | API (`build.rs`, `find_fxc_compiler`); the hosted `windows-2025` runner has it (release-check's release builds) |
+| Windows application manifest | `gpui`'s default `windows-manifest` feature, which pulls `embed-resource` | resource compiler from the Windows SDK (inferred) | API for the feature; the requirement is inferred |
+| HLSL shaders | `gpui_renderer_d3d11` 0.3.0's build script, in every profile ([D137](architecture.md#decision-records)) | `fxc.exe` from the Windows SDK, found through `GPUI_FXC_PATH`, `PATH` or the SDK's registry key | API (`build.rs`, `find_fxc_compiler`); the hosted `windows-2025` runner has it (release-check's release builds) |
 
 **NASM** (**decided** by the user,
 [Q29](open-questions.md#for-the-user), 2026-11-29: NASM is installed and
@@ -209,15 +209,13 @@ enabled. That feature exists on both `aws-lc-sys` 0.47.0 and `aws-lc-rs`
 objects rebuilt from source.
 
 **Shaders built in, not read at run time**
-([D86](architecture.md#decision-records), proposed, 2026-12-14). The
-root `Cargo.toml` sets `debug-assertions = false` for `gpui-pre-windows`
-alone, under `dev` and `automation-opt`. With debug assertions, that
-crate skips its build-time shader compile and reads `src/shaders.hlsl`
-at run time from the build machine's cargo registry path, so a dev or
-automation binary built by CI could not open a window anywhere else. A
-named-package profile override reaches the package's build script too,
-so `build-override` is left alone. The price is that every Windows build
-runs `fxc.exe` and that crate loses its DXGI debug layer in dev builds.
+([D137](architecture.md#decision-records), 2026-12-21, superseding D86).
+`gpui_renderer_d3d11` 0.3.0 compiles its HLSL with `fxc.exe` in every
+profile, with `/Od /Zi` under debug assertions and `/O3` without, and
+embeds the result (`build.rs`, `compile_shaders`). A dev or automation
+binary built by CI therefore opens a window on any machine, and the root
+`Cargo.toml` no longer overrides the crate's profile. Every Windows
+build still runs `fxc.exe`.
 
 **Linker shadowing.** Git for Windows puts a GNU coreutils `link` on
 `PATH`. If it comes before MSVC's, `link.exe` resolves to the wrong
@@ -363,19 +361,22 @@ licence.
 
 ### kyubi-ui: GPUI and components
 
-**Proposed** by [D2](architecture.md#decision-records): one GPUI, from
-the `gpui-pre` snapshot that gpui-component pins exactly.
+**Decided** by [D137](architecture.md#decision-records) (2026-12-21,
+superseding D2): one GPUI, the official crates.io release that
+gpui-component pins exactly. Read from crates.io and the published
+sources on 2026-12-21.
 
 | Crate | Version | Released | Licence | MSRV | Used by | Features | Evidence |
 |---|---|---|---|---|---|---|---|
-| `gpui-pre`, renamed `gpui` | `=0.3.14` | 2026-11-23 | Apache-2.0 | not declared | `kyubi-ui`, `kyubi-feature-api`, `kyubi-feature-*` (its macros expand to literal `gpui::` paths), `gpui_tokio` | defaults: `font-kit`, `wayland`, `x11`, `windows-manifest`. Not `inspector`, `profiler`, `hot-reload`, `screen-capture`, `leak-detection` in release builds | API. Description: "snapshot of zed@f126950" |
-| `gpui-pre-platform` | `=0.3.14` | 2026-11-23 | Apache-2.0 | not declared | `kyubi` (calls `application()` at startup) | default `multithreaded`; add `font-kit` (macOS has no glyphs without it), `wayland`, `x11` | API; [research/gpui.md](research/gpui.md#2-platform-support-v) (R) |
-| `gpui-pre-windows`, `-linux`, `-macos`, `-wgpu` | `=0.3.14`, transitive | 2026-11-23 | Apache-2.0 | not declared | through `gpui-pre-platform`, per target | none | API (`gpui-pre-platform`'s target-specific dependencies; `-wgpu` is Linux-only and optional) |
-| `gpui-pre-util` | `=0.3.14` | 2026-11-23 | Apache-2.0 | not declared | `gpui_tokio`, renamed `gpui_util` (for `defer`); also transitive through `gpui-pre` | none | API. Description: "Zed's `gpui_util` crate (gpui-pre snapshot of zed@f126950)" |
-| `gpui-pre-macros`, `-sum-tree`, `-collections`, `-refineable`, `-scheduler`, `-shared-string`, `-http-client` | `=0.3.14`, transitive | 2026-11-23 | Apache-2.0 | not declared | through `gpui-pre` | none | API. `gpui-pre-http-client` 0.3.14 depends on `http`, `http-body`, `url`, `serde_urlencoded`, `serde`, `serde_json`, `bytes`, `futures`, `parking_lot`, `anyhow` and optionally `log` (API, read 2026-11-29). None of them is an HTTP client or transport, so it ships no client, consistent with GPUI's `NullHttpClient` default |
-| `accesskit` | `0.24.1` | 2026-06-12 | MIT OR Apache-2.0 | 1.85 | through `gpui-pre` (`^0.24.0`), and directly by `kyubi-ui` since 2026-12-05: the live-region announcer implements `Element::write_a11y_info`, which takes an `accesskit::Node`, and sets `live`, which `gpui` does not re-export | none | API. The workspace's requirement is the version the lockfile already held, so the lockfile gains no package |
-| `gpui-component` | `=0.11.0` | 2026-11-23 | Apache-2.0 | not declared | `kyubi-ui` only (D2) | none by default. Do not enable `gpui-fast`: it swaps in a second GPUI. `tree-sitter-*` and `syntect` stay off: kyubi highlights code with `syntect` directly (D136), since the crate's own highlighter is not public | API. Requires `gpui-pre =0.3.14` |
-| `gpui-base` | `=0.11.0` | 2026-11-23 | Apache-2.0 | not declared | `kyubi-ui` (the composer's `Input`, [ui-and-keyboard.md](ui-and-keyboard.md)) | none; not `gpui-fast` | API. Requires `gpui-pre =0.3.14` |
+| `gpui` | `=0.3.0` | 2026-12-09 | Apache-2.0 | not declared | `kyubi-ui`, `kyubi-feature-api`, `kyubi-feature-*` (its macros expand to literal `gpui::` paths), `gpui_tokio` | defaults: `font-kit`, `wayland`, `x11`, `windows-manifest`. Not `inspector`, `profiler`, `hot-reload`, `screen-capture`, `leak-detection` in release builds | API. From `zed-industries/gpui` commit `531fd5d` (`.cargo_vcs_info.json`); trusted publishing (`trustpub_data` names a workflow in `zed-industries/zed` at `d68056d`) |
+| `gpui_platform` | `=0.3.0` | 2026-12-09 | Apache-2.0 | not declared | `kyubi` (calls `application()` at startup) | default `multithreaded`; add `font-kit` (macOS has no glyphs without it), `wayland`, `x11` | API. Uploaded by hand by a Zed team member, no trusted publishing |
+| `gpui_platform_windows`, `_linux`, `_macos`, `_apple`, `gpui_renderer_wgpu`, `gpui_renderer_d3d11` | `=0.3.0`, transitive | 2026-12-09 | Apache-2.0 | not declared | through `gpui_platform`, per target | none | API (`gpui_platform`'s target-specific dependencies; `gpui_renderer_wgpu` is Linux-only and optional, on wgpu 31.0.1) |
+| `gpui_util` | `=0.3.0` | 2026-12-09 | Apache-2.0 | not declared | `gpui_tokio` (for `defer`); also transitive through `gpui` | none | API |
+| `gpui-macros`, `gpui_sum_tree`, `gpui_refineable`, `gpui_scheduler`, `gpui_shared_string`, `gpui_http_client` | `=0.3.0`, transitive | 2026-12-09 | Apache-2.0 | not declared | through `gpui` | none | API. `gpui_http_client` 0.3.0 depends on `http`, `http-body`, `url`, `serde_urlencoded`, `serde`, `serde_json`, `bytes`, `futures`, `parking_lot`, `anyhow` and `log` (API, read 2026-12-21). None of them is an HTTP client or transport, so it ships no client, consistent with GPUI's `NullHttpClient` default |
+| `gpui-pre-macros` | `=0.3.16`, transitive | 2026-12-07 | Apache-2.0 | not declared | through `gpui-component` and `gpui-base` 1.0.0, for `derive_inspector_reflection` | none | API. The one `gpui-pre` crate in the graph (D137); a proc macro that expands to `gpui::` paths, published by gpui-kit's maintainer without trusted publishing |
+| `accesskit` | `0.24.1` | 2026-06-12 | MIT OR Apache-2.0 | 1.85 | through `gpui` (`^0.24.0`), and directly by `kyubi-ui` since 2026-12-05: the live-region announcer implements `Element::write_a11y_info`, which takes an `accesskit::Node`, and sets `live`, which `gpui` does not re-export | none | API. The workspace's requirement is the version the lockfile already held, so the lockfile gains no package |
+| `gpui-component` | `=1.0.0` | 2026-12-14 | Apache-2.0 | not declared | `kyubi-ui` only (D137) | defaults only: its `gpui-pre` feature, which since 1.0.0 selects the official `gpui`. Do not enable `gpui-fast`: it swaps in a second GPUI. `tree-sitter-*` and `syntect` stay off: kyubi highlights code with `syntect` directly (D136), since the crate's own highlighter is not public | API. Requires `gpui =0.3.0`. 1.1.0 (2026-12-21) passes the seven-day cooldown on 2026-12-28 |
+| `gpui-base` | `=1.0.0` | 2026-12-14 | Apache-2.0 | not declared | `kyubi-ui` (the composer's `Input`, [ui-and-keyboard.md](ui-and-keyboard.md)) | defaults; not `gpui-fast` | API. Requires `gpui =0.3.0` |
 | `html5ever` | `0.39.0` | 2026-03-13 | MIT OR Apache-2.0 | 1.71.0 | `kyubi-ui` (the parser behind the rich-text sanitizer, EX-3 and EX-5, [verification.md §16](verification.md#16-rich-text-sanitizer)), chosen 2026-12-05 | defaults | API. Already in the lockfile through `ruma-html` 0.10.0, which `ruma` 0.18.0 pulls, so the lockfile gains no package. `kyubi-ui` builds its own tree in a flat arena (`kyubi_ui::html`) rather than using `ruma-html`'s reference-counted nodes, whose drop recurses once per level of nesting |
 | `syntect` | `5.3.0` | 2025-09-27 | MIT | not declared | `kyubi-ui` (syntax highlighting of a message's code blocks, D136, `kyubi_ui::syntax`), chosen 2026-12-21 | no defaults; `parsing`, `regex-fancy` (pure-Rust `fancy-regex` 0.16.2, no Oniguruma C library) | API (locked source; crates.io, read 2026-12-21). The pair `gpui-component` 0.11.0's optional `syntect` feature names, which stays off: its highlighter is crate-private. Brings `bincode` 1.3.3, which RustSec marks unmaintained (RUSTSEC-2025-0141); it only decodes the syntax dump compiled into the binary, so the advisory is ignored in `deny.toml` with that reason until 2027-06-01 (class *Act* of the [acceptance rule](#acceptance-rule)) |
 | `two-face` | `0.5.3+bat-0.27.0` | 2026-11-28 | MIT OR Apache-2.0 | 1.82.0 | `kyubi-ui`: bat's syntax collection for `syntect`, about two hundred languages, loaded once on first use (D136), chosen 2026-12-21 | no defaults; `syntect-fancy` | API (crates.io, read 2026-12-21) |
@@ -388,10 +389,9 @@ the `gpui-pre` snapshot that gpui-component pins exactly.
 | `wayland-protocols` | `0.32.13` | 2026-06-19 | MIT | 1.86 | `kyubi-ui`, Linux and FreeBSD: `ext-data-control-v1` | `client`, `staging`, both among `gpui-pre-linux`' own | API (crates.io, read 2026-12-13). Already in the lockfile through `gpui-pre-linux` |
 | `wayland-protocols-wlr` | `0.3.12` | 2026-03-31 | MIT | 1.71 | `kyubi-ui`, Linux and FreeBSD: `wlr-data-control-unstable-v1`, for compositors without the `ext` protocol | `client`, among `gpui-pre-linux`' own | API (crates.io, read 2026-12-13). Already in the lockfile through `gpui-pre-linux` |
 
-gpui-component 0.11.0 depends on `notify ^8.2.0` (API), while
-`kyubi-settings` uses notify 9.0.0. Both versions will be in the graph
-until gpui-component moves to 9. That is an accepted duplicate, listed
-as a `cargo-deny` skip with its reason.
+gpui-component 0.11.0 depended on `notify ^8.2.0` while `kyubi-settings`
+uses notify 9.0.0; with gpui-component 1.0.0 the lockfile holds notify
+9.0.0 alone (2026-12-21).
 
 ### Bundled fonts
 
@@ -415,23 +415,23 @@ licence as long as it is not sold by itself.
 Apache-2.0 crate as vendored, and no decision record chooses vendoring
 it. [D21](architecture.md#decision-records) (accepted, superseding D3)
 sets the terms: the copy in `crates/gpui_tokio` keeps its licence notice
-and records its origin. It is not published on crates.io or in the
-`gpui-pre` family
-([research/gpui.md](research/gpui.md#8-async-executors-tokio-v), R).
+and records its origin. It is not published on crates.io, and GPUI's own
+repository (`zed-industries/gpui`) does not hold it; it stays in Zed's
+(checked 2026-12-21).
 
 | Item | Value | Evidence |
 |---|---|---|
-| Source | `crates/gpui_tokio/` at Zed commit `f126950`, the commit `gpui-pre 0.3.14` names | src: [Cargo.toml at f126950](https://github.com/zed-industries/zed/blob/f126950/crates/gpui_tokio/Cargo.toml) |
-| Upstream licence | `license = "Apache-2.0"`; `LICENSE-APACHE` in the crate directory is a link to the repository's root `LICENSE-APACHE` | src |
+| Source | `crates/gpui_tokio/` at Zed commit `d68056d`, the commit whose release workflow published `gpui` 0.3.0 (D137). The file is byte for byte the one first vendored from `f126950`, the commit `gpui-pre` 0.3.14 named | src (raw file at both commits, compared 2026-12-21); API (`trustpub_data`) |
+| Upstream licence | `license = "Apache-2.0"`; `LICENSE-APACHE` in the crate directory is a link to the repository's root `LICENSE-APACHE`, identical to the copy in `crates/gpui_tokio` | src |
 | Upstream size | `src/gpui_tokio.rs`, 100 lines | src |
 | Upstream dependencies | `anyhow`, `gpui`, `gpui_util`, `tokio` with `rt-multi-thread` | src |
-| kyubi's mapping | `gpui` becomes `gpui-pre =0.3.14` (renamed `gpui`). `gpui_util` becomes `gpui-pre-util =0.3.14`, whose description is "Zed's `gpui_util` crate (gpui-pre snapshot of zed@f126950)". `anyhow` is 1.0.105 (2026-11-23, MIT OR Apache-2.0, MSRV 1.68). `tokio` is the workspace version | API |
-| Re-vendoring | Every `gpui-pre` bump re-copies the file from the new snapshot's commit, in the same commit as the bump (**proposed**) | |
+| kyubi's mapping | `gpui` and `gpui_util` are the crates.io releases at `=0.3.0`, under their own names. `anyhow` and `tokio` are the workspace versions | API |
+| Re-vendoring | Every GPUI bump compares the file with Zed's at the commit that published the release, and copies it again if it changed, in the same commit as the bump (**proposed**) | |
 
-Vendoring from the snapshot's own commit should make the copy match the
-GPUI it compiles against. It does: the first MSVC build on 2026-11-29
-compiled it against `gpui-pre 0.3.14` with only the renames
-([Q52](open-questions.md#settled-by-a-test-or-prototype)).
+The first MSVC build on 2026-11-29 compiled it against `gpui-pre 0.3.14`
+with only the renames
+([Q52](open-questions.md#settled-by-a-test-or-prototype)), and on
+2026-12-21 it type-checked against `gpui` 0.3.0 unchanged.
 
 ### kyubi-matrix: the Matrix stack
 
@@ -874,18 +874,18 @@ and
 - `kyubi-automation`'s compile guard stops any `--release --workspace`
   build.
 - The release job fails if `kyubi`'s release graph contains any of the
-  five crates or wiremock, or enables `gpui-pre`'s or
-  `gpui-pre-platform`'s `test-support` or matrix-sdk's `testing`. It
-  also searches the binary for a sentinel string.
+  five crates or wiremock, or enables `gpui`'s or `gpui_platform`'s
+  `test-support` or matrix-sdk's `testing`. It also searches the binary
+  for a sentinel string.
 - cargo-deny still checks these crates' dependencies. They are in the
   workspace graph, and a licence or advisory problem in a dev tool is
   still a problem.
 
-`test-support` exists on both GPUI crates in 0.3.14. On `gpui-pre` it
-enables `proptest`, `wayland`, `x11` and the test-support features of
-`collections` and `http_client`. On `gpui-pre-platform` it enables the
-same feature on `gpui` and on the macOS, Windows and wgpu platform
-crates (API, read 2026-11-29).
+`test-support` exists on both GPUI crates in 0.3.0. On `gpui` it enables
+`proptest`, `wayland`, `x11` and the test-support features of
+`bench_metrics` and `http_client`, among others. On `gpui_platform` it
+enables the same feature on `gpui` and on the macOS, Windows and wgpu
+platform crates (API, read 2026-12-21).
 
 Third-party crates, all API, read 2026-11-29:
 
@@ -1033,7 +1033,7 @@ fine because they are different processes.
 | Crate | Status on 2026-11-28 | Why rejected | Evidence |
 |---|---|---|---|
 | `gpui` (crates.io) | 0.2.2, 2025-10-22, Apache-2.0 | 13 months stale. No AccessKit, no `ListState::set_follow_mode`, no `App::set_window_appearance`. Its README's `gpui_platform` is not on crates.io. A second GPUI in the graph would also bring incompatible `App` and `Entity` types ([D2](architecture.md#decision-records)) | API; [research/gpui.md](research/gpui.md#11-the-official-gpui-crate-on-cratesio-is-stale-v) (R) |
-| `gpui-unofficial`, `gpui-fast`, `gpui-ce` | 1.30.2 (2026-11-25), and others | Any of them alongside `gpui-pre` is a second GPUI. `gpui-unofficial` is Option B under [Q4](open-questions.md#settled-by-a-test-or-prototype), not a co-dependency | API; [research/gpui.md](research/gpui.md) (R) |
+| `gpui-unofficial`, `gpui-fast`, `gpui-ce`, `gpui-pre` | 1.30.2 (2026-11-25), and others | Any of them alongside `gpui` is a second GPUI (D137); `gpui-pre-macros` alone is allowed. `gpui-unofficial` is Option B under [Q4](open-questions.md#settled-by-a-test-or-prototype), not a co-dependency | API; [research/gpui.md](research/gpui.md) (R) |
 | Zed's GPL crates (`workspace`, `ui`, `theme`, `settings`, `keymap_file`, `editor`, `markdown`, `picker`, `command_palette`, ...) as Cargo dependencies | GPL-3.0-or-later, git only | Not for their licence: [D21](architecture.md#decision-records) (2026-11-29) allows GPL-3.0-or-later code, and AGPL code such as Rivet's, with notices and a recorded origin. They are not on crates.io, they are coupled to Zed's application crates, and they need GPUI at Zed's commit rather than the `gpui-pre` snapshot ([D2](architecture.md#decision-records), [Q4](open-questions.md#settled-by-a-test-or-prototype)). Adapting their code into kyubi's crates is allowed under D21 | [research/gpui.md](research/gpui.md#13-licensing-v) (R); D21 |
 | `serde_yaml` | 0.9.34+deprecated, 2024-03-25 | Deprecated and archived by its author | API |
 | `serde_yml` | 0.0.13, 2026-05-27 | RUSTSEC-2025-0068 (unsound, unmaintained). Its `libyml` dependency has RUSTSEC-2025-0067. The final release is a deprecation shim | API; [research/config.md](research/config.md#3-crates-versions-from-the-cratesio-api) (R) |
@@ -1151,8 +1151,8 @@ The class is the first that matches:
 4. **Watch.** Medium or large and active or quiet, or audited and not
    stale. Accepted and recorded; read again at each bump, and a
    single-owner crate on a sensitive path gets kyubi's own audit before
-   a public release, as `gpui-pre` does
-   ([gpui-pre snapshots](#gpui-pre-snapshots-commit-checks)).
+   a public release, as `gpui-pre-macros` does
+   ([GPUI releases: source checks](#gpui-releases-source-checks)).
 5. **Review.** Everything else: a stale crate, or a small one that is
    not audited. A *direct* dependency here is a candidate for
    replacement by kyubi's own verified code when what kyubi uses of it
@@ -1228,10 +1228,9 @@ The replacement candidates and the audits this calls for are TODO items
 - Both `Cargo.lock` files are committed. CI builds with `--locked`.
 - Exact `=` pins, because the upstream graph requires them or because
   the crate moves weekly:
-  - `gpui-pre =0.3.14`, `gpui-pre-platform =0.3.14` and
-    `gpui-pre-util =0.3.14` (D2; gpui-component pins the same snapshot
-    exactly);
-  - `gpui-component =0.11.0`, `gpui-base =0.11.0`;
+  - `gpui =0.3.0`, `gpui_platform =0.3.0` and `gpui_util =0.3.0` (D137;
+    gpui-component pins the same release exactly);
+  - `gpui-component =1.0.0`, `gpui-base =1.0.0`;
   - `vstd =0.0.0-2026-11-22-0344` in both workspaces (**decided**, D1).
 - Every other dependency uses Cargo's default caret requirement at the
   version in the tables above. For 0.x crates (`matrix-sdk 0.20`,
@@ -1437,40 +1436,40 @@ Recorded on 2026-11-29 from the M0 workspace commit.
   arti) and RUSTSEC-2026-0459 (`libsqlite3-sys` 0.38.2, the D5 conflict)
   are ignored with reasons and expiry dates in `deny.toml`. The root
   graph has none.
-- **wasm-only crates.** gpui-kit-assets, under gpui-component, depends
-  on `gpui-pre-reqwest` 0.12.15 (an HTTP client, with rustls on ring)
-  only for `cfg(target_family = "wasm")`, which kyubi does not build.
-  Native builds embed its assets. It is in the lockfile and in
-  `cargo deny`'s all-target graph, so it is not banned.
+- **wasm-only crates.** gpui-kit-assets 0.11.0, under gpui-component,
+  depended on `gpui-pre-reqwest` 0.12.15 (an HTTP client, with rustls on
+  ring) only for `cfg(target_family = "wasm")`. gpui-kit-assets 1.0.0
+  depends on `gpui` alone, so since D137 (2026-12-21) the lockfile holds
+  no second HTTP client.
 
-### gpui-pre snapshots: commit checks
+### GPUI releases: source checks
 
-`gpui-pre` and its companion crates are published weekly by one
-crates.io account, without trusted publishing (`trustpub_data` was null
-when the research read the crates.io API,
-[research/gpui.md](research/gpui.md#12-three-ways-to-get-current-gpui-v),
-R). D2, a proposed record, calls for checking each snapshot against Zed
-before a public release
-([Q4](open-questions.md#settled-by-a-test-or-prototype)). The check, per
-bump:
+**Proposed.** Since D137 (2026-12-21) GPUI comes from Zed's own
+crates.io releases. `gpui` 0.3.0 was published through trusted
+publishing; its platform and renderer crates were uploaded by hand by a
+Zed team member, and every one carries `.cargo_vcs_info.json` naming the
+`zed-industries/gpui` commit (`531fd5d` for 0.3.0). Before a public
+release, and at each bump:
 
-1. Read the commit from the crate description, for example "gpui-pre
-   snapshot of zed@f126950" (API).
-2. Unpack every `gpui-pre*` tarball at the pinned version from the cargo
-   registry
-   ([How to check a version claim](#how-to-check-a-version-claim)) or
-   with `cargo vet inspect`.
-3. Check out Zed at that commit and diff each crate's `src/` against the
-   matching `crates/<name>/src/`. Expected differences are the rewritten
-   `Cargo.toml` and crate renames. Anything else in source files blocks
-   the bump.
-4. Record the result. With cargo-vet, that is `cargo vet certify` for
-   the version, with notes naming the Zed commit. Later bumps use
-   `cargo vet diff` between snapshot versions, together with step 3
-   against the new commit.
+1. Read the commit from `.cargo_vcs_info.json` in each `gpui*` tarball
+   (`cargo vet inspect`, or the registry source,
+   [How to check a version claim](#how-to-check-a-version-claim)).
+2. Diff each crate's `src/` against `crates/<name>/src/` of
+   `zed-industries/gpui` at that commit. Expected differences are the
+   normalised `Cargo.toml` alone.
+3. Record the result with `cargo vet certify`, with notes naming the
+   commit. Later bumps use `cargo vet diff` between releases.
 
-The same check applies to the vendored `gpui_tokio`: its file must equal
-Zed's at the snapshot commit, apart from the licence header.
+`gpui-pre-macros`, the one `gpui-pre` crate left (D137), is one person's
+upload without trusted publishing, and its macros carry gpui-kit's added
+path-rewriting module (`gpui_pre_facade_paths.rs`). It gets kyubi's own
+audit before a public release. The vendored `gpui_tokio` must equal
+Zed's file at the commit that published the release, apart from the
+licence header.
+
+The `gpui-pre` snapshots kyubi used until 2026-12-21 were checked the
+same way against the Zed commit each crate's description named; that
+line has had no release since 0.3.16 (2026-12-07).
 
 cargo-vet (0.10.3) also covers the other crates with one maintainer that
 sit on a sensitive path: `yaml-edit` (parses user files),
@@ -1499,7 +1498,7 @@ job.
 | rustls as matrix-sdk's defaults leave it ([D23](architecture.md#decision-records), [Q105](open-questions.md#for-the-user)) | `cargo tree -e features -i rustls`, root workspace only | no `prefer-post-quantum` feature node and no rustls feature matrix-sdk's default graph lacks. `tor/` is exempt: `kyubi-tor` uses rustls's defaults, which include `prefer-post-quantum`, for arti's connections to Tor relays, not to homeservers |
 | One moxcms | `cargo tree -i moxcms` | one version, the 0.8.x line image requires |
 | No HTTP client in `tor/` | `cargo tree -i reqwest` in `tor/` | not found |
-| One GPUI | `cargo tree -i gpui-pre` | one version, 0.3.14 |
+| One GPUI | `cargo tree -i gpui`; `cargo tree -i gpui-pre` | one `gpui`, 0.3.0; no `gpui-pre` (`gpui-pre-macros` alone is expected) |
 | No jsonschema resolvers | `cargo tree -e features -i jsonschema` | no `resolve-http`, `resolve-file` |
 | Duplicates | `cargo tree -d` | only the duplicates `deny.toml`'s skip list names; a new one is reviewed, then added or removed |
 
@@ -1509,8 +1508,8 @@ job.
 |---|---|---|
 | matrix-sdk family (and ruma with it) | A breaking minor every one to five months, about every three on average: 0.16.0 2025-12-04, 0.17.0 2026-05-08, 0.18.0 2026-06-02, 0.19.0 2026-09-16, 0.20.0 2026-11-25 (API) | Bump within a few weeks of each release, in one PR that moves every matrix-sdk crate, ruma and the ruma features together. Read the CHANGELOGs. Re-run the integration tests ([accounts-and-crypto.md](accounts-and-crypto.md)) and re-check the facts other documents cite at the old tag |
 | arti-client and `tor-*` | Monthly: 0.45.0 2026-08-03, 0.46.0 2026-09-02, 0.47.0 2026-10-01, 0.48.0 2026-11-04 (API). Releases carry RUSTSEC fixes, and an obsolete arti can stop working | Bump `tor/` every release, promptly. A security fix triggers a kyubi release, because users run the `kyubi-tor` binary kyubi ships |
-| gpui-pre | Weekly, Mondays: 0.3.11 2026-11-02 to 0.3.14 2026-11-23 (API) | Never on its own. Only when gpui-component publishes a release that pins a new snapshot, with gpui-component, gpui-base, every `gpui-pre*` crate and the vendored `gpui_tokio` in one commit, after the snapshot check above |
-| gpui-component, gpui-base | Weekly: 0.8.0 2026-10-19 to 0.11.0 2026-11-23 (API) | Monthly at most unless a fix is needed. Each bump includes the GPUI bump it implies |
+| gpui | One release of the new line so far: 0.3.0 2026-12-09 (API); before it, `gpui-pre` snapshots weekly until 0.3.16 2026-12-07 | Never on its own. Only when gpui-component publishes a release that pins a new one, with gpui-component, gpui-base, every `gpui*` crate and the vendored `gpui_tokio` checked in one commit, after the source check above |
+| gpui-component, gpui-base | Weekly: 0.8.0 2026-10-19 to 0.13.0 2026-12-07, then 1.0.0 2026-12-14 and 1.1.0 2026-12-21 (API) | Monthly at most unless a fix is needed. Each bump includes the GPUI bump it implies |
 | Verus, vstd | Weekly releases | Deliberate, as its own PR ([verification.md](verification.md#updating-verus)) |
 | Rust toolchain | Six-weekly stable | Only with a Verus release that moves (D1) |
 | Everything else | | Monthly `cargo update` within the declared requirements, reviewed as a lockfile diff. RustSec advisories are handled when they appear |
