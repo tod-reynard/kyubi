@@ -544,9 +544,9 @@ fn a_sender_line_draws_the_user_id_after_the_name_in_monospace(cx: &mut TestAppC
     }
 }
 
-/// How far a drawn box may stand from the text it holds: layout rounds each
-/// edge of a box to a whole pixel, so a width is off by up to one pixel and
-/// an offset by up to half of one.
+/// How far a drawn box's width may stand from the text it holds: layout
+/// rounds each edge of a box to a whole pixel. Baselines are not compared
+/// with it: they are compared exactly, as device pixel rows.
 const SNAP: f32 = 1.;
 
 /// Where the last frame drew `what` of row `key` in timeline panel `panel`.
@@ -560,93 +560,113 @@ fn head_part(
     cx.debug_bounds(selector)
 }
 
-/// The baseline of the one line of text in `what` of row `key`, as GPUI
-/// paints it: half the leading below the top of its box, then the ascent of
-/// `text`'s face and size. Read from where the text was laid out and the
-/// text system's metrics, not from the offsets the head computed.
-fn drawn_baseline(
-    cx: &mut VisualTestContext,
-    panel: u64,
-    key: u64,
-    what: &str,
-    text: super::super::head_line::HeadText,
-) -> f32 {
-    let bounds =
-        head_part(cx, panel, key, what).unwrap_or_else(|| panic!("row {key}'s {what} is drawn"));
-    cx.update(|window, cx| {
-        let (family, weight, size) = text.face();
-        let system = cx.text_system();
-        let id = system.resolve_font(&gpui::Font {
-            weight,
-            ..gpui::font(family)
-        });
-        let size = window.rem_size() * (size / 16.);
-        let ascent = f32::from(system.ascent(id, size));
-        let descent = f32::from(system.descent(id, size)).abs();
-        let height = f32::from(bounds.size.height);
-        f32::from(bounds.top()) + (height - ascent - descent) / 2. + ascent
-    })
+/// The device pixel row the last frame painted the baseline of `what` in
+/// row `key` on, as the test build records it from the laid-out line GPUI
+/// paints (`head_line::probes`).
+fn painted_row(panel: u64, key: u64, what: &str) -> f32 {
+    super::super::head_line::probes::row(&format!("row-{panel}-{key}-{what}"))
+        .unwrap_or_else(|| panic!("row {key}'s {what} is painted"))
 }
 
-/// D125, bug B82: the name, both halves of the user ID and the time of a
-/// row's head stand on one baseline, for a named sender and one without a
-/// display name, in a wide panel and a narrow one; and the time stands at
-/// the head's right edge, not after the ID.
+/// D125, bug B82: the name, both halves of the user ID, the time and a
+/// mark of a row's head have their baselines painted on one device pixel
+/// row, for a named sender and one without a display name, at scale
+/// factors 1, 1.25, 1.5 and 2, at four text sizes and in a wide panel and
+/// a narrow one. Rows are whole device pixels and compared exactly: a text
+/// one pixel off fails. The time and the marks after it stand at the
+/// head's right edge, after the sender line.
 #[gpui::test]
-fn a_row_head_stands_on_one_baseline_with_the_time_at_its_right_edge(cx: &mut TestAppContext) {
-    use super::super::head_line::HeadText;
+fn a_row_head_paints_one_baseline_row_with_the_time_at_its_right_edge(cx: &mut TestAppContext) {
     let mut named = sent_by(1, Some("Carol"), "@carol:example.org");
     named.time = Some(1_766_000_000_000);
+    named.edited = true;
     let mut alone = sent_by(2, None, "@rn0:example.org");
     alone.time = Some(1_766_000_000_000);
     let (_workspace, cx, panel) = shown(cx, vec![named, alone]);
-    let texts: [(u64, &[(&str, HeadText)]); 2] = [
+    let texts: [(u64, &[&str]); 2] = [
         (
             1,
-            &[
-                ("name", HeadText::Name),
-                ("user-id-local", HeadText::Id),
-                ("user-id-server", HeadText::Id),
-                ("time", HeadText::Time),
-            ],
+            &["name", "user-id-local", "user-id-server", "time", "edited"],
         ),
-        (
-            2,
-            &[
-                ("user-id-local", HeadText::IdAlone),
-                ("user-id-server", HeadText::IdAlone),
-                ("time", HeadText::Time),
-            ],
-        ),
+        (2, &["user-id-local", "user-id-server", "time"]),
     ];
-    for width in [1600., 640.] {
-        cx.simulate_resize(gpui::size(px(width), px(900.)));
-        draw(cx);
-        for (key, parts) in texts {
-            let lines: Vec<(&str, f32)> = parts
-                .iter()
-                .map(|(what, text)| (*what, drawn_baseline(cx, panel, key, what, *text)))
-                .collect();
-            let (_, first) = lines[0];
-            for (what, line) in &lines {
-                assert!(
-                    (line - first).abs() <= SNAP / 2.,
-                    "at {width} px, row {key}'s {what} stands on {line}, not {first}: {lines:?}"
-                );
+    for scale in [1., 1.25, 1.5, 2.] {
+        for rem in [16., 13., 18.5, 22.] {
+            for width in [1600., 640.] {
+                cx.simulate_scale_factor_change(scale);
+                cx.update(|window, _| window.set_rem_size(px(rem)));
+                cx.simulate_resize(gpui::size(px(width), px(900.)));
+                super::super::head_line::probes::clear();
+                draw(cx);
+                let case = format!("at scale {scale}, {rem} px a rem, {width} px wide");
+                for (key, parts) in texts {
+                    let rows: Vec<(&str, f32)> = parts
+                        .iter()
+                        .map(|what| (*what, painted_row(panel, key, what)))
+                        .collect();
+                    let (_, first) = rows[0];
+                    for (what, row) in &rows {
+                        assert!(
+                            row.total_cmp(&first).is_eq(),
+                            "{case}, row {key}'s {what} has its baseline on device row {row}, not {first}: {rows:?}"
+                        );
+                    }
+                    let head = head_part(cx, panel, key, "head").expect("the head is drawn");
+                    let marks = head_part(cx, panel, key, "marks").expect("the marks are drawn");
+                    let time = head_part(cx, panel, key, "time").expect("the time is drawn");
+                    let line =
+                        head_part(cx, panel, key, "sender").expect("the sender line is drawn");
+                    assert!(
+                        (f32::from(head.right()) - f32::from(marks.right())).abs() <= SNAP,
+                        "{case}, row {key}'s marks {marks:?} end at the head's edge {head:?}"
+                    );
+                    assert!(
+                        (f32::from(marks.left()) - f32::from(time.left())).abs() <= SNAP,
+                        "{case}, row {key}'s time {time:?} leads its marks {marks:?}"
+                    );
+                    assert!(
+                        time.left() > line.right(),
+                        "{case}, row {key}'s time {time:?} stands after the sender line {line:?}"
+                    );
+                }
             }
-            let head = head_part(cx, panel, key, "head").expect("the head is drawn");
-            let time = head_part(cx, panel, key, "time").expect("the time is drawn");
-            let line = head_part(cx, panel, key, "sender").expect("the sender line is drawn");
-            assert!(
-                (f32::from(head.right()) - f32::from(time.right())).abs() <= SNAP,
-                "at {width} px, row {key}'s time {time:?} ends at the head's edge {head:?}"
-            );
-            assert!(
-                time.left() > line.right(),
-                "at {width} px, row {key}'s time {time:?} stands after the sender line {line:?}"
-            );
         }
     }
+    cx.simulate_scale_factor_change(2.);
+    cx.update(|window, _| window.set_rem_size(px(16.)));
+}
+
+/// LT-23, LT-27, bug B84: a dock that yields to the centre's least width
+/// draws no frame, and the centre takes its width. One text unit more than
+/// the left dock and the centre's least width need, the dock is drawn; one
+/// less, it is not, and a row's head starts where the dock stood.
+#[gpui::test]
+fn a_yielded_dock_leaves_its_width_to_the_centre(cx: &mut TestAppContext) {
+    use kyubi_core::layout::{CENTRE_MIN_EM, Region};
+    let (workspace, cx, panel) = shown(cx, vec![message_row(1, false)]);
+    let left = cx.update(|_, cx| workspace.read(cx).layout.dock_size(Region::Left));
+    let em = 16.;
+    let units = u16::try_from(left + CENTRE_MIN_EM).expect("dock sizes are small");
+    let room = f32::from(units) * em;
+    cx.update(|window, _| window.set_rem_size(px(em)));
+    cx.simulate_resize(gpui::size(px(room + em), px(900.)));
+    draw(cx);
+    assert!(
+        cx.debug_bounds("region-left").is_some(),
+        "with room for it, the left dock is drawn"
+    );
+    cx.simulate_resize(gpui::size(px(room - em), px(900.)));
+    draw(cx);
+    assert!(
+        cx.debug_bounds("region-left").is_none(),
+        "a yielded left dock draws no frame"
+    );
+    let head = head_part(cx, panel, 1, "head").expect("the head is drawn");
+    let dock = f32::from(u16::try_from(left).expect("dock sizes are small")) * em;
+    assert!(
+        f32::from(head.left()) < dock,
+        "the centre takes the yielded dock's width: the head starts at {head:?}"
+    );
 }
 
 /// D125, bug B83, as a property over seeded draws of display names, user
@@ -692,7 +712,7 @@ fn a_user_id_is_cut_only_where_its_row_has_no_room_for_it(cx: &mut TestAppContex
     };
     let mut cut_somewhere = false;
     let mut whole_somewhere = false;
-    for width in [1800., 1300., 1000., 820., 700., 600.] {
+    for width in [1800., 1300., 1000., 820., 700., 600., 480., 400.] {
         cx.simulate_resize(gpui::size(px(width), px(1600.)));
         draw(cx);
         for ((name, local, host), key) in senders.iter().zip(1_u64..) {

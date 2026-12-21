@@ -3935,7 +3935,7 @@ code point, rather than `\u{..}` or punycode, because it is the notation
 Unicode's own charts use and needs no knowledge of a programming
 language to read.
 
-### D125. A timeline row's head stands on one baseline, with the time at its right edge (accepted)
+### D125. A timeline row's head stands on one baseline, with the time at its right edge (accepted; how the texts reach the baseline superseded by D126)
 
 The owner reported two bugs and asked for a change on 2026-12-20. This
 supersedes D123's widths for the sender line; the rest of D123 stands.
@@ -3974,3 +3974,42 @@ Reason: the owner's report and request. Exact order rather than flex
 weights because GPUI truncates as soon as a text is any fraction of a
 pixel too wide, and weights give the ID a small share of every
 shortfall.
+
+### D126. A row head's texts are painted on one device pixel row, placed after shaping (accepted)
+
+On 2026-12-21 the owner found D125's head still off: in CI screenshots
+the ID and the time stood one device pixel below the name (bug B82,
+reopened). D125 moved each text down by a margin worked out from the
+font's metrics; layout rounds margins to whole pixels, and GPUI paints a
+line's baseline from the line *as shaped*, whose ascent and descent are
+not the font's (DirectWrite counts the line gap into the descent; a
+fallback face for one glyph raises a whole line's ascent). This
+supersedes D125's way of reaching one baseline; the rest of D125 stands.
+
+- **One layout is not possible.** The owner asked for the name and the
+  ID as one text layout with styled runs. gpui-pre 0.3.14's `TextRun`
+  and `HighlightStyle` carry a face, weight and colour but no size, so
+  one layout cannot hold the 13-pixel name and the 10-pixel ID; drawing
+  both at one size would undo D123's look.
+- **Placed after shaping instead.** Every text of the head (the name,
+  both halves of the ID, the time and the marks) stands in a box at the
+  head's top, with no margin, and is drawn by `OnBaseline` (`kyubi-ui`'s
+  `workspace/head_line.rs`), which wraps GPUI's `StyledText`. The text
+  is laid out and cut as it would be alone; when it is placed, the
+  wrapper reads the shaped line's own ascent and descent and moves the
+  line so that the baseline GPUI paints falls on one device pixel row:
+  the head's top plus one baseline for every face, rounded to the device
+  pixel. Every text of a head therefore shares the row by construction,
+  at any scale factor or text size, whatever the platform's shaper
+  reports. The ID keeps its own box, so its tooltip (D124) and D125's
+  cutting order stand.
+- **Checked by device rows, with no tolerance.** A view test reads the
+  device row each text's baseline is painted on, from the laid-out line
+  GPUI paints, at scale factors 1, 1.25, 1.5 and 2 and four text sizes,
+  and requires one row; and an ink profile of CI screenshots measures
+  the drawn glyphs.
+
+Reason: the owner's report, which named the tolerance the earlier test
+allowed as what let the bug through. A wrapper rather than a
+hand-written text element because GPUI's own `StyledText` keeps
+truncation, escapes' tints and hit testing as they are.

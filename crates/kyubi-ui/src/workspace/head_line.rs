@@ -3,18 +3,31 @@
 
 //! The texts of a timeline row's head and the one baseline they share
 //! (D125). GPUI gives the layout engine no text baseline, so a flex row
-//! aligned by baseline lines up the bottoms of its items instead, and
-//! texts of different sizes or faces then sit at different heights. Each
-//! text here has the same line height, and is moved down by the distance
-//! between its own baseline and the lowest one, measured from the text
-//! system's metrics of its face and size.
+//! aligned by baseline lines up the bottoms of its items instead; and one
+//! text layout cannot hold the name and the smaller user ID, since a text
+//! run carries no size of its own (gpui-pre 0.3.14, `TextRun`).
+//!
+//! GPUI paints a line's baseline below the top of its box by half the
+//! line's leading and then the ascent, both of the line as the platform
+//! shaped it, which is not the font's metrics: `DirectWrite` counts the line
+//! gap into the descent, and a fallback face for one glyph raises the
+//! ascent of the whole line. So no offset worked out before layout lands
+//! every text on one pixel row. Instead every text of the head stands in a
+//! box at the head's top, and [`OnBaseline`] moves its line, once shaped,
+//! so that the baseline GPUI paints falls on one device pixel row, the
+//! same for every text: the head's top and [`HeadBaseline`] below it,
+//! rounded to the device pixel.
 //!
 //! EX-1 (floating-point pixel geometry): the arithmetic is over pixel
 //! lengths in floating point and decides nothing but where text is drawn.
 
-use gpui::{FontWeight, Pixels, TextSystem, font, px};
+use gpui::{
+    App, Bounds, Element, ElementId, FontWeight, GlobalElementId, InspectorElementId, LayoutId,
+    Pixels, Rems, StyledText, TextSystem, Window, font, point, px,
+};
 
 use crate::assets::{MONO, SANS};
+use crate::theme::scaled;
 
 /// The line height of every text in a row's head, in design pixels: the
 /// height a 13-pixel name needs (D125).
@@ -50,31 +63,20 @@ impl HeadText {
             Self::Mark => (SANS, FontWeight::NORMAL, 11.),
         }
     }
-
-    /// The text's place in [`HeadText::ALL`].
-    const fn index(self) -> usize {
-        match self {
-            Self::Name => 0,
-            Self::Id => 1,
-            Self::IdAlone => 2,
-            Self::Time => 3,
-            Self::Mark => 4,
-        }
-    }
 }
 
 /// How far below the top of its line box GPUI draws a line's baseline:
 /// half the line's leading, then the ascent. `descent` is the distance
-/// below the baseline, so not negative; the text system's font metrics
-/// give it negative, and the line it shapes positive, which is the one
-/// GPUI paints with (gpui-pre 0.3.14, `text_system/line.rs`).
+/// below the baseline, so not negative (gpui-pre 0.3.14,
+/// `text_system/line.rs`, which reads both from the shaped line).
 pub(crate) fn baseline(line: f32, ascent: f32, descent: f32) -> f32 {
     (line - ascent - descent) / 2. + ascent
 }
 
 /// The baseline of `text` below the top of its line box, in design
-/// pixels, as `system` draws it.
-pub(crate) fn baseline_of(system: &TextSystem, text: HeadText) -> f32 {
+/// pixels, from the font's metrics: where the head's baseline is put, not
+/// where any line is drawn.
+fn baseline_of(system: &TextSystem, text: HeadText) -> f32 {
     let (family, weight, size) = text.face();
     let id = system.resolve_font(&gpui::Font {
         weight,
@@ -89,21 +91,183 @@ pub(crate) fn baseline_of(system: &TextSystem, text: HeadText) -> f32 {
     )
 }
 
-/// How far each text of a row's head is moved down, in design pixels, so
-/// that all share the lowest baseline (D125).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct HeadBaselines([f32; 5]);
+/// The baseline every text of a row's head stands on, below the head's
+/// top: the lowest of the faces' own, so that no text is drawn above its
+/// box (D125).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct HeadBaseline(f32);
 
-impl HeadBaselines {
-    /// The offsets for the faces `system` holds.
+impl Default for HeadBaseline {
+    fn default() -> Self {
+        Self(LINE * 0.75)
+    }
+}
+
+impl HeadBaseline {
+    /// The baseline for the faces `system` holds.
     pub(crate) fn measure(system: &TextSystem) -> Self {
-        let at = HeadText::ALL.map(|text| baseline_of(system, text));
-        let lowest = at.iter().copied().fold(0., f32::max);
-        Self(at.map(|b| lowest - b))
+        Self(
+            HeadText::ALL
+                .map(|text| baseline_of(system, text))
+                .into_iter()
+                .fold(0., f32::max),
+        )
     }
 
-    /// How far `text` is moved down, in design pixels.
-    pub(crate) const fn offset(self, text: HeadText) -> f32 {
-        self.0[text.index()]
+    /// The baseline below the head's top, scaled with the window's text.
+    pub(crate) const fn below_top(self) -> Rems {
+        scaled(self.0)
+    }
+}
+
+/// A one-line text whose baseline GPUI paints at `baseline` below the top
+/// of its box, rounded to the device pixel: the line is laid out and cut
+/// as the text alone would be, and moved only when it is painted.
+pub(crate) struct OnBaseline {
+    text: StyledText,
+    baseline: Rems,
+    /// The name the test build records the painted baseline under.
+    #[cfg(test)]
+    probe: Option<String>,
+}
+
+/// `text` with its baseline at `baseline` below the top of its box. `probe`
+/// names it for the tests, which read the device row its baseline is
+/// painted on; other builds drop it.
+pub(crate) fn on_baseline(
+    text: StyledText,
+    baseline: Rems,
+    #[cfg_attr(not(test), expect(unused_variables, reason = "only tests read probes"))]
+    probe: impl FnOnce() -> String,
+) -> OnBaseline {
+    OnBaseline {
+        text,
+        baseline,
+        #[cfg(test)]
+        probe: Some(probe()),
+    }
+}
+
+impl OnBaseline {
+    /// Where GPUI draws the baseline of the laid-out line below the top it
+    /// is painted from, as `text_system/line.rs` does: from the shaped
+    /// line's own ascent and descent. `None` before layout or for no line.
+    fn drawn_baseline(&self) -> Option<Pixels> {
+        let layout = self.text.layout();
+        let line = layout.line_layouts().into_iter().next()?;
+        let shaped = &line.unwrapped_layout;
+        let line_height = layout.line_height();
+        Some((line_height - shaped.ascent - shaped.descent) / 2. + shaped.ascent)
+    }
+}
+
+/// The device row GPUI paints a glyph whose baseline is at `y` on: it
+/// rounds half toward zero (gpui-pre 0.3.14, `Window::paint_glyph`).
+#[cfg(test)]
+pub(crate) fn device_row(y: Pixels, scale_factor: f32) -> f32 {
+    let at = f32::from(y) * scale_factor;
+    (at.abs() - 0.5).ceil().copysign(at)
+}
+
+impl Element for OnBaseline {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        self.text.request_layout(id, inspector_id, window, cx)
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        let moved = self.drawn_baseline().map_or(bounds, |drawn| {
+            let scale = window.scale_factor();
+            let wanted = bounds.origin.y + self.baseline.to_pixels(window.rem_size());
+            // The device row the baseline is to fall on, back in logical
+            // pixels; the line's top is moved so its own baseline lands
+            // there, whatever its ascent.
+            let row = px((f32::from(wanted) * scale).round() / scale);
+            Bounds {
+                origin: point(bounds.origin.x, row - drawn),
+                size: bounds.size,
+            }
+        });
+        self.text
+            .prepaint(id, inspector_id, moved, request_layout, window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        #[cfg(test)]
+        if let (Some(probe), Some(drawn)) = (&self.probe, self.drawn_baseline()) {
+            let top = self.text.layout().bounds().origin.y;
+            let row = device_row(top + drawn, window.scale_factor());
+            probes::record(probe, row);
+        }
+        self.text.paint(
+            id,
+            inspector_id,
+            bounds,
+            request_layout,
+            prepaint,
+            window,
+            cx,
+        );
+    }
+}
+
+/// The device rows the last frames painted each probed baseline on, for
+/// the tests: read from the laid-out line GPUI paints, not from the row
+/// [`OnBaseline`] asked for.
+#[cfg(test)]
+pub(crate) mod probes {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    thread_local! {
+        static ROWS: RefCell<HashMap<String, f32>> = RefCell::new(HashMap::new());
+    }
+
+    /// Records the device row `probe`'s baseline was painted on.
+    pub(crate) fn record(probe: &str, row: f32) {
+        ROWS.with(|rows| rows.borrow_mut().insert(probe.to_owned(), row));
+    }
+
+    /// The device row `probe`'s baseline was last painted on.
+    pub(crate) fn row(probe: &str) -> Option<f32> {
+        ROWS.with(|rows| rows.borrow().get(probe).copied())
+    }
+
+    /// Forgets every recorded row, before a frame is drawn afresh.
+    pub(crate) fn clear() {
+        ROWS.with(|rows| rows.borrow_mut().clear());
     }
 }
