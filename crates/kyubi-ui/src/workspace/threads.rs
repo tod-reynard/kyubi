@@ -2398,8 +2398,14 @@ impl Workspace {
             label,
             select: Box::new(actions::SelectRow { row: r.key.0 }),
         };
-        self.row_frame(frame, vec![div().child(text).into_any_element()])
-            .into_any_element()
+        // A message's formatted body is drawn as the timeline draws it, read
+        // only (D136).
+        let body = if matches!(r.content, RowContent::Message { .. }) {
+            self.render_read_only_body(p, (account, room), r, text, cx)
+        } else {
+            div().child(text).into_any_element()
+        };
+        self.row_frame(frame, vec![body]).into_any_element()
     }
 
     /// Draws a thread list: its room's badge, its filter and paging, and one

@@ -29,9 +29,11 @@ use kyubi_core::invite::{self, InviteAction, InviteInput, PendingInvites};
 use kyubi_core::key_verification::{self, FlowAction, Party, RequestPermit};
 use kyubi_core::send::SendPermit;
 use kyubi_core::timeline::{DiffKind, refills_first_screen};
+use matrix_sdk::config::RequestConfig;
 use matrix_sdk::encryption::identities::RequestVerificationError;
 use matrix_sdk::encryption::verification::{SasVerification, VerificationRequest};
 use matrix_sdk::event_handler::EventHandlerHandle;
+use matrix_sdk::ruma::api::client::room::get_room_event;
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
 use matrix_sdk::ruma::events::room::message::{
     MessageType, OriginalSyncRoomMessageEvent, RoomMessageEventContent,
@@ -135,6 +137,21 @@ pub enum Command {
         room: RoomKey,
         /// Answered when the page is loaded or the request failed.
         done: oneshot::Sender<PageAnswer>,
+    },
+    /// Ask the account's homeserver for a row's event as it was sent
+    /// (`GET /rooms/{roomId}/event/{eventId}`, egress row 1), on a task of
+    /// its own, so the commands after it are not held up. For an encrypted
+    /// event that is the `m.room.encrypted` event the account decrypted,
+    /// which the SDK does not keep once it has decrypted it: the source
+    /// panel shows it beside the decrypted event (D136). The UI names the
+    /// row, never the event; the room's timeline must be open.
+    FetchSentEvent {
+        /// The room.
+        room: RoomKey,
+        /// The row.
+        row: RowKey,
+        /// Answered with the event, or why there is none.
+        done: oneshot::Sender<SentEvent>,
     },
     /// Send a plain-text message through the room's timeline and send
     /// queue, under the send-as check (`super::send_as`). The reply comes
@@ -781,6 +798,20 @@ pub enum AccountEvent {
         /// The status.
         status: &'static str,
     },
+}
+
+/// What [`Command::FetchSentEvent`] found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SentEvent {
+    /// The event's JSON, as the homeserver holds it.
+    Fetched(Arc<str>),
+    /// The room's timeline is not open.
+    NotOpen,
+    /// The row is not in the open timeline, or is no event the server
+    /// holds yet (a local echo).
+    NoSuchRow,
+    /// The homeserver did not answer with the event.
+    Failed,
 }
 
 /// Why a send failed.
@@ -1753,6 +1784,9 @@ async fn serve(mut actor: Actor) {
                 actor.close_timeline(room).await;
             }
             Command::Paginate { room, done } => actor.paginate(room, done),
+            Command::FetchSentEvent { room, row, done } => {
+                actor.fetch_sent_event(room, row, done);
+            }
             Command::SendText {
                 send_as,
                 room,
@@ -3007,6 +3041,64 @@ impl Actor {
             }
             .in_current_span(),
         );
+    }
+
+    /// [`Command::FetchSentEvent`]: finds the row's event in the room's open
+    /// timeline and asks the homeserver for it, on a task of its own that
+    /// the actor keeps, so a `Stop` ends it before it is answered. The
+    /// request is retried as briefly as the client's own discovery is
+    /// (`RequestConfig::short_retry`): the client's default retries a
+    /// failing server for up to 15 minutes, all of it with the account
+    /// busy, for a panel that may be closed by then.
+    fn fetch_sent_event(&mut self, room: RoomKey, row: RowKey, done: oneshot::Sender<SentEvent>) {
+        let Some(open) = self.timelines.get(&room) else {
+            tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "fetch_sent_event");
+            let _answered = done.send(SentEvent::NotOpen);
+            return;
+        };
+        let timeline = Arc::clone(&open.timeline);
+        let generation = open.generation;
+        let keys = self.keys.clone();
+        let client = self.client.clone();
+        let busy = self.busy.raise();
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
+            async move {
+                let event_id = timeline
+                    .items()
+                    .await
+                    .iter()
+                    .find(|i| keys.row(room, generation, &i.unique_id().0) == row)
+                    .and_then(|i| {
+                        i.as_event()
+                            .and_then(|e| e.event_id().map(ToOwned::to_owned))
+                    });
+                let answer = match event_id {
+                    None => SentEvent::NoSuchRow,
+                    Some(event_id) => {
+                        let request = get_room_event::v3::Request::new(
+                            timeline.room().room_id().to_owned(),
+                            event_id,
+                        );
+                        let sent = client
+                            .send(request)
+                            .with_request_config(RequestConfig::short_retry());
+                        if let Ok(response) = sent.await {
+                            SentEvent::Fetched(Arc::from(response.event.json().get()))
+                        } else {
+                            tracing::warn!(
+                                name: log_events::ACCOUNT_COMMAND_FAILED,
+                                command = "fetch_sent_event"
+                            );
+                            SentEvent::Failed
+                        }
+                    }
+                };
+                drop(busy);
+                let _answered = done.send(answer);
+            }
+            .in_current_span(),
+        ));
     }
 
     /// Sends a message under `permit`, which names the room: one of the

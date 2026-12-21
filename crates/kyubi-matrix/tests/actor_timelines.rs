@@ -616,3 +616,111 @@ async fn a_rebuilt_timeline_reads_the_store_and_asks_the_homeserver_nothing() {
     );
     account.stop().await;
 }
+
+/// D136: `Command::FetchSentEvent` asks the account's homeserver for the
+/// event of the row it names, in the open timeline's room, and answers
+/// with the server's JSON; a room whose timeline is not open, or a row the
+/// timeline does not hold, is answered at once and asks nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_row_s_sent_event_is_asked_of_the_homeserver() {
+    use kyubi_matrix::account::actor::SentEvent;
+    use kyubi_matrix::account::rows::RowKey;
+    use matrix_sdk::test_utils::wiremock::Mock;
+    use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
+
+    let mut account = Account::start("sent", 30, 20).await;
+    let sent = json!({
+        "type": "m.room.encrypted",
+        "event_id": "$m30:hs.test",
+        "room_id": ROOM,
+        "sender": SENDER,
+        "origin_server_ts": 1_030,
+        "content": { "algorithm": "m.megolm.v1.aes-sha2", "ciphertext": "AAAA" },
+    });
+    Mock::given(method("GET"))
+        .and(path_regex(r"/rooms/[^/]+/event/[^/]+$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&sent))
+        .mount(account.server.server())
+        .await;
+    let fetch = |account: &Account, room: RoomKey, row: RowKey| {
+        let (done, answer) = oneshot::channel();
+        account.command(Command::FetchSentEvent { room, row, done });
+        answer
+    };
+
+    // Before the timeline is open.
+    let answer = fetch(&account, account.room, RowKey(1));
+    assert_eq!(account.answer(answer).await, SentEvent::NotOpen);
+
+    account.open(TimelineClaims::none()).await;
+    account.settle().await;
+    let row = account
+        .rows
+        .iter()
+        .find(|r| number(r) == Some(30))
+        .map(|r| r.key)
+        .expect("the newest message has a row");
+    let answer = fetch(&account, account.room, row);
+    let SentEvent::Fetched(json) = account.answer(answer).await else {
+        panic!("the homeserver's event");
+    };
+    assert_eq!(
+        serde_json::from_str::<Value>(&json).expect("JSON"),
+        sent,
+        "the answer is the server's JSON as it came"
+    );
+    let asked: Vec<String> = account
+        .server
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.url.path().contains("/event/"))
+        .map(|r| percent_decode(r.url.path()))
+        .collect();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(
+        asked
+            .iter()
+            .all(|p| p.ends_with(&format!("/rooms/{ROOM}/event/$m30:hs.test"))),
+        "the request names the row's own room and event: {asked:?}"
+    );
+
+    // A row the timeline does not hold asks nothing.
+    let answer = fetch(&account, account.room, RowKey(u64::MAX));
+    assert_eq!(account.answer(answer).await, SentEvent::NoSuchRow);
+    let after = account
+        .server
+        .server()
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.url.path().contains("/event/"))
+        .count();
+    assert_eq!(after, 1);
+    account.stop().await;
+}
+
+/// `path` with its `%XX` escapes decoded, for the ASCII the test's IDs
+/// hold.
+fn percent_decode(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while let Some(&b) = bytes.get(at) {
+        let hex = bytes
+            .get(at + 1..at + 3)
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        if let (b'%', Some(decoded)) = (b, hex) {
+            out.push(decoded);
+            at += 3;
+        } else {
+            out.push(b);
+            at += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}

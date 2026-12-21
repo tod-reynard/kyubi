@@ -1428,7 +1428,16 @@ holds it. It reaches every row the selection rests on: messages,
 undecryptable events and, since 2026-12-04, the rows a module's renderer
 or the fallback draws, which the core's `selectable` (KS-35) admits
 under [D55](architecture.md#decision-records). A row the fallback hides
-is not there to select.
+is not there to select. Since 2026-12-21
+([D136](architecture.md#decision-records)) the JSON is drawn in the
+monospace face and highlighted (keys, strings, constants, punctuation),
+and for an encrypted row the original JSON is headed "Decrypted event"
+and followed by the `m.room.encrypted` event as the homeserver holds it,
+which opening the panel asks the account's homeserver for
+(`Command::FetchSentEvent`, `GET /rooms/{roomId}/event/{eventId}`):
+matrix-sdk keeps no ciphertext once it has decrypted an event. Until the
+answer is in, or when there is none, the panel says so in that place.
+`g c` copies what the panel shows, each part under its heading.
 
 ## Limits of the module path
 

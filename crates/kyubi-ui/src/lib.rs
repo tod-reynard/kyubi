@@ -41,6 +41,7 @@ pub mod secret_clipboard;
 pub mod settings;
 pub mod settings_editor;
 pub mod snapshot;
+pub mod syntax;
 pub mod theme;
 pub mod views;
 pub mod which_key;

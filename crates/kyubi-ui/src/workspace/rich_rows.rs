@@ -64,6 +64,7 @@ use super::navigator_view::tip;
 use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::snapshot::RichSnap;
+use crate::syntax::{self, Syntax};
 use crate::theme::Tokens;
 
 /// The rich-text actions: core timeline actions.
@@ -121,6 +122,9 @@ enum BlockKind {
     Quote,
     Code,
     Rule,
+    /// Small text: a block all of whose text is a superscript or a
+    /// subscript, as a `-# ` line is sent (D136).
+    Small,
 }
 
 /// The corner radius of a pill.
@@ -145,6 +149,8 @@ struct Inline {
     link: bool,
     mention: bool,
     spoiler: bool,
+    /// Inside a superscript or a subscript.
+    small: bool,
     colour: Option<Rgb>,
 }
 
@@ -160,6 +166,11 @@ struct Block {
     pills: Vec<Range<usize>>,
     /// The stretches of the text inside a spoiler.
     spoilers: Vec<Range<usize>>,
+    /// A code block's language, from the class of the `code` inside it.
+    language: Option<String>,
+    /// A code block's highlighting, when its language is one the
+    /// highlighter knows (D136).
+    syntax: Vec<(Range<usize>, Syntax)>,
 }
 
 impl Block {
@@ -172,7 +183,67 @@ impl Block {
             links: Vec::new(),
             pills: Vec::new(),
             spoilers: Vec::new(),
+            language: None,
+            syntax: Vec::new(),
         }
+    }
+
+    /// Drops the white space at the end of the block, as HTML lays it out
+    /// (D136): the spaces and line breaks that end a block of text, and
+    /// the line breaks that end a code block, whose spaces are its own.
+    /// Every stretch is cut to what is left.
+    fn trim_end(&mut self) {
+        let kept = if self.kind == BlockKind::Code {
+            self.text.trim_end_matches('\n').len()
+        } else {
+            self.text.trim_end_matches([' ', '\n']).len()
+        };
+        if kept == self.text.len() {
+            return;
+        }
+        // A space or a line break is one byte, so this is a boundary.
+        self.text.truncate(kept);
+        let cut = |r: &Range<usize>| {
+            let end = r.end.min(kept);
+            r.start.min(end)..end
+        };
+        self.styles = std::mem::take(&mut self.styles)
+            .into_iter()
+            .map(|(r, s)| (cut(&r), s))
+            .filter(|(r, _)| !r.is_empty())
+            .collect();
+        self.links = std::mem::take(&mut self.links)
+            .into_iter()
+            .map(|(r, place)| (cut(&r), place))
+            .filter(|(r, _)| !r.is_empty())
+            .collect();
+        for stretches in [&mut self.pills, &mut self.spoilers] {
+            *stretches = std::mem::take(stretches)
+                .iter()
+                .map(cut)
+                .filter(|r| !r.is_empty())
+                .collect();
+        }
+    }
+
+    /// Whether every stretch of the block's text that is not white space
+    /// is a superscript or a subscript: a line of small text.
+    fn all_small(&self) -> bool {
+        let mut seen = false;
+        for (range, inline) in &self.styles {
+            let blank = self
+                .text
+                .get(range.clone())
+                .is_none_or(|t| t.trim().is_empty());
+            if blank {
+                continue;
+            }
+            if !inline.small {
+                return false;
+            }
+            seen = true;
+        }
+        seen
     }
 
     /// Appends the text at `range` to `out`, without the pills' padding.
@@ -272,40 +343,32 @@ pub(super) fn spoiler_free(html: Option<&str>, body: &str) -> String {
     }
 }
 
-/// Whether a row's media caption may hold a spoiler. A caption is never
-/// parsed, so such a row shows [`SPOILER_PENDING_TEXT`] in place of its
-/// `body`, the caption in the clear, wherever its text is shown, as a
-/// text message does before its parse is in.
-fn caption_spoiler(source: Option<&RowSource>) -> bool {
-    source
-        .and_then(|s| s.caption_html.as_deref())
-        .is_some_and(may_hold_spoiler)
+/// The HTML a row's rich text is drawn from (D136): its `formatted_body`,
+/// or a media message's formatted caption, whose `body` is the caption in
+/// plain text.
+pub(super) fn rich_html(source: &RowSource) -> Option<&Arc<str>> {
+    source.html.as_ref().or(source.caption_html.as_ref())
 }
 
-/// A message's `body` for a view that draws no rich text (the event
-/// panel, a thread panel, the pinned list), which cannot mask a spoiler:
-/// [`spoiler_free`] over the row's formatted body, and the placeholder
-/// for a media caption that may hold one.
+/// A message's text where a view cannot reveal a spoiler (the labels and
+/// snapshots of the event panel, a thread panel and the pinned list, which
+/// draw its rich text read-only): [`spoiler_free`] over the HTML its rich
+/// text is drawn from, its formatted body or its formatted caption.
 pub(super) fn plain_body(row: &TimelineRow, body: &str) -> String {
-    let source = row.source.as_deref();
-    if caption_spoiler(source) {
-        return SPOILER_PENDING_TEXT.to_owned();
-    }
-    spoiler_free(source.and_then(|s| s.html.as_deref()), body)
+    spoiler_free(
+        row.source.as_deref().and_then(rich_html).map(|h| &**h),
+        body,
+    )
 }
 
-/// A row's text with its spoilers masked: the placeholder for a media
-/// caption that may hold a spoiler, and otherwise [`masked`] over its
-/// formatted body.
+/// A row's text with its spoilers masked: [`masked`] over the HTML its
+/// rich text is drawn from, its formatted body or its formatted caption.
 fn masked_row(
     source: Option<&RowSource>,
     body: &str,
     parsed: impl FnOnce(&Arc<str>) -> Option<Slot>,
 ) -> String {
-    if caption_spoiler(source) {
-        return SPOILER_PENDING_TEXT.to_owned();
-    }
-    masked(source.and_then(|s| s.html.as_ref()), body, parsed)
+    masked(source.and_then(rich_html), body, parsed)
 }
 
 /// A message's text with its spoilers masked: `body` when `html`, its
@@ -335,10 +398,9 @@ impl Workspace {
     /// spoilers the panel has not revealed, never shows `body`, which
     /// holds the spoiler's text in the clear: once parsed it shows the
     /// parsed text with each spoiler masked, and before that, or when the
-    /// sanitizer kept nothing, [`SPOILER_PENDING_TEXT`]. A media message
-    /// whose formatted caption may hold a spoiler shows the placeholder
-    /// too, since its caption is never parsed. Every other message shows
-    /// `body`.
+    /// sanitizer kept nothing, [`SPOILER_PENDING_TEXT`]. A media message's
+    /// formatted caption is read the same way (D136). Every other message
+    /// shows `body`.
     pub(super) fn shown_body(&self, p: u64, row: &TimelineRow, body: &str) -> String {
         let revealed = self
             .timeline_ui
@@ -490,13 +552,37 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
         quote + stack.iter().filter(|o| matches!(o, Open::List(_))).count()
     };
     let finish = |current: &mut Block, blocks: &mut Vec<Block>, kind: BlockKind, indent: usize| {
-        let done = std::mem::replace(current, Block::new(kind, indent));
-        if !done.text.is_empty() || done.kind == BlockKind::Rule {
+        let mut done = std::mem::replace(current, Block::new(kind, indent));
+        done.trim_end();
+        if done.kind == BlockKind::Rule {
+            blocks.push(done);
+        } else if !done.text.trim().is_empty() {
+            if done.kind == BlockKind::Text && done.all_small() {
+                done.kind = BlockKind::Small;
+            }
+            if done.kind == BlockKind::Code
+                && let Some(language) = &done.language
+            {
+                done.syntax = syntax::highlight(language, &done.text);
+            }
             blocks.push(done);
         }
     };
+    // Text is pushed as HTML lays it out (D136): outside code, a space that
+    // would open a line, or follow a space, is not drawn.
     let push_text =
         |current: &mut Block, marker: &mut Option<String>, text: &str, inline: Inline| {
+            let keep = inline.code || current.kind == BlockKind::Code;
+            let opens_line =
+                marker.is_some() || current.text.is_empty() || current.text.ends_with([' ', '\n']);
+            let text = if !keep && opens_line {
+                text.trim_start_matches(' ')
+            } else {
+                text
+            };
+            if text.is_empty() {
+                return;
+            }
             if let Some(m) = marker.take() {
                 current.text.push_str(&m);
             }
@@ -584,7 +670,13 @@ fn prepare_tokens(input: &[HtmlToken], rich: &[RichToken], shortened: bool) -> P
                     Kind::Italic => inline.italic = true,
                     Kind::Underline => inline.underline = true,
                     Kind::Strike => inline.strike = true,
-                    Kind::Code { .. } => inline.code = true,
+                    Kind::Code { language } => {
+                        inline.code = true;
+                        if code && current.language.is_none() {
+                            current.language.clone_from(language);
+                        }
+                    }
+                    Kind::Superscript | Kind::Subscript => inline.small = true,
                     Kind::Link { .. } => inline.link = true,
                     Kind::Colour { colour } => inline.colour = Some(*colour),
                     Kind::Spoiler { .. } => inline.spoiler = true,
@@ -945,6 +1037,74 @@ fn hsla(colour: Rgb) -> Hsla {
     .into()
 }
 
+/// The style of a stretch of highlighted code or JSON (D136), from the
+/// theme's tokens.
+pub(super) fn syntax_style(class: Syntax, t: &Tokens) -> HighlightStyle {
+    let color = match class {
+        Syntax::Keyword => t.accent,
+        Syntax::String => t.success,
+        Syntax::Constant => t.warning,
+        Syntax::Comment | Syntax::Punctuation => t.text_muted,
+        Syntax::Name => t.link,
+    };
+    HighlightStyle {
+        color: Some(color),
+        font_style: (class == Syntax::Comment).then_some(FontStyle::Italic),
+        ..HighlightStyle::default()
+    }
+}
+
+/// `styles`, the message's own styles of a block's stretches in order, each
+/// cut where the block's highlighting changes and laid over it: what the
+/// message says of a stretch (a link's colour, a spoiler's mask) wins over
+/// what the highlighter says. GPUI's own `combine_highlights` blends its
+/// styles in no fixed order, which could let a code colour show through a
+/// spoiler's mask.
+fn under_syntax(
+    styles: impl Iterator<Item = (Range<usize>, HighlightStyle)>,
+    syntax: &[(Range<usize>, Syntax)],
+    t: &Tokens,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let over = |base: HighlightStyle, top: HighlightStyle| HighlightStyle {
+        color: top.color.or(base.color),
+        font_weight: top.font_weight.or(base.font_weight),
+        font_style: top.font_style.or(base.font_style),
+        background_color: top.background_color.or(base.background_color),
+        underline: top.underline.or(base.underline),
+        strikethrough: top.strikethrough.or(base.strikethrough),
+        fade_out: top.fade_out.or(base.fade_out),
+    };
+    if syntax.is_empty() {
+        return styles.collect();
+    }
+    let mut out = Vec::new();
+    let mut first = 0;
+    for (range, style) in styles {
+        // The highlighting is in order, so a stretch's search starts where
+        // the last one's left off.
+        while syntax.get(first).is_some_and(|(r, _)| r.end <= range.start) {
+            first += 1;
+        }
+        let mut at = range.start;
+        for (r, class) in syntax.get(first..).unwrap_or_default() {
+            if r.start >= range.end {
+                break;
+            }
+            let start = r.start.max(range.start);
+            let end = r.end.min(range.end);
+            if start > at {
+                out.push((at..start, style));
+            }
+            out.push((start..end, over(syntax_style(*class, t), style)));
+            at = end;
+        }
+        if at < range.end {
+            out.push((at..range.end, style));
+        }
+    }
+    out
+}
+
 /// The style of a stretch of text; a spoiler's is masked unless the row's
 /// spoilers are `revealed`.
 fn highlight(inline: Inline, revealed: bool, t: &Tokens) -> HighlightStyle {
@@ -969,6 +1129,11 @@ fn highlight(inline: Inline, revealed: bool, t: &Tokens) -> HighlightStyle {
     }
     if inline.code {
         style.background_color = Some(t.code_background);
+    }
+    if inline.small {
+        // A superscript or subscript inside a line: GPUI draws one size a
+        // text, so it is set apart by being fainter (D136).
+        style.fade_out = Some(0.35);
     }
     if let Some(colour) = inline.colour {
         style.color = Some(hsla(colour));
@@ -1001,14 +1166,47 @@ impl Workspace {
     pub(super) fn render_body(
         &self,
         p: u64,
-        (account, room): (usize, RoomKey),
+        place: (usize, RoomKey),
         row: &TimelineRow,
         text: String,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
+        self.render_rich(p, place, row, text, true, cx)
+    }
+
+    /// What a row of panel `p` that is no timeline panel (a thread panel,
+    /// the event panel, the pinned list) shows of its message, of
+    /// (`account`, `room`): its rich text drawn as a timeline row draws it,
+    /// or else `text`, as [`Self::render_body`] chooses (D136). Nothing in
+    /// it takes a click: its links are drawn as links, and its spoilers stay
+    /// masked, since opening a link and revealing a spoiler are a timeline
+    /// panel's actions.
+    pub(super) fn render_read_only_body(
+        &self,
+        p: u64,
+        place: (usize, RoomKey),
+        row: &TimelineRow,
+        text: String,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        self.render_rich(p, place, row, text, false, cx)
+    }
+
+    /// [`Self::render_body`] and [`Self::render_read_only_body`]: with
+    /// `interactive`, its links and spoilers take clicks and its "Message
+    /// shortened" notice is a control.
+    fn render_rich(
+        &self,
+        p: u64,
+        (account, room): (usize, RoomKey),
+        row: &TimelineRow,
+        text: String,
+        interactive: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
         let t = &self.tokens;
         let plain = |text: String| div().child(text).into_any_element();
-        let Some(html) = row.source.as_ref().and_then(|s| s.html.as_ref()) else {
+        let Some(html) = row.source.as_deref().and_then(rich_html) else {
             return plain(text);
         };
         let background = background(t);
@@ -1021,10 +1219,11 @@ impl Workspace {
             }
         };
         let key = row.key;
-        let revealed = self
-            .timeline_ui
-            .get(&p)
-            .is_some_and(|ui| ui.spoilers.contains(&key));
+        let revealed = interactive
+            && self
+                .timeline_ui
+                .get(&p)
+                .is_some_and(|ui| ui.spoilers.contains(&key));
         let mut column = div().flex().flex_col().gap(px(4.)).min_w_0();
         for (at, block) in rich.blocks.iter().enumerate() {
             let left = px(16.0 * f32::from(u16::try_from(block.indent).unwrap_or(u16::MAX)));
@@ -1042,19 +1241,19 @@ impl Workspace {
                 let seed = kyubi_matrix::account::avatars::seed(&user);
                 self.identity(Element::TimelineMentions, seed)
             };
-            let styled = StyledText::new(SharedString::from(block.text.clone())).with_highlights(
-                block.styles.iter().map(|(r, s)| {
-                    let mut style = highlight(*s, revealed, t);
-                    // A masked spoiler keeps its mask's colour.
-                    if s.mention
-                        && (revealed || !s.spoiler)
-                        && let Some(colour) = mentioned(r)
-                    {
-                        style.color = Some(colour);
-                    }
-                    (r.clone(), style)
-                }),
-            );
+            let message_styles = block.styles.iter().map(|(r, s)| {
+                let mut style = highlight(*s, revealed, t);
+                // A masked spoiler keeps its mask's colour.
+                if s.mention
+                    && (revealed || !s.spoiler)
+                    && let Some(colour) = mentioned(r)
+                {
+                    style.color = Some(colour);
+                }
+                (r.clone(), style)
+            });
+            let styled = StyledText::new(SharedString::from(block.text.clone()))
+                .with_highlights(under_syntax(message_styles, &block.syntax, t));
             let styled = styled.with_font_family_overrides(
                 block
                     .styles
@@ -1080,8 +1279,10 @@ impl Workspace {
                 .collect();
             let layout = styled.layout().clone();
             let text = block.text.clone();
-            let pressables = rich_pressables((p, key, at), block, revealed, &masked);
-            let pressed = rich_targets(styled.layout().clone(), block.text.clone(), pressables);
+            let pressed = interactive.then(|| {
+                let pressables = rich_pressables((p, key, at), block, revealed, &masked);
+                rich_targets(styled.layout().clone(), block.text.clone(), pressables)
+            });
             let under = (!pills.is_empty()).then(|| {
                 canvas(
                     |_, _, _| (),
@@ -1117,37 +1318,42 @@ impl Workspace {
             }
             ranges.extend(block.links.iter().map(|(r, _)| r.clone()));
             targets.extend(block.links.iter().map(|(_, place)| Some(*place)));
-            let interactive = InteractiveText::new(
-                SharedString::from(format!("rich-{p}-{}-{at}", key.0)),
-                styled,
-            )
-            .on_click(ranges, move |ix, window, cx| {
-                // The click is the link's, and not the row's too.
-                cx.stop_propagation();
-                let action: Box<dyn gpui::Action> = match targets.get(ix) {
-                    Some(Some(link)) => Box::new(actions::OpenLink {
-                        panel: Some(p),
-                        row: Some(key.0),
-                        link: *link,
-                    }),
-                    Some(None) => Box::new(actions::ToggleSpoilers {
-                        panel: Some(p),
-                        row: Some(key.0),
-                    }),
-                    None => return,
-                };
-                window.dispatch_action(action, cx);
-            })
-            .tooltip(move |ix, window, cx| {
-                let (_, said) = named.iter().find(|(r, _)| r.contains(&ix))?;
-                Some(tip(said.clone())(window, cx))
-            });
+            let drawn = if interactive {
+                InteractiveText::new(
+                    SharedString::from(format!("rich-{p}-{}-{at}", key.0)),
+                    styled,
+                )
+                .on_click(ranges, move |ix, window, cx| {
+                    // The click is the link's, and not the row's too.
+                    cx.stop_propagation();
+                    let action: Box<dyn gpui::Action> = match targets.get(ix) {
+                        Some(Some(link)) => Box::new(actions::OpenLink {
+                            panel: Some(p),
+                            row: Some(key.0),
+                            link: *link,
+                        }),
+                        Some(None) => Box::new(actions::ToggleSpoilers {
+                            panel: Some(p),
+                            row: Some(key.0),
+                        }),
+                        None => return,
+                    };
+                    window.dispatch_action(action, cx);
+                })
+                .tooltip(move |ix, window, cx| {
+                    let (_, said) = named.iter().find(|(r, _)| r.contains(&ix))?;
+                    Some(tip(said.clone())(window, cx))
+                })
+                .into_any_element()
+            } else {
+                styled.into_any_element()
+            };
             let mut line = div()
                 .relative()
                 .ml(left)
                 .children(under)
-                .child(interactive)
-                .child(pressed);
+                .child(drawn)
+                .children(pressed);
             line = match block.kind {
                 BlockKind::Heading => line.font_weight(FontWeight::BOLD),
                 BlockKind::Quote => line
@@ -1164,11 +1370,19 @@ impl Workspace {
                     .bg(t.code_background)
                     .font_family(crate::assets::MONO)
                     .text_size(crate::theme::scaled(11.5)),
+                BlockKind::Small => line.text_xs().text_color(t.text_muted),
                 BlockKind::Text | BlockKind::Rule => line,
             };
             column = column.child(line);
         }
-        if rich.shortened {
+        if rich.shortened && !interactive {
+            column = column.child(
+                div()
+                    .text_sm()
+                    .text_color(t.text_muted)
+                    .child("Message shortened"),
+            );
+        } else if rich.shortened {
             // The keyboard's way is `g s` on the selected row; the control
             // selects this row and shows its source the same way.
             let show = move |window: &mut Window, cx: &mut App| {
@@ -1216,12 +1430,8 @@ impl Workspace {
             Some(Slot::Done(done)) => done,
             Some(Slot::Pending) | None => None,
         };
-        let rich = row
-            .source
-            .as_ref()
-            .and_then(|s| s.html.as_ref())
-            .and_then(parsed);
-        let fallback = if row.source.as_ref().is_some_and(|s| s.html.is_some()) {
+        let rich = row.source.as_deref().and_then(rich_html).and_then(parsed);
+        let fallback = if row.source.as_deref().and_then(rich_html).is_some() {
             None
         } else {
             self.fallback_html((account, room), row, cx)
@@ -1240,8 +1450,9 @@ impl Workspace {
     }
 
     /// A body parsed in the background is in the cache: each timeline
-    /// panel that shows (`account`, `room`), and each thread panel of the
-    /// room whose thread holds a row `key`, measures that row again, whose
+    /// panel that shows (`account`, `room`), and each thread panel and
+    /// event panel of the room that holds a row `key`, measures that row
+    /// again, whose
     /// height its rich text changes. A parse is asked for once whichever
     /// panel asks first, so every panel that may draw the row is told.
     fn rich_text_ready(&mut self, account: usize, room: RoomKey, key: RowKey) {
@@ -1260,6 +1471,7 @@ impl Workspace {
             }
         }
         self.threads.remeasure_row(account, room, key);
+        self.focused.remeasure_row(account, room, key);
         self.data_revision += 1;
     }
 
@@ -1367,8 +1579,9 @@ impl Workspace {
             .and_then(|rows| rows.iter().find(|r| r.key == row))
             .ok_or("Refused: no such message")?
             .source
-            .as_ref()
-            .and_then(|s| s.html.clone()))
+            .as_deref()
+            .and_then(rich_html)
+            .cloned())
     }
 
     /// `timeline::OpenLink`: does with a link of a message of a timeline
@@ -1608,6 +1821,96 @@ mod tests {
         assert!(kinds == vec![BlockKind::Code, BlockKind::Rule, BlockKind::Text]);
     }
 
+    /// The line breaks a client writes between tags draw nothing: a
+    /// message laid out as paragraphs and lists gets no empty lines and no
+    /// line that starts with a space (D136).
+    #[test]
+    fn line_breaks_between_tags_draw_nothing() {
+        let html = "<p><strong>Title</strong></p>\n<p>Your accounts:</p>\n<ul>\n\
+                    <li><code>one</code>: the first</li>\n<li>two,\n  wrapped</li>\n</ul>\n\
+                    <p>a<br>\n  b </p>\n";
+        assert_eq!(
+            texts(html),
+            vec![
+                ("Title".to_owned(), 0),
+                ("Your accounts:".to_owned(), 0),
+                ("\u{2022} one: the first".to_owned(), 1),
+                ("\u{2022} two, wrapped".to_owned(), 1),
+                ("a\nb".to_owned(), 0),
+            ]
+        );
+    }
+
+    /// Every stretch, link and spoiler stays inside its block's text once
+    /// the white space at the end is dropped.
+    #[test]
+    fn trimming_keeps_every_stretch_inside_the_text() {
+        let html = "<p><a href=\"https://example.org\">x </a><span data-mx-spoiler> \n</span></p>";
+        let rich = prepare(html, WHITE).expect("kept");
+        for block in &rich.blocks {
+            let len = block.text.len();
+            assert!(
+                block
+                    .styles
+                    .iter()
+                    .all(|(r, _)| r.end <= len && !r.is_empty())
+            );
+            assert!(
+                block
+                    .links
+                    .iter()
+                    .all(|(r, _)| r.end <= len && !r.is_empty())
+            );
+            assert!(block.spoilers.iter().all(|r| r.end <= len && !r.is_empty()));
+        }
+        assert_eq!(texts(html), vec![("x".to_owned(), 0)]);
+    }
+
+    #[test]
+    fn a_code_block_keeps_its_white_space_but_not_its_last_line_break() {
+        let rich = prepare(
+            "<pre><code class=\"language-rust\">fn x() {\n    1\n}\n</code></pre>",
+            WHITE,
+        )
+        .expect("kept");
+        let block = rich.blocks.first().expect("one block");
+        assert!(block.kind == BlockKind::Code);
+        assert_eq!(block.text, "fn x() {\n    1\n}");
+        assert_eq!(block.language.as_deref(), Some("rust"));
+        assert_ne!(block.syntax.len(), 0);
+        assert!(block.syntax.iter().all(|(r, _)| r.end <= block.text.len()));
+    }
+
+    #[test]
+    fn a_code_block_without_a_known_language_is_plain() {
+        let rich = prepare("<pre><code>fn x() {}</code></pre>", WHITE).expect("kept");
+        assert!(rich.blocks.iter().all(|b| b.syntax.is_empty()));
+    }
+
+    /// A `-# ` line is sent as a subscript that holds the whole line; it is
+    /// drawn small. A subscript inside a line stays in its line.
+    #[test]
+    fn a_line_of_subscript_is_small_text() {
+        let rich = prepare(
+            "<p>big</p><sub data-md=\"-#\">small <b>bold</b></sub><p>H<sub>2</sub>O</p>",
+            WHITE,
+        )
+        .expect("kept");
+        let kinds: Vec<_> = rich
+            .blocks
+            .iter()
+            .map(|b| (b.kind, b.text.as_str()))
+            .collect();
+        assert!(
+            kinds
+                == vec![
+                    (BlockKind::Text, "big"),
+                    (BlockKind::Small, "small bold"),
+                    (BlockKind::Text, "H2O"),
+                ]
+        );
+    }
+
     #[test]
     fn nothing_kept_falls_back_to_the_body() {
         assert!(prepare("<mx-reply>quoted</mx-reply>", WHITE).is_none());
@@ -1764,12 +2067,13 @@ mod tests {
         assert_eq!(masked(None, body, |_| None), body);
     }
 
-    /// A media message whose formatted caption may hold a spoiler shows
-    /// the placeholder in place of its caption, in a view that draws no
-    /// rich text, in a timeline panel's text and in a quote, whatever the
-    /// parse cache holds; a caption with no spoiler shows as it is.
+    /// A media message's formatted caption is read as a text message's
+    /// formatted body is (D136): once parsed, a timeline panel's text and a
+    /// quote mask its spoilers, and until then, and in a view that cannot
+    /// reveal them, the placeholder stands in; a caption with no spoiler
+    /// shows as it is.
     #[test]
-    fn a_caption_with_a_spoiler_shows_the_placeholder() {
+    fn a_caption_is_masked_as_a_formatted_body_is() {
         use std::sync::Arc;
 
         use kyubi_matrix::account::rows::{
@@ -1812,10 +2116,12 @@ mod tests {
             reactions: Vec::new(),
         };
         let spoiler = source("the end: <span data-mx-spoiler>he was dead</span>");
-        let rich = Arc::new(prepare("the end: (spoiler)", WHITE).expect("kept"));
+        let rich = Arc::new(
+            prepare("the end: <span data-mx-spoiler>he was dead</span>", WHITE).expect("kept"),
+        );
         assert_eq!(
             masked_row(Some(&spoiler), caption, |_| Some(Slot::Done(Some(rich)))),
-            SPOILER_PENDING_TEXT
+            "the end: (spoiler)"
         );
         assert_eq!(
             masked_row(Some(&spoiler), caption, |_| None),

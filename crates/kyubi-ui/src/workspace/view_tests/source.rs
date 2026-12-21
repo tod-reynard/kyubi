@@ -9,11 +9,12 @@
 //! formatted text is the sanitizer's, parsed off the UI thread, with its
 //! spoilers masked.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use eyeball_im::VectorDiff;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use kyubi_core::layout::OpenKind;
+use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command, SentEvent};
 use kyubi_matrix::account::rows::{
     FallbackText, RoomKey, RowContent, RowKey, RowSource, SendState, Shield, TimelineRow,
 };
@@ -234,4 +235,124 @@ fn a_fallback_row_s_formatted_text_is_sanitized(cx: &mut TestAppContext) {
         row_text(&workspace, cx, panel, 6).as_deref(),
         Some("it was (spoiler)")
     );
+}
+
+/// The rows a [`Fetching`] actor was asked for, by room.
+type Asked = Arc<Mutex<Vec<(RoomKey, RowKey)>>>;
+
+/// An actor that answers each `Command::FetchSentEvent` with `answer` and
+/// records which row of which room it was asked for.
+struct Fetching {
+    acct: AcctId,
+    answer: SentEvent,
+    asked: Asked,
+}
+
+impl AccountHandle for Fetching {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        if let Command::FetchSentEvent { room, row, done } = command {
+            if let Ok(mut asked) = self.asked.lock() {
+                asked.push((room, row));
+            }
+            let _answered = done.send(self.answer.clone());
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// Room 1 open in a timeline panel of a [`Fetching`] account holding
+/// `rows`, with row `selected` selected.
+fn fetching(
+    cx: &mut TestAppContext,
+    answer: SentEvent,
+    rows: Vec<TimelineRow>,
+    selected: u64,
+) -> (Entity<Workspace>, &mut VisualTestContext, Asked) {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let (workspace, cx) = workspace(
+        cx,
+        Arc::new(Fetching {
+            acct: AcctId::new_random(),
+            answer,
+            asked: Arc::clone(&asked),
+        }),
+    );
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel().raw());
+    reset(&workspace, cx, rows);
+    workspace.update(cx, |ws, _| {
+        ws.timeline_ui.entry(panel).or_default().selected = Some(RowKey(selected));
+    });
+    (workspace, cx, asked)
+}
+
+fn asked(asked: &Asked) -> Vec<(RoomKey, RowKey)> {
+    asked.lock().map_or_else(|_| Vec::new(), |a| a.clone())
+}
+
+/// D136: opening the source panel of an encrypted row asks the panel's
+/// account, once, for that row's event as it was sent, and the panel
+/// shows and copies it under its heading beside the decrypted event.
+#[gpui::test]
+fn an_encrypted_row_s_source_shows_the_encrypted_event(cx: &mut TestAppContext) {
+    let sent = r#"{"type":"m.room.encrypted","content":{"algorithm":"m.megolm.v1.aes-sha2"}}"#;
+    let (_workspace, cx, calls) =
+        fetching(cx, SentEvent::Fetched(Arc::from(sent)), vec![message(5)], 5);
+    cx.dispatch_action(ViewSource);
+    cx.run_until_parked();
+    assert_eq!(asked(&calls), vec![(RoomKey(1), RowKey(5))]);
+    cx.dispatch_action(CopySource);
+    let copied = cx
+        .read_from_clipboard()
+        .and_then(|c| c.text())
+        .unwrap_or_default();
+    assert!(copied.starts_with("Decrypted event:\n"), "{copied}");
+    assert!(
+        copied.contains(
+            "Encrypted event, as the homeserver holds it:\n{\n  \"type\": \"m.room.encrypted\""
+        ),
+        "{copied}"
+    );
+    assert!(copied.contains("Latest edit:\n"), "{copied}");
+    // Drawing the panel draws the sections.
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+/// A row that did not arrive encrypted is never asked for, and its
+/// source has no encrypted part.
+#[gpui::test]
+fn a_plain_row_s_source_asks_nothing(cx: &mut TestAppContext) {
+    let plain = TimelineRow {
+        source: Some(Arc::new(RowSource {
+            original: Some(Arc::from(r#"{"type":"m.room.message"}"#)),
+            latest_edit: None,
+            encrypted: false,
+            shield: Shield::None,
+            html: None,
+            caption_html: None,
+            utd: None,
+        })),
+        ..message(6)
+    };
+    let (_workspace, cx, calls) = fetching(cx, SentEvent::Failed, vec![message(5), plain], 6);
+    cx.dispatch_action(ViewSource);
+    cx.run_until_parked();
+    assert_eq!(asked(&calls), Vec::new());
+    cx.dispatch_action(CopySource);
+    let copied = cx
+        .read_from_clipboard()
+        .and_then(|c| c.text())
+        .unwrap_or_default();
+    assert_eq!(copied, "{\n  \"type\": \"m.room.message\"\n}");
 }

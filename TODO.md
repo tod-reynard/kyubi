@@ -736,6 +736,38 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       second window, the merge of the entries belongs in the account
       manager's one writer, not in each window.
 
+- [ ] Links and spoilers that act in thread panels and the event panel
+      ([D136](docs/architecture.md#decision-records)). *Problem:* since
+      2026-12-21 those panels draw a message's rich text read only: its
+      links take no click and its spoilers stay masked, because
+      `timeline::OpenLink` and `timeline::ToggleSpoilers` find their row
+      in a timeline panel only, and the link question waits in a
+      timeline panel. *Intended outcome:* both actions name a row of a
+      thread panel or an event panel too, with the panel's own
+      revealed-rows set and link question. *Done when* a view test opens
+      a link and reveals a spoiler from a thread panel and from an event
+      panel, and the snapshots say so.
+
+- [ ] The source panel's encrypted event in its snapshot
+      ([D136](docs/architecture.md#decision-records)). *Problem:* the
+      panel asks the homeserver for an encrypted row's
+      `m.room.encrypted` event, but its snapshot does not say whether it
+      is being asked for, shown or missing. *Intended outcome:* a
+      `sent_event` field (`asking`, `shown`, `none`, `failed`) in the
+      source panel's view model, with the automation protocol bumped.
+      *Done when* a view test reads each state from the snapshot.
+
+- [ ] The v1.20 additions to the rich-text allowlist
+      ([spec v1.20](https://spec.matrix.org/v1.20/client-server-api/#mroommessage-msgtypes),
+      read 2026-12-21). *Problem:* the sanitizer follows the v1.19 list;
+      v1.20 lists `target` on `a` and `width`, `height`, `title` and
+      `data-mx-emoticon` on `img`, which custom emoji use, and the
+      deprecated `font` with `data-mx-color` still arrives in old
+      messages. *Intended outcome:* the verus-specifier decides which of
+      them the model keeps (an emoticon drawn inline at text height,
+      `font` read as a coloured `span`), and HS-2 says so. *Done when*
+      the spec is frozen, audited and proved.
+
 ## Design language
 
 - [ ] The rest of Suzuri's window
@@ -10313,6 +10345,26 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       cross-account confirmation shown first.
 
 ## Done
+
+- [x] Formatted bodies laid out as HTML lays them out, highlighted code,
+      and a fuller source panel
+      ([D136](docs/architecture.md#decision-records), B90). Done
+      2026-12-21: white space between tags no longer draws as empty
+      lines (`html.rs` collapses it outside `pre` and `code`, the
+      renderer drops it at a block's edges); a line of `sub` (a `-#`
+      line) is small text; a code block naming a language is highlighted
+      (`kyubi_ui::syntax`, `syntect` and `two-face`); the source panel
+      draws its JSON in the monospace face, highlighted, and shows an
+      encrypted row's `m.room.encrypted` event from the homeserver
+      (`Command::FetchSentEvent`); media captions, thread panels and the
+      event panel draw formatted bodies. Tested: `html::tests`,
+      `syntax::tests` and `workspace::rich_rows::tests` (line breaks,
+      trimming, code blocks, small text, captions),
+      `workspace::view_tests::source` (an encrypted row asks once and
+      shows both events; a plain row asks nothing), `actor_timelines`
+      (`a_row_s_sent_event_is_asked_of_the_homeserver`), and the whole
+      `kyubi-ui` library suite, in a cloud checkout on Linux on
+      2026-12-21. Not yet looked at in the running app.
 
 - [x] Identity colours on every element that names an account, room or
       space ([D116](docs/architecture.md#decision-records),

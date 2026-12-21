@@ -2304,3 +2304,33 @@ found is answered under I or V, which would have come before it.
   element with its own switch, the seed comes from the user ID as soon
   as either fact names it, and an account's elements are neutral until
   then.
+
+### B90. 2026-12-21, the line breaks between a formatted body's tags draw as empty lines
+
+- **Found by**: the owner using the app: a notice laid out as paragraphs
+  and lists, with a line break after each closing tag as Markdown
+  renderers write them, showed a tall empty gap between every paragraph
+  and list item, and list items opened with a space.
+- **Where**: `kyubi-ui`'s `html.rs` (the parser's text) and
+  `workspace/rich_rows.rs` (blocks), unverified shell.
+- **What goes wrong**: a text node of only white space between two block
+  elements became a block of its own holding a line break, and a line
+  break inside a paragraph was drawn as one, where HTML draws neither:
+  outside `pre` and `code` a run of white space is one space, and white
+  space at the edges of a block is not drawn.
+- **Since**: the first rich-text renderer (`3b594ae`, 2026-12-18) or
+  earlier.
+- **Would have caught it first**: the `formatted_body` fuzzer and the
+  corpus ([F](#checks-the-entries-call-for)), judged also by a layout
+  invariant that needs no expected output: no drawn block is empty or
+  white space only, and no line outside a code block starts or ends with
+  a space. Bodies from the Markdown renderers clients use (each writes a
+  line break after its closing tags) would have tripped it at once. The
+  corpus test checks the text stays within its input, not the layout;
+  the invariant does not exist yet.
+- **Regression test**:
+  `workspace::rich_rows::tests::line_breaks_between_tags_draw_nothing`,
+  and `html::tests::line_breaks_between_tags_become_one_space`.
+- **Fixed by**: this entry's commit (D136): the parser collapses white
+  space outside `pre` and `code`, and the renderer drops it at the edges
+  of a block.
