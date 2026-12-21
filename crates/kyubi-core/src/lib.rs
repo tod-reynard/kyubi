@@ -15,7 +15,7 @@
 //! pending
 //! invites after a failed history share ([`invite`]), the actions each
 //! verification step allows ([`key_verification`]), the log
-//! redactor ([`redact`]), the `auto` account marker colour ([`markers`]), the
+//! redactor ([`redact`]), the
 //! navigator's selection moves ([`navigator`]), the screen-capture exclusion
 //! ([`capture`]), timed delays ([`timing`]), the feature gate ([`gate`]), the
 //! poll tally ([`poll`]), the thread rules ([`thread_rules`]), which
@@ -116,8 +116,6 @@ pub mod keys;
 pub mod log_filter;
 
 pub mod logs;
-
-pub mod markers;
 
 pub mod members;
 

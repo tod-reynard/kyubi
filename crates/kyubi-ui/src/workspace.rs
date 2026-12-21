@@ -938,14 +938,9 @@ impl Workspace {
             handle: start.handle,
             label: start.added.label,
             user_id: start.user_id,
-            order: start.added.order,
             profile: start.profile,
-            // `auto` until the store is read just below.
-            marker: Marker::new(
-                &[start.added.order],
-                start.added.order,
-                &kyubi_settings::groups::AccountMarkers::default(),
-            ),
+            // No tag until the store is read just below.
+            marker: Marker::default(),
             muted: false,
             homeserver: start.homeserver,
             state: start.state,
@@ -1000,12 +995,6 @@ impl Workspace {
         }
     }
 
-    /// Reads each account's marker colour and tag through the settings
-    /// store, after an account starts and after every settings write. The
-    /// colour is decided from the registry's `order` value, which is the
-    /// account's position while no account can be removed (TODO.md). A
-    /// marker that cannot be read keeps its last look, and the status line
-    /// says so: a failed read is never replaced by a default.
     /// Evaluates every account's feature-module gate again after a
     /// settings write: a flag may have changed (features-and-mscs.md, When
     /// the gate is re-evaluated).
@@ -1023,31 +1012,13 @@ impl Workspace {
         }
     }
 
-    /// The orders an `auto` marker's position is counted among (MK-2): the
-    /// registry's, read now, or, without an account manager or when the
-    /// registry cannot be read, those of the window's accounts that are not
-    /// removed.
-    fn marker_orders(&self, cx: &gpui::App) -> Vec<u32> {
-        cx.try_global::<AccountsGlobal>()
-            .and_then(|g| g.0.orders())
-            .unwrap_or_else(|| {
-                self.accounts
-                    .iter()
-                    .filter(|a| !a.removed)
-                    .map(|a| a.order)
-                    .collect()
-            })
-    }
-
-    /// Reads each account's marker colour and tag through the settings
-    /// store, after an account starts or is removed and after every
-    /// settings write. An `auto` colour is the core's, from the account's
-    /// position among the registry's orders, which a removal leaves with a
-    /// gap (MK-2, MK-3; Q191). A marker that cannot be read keeps its last
+    /// Reads each account's marker tag through the settings store, after an
+    /// account starts or is removed and after every settings write. The
+    /// marker has no colour of its own: it takes the account's identity
+    /// colour or none (D140). A marker that cannot be read keeps its last
     /// look, and the status line says so: a failed read is never replaced
     /// by a default.
     pub(crate) fn refresh_markers(&mut self, cx: &mut Context<'_, Self>) {
-        let orders = self.marker_orders(cx);
         let Some(settings) = cx.try_global::<SettingsGlobal>() else {
             return;
         };
@@ -1065,7 +1036,7 @@ impl Workspace {
                 })
                 .and_then(|stack| stack.group::<kyubi_settings::groups::AccountMarkers>());
             match read {
-                Ok(markers) => account.marker = Marker::new(&orders, account.order, &markers),
+                Ok(markers) => account.marker = Marker::new(&markers),
                 Err(_) => failed = true,
             }
             // An account's mute (D66). What reading it gave counts as for
@@ -2073,7 +2044,6 @@ impl Workspace {
                         .map(|(i, a)| RailSnap {
                             account: i + 1,
                             label: a.label.clone(),
-                            colour: a.marker.colour,
                             tag: a.marker.tag.clone(),
                             selected: i == self.nav.account,
                         })
@@ -2426,11 +2396,11 @@ impl Workspace {
             .flex()
             .flex_col()
             .size_full()
-            // The focused group's frame (D117) is one pixel, dashed (D128):
-            // on the group's own edge, where the navigator's target beacon
-            // of the mockup stands inside it, wider and in another colour.
+            // The focused group's frame (D117) is one solid pixel in a
+            // quiet colour (D141): on the group's own edge, where the
+            // navigator's target beacon of the mockup stands inside it,
+            // dashed, wider and in another colour.
             .border_1()
-            .border_dashed()
             .border_color(self.group_frame(id, panels.get(active).copied()))
             .debug_selector(|| format!("group-{}", node_name(id)))
             .when(self.drags_group(panels), |d| {
@@ -2704,20 +2674,19 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// An account marker (accounts-and-crypto.md, Account markers): a
-    /// swatch of the account's palette colour beside `text`, so the marker
-    /// never rests on colour (WCAG 2.2 SC 1.4.1). Tabs, rail markers and
+    /// Account `account`'s marker (accounts-and-crypto.md, Account
+    /// markers): a swatch beside `text`, so the marker never rests on colour
+    /// (WCAG 2.2 SC 1.4.1). The swatch, and a strong marker's border, are in
+    /// the account's identity colour where `account_marker` is on and its
+    /// user ID known, and neutral otherwise; never in a colour from the
+    /// account's place in the list (D140). Tabs, rail markers and
     /// entries pass the tag where one is set and the user ID otherwise
     /// ([`Self::marker_text`]); headers and the composer pass the ID.
     /// `ids` are the identifiers `text` may be, drawn in the monospace face
     /// (D123).
-    fn marker(&self, marker: &Marker, text: &str, strong: bool, ids: &[&str]) -> gpui::Div {
+    fn marker(&self, account: usize, text: &str, strong: bool, ids: &[&str]) -> gpui::Div {
         let t = &self.tokens;
-        let colour = t
-            .accounts
-            .get(usize::from(marker.colour))
-            .copied()
-            .unwrap_or(t.accent);
+        let colour = self.account_colour(identity::Element::AccountMarker, account);
         div()
             .flex()
             .flex_row()
@@ -2728,7 +2697,14 @@ impl Workspace {
             .rounded_sm()
             .border_color(if strong { colour } else { t.divider })
             .text_color(if strong { t.text } else { t.text_muted })
-            .child(div().flex_none().size_2().rounded_sm().bg(colour))
+            .child(
+                div()
+                    .flex_none()
+                    .size_2()
+                    .rounded_sm()
+                    .bg(colour)
+                    .debug_selector(|| format!("marker-{account}-swatch")),
+            )
             .child(navigator_view::id_wrap(text, ids, "marker"))
     }
 
@@ -2862,7 +2838,10 @@ impl Workspace {
                             Some(p),
                             Box::new(account_manager::manager_actions::Select { account: i + 1 }),
                         )
-                        .child(self.account_avatar(i, 28.))
+                        .child(
+                            self.account_avatar(i, 28., identity::Element::AccountManagerAvatar)
+                                .debug_selector(|| format!("account-{p}-{i}-avatar")),
+                        )
                         .child(
                             div()
                                 .flex()

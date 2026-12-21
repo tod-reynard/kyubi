@@ -123,7 +123,7 @@ All crates live under `crates/` in one Cargo workspace, except
 | Crate | Kind | Holds | Depends on |
 |---|---|---|---|
 | `kyubi` | bin | Startup, argument parsing, wiring, the tokio runtime, the window; the `kyubi config check\|schema\|defaults\|path\|get\|convert` subcommands | everything below, `gpui_platform` |
-| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D147), `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
+| `kyubi-ui` | lib | GPUI views: the workspace (tiling), panels, room list, timeline, composer, command palette, which-key overlay, settings editor, themes, the keymap loader; also the views that feature modules enable but that need its components (thread panel, thread list, space browser) | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `kyubi-media` (pictures resized for drawing, D143), `kyubi-feature-api`, `gpui`, `gpui-component`, `gpui-base` |
 | `kyubi-feature-api` | lib | The `FeatureModule` trait, `Gate`, the renderer, action, keybinding and settings registries, and the widget-kit trait that `kyubi-ui` implements for module renderers | `kyubi-core`, `kyubi-settings`, `kyubi-matrix`, `ruma` types, `gpui`, `schemars`, `serde`, `serde_json`, `thiserror`, `inventory` |
 | `kyubi-feature-*` | lib | One feature or MSC each: `threads`, `spaces`, `polls`, `image-packs`, ... | `kyubi-feature-api`, `kyubi-matrix`, and `gpui` directly (its macros expand to literal `gpui::` paths); `kyubi-settings` for a module with settings of its own under its `<id>.` prefix (`#[derive(Setting)]` expands to `::kyubi_settings` paths) |
 | `kyubi-matrix` | lib, Verus `verify = true` for a verified island | Account actors, one `matrix_sdk::Client` each; sync, room list, timelines and send queue streamed to the UI as kyubi-owned rows; attachment uploads, each under the core's `AttachmentPermit` after `kyubi-media`'s processing step; the key pool's local decryption requests (D46); device naming; settings-sync account data and its encryption; keyring access | `kyubi-core`, `kyubi-net`, `kyubi-media`, `kyubi-platform` (the host and OS user names, and `WakeCause` for the wakes of D111), `matrix-sdk`, `matrix-sdk-ui`, `matrix-sdk-base` (for crypto settings types it does not re-export), tokio, `keyring-core` and the platform store crates |
@@ -3108,7 +3108,7 @@ keep a record of failed checks and found bugs.
 Reason: the owner's choices. The ledgers exist to show which checks
 prevent bugs, so that the effort spent on checks follows evidence.
 
-### D106. One hashed palette for people, rooms and spaces (accepted)
+### D106. One hashed palette for people, rooms and spaces (accepted; keeping `hashed_colors` apart from the account colours superseded by D140)
 
 The owner asked on 2026-12-18 that people, rooms, spaces and profiles
 take their colours from one hashed palette.
@@ -3546,7 +3546,7 @@ identifier appears as its tag, never in clear". Growing is the smallest
 change under which every byte of every match is redacted, and it changes
 no value whose matches do not overlap.
 
-### D116. Identity colours on every element that names an account, room or space, grown from anchors in the theme (accepted; the rails' selection rings superseded by D127)
+### D116. Identity colours on every element that names an account, room or space, grown from anchors in the theme (accepted; the rails' selection rings superseded by D127; the marker's colour as an account's colour with a switch off superseded by D140)
 
 The owner asked on 2026-12-20 that everything with a stable ID take its
 colour from that ID, as people's names do, each element on its own
@@ -4014,7 +4014,7 @@ allowed as what let the bug through. A wrapper rather than a
 hand-written text element because GPUI's own `StyledText` keeps
 truncation, escapes' tints and hit testing as they are.
 
-### D127. No selection ring in the rails, and an account's colours wait for its user ID (accepted; the colours with a switch off proposed; extended by D128)
+### D127. No selection ring in the rails, and an account's colours wait for its user ID (accepted; the colours with a switch off proposed, accepted by D140; extended by D128)
 
 The owner asked on 2026-12-21 for two changes. This supersedes D116's
 and D117's selection rings in the account rail and the space rail; the
@@ -4059,7 +4059,7 @@ guessed, before it is known; the marker's colour is the account's
 registry place, not its ID, so drawing it first and the ID's colour
 later is the change the owner saw.
 
-### D128. The space rail's dots in the space's colour, and the focused panel's frame one dashed pixel (accepted)
+### D128. The space rail's dots in the space's colour, and the focused panel's frame one dashed pixel (accepted; its dashed frame superseded by D141 on 2026-12-21)
 
 The owner asked on 2026-12-21, as part of the same feature as D127, for
 two more changes. D127 had landed and is accepted, so they are recorded
@@ -4600,7 +4600,87 @@ render the tags they allow. Drawing the open state from the panel, as
 spoilers are, keeps the cache of parsed bodies shared between panels and
 free of what a reader did.
 
-### D147. Raster images are drawn one pixel to one device pixel, resized on the CPU (accepted)
+### D140. No colour by an account's place: an account is in its identity colour or neutral (accepted)
+
+The owner decided on 2026-12-21 that nothing takes a colour from an
+account's place in the list. An account's colour is either on, the
+identity colour of its user ID (D116, UC-7), or off, a neutral colour.
+
+- **Colour by order is gone.** The theme tokens `account_1` …
+  `account_8`, the account-scope setting `accounts.marker_color` (`auto`
+  by the account's place, or a palette name), and the core's `auto`
+  marker colour (component 22's MK-1 to MK-3, `kyubi-core::markers`) are
+  removed. [Q191](open-questions.md#for-the-user), which asked how that
+  colour follows a removal, has nothing left to answer. The marker's
+  tag, `accounts.marker_tag`, stays.
+- **On or off, per element.** An element that names an account is in the
+  account's identity colour where its switch in
+  `appearance.identity_colours` is on and the user ID is known, and
+  neutral otherwise: a fallback avatar a plain raised tile under muted
+  ink, a mark, swatch or bar the theme's muted text colour. This accepts
+  D127's reading for a switch that is off. Every element that took the
+  marker's colour gets a switch in D116's pattern, on by default: an
+  account's avatar on a tab (`tab_account_avatar`), in the status bar
+  (`status_bar_avatar`), in the account manager
+  (`account_manager_avatar`), in the navigator's "On screen" list
+  (`on_screen_avatar`) and in the verification panel
+  (`verification_avatar`), and the swatch beside an account's tag or ID
+  in lists and headers (`account_marker`). A room's title bar keeps its
+  accent bar in the room's colour (D116); with that switch off the bar
+  is neutral, where it was the account's marker colour (D38).
+- **The theme's contrast checks** (component 37, BC-1 to BC-5) no longer
+  name account colours: the indicators checked at 3:1 on each surface
+  are the focus ring, the border and the accent.
+- **Themes.** The built-in themes and the documented token list lose
+  `account_1` … `account_8`. No theme file is loaded yet; once a loader
+  exists, a file that still sets them gets the reader's `unknown-key`
+  warning and loads. A settings file that still sets
+  `accounts.marker_color` gets that warning today.
+- **Superseded.** The rule of D106 and of
+  [ui-and-keyboard.md](ui-and-keyboard.md#hashed-colours) that keeps
+  `hashed_colors` apart from the account colours, the colour of
+  [accounts-and-crypto.md](accounts-and-crypto.md#account-markers)'s
+  account markers, and D38's account colour on a title bar.
+
+Reason: the owner's choice. A colour by place changes when accounts are
+reordered or removed, and it disagreed with the user ID's colour that
+the same account takes elsewhere (bug B87); one colour per account, from
+its ID, or none, cannot disagree with itself.
+
+### D141. The focused panel's frame one quiet solid pixel (accepted)
+
+The owner did not like D128's dashed frame and decided on 2026-12-21
+that it is solid and quiet instead. D128 is accepted, so its dashed part
+is superseded here; its space rail dots stand.
+
+- **Solid, one pixel.** The focused group's frame in a split centre is
+  `border_1` as before, one device pixel at scale 1 and scaled with the
+  display, in GPUI's default solid style. It is still a full frame on
+  the group's own edge, and the core's rule for when it shows (UC-12)
+  stands.
+- **Quiet colour.** The colour D117 gives it, the shown room's by
+  default and the accent or neutral as `appearance.focus_border` says
+  (neutral is now the theme's `text`, where it was `text` at 72% over
+  the background), is mixed 40% into the theme's ordinary `border`: each
+  channel is 0.6 of the border's and 0.4 of the frame colour's, opaque.
+  The mix is `kyubi-ui`'s `identity::quiet_frame`, GPUI's own
+  source-over `Hsla::blend` at a fixed weight. It chooses nothing, so it
+  is drawing (D15's rendering class) and stays out of the core; which
+  colour is mixed remains the core's decision (UC-12, D117, D120).
+- **Lower contrast, on purpose.** The frame no longer reaches the 3:1
+  that ui-and-keyboard.md's focus-visible styling asked of it (WCAG 2.2
+  SC 1.4.11); that requirement is superseded for the frame. The theme
+  validator never checked the frame, which is a mix and not a token.
+- **The mockup** draws it the same way, with CSS `color-mix` at 40% into
+  `--border`. The navigator's target beacon stays dashed, 1.5 px, 3 px
+  inside the panel and in the `focus_ring` colour, so the two now differ
+  by line style as well as by width, place and colour.
+
+Reason: the owner's choice. Even dashed, the frame was a strong line
+around half the window; a quiet solid edge still says which group has
+focus, at a glance, without drawing the eye.
+
+### D143. Raster images are drawn one pixel to one device pixel, resized on the CPU (accepted)
 
 On 2026-12-21 the owner compared kyubi's space rail with Sable's, a
 browser-based client, and found kyubi's avatars jagged at their edges

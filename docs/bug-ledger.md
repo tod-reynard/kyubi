@@ -2458,7 +2458,7 @@ found is answered under I or V, which would have come before it.
   and `sized::tests::a_transparent_edge_draws_no_dark_fringe` in
   `kyubi-media`; `picture::tests::each_size_is_made_once` and
   `picture::tests::a_thumbnail_is_decoded_when_drawn` in `kyubi-ui`.
-- **Fixed by**: this entry's commit (D147): pictures are resized on the
+- **Fixed by**: this entry's commit (D143): pictures are resized on the
   CPU in premultiplied alpha to exactly the device pixels they cover,
   and painted one to one.
 

@@ -22,7 +22,7 @@
 //!   the decoder kyubi names, and encodes to a target the caller gives;
 //! - [`avatar_png()`] makes a small PNG of an avatar the homeserver sent;
 //! - [`sized`] makes pictures the exact size the interface draws them at
-//!   (D147), and decodes a module's thumbnail for it;
+//!   (D143), and decodes a module's thumbnail for it;
 //! - [`ffmpeg`] runs the user's ffmpeg for HEIC, AVIF and video, with the
 //!   arguments that limit it.
 //!
@@ -52,7 +52,7 @@ pub mod sniff;
 #[cfg(kani)]
 #[path = "../../kyubi-ui/src/workspace/window_place.rs"]
 mod window_place;
-// `kyubi-ui`'s device pixels of a picture and a thumbnail's size (D147),
+// `kyubi-ui`'s device pixels of a picture and a thumbnail's size (D143),
 // built here for Kani alone for the same reason.
 #[cfg(kani)]
 #[path = "../../kyubi-ui/src/device_px.rs"]

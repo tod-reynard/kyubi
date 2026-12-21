@@ -408,7 +408,7 @@ impl Workspace {
                         let tree = model.map_or_default(|m| m.name(Reader::Tree));
                         let marker = model.map(|m| {
                             let text = Self::marker_text(Reader::Eye, m);
-                            self.marker(&m.marker, &text, false, m.drawn_id().as_slice())
+                            self.marker(account, &text, false, m.drawn_id().as_slice())
                         });
                         (
                             "room",

@@ -139,7 +139,7 @@ attempt, successful or not, is recorded in
 | 19 | Data root and automation gate | `kyubi-core::dirs`, `kyubi-core::action_answer` | DR-1 to DR-4, AG-1 to AG-12 | An override always shows the portable indicator, the environment never redirects a release build, the automation endpoint never starts outside an isolated harness root, and it shows text, log values, pixels or the OS accessibility tree in clear only under a `RevealPermit`, issued only while every account the session holds is on the harness allowlist. Specified and proved 2026-12-15 (AG-9 to AG-12): a `do` answers `Refused` or `Failed` only for a text put in the status line since its action was dispatched, by that text's kind, and never for an earlier action's text or one that reports a success |
 | 20 | Storage decisions | `kyubi-core::storage` | ST-1 to ST-17 | ACLs are accepted only when owner-only, and a Unix mode only when neither the group nor everyone else has a permission bit; secrets go to the fixture store exactly under the harness and never beside the OS keyring; a fresh state key never silently drops a registry; one removal runs at a time, for one account, in a fixed order with the secrets first among the deletions and the registry entry last, a failed step ends it, and "Remove account" does not begin with the keys at stake unless the user confirmed ([D11](architecture.md#decision-records)) |
 | 21 | Log filter source | `kyubi-core::logs` | LF-1 to LF-4 | The launch flag wins in every build; `RUST_LOG` counts only in a development build; otherwise the setting |
-| 22 | Account markers and selection moves | `kyubi-core::markers`, `kyubi-core::navigator` | MK-1 to MK-3, NV-1 to NV-7 | An `auto` marker colour is the registry position mod 8; after a removal the position is the number of smaller orders, so neighbours differ across a gap and no `order` is renumbered (awaiting the owner, [Q191](open-questions.md#for-the-user)); a navigator list's selection stays in the list, moves by one and clamps without wrapping; the n-th room is the room row with n - 1 room rows above it, space rows not counted (NV-6, NV-7, specified 2026-12-18, interim reading of [Q344](open-questions.md#for-the-user)) |
+| 22 | Account markers and selection moves | `kyubi-core::navigator` (`kyubi-core::markers` until D140) | NV-1 to NV-7 (MK-1 to MK-3 retired by [D140](architecture.md#decision-records), 2026-12-21) | A navigator list's selection stays in the list, moves by one and clamps without wrapping; the n-th room is the room row with n - 1 room rows above it, space rows not counted (NV-6, NV-7, specified 2026-12-18, interim reading of [Q344](open-questions.md#for-the-user)). The `auto` account marker colour by registry position, which MK-1 to MK-3 specified, is gone: an account is in its identity colour or neutral (D140) |
 | 23 | Screen-capture exclusion | `kyubi-core::capture` | SC-1 to SC-4 | A failed read of the setting hides the window from capture, and a value that was read decides ([D42](architecture.md#decision-records)) |
 | 24 | Pending invites | `kyubi-core::invite` | IV-1 to IV-10 | An invite goes out without its history share only by the user's choice for an invite that failed and was reported; nothing is sent again on its own; a failed invite keeps its room and user, and a key never names two invites ([D46](architecture.md#decision-records)) |
 | 25 | Verification actions | `kyubi-core::key_verification` | KV-1 to KV-16 | The emoji are confirmed only while they are shown; a flow that has ended on either side takes no action, and every step before that can be cancelled ([D25](architecture.md#decision-records)); one of the user's accounts asks for another's identity only for a pair listed in `accounts.cross_verify`, with a second confirmation when either is routed through Tor, and signs the other's master key only when the key its homeserver returned equals, byte for byte, the key the other account holds for itself; no account asks another of the user's accounts to verify, and a flow with one takes `Cancel` alone, also while the list of the user's accounts cannot be read (KV-13 to KV-16, specified and proved on 2026-12-12; the actor asks `request_permit`, `party` and `permits_with` since 2026-12-12, the panel not yet `allowed_with`; the rule holds of the accounts the actor lists, which leave out locked and paused accounts and other profiles, and the actor never gives the list as not read: V-7, [Q258](open-questions.md#for-the-user)) |
@@ -154,7 +154,7 @@ attempt, successful or not, is recorded in
 | 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-10 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)); a new message is heard after the events the timeline shows, also ahead of the account's unsent or failed messages, and history never (AN-9, restated 2026-12-19 and not proved since); a send that fails is heard once, and a row failed already or never seen is not (AN-10, specified and proved 2026-12-14) |
 | 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-14 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open; a panel's ref finds the panel of its number, and only when the view it names is that panel's; `fixture login` finds the account an earlier login recorded exactly when the snapshot lists one of that `acct-id` that is not removed, and takes a new login as made exactly when the account at the first new place syncs (CT-13 and CT-14, specified and proved on 2026-12-12; `fixture login` asks them since 2026-12-14) ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
 | 36 | Timeline list | `kyubi-core::timeline_list` | TL-1 to TL-25 | After every diff of a timeline's rows the panel's list holds the rows eyeball-im leaves in the mirror, and only the rows the diff names are measured again; the selection rests only on a row KS-35 allows, moves to the nearest such row without wrapping, stays on its row wherever a batch moves it, and gives way to the nearest row that is left when its own is gone, never to a row that is new; a paging key moves it half a page or a page of the rows on screen that it may rest on, and stops at the ends (TL-15 to TL-17, specified and proved 2026-12-12); from no selection `j` and `k` select the oldest and the newest row on screen, and a loaded page steps the watch again (TL-18 and TL-19, D82, specified and proved 2026-12-12); older rows are asked for only near the start of the list, one request at a time, and never once the start of the timeline is reached ([ui-and-keyboard.md](ui-and-keyboard.md#the-timeline)); an event panel asks for newer rows only near the end of its list, one request at a time, and never once the end of the timeline is reached, and an event a panel holds is shown there and asked for again only when its timeline failed, any other event getting a number no panel holds (TL-20 to TL-25, specified and proved 2026-12-14) |
-| 37 | Theme contrast | `kyubi-core::theme` | BC-1 to BC-5 | A theme's findings are exactly the pairs the design names whose colours lack their contrast: each text token on each surface below 4.5:1, the focus ring, the border, the accent and each account colour beside each surface below 3:1, by WCAG's ratio over the sanitizer's luminance table; each once, in one order ([ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)) |
+| 37 | Theme contrast | `kyubi-core::theme` | BC-1 to BC-5 | A theme's findings are exactly the pairs the design names whose colours lack their contrast: each text token on each surface below 4.5:1, the focus ring, the border and the accent beside each surface below 3:1 (no account colour since [D140](architecture.md#decision-records)), by WCAG's ratio over the sanitizer's luminance table; each once, in one order, the 29 pairs of the design's table less those that pass ([ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)) |
 | 38 | Member order and filter | `kyubi-core::members` | MB-1 to MB-8 | The members view lists exactly the members its filter matches, each once; creators first, then by power level and by name, members the rule does not tell apart in the order given; the rule orders every two members, the list is the only one it allows, and a filter never reorders; the selection stays on its member when the list changes, and is dropped when the member is no longer listed (MB-8, specified and proved on 2026-12-12; the view does not ask it yet) ([ui-and-keyboard.md](ui-and-keyboard.md#views), MSC4289) |
 | 39 | Custom-event edits and reaction rows | `kyubi-core::custom_event` | CE-1 to CE-13 | Only a valid edit of a custom event applies (one of the event's room, sender and type, no state event, with an `m.new_content`, not redacted, and encrypted where the event is), and of the valid ones the most recent, by timestamp and then by the larger event ID, in whatever order they arrived; a reaction row counts each user once for a key, leaves out redacted reactions and those of ignored users, and stands in the order of its earliest reactions, so a later reaction moves no group ([features-and-mscs.md](features-and-mscs.md#limits-of-the-module-path), Matrix v1.19) |
 | 40 | Pinned events | `kyubi-core::pins` | PN-1 to PN-4 | A pin or an unpin sends the room's whole list of pinned events with one entry more or one fewer and every other entry where it was, and sends nothing when the list already says what was asked ([features-and-mscs.md](features-and-mscs.md#pinned-events)); specified and proved 2026-12-14; `kyubi-matrix` asks it for a pin since 2026-12-14, and an unpin keeps the shell's own rule until [Q316](open-questions.md#for-the-user) is answered |
@@ -359,9 +359,9 @@ to write outside the core" is not a class.
 
 | ID | Class | Why it stays in the shell | Examples | How it is covered |
 |---|---|---|---|---|
-| EX-1 | Floating-point pixel geometry | The guide lists floating point as "Partially supported" ([features.md][features]), and kyubi's proofs use integers only | element bounds, a divider drag's pixel delta before it is rounded to integer weights, converting a dock's text-unit size to pixels, the device pixels a picture covers and a thumbnail's drawn size (`kyubi-ui`'s `device_px`, D147) | GPUI tests with recorded layouts |
+| EX-1 | Floating-point pixel geometry | The guide lists floating point as "Partially supported" ([features.md][features]), and kyubi's proofs use integers only | element bounds, a divider drag's pixel delta before it is rounded to integer weights, converting a dock's text-unit size to pixels, the device pixels a picture covers and a thumbnail's drawn size (`kyubi-ui`'s `device_px`, D143) | GPUI tests with recorded layouts |
 | EX-2 | Text shaping | Done by GPUI's text system and the platform | line breaking, glyph widths, truncation with an ellipsis, the width of a text unit | GPUI tests; visual review |
-| EX-3 | Unicode tables and other work delegated to a library | The tables and algorithms are owned by a library; re-proving them would mean re-implementing it | case folding for palette matching, grapheme boundaries, the HTML parser behind the sanitizer, the log redactor's keyed hash, AEAD encryption of the settings-sync blob, resizing a picture for drawing and the crop of a cover fit (`image`'s `resize_to_fill`, in `kyubi-media`'s `sized`, D147) | the library's own tests; property tests at the boundary |
+| EX-3 | Unicode tables and other work delegated to a library | The tables and algorithms are owned by a library; re-proving them would mean re-implementing it | case folding for palette matching, grapheme boundaries, the HTML parser behind the sanitizer, the log redactor's keyed hash, AEAD encryption of the settings-sync blob, resizing a picture for drawing and the crop of a cover fit (`image`'s `resize_to_fill`, in `kyubi-media`'s `sized`, D143) | the library's own tests; property tests at the boundary |
 | EX-4 | Async control flow | Verus does not support `async` ([features.md][features]) | account actors, draining diff streams, waiting for a delay the core computed, the Tor connect gate reading the state the core computed, spawning the helper | `#[tokio::test]` and GPUI test-dispatcher tests |
 | EX-5 | Parsing and serializing file and wire formats | serde and the CST editors are third-party and outside the supported subset ([features.md][features]) | JSONC, YAML and TOML in `kyubi-settings`, saved layouts, the helper's stdout protocol, splitting a URL into scheme and host (the scheme of a clicked link, in `kyubi-ui`'s `workspace/rich_rows.rs`; the host of the URL in a log record's `homeserver_url` field, which `kyubi`'s `logs.rs` splits with `kyubi-matrix`'s `url_parts`) | property tests and fuzzing |
 
@@ -447,7 +447,7 @@ existing one:
 | The account actor's state: where it starts, and what a report of the sync service, an `UnknownToken` error and the actor's shutdown make of it; where a restored account starts, and what an unlock, a report of the Tor bridge, a pause, a resume, the server's answer to the check of D13 and a login make of it; whether a login resumes the account or replaces its store | [18. Account state](#18-account-state) | [accounts-and-crypto.md](accounts-and-crypto.md#states), [Token refresh and server-side sign-out](accounts-and-crypto.md#token-refresh-and-server-side-sign-out) |
 | Where a run's log filter comes from | [21. Log filter source](#21-log-filter-source) | [architecture.md, D34](architecture.md#decision-records) |
 | Whether the removal of an account begins, which step it takes next and in which order, what a failed step does to it, and the `RemovalTicket` | [20. Storage decisions](#20-storage-decisions), ST-13 to ST-17 | [accounts-and-crypto.md](accounts-and-crypto.md#removing-an-account), [D11](architecture.md#decision-records) |
-| The `auto` account marker colour, and an account's position among the registry's orders once removals have left gaps; moving a navigator list's selection | [22. Account markers and selection moves](#22-account-markers-and-selection-moves) | [accounts-and-crypto.md](accounts-and-crypto.md#account-markers), [D38](architecture.md#decision-records) |
+| Moving a navigator list's selection (an account's marker colour by its place in the registry order until [D140](architecture.md#decision-records)) | [22. Account markers and selection moves](#22-account-markers-and-selection-moves) | [D38](architecture.md#decision-records) |
 | Whether a window is hidden from screen capture, when the setting was read, when its read failed and when there are no settings | [23. Screen-capture exclusion](#23-screen-capture-exclusion) | [D42](architecture.md#decision-records), [privacy-and-security.md](privacy-and-security.md#screen-capture) |
 | Which invites are pending, what the user's invite, retry and invite-without-history and the outcome of a send do to them, and when an invite goes out without its history share | [24. Pending invites](#24-pending-invites) | [D46](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#when-the-history-share-fails-q70) |
 | Which of the verification panel's actions a flow takes at its step, and which of the request's and the SAS's states says where the flow stands | [25. Verification actions](#25-verification-actions) | [D25](architecture.md#decision-records), [accounts-and-crypto.md](accounts-and-crypto.md#verification) |
@@ -13718,13 +13718,32 @@ to the logging layer and the redactor.
 
 ### 22. Account markers and selection moves
 
-**Purpose.** Two small decisions over plain data, core decisions under
-D15. `kyubi-core::markers` resolves an `auto` account marker colour
-([accounts-and-crypto.md](accounts-and-crypto.md#account-markers)).
-`kyubi-core::navigator` moves the selection of one of the navigator's
-lists: the account rail, the space tabs or the room tree
+**Purpose.** A small decision over plain data, a core decision under
+D15. `kyubi-core::navigator` moves the selection of one of the
+navigator's lists: the account rail, the space tabs or the room tree
 ([D38](architecture.md#decision-records)). Verified 2026-12-01 (ledger
 entry "Account markers and selection moves").
+
+**MK-1 to MK-3 are retired** ([D140](architecture.md#decision-records),
+2026-12-21). The component held a second decision until then,
+`kyubi-core::markers`: the `auto` account marker colour, an account's
+place in the registry order modulo the eight `account_1` … `account_8`
+colours (MK-1, verified 2026-12-01), and that place counted among the
+registry's orders once removals had left gaps (MK-2 and MK-3, specified
+and proved 2026-12-07 under one reading of
+[Q191](open-questions.md#for-the-user)). The owner decided that nothing
+takes a colour from an account's place: an account is in its identity
+colour (UC-7 to UC-13 of [component 42](#42-user-colours)) or neutral.
+The module, its three functions, its shell caller (`kyubi-ui`'s
+`Marker::new`) and its property test (`kyubi-ui`'s
+`tests/core/markers.rs`) are removed in the same change, the tokens
+`account_1` … `account_8` and the setting `accounts.marker_color` with
+them, and Q191 has nothing left to answer. The numbers MK-1 to MK-3 are
+not given to anything else. Their statements and proofs stay in the
+history: the ledger entries "Account markers and selection moves" and
+"Account markers (the position after a removal)", and
+`crates/kyubi-core/src/markers.rs` before the commit that freezes this
+change.
 
 Since 2026-12-18 `kyubi-core::navigator` also says which row of the room
 tree is the n-th room, for the `kyubi` preset's `alt-1` … `alt-9`
@@ -13734,67 +13753,19 @@ frozen that day by the verus-specifier (ledger entry "Selection moves
 (the n-th room)"), not yet proved. `kyubi-ui`'s `workspace/navigator.rs`
 calls it from `navigator::OpenNthRoom`, written the same day.
 
-The position of an account once removals have left gaps in the
-registry's orders was specified on 2026-12-07 by the verus-specifier as
-MK-2 and MK-3 (ledger entry "Account markers (the position after a
-removal)"), and frozen.
-**It is one reading of two, and waits on the owner's answer**
-([Q191](open-questions.md#for-the-user), the milestone plan's U11): the
-colour follows the account's position among the orders, and no `order`
-is renumbered. The other reading renumbers `order` on removal, keeps
-`marker_colour(order)` and needs none of MK-2 and MK-3; they are in a
-commit of their own, and the verus-prover proved the five open items the
-same day, as frozen and before the owner's answer, in another, so that
-answer replaces those two commits and nothing else. MK-2 and MK-3 are
-verified under this reading. Since 2026-12-07 (M6 R6-A) `kyubi-ui`'s
-`Marker::new` calls `auto_marker_colour` with the registry's orders, in
-a commit of its own, which an answer for renumbering reverts
-([TODO.md](../TODO.md)).
-
 *Sketch (as verified):*
 
 ```rust
-pub fn marker_colour(order: u32) -> (r: u8);
-pub fn marker_position(orders: &[u32], order: u32) -> (r: usize);   // as specified, 2026-12-07
-pub fn auto_marker_colour(orders: &[u32], order: u32) -> (r: u8);   // as specified, 2026-12-07
-
 pub enum Step { Next, Prev, First, Last, To(u32) }
 pub fn move_selection(current: Option<u32>, len: u32, step: Step) -> (r: Option<u32>);
 pub fn nth_room(spaces: &[bool], nth: usize) -> (r: Option<usize>);  // as specified, 2026-12-18
 ```
 
-`order` is the account's position in the registry order, counting from
-0, and the answer is a position in the eight-colour palette. `current`
-is a list's selection, an index counting from 0 or `None`, and `len` is
-the list's length. `spaces` holds, for each row the room tree draws,
-from the top, whether it is a space (a subspace's row); `nth` counts
-rooms from 1, and the answer is a row's index, counting from 0.
+`current` is a list's selection, an index counting from 0 or `None`, and
+`len` is the list's length. `spaces` holds, for each row the room tree
+draws, from the top, whether it is a space (a subspace's row); `nth`
+counts rooms from 1, and the answer is a row's index, counting from 0.
 
-- MK-1. Auto colour. `marker_colour(order)` is `order % 8`, and so is
-  below 8. Two different positions fewer than eight apart get different
-  colours, so the first eight accounts get eight different colours and
-  neighbours in the order always differ.
-- MK-2. The position among the orders (added 2026-12-07, as is MK-3;
-  awaiting Q191). `marker_position(orders, order)` is the number of
-  `orders` smaller than `order`, where `orders` are the `order` fields
-  of the accounts shown together. It depends on nothing else, so not on
-  how the list is arranged, and is below the list's length for a listed
-  account. In a registry no account was removed from (each number from 0
-  up to the count, once) it is the account's `order`. An account with a
-  smaller order than another's has a smaller position. When an entry is
-  taken out, an account with a greater order than the removed one moves
-  up by one and every other keeps its position, which is what
-  accounts-and-crypto.md says of an `auto` colour: it "changes when the
-  user reorders accounts or removes one earlier in the order".
-- MK-3. The colour from the position.
-  `auto_marker_colour(orders, order)` is that position modulo 8, and so
-  below 8. Two accounts whose positions are fewer than eight apart get
-  different colours, whatever numbers removals left between their
-  orders: orders 0 and 8, once the accounts between them are gone, are
-  neighbours with two colours, where `marker_colour` gives both the
-  first. Where the orders have no gap the answer is
-  `marker_colour(order)`, so nothing changes until an account is
-  removed.
 - NV-1. In the list. The result is `None` exactly when `len` is 0, and
   otherwise is below `len`, whatever `current` and `step` are.
 - NV-2. Next and previous. From an item of the list, `Next` gives the
@@ -13836,10 +13807,9 @@ first room is row 1, the second row 3, the third row 4; there is no
 fourth and no room 0. Two room rows: the second room is row 1.
 
 The three functions of NV-1 to NV-7 have no precondition and never
-panic, and neither do the two of MK-2 and MK-3. Together NV-6 and NV-7
-determine `nth_room`'s answer, since two different room rows have
-different counts of room rows above them; a stub that always answers
-`None` fails NV-7 on one room row and `nth` 1.
+panic. Together NV-6 and NV-7 determine `nth_room`'s answer, since two
+different room rows have different counts of room rows above them; a
+stub that always answers `None` fails NV-7 on one room row and `nth` 1.
 
 Where the design did not speak, these readings were made on 2026-12-18
 for NV-6 and NV-7. They follow [Q344](open-questions.md#for-the-user)'s
@@ -13862,52 +13832,26 @@ answers:
   chord does nothing rather than open the nearest room. `nth` is not
   bounded by 9: `kyubi-ctl do` may ask for any place.
 
-Where the design did not speak, these readings were made on 2026-12-07
-for MK-2 and MK-3; the first is the question itself (Q191):
-
-- The position is counted, and `order` is not renumbered. Removing an
-  account then writes nothing to the other accounts' registry entries,
-  and `next_order` (ST-7) keeps answering one more than the greatest
-  order in use. Under either reading the accounts after a removed one
-  move up one colour, as the design says; a reading that kept every
-  remaining account's colour would be `order % 8` of the old numbers, at
-  the price of neighbours sharing a colour.
-- The orders counted are the ones the shell hands over. Whether those
-  are all of the registry's or the orders of the window's profile (D37),
-  where a rail shows that profile's accounts side by side, is not
-  decided here.
-- An order listed twice is counted twice. The registry gives each
-  account an order of its own (ST-7).
-
-**Not proved.** That the shell passes the account's true position in the
-registry order and the list's true length, and stores the answer; the
-conversion of `usize` lengths to `u32`; the theme token a palette
-position is drawn with; that a pinned colour never reaches
-`marker_colour`. For MK-2 and MK-3: that the orders `kyubi-ui` hands
-over are the registry's (`Manager::orders`, read when the markers are
-refreshed: after an account starts or is removed and after a settings
-write; the window's own accounts' orders when the registry cannot be
-read); and that removal leaves the other entries' `order` as it was
-(`AccountBook::remove`, tested in `kyubi-matrix`'s
-`tests/removal_effects.rs`). For NV-6 and NV-7: that the shell passes
-the rows it draws, in the order it draws them, with each row's space
-flag as `tree_rows` gave it (`NavRow::space`), and opens the row
-answered, through the browsed account, as the navigator's preview (D99);
-which navigator and which account the chord reaches; that it counts only
-once the browsed tab's rooms are here, and refuses the chord until then
-or when no navigator is open; and the readings above, which rest on
-Q344. Not specified here, because each is an existing decision of the
-core used as it stands: the n-th space tab (`navigator::ShowNthTab`) is
-place `n - 1` of the tabs `room_list::nav_tabs` lists (RL-10), and since
-D119 the n-th space (`secondary-1` … `secondary-8`,
-`navigator::ShowNthSpace`) is place `n - 1` of that list's space tabs
-and `secondary-9` the last of them; the n-th tab of the focused group
-(`secondary-shift-1` … `secondary-shift-9` since D119) is
-`Layout::activate(group, n - 1)`, which refuses with `OutOfRange` a
-place the group lacks, and the n-th centre group
-(`workspace::FocusGroup`, the palette's in `kyubi` since D119) is place
-`n - 1` of `Layout::reading_order`. Turning a chord's `n` into `n - 1`
-and refusing 0 there is the shell's.
+**Not proved.** That the shell passes the list's true length and its
+selection, and stores the answer; the conversion of `usize` lengths to
+`u32`. For NV-6 and NV-7: that the shell passes the rows it draws, in
+the order it draws them, with each row's space flag as `tree_rows` gave
+it (`NavRow::space`), and opens the row answered, through the browsed
+account, as the navigator's preview (D99); which navigator and which
+account the chord reaches; that it counts only once the browsed tab's
+rooms are here, and refuses the chord until then or when no navigator is
+open; and the readings above, which rest on Q344. Not specified here,
+because each is an existing decision of the core used as it stands: the
+n-th space tab (`navigator::ShowNthTab`) is place `n - 1` of the tabs
+`room_list::nav_tabs` lists (RL-10), and since D119 the n-th space
+(`secondary-1` … `secondary-8`, `navigator::ShowNthSpace`) is place
+`n - 1` of that list's space tabs and `secondary-9` the last of them;
+the n-th tab of the focused group (`secondary-shift-1` …
+`secondary-shift-9` since D119) is `Layout::activate(group, n - 1)`,
+which refuses with `OutOfRange` a place the group lacks, and the n-th
+centre group (`workspace::FocusGroup`, the palette's in `kyubi` since
+D119) is place `n - 1` of `Layout::reading_order`. Turning a chord's `n`
+into `n - 1` and refusing 0 there is the shell's.
 
 ### 23. Screen-capture exclusion
 
@@ -19423,14 +19367,22 @@ and `focus_ring`, `border`, `accent` and the account colours for 3:1
 still loads. The contrast check is a `kyubi-core` function over 8-bit
 colour channels (D15). It uses an integer table for sRGB linearization,
 so it needs no floating point"
-([ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)). That
-function is `kyubi-core::theme::contrast_findings`, specified 2026-12-07
-by the verus-specifier and proved by the verus-prover the same day
-(ledger entry "Theme contrast"). Since 2026-12-16 (D91, D98),
-`kyubi-ui`'s `theme.rs` holds Suzuri's light and dark palettes and
-`theme::tests` runs `contrast_findings` over both built-in themes;
-calling it from the user theme loader and covering the two high-contrast
-themes remain open ([Q177](open-questions.md#for-the-user)).
+([ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)). Since
+2026-12-21 the account colours are out of that sentence:
+[D140](architecture.md#decision-records) removed the tokens `account_1`
+… `account_8`, and with them the check names `focus_ring`, `border` and
+`accent` for 3:1. That function is
+`kyubi-core::theme::contrast_findings`, specified 2026-12-07 by the
+verus-specifier and proved by the verus-prover the same day (ledger
+entry "Theme contrast"), and specified again without the account colours
+on 2026-12-21 (ledger entry "Theme contrast without account colours"),
+frozen with a stub body for the verus-prover, which wrote the body and
+proved it the same day (ledger entry "Theme contrast without account
+colours, verified"). Since 2026-12-16 (D91, D98), `kyubi-ui`'s
+`theme.rs` holds Suzuri's light and dark palettes and `theme::tests`
+runs `contrast_findings` over both built-in themes; calling it from the
+user theme loader and covering the two high-contrast themes remain open
+([Q177](open-questions.md#for-the-user)).
 
 **Account badge shapes are not specified, because the design has none.**
 This document's list of decisions without a section named "account badge
@@ -19440,25 +19392,26 @@ square, diamond, triangle, hexagon, … assigned in registry order"); the
 review pass of the design replaced it with the marker's colour and tag
 ([accounts-and-crypto.md](accounts-and-crypto.md#account-markers),
 [ui-and-keyboard.md](ui-and-keyboard.md#account-identity-markers)), and
-ui-and-keyboard.md's table of what the core decides has read "an `auto`
-account marker colour" since then. That decision is MK-1 of
+ui-and-keyboard.md's table of what the core decides read "an `auto`
+account marker colour" from then until D140. That decision was MK-1 of
 [component 22](#22-account-markers-and-selection-moves), verified
-2026-12-01. So the entry was a leftover name, and nothing is left of it
-to specify.
+2026-12-01 and retired by D140 on 2026-12-21. So the entry was a
+leftover name, and nothing is left of it to specify.
 
-*Sketch (as frozen):*
+*Sketch (as frozen 2026-12-21):*
 
 ```rust
 pub enum Need { Text, NonText }                       // 4.5:1 and 3:1
 pub enum Token { Background, Surface, SurfaceRaised, Overlay, Text, TextMuted, TextDisabled, Link,
-                 FocusRing, Border, Accent, Account(usize), HintLabelText, HintLabelBackground }
-pub struct ThemeColours { /* one Rgb a token, and accounts: Vec<Rgb> */ }
+                 FocusRing, Border, Accent, HintLabelText, HintLabelBackground }
+pub struct ThemeColours { /* one Rgb a token, thirteen fields */ }
 pub struct ContrastFinding { pub fore: Token, pub back: Token, pub need: Need }
 
 pub fn meets(fore: Rgb, back: Rgb, need: Need) -> (ok: bool)
     ensures ok == spec_meets(fore, back, need);
 pub fn contrast_findings(theme: &ThemeColours) -> (found: Vec<ContrastFinding>)
-    ensures spec_findings(*theme, found@);
+    ensures spec_findings(*theme, found@),
+            found@ == spec_failing_in(*theme, spec_design_pairs());
 ```
 
 `Rgb` is the rich-text sanitizer's colour, three 8-bit sRGB channels,
@@ -19466,10 +19419,11 @@ and the luminance of a colour is the sanitizer's too (`spec_luminance`,
 HS-7): WCAG's 0.2126 R + 0.7152 G + 0.0722 B over the channels' linear
 values, from a table of the sRGB transfer function rounded to
 ten-thousandths, in hundred-millionths. `ThemeColours` holds the colour
-of each token the validator reads and the account colours, `account_1`
-first. A finding names a pair of tokens whose colours do not reach the
-contrast asked of the pair. `Token::Account(i)` is the account colour at
-palette position `i`, from 0.
+of each token the validator reads, one field a token, and nothing else.
+A finding names a pair of tokens whose colours do not reach the contrast
+asked of the pair. Until 2026-12-21 `Token` had a variant
+`Account(usize)`, the account colour at a palette position, and
+`ThemeColours` a list `accounts`; D140 removed both.
 
 **Properties.**
 
@@ -19481,25 +19435,65 @@ palette position `i`, from 0.
   whichever colour is drawn on the other. For text it is the sanitizer's
   check (HS-7), so a message's colour and a theme's text are judged by
   one rule. A pair that meets the need for text meets the other; black
-  and white meet both; no colour meets either against itself.
+  and white meet both; no colour meets either against itself. Unchanged
+  by D140. Second statements: the clauses of `meets` that turn the pair
+  round and compare the two needs, and `lemma_bc1_what_a_contrast_is`,
+  which states the ratio in integers, ties it to HS-7's check and gives
+  black on white and a colour on itself.
 - BC-2. The pairs. Checked are: each of `text`, `text_muted`,
   `text_disabled` and `link` on each of `background`, `surface`,
   `surface_raised` and `overlay`, as text; each of `focus_ring`,
-  `border`, `accent` and the account colours the theme gives beside each
-  of those four surfaces, as what is not text; and `hint_label_text` on
-  `hint_label_background`, as text. Nothing else is checked, and no pair
-  at both needs.
+  `border` and `accent` beside each of those four surfaces, as what is
+  not text; and `hint_label_text` on `hint_label_background`, as text.
+  Nothing else is checked, no pair at both needs, and no account colour
+  (D140): 29 pairs in all. Second statements:
+  `lemma_bc2_the_pairs_the_design_names`, the rule in literal token
+  names; the design's sentence written out as a table of the 29 pairs
+  (`spec_design_pairs`), which `lemma_bc2_bc4_the_design_table` says
+  holds exactly the checked pairs; and the clause of `contrast_findings`
+  that its answer is that table less the pairs that pass.
 - BC-3. Exactly the pairs that fail. A pair is in the answer exactly
   when it is checked and its two colours do not meet its need. So a
-  theme without a finding meets every pair of BC-2.
+  theme without a finding meets every pair of BC-2. Second statements:
+  the literal clause of `contrast_findings` over `spec_checked` and
+  `spec_meets`; the table clause, with `spec_failing_in`, which keeps a
+  table's pairs that fail one by one; and the worked examples of
+  `lemma_bc3_bc4_worked_examples`, each theme written out whole and each
+  answer stated both by `spec_findings` and as the table's failing
+  pairs: a theme of one colour fails all 29 pairs in the table's order;
+  black text, ring, border, accent and hint labels' text on white fail
+  none; from that theme, each of the seven foregrounds made white in
+  turn fails exactly its own four pairs, surface by surface, each of the
+  four surfaces made black in turn exactly its own seven pairs, and
+  `hint_label_text` made white, or `hint_label_background` made black,
+  exactly the hint labels' pair; and the grey `#888888`, about 3.5:1 on
+  white, fails its four pairs as `link` and none as `border`. So each
+  token is read from its own field (`spec_colour`), and the two needs
+  are told apart by a colour between them (added 2026-12-21 after the
+  audit, D89).
 - BC-4. Once, in one order. The findings come surface by surface in the
-  order of BC-2, on each surface the text tokens, then the focus ring,
-  the border and the accent, then the account colours by position, and
-  the hint labels last. No finding comes twice, and two lists of one
-  theme's findings are the same list.
+  order of BC-2 (`background`, `surface`, `surface_raised`, `overlay`),
+  on each surface the text tokens in the order `text`, `text_muted`,
+  `text_disabled`, `link`, then the focus ring, the border and the
+  accent, and the hint labels last. No finding comes twice, and two
+  lists of one theme's findings are the same list. Second statements:
+  the table clause of `contrast_findings`, whose table is written in
+  that order; `lemma_bc2_bc4_the_design_table`, which says each pair of
+  the table is listed before every pair after it; the clause
+  `no_duplicates`; `lemma_bc4_the_findings_come_once_in_one_order`; and
+  the order of the worked examples.
 - BC-5. Determinism and totality. `meets` and `contrast_findings` have
   no precondition, never panic, and their answers depend only on their
-  arguments: every colour is taken, and every number of account colours.
+  arguments: every colour is taken. Second statement: the signatures,
+  with no `requires`, and the table clause, which fixes the answer from
+  the theme alone.
+
+The contract of `contrast_findings` determines its answer: the table
+clause alone names the list, and `spec_findings` names it again by its
+members and their order, which the ranks make a strict order on the
+checked pairs. A stub that finds nothing fails it for a theme of one
+colour, and a stub that lists the whole table fails it for black on
+white.
 
 Readings chosen on 2026-12-07 where the design does not decide, for the
 owner ([Q177](open-questions.md#for-the-user)):
@@ -19522,12 +19516,33 @@ owner ([Q177](open-questions.md#for-the-user)):
   `selection`, `hover`, `danger`, `warning`, `success`, the Matrix
   group's tokens, text on `code_background`, and any token a design
   language adds, such as text on `accent`.
-- A theme has eight account colours. The check takes however many it is
-  given and checks each; that a theme gives eight is the loader's.
 - The luminance table rounds to ten-thousandths, as HS-7's does, so a
   pair within about a hundredth of a ratio may be judged either way
   against WCAG's formula in floating point. `#767676` on white (4.54:1)
   passes as text and `#777777` (4.48:1) does not.
+
+Readings chosen on 2026-12-21 for D140:
+
+- The design's sentence is read without "and the account colours", as
+  D140 says; no other token takes their place among the indicators. The
+  identity colours that now mark an account are not checked here: they
+  are the theme's `hashed_colors` anchors, its own choice, and the
+  colours the palette's expansion grows from them, each of which meets
+  on every surface every need that all the anchors meet
+  ([component 47](#47-palette-expansion)).
+- The order of the findings on a surface is unchanged for the tokens
+  that remain; only the account colours' place at its end is gone. The
+  ranks of the foregrounds are 0 to 6, with no gap.
+- The earlier reading "a theme has eight account colours, and the check
+  takes however many it is given" has nothing left to read.
+- Since D140 nothing the validator runs at load checks a colour that
+  marks an account: the theme's `hashed_colors` anchors are held against
+  no surface. The palette's expansion keeps the colours it adds to the
+  needs all the anchors meet, and the built-in themes' anchors are
+  checked by a shell test, but a user theme's anchors are not. Whether
+  the validator should check them belongs to
+  [Q177](open-questions.md#for-the-user) (the verus-auditor's finding of
+  2026-12-21, put to the owner).
 
 **Not proved.** That the validator runs when a theme loads and in a test
 over the built-ins, converts each token's value to the colour drawn
@@ -20586,11 +20601,11 @@ mockup's floating point needs an integer form:
   frame of the room's colour from an empty palette is the shell's to
   draw (it shows `text`, as `Tokens::hashed` does).
 - An element's switch and seed are the only inputs of UC-13: which theme
-  colour an element keeps with its switch off (text, accent, link,
-  marker, the raised tile) is the shell's choice of token and stays in
-  the shell, as rendering (no decision over data). The rule that under a
-  high-contrast theme sender names fall back to `text` unless every
-  colour meets 7:1
+  colour an element keeps with its switch off (text, muted text, accent,
+  link, the raised tile; the account marker's colour until D140) is the
+  shell's choice of token and stays in the shell, as rendering (no
+  decision over data). The rule that under a high-contrast theme sender
+  names fall back to `text` unless every colour meets 7:1
   ([ui-and-keyboard.md](ui-and-keyboard.md#hashed-colours), not built)
   is a decision over data: when it is built it widens `element_paint` in
   the core, not the shell.
@@ -22367,7 +22382,7 @@ island lands.
 | Rich-text sanitizer | `kyubi-ui` | A corpus of real and hostile `formatted_body` HTML through the actual parser; the spec's examples; fuzzed node trees. Built for the fuzzing (2026-12-06, the `formatted_body` target, [testing-and-automation.md](testing-and-automation.md)). Built for the corpus (2026-12-13, `kyubi_ui::html::corpus`, compiled locally and first run in CI): 28 synthetic bodies in the shapes clients send (a reply fallback, Matrix links, the five link schemes, lists and a table, unbalanced markup) and the shapes HTML sanitizers are attacked with (`javascript:` targets in mixed case, split by an entity and behind a space; `data:`, `vbscript:`, `file:` and protocol-relative targets; an unknown `matrix:` link; event handlers; script, style, frames, objects and forms; markup in entities and comments; links in SVG and `MathML`; remote images; messages past the nesting, span and text limits, one in two-byte characters), and the fuzzer's 12 seeds, each through html5ever and `sanitize` under a plain and a high-contrast theme. Each result is checked against HS-1 to HS-8 restated over the output (kept schemes, `mxc://` images only, depth, spans, text, character boundaries, and the kept text equal to the text outside `mx-reply`, `script` and `style`, or a start of it when shortened) and, for the 28, against the links, images and text the design keeps and whether it is shortened; colours and spoilers have tests of their own. The spec's examples are the hand-built token lists of `rich_text_tests`, not run through the parser |
 | Attachment decisions | `kyubi-media` | Every sniffed type gives a name in the reviewed set; original names seeded with dates, languages and counters never appear in `body` or `filename` unless kept; generated text is identical under every UI language; a corpus of photos, videos and documents with known metadata, through the real parsers, where no permit is issued for an unclean or unparsable item without a confirmation. Built for AT-9 to AT-17 (2026-12-07, `tests/processing.rs`): every combination of the action's inputs against the design's sentences written as code, with an unprocessed item's action compared with what `attachment_permit` answers; every JPEG marker code against the markers by name; PNG and WebP types and GIF blocks kept, dropped and misspelt; the `VP8X` flags for every byte; every list of up to five verdicts against a walk that stops at the first end; every orientation value against the `image` crate's `Orientation::from_exif`; and the eight blocks read back by `image`'s `Orientation::from_exif_chunk` and recognised, and not once a byte changes. Built for the processing step (2026-12-07, `tests/pipeline.rs`): synthetic JPEG, PNG, GIF, WebP, WAV, PDF, ZIP, text, WebM and TIFF files through the real parsers and the step, among them a JPEG with EXIF, a comment and trailing bytes stripped under original quality whose re-parse is clean, whose orientation block `image` reads, and which gets the permit under `refuse`, and a TIFF that no decoder takes and the step refuses. Built for the corpus (2026-12-07, `tests/corpus.rs`): 20 files written by real tools, not by kyubi (ffmpeg encoded them; ExifTool, Python's zipfile and the shell added made-up metadata, as `scripts/media-corpus.sh` records): a camera photo with a place, the device, its serial number, the owner, times, the software, a thumbnail, XMP and a comment; a motion photo with its video appended; ffmpeg's own JPEG and PNG; a screenshot PNG with text chunks and EXIF; still and animated WebP; an animated GIF with a comment; MP4 and QuickTime video with a place and the device; WebM; MP3, FLAC, Ogg, M4A and WAV with tags; a PDF with an incremental update adding its Info and XMP; a ZIP with times and comments; plain text; and a TIFF. The expectations come from what the script wrote: each file's parse as given finds each kind of thing the script put in it; under every combination of the settings, no file with metadata sent as it is gets a permit without a confirmation, a file whose parse failed (WebM, TIFF) gets none at all, a confirmation of every finding gets one exactly under `ask`, and a still image's re-encode stops with `Undecided`; a strip leaves none of the strings the script wrote; and the stripped camera photo carries kyubi's orientation block and gets the permit under `refuse`. The fixtures are made-up data, not photos of anyone's. Built for AT-18 and AT-19 (2026-12-07, `tests/saved.rs`): 347 offered names (plain, blank, each shell-interpreted extension in three spellings behind dots and spaces and after another extension) under every sniffed type and none, against the rule written with the standard library's string functions, with each answer checked not to be a name the shell interprets. Built for AT-20, AT-21, AT-23 and AT-32 by neither Verus role ([D77](architecture.md#decision-records); 2026-12-13, `tests/reencode.rs`), from steps 5 and 6 of privacy-and-security.md's Images and D85: every width and height up to 40 under every bound up to 40, read and not, with and without original quality, against the nearest whole number worked out in exact fractions; sides around 16,384 and around the largest; the design's cases; and both formats with the type each is sent as. Not yet through the real decoder and encoder, which waits on `kyubi-media`'s call and on Q305 and Q306 ([TODO.md](../TODO.md)). Built for AT-24 and AT-25 by neither Verus role (D77; 2026-12-13, `tests/found.rs`): the JFIF headers `image`'s and ffmpeg's encoders write, and the header's layout from the JFIF specification written out by hand, against `jpeg_benign`, beside a header holding a thumbnail and JFXX, EXIF, XMP, ICC, IPTC and comment segments; the corpus's camera and motion photos, files of known PNG, WebP and GIF parts and every list of up to five verdicts, their findings listed by hand, against `found_places`; and the parts `kept_places` names, which hold none. Not yet: a camera's own JFIF header, which the corpus lacks, and the cases that rest on Q297 ([TODO.md](../TODO.md)). Built for AT-26 to AT-29 by neither Verus role (D77; 2026-12-13, `tests/cleaned.rs`), from Microsoft's naming page and the owner's answer to Q162: each added extension in three spellings; paths, both separators, every C0 control character, DEL and the C1 controls; names behind an override or an isolate, answered exactly; each reserved device name in three spellings, bare and with one extension; names of 239 to 300 bytes with one-, two- and four-byte characters at the cut; each answer checked for what it may not hold, and created as a file in a folder of its own on Windows. Not yet: the exact saved names, stream names (the colon) and device names before a second extension, which wait on Q296 ([TODO.md](../TODO.md)) |
 | Cross-verifying own accounts (KV-9 to KV-12) | `kyubi-matrix` | The default and an unread setting permitting nothing; a pair listed in either order and at any place; all sixteen pairs of policies with and without the second confirmation; one account, one user, and the order of the reasons; equal keys, an absent key beside every other, keys of five other lengths, and a difference at each of the 32 bytes (`tests/cross_verify.rs`, 2026-12-07; nothing cross-verifies yet). Open: the key query and the signing call taking their permits |
-| The marker position (MK-2, MK-3) | `kyubi-ui` | Every registry of accounts with orders below 12 (4,096 of them, each list out of order): the position against the rank in a sorted copy, the same for the list reversed, colours of accounts fewer than eight positions apart differing; registries without a gap up to 40 accounts against `marker_colour`; every removal from every registry of orders below 10; the orders 0 and 8 as neighbours (`tests/core/markers.rs`, 2026-12-07; awaiting Q191); `Marker::new` giving the orders 0 and 8 two colours (`kyubi-ui`'s `accounts.rs`, 2026-12-07) |
+| The marker position (MK-2, MK-3) | none | Retired with MK-1 to MK-3 by [D140](architecture.md#decision-records) (2026-12-21): `tests/core/markers.rs` (2026-12-07) and the test of `Marker::new` in `kyubi-ui`'s `accounts.rs` are removed with the functions they checked |
 | The n-th room (NV-6, NV-7) | `kyubi-ui` | Not built (2026-12-18, [TODO.md](../TODO.md), "The n-th room's test"), for neither Verus role ([D77](architecture.md#decision-records)), from D104 and Q344's interim reading: every list of up to eight rows, each a space or a room, under every `nth` from 0 to 10, against the rule written apart with the standard library (the `nth - 1`-th of the indices whose row is a room); and through `nav_rows`, a tree with folded and open subspaces and a room under two of them, and the filter's matches, where `alt-n` previews the room the user counts |
 | Account removal (ST-13 to ST-17) | `kyubi-matrix` | Each of the four removals run to its end against the order of the design's numbered list; a second removal refused while one runs; a ticket of another run, account or step changing nothing; a failure at every step of every plan ending the run there; every combination of the key-loss facts (`tests/removal.rs`, 2026-12-07). Each effect path taking its ticket and refusing another step's or another account's handle; a removal deleting the account's secrets, directories, settings and entry and nothing of another account, whose `order` stays; a removal run again over what is gone; a built client's directories deleted once it is dropped (`tests/removal_effects.rs`, 2026-12-07, M6 R6-A) |
 | Account state | `kyubi-matrix` | Every state under every step against tables written from the prose; every run of four events from every state for AS-4 and AS-8; the states entered from `Starting`; the actor's `StateCell` driven through soft and hard rejections from every state the actor enters, publishing the core's answer each time (`tests/account_state.rs`, 2026-12-05); for AS-9 to AS-15, every state under every edge against tables written from the States diagram, and every run of four edges from every state: only an unlock, a resume or a login starts an account, a signed-out account leaves by a login alone, a paused one by a resume, a rejected token or a stop, and no account under another policy than `tor` waits for Tor (`tests/account_edges.rs`, 2026-12-07); the restore at application start takes `at_restore`, `after_bridge` and `after_server_check`, with every entry listed in the state `at_restore` gives it, a paused entry's keys unread, and a `tor` account that holds no lease waiting for Tor once its delay passed (`tests/restore.rs`, 2026-12-07); no actor takes the other edges yet. For AS-5 as changed and AS-16 (D107, 2026-12-18): `Running` leaves `Offline` and `Error`, no report moves `WaitingForTor`, and a response makes `Starting`, `Syncing`, `Offline` and `Error` `Syncing`, against tables written from D107, and every run of four events with the response among them for AS-4 and AS-8, in `tests/account_state.rs`, amended by the shell's author in the same branch. For AS-6 as changed (2026-12-19, the audit's V-3): none yet; `a_stop_keeps_a_signed_out_account_signed_out` in `tests/account_state.rs` still encodes the old rule (`Stopped` for every state but the signed-out two) and fails once the body is proved, and no test walks the audit's runs of V-1 and V-3 through the stepping rule ([TODO.md](../TODO.md)). Open: a running actor against a mock server whose `UnknownToken`, soft and hard, stops sync and sending |
@@ -22394,7 +22409,7 @@ island lands.
 | Announcements | `kyubi-ui` | Random runs of steps on a clock that never goes back against a model that keeps the waiting senders as a list: what each step says, a wake time exactly while messages wait, polite announcements two seconds apart; the same run without its typing notices says the same; what waits is said at the wake time; the design's example, three messages from one sender. Not built for AN-10 (failed sends, 2026-12-14): its test that does not come from the specification is an open paragraph of [TODO.md](../TODO.md)'s "Which timeline rows are newly failed sends", by neither Verus role. For AN-9, rewritten for its restatement (2026-12-19, P-2, `8d80c4c4a`): `an9_history_is_never_announced` applies random batches with eyeball-im's own `VectorDiff::apply` against a model from the design and matrix-sdk-ui's placement of a new event, not from the specification, with seven examples (an insert ahead of local echoes, the start row as an anchor, rows seen before, key moves, a sync repeating older events, a list that held no anchor), and `announcer.rs` tests the conversion end to end on real `TimelineRow`s, by neither Verus role |
 | kyubi-ctl's decisions | `kyubi-ctl` | In `tests/decisions.rs`, each against a rule written apart from its specification: every combination of the root flags and the three states of `KYUBI_DATA_ROOT`; every list of up to four discovery files of two processes and three start times, under no `--pid`, each process's and a third's; every list of up to five scanned roots; whole strings against parts and other case for `wait text` and `gone`; the focus cases over two panels and three views; account arguments with and without `acct:`; revisions at both ends of the range; every text of up to five bytes against every pattern of up to three by a search over the text's windows; the action list; and every list of up to three nodes of six roles, under a panel and not; for CT-12 (`ct12_`), every list of up to three panels of two numbers and three views against every ref, by the standard library's search, and its tie to `wait focus`. For CT-13 and CT-14 (`ct13_`, `ct14_`, 2026-12-13, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to three accounts of two `acct-id`s and three states against the recorded id, the other id and no record, and against every count from 0 to 4, by the standard library's search, from testing-and-automation.md and the comparisons `fixture login` makes today |
 | Timeline list | `kyubi-matrix` | In `tests/timeline_list.rs`: every run of up to three `VectorDiff`s, places past the end included, on lists of up to three rows, where the core's call carried out on a plain list must leave what eyeball-im's own `apply` leaves in the mirror, and the core refuses exactly the diffs `apply` panics on; the design's table row by row; the selected row's place and every move on every list of up to five rows against a rule over the places the selection may rest on; the selection after a change, for every list of up to three rows over five keys against a rule written with the standard library's searches, and through eyeball-im's diffs for the cases the panel meets; and every run of up to five events of the back-pagination watch against a history of the run kept apart from the watch. Not written for the paging keys ([TODO.md](../TODO.md), "The timeline's paging keys"): every key on every list of up to six rows, every selection and every range of rows on screen, ranges that are empty or end past the list included, against a rule that walks the rows one press of `j` or `k` at a time, by an agent that has not read `spec_page_move`; it waits on [Q272](open-questions.md#for-the-user), on whose readings every expected value rests but two: an empty list, and a list with one row the selection may rest on, that row selected. Built for the second (`tl15_to_tl17_`, 2026-12-13, by neither Verus role): every list of up to six rows with one such row, under every key and every range of rows on screen or none, where the selection stays on that row. Not written for D82 ([TODO.md](../TODO.md), "The owner's answers to Q158 and Q170"): `j` and `k` from no selection for every list of up to six rows and every range of rows on screen against the owner's sentence, and runs of the watch in which each loaded answer is followed by a step and no failed one is, by an agent that has not read `spec_first_move` or `spec_steps_again`; the tests of 2026-12-07 pass no rows on screen and so still test the rule of that date. For TL-20 to TL-24 (the event panel's newer rows and its reopening; `tests/event_panel.rs`, 2026-12-15, by neither Verus role, D77), on what rests on no reading of [Q321](open-questions.md#for-the-user): one step of `NewerWatch` from each way it may stand over every list of up to 24 rows, every screen end and every selected place, and every run of up to five events against a history kept apart from the watch: at most one request out, none past the end, none unless the panel may show something near the end, and a fresh watch whose screen ends a few rows from the end asks (the agent that wrote them had seen the bodies of `spec_near_end`'s two parts and the proved watch, not `spec_newer_due`'s); `open_event` over every list of up to two panels and 100,000 seeded lists of three and four, every event asked for and fresh numbers held and free, against the wanted property with `find` and `any`, and runs of three openings of one event that count one request and another only after a failure. They fail on the frozen spec's stubs and pass on the proved bodies (a scratch crate on `kyubi-core` alone, at each commit). Not built until Q321 is answered: where "near the end" stops, an empty list, a request after a failure, a stale or unwaited answer, a replaced list's end, targets of two kinds or two link numbers as one event, a fresh number a panel holds, and two panels holding one event ([TODO.md](../TODO.md), "An event that is not loaded opens in a new panel") |
-| Theme contrast | `kyubi-ui` | In `contrast_tests`: the answer for both needs against WCAG 2.2's formula in floating point, over every pair of 270 colours and every pair of greys, a pair within a hundredth of a ratio left open; the usual examples at 4.5:1 and 3:1; the design's sentence written as a table, which a theme of one colour fails whole, in order, for 0, 1, 8 and 11 account colours, and a theme of black on white passes; and one foreground, one surface or the hint labels' background changed, which fails exactly the table's pairs for it |
+| Theme contrast | `kyubi-ui` | In `contrast_tests`: the answer for both needs against WCAG 2.2's formula in floating point, over every pair of 270 colours and every pair of greys, a pair within a hundredth of a ratio left open; the usual examples at 4.5:1 and 3:1; the design's sentence written as a table, which a theme of one colour fails whole, in order, and a theme of black on white passes; and one foreground, one surface or the hint labels' background changed, which fails exactly the table's pairs for it. Since [D140](architecture.md#decision-records) the table has no account colours and its 29 pairs are run once, where they were run for 0, 1, 8 and 11 account colours; `kyubi-ui` reshapes the test in the same feature (D140) |
 | Member order and filter | `kyubi-ui` | In `member_order_tests`, against a rule written apart with the standard library, a stable sort by a key and a search over the name's windows: every list of up to two members of forty-eight kinds (both creator flags, four power levels, six names, one empty) and a sample of the lists of three, under six filters; that a filter keeps each member it matches once and no other, and that the list without a filter is a permutation; the rule's cases, the smallest and largest power level included; and that the list under a filter is the list without one with the dropped places taken out. For MB-8 (`mb8_`, 2026-12-13, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four keys out of three against no selection, each key and a key never listed, by the standard library's search, and the design's cases with the answer to Q250 |
 | Custom-event edits and reaction rows | `kyubi-feature-api` | In `tests/it/custom_event.rs`, against rules written apart with the standard library (for the edit, a filter and the greatest by a key of arrival, timestamp and ID bytes; for the row, a sort, a map of each user's first reaction under a key, and a grouping): every list of up to two edits of forty-eight kinds (six stamps, valid and with each condition failing alone) and a sample of the lists of three, under six kinds of event and both as its sender and as another user; each condition alone; a clear edit of an encrypted event; the timestamp and then the ID, an ID that another starts with included; a redacted edit giving way; an edit still on its way; every arrangement of a list and the list given twice, for CE-6; every list of up to two reactions of a hundred and twenty kinds and 4,000 longer ones from a fixed generator, under four kinds of event; one count for a user and key; the earliest group first; a later reaction added to every such list, for CE-9; the account's own place; and arrangements, a reversal and a doubling of the lists CE-12 speaks of (2026-12-07; nothing calls the module yet) |
 | Pinned events | `kyubi-matrix` | In `tests/pins.rs`, `pins::a_pin_sends_what_the_rule_and_the_sdk_send` (2026-12-14, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to four entries over three events, repeats included, served by `MatrixMockServer`, and a pin of each event through the actor, against a rule written with the standard library and against the body matrix-sdk's own `Room::pin_event` sends for the same list. Not built for an unpin, whose call waits on [Q316](open-questions.md#for-the-user) |
