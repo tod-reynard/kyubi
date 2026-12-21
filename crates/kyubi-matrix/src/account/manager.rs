@@ -53,8 +53,8 @@ use super::own_users::OwnUsers;
 use super::removal::{RemovalPlaces, step_name, ticket_acct};
 use super::room_settings::RoomSettingsLookups;
 use super::{
-    AccountDirs, BackupDownload, BuildError, ClientSpec, LoginError, ReceiveFrom, Threading,
-    Versions, login_password,
+    AccountDirs, BackupDownload, BuildError, ClientSpec, LoginError, ReceiveFrom, SendTo,
+    Threading, Versions, login_password,
 };
 use crate::key_pool::KeyPool;
 use crate::log_events;
@@ -308,6 +308,8 @@ pub struct ClientSettings {
     /// `encryption.receive_from`: the client's trust requirement, and the
     /// value the key pool keeps for the account's actor.
     pub receive_from: ReceiveFrom,
+    /// `encryption.send_to`: the client's room-key recipient strategy.
+    pub send_to: SendTo,
     /// `features.threads` and `threads.subscriptions`.
     pub threading: Threading,
 }
@@ -458,6 +460,7 @@ struct Shared {
     detect_environment: bool,
     backup_download: BackupDownload,
     receive_from: ReceiveFrom,
+    send_to: SendTo,
     threading: Threading,
     key_pool: KeyPool,
     room_settings: Option<RoomSettingsLookups>,
@@ -512,6 +515,7 @@ impl Manager {
                 detect_environment: true,
                 backup_download: BackupDownload::Once,
                 receive_from: ReceiveFrom::default(),
+                send_to: SendTo::default(),
                 threading: Threading::Off,
                 key_pool: KeyPool::new(),
                 room_settings: None,
@@ -567,6 +571,14 @@ impl Manager {
     #[must_use]
     pub fn with_receive_from(mut self, receive_from: ReceiveFrom) -> Self {
         self.shared.receive_from = receive_from;
+        self
+    }
+
+    /// Applies the resolved `encryption.send_to` to the accounts this
+    /// manager adds: their clients are built with it.
+    #[must_use]
+    pub fn with_send_to(mut self, send_to: SendTo) -> Self {
+        self.shared.send_to = send_to;
         self
     }
 
@@ -1078,6 +1090,7 @@ async fn restore_all(
             .unwrap_or(ClientSettings {
                 backup_download: shared.backup_download,
                 receive_from: shared.receive_from,
+                send_to: shared.send_to,
                 threading: shared.threading,
             });
         let at = begun + Duration::from_secs(u64::from(step.wait));
@@ -1141,6 +1154,7 @@ async fn start_restored(
         detect_environment: shared.detect_environment,
         backup_download: settings.backup_download,
         receive_from: settings.receive_from,
+        send_to: settings.send_to,
         threading: settings.threading,
         versions: Versions::Stored,
     };
@@ -1219,6 +1233,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         detect_environment,
         backup_download,
         receive_from,
+        send_to,
         threading,
         key_pool,
         room_settings,
@@ -1252,6 +1267,7 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         detect_environment,
         backup_download,
         receive_from,
+        send_to,
         threading,
         versions: Versions::Discover,
     };

@@ -62,6 +62,7 @@ fn html_row(key: u64, body: &str, html: &str) -> TimelineRow {
             shield: Shield::None,
             html: Some(Arc::from(html)),
             caption_html: None,
+            utd: None,
         })),
         fallback: None,
         poll: None,

@@ -39,7 +39,7 @@ use std::sync::Arc;
 use kyubi_core::dirs::{BuildKind, RootChoice, RootSource};
 use kyubi_core::network::UrlParts;
 use kyubi_matrix::account::manager::{ClientSettings, Manager, RestoreInputs};
-use kyubi_matrix::account::{BackupDownload, ReceiveFrom, Threading};
+use kyubi_matrix::account::{BackupDownload, ReceiveFrom, SendTo, Threading};
 use kyubi_matrix::storage::{AccountBook, SecretStore};
 use kyubi_settings::groups::KeymapPreset;
 use kyubi_settings::store::{AccountInfo, Context, Place, Settings};
@@ -69,6 +69,7 @@ const BACKUP_DOWNLOAD: &str = "encryption.backup_download";
 /// The trust a client requires of a sender's device (MSC4153), fixed when
 /// the client is built and kept by the key pool for the account's actor.
 const RECEIVE_FROM: &str = "encryption.receive_from";
+const SEND_TO: &str = "encryption.send_to";
 
 /// The threads module's flag and its subscriptions setting, which fix each
 /// new account's client's threading support (features-and-mscs.md, Threads).
@@ -379,6 +380,7 @@ fn restore_inputs(settings: &Settings, accounts: &[String]) -> Result<RestoreInp
             ClientSettings {
                 backup_download: resolved_backup_download(settings, &context)?,
                 receive_from: resolved_receive_from(settings, &context)?,
+                send_to: resolved_send_to(settings, &context)?,
                 threading: resolved_threading(settings, &context),
             },
         );
@@ -428,6 +430,22 @@ fn resolved_receive_from(
         Some("cross-signed-or-legacy") => Ok(ReceiveFrom::CrossSignedOrLegacy),
         Some("any-device") => Ok(ReceiveFrom::AnyDevice),
         _ => Err(format!("{RECEIVE_FROM} is not one of its values")),
+    }
+}
+
+/// `encryption.send_to` as the store resolves it in `context`, converted
+/// to the type `build_client` takes. A value that does not resolve stops
+/// the start, as for `encryption.receive_from`.
+fn resolved_send_to(settings: &Settings, context: &Context<'_>) -> Result<SendTo, String> {
+    let resolved = settings
+        .stack(context)
+        .and_then(|stack| stack.get(SEND_TO))
+        .map_err(|e| format!("{SEND_TO} did not resolve: {e}"))?;
+    match resolved.value.as_str() {
+        Some("verified-devices") => Ok(SendTo::VerifiedDevices),
+        Some("cross-signed-devices") => Ok(SendTo::CrossSignedDevices),
+        Some("all-devices") => Ok(SendTo::AllDevices),
+        _ => Err(format!("{SEND_TO} is not one of its values")),
     }
 }
 
@@ -784,6 +802,10 @@ fn main() -> ExitCode {
         Ok(value) => value,
         Err(reason) => return refuse(&reason),
     };
+    let send_to = match resolved_send_to(&settings, &window_context()) {
+        Ok(value) => value,
+        Err(reason) => return refuse(&reason),
+    };
     let threading = resolved_threading(&settings, &window_context());
     let restore = match restore_inputs(&settings, &registered) {
         Ok(inputs) => inputs,
@@ -801,6 +823,7 @@ fn main() -> ExitCode {
             .with_detect_environment(detect_environment)
             .with_backup_download(backup_download)
             .with_receive_from(receive_from)
+            .with_send_to(send_to)
             .with_threading(threading)
             .with_restore(restore)
             .with_room_settings(lookups)
@@ -1122,7 +1145,8 @@ mod tests {
     /// registered setting"): the restore resolves it in each account's own
     /// context, so an account whose layer says `cross-signed` is built
     /// `cross-signed` while another account and the window, which a new
-    /// login takes, keep `cross-signed-or-legacy`.
+    /// login takes, keep `any-device` (D135). `encryption.send_to` resolves
+    /// the same way, and keeps `cross-signed-devices` by default.
     #[test]
     fn the_restore_resolves_receive_from_in_each_accounts_own_context() {
         use kyubi_settings::edit::EditOp;
@@ -1152,8 +1176,12 @@ mod tests {
 
         assert_eq!(
             resolved_receive_from(&settings, &window_context()),
-            Ok(ReceiveFrom::CrossSignedOrLegacy),
+            Ok(ReceiveFrom::AnyDevice),
             "the window's value, which a new login takes"
+        );
+        assert_eq!(
+            resolved_send_to(&settings, &window_context()),
+            Ok(SendTo::CrossSignedDevices)
         );
         let inputs = restore_inputs(&settings, &[strict.clone(), other.clone()])
             .expect("the accounts restore");
@@ -1162,7 +1190,12 @@ mod tests {
             inputs.accounts.get(&id).map(|s| s.receive_from)
         };
         assert_eq!(receive_from(&strict), Some(ReceiveFrom::CrossSigned));
-        assert_eq!(receive_from(&other), Some(ReceiveFrom::CrossSignedOrLegacy));
+        assert_eq!(receive_from(&other), Some(ReceiveFrom::AnyDevice));
+        let send_to = |acct: &str| {
+            let id = kyubi_matrix::storage::AcctId::parse(acct).expect("an acct-id");
+            inputs.accounts.get(&id).map(|s| s.send_to)
+        };
+        assert_eq!(send_to(&other), Some(SendTo::CrossSignedDevices));
         let _removed = std::fs::remove_dir_all(&dir);
     }
 

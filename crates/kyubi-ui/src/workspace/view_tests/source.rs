@@ -51,6 +51,7 @@ pub(super) fn message(key: u64) -> TimelineRow {
             shield: Shield::Grey("UnverifiedIdentity"),
             html: None,
             caption_html: None,
+            utd: None,
         })),
         fallback: None,
         poll: None,
@@ -78,6 +79,7 @@ pub(super) fn unknown(key: u64) -> TimelineRow {
             shield: Shield::None,
             html: None,
             caption_html: None,
+            utd: None,
         })),
         ..message(key)
     }

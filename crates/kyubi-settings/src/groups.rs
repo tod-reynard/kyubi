@@ -902,10 +902,34 @@ pub enum ReceiveFrom {
     CrossSigned,
     /// Cross-signed devices, and also messages from sessions older than the
     /// record of which device sent them.
-    #[default]
     CrossSignedOrLegacy,
-    /// Any device.
+    /// Any device. A message from a device its owner has not signed is
+    /// shown with a warning shield before its time (D135).
+    #[default]
     AnyDevice,
+}
+
+/// Which devices this account shares its room keys with, so they can read
+/// what it sends (MSC4153). Variants are listed from the safest to the
+/// least safe.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, SafeOrder,
+)]
+#[serde(rename_all = "kebab-case")]
+#[expect(
+    clippy::enum_variant_names,
+    reason = "each variant is the value `encryption.send_to` names, ending in devices"
+)]
+pub enum SendTo {
+    /// Only devices you have verified, or whose owner you have verified and
+    /// who signed them.
+    VerifiedDevices,
+    /// Devices their owner has signed with their cross-signing identity.
+    /// Users without such an identity cannot read what you send.
+    #[default]
+    CrossSignedDevices,
+    /// Every device of every member, signed or not.
+    AllDevices,
 }
 
 /// # Encryption
@@ -926,6 +950,15 @@ pub struct Encryption {
     /// applies to accounts added or started after it.
     #[setting(max_scope = "account", merge = "tighten-only", safe = "variants", tags = ["security"], keywords = ["trust", "cross-signing", "devices", "decrypt"])]
     pub receive_from: ReceiveFrom,
+
+    /// Which devices this account shares its room keys with when it sends
+    /// an encrypted message, and the history it shares when it invites
+    /// someone: only verified ones, cross-signed ones, or every device. A
+    /// device left out cannot read what this account sends. A narrower scope
+    /// can make it stricter, never looser. Read when the account starts, so a
+    /// change applies to accounts added or started after it.
+    #[setting(max_scope = "account", merge = "tighten-only", safe = "variants", tags = ["security"], keywords = ["trust", "cross-signing", "devices", "encrypt", "send"])]
+    pub send_to: SendTo,
 }
 
 /// # Key pool

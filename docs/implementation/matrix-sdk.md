@@ -227,7 +227,7 @@ and
 | `handle_refresh_tokens` | on | |
 | `with_encryption_settings` | `auto_enable_cross_signing: true`, `auto_enable_backups: true`, `backup_download_strategy: OneShot` (the earlier design's `AfterDecryptionFailure` is replaced); `encryption.backup_download = once-and-per-message` adds kyubi's own per-row `download_room_key` (proposed) | `encryption.backup_download` (`once` default, account); [D46][dr]; [Backups and their download](../accounts-and-crypto.md#backups-and-their-download), [Q122][qt] |
 | `with_room_key_recipient_strategy` | from `encryption.send_to`: `verified-devices`, **`cross-signed-devices`**, `all-devices` map to `OnlyTrustedDevices`, `IdentityBasedStrategy`, `AllDevices` | `tighten-only`; [Excluding insecure devices (MSC4153)](../accounts-and-crypto.md#excluding-insecure-devices-msc4153) |
-| `with_decryption_settings` | from `encryption.receive_from`: `cross-signed`, **`cross-signed-or-legacy`**, `any-device` map to `CrossSigned`, `CrossSignedOrLegacy`, `Untrusted` | `tighten-only`; same section |
+| `with_decryption_settings` | from `encryption.receive_from`: `cross-signed`, `cross-signed-or-legacy`, **`any-device`** (default since D135) map to `CrossSigned`, `CrossSignedOrLegacy`, `Untrusted` | `tighten-only`; same section |
 | `with_enable_share_history_on_invite` | `true` | [D12][dr] (proposed), kept by [D46][dr] |
 | `with_event_cache` | on (SDK default, kept) | |
 | `with_threading_support` | `Enabled { with_subscriptions }` when `features.threads` is on at account start, with `with_subscriptions` from `threads.subscriptions`; otherwise `Disabled` | [Threads](../features-and-mscs.md#threads) |
@@ -253,8 +253,11 @@ and
   (2026-12-12), `encryption.receive_from` is read at account start too:
   `main.rs`'s `restore_inputs` resolves it in each registry account's
   own context into `ClientSettings::receive_from`, and a new login takes
-  the window's value through `Manager::with_receive_from`. The restart
-  on a change is not built (TODO.md).
+  the window's value through `Manager::with_receive_from`.
+  `encryption.send_to` takes the same path since 2026-12-21 (D135):
+  `ClientSettings::send_to`, `Manager::with_send_to`, and
+  `SendTo::strategy` into `with_room_key_recipient_strategy`. The
+  restart on a change is not built for either (TODO.md).
 - After every `build()`, the privacy defaults below run before
   `SyncService::start`.
 

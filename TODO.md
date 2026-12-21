@@ -8976,15 +8976,56 @@ What is left:
       of every candidate. Left: a test that shows a row that stops
       waiting once the account's own client decrypts it.
 
-- [ ] A changed `encryption.receive_from` restarts the account's actor
+- [ ] Decrypt from any device with the shield before the row's time, and
+      `encryption.send_to` as a setting
+      ([D135](docs/architecture.md#decision-records),
+      [accounts-and-crypto.md, Shields](docs/accounts-and-crypto.md#shields)).
+      Built 2026-12-21: `encryption.receive_from` defaults to
+      `any-device`; `encryption.send_to` is registered (account,
+      `tighten-only`, `verified-devices` ⊑ `cross-signed-devices` ⊑
+      `all-devices`) and reaches `with_room_key_recipient_strategy`
+      through `ClientSpec::send_to`, `ClientSettings::send_to` and
+      `Manager::with_send_to`; a row head draws the SDK's red or grey
+      shield before the time (`kyubi-ui` `workspace/trust_mark.rs`),
+      with its words in a tooltip, a `Status` node and the row's label.
+      Tests, passed in on-ci runs 50784207447 and 50785379005
+      (2026-12-21): the registry and resolver tests and schema snapshots
+      of `kyubi-settings`, `send_to_maps_to_its_recipient_strategy`,
+      `the_restore_resolves_receive_from_in_each_accounts_own_context`
+      (now with `send_to`), and the view test
+      `a_shield_stands_before_the_time_of_a_row_that_has_one`. An
+      undecryptable row says why (`rows::Utd` from `UtdCause`, or the
+      key pool's own read for a refusal), tested by
+      `an_undecryptable_row_says_why`. Left: the shield in the
+      automation snapshot's row (a protocol bump);
+      `encryption.strict_shields` registered and read with
+      `get_shield(true)`; a T1a test in which a peer without
+      cross-signing sends to kyubi and the row arrives decrypted with
+      the `unsigned device` shield, and one in which each
+      `encryption.send_to` value decides who gets the room key (the
+      built client's strategy cannot be read back, matrix-sdk 0.20.0
+      `base_client()` is `pub(crate)`), and a pooled pair on the default
+      `any-device` (every pool test attaches with
+      `cross-signed-or-legacy`); an account added while kyubi runs is
+      built with `encryption.send_to` and `encryption.receive_from` as
+      resolved at start, not after a settings write since
+      (`Manager::with_send_to`, as `with_receive_from` since
+      2026-12-12); and the shield beside the text of a red-shielded
+      message where kyubi shows it without its row: a desktop
+      notification, a reply preview, the pinned-events list and a thread
+      summary (shell review of D135, 2026-12-21).
+
+- [ ] A changed `encryption.receive_from` or `encryption.send_to`
+      restarts the account's actor
       ([matrix-sdk.md, Building a Client](docs/implementation/matrix-sdk.md#building-a-client)).
-      The setting is registered and read when an account starts
-      (2026-12-12), so a change made while the account runs applies only
-      at its next start; the design says a change restarts the actor
-      with a rebuilt `Client` from the same store. Done when a settings
-      write that changes an account's resolved value restarts that
-      account's actor with the new value (and no other account's), and a
-      test shows the pool's record of the value change with it.
+      The settings are registered and read when an account starts
+      (2026-12-12; `encryption.send_to` 2026-12-21), so a change made
+      while the account runs applies only at its next start; the design
+      says a change restarts the actor with a rebuilt `Client` from the
+      same store. Done when a settings write that changes an account's
+      resolved value restarts that account's actor with the new value
+      (and no other account's), and a test shows the pool's record of
+      the value change with it.
 
 - [ ] Encryption in the UI
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#encryption-per-account)).

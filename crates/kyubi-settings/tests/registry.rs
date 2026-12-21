@@ -57,6 +57,7 @@ fn inventory_collects_every_first_setting() {
         "privacy.typing.send",
         "encryption.backup_download",
         "encryption.receive_from",
+        "encryption.send_to",
         "key_pool.enabled",
         "network.require_tor",
         "network.direct.ipv4_only",
@@ -125,7 +126,9 @@ fn defaults_are_the_documented_ones() {
         ("privacy.timing.startup_delay_max_secs", json!(30)),
         ("privacy.typing.send", json!(false)),
         ("encryption.backup_download", json!("once")),
-        ("encryption.receive_from", json!("cross-signed-or-legacy")),
+        // D135: decrypt from any device, with a warning shield.
+        ("encryption.receive_from", json!("any-device")),
+        ("encryption.send_to", json!("cross-signed-devices")),
         ("key_pool.enabled", json!(true)),
         ("network.require_tor", json!(false)),
         ("network.direct.ipv4_only", json!(false)),
@@ -207,6 +210,19 @@ fn documented_scopes_and_merge_kinds() {
             json!("cross-signed"),
             json!("cross-signed-or-legacy"),
             json!("any-device")
+        ]
+    );
+    assert_eq!(meta("encryption.send_to").max_scope, Scope::Account);
+    assert_eq!(meta("encryption.send_to").merge, MergeKind::TightenOnly);
+    let Some(SafeOrderDecl::Variants(order)) = meta("encryption.send_to").safe_order else {
+        panic!("encryption.send_to is ordered by its variants");
+    };
+    assert_eq!(
+        order().expect("variants serialize"),
+        [
+            json!("verified-devices"),
+            json!("cross-signed-devices"),
+            json!("all-devices")
         ]
     );
     assert_eq!(meta("key_pool.enabled").max_scope, Scope::Profile);

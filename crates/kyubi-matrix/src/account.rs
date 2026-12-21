@@ -151,6 +151,9 @@ pub struct ClientSpec<'a> {
     /// built: the SDK fixes its decryption settings then. The key pool reads
     /// the value the client was built with (KS-22).
     pub receive_from: ReceiveFrom,
+    /// The resolved `encryption.send_to`, read when the client is built:
+    /// the SDK fixes its room-key recipient strategy then.
+    pub send_to: SendTo,
     /// `features.threads` and `threads.subscriptions`, read when the client
     /// is built: the SDK fixes its threading support then, so a change
     /// applies at the account's next start
@@ -219,9 +222,10 @@ pub enum ReceiveFrom {
     CrossSigned,
     /// `cross-signed-or-legacy`: that, or a session from before the SDK
     /// recorded sender data.
-    #[default]
     CrossSignedOrLegacy,
-    /// `any-device`: any device.
+    /// `any-device`: any device, the default since D135. The timeline draws
+    /// the SDK's shield on a row whose sender's device is not trusted.
+    #[default]
     AnyDevice,
 }
 
@@ -245,6 +249,40 @@ impl ReceiveFrom {
             TrustRequirement::CrossSigned => Self::CrossSigned,
             TrustRequirement::CrossSignedOrLegacy => Self::CrossSignedOrLegacy,
             TrustRequirement::Untrusted => Self::AnyDevice,
+        }
+    }
+}
+
+/// `encryption.send_to`
+/// ([accounts-and-crypto.md](../../docs/accounts-and-crypto.md#excluding-insecure-devices-msc4153)):
+/// which devices the account shares its room keys with when it sends
+/// (MSC4153). The app resolves the setting in each account's own context
+/// when it builds the account's client.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::enum_variant_names,
+    reason = "each variant is the value `encryption.send_to` names, ending in devices"
+)]
+pub enum SendTo {
+    /// `verified-devices`: devices the account trusts, by verification or
+    /// through a verified owner who signed them.
+    VerifiedDevices,
+    /// `cross-signed-devices`: devices their owner's cross-signing identity
+    /// signed. A user without an identity gets no keys.
+    #[default]
+    CrossSignedDevices,
+    /// `all-devices`: every device that is not blacklisted.
+    AllDevices,
+}
+
+impl SendTo {
+    /// The SDK's recipient strategy for this value.
+    #[must_use]
+    pub fn strategy(self) -> CollectStrategy {
+        match self {
+            Self::VerifiedDevices => CollectStrategy::OnlyTrustedDevices,
+            Self::CrossSignedDevices => CollectStrategy::IdentityBasedStrategy,
+            Self::AllDevices => CollectStrategy::AllDevices,
         }
     }
 }
@@ -578,10 +616,9 @@ async fn build_client_telling(
             auto_enable_backups: matches!(spec.stage, Stage::Account),
             backup_download_strategy: spec.backup_download.strategy(),
         })
-        // MSC4153: kyubi's default for `encryption.send_to`, and the
-        // account's `encryption.receive_from` (matrix-sdk.md, Building a
-        // Client).
-        .with_room_key_recipient_strategy(CollectStrategy::IdentityBasedStrategy)
+        // MSC4153: the account's `encryption.send_to` and
+        // `encryption.receive_from` (matrix-sdk.md, Building a Client; D135).
+        .with_room_key_recipient_strategy(spec.send_to.strategy())
         .with_decryption_settings(DecryptionSettings {
             sender_device_trust_requirement: spec.receive_from.requirement(),
         })
@@ -801,6 +838,7 @@ impl fmt::Debug for ClientSpec<'_> {
             .field("harness_entries", &self.harness.len())
             .field("backup_download", &self.backup_download)
             .field("receive_from", &self.receive_from)
+            .field("send_to", &self.send_to)
             .field("threading", &self.threading)
             .field("versions", &self.versions)
             .finish_non_exhaustive()

@@ -42,7 +42,7 @@ use kyubi_matrix::account::focused::FocusTarget;
 use kyubi_matrix::account::pins::{PinChange, PinCommand, PinEvent, locate_reply, pin_reply};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, TimelineRow};
 
-use super::row_actions::{Act, UNDECRYPTABLE_TEXT};
+use super::row_actions::Act;
 use super::{PanelKind, Workspace, move_in};
 use crate::a11y::Pressable as _;
 use crate::snapshot::{PinnedEntrySnap, PinnedSnap};
@@ -128,7 +128,7 @@ impl PinsUi {
 fn entry_text(row: &TimelineRow) -> String {
     match &row.content {
         RowContent::Message { body } => super::rich_rows::plain_body(row, body),
-        RowContent::Undecryptable => UNDECRYPTABLE_TEXT.to_owned(),
+        RowContent::Undecryptable => super::row_actions::undecryptable_text(row),
         _ => "An event kyubi does not show here".to_owned(),
     }
 }

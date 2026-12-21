@@ -275,7 +275,8 @@ fn example_1_a_narrower_scope_cannot_loosen_a_tighten_only_setting() {
 
 /// `encryption.receive_from`, a registered tighten-only setting of account
 /// scope (accounts-and-crypto.md, MSC4153): an account's own `cross-signed`
-/// holds in its context while the window keeps the default, and under an
+/// holds in its context while the window keeps the default (`any-device`,
+/// D135), and under an
 /// application-wide `cross-signed` an account's `any-device` is clamped
 /// (configuration.md, *The resolution fold*: an anchored tighten-only
 /// setting takes the meet). The application, whose value stands, is the
@@ -308,10 +309,7 @@ fn receive_from_resolves_per_account_and_only_tightens() {
         NetworkPolicy::Direct,
     );
     let window = Context::Window { profile: "default" };
-    assert_eq!(
-        value_at(&settings, &window, key),
-        json!("cross-signed-or-legacy")
-    );
+    assert_eq!(value_at(&settings, &window, key), json!("any-device"));
     assert_eq!(
         value_at(&settings, &in_account("acct-strict"), key),
         json!("cross-signed")

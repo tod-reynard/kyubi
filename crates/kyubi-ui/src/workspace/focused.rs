@@ -375,7 +375,7 @@ fn row_text(ws: &Workspace, reader: Reader, row: &TimelineRow) -> Option<String>
         (RowContent::Undecryptable, Some(RowPool::Hidden { by })) => {
             Some(row_actions::hidden_text(&ws.decrypter(reader, by).1))
         }
-        (RowContent::Undecryptable, _) => Some(row_actions::UNDECRYPTABLE_TEXT.to_owned()),
+        (RowContent::Undecryptable, _) => Some(row_actions::undecryptable_text(row)),
         (RowContent::Virtual(_), _) => None,
         _ => Some("An event this panel does not draw".to_owned()),
     }

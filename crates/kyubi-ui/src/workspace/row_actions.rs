@@ -353,7 +353,7 @@ impl Workspace {
         // stands for that answer. A row with no mark shows as the client
         // holds it: an undecryptable one has no answer the panel knows.
         let (own, result, by) = match row.pool {
-            Some(RowPool::Shown { by, room }) => (
+            Some(RowPool::Shown { by, room, .. }) => (
                 OwnDecryption::Failed(UtdReason::MissingSession),
                 PoolResult::Shown,
                 Some((by, room)),
@@ -576,8 +576,45 @@ pub(super) fn hidden_text(label: &str) -> String {
     format!("Account {label} could decrypt this message, but this account's trust setting hides it")
 }
 
-/// What an undecryptable row says.
-pub(super) const UNDECRYPTABLE_TEXT: &str = "Unable to decrypt this message";
+/// What an undecryptable row says when nothing says why.
+const UNDECRYPTABLE_TEXT: &str = "Unable to decrypt this message";
+
+/// What an undecryptable row says: why, as matrix-sdk-ui guesses it
+/// (`RowSource::utd`), so a key still to come, a key the sender withheld
+/// and a message the account's own `encryption.receive_from` refused read
+/// apart.
+pub(crate) fn undecryptable_text(row: &TimelineRow) -> String {
+    use kyubi_matrix::account::rows::Utd;
+    let why = match row.source.as_deref().and_then(|s| s.utd) {
+        None => return UNDECRYPTABLE_TEXT.to_owned(),
+        Some(Utd::KeyMissing) => "Waiting for this message's key",
+        Some(Utd::SentBeforeJoined) => "Sent before this account joined the room, so it has no key",
+        Some(Utd::HistoryWithoutBackup) => {
+            "Sent before this device existed, and there is no key backup to read it from"
+        }
+        Some(Utd::HistoryOnUnverifiedDevice) => {
+            "Sent before this device existed; verify this device to read it from the key backup"
+        }
+        Some(Utd::WithheldForThisDevice) => {
+            "The sender withheld the key: this device does not meet their trust settings"
+        }
+        Some(Utd::WithheldBySender) => "The sender withheld the key, or could not send it",
+        Some(Utd::RefusedUnsignedDevice) => {
+            "Not decrypted by this account's trust setting (encryption.receive_from): the sender's device is not signed by its owner"
+        }
+        Some(Utd::RefusedUnknownDevice) => {
+            "Not decrypted by this account's trust setting (encryption.receive_from): the sender's device is not known"
+        }
+        Some(Utd::RefusedIdentityChanged) => {
+            "Not decrypted by this account's trust setting (encryption.receive_from): the sender's identity changed since it was verified"
+        }
+        Some(Utd::RefusedByTrust) => {
+            "Not decrypted by this account's trust setting (encryption.receive_from): the sender's device does not meet it"
+        }
+        Some(Utd::Malformed) => "Unable to decrypt this message: it is malformed",
+    };
+    why.to_owned()
+}
 
 /// The confirmation's text: the risk D46 names, and for a pin or a report
 /// the one D56 names.
@@ -629,5 +666,72 @@ impl Workspace {
                 )
             },
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use kyubi_matrix::account::rows::{RowSource, Shield, Utd};
+
+    use super::{UNDECRYPTABLE_TEXT, undecryptable_text};
+
+    /// An undecryptable row says why (`RowSource::utd`): every cause reads
+    /// apart, a refusal names `encryption.receive_from`, and a row with no
+    /// cause known says the plain text.
+    #[test]
+    fn an_undecryptable_row_says_why() {
+        let row = |utd| {
+            let mut row = super::super::view_tests::message_row(1, false);
+            row.source = Some(Arc::new(RowSource {
+                original: None,
+                latest_edit: None,
+                encrypted: true,
+                shield: Shield::None,
+                html: None,
+                caption_html: None,
+                utd,
+            }));
+            row
+        };
+        let all = [
+            Utd::KeyMissing,
+            Utd::SentBeforeJoined,
+            Utd::HistoryWithoutBackup,
+            Utd::HistoryOnUnverifiedDevice,
+            Utd::WithheldForThisDevice,
+            Utd::WithheldBySender,
+            Utd::RefusedUnsignedDevice,
+            Utd::RefusedUnknownDevice,
+            Utd::RefusedIdentityChanged,
+            Utd::RefusedByTrust,
+            Utd::Malformed,
+        ];
+        let texts: Vec<String> = all
+            .iter()
+            .map(|u| undecryptable_text(&row(Some(*u))))
+            .collect();
+        for (i, text) in texts.iter().enumerate() {
+            assert!(
+                texts.iter().skip(i + 1).all(|other| other != text),
+                "{text} is said twice"
+            );
+        }
+        for (utd, text) in all.iter().zip(&texts) {
+            let refused = matches!(
+                utd,
+                Utd::RefusedUnsignedDevice
+                    | Utd::RefusedUnknownDevice
+                    | Utd::RefusedIdentityChanged
+                    | Utd::RefusedByTrust
+            );
+            assert_eq!(
+                text.contains("encryption.receive_from"),
+                refused,
+                "{utd:?}: {text}"
+            );
+        }
+        assert_eq!(undecryptable_text(&row(None)), UNDECRYPTABLE_TEXT);
     }
 }

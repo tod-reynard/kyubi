@@ -1014,6 +1014,7 @@ fn opening_a_thread_on_a_pooled_row_asks_first(cx: &mut TestAppContext) {
         pooled.pool = Some(RowPool::Shown {
             by: AcctId::new_random(),
             room: RoomKey(1),
+            shield: kyubi_matrix::account::rows::Shield::None,
         });
         if let Some(model) = ws.accounts.get_mut(0) {
             model
@@ -2342,6 +2343,7 @@ fn pin_unpin_and_report_on_a_pooled_row_ask_first(cx: &mut TestAppContext) {
         pooled.pool = Some(RowPool::Shown {
             by: AcctId::new_random(),
             room: RoomKey(1),
+            shield: kyubi_matrix::account::rows::Shield::None,
         });
         if let Some(model) = ws.accounts.get_mut(0) {
             model.timelines.insert(

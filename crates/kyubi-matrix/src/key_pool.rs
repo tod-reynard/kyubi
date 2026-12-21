@@ -91,7 +91,7 @@ use tokio::time::Instant;
 use tracing::Instrument as _;
 
 use crate::account::ReceiveFrom;
-use crate::account::rows::{Keys, PoolEntry, PoolMark, RoomKey};
+use crate::account::rows::{Keys, PoolEntry, PoolMark, RoomKey, Shield};
 use crate::log_events;
 use crate::storage::AcctId;
 
@@ -220,10 +220,12 @@ impl std::fmt::Debug for PooledContent {
 /// What the decrypting account answers.
 enum Answer {
     /// It decrypted the event: what it shows, the verification state it
-    /// reports for the sender, and the room's key in its own interner.
+    /// reports for the sender, the shield that state gives (D135), and the
+    /// room's key in its own interner.
     Decrypted {
         content: PooledContent,
         reported: policy::Reported,
+        shield: Shield,
         room: RoomKey,
     },
     /// It has no room or no session for the event (steps 1 and 2).
@@ -293,11 +295,13 @@ pub(crate) enum Ask {
 enum Held {
     /// No result.
     Nothing,
-    /// `by` decrypted it and the requester shows it.
+    /// `by` decrypted it and the requester shows it, with the shield of
+    /// `by`'s view of the sender (D135).
     Shown {
         by: AcctId,
         room: RoomKey,
         content: PooledContent,
+        shield: Shield,
     },
     /// `by` decrypted it, but the requester's `encryption.receive_from`
     /// hides it (KS-22).
@@ -326,10 +330,16 @@ impl Held {
     fn mark(&self) -> Option<PoolMark> {
         match self {
             Self::Nothing => None,
-            Self::Shown { by, room, content } => Some(PoolMark::Shown {
+            Self::Shown {
+                by,
+                room,
+                content,
+                shield,
+            } => Some(PoolMark::Shown {
                 by: *by,
                 room: *room,
                 content: content.clone(),
+                shield: *shield,
             }),
             Self::Hidden { by } => Some(PoolMark::Hidden { by: *by }),
         }
@@ -1656,6 +1666,7 @@ fn settle(inner: &mut Inner, requester: AcctId, event: &EventId, by: AcctId, ans
     let Answer::Decrypted {
         content,
         reported,
+        shield,
         room,
     } = answer
     else {
@@ -1681,7 +1692,12 @@ fn settle(inner: &mut Inner, requester: AcctId, event: &EventId, by: AcctId, ans
         return;
     };
     row.held = if shown {
-        Held::Shown { by, room, content }
+        Held::Shown {
+            by,
+            room,
+            content,
+            shield,
+        }
     } else {
         Held::Hidden { by }
     };
@@ -1758,6 +1774,15 @@ async fn decrypt_for(
     Answer::Decrypted {
         content,
         reported: reported(&event.encryption_info.verification_state),
+        // The decrypting account's view of the sender, as matrix-sdk-ui
+        // would shield its own row (accounts-and-crypto.md, Shields).
+        shield: crate::account::rows::shield_of(
+            event
+                .encryption_info
+                .verification_state
+                .to_shield_state_lax()
+                .into(),
+        ),
         room: keys.room(&room_id),
     }
 }
@@ -1903,6 +1928,7 @@ mod tests {
             by,
             room: RoomKey(0),
             content: PooledContent::Other,
+            shield: crate::account::rows::Shield::None,
         }
     }
 
@@ -2446,6 +2472,7 @@ mod tests {
         let _answered = request.reply.send(Answer::Decrypted {
             content: PooledContent::Message("pooled".to_owned()),
             reported: policy::Reported::Verified,
+            shield: crate::account::rows::Shield::None,
             room: RoomKey(0),
         });
         tokio::time::timeout(STEP, ask)

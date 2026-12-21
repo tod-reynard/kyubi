@@ -1709,6 +1709,7 @@ mod tests {
                 shield: Shield::None,
                 html: html.map(Arc::from),
                 caption_html: None,
+                utd: None,
             })),
             fallback: None,
             poll: None,
@@ -1785,6 +1786,7 @@ mod tests {
             shield: Shield::None,
             html: None,
             caption_html: Some(Arc::from(caption_html)),
+            utd: None,
         };
         let row = |source: RowSource| TimelineRow {
             key: RowKey(1),

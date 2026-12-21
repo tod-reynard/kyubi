@@ -1080,24 +1080,24 @@ settings when the actor builds the `Client`. Their SDK types are in
 | `EncryptionSettings::auto_enable_cross_signing` | `true` | Every account gets an identity. Without one, MSC4268 sharing and identity-based key distribution cannot work. |
 | `EncryptionSettings::auto_enable_backups` | `true` | A new device can read old history. Pooled decryption writes no key into a store, so nothing pooled reaches a backup ([Backups and their download](#backups-and-their-download)). |
 | `EncryptionSettings::backup_download_strategy` | from `encryption.backup_download`: `once` (default) is `OneShot`; `once-and-per-message` is proposed as `OneShot` plus kyubi's own per-message download | [D46][dr]: the whole backup is downloaded once after recovery, so a pooled decryption never fetches from the decrypting account's backup. The earlier design picked `AfterDecryptionFailure`. `Manual` is the SDK default. The mapping and its alternative are in [Backups and their download](#backups-and-their-download). |
-| Recipient strategy (`CollectStrategy`) | `IdentityBasedStrategy` | MSC4153 ([below](#excluding-insecure-devices-msc4153)). |
-| `DecryptionSettings::sender_device_trust_requirement` | from `encryption.receive_from`: `cross-signed-or-legacy` (default) is `CrossSignedOrLegacy` | MSC4153. |
+| Recipient strategy (`CollectStrategy`) | from `encryption.send_to`: `cross-signed-devices` (default) is `IdentityBasedStrategy` | MSC4153 ([below](#excluding-insecure-devices-msc4153)). |
+| `DecryptionSettings::sender_device_trust_requirement` | from `encryption.receive_from`: `any-device` (default since [D135][dr]) is `Untrusted` | MSC4153 and D135: the row shows the SDK's shield instead of hiding the message. |
 | Share history on invite | on | MSC4268, [D12][dr], kept by [D46][dr]. |
 
 *Built, 2026-12-02 (M5).* `kyubi_matrix::account::build_client` passes
-these values. The recipient strategy is fixed at this table's default,
-because `encryption.send_to` is not registered yet.
-`encryption.receive_from` is registered (2026-12-12) and reaches the
-builder as `ClientSpec::receive_from`, resolved in each restored
-account's own context and in the window's profile for a new login; it is
-read when the account starts, so a change applies at its next start
-(restarting the actor on a change is not built, TODO.md).
-`encryption.backup_download` reaches the builder as
-`ClientSpec::backup_download`, resolved for the window's profile when
-the account manager adds an account. Both of its values build with
-`OneShot` for now. The per-row fetch that `once-and-per-message` adds is
-not built: whether a row may fetch is the key-pool policy's answer
-(KS-25), which the shell will ask (TODO.md).
+these values. `encryption.send_to` is registered (2026-12-21, D135) and
+reaches the builder as `ClientSpec::send_to` the way
+`encryption.receive_from` does below. `encryption.receive_from` is
+registered (2026-12-12) and reaches the builder as
+`ClientSpec::receive_from`, resolved in each restored account's own
+context and in the window's profile for a new login; it is read when the
+account starts, so a change applies at its next start (restarting the
+actor on a change is not built, TODO.md). `encryption.backup_download`
+reaches the builder as `ClientSpec::backup_download`, resolved for the
+window's profile when the account manager adds an account. Both of its
+values build with `OneShot` for now. The per-row fetch that
+`once-and-per-message` adds is not built: whether a row may fetch is the
+key-pool policy's answer (KS-25), which the shell will ask (TODO.md).
 
 ### Cross-signing bootstrap
 
@@ -1503,12 +1503,17 @@ description in the settings editor:
 | Setting | Values | Default | SDK mapping |
 |---|---|---|---|
 | `encryption.send_to` | `verified-devices`, `cross-signed-devices`, `all-devices` | `cross-signed-devices` | `OnlyTrustedDevices`, `IdentityBasedStrategy`, `AllDevices` |
-| `encryption.receive_from` | `cross-signed`, `cross-signed-or-legacy`, `any-device` | `cross-signed-or-legacy` | `CrossSigned`, `CrossSignedOrLegacy`, `Untrusted` |
+| `encryption.receive_from` | `cross-signed`, `cross-signed-or-legacy`, `any-device` | `any-device` ([D135][dr]) | `CrossSigned`, `CrossSignedOrLegacy`, `Untrusted` |
 
 Values are listed in their safety order, safest first. Both settings are
 `tighten-only` across scopes: a narrower scope may only move them toward
-the safe end ([configuration.md](configuration.md)). The defaults are
-the MSC4153 recommendation. `encryption.receive_from` also decides which
+the safe end ([configuration.md](configuration.md)). The default of
+`encryption.send_to` is the MSC4153 recommendation; that of
+`encryption.receive_from` is not since [D135][dr] (2026-12-21): the
+owner asked that a message from a device its owner has not signed be
+shown, with the SDK's red shield before its time ([Shields](#shields)),
+rather than hidden. *Built (2026-12-21):* both settings are registered
+and passed to the builder. `encryption.receive_from` also decides which
 pooled results the account shows
 ([Strict trust for pooled results](#strict-trust-for-pooled-results-q10)),
 and the settings editor says so beside it. Mapping a value to its SDK
@@ -1516,7 +1521,8 @@ type is boundary conversion in `kyubi-matrix`.
 
 ### Shields
 
-**Status: proposed.** Each encrypted timeline item gets its shield from
+**Status: decided ([D135][dr]) for the non-strict shield; strict mode
+proposed.** Each encrypted timeline item gets its shield from
 `EventTimelineItem::get_shield(strict)`, which returns
 `TimelineEventShieldState::{Red, Grey, None}` with a
 `TimelineEventShieldStateCode` *[source]*
@@ -1529,6 +1535,34 @@ from an insecure source shows red instead of grey *[source]*
 kyubi never hides or downgrades an SDK shield. Its own badges sit beside
 the shield and never replace it
 ([What a pooled row shows](#what-a-pooled-row-shows)).
+
+*Built (2026-12-21, [D135][dr]), non-strict only.* `kyubi-matrix` reads
+`get_shield(false)` into `RowSource::shield` (`rows::Shield`, red or
+grey with the code's name), and a timeline or thread panel's row head
+draws it before the time (`kyubi-ui`'s `workspace/trust_mark.rs`): a
+shield-warning icon, red in the theme's danger colour or grey in the
+muted text colour, with words for the code in its tooltip and in a
+`Status` node `kyubi.panel.<view>.<p>.row.<k>.shield` whose label is
+"warning: " and the words; the row's own label ends with them too, in
+every panel (`row_frame`). A row the key pool shows from another
+account's keys has no source of its own and no SDK shield (matrix-sdk-ui
+gives an undecryptable item none); its shield is the decrypting
+account's view, `to_shield_state_lax` of the verification state that
+account's client reported, carried in `RowPool::Shown::shield`. View
+source names the shield and its code. `encryption.strict_shields` is not
+registered, so the strict reading is not built, and the automation
+snapshot's row does not carry the shield yet (TODO.md).
+
+*Built (2026-12-21, [D135][dr]): why a row is undecryptable.* A row the
+account's own client cannot decrypt says why instead of "Unable to
+decrypt this message", in the timeline, thread and event panels and the
+pinned-events list (`kyubi-ui` `row_actions::undecryptable_text`): from
+the timeline item's `UtdCause` (`rows::Utd`), or, where the key pool's
+own read of the row answered `SenderIdentityNotTrusted` and the cause
+still says the key is missing, as refused by `encryption.receive_from`.
+A refusal names the setting, so under `cross-signed-or-legacy` or
+`cross-signed` a message hidden for its sender's trust reads apart from
+one whose key has not come.
 
 ## Sharing room keys between own accounts
 
@@ -1837,9 +1871,10 @@ Where the build differs from or adds to the text below:
   comes before `pins::Pin`, `pins::Unpin` and a report of the selected
   row or of its sender ([D56](architecture.md#decision-records), built
   2026-12-04), and the actor refuses each unconfirmed one too.
-- **What is not built.** The shield of a pooled row (the timeline shows
-  no shields yet), forwarding (no forward action exists), and the
-  per-message backup fetch of `once-and-per-message`
+- **What is not built.** The shield of a pooled row as the decrypting
+  account's view (the timeline draws the row's own shield since D135),
+  forwarding (no forward action exists), and the per-message backup
+  fetch of `once-and-per-message`
   ([Backups and their download](#backups-and-their-download)).
 
 #### Which accounts are asked

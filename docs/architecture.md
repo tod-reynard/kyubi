@@ -4177,3 +4177,59 @@ the common relations in one line. The acting accounts are named on every
 row and in the confirmation (D38), which is what protects them here:
 D11's delays hide that two accounts act together, and a broadcast says
 so in its text.
+
+### D135. Decrypt from any device by default, with the SDK's shield before the row's time; `encryption.send_to` registered (accepted)
+
+On 2026-12-21 the owner reported that kyubi did not show messages from
+"unverified" devices, and asked that it decrypt them and show a warning
+icon before the timestamp instead, and that whether kyubi sends to such
+devices be a setting. Each account's client was built with
+`encryption.receive_from = cross-signed-or-legacy` (MSC4153's
+recommendation), under which matrix-sdk-crypto 0.20.0 refuses an event
+from a device its owner has not cross-signed
+(`check_sender_trust_requirement`), and the room-key recipient strategy
+was fixed at `IdentityBasedStrategy`.
+
+- **Receive from any device by default.** `encryption.receive_from`
+  defaults to `any-device` (`TrustRequirement::Untrusted`). It stays
+  `tighten-only` and account-scoped, so an account, a profile or the
+  application can still require `cross-signed-or-legacy` or
+  `cross-signed`; with the default at the least safe end, every layer
+  can only tighten it. The key pool's policy (KS-22) is unchanged: it
+  reads the value each client was built with.
+- **The shield is drawn.** A timeline row's head draws the shield
+  matrix-sdk-ui gives the event (`get_shield(false)`, already carried in
+  `RowSource::shield`) before the time: red in the theme's danger
+  colour, grey muted, with words for its code in a tooltip, in a
+  `Status` node `kyubi.panel.<view>.<p>.row.<k>.shield`, and at the end
+  of the row's label. A row without a shield draws nothing. A row the
+  key pool shows from another account's keys draws the decrypting
+  account's view of the sender (`to_shield_state_lax` of the state its
+  client reported), since that row has no SDK shield of its own. A
+  message from an unsigned device is red (`UnsignedDevice`), from an
+  unknown device red, from an insecure key source grey. kyubi neither
+  hides nor downgrades a shield (accounts-and-crypto.md, Shields).
+- **`encryption.send_to` is registered**, account-scoped and
+  `tighten-only`, ordered `verified-devices` ⊑ `cross-signed-devices` ⊑
+  `all-devices` and mapped to `OnlyTrustedDevices`,
+  `IdentityBasedStrategy` and `AllDevices`. Its default stays
+  `cross-signed-devices`, what kyubi sent with before. The SDK also uses
+  the strategy for MSC4268 history bundles sent on invite. Like
+  `encryption.receive_from` it is read when the account's client is
+  built.
+- **An undecryptable row says why** (asked by the owner the same day).
+  The row reads matrix-sdk-ui's `UtdCause` into `RowSource::utd` and
+  says which case it is: the key not yet arrived, sent before the
+  account joined, history without a usable backup, the key withheld by
+  the sender (for this device's trust, or otherwise), refused by this
+  account's own `encryption.receive_from` (unsigned device, unknown
+  device, changed identity), or malformed. The cause is worked out once
+  from the first attempt and the SDK checks trust only after a Megolm
+  decryption succeeds, so where the key pool's fresh read of the row
+  (`Room::decrypt_event`) answers `SenderIdentityNotTrusted`, the row
+  says it was refused by the trust setting.
+
+Reason: the owner's request. A message hidden for its device's trust
+tells the reader nothing about why; shown with the SDK's own warning, it
+can be read and judged. Sending stays at the MSC4153 default because the
+owner asked only for the choice.

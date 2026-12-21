@@ -963,6 +963,7 @@ fn a_restored_account_builds_its_client_with_its_own_threading() {
         let own = ClientSettings {
             backup_download: BackupDownload::Once,
             receive_from: ReceiveFrom::default(),
+            send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
             threading: Threading::On {
                 subscriptions: true,
             },
@@ -1029,8 +1030,8 @@ fn a_restored_account_is_built_with_its_own_receive_from() {
         let (acct, handle, events) = add_synced(&first, &homeserver).await;
         assert_eq!(
             pooled_receive_from("the added actor takes its seat", first.key_pool(), acct).await,
-            ReceiveFrom::CrossSignedOrLegacy,
-            "a new login takes the manager's value"
+            ReceiveFrom::AnyDevice,
+            "a new login takes the manager's value, the default since D135"
         );
         stop("the added actor stops", &handle).await;
         drop((events, handle, first));
@@ -1038,6 +1039,7 @@ fn a_restored_account_is_built_with_its_own_receive_from() {
         let own = ClientSettings {
             backup_download: BackupDownload::Once,
             receive_from: ReceiveFrom::CrossSigned,
+            send_to: kyubi_matrix::account::SendTo::CrossSignedDevices,
             threading: Threading::Off,
         };
         // The pool knows the registry's accounts only when it is given to
