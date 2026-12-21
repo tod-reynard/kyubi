@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Frees `ci/landing`, the lock of `just land`, once the landing that holds it
+# is over (D142; docs/testing-and-automation.md, CI as the gate). `just land`
+# deletes the lock itself where it may; a cloud session's git proxy lets it
+# push but not delete a branch, so before this every landing from the cloud
+# left the lock for someone to delete by hand.
+#
+# It asks scripts/land.py, which judges a landing for `just land` too: the lock
+# goes if its commit is on master, or if CI failed on it. A run that finds
+# neither changes nothing, so extra runs do no harm.
+#
+# A `workflow_run` workflow is read from master, and so is the script it runs:
+# the commit being landed never gets the token that can write.
+# Actions are pinned by commit SHA; each comment names the tag the SHA was
+# read from.
+name: landing-lock
+
+on:
+  # A landing that ended well.
+  push:
+    branches: [master]
+  # A landing that may have failed: every workflow that runs on `ci/**`
+  # (scripts/land-test.py holds this list to that).
+  workflow_run:
+    workflows: [ci, a11y-linux, fuzz, orca-linux]
+    types: [completed]
+    branches: [ci/landing]
+
+permissions: {}
+
+jobs:
+  free:
+    # A pull request from a fork's branch of the same name is no landing.
+    if: github.event_name == 'push' || github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      # To delete the branch.
+      contents: write
+      # To read the runs of the commit it holds.
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - run: python3 scripts/land.py --free
+        env:
+          GH_TOKEN: ${{ github.token }}
