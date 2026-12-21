@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Raster images drawn one image pixel to one device pixel
-//! ([D140](../../../docs/architecture.md#decision-records)).
+//! ([D147](../../../docs/architecture.md#decision-records)).
 //!
 //! GPUI draws an `img()` by uploading the image at its own size and
 //! sampling it once per screen pixel, bilinearly and without mipmaps
@@ -33,7 +33,7 @@ use crate::device_px::{device_span, thumbnail_size};
 const SIZES_KEPT: usize = 4;
 
 /// The longest a module's thumbnail is drawn, in logical pixels, as the
-/// widget kit drew it before D140.
+/// widget kit drew it before D147.
 const THUMBNAIL_MOST: f32 = 240.;
 
 /// The shorter side a module's thumbnail is kept at once decoded: its

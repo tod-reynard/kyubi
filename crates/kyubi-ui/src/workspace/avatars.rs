@@ -16,7 +16,7 @@
 //! marker's for an account.
 //!
 //! An image is decoded from a PNG kyubi wrote, never from a server's bytes,
-//! and drawn resized to the device pixels it covers (D140, `picture`).
+//! and drawn resized to the device pixels it covers (D147, `picture`).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -185,7 +185,7 @@ fn lettered(frame: Div, letters: String, size: f32, back: Hsla, ink: Hsla) -> Di
 }
 
 /// `image` covering `frame`, cut to `shape`, at one pixel of it per device
-/// pixel (D140).
+/// pixel (D147).
 fn with_picture(frame: Div, shape: Shape, size: f32, image: Rc<Picture>) -> Div {
     let cut = match radius(shape, size) {
         None => Cut::Round,

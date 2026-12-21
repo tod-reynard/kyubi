@@ -998,7 +998,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 - [ ] Image sampling over every drawn frame: the bug ledger's family M
       ([bug-ledger.md](docs/bug-ledger.md#checks-the-entries-call-for),
-      B92, [D140](docs/architecture.md#decision-records)). Every raster
+      B92, [D147](docs/architecture.md#decision-records)). Every raster
       image is drawn through `kyubi-ui`'s `picture` at its device size,
       and `kyubi-media`'s `sized` tests judge the resize, but nothing
       reads what a frame paints. Wanted: after every step of the
@@ -1012,7 +1012,7 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 - [ ] Attachments shrink in straight alpha: `kyubi_media::encode`
       resizes with `resize_exact` on straight RGBA, so a transparent
       image a re-encode shrinks gets a dark rim at its transparent edges
-      (B92's second half, fixed for avatars by D140). Proposed: shrink
+      (B92's second half, fixed for avatars by D147). Proposed: shrink
       with `sized::resample` in premultiplied alpha, as `avatar_png` now
       does. It changes what leaves the machine, so it takes the
       `shell-reviewer` (D90). Done when `encode` resizes in
@@ -10518,7 +10518,7 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       looked at in the running app.
 
 - [x] Avatars and thumbnails drawn one pixel to one device pixel
-      ([D140](docs/architecture.md#decision-records), B92). Done
+      ([D147](docs/architecture.md#decision-records), B92). Done
       2026-12-21: avatars of people, rooms, spaces and accounts and a
       module's `media_thumbnail` are painted by `kyubi-ui`'s
       `picture::pictured`, a canvas that counts its device pixels

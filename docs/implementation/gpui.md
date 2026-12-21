@@ -619,7 +619,7 @@ URL becomes `Resource::Uri`. Kyubi's use of each `ImageSource` variant:
 | `Custom` | not planned |
 
 - **Never shrink an image on the GPU**
-  ([D140](../architecture.md#decision-records), B92). GPUI 0.3.0 keeps
+  ([D147](../architecture.md#decision-records), B92). GPUI 0.3.0 keeps
   one mip level in its atlas and samples once per screen pixel, so an
   `img()` drawn at less than about half its size aliases. Draw raster
   images through `kyubi_ui::picture`: `pictured` is a `canvas` that, at
@@ -633,7 +633,7 @@ URL becomes `Resource::Uri`. Kyubi's use of each `ImageSource` variant:
   its rectangle.
 - **Avatars** (built 2026-12-16): `kyubi-media::avatar_png` decodes the
   server's bytes in the actor, scales them down and writes a PNG, and
-  `workspace/avatars.rs` decodes that PNG once into a `Picture` (D140),
+  `workspace/avatars.rs` decodes that PNG once into a `Picture` (D147),
   kept by account and interned key. Drawing only reads the workspace, so
   a missing avatar is asked for over a channel and not in the frame.
 - **Size.** When the event's `info` carries `w` and `h`, the row
