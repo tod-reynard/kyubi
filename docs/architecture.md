@@ -308,7 +308,7 @@ implementation document.
 | **key pool** | Decrypting locally, with the keys of another signed-in account of the same profile, an event that an account cannot decrypt itself. The other account's own client decrypts it, the result is shown in the requesting account's timeline with a **shared-key badge**, and no key is copied between accounts (D46, [accounts-and-crypto.md](accounts-and-crypto.md#the-local-key-pool)). It replaces the **key share** of D12, which copied Megolm sessions from one crypto store into another and is superseded. |
 | **verified** | Proved by Verus against a written specification. Tests passing is "tested", never "verified". |
 | **selection indicator** | The short bar or rule that marks the selected item of a list or rail: beside a selected space or room, under a selected account, over the active tab. |
-| **selection ring** | The ring around a selected account's or space's avatar. Never the focus ring, which marks keyboard focus. |
+| **selection ring** | The ring that marked a selected account's or space's avatar in the rails until D127 removed it there; a selected avatar is marked by its selection indicator alone. Never the focus ring, which marks keyboard focus. |
 | **accent bar** | The bar at the left edge of a room's title bar and of a composer, in the colour of what it belongs to; it marks whose it is, not what is selected. |
 | **identity colour** | The colour an account, room, space or person takes from its ID through the theme's hashed palette (D106, D116). |
 
@@ -3546,7 +3546,7 @@ identifier appears as its tag, never in clear". Growing is the smallest
 change under which every byte of every match is redacted, and it changes
 no value whose matches do not overlap.
 
-### D116. Identity colours on every element that names an account, room or space, grown from anchors in the theme (accepted)
+### D116. Identity colours on every element that names an account, room or space, grown from anchors in the theme (accepted; the rails' selection rings superseded by D127)
 
 The owner asked on 2026-12-20 that everything with a stable ID take its
 colour from that ID, as people's names do, each element on its own
@@ -3599,7 +3599,7 @@ anchors keep its feel where a list made from the background alone would
 not. D106 stands for what it names; its nearest-hue rule and its list of
 24 are what this record widens.
 
-### D117. The owner's answers of 2026-12-20 to Q393 and Q394, round avatars without a ring, and the mockup as the plan (accepted; the core's expansion proposed, accepted by D120)
+### D117. The owner's answers of 2026-12-20 to Q393 and Q394, round avatars without a ring, and the mockup as the plan (accepted; the core's expansion proposed, accepted by D120; the mockup's rail rings superseded by D127)
 
 The owner tried [the mockup](design/mockups/workspace.html) on
 2026-12-20 and asked for D116 to be built.
@@ -4013,3 +4013,48 @@ Reason: the owner's report, which named the tolerance the earlier test
 allowed as what let the bug through. A wrapper rather than a
 hand-written text element because GPUI's own `StyledText` keeps
 truncation, escapes' tints and hit testing as they are.
+
+### D127. No selection ring in the rails, and an account's colours wait for its user ID (accepted; the colours with a switch off proposed)
+
+The owner asked on 2026-12-21 for two changes. This supersedes D116's
+and D117's selection rings in the account rail and the space rail; the
+rest of both stands.
+
+- **No ring in the rails.** A chosen account in the account rail and a
+  chosen space in the space rail are marked by their selection
+  indicators (and the raised tile under them) alone; the owner found the
+  ring unnecessary beside them. The switches
+  `appearance.identity_colours.account_rail_ring` and `space_rail_ring`
+  are gone. Nothing replaces them, so a settings file that still sets
+  one gets the reader's `unknown-key` warning, which the editor can
+  remove, and no migration. An account that does not sync keeps its
+  dashed edge, in the theme's border colour, as a state rather than a
+  selection.
+- **The presence dot is an identity element.** The dot at an account
+  avatar's upper left (a panel of the account open, filled while one is
+  on screen) was drawn in the account marker's colour, so it never took
+  the user ID's colour the avatar and the indicator beside it took (bug
+  B87). It takes the account's identity colour behind its own switch,
+  `appearance.identity_colours.account_rail_presence`, on by default.
+- **The seed is the user ID's as soon as the ID is known.** An account's
+  seed is computed from its user ID, read with its keys from the stored
+  session or named by its own profile, whichever comes first, rather
+  than taken from the profile alone.
+- **Neutral before the ID, and with a switch off** (*proposed* for the
+  switch off). An account's element that does not take its identity
+  colour is drawn neutral: a fallback avatar as a plain raised tile
+  under muted ink, as D116's settings already describe a switch off; a
+  mark (the rail's indicator and presence dot, the composer's accent
+  bar) in the theme's muted text colour. Before, both cases drew the
+  account marker's colour, which at startup is a colour the account then
+  leaves. The core's UC-13 already answers "the theme's colour" for both
+  cases alike, so the shell draws one colour for both; telling them
+  apart would widen UC-13. Avatars drawn as no element of D116 (tabs,
+  the account manager) and the title bar's accent bar with its switch
+  off keep the marker's colour, which no user ID decides.
+
+Reason: the owner's choice for the rings. For the colours, the owner
+asked that an account's colours follow its user ID and be neutral, not
+guessed, before it is known; the marker's colour is the account's
+registry place, not its ID, so drawing it first and the ID's colour
+later is the change the owner saw.

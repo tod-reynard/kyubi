@@ -26,10 +26,9 @@ use super::Workspace;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Element {
     AccountRailAvatar,
-    AccountRailRing,
+    AccountRailPresence,
     AccountRailIndicator,
     SpaceRailAvatar,
-    SpaceRailRing,
     SpaceRailIndicator,
     RoomListSpaceName,
     RoomListSpaceAvatar,
@@ -55,12 +54,11 @@ pub(super) enum Element {
 
 impl Element {
     /// Every element, in the order of the settings.
-    pub(super) const ALL: [Self; 26] = [
+    pub(super) const ALL: [Self; 25] = [
         Self::AccountRailAvatar,
-        Self::AccountRailRing,
+        Self::AccountRailPresence,
         Self::AccountRailIndicator,
         Self::SpaceRailAvatar,
-        Self::SpaceRailRing,
         Self::SpaceRailIndicator,
         Self::RoomListSpaceName,
         Self::RoomListSpaceAvatar,
@@ -88,10 +86,9 @@ impl Element {
     pub(super) fn key(self) -> &'static str {
         match self {
             Self::AccountRailAvatar => "account_rail_avatar",
-            Self::AccountRailRing => "account_rail_ring",
+            Self::AccountRailPresence => "account_rail_presence",
             Self::AccountRailIndicator => "account_rail_indicator",
             Self::SpaceRailAvatar => "space_rail_avatar",
-            Self::SpaceRailRing => "space_rail_ring",
             Self::SpaceRailIndicator => "space_rail_indicator",
             Self::RoomListSpaceName => "room_list_space_name",
             Self::RoomListSpaceAvatar => "room_list_space_avatar",
@@ -121,10 +118,9 @@ impl Element {
         let s = switches;
         match self {
             Self::AccountRailAvatar => s.account_rail_avatar,
-            Self::AccountRailRing => s.account_rail_ring,
+            Self::AccountRailPresence => s.account_rail_presence,
             Self::AccountRailIndicator => s.account_rail_indicator,
             Self::SpaceRailAvatar => s.space_rail_avatar,
-            Self::SpaceRailRing => s.space_rail_ring,
             Self::SpaceRailIndicator => s.space_rail_indicator,
             Self::RoomListSpaceName => s.room_list_space_name,
             Self::RoomListSpaceAvatar => s.room_list_space_avatar,
@@ -168,10 +164,9 @@ pub(super) const NEUTRAL_FRAME: f32 = 0.72;
 pub(super) fn switches(on: bool) -> IdentityColours {
     IdentityColours {
         account_rail_avatar: on,
-        account_rail_ring: on,
+        account_rail_presence: on,
         account_rail_indicator: on,
         space_rail_avatar: on,
-        space_rail_ring: on,
         space_rail_indicator: on,
         room_list_space_name: on,
         room_list_space_avatar: on,
@@ -203,10 +198,9 @@ pub(super) fn only(element: Element, on: bool) -> IdentityColours {
     let mut all = switches(!on);
     let field = match element {
         Element::AccountRailAvatar => &mut all.account_rail_avatar,
-        Element::AccountRailRing => &mut all.account_rail_ring,
+        Element::AccountRailPresence => &mut all.account_rail_presence,
         Element::AccountRailIndicator => &mut all.account_rail_indicator,
         Element::SpaceRailAvatar => &mut all.space_rail_avatar,
-        Element::SpaceRailRing => &mut all.space_rail_ring,
         Element::SpaceRailIndicator => &mut all.space_rail_indicator,
         Element::RoomListSpaceName => &mut all.room_list_space_name,
         Element::RoomListSpaceAvatar => &mut all.room_list_space_avatar,
@@ -250,11 +244,15 @@ impl Workspace {
         }
     }
 
-    /// The colour seed of account `account`'s user ID: none until its own
-    /// profile is in, and until then its elements keep the marker's colour.
+    /// The colour seed of account `account`'s user ID (UC-7), from the ID
+    /// itself as soon as either of the two that carry it is in: its stored
+    /// session, read with its keys, or its own profile. None before either,
+    /// and for a paused or locked account until its profile comes; until
+    /// then its elements are neutral ([`Self::account_colour`]), never in a
+    /// colour that is not its own (bug B87).
     pub(super) fn account_seed(&self, account: usize) -> Option<u64> {
         let model = self.accounts.get(account)?;
-        model.own_profile.as_ref().map(|profile| profile.face.seed)
+        model.drawn_id().map(kyubi_matrix::account::avatars::seed)
     }
 
     /// The identity colour `element` takes from account `account`, where
@@ -264,6 +262,15 @@ impl Workspace {
             element.on(&self.identity_colours),
             self.account_seed(account),
         )
+    }
+
+    /// The colour of `element` of account `account`, drawn as a mark: its
+    /// identity colour where its switch is on and its user ID known, and
+    /// else the theme's muted text, a neutral grey, so an account is never
+    /// drawn in a colour it will not keep (D127).
+    pub(super) fn account_colour(&self, element: Element, account: usize) -> Hsla {
+        self.account_identity(element, account)
+            .unwrap_or(self.tokens.text_muted)
     }
 
     /// The colour seed of `room`, as `account` lists it.

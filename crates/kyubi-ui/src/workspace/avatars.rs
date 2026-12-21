@@ -242,8 +242,9 @@ impl Workspace {
 
     /// The avatar of account `account` drawn as `element` (D116): its own
     /// image, or its marker's tag or its initials, on the colour of its user
-    /// ID where the element's switch is on and its profile is in, and on
-    /// the marker's colour otherwise.
+    /// ID where the element's switch is on and the ID is known, and else on
+    /// a plain raised tile under muted ink (D127). An avatar drawn as no
+    /// element of D116 is on its marker's colour.
     pub(super) fn account_avatar_as(
         &self,
         account: usize,
@@ -258,18 +259,18 @@ impl Workspace {
             .own_profile
             .as_ref()
             .and_then(|profile| self.face_image(account, None, profile.face));
-        let back = element
-            .and_then(|element| self.account_identity(element, account))
-            .unwrap_or_else(|| self.tokens.account(model.marker.colour));
+        let t = &self.tokens;
+        let (back, ink) = match element {
+            None => (t.account(model.marker.colour), t.background),
+            Some(element) => self
+                .account_identity(element, account)
+                .map_or((t.surface_raised, t.text_muted), |colour| {
+                    (colour, t.background)
+                }),
+        };
         match image {
             Some(image) => pictured(frame, Shape::Account, size, image),
-            None => lettered(
-                frame,
-                self.account_initials(account),
-                size,
-                back,
-                self.tokens.background,
-            ),
+            None => lettered(frame, self.account_initials(account), size, back, ink),
         }
     }
 

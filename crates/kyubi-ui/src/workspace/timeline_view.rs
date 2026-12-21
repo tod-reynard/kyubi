@@ -669,9 +669,9 @@ impl Workspace {
     fn composer_hint_text(&self, model: &AccountModel, room: RoomKey) -> StyledText {
         let parts = Self::composer_hint_parts(model, room);
         let user = model
-            .own_profile
-            .as_ref()
-            .and_then(|profile| self.identity(Element::ComposerUserId, profile.face.seed));
+            .drawn_id()
+            .map(kyubi_matrix::account::avatars::seed)
+            .and_then(|seed| self.identity(Element::ComposerUserId, seed));
         let to = Self::timeline_entry(model, room)
             .and_then(|entry| self.identity(Element::ComposerRoomAlias, entry.face.seed));
         // D124: the identifiers are drawn as the core escapes them, and the
@@ -911,12 +911,8 @@ impl Workspace {
                     .border_color(t.divider)
                     .bg(t.surface_raised)
                     .child(
-                        account_edge(
-                            self.account_identity(Element::ComposerAccent, account)
-                                .unwrap_or_else(|| t.account(model.marker.colour)),
-                            3.5,
-                        )
-                        .debug_selector(|| format!("composer-{p}-accent")),
+                        account_edge(self.account_colour(Element::ComposerAccent, account), 3.5)
+                            .debug_selector(|| format!("composer-{p}-accent")),
                     )
                     .children(reply)
                     .child(

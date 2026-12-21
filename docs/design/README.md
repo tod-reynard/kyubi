@@ -173,11 +173,12 @@ swatch; the build draws them in `background`.
 The navigator occupies the dedicated left dock with three layers:
 
 1. **Top account strip:** Horizontal row of 24 px rounded-square account
-   avatars (radius 7 px on the 32 px chip). The browsed account carries
-   a border and bottom underline in its marker colour; paused offline
-   accounts carry a dashed frame. Top-left dot indicates a live panel
-   (filled on screen, hollow in a background tab); top-right pill shows
-   unread or mention counts.
+   avatars (radius 7 px on the 32 px chip). The browsed account stands
+   on a raised tile with a bottom underline in its user ID's colour and
+   no ring (D127); paused offline accounts carry a dashed frame.
+   Top-left dot, in the same colour, indicates a live panel (filled on
+   screen, hollow in a background tab); top-right pill shows unread or
+   mention counts.
 2. **Vertical space rail:** 48 px narrow default (collapsible to wide
    170 px named rows or G5 switcher popover).
    - Fixed top utilities: All accounts, Direct messages, Thread inbox,
@@ -186,7 +187,7 @@ The navigator occupies the dedicated left dock with three layers:
      a rounded square (28 px narrow / 22 px wide, radius 7 px / 5 px),
      or deterministic hue-hashed initials when a space has no avatar
      (built 2026-12-18 from `hashed_colors`, D106). Active spaces carry
-     a 3 px left edge bar and ring in the owning account's colour, a
+     a 3 px left edge bar in the space's colour and no ring (D127), a
      bottom-left live pip when open on screen, and a top-right
      unread/mention badge.
    - **Create or join (`+`):** Placed directly after the last space in

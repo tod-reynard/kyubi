@@ -61,7 +61,7 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it | 25: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it | 26: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 23: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 3: B2, B4, B39 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 1: B1 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
@@ -2271,3 +2271,36 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: the sender line is built at layout
   time, once GPUI has shaped the name, and takes the least of the name's
   width and 40 px as its least width and padding.
+
+### B87. 2026-12-21, an account's presence dot keeps a colour from before its user ID is known
+
+- **Found by**: the owner using the app: a small dot at the upper left
+  of an account's avatar in the account rail took a colour during
+  startup and kept it after the account's user ID had loaded.
+- **Where**: `kyubi-ui`'s `workspace/navigator_view.rs` (the account
+  rail), `workspace/identity.rs` and `workspace/avatars.rs`, unverified
+  shell.
+- **What goes wrong**: the dot is the presence mark (a panel of the
+  account open). It was drawn in the account marker's colour, decided by
+  the account's place in the registry, while the avatar, the ring and
+  the indicator beside it took the user ID's colour once the account's
+  own profile came in (D116), so the dot never followed. Those elements,
+  and the composer's accent bar and avatar, drew the marker's colour
+  until the profile came, even though the user ID was known earlier from
+  the stored session, and changed colour when it came.
+- **Since**: D116's elements (`6bff8f10d`, 2026-12-20); the dot's colour
+  is older (`180f62839`, 2026-12-17).
+- **Would have caught it first**: the workspace walk
+  ([W](#checks-the-entries-call-for)) with an account's facts (its user
+  ID from its keys, its own profile, its marker read again) among the
+  background events, in any order, judged by every element coloured from
+  an account being in its user ID's colour once the ID is known and
+  neutral before. The walk has neither the events nor the rule; the
+  order check below runs them for one account.
+- **Regression test**:
+  `view_tests::identity::account_colours_follow_the_user_id_in_any_order`,
+  every order of the three facts, each element checked after each.
+- **Fixed by**: this entry's commit (D127): the dot is an identity
+  element with its own switch, the seed comes from the user ID as soon
+  as either fact names it, and an account's elements are neutral until
+  then.

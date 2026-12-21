@@ -109,18 +109,15 @@ pub struct IdentityColours {
     /// An account's fallback avatar in the account rail.
     #[setting(max_scope = "application", keywords = ["account", "avatar", "colour"])]
     pub account_rail_avatar: bool,
-    /// The ring round the chosen account in the account rail.
-    #[setting(max_scope = "application", keywords = ["account", "ring", "colour"])]
-    pub account_rail_ring: bool,
+    /// The dot on an account with a panel open, in the account rail.
+    #[setting(max_scope = "application", keywords = ["account", "presence", "dot", "colour"])]
+    pub account_rail_presence: bool,
     /// The mark under the chosen account in the account rail.
     #[setting(max_scope = "application", keywords = ["account", "indicator", "colour"])]
     pub account_rail_indicator: bool,
     /// A space's fallback avatar in the space rail.
     #[setting(max_scope = "application", keywords = ["space", "avatar", "colour"])]
     pub space_rail_avatar: bool,
-    /// The ring round the chosen space in the space rail.
-    #[setting(max_scope = "application", keywords = ["space", "ring", "colour"])]
-    pub space_rail_ring: bool,
     /// The mark beside the chosen space in the space rail.
     #[setting(max_scope = "application", keywords = ["space", "indicator", "colour"])]
     pub space_rail_indicator: bool,
@@ -193,10 +190,9 @@ impl Default for IdentityColours {
     fn default() -> Self {
         Self {
             account_rail_avatar: true,
-            account_rail_ring: true,
+            account_rail_presence: true,
             account_rail_indicator: true,
             space_rail_avatar: true,
-            space_rail_ring: true,
             space_rail_indicator: true,
             room_list_space_name: true,
             room_list_space_avatar: true,
