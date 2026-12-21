@@ -81,10 +81,10 @@ have a radius of 5, accounts' avatars 7, overlays 8.
 ### Navigator
 
 - **Accounts** are a row along the top, each its avatar. The browsed one
-  has a ring and an underline in its marker's colour, one that does not
-  sync a dashed frame. A dot at the upper left says the account has a
-  panel open, filled while one is on screen; a count at the upper right
-  says how many mentions wait.
+  stands on a raised tile with an underline in its user ID's colour and
+  no ring (D127); one that does not sync has a dashed frame. A dot at
+  the upper left says the account has a panel open, filled while one is
+  on screen; a count at the upper right says how many mentions wait.
 - **Spaces** are a column down the left, each its avatar, under a house
   for the rooms outside every space, followed immediately by a `+`
   button for creating or joining a space or room

@@ -4,8 +4,10 @@
 //! View tests of identity colours ([D116, D117](../../../../../docs/architecture.md#decision-records)):
 //! each element that names an account, a room or a space takes its colour
 //! where its own switch is on and keeps the theme's where it is off, the
-//! defaults, the focused panel's border, and round avatars drawn without a
-//! ring.
+//! defaults, the focused panel's border, round avatars drawn without a
+//! ring, and the rails' chosen account and space marked without one
+//! (D127). An account's elements follow its user ID whichever of its facts
+//! comes first, and are neutral before it is known (bug B87).
 //!
 //! What GPUI's test scene holds is quads, so the elements drawn as a tile,
 //! a bar or a ring are checked in the frame. A name is text, whose colour
@@ -14,7 +16,8 @@
 
 use gpui::{Hsla, TestAppContext, VisualTestContext};
 use kyubi_core::layout::{Axis, OpenKind, Side};
-use kyubi_matrix::account::avatars::{Face, Profile};
+use kyubi_matrix::account::actor::AccountState;
+use kyubi_matrix::account::avatars::{Face, Profile, seed as id_seed};
 use kyubi_matrix::account::rows::{RoomEntry, RoomKey, SpaceTab};
 use kyubi_settings::groups::{FocusBorder, IdentityColours};
 
@@ -24,9 +27,10 @@ use super::message_row;
 use super::navigator::{browsing, hearing, painted_over};
 use crate::views::ViewKind;
 
-/// The seeds, whole degrees far apart on the wheel: the account's user
-/// ID's, the space's, the subspace's, room 1's, room 2's and a sender's.
-const ACCOUNT: u64 = 60;
+/// The account's user ID, whose seed is its colour's.
+const USER: &str = "@ada:example.org";
+/// The other seeds, whole degrees far apart on the wheel: the space's, the
+/// subspace's, room 1's, room 2's and a sender's.
 const SPACE: u64 = 240;
 const SUBSPACE: u64 = 120;
 const ROOM: u64 = 0;
@@ -127,10 +131,10 @@ fn seed(workspace: &gpui::Entity<Workspace>, cx: &mut VisualTestContext) {
             model.strip = model.strip.iter().cloned().map(tab).collect();
             model.own_profile = Some(Profile {
                 display_name: Some("Ada".to_owned()),
-                user_id: "@ada:example.org".to_owned(),
+                user_id: USER.to_owned(),
                 face: Face {
                     avatar: None,
-                    seed: ACCOUNT,
+                    seed: id_seed(USER),
                 },
             });
             let mut row = message_row(1, false);
@@ -185,17 +189,10 @@ fn opened(cx: &mut TestAppContext) -> (gpui::Entity<Workspace>, &mut VisualTestC
     (workspace, cx)
 }
 
-/// What a drawn element is checked by: its fill or its border.
-#[derive(Clone, Copy)]
-enum Paint {
-    Fill,
-    Border,
-}
-
-/// Each element drawn as a tile, a bar or a ring takes its identity
-/// colour with its own switch on, every other off, and keeps the theme's
-/// with every switch on but its own (D116). A fallback avatar whose switch
-/// is off is a plain raised tile.
+/// Each element drawn as a tile, a bar or a dot takes its identity colour
+/// with its own switch on, every other off, and keeps the theme's with
+/// every switch on but its own (D116). A fallback avatar whose switch is
+/// off is a plain raised tile, an account's too (D127).
 #[gpui::test]
 fn each_switch_colours_its_element_alone(cx: &mut TestAppContext) {
     let (workspace, cx) = opened(cx);
@@ -205,134 +202,99 @@ fn each_switch_colours_its_element_alone(cx: &mut TestAppContext) {
     let (room_ctx, sub_ctx, hashed, raised) = workspace.update(cx, |ws, _| {
         let room_ctx = ws.timeline_context(0, RoomKey(1)).raw();
         let sub_ctx = ws.timeline_context(0, RoomKey(11)).raw();
-        let hashed =
-            [ACCOUNT, SPACE, SUBSPACE, ROOM, OTHER_ROOM, SENDER].map(|seed| ws.tokens.hashed(seed));
+        let hashed = [id_seed(USER), SPACE, SUBSPACE, ROOM, OTHER_ROOM, SENDER]
+            .map(|seed| ws.tokens.hashed(seed));
         (room_ctx, sub_ctx, hashed, ws.tokens.surface_raised)
     });
     let [account, space, subspace, room, other_room, sender] = hashed;
     let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
-    let cases: Vec<(Element, &'static str, Hsla, Paint)> = vec![
+    let cases: Vec<(Element, &'static str, Hsla)> = vec![
         (
             Element::AccountRailAvatar,
             leak(format!("rail-{nav}-1-avatar")),
             account,
-            Paint::Fill,
         ),
         (
-            Element::AccountRailRing,
-            leak(format!("rail-{nav}-1-ring")),
+            Element::AccountRailPresence,
+            leak(format!("rail-{nav}-1-presence")),
             account,
-            Paint::Border,
         ),
         (
             Element::AccountRailIndicator,
             leak(format!("rail-{nav}-1-indicator")),
             account,
-            Paint::Fill,
         ),
         (
             Element::SpaceRailAvatar,
             leak(format!("navigator-{nav}-space-0")),
             space,
-            Paint::Fill,
-        ),
-        (
-            Element::SpaceRailRing,
-            leak(format!("navtab-{nav}-10-ring")),
-            space,
-            Paint::Border,
         ),
         (
             Element::SpaceRailIndicator,
             leak(format!("navtab-{nav}-10-indicator")),
             space,
-            Paint::Fill,
         ),
         (
             Element::RoomListSpaceAvatar,
             leak(format!("navigator-{nav}-head-avatar")),
             space,
-            Paint::Fill,
         ),
         (
             Element::RoomListSubspaceAvatar,
             leak(format!("navigator-{nav}-avatar-{sub_ctx}")),
             subspace,
-            Paint::Fill,
         ),
         (
             Element::RoomListAvatar,
             leak(format!("navigator-{nav}-avatar-{room_ctx}")),
             room,
-            Paint::Fill,
         ),
         (
             Element::RoomListIndicator,
             leak(format!("navigator-{nav}-edge-{room_ctx}")),
             room,
-            Paint::Fill,
         ),
-        (
-            Element::TabAvatar,
-            leak(format!("tab-{one}-room")),
-            room,
-            Paint::Fill,
-        ),
+        (Element::TabAvatar, leak(format!("tab-{one}-room")), room),
         (
             Element::TabAvatar,
             leak(format!("tab-{two}-room")),
             other_room,
-            Paint::Fill,
         ),
-        (
-            Element::TabIndicator,
-            leak(format!("tab-{one}-rule")),
-            room,
-            Paint::Fill,
-        ),
+        (Element::TabIndicator, leak(format!("tab-{one}-rule")), room),
         (
             Element::TitleBarAvatar,
             leak(format!("timeline-header-{one}-avatar")),
             room,
-            Paint::Fill,
         ),
         (
             Element::TitleBarAccent,
             leak(format!("timeline-header-{one}-accent")),
             room,
-            Paint::Fill,
         ),
         (
             Element::ComposerAccent,
             leak(format!("composer-{one}-accent")),
             account,
-            Paint::Fill,
         ),
         (
             Element::ComposerAvatar,
             leak(format!("composer-{one}-avatar")),
             account,
-            Paint::Fill,
         ),
         (
             Element::TimelineAvatars,
             leak(format!("row-{one}-1-avatar")),
             sender,
-            Paint::Fill,
         ),
     ];
-    let painted = |cx: &mut VisualTestContext, selector, paint| match paint {
-        Paint::Fill => painted_over(cx, selector),
-        Paint::Border => bordered_over(cx, selector),
-    };
-    for (element, selector, want, paint) in cases {
+    for (element, selector, want) in cases {
         let key = element.key();
         workspace.update(cx, |ws, cx| {
             ws.identity_colours = identity::only(element, true);
             cx.notify();
         });
         draw(cx);
-        let on = painted(cx, selector, paint);
+        let on = painted_over(cx, selector);
         assert!(
             on.iter().any(|c| same(*c, want)),
             "{key} on: {selector} is in its colour, {on:?}"
@@ -342,14 +304,12 @@ fn each_switch_colours_its_element_alone(cx: &mut TestAppContext) {
             cx.notify();
         });
         draw(cx);
-        let off = painted(cx, selector, paint);
+        let off = painted_over(cx, selector);
         assert!(
             !off.iter().any(|c| same(*c, want)),
             "{key} off: {selector} keeps the theme's colour, {off:?}"
         );
-        let avatar =
-            key.ends_with("_avatar") && !key.starts_with("account") && key != "composer_avatar";
-        if avatar {
+        if key.ends_with("_avatar") {
             assert!(
                 off.iter().any(|c| same(*c, raised)),
                 "{key} off: {selector} is a plain tile, {off:?}"
@@ -506,4 +466,185 @@ fn a_round_avatar_has_no_ring(cx: &mut TestAppContext) {
         widths.iter().all(|w| *w <= 0.),
         "{selector} has no border: {widths:?}"
     );
+}
+
+/// The account rail's chosen account and the space rail's chosen space
+/// have no ring, and are marked by their selection indicators in their
+/// colours (D127). An account that is not syncing keeps its dashed edge in
+/// the theme's border colour, never in its identity colour.
+#[gpui::test]
+fn the_rails_mark_their_choice_without_a_ring(cx: &mut TestAppContext) {
+    let (workspace, cx) = opened(cx);
+    let nav = navigator(&workspace, cx);
+    let (account, space, border) = workspace.update(cx, |ws, _| {
+        let t = &ws.tokens;
+        (t.hashed(id_seed(USER)), t.hashed(SPACE), t.border)
+    });
+    let chip: &'static str = format!("rail-{nav}-1").leak();
+    let indicator: &'static str = format!("rail-{nav}-1-indicator").leak();
+    let tile: &'static str = format!("navtab-{nav}-10-tile").leak();
+    let bar: &'static str = format!("navtab-{nav}-10-indicator").leak();
+    draw(cx);
+    let widths = borders_over(cx, chip);
+    assert!(
+        widths.iter().all(|w| *w <= 0.),
+        "the chosen account has no ring: {widths:?}"
+    );
+    let marked = painted_over(cx, indicator);
+    assert!(
+        marked.iter().any(|c| same(*c, account)),
+        "the chosen account's indicator is in its colour: {marked:?}"
+    );
+    let widths = borders_over(cx, tile);
+    assert!(
+        widths.iter().all(|w| *w <= 0.),
+        "the chosen space has no ring: {widths:?}"
+    );
+    let marked = painted_over(cx, bar);
+    assert!(
+        marked.iter().any(|c| same(*c, space)),
+        "the chosen space's indicator is in its colour: {marked:?}"
+    );
+
+    workspace.update(cx, |ws, cx| {
+        if let Some(model) = ws.accounts.get_mut(0) {
+            model.state = AccountState::Paused;
+        }
+        cx.notify();
+    });
+    draw(cx);
+    let edges = bordered_over(cx, chip);
+    assert!(
+        !edges.is_empty() && edges.iter().all(|c| same(*c, border)),
+        "a paused account's edge is the theme's border: {edges:?}"
+    );
+    assert!(
+        !edges.iter().any(|c| same(*c, account)),
+        "the edge is in no identity colour: {edges:?}"
+    );
+}
+
+/// One of the facts an account's window learns about it at startup, each
+/// arriving on its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Fact {
+    /// Its user ID, read with its keys from the stored session.
+    KeysRead,
+    /// Its own profile, which names its user ID too.
+    Profile,
+    /// Its marker, read again from the settings with a new colour.
+    Marker,
+}
+
+/// Every order of the facts.
+fn orders() -> Vec<[Fact; 3]> {
+    use Fact::{KeysRead, Marker, Profile};
+    vec![
+        [KeysRead, Profile, Marker],
+        [KeysRead, Marker, Profile],
+        [Profile, KeysRead, Marker],
+        [Profile, Marker, KeysRead],
+        [Marker, KeysRead, Profile],
+        [Marker, Profile, KeysRead],
+    ]
+}
+
+/// Bug B87's general check: an account's facts arrive in every order, and
+/// after each one every element coloured from the account (the rail's
+/// avatar, indicator and presence dot, the composer's accent bar and
+/// avatar) is in its user ID's colour once either fact naming the ID is
+/// in, and neutral before: a plain tile for an avatar, the muted grey for
+/// a mark. No element takes a colour it later leaves.
+#[gpui::test]
+fn account_colours_follow_the_user_id_in_any_order(cx: &mut TestAppContext) {
+    let (workspace, cx) = opened(cx);
+    let nav = navigator(&workspace, cx);
+    let one = timeline(&workspace, cx, 1);
+    let (own, raised, muted, marker) = workspace.update(cx, |ws, _| {
+        let t = &ws.tokens;
+        let marker = ws.accounts.first().map(|m| m.marker.clone());
+        (
+            t.hashed(id_seed(USER)),
+            t.surface_raised,
+            t.text_muted,
+            marker.unwrap_or_default(),
+        )
+    });
+    let tiles: [&'static str; 2] = [
+        format!("rail-{nav}-1-avatar").leak(),
+        format!("composer-{one}-avatar").leak(),
+    ];
+    let marks: [&'static str; 3] = [
+        format!("rail-{nav}-1-indicator").leak(),
+        format!("rail-{nav}-1-presence").leak(),
+        format!("composer-{one}-accent").leak(),
+    ];
+    for order in orders() {
+        workspace.update(cx, |ws, cx| {
+            if let Some(model) = ws.accounts.get_mut(0) {
+                model.user_id = None;
+                model.own_profile = None;
+                model.marker = marker.clone();
+            }
+            cx.notify();
+        });
+        draw(cx);
+        let mut known = false;
+        for (step, fact) in std::iter::once(None)
+            .chain(order.iter().copied().map(Some))
+            .enumerate()
+        {
+            workspace.update(cx, |ws, cx| {
+                if let Some(model) = ws.accounts.get_mut(0) {
+                    match fact {
+                        None => {}
+                        Some(Fact::KeysRead) => model.user_id = Some(USER.to_owned()),
+                        Some(Fact::Profile) => {
+                            model.own_profile = Some(Profile {
+                                display_name: None,
+                                user_id: USER.to_owned(),
+                                face: Face {
+                                    avatar: None,
+                                    seed: id_seed(USER),
+                                },
+                            });
+                        }
+                        Some(Fact::Marker) => {
+                            model.marker.colour = (marker.colour + 3) % 8;
+                        }
+                    }
+                }
+                cx.notify();
+            });
+            draw(cx);
+            known |= matches!(fact, Some(Fact::KeysRead | Fact::Profile));
+            let at = format!("{order:?} after {step} facts");
+            for selector in tiles {
+                let want = if known { own } else { raised };
+                let got = painted_over(cx, selector);
+                assert!(
+                    got.iter().any(|c| same(*c, want)),
+                    "{at}: {selector} is {}, {got:?}",
+                    if known {
+                        "in the ID's colour"
+                    } else {
+                        "a plain tile"
+                    }
+                );
+            }
+            for selector in marks {
+                let want = if known { own } else { muted };
+                let got = painted_over(cx, selector);
+                assert!(
+                    got.iter().any(|c| same(*c, want)),
+                    "{at}: {selector} is {}, {got:?}",
+                    if known {
+                        "in the ID's colour"
+                    } else {
+                        "neutral"
+                    }
+                );
+            }
+        }
+    }
 }

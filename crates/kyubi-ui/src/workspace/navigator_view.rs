@@ -216,16 +216,11 @@ impl Workspace {
             return div().into_any_element();
         };
         let selected = i == self.nav.account;
-        let colour = t.account(a.marker.colour);
-        // The ring and the mark under the chosen account take its user ID's
-        // colour where their switches are on (D116); its dots keep the
-        // marker's.
-        let ring_colour = self
-            .account_identity(Element::AccountRailRing, i)
-            .unwrap_or(colour);
-        let indicator = self
-            .account_identity(Element::AccountRailIndicator, i)
-            .unwrap_or(colour);
+        // The mark under the chosen account and the dot of its open panels
+        // take its user ID's colour where their switches are on (D116), and
+        // are neutral while the ID is not known (D127).
+        let indicator = self.account_colour(Element::AccountRailIndicator, i);
+        let presence = self.account_colour(Element::AccountRailPresence, i);
         let syncing = a.state == AccountState::Syncing;
         let marks = self.crypto_marks_label(i);
         let label = format!("{}, {}{marks}", a.label, accounts::state_name(a.state));
@@ -239,22 +234,18 @@ impl Workspace {
             accounts::state_name(a.state)
         );
         let browse = navigator::BrowseAccount { account: i + 1 };
-        // A layer of its own: GPUI draws an element's border over its
-        // children, and the marks on the corners go over the ring.
-        let ring = div()
+        // The chosen account has no ring: its indicator and its tile mark it
+        // (D127). An account that is not syncing has a dashed edge, a layer
+        // of its own: GPUI draws an element's border over its children, and
+        // the marks on the corners go over it.
+        let edge = div()
             .absolute()
             .inset_0()
             .rounded(RADIUS_ACCOUNT)
             .border(px(1.5))
-            .border_color(if selected {
-                ring_colour
-            } else if syncing {
-                transparent_black()
-            } else {
-                t.border
-            })
-            .when(!syncing, gpui::Styled::border_dashed)
-            .debug_selector(|| format!("rail-{p}-{}-ring", i + 1));
+            .border_color(t.border)
+            .border_dashed()
+            .debug_selector(|| format!("rail-{p}-{}-edge", i + 1));
         let underline = div()
             .absolute()
             .bottom(px(-7.5))
@@ -295,9 +286,10 @@ impl Workspace {
             .flex_none()
             .p(px(3.5))
             .rounded(RADIUS_ACCOUNT)
+            .debug_selector(|| format!("rail-{p}-{}", i + 1))
             .when(selected, |d| d.bg(t.surface_raised))
             .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
-            .child(ring)
+            .when(!syncing, |d| d.child(edge))
             .child(
                 self.account_avatar_as(i, 26., Some(Element::AccountRailAvatar))
                     .when(!syncing, |d| d.opacity(0.6))
@@ -305,7 +297,11 @@ impl Workspace {
             )
             // The browsed account is joined to what is under it.
             .when(selected, |d| d.child(underline))
-            .children(self.presence_dot(room_tree::presence(panels, i as u64), colour))
+            .children(self.presence_dot(
+                room_tree::presence(panels, i as u64),
+                presence,
+                (p, i + 1),
+            ))
             .when(mentions > 0, |d| d.child(self.corner_badge(mentions)))
             .when(!marks.is_empty(), |d| d.child(shield))
             .into_any_element()
@@ -318,9 +314,15 @@ impl Workspace {
         div().absolute().p(px(1.5)).rounded_full().bg(colour)
     }
 
-    /// The dot on an account with an open panel: filled while one is on
-    /// screen, hollow while they are all behind other tabs.
-    fn presence_dot(&self, mark: Presence, colour: Hsla) -> Option<gpui::Div> {
+    /// The dot on the account at `place` (from 1) of navigator `p` with an
+    /// open panel: filled while one is on screen, hollow while they are all
+    /// behind other tabs.
+    fn presence_dot(
+        &self,
+        mark: Presence,
+        colour: Hsla,
+        (p, place): (u64, usize),
+    ) -> Option<gpui::Div> {
         let back = self.tokens.background;
         let (edge, fill) = match mark {
             Presence::None => return None,
@@ -328,10 +330,13 @@ impl Workspace {
             Presence::Visible => (back, colour),
         };
         Some(
-            Self::mark_edge(edge)
-                .top(px(-1.5))
-                .left(px(-1.5))
-                .child(div().size(px(5.)).rounded_full().bg(fill)),
+            Self::mark_edge(edge).top(px(-1.5)).left(px(-1.5)).child(
+                div()
+                    .size(px(5.))
+                    .rounded_full()
+                    .bg(fill)
+                    .debug_selector(|| format!("rail-{p}-{place}-presence")),
+            ),
         )
     }
 
@@ -478,8 +483,8 @@ impl Workspace {
     }
 
     /// One tab of the space rail, drawn as `face`, with its unread `mark`.
-    /// A space's tab has its colour `seed`: a chosen space is ringed, in its
-    /// colour or the account's (D116), and so is the mark beside it.
+    /// A space's tab has its colour `seed`: the mark beside a chosen space
+    /// is in its colour (D116). A chosen space has no ring (D127).
     fn render_space_tab(
         &self,
         p: u64,
@@ -490,14 +495,6 @@ impl Workspace {
     ) -> AnyElement {
         let t = &self.tokens;
         let selected = tab == self.nav.tab;
-        let marker = self
-            .accounts
-            .get(self.nav.account)
-            .map_or(t.accent, |model| t.account(model.marker.colour));
-        let ring = seed.map(|seed| {
-            self.identity(Element::SpaceRailRing, seed)
-                .unwrap_or(marker)
-        });
         let indicator = seed
             .and_then(|seed| self.identity(Element::SpaceRailIndicator, seed))
             .unwrap_or(t.link);
@@ -515,9 +512,6 @@ impl Workspace {
             .rounded_r(px(2.))
             .bg(indicator)
             .debug_selector(|| format!("navtab-{p}-{key}-indicator"));
-        // The ring takes the place of the padding, so a chosen space's
-        // avatar does not move.
-        let ringed = ring.filter(|_| selected);
         div()
             .id(SharedString::from(format!("navtab-{p}-{key}")))
             .role(Role::Tab)
@@ -544,12 +538,9 @@ impl Workspace {
                 div()
                     .p(px(2.))
                     .rounded(RADIUS_ACCOUNT)
-                    .when_some(ringed, |d, ring| {
-                        d.p(px(0.5)).border(px(1.5)).border_color(ring)
-                    })
                     .when(selected, |d| d.bg(t.selection))
                     .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
-                    .debug_selector(|| format!("navtab-{p}-{key}-ring"))
+                    .debug_selector(|| format!("navtab-{p}-{key}-tile"))
                     .child(face),
             )
             .when(selected, |d| d.child(bar))

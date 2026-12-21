@@ -839,7 +839,6 @@ html[data-style="iron98"] #left-dock {
 /* Primary cue: currently browsed account(s) */
 .acct-chip.browsing {
   background: var(--surface-raised);
-  border-color: var(--acct-c, var(--accent));
 }
 .acct-chip.browsing::after {
   content: '';
@@ -849,7 +848,7 @@ html[data-style="iron98"] #left-dock {
   bottom: -7px;
   height: 2.5px;
   border-radius: 2px 2px 0 0;
-  background: var(--acct-ind, var(--acct-c, var(--accent)));
+  background: var(--acct-ind, var(--accent));
 }
 
 .acct-chip.paused {
@@ -858,7 +857,6 @@ html[data-style="iron98"] #left-dock {
   opacity: 0.78;
 }
 .acct-chip.paused.browsing {
-  border-color: var(--acct-c, var(--accent));
   opacity: 0.95;
 }
 
@@ -1045,9 +1043,7 @@ html[data-style="iron98"] .acct-av {
   user-select: none;
 }
 .space-av svg { display: block; width: 100%; height: 100%; }
-.space-btn.active .space-av {
-  box-shadow: 0 0 0 1.5px var(--sp-ring, var(--sp-c, var(--accent))), inset 0 0 0 1px rgba(0, 0, 0, 0.16);
-}
+/* A chosen space has no ring: its selection indicator marks it (D127). */
 
 /* Space rail '+' button immediately after the spaces */
 .space-add-btn {
@@ -3695,12 +3691,11 @@ function userColorFor(mxid) {
 const HC_GROUPS = [
   { title: 'Account rail', items: [
     ['acctAvatar', 'Fallback avatar', false],
-    ['acctBorder', 'Selection ring', false],
+    ['acctPip', 'Presence dot (a panel open)', false],
     ['acctUnderline', 'Selection indicator (under the account)', false],
   ] },
   { title: 'Space rail', items: [
     ['spaceAvatar', 'Fallback avatar', true],
-    ['spaceBorder', 'Selection ring', false],
     ['spaceBar', 'Selection indicator (beside the space)', false],
   ] },
   { title: 'Room list', items: [
@@ -4573,7 +4568,7 @@ function renderLeftDock() {
     const liveBg = !liveVis && pres.bgAccts.has(a.id);
     return `
       <button class="acct-chip ${browsing ? 'browsing' : ''} ${a.status === 'paused' ? 'paused' : ''}"
-        style="--acct-c: ${hcOn('acctBorder') ? userColorFor(a.mxid).color : `var(${a.colorVar})`}; --acct-ind: ${hcOn('acctUnderline') ? userColorFor(a.mxid).color : `var(${a.colorVar})`};"
+        style="--acct-c: ${hcOn('acctPip') ? userColorFor(a.mxid).color : `var(${a.colorVar})`}; --acct-ind: ${hcOn('acctUnderline') ? userColorFor(a.mxid).color : `var(${a.colorVar})`};"
         data-acct-chip="${a.id}"
         title="${esc(a.name)} (${esc(a.mxid)}) · ${esc(a.statusText)} — click to browse, ctrl-click to multi-select">
         ${liveVis ? '<span class="acct-live-pip" title="Visible on screen"></span>' : ''}
@@ -4594,7 +4589,7 @@ function renderLeftDock() {
     const avSize = state.railMode === 'wide' ? 22 : 28;
     return `
       <button class="space-btn ${active ? 'active' : ''}"
-        style="--sp-c: var(${acct.colorVar}); --sp-ring: ${hcOn('spaceBorder') ? userColorFor(spaceIdOf(sp)).color : `var(${acct.colorVar})`}; --sp-ind: ${hcOn('spaceBar') ? userColorFor(spaceIdOf(sp)).color : `var(${acct.colorVar})`};"
+        style="--sp-c: var(${acct.colorVar}); --sp-ind: ${hcOn('spaceBar') ? userColorFor(spaceIdOf(sp)).color : `var(${acct.colorVar})`};"
         data-space-btn="${spKey}"
         title="${esc(acct.name)}: ${esc(sp.name)} — click to browse, ctrl-click to multi-select">
         ${live ? '<span class="space-live-pip"></span>' : ''}

@@ -1960,9 +1960,10 @@ a row by its room's key, and by the subspace it stands under where it
 has several rows. Every selection move, on the rail, the space tabs and
 the room tree, is the core's `kyubi_core::navigator::move_selection`
 (NV-1 to NV-5, 2026-12-01): it stops at the ends without wrapping. The
-rail shows each account's avatar, with its ring in the marker's colour
-([Account identity markers](#account-identity-markers)); the tree's
-heading names the browsed account, so its entries carry no marker.
+rail shows each account's avatar, the browsed one underlined and with no
+ring (D127; [Account identity markers](#account-identity-markers)); the
+tree's heading names the browsed account, so its entries carry no
+marker.
 
 #### SpaceBrowser
 
@@ -4091,21 +4092,22 @@ each element of D116 has its switch,
 but the composer hint's user ID and room address, which keep the hint's
 grey. With a switch on, the element takes the colour the core picks for
 its seed (`user_colour`, as below): an account's elements by its user ID
-once its own profile is in (until then, and with the switch off, the
-marker's colour); a space's, a subspace's and a room's by the room ID; a
-person's name, fallback avatar and @-mention pill (its text and its
-wash) by their user ID. With it off, a name keeps the theme's text
-colour, a bar or a ring its accent, link or marker colour, and a
-fallback avatar its initials in muted ink on a plain raised tile. The
-member list's avatars are no element of D116 and always take their
-colour. A chosen space in the space rail is now ringed, in its colour or
-the account's, and the head of the room tree shows the space's avatar.
-While the centre is split, the focused group's frame takes the colour of
-the room its active tab shows, or the accent where it shows none
-(`appearance.focus_border`, `room` by default; `accent` or a neutral
-grey instead, D117). Round avatars, a person's, carry no ring. The
-semantic snapshot lists the switches that are on (`identity_colours`)
-and `focus_border`.
+once the ID is known from its stored session or its own profile (until
+then, and with the switch off, neutral: a plain tile or the muted grey,
+D127); a space's, a subspace's and a room's by the room ID; a person's
+name, fallback avatar and @-mention pill (its text and its wash) by
+their user ID. With it off, a name keeps the theme's text colour, a bar
+or a ring its accent, link or marker colour, and a fallback avatar its
+initials in muted ink on a plain raised tile. The member list's avatars
+are no element of D116 and always take their colour. The head of the
+room tree shows the space's avatar. Since 2026-12-21 (D127) neither rail
+rings its chosen account or space; the account's presence dot takes its
+identity colour too. While the centre is split, the focused group's
+frame takes the colour of the room its active tab shows, or the accent
+where it shows none (`appearance.focus_border`, `room` by default;
+`accent` or a neutral grey instead, D117). Round avatars, a person's,
+carry no ring. The semantic snapshot lists the switches that are on
+(`identity_colours`) and `focus_border`.
 
 *Built (2026-12-20, the core's part)*, by
 [D116, D117 and D120](architecture.md#decision-records), verified

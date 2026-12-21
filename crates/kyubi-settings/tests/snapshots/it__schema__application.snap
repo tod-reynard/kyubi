@@ -134,11 +134,11 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
-    "appearance.identity_colours.account_rail_ring": {
+    "appearance.identity_colours.account_rail_presence": {
       "type": "boolean",
-      "title": "Account rail ring",
-      "description": "The ring round the chosen account in the account rail.",
-      "markdownDescription": "The ring round the chosen account in the account rail.",
+      "title": "Account rail presence",
+      "description": "The dot on an account with a panel open, in the account rail.",
+      "markdownDescription": "The dot on an account with a panel open, in the account rail.",
       "default": true,
       "x-kyubi-max-scope": "application",
       "x-kyubi-merge": "replace",
@@ -269,16 +269,6 @@ expression: s
       "title": "Space rail indicator",
       "description": "The mark beside the chosen space in the space rail.",
       "markdownDescription": "The mark beside the chosen space in the space rail.",
-      "default": true,
-      "x-kyubi-max-scope": "application",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never"
-    },
-    "appearance.identity_colours.space_rail_ring": {
-      "type": "boolean",
-      "title": "Space rail ring",
-      "description": "The ring round the chosen space in the space rail.",
-      "markdownDescription": "The ring round the chosen space in the space rail.",
       "default": true,
       "x-kyubi-max-scope": "application",
       "x-kyubi-merge": "replace",
@@ -1334,11 +1324,11 @@ expression: s
           "x-kyubi-merge": "replace",
           "x-kyubi-sync": "never"
         },
-        "identity_colours.account_rail_ring": {
+        "identity_colours.account_rail_presence": {
           "type": "boolean",
-          "title": "Account rail ring",
-          "description": "The ring round the chosen account in the account rail.",
-          "markdownDescription": "The ring round the chosen account in the account rail.",
+          "title": "Account rail presence",
+          "description": "The dot on an account with a panel open, in the account rail.",
+          "markdownDescription": "The dot on an account with a panel open, in the account rail.",
           "default": true,
           "x-kyubi-max-scope": "application",
           "x-kyubi-merge": "replace",
@@ -1469,16 +1459,6 @@ expression: s
           "title": "Space rail indicator",
           "description": "The mark beside the chosen space in the space rail.",
           "markdownDescription": "The mark beside the chosen space in the space rail.",
-          "default": true,
-          "x-kyubi-max-scope": "application",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never"
-        },
-        "identity_colours.space_rail_ring": {
-          "type": "boolean",
-          "title": "Space rail ring",
-          "description": "The ring round the chosen space in the space rail.",
-          "markdownDescription": "The ring round the chosen space in the space rail.",
           "default": true,
           "x-kyubi-max-scope": "application",
           "x-kyubi-merge": "replace",
@@ -1622,11 +1602,11 @@ expression: s
               "x-kyubi-merge": "replace",
               "x-kyubi-sync": "never"
             },
-            "account_rail_ring": {
+            "account_rail_presence": {
               "type": "boolean",
-              "title": "Account rail ring",
-              "description": "The ring round the chosen account in the account rail.",
-              "markdownDescription": "The ring round the chosen account in the account rail.",
+              "title": "Account rail presence",
+              "description": "The dot on an account with a panel open, in the account rail.",
+              "markdownDescription": "The dot on an account with a panel open, in the account rail.",
               "default": true,
               "x-kyubi-max-scope": "application",
               "x-kyubi-merge": "replace",
@@ -1757,16 +1737,6 @@ expression: s
               "title": "Space rail indicator",
               "description": "The mark beside the chosen space in the space rail.",
               "markdownDescription": "The mark beside the chosen space in the space rail.",
-              "default": true,
-              "x-kyubi-max-scope": "application",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never"
-            },
-            "space_rail_ring": {
-              "type": "boolean",
-              "title": "Space rail ring",
-              "description": "The ring round the chosen space in the space rail.",
-              "markdownDescription": "The ring round the chosen space in the space rail.",
               "default": true,
               "x-kyubi-max-scope": "application",
               "x-kyubi-merge": "replace",
