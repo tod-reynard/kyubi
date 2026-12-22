@@ -447,7 +447,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .child(text)
+                .child(crate::emoji::text(text))
                 .child(Input::new(&dialog.input))
                 .child(
                     div()

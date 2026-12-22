@@ -63,7 +63,8 @@ pub(super) fn tip(
 ) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
     let text = text.into();
     move |window, cx| {
-        let tip = Tooltip::new(text.clone()).build(window, cx);
+        let text = text.clone();
+        let tip = Tooltip::element(move |_, _| crate::emoji::text(text.clone())).build(window, cx);
         cx.new(|_| Tip(tip)).into()
     }
 }
@@ -726,7 +727,7 @@ impl Workspace {
                 .truncate()
                 .text_size(scaled(11.5))
                 .text_color(if syncing { t.text_muted } else { t.warning })
-                .child(text)
+                .child(crate::emoji::text(text))
         });
         div()
             .flex_none()
@@ -985,7 +986,7 @@ impl Workspace {
                 t.text_muted
             }))
             .when(bright || space, |d| d.font_weight(FontWeight::SEMIBOLD))
-            .child(row.name.clone());
+            .child(crate::emoji::text(row.name.clone()));
         // Under the name, what was written last (D175). A row without a
         // message keeps the name in its middle.
         let under_name = latest.clone().filter(|line| !line.is_empty()).map(|line| {
@@ -995,7 +996,7 @@ impl Workspace {
                 .text_size(scaled(11.5))
                 .text_color(t.text_muted)
                 .debug_selector(|| format!("navigator-{p}-latest-{place}"))
-                .child(line)
+                .child(crate::emoji::text(line))
         });
         let edge = div()
             .absolute()
@@ -1224,7 +1225,7 @@ impl Workspace {
                     .text_size(scaled(12.))
                     .text_color(if focused { t.text } else { t.text_muted })
                     .when(self.layout.is_preview(panel), gpui::Styled::italic)
-                    .child(name),
+                    .child(crate::emoji::text(name)),
             )
             .into_any_element()
     }
