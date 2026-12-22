@@ -159,19 +159,36 @@ fn defaults_are_the_documented_ones() {
 fn documented_scopes_and_merge_kinds() {
     let reg = registry();
     let meta = |k: &str| reg.get(k).expect("registered");
-    for key in [
+    // D145: `application` is only for what the process has one of or what
+    // must hold across profiles, and `keymap.preset` until GPUI's one
+    // keymap can hold several. The test binary's own settings have none.
+    let application: Vec<&str> = reg
+        .settings()
+        .filter(|m| m.max_scope == Scope::Application)
+        .map(|m| m.key)
+        .collect();
+    let mut expected = [
         "log.filter",
-        "appearance.mode",
         "keymap.preset",
         "window.default_profile",
-        "network.require_tor",
-        "network.direct.ipv4_only",
         "network.tor.detect_environment",
+        "privacy.attachments.ffmpeg_path",
         "privacy.timing.startup_delay_max_secs",
+    ];
+    expected.sort_unstable();
+    assert_eq!(application, expected);
+    for key in [
+        "appearance.mode",
+        "appearance.focus_border",
+        "appearance.expand_palette",
+        "appearance.emoji",
+        "appearance.identity_colours.account_rail_avatar",
+        "network.require_tor",
         "privacy.clipboard.secret_clear_secs",
     ] {
-        assert_eq!(meta(key).max_scope, Scope::Application, "{key}");
+        assert_eq!(meta(key).max_scope, Scope::Profile, "{key}");
     }
+    assert_eq!(meta("network.direct.ipv4_only").max_scope, Scope::Account);
     // privacy-and-security.md, Clipboard: marking is the safe end of
     // `mark_messages`, which a room may set.
     assert_eq!(
@@ -293,9 +310,11 @@ fn documented_scopes_and_merge_kinds() {
 /// configuration.md's attachment rows and privacy-and-security.md's
 /// Defaults: the three switches a recipient's view depends on are room
 /// scope, `replace` and security-ordered (`strip` safe on, the other two
-/// safe off); `review`, `max_dimension`, `jpeg_quality` and `ffmpeg_path`
-/// are application-only, the two numbers bounded (D85), and
-/// `ffmpeg_path` is restricted, so no space or room layer names a program.
+/// safe off), and so is `review`, `always` before `when-unclean`, so that a
+/// space someone else controls cannot switch the review off (D145);
+/// `max_dimension` and `jpeg_quality` are room scope and bounded (D85);
+/// `ffmpeg_path` is application-only and restricted, so no space or room
+/// layer names a program.
 #[test]
 fn attachment_settings_have_their_documented_scopes_and_orders() {
     let reg = registry();
@@ -313,16 +332,25 @@ fn attachment_settings_have_their_documented_scopes_and_orders() {
         );
         assert!(!meta(key).restricted, "{key}");
     }
-    for key in [
-        "privacy.attachments.review",
-        "privacy.attachments.max_dimension",
-        "privacy.attachments.jpeg_quality",
-        "privacy.attachments.ffmpeg_path",
+    for (key, scope) in [
+        ("privacy.attachments.max_dimension", Scope::Room),
+        ("privacy.attachments.jpeg_quality", Scope::Room),
+        ("privacy.attachments.ffmpeg_path", Scope::Application),
     ] {
-        assert_eq!(meta(key).max_scope, Scope::Application, "{key}");
+        assert_eq!(meta(key).max_scope, scope, "{key}");
         assert_eq!(meta(key).merge, MergeKind::Replace, "{key}");
         assert!(meta(key).safe_order.is_none(), "{key}");
     }
+    let review = meta("privacy.attachments.review");
+    assert_eq!(review.max_scope, Scope::Room);
+    assert_eq!(review.merge, MergeKind::Replace);
+    let Some(SafeOrderDecl::Variants(order)) = review.safe_order else {
+        panic!("privacy.attachments.review is ordered by its variants");
+    };
+    assert_eq!(
+        order().expect("variants serialize"),
+        [json!("always"), json!("when-unclean")]
+    );
     assert!(meta("privacy.attachments.ffmpeg_path").restricted);
     assert!(!meta("privacy.attachments.review").restricted);
     assert_eq!(

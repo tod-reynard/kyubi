@@ -274,9 +274,7 @@ impl Workspace {
             .panel_account(self.layout.focused_panel())
             .and_then(|account| self.accounts.get(account))
             .filter(|model| !model.removed)
-            .map_or(kyubi_core::settings::DEFAULT_PROFILE, |model| {
-                model.profile.as_str()
-            });
+            .map_or(self.window_profile(), |model| model.profile.as_str());
         let read = cx
             .try_global::<crate::settings::SettingsGlobal>()
             .and_then(|settings| {

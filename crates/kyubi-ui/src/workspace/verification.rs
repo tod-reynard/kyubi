@@ -75,17 +75,14 @@ mod view;
 pub(super) const VERIFICATION_VIEW: &str = "verification";
 
 /// How many seconds a copied recovery key stays on the clipboard:
-/// `privacy.clipboard.secret_clear_secs` as the application scope resolves
-/// it, read at each copy, or the setting's default when the settings cannot
-/// be read.
-fn secret_clear_secs(cx: &gpui::App) -> u32 {
+/// `privacy.clipboard.secret_clear_secs` as `profile` resolves it (D145), read at each copy, or the setting's default when the
+/// settings cannot be read.
+fn secret_clear_secs(profile: &str, cx: &gpui::App) -> u32 {
     cx.try_global::<crate::settings::SettingsGlobal>()
         .and_then(|settings| {
             settings
                 .0
-                .stack(&kyubi_settings::store::Context::Window {
-                    profile: kyubi_core::settings::DEFAULT_PROFILE,
-                })
+                .stack(&kyubi_settings::store::Context::Window { profile })
                 .and_then(|stack| stack.group::<kyubi_settings::groups::Clipboard>())
                 .ok()
         })
@@ -970,7 +967,10 @@ impl Workspace {
             return;
         };
         let clipboard = secret_clipboard::current(cx);
-        let clear_secs = secret_clear_secs(cx);
+        let Some(model) = self.accounts.get(account) else {
+            return;
+        };
+        let clear_secs = secret_clear_secs(&model.profile, cx);
         let Some(state) = self.verification.accounts.get_mut(&account) else {
             return;
         };

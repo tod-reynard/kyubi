@@ -123,7 +123,8 @@ document in brackets at the end of an entry is the one that raised it.
   The registry and the session layouts become `accounts.enc` and
   `session/windows.enc`, sealed under an installation key in the
   keyring; the files the user edits stay plain text with owner-only
-  permissions. Recorded as D32.
+  permissions. Recorded as D32. The room and space tables are to be
+  sealed too since 2026-12-21 (Q420, D146).
 
 - **Q23. Account-wide settings across windows with different profiles.**
   Settings whose effect is per account (presence, notification delivery,
@@ -3969,8 +3970,14 @@ document in brackets at the end of an entry is the one that raised it.
   the application file and `true` in a profile file that does not parse,
   the window is open to capture and to Recall, and only a settings
   diagnostic says anything. Is a layer that could not be read a failed
-  read for this setting? (b) When `SetWindowDisplayAffinity` fails, or
-  GPUI gives no Win32 handle, the window stays open to capture behind a
+  read for this setting? The same holds of `network.require_tor` (found
+  2026-12-21): a requirement in a file that does not parse at the start
+  is not seen, and `direct` accounts of its profile connect. So is one
+  in a profile directory with two settings files, of which neither is
+  used, and one in a base profile that an `extends` chain no longer
+  reaches. Recommended: for both, a layer that could not be read counts
+  as the safe value. (b) When `SetWindowDisplayAffinity` fails, or GPUI
+  gives no Win32 handle, the window stays open to capture behind a
   status-line notice that the next notice replaces, and nothing tries
   again. A notice that stays, another try, or no message content drawn
   until the call succeeds? [verification.md, privacy-and-security.md,
@@ -4258,6 +4265,40 @@ document in brackets at the end of an entry is the one that raised it.
   yes: in a reaction key, a cluster led by an `Emoji=Yes` character
   outside ASCII and not followed by `U+FE0E` is drawn as emoji, decided
   in the verified core (EP-8).
+
+- **Q420. How are one room's settings stored?** (Raised 2026-12-21,
+  [plans/settings-scopes.md](plans/settings-scopes.md#options).) Sealed
+  values with presets added later, sealed values only, presets only with
+  a generated one per room, or room IDs in plain text as D32 has them?
+  *Answered by the user, 2026-12-21
+  ([D146](architecture.md#decision-records)):* sealed values, with
+  presets added later.
+
+- **Q421. Does the application layer stay beneath the profiles?**
+  (Raised 2026-12-21,
+  [plans/settings-scopes.md](plans/settings-scopes.md#all-profiles-and-the-profile).)
+  Keep it as "All profiles", or make the `default` profile the base of
+  every other? Edits go to the window's profile either way. *Answered by
+  the user, 2026-12-21 ([D145](architecture.md#decision-records)):* keep
+  "All profiles".
+
+- **Q422. Which text editing of room settings remains?** (Raised
+  2026-12-21, [D146](architecture.md#decision-records).) The sealed file
+  cannot be opened in a text editor. Recommended: "Copy as TOML" and
+  "Paste settings" on a room, and an export and import of all of an
+  account's rooms, to a file the user names, with a warning that it
+  holds room IDs. The alternatives are a text view of the whole sealed
+  file inside the app, or nothing.
+  [plans/settings-scopes.md](plans/settings-scopes.md)
+
+- **Q423. What happens to a room's settings when the room is upgraded?**
+  (Raised 2026-12-21, [D146](architecture.md#decision-records).) An
+  upgrade gives the room a new ID, and a room admin decides it.
+  Recommended: values stricter than the new room would otherwise get
+  carry over at once, as do settings without a safety order; looser
+  ones, such as public receipts, are offered in one prompt and never
+  carried over silently.
+  [plans/settings-scopes.md](plans/settings-scopes.md)
 
 ## Settled by a test or prototype
 
@@ -5688,6 +5729,17 @@ document in brackets at the end of an entry is the one that raised it.
   can read the stored reason instead; if (2) is not
   `SenderIdentityNotTrusted`, K-3's fix needs another source and the
   spec returns to the specifier.
+
+- **Q424. Can two windows show different themes?** (Raised 2026-12-21,
+  [D145](architecture.md#decision-records).) gpui-component 1.0.0 keeps
+  one `Theme` for the whole process (`src/theme/mod.rs`), which its
+  widgets read as they draw; kyubi's own colours are already per window,
+  and the emoji face is one per process (`kyubi-ui/src/emoji.rs`). Test:
+  two windows, one light and one dark, with the global theme set at the
+  start of each window's draw, checking for redraw loops and for wrong
+  colours in overlays. If it fails, gpui-component's widgets follow the
+  focused window's profile. [ui-and-keyboard.md,
+  plans/settings-scopes.md]
 
 ## Waiting on upstream
 

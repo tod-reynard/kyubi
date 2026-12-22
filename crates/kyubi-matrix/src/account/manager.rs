@@ -297,12 +297,19 @@ fn tor_required(error: &LoginError) -> bool {
 /// names (D33): the homeserver's host and the server part of the user ID.
 pub type KnownServerHook = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// The settings an account's client is built with that the account's own
-/// scope can set, resolved in the account's context: a restored account
-/// may have a layer of its own, which a new login cannot yet have
-/// ([features-and-mscs.md](../../../docs/features-and-mscs.md#threads)).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The settings an account's client is built with, resolved in one
+/// context: a restored account's own, where its profile's and its own
+/// layers count, or for a new login its profile's, as its account layer is
+/// still empty (D145,
+/// [features-and-mscs.md](../../../docs/features-and-mscs.md#threads)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClientSettings {
+    /// `network.require_tor`: while it is on, the core refuses the account
+    /// unless it uses Tor (NP-4).
+    pub require_tor: bool,
+    /// `network.direct.ipv4_only` (D43): the core then binds a `direct`
+    /// client to IPv4 (EG-15).
+    pub ipv4_only: bool,
     /// `encryption.backup_download`.
     pub backup_download: BackupDownload,
     /// `encryption.receive_from`: the client's trust requirement, and the
@@ -314,6 +321,22 @@ pub struct ClientSettings {
     pub threading: Threading,
 }
 
+/// Each setting's default, except the two that decide how an account may
+/// reach the network: those are on, so that an account whose settings
+/// nobody resolved is refused rather than connected (NP-4).
+impl Default for ClientSettings {
+    fn default() -> Self {
+        Self {
+            require_tor: true,
+            ipv4_only: true,
+            backup_download: BackupDownload::default(),
+            receive_from: ReceiveFrom::default(),
+            send_to: SendTo::default(),
+            threading: Threading::default(),
+        }
+    }
+}
+
 /// What the restore at application start is given.
 #[derive(Clone, Debug, Default)]
 pub struct RestoreInputs {
@@ -321,7 +344,8 @@ pub struct RestoreInputs {
     /// delay before an account starts (D11).
     pub max_secs: u32,
     /// Each account's client settings, resolved in its own context. An
-    /// account missing here is built with the manager's.
+    /// account missing here is built with its profile's
+    /// ([`Manager::with_profile`]).
     pub accounts: HashMap<AcctId, ClientSettings>,
 }
 
@@ -455,19 +479,23 @@ struct Shared {
     env: Environment,
     book: Arc<AccountBook>,
     known_servers: Option<KnownServerHook>,
-    ipv4_only: bool,
-    require_tor: bool,
+    profiles: HashMap<String, ClientSettings>,
     detect_environment: bool,
-    backup_download: BackupDownload,
-    receive_from: ReceiveFrom,
-    send_to: SendTo,
-    threading: Threading,
     key_pool: KeyPool,
     room_settings: Option<RoomSettingsLookups>,
     notify: ProfileInterners,
     /// The user IDs of the accounts whose session was read in this run, by
     /// profile (KV-13 to KV-16).
     own_users: OwnUsers,
+}
+
+impl Shared {
+    /// The client settings of an account of `profile` that has none of its
+    /// own: the profile's, or the defaults, which refuse an account without
+    /// Tor, for a profile the manager was not told of.
+    fn profile_settings(&self, profile: &str) -> ClientSettings {
+        self.profiles.get(profile).copied().unwrap_or_default()
+    }
 }
 
 impl std::fmt::Debug for Manager {
@@ -510,13 +538,8 @@ impl Manager {
                 env,
                 book,
                 known_servers: None,
-                ipv4_only: false,
-                require_tor: true,
+                profiles: HashMap::new(),
                 detect_environment: true,
-                backup_download: BackupDownload::Once,
-                receive_from: ReceiveFrom::default(),
-                send_to: SendTo::default(),
-                threading: Threading::Off,
                 key_pool: KeyPool::new(),
                 room_settings: None,
                 notify: ProfileInterners::default(),
@@ -525,24 +548,15 @@ impl Manager {
         }
     }
 
-    /// Applies the resolved `network.direct.ipv4_only` (D43) to the accounts
-    /// this manager adds: the core then binds their `direct` clients to
-    /// IPv4 (EG-15). The value is read once, when the manager is built.
+    /// Gives the manager the client settings of `profile`, resolved for the
+    /// profile: a login into it takes them, and so does a restored account
+    /// of it that [`RestoreInputs`] does not name. They are read when the
+    /// manager is built, so a change takes effect when kyubi next starts.
+    /// An account of a profile the manager was never told of gets
+    /// [`ClientSettings::default`], which refuses it unless it uses Tor.
     #[must_use]
-    pub fn with_ipv4_only(mut self, ipv4_only: bool) -> Self {
-        self.shared.ipv4_only = ipv4_only;
-        self
-    }
-
-    /// Applies the resolved `network.require_tor` to every account this
-    /// manager restores or adds: while it is on, the core refuses the ones
-    /// that do not use Tor (NP-4). The value is read once, when the manager
-    /// is built, so a change takes effect when kyubi next starts. Until this
-    /// is called it counts as on, so a manager that was never told refuses
-    /// rather than connects.
-    #[must_use]
-    pub fn with_require_tor(mut self, require_tor: bool) -> Self {
-        self.shared.require_tor = require_tor;
+    pub fn with_profile(mut self, profile: &str, settings: ClientSettings) -> Self {
+        self.shared.profiles.insert(profile.to_owned(), settings);
         self
     }
 
@@ -554,41 +568,6 @@ impl Manager {
     #[must_use]
     pub fn with_detect_environment(mut self, detect_environment: bool) -> Self {
         self.shared.detect_environment = detect_environment;
-        self
-    }
-
-    /// Applies the resolved `encryption.backup_download` to the accounts this
-    /// manager adds; their clients are built with it.
-    #[must_use]
-    pub fn with_backup_download(mut self, backup_download: BackupDownload) -> Self {
-        self.shared.backup_download = backup_download;
-        self
-    }
-
-    /// Applies the resolved `encryption.receive_from` to the accounts this
-    /// manager adds: their clients are built with it, and the key pool
-    /// keeps it for their actors.
-    #[must_use]
-    pub fn with_receive_from(mut self, receive_from: ReceiveFrom) -> Self {
-        self.shared.receive_from = receive_from;
-        self
-    }
-
-    /// Applies the resolved `encryption.send_to` to the accounts this
-    /// manager adds: their clients are built with it.
-    #[must_use]
-    pub fn with_send_to(mut self, send_to: SendTo) -> Self {
-        self.shared.send_to = send_to;
-        self
-    }
-
-    /// Applies `features.threads` and `threads.subscriptions`, as resolved
-    /// when the manager is built, to the accounts this manager adds: their
-    /// clients are built with that threading support
-    /// ([features-and-mscs.md](../../../docs/features-and-mscs.md#threads)).
-    #[must_use]
-    pub fn with_threading(mut self, threading: Threading) -> Self {
-        self.shared.threading = threading;
         self
     }
 
@@ -1075,12 +1054,7 @@ async fn restore_all(
             .accounts
             .get(&acct)
             .copied()
-            .unwrap_or(ClientSettings {
-                backup_download: shared.backup_download,
-                receive_from: shared.receive_from,
-                send_to: shared.send_to,
-                threading: shared.threading,
-            });
+            .unwrap_or_else(|| shared.profile_settings(&start.entry.profile));
         let at = begun + Duration::from_secs(u64::from(step.wait));
         let span = tracing::span!(
             tracing::Level::INFO,
@@ -1137,8 +1111,8 @@ async fn start_restored(
         store_key: &key,
         socks: Some(&slots),
         tor: None,
-        ipv4_only: shared.ipv4_only,
-        require_tor: shared.require_tor,
+        ipv4_only: settings.ipv4_only,
+        require_tor: settings.require_tor,
         detect_environment: shared.detect_environment,
         backup_download: settings.backup_download,
         receive_from: settings.receive_from,
@@ -1208,6 +1182,7 @@ fn built_receive_from(client: &matrix_sdk::Client) -> ReceiveFrom {
 }
 
 async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> {
+    let settings = shared.profile_settings(&login.profile);
     let Shared {
         store,
         data,
@@ -1216,13 +1191,8 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         env,
         book,
         known_servers: known,
-        ipv4_only,
-        require_tor,
+        profiles: _,
         detect_environment,
-        backup_download,
-        receive_from,
-        send_to,
-        threading,
         key_pool,
         room_settings,
         notify,
@@ -1250,13 +1220,13 @@ async fn add(login: PasswordLogin, shared: Shared) -> Result<Started, AddError> 
         store_key: &key,
         socks: None,
         tor: None,
-        ipv4_only,
-        require_tor,
+        ipv4_only: settings.ipv4_only,
+        require_tor: settings.require_tor,
         detect_environment,
-        backup_download,
-        receive_from,
-        send_to,
-        threading,
+        backup_download: settings.backup_download,
+        receive_from: settings.receive_from,
+        send_to: settings.send_to,
+        threading: settings.threading,
         versions: Versions::Discover,
     };
     let tell = |host: &str| {

@@ -263,12 +263,14 @@ fn the_secret_clear_step_reads_its_setting(cx: &mut TestAppContext) {
 
     let dir = std::env::temp_dir().join(format!("kyubi-clear-secs-{}", std::process::id()));
     let _clean = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("the config directory");
-    std::fs::write(
-        dir.join("settings.jsonc"),
-        "{ \"privacy.clipboard.secret_clear_secs\": 5 }",
-    )
-    .expect("the user file");
+    std::fs::create_dir_all(dir.join("profiles/work")).expect("the config directory");
+    for (file, secs) in [("settings.jsonc", 9), ("profiles/work/settings.jsonc", 5)] {
+        std::fs::write(
+            dir.join(file),
+            format!("{{ \"privacy.clipboard.secret_clear_secs\": {secs} }}"),
+        )
+        .expect("the settings file");
+    }
     let settings = Settings::load(Options {
         config: dir.clone(),
         machine_policy: None,
@@ -289,6 +291,8 @@ fn the_secret_clear_step_reads_its_setting(cx: &mut TestAppContext) {
         alone: false,
     });
     let (workspace, cx) = workspace(cx, handle);
+    // The account is of another profile than the window (D145).
+    workspace.update(cx, |ws, _| ws.accounts[0].profile = "work".to_owned());
     let clipboard = Rc::new(FakeClipboard::default());
     let installed: Rc<dyn SecretClipboard> = Rc::<FakeClipboard>::clone(&clipboard);
     cx.update(|_, cx| cx.set_global(SecretClipboardGlobal(installed)));

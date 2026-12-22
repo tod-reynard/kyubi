@@ -138,7 +138,7 @@ fn properties_carry_descriptions_and_metadata() {
         ))
     );
     assert_eq!(mode.get("default"), Some(&json!("system")));
-    assert_eq!(mode.get("x-kyubi-max-scope"), Some(&json!("application")));
+    assert_eq!(mode.get("x-kyubi-max-scope"), Some(&json!("profile")));
     let nested = s
         .pointer("/properties/appearance/properties/mode")
         .expect("nested property");
