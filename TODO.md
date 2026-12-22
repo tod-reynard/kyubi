@@ -1653,6 +1653,31 @@ What M6 built is under Done. What is left of the rules in
       `crates/kyubi-matrix/tests/room_list.rs`; they fail on the stubs.
       What remains is to pass on the proved bodies.
 
+- [ ] The tests of joining and leaving a room, and of an invitation to a
+      space (JL-1 to JL-5, JL-7, RL-24;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), written from
+      [D280 and D281](docs/architecture.md#decision-records) without
+      reading the specification functions of `membership` or
+      `room_list`. In `kyubi-matrix`: each ask for a room of each
+      membership and for an unknown one, confirmed or not, with and
+      without a possible predecessor, against the expected step, and the
+      room and the way its permit names, as a `match` with no wildcard
+      arm; the offers for each membership; what the leave question warns
+      of for each join rule, with members unknown, none, one and
+      several, managing or not; the actor against the mock homeserver,
+      where a leave or a decline sends one `/leave` and names no other
+      room, also when the room names a joined room or itself as its
+      predecessor or its create event is not held, and an ask that is
+      refused or waits for the user sends nothing; against the test
+      homeserver, that the next sync brings the new membership after a
+      leave the actor sent itself; and in `tests/room_list.rs` the tab
+      that lists a space of each membership, in a joined space's list or
+      in none, direct or not. The test of RL-17 there still expects a
+      space not joined to count as a space, and changes with the proof.
+      Done when the tests exist, fail on the frozen spec's stubs and
+      pass on the proved bodies.
+
 - [ ] A row's head in a very narrow timeline (B121,
       [bug-ledger.md](docs/bug-ledger.md)). At about 150 text units a
       sender's server name is drawn over the time. Outcome: the time
