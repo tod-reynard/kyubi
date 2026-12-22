@@ -659,9 +659,10 @@ fn target_file(target: &Target) -> FileId {
     match target {
         Target::Application => FileId::Application,
         Target::Profile(name) => FileId::Profile(name.clone()),
-        Target::Account(acct)
-        | Target::Space { account: acct, .. }
-        | Target::Room { account: acct, .. } => FileId::Account(acct.clone()),
+        Target::Account(acct) => FileId::Account(acct.clone()),
+        Target::Space { account, .. } | Target::Room { account, .. } => {
+            FileId::Rooms(account.clone())
+        }
         Target::UserPolicy => FileId::UserPolicy,
     }
 }
@@ -671,7 +672,7 @@ fn section_name(id: &FileId, section: &kyubi_settings::read::Section) -> String 
     let file = match id {
         FileId::Application => "application".to_owned(),
         FileId::Profile(name) => format!("profile:{name}"),
-        FileId::Account(_) => match section.table {
+        FileId::Account(_) | FileId::Rooms(_) => match section.table {
             kyubi_settings::read::Table::Top => "account".to_owned(),
             kyubi_settings::read::Table::Room(_) => "room".to_owned(),
             kyubi_settings::read::Table::Space(_) => "space".to_owned(),

@@ -16,6 +16,8 @@
 //!   when an account is added;
 //! - [`session`]: the serialized session, in the keyring or, when it does
 //!   not fit, in `<data>/accounts/<acct-id>/session.enc`;
+//! - [`rooms`]: an account's own room settings,
+//!   `<data>/accounts/<acct-id>/rooms.enc` (D146);
 //! - [`windows`]: the windows' saved layouts, `<data>/session/windows.enc`
 //!   (D110).
 //!
@@ -27,6 +29,7 @@
 pub mod book;
 pub mod keys;
 pub mod registry;
+pub mod rooms;
 pub mod sealed;
 pub mod secrets;
 pub mod session;
