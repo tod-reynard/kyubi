@@ -4809,6 +4809,37 @@ What M6 built is under Done. What is left of the rules in
       menus above once [Q271](docs/open-questions.md#for-the-user) is
       answered.
 
+- [ ] The composer's send decisions in the verified core. Three
+      decisions of [D180](docs/architecture.md#decision-records) are
+      made in `kyubi-matrix`'s shell over plain data, which D15 puts in
+      `kyubi-core`: `markdown::compose`, whether a draft goes out as
+      typed, formatted or not at all; `markdown::plain_text`, the `body`
+      with `[Spoiler]` for each hidden stretch, whose property is that
+      no text run under a spoiler node is named in it; and
+      `SendChecks::outgoing`'s reading of `composer.markdown`, as SA-11
+      reads `composer.confirm_send`. Found by the `shell-reviewer`
+      (2026-12-21). For the verus-specifier, then the auditor and the
+      prover. Done when the three are proved, the shell calls them, and
+      the ledger has their entry.
+
+- [ ] Markdown in a caption. An attachment's caption goes out as typed
+      (`kyubi_matrix::account::attachments`), while a message is read as
+      Markdown ([D180](docs/architecture.md#decision-records)), so
+      `||text||` in a caption is not hidden. AT-4 says the caption is
+      the event's `body`, which a caption with a spoiler could not keep.
+      Done when AT-4 says what a formatted caption's `body` and
+      `formatted_body` are, `composer.markdown` governs captions, and
+      the review dialog's field is coloured as the composer is.
+
+- [ ] Spoilers that span paragraphs, and a spoiler's reason. A
+      `||spoiler||` with an empty line inside is sent as typed, bars and
+      hidden text included; only the missing colour in the composer
+      warns of it ([D180](docs/architecture.md#decision-records)). There
+      is no way to type a reason, which Matrix's `data-mx-spoiler` can
+      carry. Done when a spoiler over several paragraphs is hidden in
+      each, or its message is refused, and the owner has said whether a
+      reason is wanted and how it is typed.
+
 - [ ] The composer's send key setting. `composer.send_key` (room scope,
       `enter` or `ctrl-enter`,
       [configuration.md](docs/configuration.md)) is registered, has a
@@ -10736,6 +10767,27 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       cross-account confirmation shown first.
 
 ## Done
+
+- [x] Markdown in the composer
+      ([D180](docs/architecture.md#decision-records)). Done 2026-12-21:
+      messages, replies and thread replies are read as Markdown
+      (`kyubi_matrix::markdown`, `comrak`) and sent with a
+      `formatted_body` written from what the verified sanitizer keeps;
+      `||spoiler||`, `-#` and `__underline__` are read; a hidden text
+      never stands in `body`; both composers colour the draft as it is
+      typed (`workspace/composer_marks.rs`); `composer.markdown` (room
+      scope, on) turns it off. Tested: `markdown::tests` (examples, and
+      properties over generated drafts: no hidden text in `body`, no
+      word lost, marks on character boundaries), the fuzz target
+      `composer_markdown`, the actor's reading of the setting
+      (`it::send_as`), the requests a started account makes for a
+      message, a reply and a thread reply (`it::actor_timelines`), a
+      message between two accounts (`kyubi-e2e`'s `send_as`), a round
+      trip through the timeline's parser and sanitizer
+      (`rich_text_tests`), and
+      `view_tests::composer::markdown_is_coloured_as_it_is_typed`. Both
+      composers grow with the draft up to ten lines
+      (`a_composer_grows_with_its_draft`).
 
 - [x] A command palette of commands that do something
       ([D165](docs/architecture.md#decision-records),

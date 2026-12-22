@@ -739,6 +739,7 @@ directory that is a third Cargo workspace on a pinned, dated nightly.
 | Target | Input | Why |
 |---|---|---|
 | `formatted_body` HTML parsing | arbitrary bytes as `formatted_body` | The HTML parser in `kyubi-ui` is a library (EX-3); the sanitizer after it is a `kyubi-core` component to be verified ([verification.md](verification.md#16-rich-text-sanitizer), [ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model)). The target runs parse then sanitize and asserts no panic and a valid output |
+| `composer_markdown`: the composer's draft | arbitrary bytes as a draft | A draft may be pasted from anywhere, and the parser (`comrak`, EX-3) runs on each change on the UI thread and at each send in the account's actor (D180). The target includes `kyubi-matrix`'s reader and runs a send and the colours: no panic, a draft without formatting goes out as typed, a formatted one is within its size limit and says in `body` that it hides something, and every coloured stretch is whole characters |
 | Settings readers | arbitrary bytes as JSONC, YAML and TOML | Hand-edited files and synced account data are untrusted ([configuration.md](configuration.md)). The parsers are EX-5; the conversion of their documents into core layers is a verified-island candidate, and the target runs through it whether or not that island has verified |
 | Keymap parser | arbitrary bytes as a keymap file | User-supplied, and a crash at startup locks the user out |
 | `kyubi-socks` `feed` | arbitrary handshake bytes | The parser is a verified component (SX-1 to SX-8, [verification.md](verification.md#7-kyubi-socks)) once its ledger entry says so; fuzzing checks the exec code, the trusted base the proof rests on, and the boundary ([verification.md](verification.md#property-tests-in-the-shell)). `kyubi-socks` depends on `vstd` only, so `fuzz/` can depend on it by path |
@@ -869,6 +870,13 @@ layers). `scripts/fuzz.sh` sets `RUSTUP_AUTO_INSTALL=0`: rustup 1.29.3
 installs a missing toolchain named with `+` on the first command that
 names it, so on 2026-12-12 the script's own check began downloading a
 nightly instead of reporting `SKIPPED`.
+
+*Built, 2026-12-21 (D180):* `composer_markdown`, which includes
+`kyubi-matrix`'s `markdown.rs` by path so that matrix-sdk stays out, and
+runs one draft through `render`, as a send does, and `marks`, as the
+composer's colours do. Seeds are drafts of each form the reader takes.
+The property tests beside the module (`markdown/tests.rs`) judge more,
+since they know which words they hid.
 
 ### 9. Bounded model checking with Kani
 
