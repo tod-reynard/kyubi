@@ -883,13 +883,13 @@ impl Workspace {
                 }
                 UnreadLook::Dropped(UnreadDrop::Left | UnreadDrop::NoList) => None,
                 UnreadLook::Dropped(UnreadDrop::Failed) => {
-                    Some("The room's threads could not be loaded")
+                    Some(StatusLine::failed("The room's threads could not be loaded"))
                 }
-                UnreadLook::Dropped(UnreadDrop::Draft) => Some(KEPT_FOR_DRAFT),
-                UnreadLook::Dropped(UnreadDrop::NoneUnread) => Some(NO_UNREAD_THREAD),
+                UnreadLook::Dropped(UnreadDrop::Draft) => Some(KEPT_FOR_DRAFT.into()),
+                UnreadLook::Dropped(UnreadDrop::NoneUnread) => Some(NO_UNREAD_THREAD.into()),
             };
-            if let Some(notice) = notice {
-                self.notice = Some(notice.into());
+            if notice.is_some() {
+                self.notice = notice;
             }
             self.data_revision += 1;
             cx.notify();
