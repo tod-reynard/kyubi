@@ -96,6 +96,8 @@ use kyubi_matrix::account::members::{
 };
 use kyubi_matrix::account::rows::{RoomKey, UserKey};
 
+use super::context_menu::HasMenu as _;
+use super::context_menu::actions::Subject;
 use super::navigator_view::{id_text, id_tip};
 use super::{PanelKind, Workspace, move_in};
 use crate::accounts::Reader;
@@ -543,6 +545,11 @@ impl Workspace {
             .get(&panel)
             .filter(|s| s.active)
             .map(|s| &s.focus)
+    }
+
+    /// The member selected in panel `panel`'s members view or sidebar.
+    pub(super) fn members_selected(&self, panel: u64) -> Option<UserKey> {
+        self.members.panels.get(&panel)?.selected
     }
 
     /// Says whether panel `panel`'s keys go to its member sidebar.
@@ -1374,6 +1381,7 @@ impl Workspace {
                 format!("{}.member.{key}", self.members_id(panel)),
                 crate::a11y::click_handler(None, Box::new(actions::Select { member: key })),
             )
+            .menu_of(Subject::Member { panel, member: key })
             .tooltip(id_tip(tooltip, &[member.user_id.as_str()]))
             .cursor_pointer()
             .h(scaled(MEMBER_LINE))

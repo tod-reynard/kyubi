@@ -9,9 +9,10 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Div, Focusable as _, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledText, Window, div, px, transparent_black, uniform_list,
+    AnyElement, App, AppContext as _, Context, Div, Focusable as _, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledText, Window, div, px, transparent_black,
+    uniform_list,
 };
 use gpui_base::input::Input;
 use gpui_component::tooltip::Tooltip;
@@ -23,6 +24,8 @@ use kyubi_matrix::account::rows::RoomKey;
 use kyubi_settings::groups::RoomRows;
 
 use super::add_account::actions as add_account;
+use super::context_menu::HasMenu as _;
+use super::context_menu::actions::Subject;
 use super::create_join::actions as create_join;
 use super::id_draw;
 use super::identity::Element;
@@ -59,7 +62,31 @@ pub(super) fn tip(
     text: impl Into<SharedString>,
 ) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
     let text = text.into();
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+    move |window, cx| {
+        let tip = Tooltip::new(text.clone()).build(window, cx);
+        cx.new(|_| Tip(tip)).into()
+    }
+}
+
+/// A tooltip, which draws nothing while a context menu is open: GPUI shows
+/// the one that waited when the button was pressed, over the menu, though
+/// the menu covers what it is of.
+pub(super) struct Tip(pub(super) gpui::AnyView);
+
+impl gpui::Render for Tip {
+    fn render(&mut self, window: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+        let menu = window
+            .context_stack()
+            .iter()
+            .any(|context| context.contains(super::context_menu::CONTEXT));
+        if menu {
+            return gpui::Empty.into_any_element();
+        }
+        div()
+            .debug_selector(|| "tip".to_owned())
+            .child(self.0.clone())
+            .into_any_element()
+    }
 }
 
 /// Where each of `ids` stands in `text`, in order and without overlaps:
@@ -108,7 +135,9 @@ pub(super) fn drawn_tip(
 ) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
     move |window, cx| {
         let drawn = drawn.clone();
-        Tooltip::element(move |_, _| id_draw::styled(drawn.clone(), &[])).build(window, cx)
+        let tip =
+            Tooltip::element(move |_, _| id_draw::styled(drawn.clone(), &[])).build(window, cx);
+        cx.new(|_| Tip(tip)).into()
     }
 }
 
@@ -310,6 +339,7 @@ impl Workspace {
                 format!("kyubi.panel.navigator.{p}.account.{}", i + 1),
                 a11y::click_handler(None, Box::new(browse)),
             )
+            .menu_of(Subject::Account { account: i + 1 })
             .tooltip(tip)
             .cursor_pointer()
             .relative()
@@ -586,6 +616,10 @@ impl Workspace {
                 format!("kyubi.panel.navigator.{p}.tab.{key}"),
                 a11y::click_handler(None, Box::new(show)),
             )
+            .menu_of(Subject::Space {
+                account: self.nav.account + 1,
+                tab: key.clone(),
+            })
             .tooltip(tip)
             .cursor_pointer()
             .relative()
@@ -1018,6 +1052,7 @@ impl Workspace {
                     })
                 }
             })
+            .menu_of(Subject::Room { entry: k, under })
             // Focus stays on the panel while j and k move the selection, so
             // the selected entry is the active descendant a screen reader
             // announces.
@@ -1168,6 +1203,7 @@ impl Workspace {
                 format!("kyubi.panel.navigator.{p}.shown.{raw}"),
                 a11y::click_handler(None, Box::new(actions::ActivatePanel { panel: raw })),
             )
+            .menu_of(Subject::Panel { panel: raw })
             .cursor_pointer()
             .flex_none()
             .h(scaled(25.))

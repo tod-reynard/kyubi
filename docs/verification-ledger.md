@@ -41242,6 +41242,149 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   LR-10's statement is unchanged. The five values that hold no secret
   are read off `lemma_no_secret`, which asks where `ac` and `au` stand.
 
+### 2026-12-21, Docks and the centre's edits, not verified
+
+- **Component and properties**:
+  [61. Docks and the centre's edits](verification.md#61-docks-and-the-centres-edits),
+  in `kyubi-core::layout`'s `docks` module, a new module and a new
+  component. Attempted: DK-1 to DK-5 (a dock's group is answered by its
+  dock, everything else runs, the answer for the focused group, the
+  navigator's sidebar, totality). Specified and frozen; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (D71), a subagent of the session that writes the
+  shell's side (Claude Code harness, in a cloud container), at a
+  reasoning-effort setting of 8, not the definition's. No switch of
+  model; no subagent was started.
+- **Size**: one file, `docks.rs`: one enum, one public function with a
+  stub body, one specification function and one lemma with an empty
+  body. Lines are for the prover's entry to count.
+- **Effort**: one session, the wall-clock time not measured. Verus ran
+  in the container, not on CI. The module alone type-checked on its
+  first run. The gate on the whole crate, with `--no-cheating` and
+  `--check-toolchain`: 5,222 verified and 2 errors, the stub of
+  `centre_answer` (its first clause and DK-3's; Verus stops reporting
+  there) and `lemma_dk4_the_sidebar_is_a_docks`, both expected. The API
+  scan had 0 findings, and clippy with warnings denied passed. To see
+  that the statements can be proved, the specifier ran the module once
+  on a copy outside the repository with a trial body and a one-line
+  proof: 3 verified, 0 errors. Neither was kept or handed on.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: DK-1 and DK-2 the clause of `centre_answer`
+  that gives the answer region by region, and the clause for an ID that
+  names no tab group; DK-3 its own literal clause; DK-4
+  `lemma_dk4_the_sidebar_is_a_docks`, which is also a second statement
+  of DK-1; DK-5 the signature.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Slips, each a change to the body once it is written: (1) it runs
+  everything; (2) it answers `Dock` for a group of the centre; (3) it
+  names the left dock whatever the dock; (4) it does not check that the
+  ID is live; (5) it asks about the focused group and not the one named.
+  Misreadings, each applied to the specification function and the body
+  together: (6) DK-1, only the navigator's dock is meant, so the right
+  and the bottom dock's groups run: the clause region by region; (7)
+  DK-1, the left dock has component 43 and is left out here: the same
+  clause and the lemma of DK-4; (8) DK-1, a hidden or auto-hidden dock
+  does not count: the same clause; (9) DK-1, the answer always names the
+  dock, `Dock(Centre)` for the centre: the same clause and DK-3's; (10)
+  DK-2, a split of a dock is refused as its groups are: the clause for
+  an ID that names no tab group; (11) DK-2, a stale ID is refused by
+  some dock: the same clause; (12) DK-1, a zoomed group is out of its
+  dock and runs: the clause region by region.
+- **Second check**: none yet. The row "Docks and the centre's edits" of
+  verification.md's *Property tests in the shell* says so; the test is
+  an open item of [TODO.md](../TODO.md) ("The docks' property test"),
+  for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the specifier checked it against D160 and D94,
+  against the contract of `sidebar_answer`, and against the places in
+  `kyubi-ui`'s `workspace.rs` that run the seven kinds of edit, each of
+  which takes the focused group or the focused panel. The shell's call
+  was being written at the same time and was not read. The
+  verus-auditor's audit (D89) is due before the proof. Not reviewed by a
+  person. The component is not on the high-stakes list: it decides
+  nothing about what leaves the machine or is kept secret.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body and the lemma, the verus-prover's; and
+  what section 61 lists under "Not proved".
+- **Notes**: verusfmt was not available in the container, so `docks.rs`
+  was laid out by hand after `sidebar.rs`; `just fmt` may still move a
+  line.
+
+### 2026-12-21, Docks and the centre's edits, verified
+
+- **Component and properties**:
+  [61. Docks and the centre's edits](verification.md#61-docks-and-the-centres-edits),
+  in `kyubi-core::layout`'s `docks` module: the proof of the spec frozen
+  in `980c2f2` (the entry above). Attempted and proved: DK-1 to DK-5.
+  Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover (D71), a subagent of
+    the session that writes the shell's side (Claude Code harness, in a
+    cloud container), at a reasoning-effort setting of 8, not the
+    definition's. No switch of model; no subagent was started; no
+    escalation to the specifier.
+- **Size**: the body of `centre_answer`, 10 lines, 3 of them its `proof`
+  block, and one line in the lemma of DK-4. `docks.rs` has 94 lines, 57
+  of them neither blank nor comment (counted by `grep`), specification
+  included.
+- **Effort**: one session, the wall-clock time not measured. Verus ran
+  in the container, not on CI. The proof went through on the first run
+  in which Verus reached it. One earlier run failed to parse: a scripted
+  edit had garbled `docks.rs`, which was put back to the frozen text
+  byte for byte before the body was written. The module alone: 3
+  verified, 0 errors. The gate on the whole crate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`
+  with `CARGO_BUILD_WARNINGS=warn`: 5,224 verified, 0 errors, 3 min 20 s
+  for the command. The API scan (`scripts/verus-api-check.py`): 439
+  files, 0 findings. Clippy on `kyubi-core` with warnings denied passed,
+  and so did its plain build. The two hints were not trimmed.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as in the entry above; all proved.
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+- **Second check**: the property test
+  `sidebar_tests::a_docks_group_is_answered_by_its_dock` in `kyubi-ui`,
+  written later the same day from D160's text by the session that wrote
+  the shell's side, neither Verus role (D77): 1,000 runs, passed the
+  first time.
+- **Human help**: none from a person. The proof's outline was handed to
+  the prover: the auditor had confirmed in a scratch copy that the
+  layout's type invariant with `arena.is_group` and `arena.region`
+  suffices for the body, and that one call of
+  `lemma_sb1_the_left_docks_only_panel` (component 43) proves DK-4.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor audited the frozen spec before the
+  proof (D89) and found nothing that must change. Its report reached the
+  prover as a summary that did not name its model; the agent's
+  definition names Fable at `high`, and which model answered was not
+  recorded. Its findings: (1) weak: which edits ask, and in which order
+  against `sidebar_answer`, stays with the shell. Answer of the session
+  that writes the shell's side: all seven go through one shell function
+  that asks `centre_answer` first, and the shell's view tests cover it;
+  the prover did not read that code. (2) weak: the reason DK-2 gives for
+  letting a stale ID run rests on the caller asking about the group that
+  holds the panel. Section 61 states that under "What a caller must
+  give", and lists it as not proved. (3) a doubt:
+  `docs/ui-and-keyboard.md` still stated the old rule; that session is
+  correcting it. The prover changed no specification function,
+  `requires`, `ensures` or public signature, and noticed no gap beyond
+  these. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Left unverified**: nothing of the component; what section 61 lists
+  under "Not proved" is the shell's or component 1's.
+- **Notes**: verusfmt was not available in the container, so the new
+  lines were laid out by hand; `just fmt` may still move one.
+
 ### 2026-12-21, Room list and room tree (the tab of direct messages), not verified
 
 - **Component and properties**:

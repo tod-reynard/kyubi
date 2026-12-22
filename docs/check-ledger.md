@@ -3196,6 +3196,36 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: all fixed in the commit that adds this entry.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
+### 2026-12-22, the log table's height test, merging D155 into D161, slip
+
+- **Check**: `the_log_gives_the_dock_its_height_once`, a view test, with
+  `cargo test -p kyubi-ui --lib` in a cloud session.
+- **Change under test**: the merge of the log table (D155) into the
+  menus and docks (D160, D161).
+- **What failed**: the bottom dock was 12 lines high where 16 were
+  expected.
+- **Cause**: both changes had met the dock of four lines. B110's fix
+  started it at 12 lines, and D155 raises only a dock of the least size.
+- **Bug**: none.
+- **Follow-up**: the dock starts at 16 lines, in the design's table too.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the walk's short tests under `cargo test`, flake
+
+- **Check**: `the_navigator_filter_takes_focus_only_from_the_navigator`,
+  a view test, with `cargo test -p kyubi-ui --lib` in a cloud session.
+- **Change under test**: the same merge.
+- **What failed**: it failed in one run of many, and its message was not
+  kept. The walk's short tests, started together, then failed in 11 of
+  40 runs: the settings directory did not exist.
+- **Cause**: `walk_tests.rs` named a run's settings directory after the
+  process and a counter each thread kept for itself, so two tests of one
+  process removed each other's directory. nextest gives each test a
+  process, so CI never met it.
+- **Bug**: none; the fault was the tests'.
+- **Follow-up**: the process shares one counter; 40 runs of 40 pass.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
 ### 2026-12-22, `every_view_meets_the_accessibility_contract` on Windows after the log dock grew, wrong expectation
 
 - **Check**: the trial job `gui-windows` of the log table's landing, run
