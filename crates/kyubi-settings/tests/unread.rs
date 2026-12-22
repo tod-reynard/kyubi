@@ -10,13 +10,13 @@ use std::path::{Path, PathBuf};
 
 use kyubi_core::egress::NetworkPolicy;
 use kyubi_core::network::EnvFindings;
-use kyubi_core::settings::{Facts, JoinRule, Membership, RoomFacts, SpaceGraph};
+use kyubi_core::settings::{Facts, JoinRule, Membership, ParentEvent, RoomFacts, SpaceGraph};
 use kyubi_settings::edit::EditOp;
 use kyubi_settings::schema::FileFormat;
 use kyubi_settings::store::{
     AccountInfo, Context, FileId, Inspection, Options, Origin, Place, Settings,
 };
-use kyubi_settings::write::{Edit, Target};
+use kyubi_settings::write::{Edit, Target, WriteError};
 use serde_json::{Value, json};
 
 const ACCT: &str = "acct-a";
@@ -25,6 +25,7 @@ const TOR: &str = "network.require_tor";
 const CAPTURE: &str = "privacy.screen_capture.exclude";
 const AUTOLOAD: &str = "privacy.media.autoload";
 const RECEIPTS: &str = "privacy.receipts.public";
+const SPACE: &str = "!s:example.org";
 
 fn config(test: &str, files: &[(&str, &str)]) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
@@ -452,4 +453,248 @@ fn a_write_never_saves_a_stand_in() {
     let text = std::fs::read_to_string(dir.join(file)).expect("the file");
     assert!(text.contains(r#""network.require_tor": 1"#), "{text}");
     assert!(!text.contains("true"), "{text}");
+}
+
+/// The value in [`ROOM`], which is in [`SPACE`], or in the space itself.
+fn under_space(settings: &Settings, key: &str, space_itself: bool) -> Value {
+    let room = |id: &str, joined_space, children, parents| RoomFacts {
+        id: id.as_bytes().to_vec(),
+        joined_space,
+        children,
+        child_level: 50,
+        parents,
+        settings_parent: None,
+    };
+    let child = ROOM.as_bytes().to_vec();
+    let parent = ParentEvent {
+        parent: SPACE.as_bytes().to_vec(),
+        canonical: true,
+        sender_level: 100,
+    };
+    let graph = SpaceGraph {
+        rooms: vec![
+            room(ROOM, false, Vec::new(), vec![parent]),
+            room(SPACE, true, vec![child], Vec::new()),
+        ],
+    };
+    let facts = Facts {
+        direct: false,
+        encrypted: false,
+        join_rule: JoinRule::Invite,
+        membership: Membership::Join,
+        low_priority: false,
+        favourite: false,
+        thread: false,
+    };
+    let place = if space_itself {
+        Place::Space {
+            id: SPACE,
+            facts,
+            graph: &graph,
+        }
+    } else {
+        Place::Room {
+            id: ROOM,
+            facts,
+            graph: &graph,
+        }
+    };
+    let cx = Context::Account {
+        account: ACCT,
+        place,
+    };
+    inspect(settings, &cx, key).value
+}
+
+/// A lost space table counts as the safest in the space and in its rooms,
+/// and a lost block or key of a room's or a space's table as the safest
+/// there.
+#[test]
+fn a_lost_space_table_counts_as_the_safest_in_its_rooms() {
+    let all = r#""privacy.media.autoload": "all""#;
+    // The space's table reaches its room, and an empty one changes nothing.
+    for (test, own, there) in [
+        (
+            "space-read",
+            r#""privacy.media.autoload": "never""#,
+            "never",
+        ),
+        ("space-empty", "", "all"),
+    ] {
+        let text = format!(r#"{{ {all}, "spaces": {{ "{SPACE}": {{ {own} }} }} }}"#);
+        let dir = config(test, &[("accounts/acct-a/settings.jsonc", &text)]);
+        let settings = load(&dir);
+        for space_itself in [false, true] {
+            let value = under_space(&settings, AUTOLOAD, space_itself);
+            assert_eq!(value, json!(there), "{test} {space_itself}");
+        }
+    }
+
+    let table = |inner: &str| format!(r#"{{ {all}, "spaces": {{ {inner} }} }}"#);
+    for (test, text) in [
+        ("space-list", format!(r#"{{ {all}, "spaces": [] }}"#)),
+        (
+            "space-lists",
+            format!(r#"{{ {all}, "spaces": {{}}, "spaces": {{}} }}"#),
+        ),
+        ("space-table", table(&format!(r#""{SPACE}": 1"#))),
+        (
+            "space-twice",
+            table(&format!(r#""{SPACE}": {{}}, "{SPACE}": {{}}"#)),
+        ),
+        (
+            "space-pin",
+            table(&format!(r#""{SPACE}": {{ "settings_parent": 1 }}"#)),
+        ),
+        (
+            "space-key",
+            table(&format!(
+                r#""{SPACE}": {{ "privacy.media.autoload": "sometimes" }}"#
+            )),
+        ),
+        ("space-file", "{".to_owned()),
+    ] {
+        let dir = config(test, &[("accounts/acct-a/settings.jsonc", &text)]);
+        let settings = load(&dir);
+        for space_itself in [false, true] {
+            let value = under_space(&settings, AUTOLOAD, space_itself);
+            assert_eq!(value, json!("never"), "{test} {space_itself}");
+        }
+    }
+    for (test, inner) in [
+        ("room-block", r#""[dm]": 1"#),
+        (
+            "room-block-key",
+            r#""[dm]": { "privacy.media.autoload": 1 }"#,
+        ),
+    ] {
+        let text = format!(r#"{{ {all}, "rooms": {{ "{ROOM}": {{ {inner} }} }} }}"#);
+        let dir = config(test, &[("accounts/acct-a/settings.jsonc", &text)]);
+        let settings = load(&dir);
+        assert_eq!(in_room(&settings, AUTOLOAD, true), json!("never"), "{test}");
+        assert_eq!(in_room(&settings, AUTOLOAD, false), json!("all"), "{test}");
+    }
+}
+
+/// Where one of a setting's places was read and another was lost, the lost
+/// one counts.
+#[test]
+fn a_value_read_beside_a_lost_one_does_not_hold() {
+    let dir = config(
+        "beside",
+        &[(
+            "profiles/work/settings.jsonc",
+            r#"{ "network.require_tor": false, "network.require_tor.on": 1 }"#,
+        )],
+    );
+    assert_eq!(value(&load(&dir), TOR), json!(true));
+}
+
+/// A profile chain that is cut says why on the `extends` it is cut at, and
+/// counts among the unread files where a base is lost.
+#[test]
+fn a_cut_profile_chain_says_so() {
+    let chain = |settings: &Settings, name: &str| {
+        let file = settings
+            .file(&FileId::Profile(name.to_owned()))
+            .expect("the profile's file");
+        let mut found = file
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "extends-chain");
+        let first = found
+            .next()
+            .and_then(|d| file.text.get(d.range.clone()))
+            .map(str::to_owned);
+        assert!(found.next().is_none(), "once");
+        first
+    };
+    let dir = config(
+        "chain-missing",
+        &[
+            ("profiles/work/settings.jsonc", r#"{ "extends": "gone" }"#),
+            ("profiles/other/settings.jsonc", r#"{ "extends": "work" }"#),
+        ],
+    );
+    let mut settings = load(&dir);
+    assert_eq!(chain(&settings, "work").as_deref(), Some(r#""gone""#));
+    assert_eq!(chain(&settings, "other"), None);
+    let work = FileId::Profile("work".to_owned());
+    assert_eq!(settings.unread_files().collect::<Vec<_>>(), [&work]);
+    write(&dir, "profiles/gone/settings.jsonc", "{}");
+    settings.reload().expect("reloads");
+    assert_eq!(chain(&settings, "work"), None);
+    assert_eq!(settings.unread_files().count(), 0);
+
+    let dir = config(
+        "chain-circle",
+        &[
+            ("profiles/work/settings.jsonc", r#"{ "extends": "work" }"#),
+            (
+                "profiles/default/settings.jsonc",
+                r#"{ "extends": "work" }"#,
+            ),
+        ],
+    );
+    let settings = load(&dir);
+    assert_eq!(chain(&settings, "work").as_deref(), Some(r#""work""#));
+    assert_eq!(chain(&settings, "default").as_deref(), Some(r#""work""#));
+    assert_eq!(settings.unread_files().count(), 0, "no base is lost");
+}
+
+/// A name that stands where a settings file would and leads to none may have
+/// been a link to one, so it counts as unreadable; a linked directory or
+/// file that is there is read.
+#[test]
+fn a_name_that_leads_to_no_file_counts_as_the_safest() {
+    let file = "profiles/work/settings.jsonc";
+    let dir = config("directory", &[("settings.jsonc", "{}")]);
+    std::fs::create_dir_all(dir.join(file)).expect("a directory of the file's name");
+    let mut settings = load(&dir);
+    assert_eq!(value(&settings, TOR), json!(true));
+    assert!(matches!(
+        settings.write(&Edit {
+            target: Target::Profile("work".to_owned()),
+            condition: None,
+            key: CAPTURE.to_owned(),
+            op: EditOp::Set(json!(false)),
+        }),
+        Err(WriteError::NotAFile)
+    ));
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let tor = r#"{ "network.require_tor": true, "privacy.receipts.public": true }"#;
+        let dir = config("links", &[("elsewhere/settings.jsonc", tor)]);
+        std::fs::create_dir_all(dir.join("profiles")).expect("a directory");
+        symlink(dir.join("elsewhere"), dir.join("profiles/work")).expect("a link");
+        let settings = load(&dir);
+        assert_eq!(value(&settings, TOR), json!(true));
+        assert_eq!(value(&settings, RECEIPTS), json!(true), "it is read");
+        assert_eq!(settings.unread_files().count(), 0);
+
+        let dir = config("link-gone", &[("settings.jsonc", "{}")]);
+        std::fs::create_dir_all(dir.join("profiles")).expect("a directory");
+        symlink(dir.join("gone"), dir.join("profiles/work")).expect("a link");
+        assert_eq!(value(&load(&dir), TOR), json!(true), "the directory");
+
+        let dir = config("file-link-gone", &[("profiles/work/note", "")]);
+        symlink(dir.join("gone"), dir.join(file)).expect("a link");
+        assert_eq!(value(&load(&dir), TOR), json!(true), "the file");
+    }
+}
+
+/// `network.direct.ipv4_only` keeps a direct account from leaving over IPv6
+/// beside its VPN, so a lost value counts as on.
+#[test]
+fn a_lost_ipv4_only_counts_as_on() {
+    let key = "network.direct.ipv4_only";
+    for (test, text) in [
+        ("ipv4-type", r#"{ "network.direct.ipv4_only": "true" }"#),
+        ("ipv4-file", "{"),
+    ] {
+        let dir = config(test, &[("accounts/acct-a/settings.jsonc", text)]);
+        assert_eq!(value(&load(&dir), key), json!(true), "{test}");
+    }
 }

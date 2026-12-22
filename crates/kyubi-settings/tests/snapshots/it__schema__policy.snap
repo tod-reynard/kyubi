@@ -803,7 +803,10 @@ expression: s
       "x-kyubi-tags": [
         "network",
         "privacy"
-      ]
+      ],
+      "x-kyubi-safe-order": {
+        "safe": true
+      }
     },
     "network.require_tor": {
       "type": "boolean",
@@ -2595,7 +2598,10 @@ expression: s
           "x-kyubi-tags": [
             "network",
             "privacy"
-          ]
+          ],
+          "x-kyubi-safe-order": {
+            "safe": true
+          }
         },
         "require_tor": {
           "type": "boolean",
@@ -2643,7 +2649,10 @@ expression: s
               "x-kyubi-tags": [
                 "network",
                 "privacy"
-              ]
+              ],
+              "x-kyubi-safe-order": {
+                "safe": true
+              }
             }
           },
           "additionalProperties": false

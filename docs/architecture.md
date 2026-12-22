@@ -4876,7 +4876,8 @@ setting, which D146 needs for a room's sealed values.
   result is never less safe than it would have been had the layer been
   read, whatever it held.
 - **What counts as unreadable**: a file that does not parse or is not
-  text, a scope with two files, a table, condition block or key that is
+  text, a link in the file's or its directory's place whose target is
+  gone, a scope with two files, a table, condition block or key that is
   given twice or has the wrong type, and the profiles an `extends` chain
   names and cannot reach (a missing base, a ninth profile, an `extends`
   that is no name). A file that does not exist is empty, not unreadable,
@@ -4888,6 +4889,9 @@ setting, which D146 needs for a room's sealed values.
   be read, and the settings editor shows it.
 - **Which value is safest** is decided in the core, from the setting's
   safety order. A setting without an order keeps the old behaviour.
+  `privacy.screen_capture.exclude` and `network.direct.ipv4_only` had
+  none and now have the safe value `true`, so an account whose file is
+  lost connects over IPv4 only until the file is repaired.
 
 The price is that a typing slip in the application's file keeps every
 `direct` account offline at the next start, until the file is repaired,

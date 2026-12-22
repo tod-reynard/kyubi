@@ -127,6 +127,10 @@ pub enum WriteError {
     /// The scope has two files; which one is meant is unknown.
     #[error("the scope has more than one settings file; remove one first")]
     TwoFiles,
+    /// The settings file's name, or its directory's, is a link to nothing or
+    /// a directory, so the file that may be meant cannot be read.
+    #[error("the settings file's name leads to no file; repair the link first")]
+    NotAFile,
     /// The file's adapter refused the edit, for instance because the file
     /// has syntax errors.
     #[error("the file cannot be edited: {0}")]
@@ -180,6 +184,7 @@ impl std::fmt::Debug for WriteError {
             Self::Value(_) => f.write_str("Value(..)"),
             Self::NotPermitted(r) => write!(f, "NotPermitted({r:?})"),
             Self::TwoFiles => f.write_str("TwoFiles"),
+            Self::NotAFile => f.write_str("NotAFile"),
             Self::Edit(e) => write!(f, "Edit({e:?})"),
             Self::Mismatch { old, new } => write!(
                 f,
@@ -479,7 +484,10 @@ impl Settings {
     /// Where a file of `id` is, or would be created.
     fn target_path(&self, id: &FileId) -> Result<(PathBuf, FileFormat), WriteError> {
         let found = self.located(id)?;
-        match found.as_slice() {
+        if found.blocked {
+            return Err(WriteError::NotAFile);
+        }
+        match found.files.as_slice() {
             [one] => Ok(one.clone()),
             [] => {
                 // Every file kyubi writes has a directory; only the machine

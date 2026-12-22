@@ -1156,7 +1156,7 @@ pub struct NetworkDirect {
     /// tunnels only IPv4: otherwise a direct account can leave over IPv6
     /// from your real address, outside the VPN. Tor and proxy accounts only
     /// ever connect to their own endpoint and are unaffected.
-    #[setting(max_scope = "account", tags = ["network", "privacy"], keywords = ["vpn", "ipv6", "ipv4"])]
+    #[setting(max_scope = "account", safe = true, tags = ["network", "privacy"], keywords = ["vpn", "ipv6", "ipv4"])]
     pub ipv4_only: bool,
 }
 

@@ -111,8 +111,21 @@ pub struct ScopeFile {
     /// `unread.file`.
     pub read: ReadFile,
     /// The file's problems: the pipeline's, and those of the file as a
-    /// whole (`syntax`, `two-files`).
+    /// whole (`syntax`, `two-files`, `not-a-file`, `extends-chain`).
     pub diagnostics: Vec<Diagnostic>,
+    /// Whether this is a profile's file at which some profile's chain lost a
+    /// base (SR-24).
+    pub base_lost: bool,
+}
+
+/// What stands where a scope's file may be.
+#[derive(Debug, Default)]
+pub(crate) struct Located {
+    /// The files, with their formats: one, or those that compete.
+    pub(crate) files: Vec<(PathBuf, FileFormat)>,
+    /// Whether a name that would be the file's, or its directory's, is taken
+    /// by something that cannot be read as one, such as a link to nothing.
+    pub(crate) blocked: bool,
 }
 
 /// Why the store could not do what it was asked. Messages name the step,
@@ -463,6 +476,7 @@ impl Settings {
     pub(crate) fn record_write(&mut self, id: &FileId, hash: u64) -> Result<(), SettingsError> {
         let file = self.read_file(id)?;
         self.files.insert(id.clone(), file);
+        self.check_chains();
         self.own_writes.insert(id.clone(), hash);
         Ok(())
     }
@@ -533,19 +547,34 @@ fn io(step: &'static str) -> impl FnOnce(std::io::Error) -> SettingsError {
     move |source| SettingsError::Io { step, source }
 }
 
+/// Whether `path` is a symlink whose target does not exist.
+fn dangling(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
+        && std::fs::metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
 /// The names of the subdirectories of `dir`, sorted; none if it is missing.
+/// A symlink to a directory counts, as dotfile managers make them, and so
+/// does one whose target is gone, since a settings file may have been there.
 fn subdirectories(dir: &Path) -> Result<Vec<String>, SettingsError> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        // With its target gone, nobody can say which files there were.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !dangling(dir) => {
+            return Ok(Vec::new());
+        }
         Err(e) => return Err(io("directory listing")(e)),
     };
     let mut names = Vec::new();
     for entry in entries {
         let entry = entry.map_err(io("directory listing"))?;
-        if entry.file_type().map_err(io("directory listing"))?.is_dir()
-            && let Some(name) = entry.file_name().to_str()
-        {
+        let path = entry.path();
+        let directory = match std::fs::metadata(&path) {
+            Ok(m) => m.is_dir(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => dangling(&path),
+            Err(e) => return Err(io("directory listing")(e)),
+        };
+        if directory && let Some(name) = entry.file_name().to_str() {
             names.push(name.to_owned());
         }
     }
@@ -629,7 +658,46 @@ impl Settings {
             files.insert(id, file);
         }
         self.files = files;
+        self.check_chains();
         Ok(())
+    }
+
+    /// Puts an `extends-chain` diagnostic on each profile's `extends` at
+    /// which the chain of some profile is cut (configuration.md, *extends
+    /// chains*), and marks the files whose base is lost that way.
+    fn check_chains(&mut self) {
+        for file in self.files.values_mut() {
+            file.base_lost = false;
+            file.diagnostics.retain(|d| d.code != "extends-chain");
+        }
+        let decls = self.profile_decls();
+        for active in &decls {
+            let Some(cut) = core::profile_chain_cut(&decls, &active.name) else {
+                continue;
+            };
+            let Some(root) = core::profile_chain(&decls, &active.name).into_iter().next() else {
+                continue;
+            };
+            let Some(file) = self.files.get_mut(&FileId::Profile(root)) else {
+                continue;
+            };
+            let (message, lost) = match cut {
+                core::ProfileCut::DefaultExtends => {
+                    ("the profile `default` may not have a base", false)
+                }
+                core::ProfileCut::Repeated => ("the profile's bases form a circle", false),
+                core::ProfileCut::Missing => ("the base profile does not exist", true),
+                core::ProfileCut::TooLong => ("a profile chain holds at most 8 profiles", true),
+            };
+            file.base_lost |= lost;
+            let range = file.read.extends_span.clone().unwrap_or(0..0);
+            let found = file_diagnostic(&file.text, range, "extends-chain", message);
+            if !file.diagnostics.contains(&found) {
+                file.diagnostics.push(found);
+                file.diagnostics
+                    .sort_by_key(|d| (d.range.start, d.range.end));
+            }
+        }
     }
 
     /// The directory a file of `id` lives in.
@@ -643,18 +711,21 @@ impl Settings {
         }
     }
 
-    /// The scope file's path and format, or the paths that compete for it.
-    pub(crate) fn located(&self, id: &FileId) -> Result<Vec<(PathBuf, FileFormat)>, SettingsError> {
+    /// The scope file's path and format, or what competes for its place.
+    pub(crate) fn located(&self, id: &FileId) -> Result<Located, SettingsError> {
+        let mut found = Located::default();
         let Some(dir) = self.directory(id) else {
-            return Ok(Vec::new());
+            return Ok(found);
         };
-        let mut found = Vec::new();
+        found.blocked = dangling(&dir);
         for (ext, format) in EXTENSIONS {
             let path = dir.join(format!("{}.{ext}", id.stem()));
             match std::fs::metadata(&path) {
-                Ok(m) if m.is_file() => found.push((path, format)),
-                Ok(_) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Ok(m) if m.is_file() => found.files.push((path, format)),
+                Ok(_) => found.blocked = true,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    found.blocked |= dangling(&path);
+                }
                 Err(e) => return Err(io("file lookup")(e)),
             }
         }
@@ -685,9 +756,20 @@ impl Settings {
             text: String::new(),
             read: ReadFile::default(),
             diagnostics: Vec::new(),
+            base_lost: false,
         };
         let found = self.located(id)?;
-        let (path, format) = match found.as_slice() {
+        if found.blocked {
+            file.diagnostics.push(file_diagnostic(
+                "",
+                0..0,
+                "not-a-file",
+                "a settings file's name, or its directory's, leads to no file",
+            ));
+            file.read = not_parsed();
+            return Ok(file);
+        }
+        let (path, format) = match found.files.as_slice() {
             [] => return Ok(file),
             [one] => one.clone(),
             [..] => {
@@ -788,12 +870,13 @@ impl Settings {
         self.files.values()
     }
 
-    /// The scope files that could not be read, or not whole: those for which
-    /// the safest values stand in somewhere (D147).
+    /// The scope files that could not be read, or not whole, and the profile
+    /// files whose base is lost: those for which the safest values stand in
+    /// somewhere (D147).
     pub fn unread_files(&self) -> impl Iterator<Item = &FileId> {
         self.files
             .values()
-            .filter(|f| !f.read.unread.is_empty())
+            .filter(|f| f.base_lost || !f.read.unread.is_empty())
             .map(|f| &f.id)
     }
 

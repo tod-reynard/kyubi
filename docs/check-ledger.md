@@ -3286,3 +3286,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: fixed before the commit; clippy clean.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the test of lost space tables, slip
+
+- **Check**: `kyubi-settings`' `tests/unread.rs`, run in the cloud
+  container.
+- **Change under test**: the answers to the `shell-reviewer`'s findings
+  on D147.
+- **What failed**: the change's new test of a lost space table, twice: a
+  room did not take its space's value.
+- **Cause**: the test's space facts gave the room no parent event, so it
+  was in no space; and it then expected a space nobody pinned to loosen
+  a setting, which an untrusted layer may not do.
+- **Bug**: none.
+- **Follow-up**: the test gives the parent event and checks first that a
+  readable space table reaches the room.
+- **Model**: `claude-opus-5-6`, in Claude Code.

@@ -197,8 +197,8 @@ const FIRST_INTERNED_CONTEXT: u64 = 1000;
 
 /// The notice of a window that opens on settings that could not all be read
 /// (D147).
-const UNREAD_SETTINGS: &str = "Some settings could not be read, so their safest values are in use. \
-     The settings editor says which, and `kyubi config check` says why.";
+const UNREAD_SETTINGS: &str =
+    "Some settings could not be read, so the safest are in use: see `kyubi config check`.";
 
 /// Whether this process has shown the screen-capture notice (D42). Nothing
 /// keeps it between runs yet: the window state file of D32 does not exist.
@@ -556,7 +556,14 @@ impl Workspace {
             .try_global::<SettingsGlobal>()
             .is_some_and(|settings| settings.0.unread_files().next().is_some());
         if lost {
-            self.notice = Some(UNREAD_SETTINGS.into());
+            // Beside what the screen-capture setting had to say, never over
+            // it. The line is cut at the window's width, so a failure comes
+            // first and the long notice of a hidden window last.
+            self.notice = Some(match self.notice.take() {
+                None => UNREAD_SETTINGS.into(),
+                Some(said) if said == capture::NOTICE => format!("{UNREAD_SETTINGS} {said}").into(),
+                Some(said) => format!("{said}. {UNREAD_SETTINGS}").into(),
+            });
         }
     }
 

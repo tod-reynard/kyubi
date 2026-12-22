@@ -218,6 +218,8 @@ pub struct ReadFile {
     pub block_paths: BTreeMap<Section, Vec<Vec<String>>>,
     /// A profile file's `extends`.
     pub extends: Option<String>,
+    /// Where that name is written.
+    pub extends_span: Option<Range<usize>>,
     /// The `settings_parent` of each room and space table.
     pub settings_parents: BTreeMap<Table, String>,
     /// What could not be read.
@@ -352,6 +354,7 @@ impl Reader<'_, '_> {
                 "extends" if kind == FileKind::Profile => {
                     if let NodeValue::String(s) = &e.value.value {
                         self.out.extends = Some(s.clone());
+                        self.out.extends_span = Some(e.value.span.clone());
                     } else {
                         self.out.unread.extends = true;
                         self.diag(

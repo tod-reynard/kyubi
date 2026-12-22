@@ -9301,14 +9301,10 @@ What is left:
       evidence in `crates/kyubi-settings/tests/`: `resolve.rs` with
       configuration.md's worked examples 1 to 6, `write.rs`,
       `convert.rs`). Left: the watcher (the store records its own
-      writes' hashes for it); the `extends-chain` diagnostic, which can
-      now call the core's `profile_chain_cut` for each declared profile
-      as the active one and put the diagnostic on the `extends` key of
-      each cut chain's root (the rule that `default` has no `extends` is
-      the core's since 2026-12-19, S-3); built-in profiles and
-      conditional defaults; and the actors' use of the store (the GUI's
-      began 2026-12-01: the settings editor and account markers). Done
-      when a file edited outside kyubi re-resolves its contexts.
+      writes' hashes for it); built-in profiles and conditional
+      defaults; and the actors' use of the store (the GUI's began
+      2026-12-01: the settings editor and account markers). Done when a
+      file edited outside kyubi re-resolves its contexts.
 
 - [ ] `kyubi config`: the parts left after the first subcommands. Built
       (M3, 2026-12-01): `check`, `path`, `defaults`, `schema` and
