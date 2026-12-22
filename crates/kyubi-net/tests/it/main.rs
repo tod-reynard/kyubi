@@ -13,8 +13,6 @@ mod client;
 mod family;
 #[path = "../log_events.rs"]
 mod log_events;
-#[path = "../loopback.rs"]
-mod loopback;
 #[path = "../route.rs"]
 mod route;
 #[path = "../slots.rs"]

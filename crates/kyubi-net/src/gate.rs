@@ -172,7 +172,6 @@ mod tests {
                 }),
                 os_revocation: None,
                 gate: Some(ConnectGate::new(gate, port)),
-                proxy: None,
             },
         )
         .expect("a tor client builds")

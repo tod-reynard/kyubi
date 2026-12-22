@@ -185,11 +185,6 @@ pub(super) const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["create_join::NextPage", "create_join::PrevPage"],
     ),
     (
-        "add_account::UseConnection",
-        "a click on one of the form's connections",
-        &["add_account::NextConnection"],
-    ),
-    (
         "account_manager::AddPassword",
         "takes its password as arguments, for the automation endpoint; the \
          account manager's form reaches the same login",

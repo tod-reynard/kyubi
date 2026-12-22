@@ -807,38 +807,6 @@ expression: s
       "x-kyubi-merge": "replace",
       "x-kyubi-sync": "never"
     },
-    "network.default_policy": {
-      "description": "The connection that the form for a new account starts with. You can\nchoose another one there, and an account keeps the one it was added\nwith. On Tails and Whonix the form starts with the system's own Tor.",
-      "type": "string",
-      "enum": [
-        "direct",
-        "tor",
-        "tor-external",
-        "proxy"
-      ],
-      "enumDescriptions": [
-        "Directly: the servers see this computer's IP address.",
-        "Through the Tor client that comes with kyubi.",
-        "Through a Tor client you run yourself.",
-        "Through a SOCKS5 or HTTP proxy."
-      ],
-      "markdownEnumDescriptions": [
-        "Directly: the servers see this computer's IP address.",
-        "Through the Tor client that comes with kyubi.",
-        "Through a Tor client you run yourself.",
-        "Through a SOCKS5 or HTTP proxy."
-      ],
-      "title": "Connection of new accounts",
-      "markdownDescription": "The connection that the form for a new account starts with. You can\nchoose another one there, and an account keeps the one it was added\nwith. On Tails and Whonix the form starts with the system's own Tor.",
-      "default": "direct",
-      "x-kyubi-max-scope": "profile",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never",
-      "x-kyubi-tags": [
-        "network",
-        "privacy"
-      ]
-    },
     "network.direct.ipv4_only": {
       "type": "boolean",
       "title": "Connect over IPv4 only",
@@ -873,23 +841,6 @@ expression: s
       "x-kyubi-safe-order": {
         "safe": true
       }
-    },
-    "network.tor.bridges": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "title": "Tor bridges",
-      "description": "Bridge lines, one an entry, for a network that blocks Tor. This file\nkeeps them as plain text, and kyubi reads them when it starts. Only bridges that need no transport program work so\nfar.",
-      "markdownDescription": "Bridge lines, one an entry, for a network that blocks Tor. This file\nkeeps them as plain text, and kyubi reads them when it starts. Only bridges that need no transport program work so\nfar.",
-      "default": [],
-      "x-kyubi-max-scope": "application",
-      "x-kyubi-merge": "replace",
-      "x-kyubi-sync": "never",
-      "x-kyubi-tags": [
-        "network"
-      ],
-      "x-kyubi-restricted": true
     },
     "network.tor.detect_environment": {
       "type": "boolean",
@@ -2667,38 +2618,6 @@ expression: s
     "network": {
       "type": "object",
       "properties": {
-        "default_policy": {
-          "description": "The connection that the form for a new account starts with. You can\nchoose another one there, and an account keeps the one it was added\nwith. On Tails and Whonix the form starts with the system's own Tor.",
-          "type": "string",
-          "enum": [
-            "direct",
-            "tor",
-            "tor-external",
-            "proxy"
-          ],
-          "enumDescriptions": [
-            "Directly: the servers see this computer's IP address.",
-            "Through the Tor client that comes with kyubi.",
-            "Through a Tor client you run yourself.",
-            "Through a SOCKS5 or HTTP proxy."
-          ],
-          "markdownEnumDescriptions": [
-            "Directly: the servers see this computer's IP address.",
-            "Through the Tor client that comes with kyubi.",
-            "Through a Tor client you run yourself.",
-            "Through a SOCKS5 or HTTP proxy."
-          ],
-          "title": "Connection of new accounts",
-          "markdownDescription": "The connection that the form for a new account starts with. You can\nchoose another one there, and an account keeps the one it was added\nwith. On Tails and Whonix the form starts with the system's own Tor.",
-          "default": "direct",
-          "x-kyubi-max-scope": "profile",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never",
-          "x-kyubi-tags": [
-            "network",
-            "privacy"
-          ]
-        },
         "direct.ipv4_only": {
           "type": "boolean",
           "title": "Connect over IPv4 only",
@@ -2733,23 +2652,6 @@ expression: s
           "x-kyubi-safe-order": {
             "safe": true
           }
-        },
-        "tor.bridges": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "title": "Tor bridges",
-          "description": "Bridge lines, one an entry, for a network that blocks Tor. This file\nkeeps them as plain text, and kyubi reads them when it starts. Only bridges that need no transport program work so\nfar.",
-          "markdownDescription": "Bridge lines, one an entry, for a network that blocks Tor. This file\nkeeps them as plain text, and kyubi reads them when it starts. Only bridges that need no transport program work so\nfar.",
-          "default": [],
-          "x-kyubi-max-scope": "application",
-          "x-kyubi-merge": "replace",
-          "x-kyubi-sync": "never",
-          "x-kyubi-tags": [
-            "network"
-          ],
-          "x-kyubi-restricted": true
         },
         "tor.detect_environment": {
           "type": "boolean",
@@ -2790,23 +2692,6 @@ expression: s
         "tor": {
           "type": "object",
           "properties": {
-            "bridges": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "title": "Tor bridges",
-              "description": "Bridge lines, one an entry, for a network that blocks Tor. This file\nkeeps them as plain text, and kyubi reads them when it starts. Only bridges that need no transport program work so\nfar.",
-              "markdownDescription": "Bridge lines, one an entry, for a network that blocks Tor. This file\nkeeps them as plain text, and kyubi reads them when it starts. Only bridges that need no transport program work so\nfar.",
-              "default": [],
-              "x-kyubi-max-scope": "application",
-              "x-kyubi-merge": "replace",
-              "x-kyubi-sync": "never",
-              "x-kyubi-tags": [
-                "network"
-              ],
-              "x-kyubi-restricted": true
-            },
             "detect_environment": {
               "type": "boolean",
               "title": "Use the system's Tor on Tails and Whonix",

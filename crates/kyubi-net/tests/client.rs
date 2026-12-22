@@ -50,7 +50,6 @@ fn direct_inputs() -> ClientInputs<'static> {
         tor: None,
         os_revocation: Some(revocation),
         gate: None,
-        proxy: None,
     }
 }
 

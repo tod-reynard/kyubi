@@ -29,7 +29,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use kyubi_core::add_account::Undo;
 use kyubi_core::storage::{RemovalStep, RemovalTicket};
 use tokio::sync::oneshot;
 
@@ -239,38 +238,12 @@ impl RemovalPlaces {
     /// written.
     pub fn delete_secrets(&self, ticket: &RemovalTicket) -> Result<(), StepError> {
         expect_step(ticket, RemovalStep::DeleteSecrets)?;
-        self.secrets_of(ticket_acct(ticket))
-    }
-
-    /// Deletes `acct`'s session, then its store key.
-    fn secrets_of(&self, acct: AcctId) -> Result<(), StepError> {
+        let acct = ticket_acct(ticket);
         crate::storage::session::delete(self.store.as_ref(), &self.data, acct)
             .map_err(StepError::Session)?;
         self.store
             .delete(SecretName::StoreKey(acct))
             .map_err(StepError::StoreKey)
-    }
-
-    /// Undoes what an add that stopped or failed made of `acct` here, as the
-    /// core says (`kyubi_core::add_account::undo`, AA-2): the registry
-    /// entry, and once it is gone the secrets and directories. It takes no
-    /// ticket: the account was never there for the user to remove, and no
-    /// actor of it runs. Blocking.
-    ///
-    /// # Errors
-    ///
-    /// The first step that failed; the ones after it are not tried, since an
-    /// entry without its stores would be a broken account.
-    pub(super) fn undo_add(&self, acct: AcctId, steps: Undo) -> Result<(), StepError> {
-        if steps.remove_entry {
-            self.book.remove(acct).map_err(StepError::Entry)?;
-        }
-        if steps.delete_stores {
-            self.secrets_of(acct)?;
-            delete_account_dir(&self.data, acct, "data")?;
-            delete_account_dir(&self.cache, acct, "cache")?;
-        }
-        Ok(())
     }
 
     /// `DeleteData`: deletes `<data>/accounts/<acct-id>/`, the stores,

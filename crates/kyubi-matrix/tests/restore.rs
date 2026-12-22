@@ -17,13 +17,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kyubi_core::account_state::AccountState;
-use kyubi_core::add_account::Left;
 use kyubi_core::network::Environment;
 use kyubi_core::timing::{Draw, startup_schedule};
 use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, ActorHandle, Command, Events};
 use kyubi_matrix::account::manager::{
-    AddError, AddFailed, AddFailure, ClientSettings, Manager, PasswordLogin, RestoreInputs,
-    Restored, Seeds,
+    AddError, AddFailure, ClientSettings, Manager, PasswordLogin, RestoreInputs, Restored, Seeds,
 };
 use kyubi_matrix::account::{BackupDownload, ReceiveFrom, Threading, url_parts};
 use kyubi_matrix::key_pool::KeyPool;
@@ -41,10 +39,10 @@ use tokio::sync::oneshot;
 use zeroize::Zeroizing;
 
 /// A temporary directory for one test, removed on drop.
-pub(crate) struct Temp(PathBuf);
+struct Temp(PathBuf);
 
 impl Temp {
-    pub(crate) fn new(name: &str) -> Self {
+    fn new(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
             "kyubi-restore-{name}-{}",
             uuid::Uuid::new_v4().simple()
@@ -53,15 +51,15 @@ impl Temp {
         Self(dir)
     }
 
-    pub(crate) fn data(&self) -> PathBuf {
+    fn data(&self) -> PathBuf {
         self.0.join("data")
     }
 
-    pub(crate) fn cache(&self) -> PathBuf {
+    fn cache(&self) -> PathBuf {
         self.0.join("cache")
     }
 
-    pub(crate) fn config(&self) -> PathBuf {
+    fn config(&self) -> PathBuf {
         self.0.join("config")
     }
 }
@@ -74,8 +72,8 @@ impl Drop for Temp {
 
 /// An in-memory secret store that counts the reads of each entry.
 #[derive(Default)]
-pub(crate) struct MemoryStore {
-    pub(crate) entries: Mutex<Vec<(String, Vec<u8>)>>,
+struct MemoryStore {
+    entries: Mutex<Vec<(String, Vec<u8>)>>,
     reads: Mutex<HashMap<String, usize>>,
 }
 
@@ -186,7 +184,7 @@ fn direct() -> ClientSettings {
 
 /// A manager over `temp` and `store`, with the registry as it is on disk,
 /// whose default profile lets accounts connect without Tor.
-pub(crate) fn manager(temp: &Temp, store: &Arc<MemoryStore>, harness: &[String]) -> Manager {
+fn manager(temp: &Temp, store: &Arc<MemoryStore>, harness: &[String]) -> Manager {
     let book = AccountBook::open(store.as_ref(), &temp.data()).expect("book");
     let harness = harness
         .iter()
@@ -238,7 +236,7 @@ const STEP: Duration = Duration::from_secs(60);
     clippy::panic,
     reason = "a test helper that names the step it fails at"
 )]
-pub(crate) async fn step<T>(name: &str, future: impl Future<Output = T>) -> T {
+async fn step<T>(name: &str, future: impl Future<Output = T>) -> T {
     eprintln!("step: {name}");
     tokio::time::timeout(STEP, future)
         .await
@@ -254,7 +252,7 @@ pub(crate) async fn step<T>(name: &str, future: impl Future<Output = T>) -> T {
     clippy::print_stderr,
     reason = "a test helper that names the step it fails at"
 )]
-pub(crate) fn run(test: impl Future<Output = ()>) {
+fn run(test: impl Future<Output = ()>) {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -573,13 +571,7 @@ fn require_tor_keeps_direct_accounts_from_starting_or_being_added() {
         .await
         .expect("answered");
         assert!(
-            matches!(
-                refused,
-                Err(AddFailed {
-                    error: AddError::TorRequired,
-                    left: Left::Nothing
-                })
-            ),
+            matches!(refused, Err(AddError::TorRequired)),
             "a new account of a profile nobody resolved is refused"
         );
         let requests = server
@@ -724,18 +716,20 @@ fn an_account_without_inputs_takes_its_own_profiles_settings() {
     });
 }
 
-/// A login the server refuses leaves nothing, on the server or here. One it
-/// accepts is kept, whatever fails after its identity may have been
-/// published (AA-2): the account is there, stopped, and "try again" would
-/// add another device.
+/// A login the server refuses is told as refused, and one it accepts, with
+/// a fault after it, as signed in: the server then holds a device, and
+/// "try again" would add another.
 #[test]
-fn a_refused_add_leaves_nothing_and_an_accepted_one_is_kept() {
+fn a_failed_add_says_whether_the_server_accepted_the_login() {
     use matrix_sdk::test_utils::wiremock::matchers::{method, path};
     use matrix_sdk::test_utils::wiremock::{Mock, Request, ResponseTemplate};
     use std::sync::atomic::{AtomicBool, Ordering};
 
     run(async {
-        for accepts in [false, true] {
+        for (accepts, wanted) in [
+            (false, AddFailure::Credentials),
+            (true, AddFailure::SignedIn),
+        ] {
             let temp = Temp::new("accepted");
             let store = Arc::new(MemoryStore::default());
             let server = MatrixMockServer::new().await;
@@ -777,8 +771,8 @@ fn a_refused_add_leaves_nothing_and_an_accepted_one_is_kept() {
                 .mount(server.server())
                 .await;
             let homeserver = server.uri();
-            let ended = step(
-                "the add ends",
+            let refused = step(
+                "the add fails",
                 manager(&temp, &store, std::slice::from_ref(&homeserver)).add_password(
                     PasswordLogin {
                         homeserver: homeserver.clone(),
@@ -790,34 +784,7 @@ fn a_refused_add_leaves_nothing_and_an_accepted_one_is_kept() {
             )
             .await
             .expect("answered");
-            let registry = AccountBook::open(store.as_ref(), &temp.data())
-                .expect("book")
-                .registry()
-                .expect("registry");
-            let secrets = store.entries.lock().unwrap().len();
-            match ended {
-                Err(refused) => {
-                    assert!(!accepts);
-                    assert_eq!(refused.failure(), AddFailure::Credentials);
-                    assert_eq!(refused.left, Left::Nothing);
-                    assert_eq!(registry.accounts.len(), 0);
-                    assert_eq!(secrets, 1, "the state key alone");
-                    let left =
-                        std::fs::read_dir(temp.data().join("accounts")).map_or(0, Iterator::count);
-                    assert_eq!(left, 0, "no directory of the account");
-                }
-                Ok(mut started) => {
-                    assert!(accepts);
-                    assert_eq!(registry.accounts.len(), 1);
-                    step("the account is stopped", async {
-                        while !matches!(
-                            started.events.recv().await,
-                            Some(AccountEvent::State(AccountState::Stopped))
-                        ) {}
-                    })
-                    .await;
-                }
-            }
+            assert_eq!(refused.err().map(|e| e.failure()), Some(wanted));
         }
     });
 }
@@ -836,8 +803,18 @@ fn a_login_as_another_user_is_signed_out_again() {
 
     run(async {
         for (typed, logout, wanted, logouts) in [
-            ("@someone.else:example.org", 200, Some(Left::Nothing), 1),
-            ("@someone.else:example.org", 500, Some(Left::Device), 1),
+            (
+                "@someone.else:example.org",
+                200,
+                Some(AddFailure::OtherUser),
+                1,
+            ),
+            (
+                "@someone.else:example.org",
+                500,
+                Some(AddFailure::OtherUserSignedIn),
+                1,
+            ),
             ("@Restore:example.org", 200, None, 0),
         ] {
             let temp = Temp::new("other-user");
@@ -911,10 +888,7 @@ fn a_login_as_another_user_is_signed_out_again() {
                     assert_eq!(started.user_id.as_deref(), Some("@restore:example.org"));
                     stop("the added actor stops", &started.handle).await;
                 }
-                Err(e) => {
-                    assert_eq!(e.failure(), AddFailure::OtherUser);
-                    assert_eq!(Some(e.left), wanted, "{typed} {logout}");
-                }
+                Err(e) => assert_eq!(Some(e.failure()), wanted, "{typed} {logout}"),
             }
             let asked = asked.load(Ordering::SeqCst);
             if logouts == 0 {
@@ -1092,7 +1066,7 @@ async fn add_synced(first: &Manager, homeserver: &str) -> (AcctId, ActorHandle, 
 /// `name`. A test stops each actor it started before it ends, so no restore
 /// is in flight when the runtime shuts down (TODO.md, "An account still
 /// starting at exit").
-pub(crate) async fn stop(name: &str, handle: &impl AccountHandle) {
+async fn stop(name: &str, handle: &impl AccountHandle) {
     let (done, stopped) = oneshot::channel();
     handle
         .command(Command::Stop { done })

@@ -73,9 +73,7 @@ document in brackets at the end of an entry is the one that raised it.
   belongs to an unrelated product, so `dev.kyubi.*` should not be used.
   [configuration.md] *Answered by the user, 2026-12-01:* defer. Kyubi
   writes no account data and settings sync stays unbuilt until the
-  project controls a domain. Recorded as D39. *Of the `client_uri` of an
-  OAuth login the user decided on 2026-12-22:* a page on GitHub Pages,
-  recorded as D311. The namespace stays deferred.
+  project controls a domain. Recorded as D39.
 
 - **Q19. Calls on proxy accounts.** MatrixRTC media over WebRTC bypasses
   a user's HTTP proxy and reveals the real IP to the media server. The

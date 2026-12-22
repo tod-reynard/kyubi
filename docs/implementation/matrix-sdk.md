@@ -297,35 +297,15 @@ the routes. What an implementer must carry:
 - **OAuth.** `ClientMetadata` is the minimum the server accepts: no
   `client_name`, never `logo_uri`, `policy_uri` or `tos_uri` only if a
   server requires one; the required `client_uri` is the residual
-  fingerprint, inventory row 40: `login::CLIENT_URI`, a page on GitHub
-  Pages ([D311][dr]; [D23][dr];
+  fingerprint, inventory row 40, and its host waits on a domain
+  ([Q18][qu], [D39][dr]; [D23][dr];
   [OAuth client metadata](../privacy-and-security.md#oauth-client-metadata),
   where keeping the metadata byte-identical across installs is
   proposed). For `tor` and `tor-external` accounts kyubi never opens the
   system browser itself: it offers QR login, or shows the URL to copy or
-  scan and accepts the redirect pasted back into `finish_login` (built
-  2026-12-22, `account/login.rs`, but for QR). OAuth is taken only where
-  the server offers no single sign-on, and after the user agreed (AA-11,
-  `browser_method`). The device authorization grant has no public API in
-  0.20 ([Q64][qw]).
-- **One request per login (2026-12-22, read in 0.20.1).**
-  `matrix_auth().login_username(..)` and its siblings retry a failed
-  `/login` up to three times and report the last answer, so a refusal
-  does not say that no device was made. `account/login.rs` sends
-  `/login` itself, once, and hands the answer to `restore_session`.
-- **The way back from a browser (2026-12-22, read in 0.20.1).** Don't
-  use `utils::local_server`: it ends with the first request it hears,
-  which any local user can send, and frees its port for them to take.
-  `kyubi_net::LoopbackListener` keeps the port, takes it from the same
-  range, and answers with a sentence that names no program.
-- **OAuth requests have no time limit (2026-12-22, read in 0.20.1).**
-  `oauth()` sends registration, tokens, refresh and revocation through
-  the bare reqwest client, without `RequestConfig`. Put a timeout around
-  every call: `login.rs`'s `PAGE_LIMIT`, `adding.rs`'s `ANSWER_LIMIT`
-  and the actor's `SIGN_OUT_LIMIT` are those. `finish_login` also asks
-  `whoami` after the tokens are set, and retries it for minutes. And
-  `login(..).build()` fetches the server's metadata again after
-  `cached_server_metadata()`, so judge it after the build as well.
+  scan and accepts the redirect pasted back into `finish_login`
+  (proposed). The device authorization grant has no public API in 0.20
+  ([Q64][qw]).
 - **Persist.** On login and on every `SessionChange::TokensRefreshed`,
   write `Client::session()` to the keyring under the `acct-id` (or
   `session.enc`), then the registry entry.

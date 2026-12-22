@@ -260,27 +260,25 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       Done when the citations name 0.3.0 or a dated earlier read, the
       1.1.0 bump has landed, and the screenshots are recorded.
 
-- [ ] What the login form still lacks
+- [ ] The form for a new account asks for the network policy, and offers
+      more than a password. The account manager's form (built
+      2026-12-17, `workspace/add_account.rs`) adds `direct` accounts by
+      password alone, because `Manager::add_password` takes no policy
+      and the app starts no Tor helper. The design asks for the policy
+      first, with the core's preselection
       ([accounts-and-crypto.md](docs/accounts-and-crypto.md#adding-an-account),
-      [D310, D311](docs/architecture.md#decision-records)). The form
-      takes every policy, a password, single sign-on and OAuth since
-      2026-12-22 (Done, below). Left: QR login (MSC4108), which is under
-      D311's rule because it registers a client; a QR code of the login
-      page's address, for Tor Browser on another device; a device name
-      the user types or generates; clearing the device name an OAuth
-      server makes from the browser, which waits on
-      [Q12](docs/open-questions.md#settled-by-a-test-or-prototype); and
-      three limits of matrix-sdk 0.20.1's OAuth, for a running account
-      (found by the shell-reviewer, 2026-12-22): a refresh of the tokens
-      that the server never answers holds up every request of the
-      account, since the SDK gives it no time limit; the endpoints are
-      read again for each refresh and for the sign-out without the core
-      judging them; and after a restart the log's redactor is not told
-      the OAuth server's name, which reqwest's `debug` records then show
-      if the user has turned those on. OAuth was tested against a mock
-      server and a stand-in, not against MAS or another real server.
-      Done when each is built with a view test or refused by a decision,
-      and one OAuth login has run against Synapse with MAS.
+      [privacy-and-security.md](docs/privacy-and-security.md#network-policies)),
+      and for OAuth where the server offers it. Also missing: the
+      warning that the user is already signed in here; stopping a login
+      that is out; and signing the new device out when the server
+      accepted the login and the account could not be kept
+      (`AddFailure::SignedIn`: the form only says so, since 2026-12-17).
+      With `network.require_tor` on, the form refuses only once it is
+      submitted. Done when the form offers each policy `policy_check`
+      allows, with its endpoint where it has one, a login can be
+      stopped, a failed add leaves no device behind, a server without
+      password login can be used, and a second login of the same user
+      warns first, each with a view test.
 
 - [ ] An account still starting at exit.
       `kyubi_matrix::account::actor`'s start spawns the account's tasks
@@ -6217,14 +6215,6 @@ What M6 built is under Done. What is left of the rules in
       flag-shaped construct remains that plain Rust could replace, with
       the list of those kept and why.
 
-- [ ] The property test of adding an account
-      ([verification.md](docs/verification.md#98-adding-an-account)), by
-      neither Verus role and by an agent that has not read
-      `add_account`'s specification functions (D77). What it covers is
-      in verification.md, *Property tests in the shell*, "Adding an
-      account". Done when it stands in `kyubi-matrix` and passes on the
-      proved bodies.
-
 ## Testing and automation
 
 - [ ] Take out the shared CI runs once their days are over (D220,
@@ -9370,24 +9360,33 @@ What is left:
 
 - [ ] The `kyubi-tor` helper and its supervisor, what is left after M4
       (Done, below;
-      [privacy-and-security.md](docs/privacy-and-security.md#the-kyubi-tor-helper)).
-      The app starts the helper with the first `tor` account and stops
-      it after the last, with `network.tor.bridges` and the startup
-      delay's bound, and has "Restart Tor"
-      ([D312](docs/architecture.md#decision-records), 2026-12-22; Done,
-      below). Left: `dormant`, which needs the paused-account state and
+      [privacy-and-security.md](docs/privacy-and-security.md#the-kyubi-tor-helper)):
+      passing `privacy.timing.startup_delay_max_secs` as the gate delay
+      bound (the supervisor draws each account's delay from the core,
+      TM-10, but its only callers are tests, which pass 0; delays are
+      whole seconds; [Q120](docs/open-questions.md#for-the-user));
+      `dormant`, which needs the paused-account state and
       `network.tor.dormant_when_idle`; rebuilding a running account's
       client when the helper's port changes
       ([Restart](docs/privacy-and-security.md#restart), step 5);
-      `network.tor.transports`; a segment for Tor in the status bar and
-      "waiting for Tor" on an account that was restored (the login form
-      shows both); `.well-known` discovery over an onion server name
-      (Q14's remainder); a test that `kyubi-tor` stands beside the
-      installed `kyubi`, where `HelperCommand::beside_executable` looks
-      (`app.yml` builds both); and the `tor` tier in Linux CI. Delays
-      are whole seconds ([Q120](docs/open-questions.md#for-the-user)).
-      Done when a `tor` account added through the app survives a helper
-      restart on a new port, with each gate opening after its own delay.
+      starting the supervisor from the app when the first `tor` account
+      appears and stopping it with the last, as `helper_needed` (RS-9)
+      answers, with `network.tor.bridges` and `network.tor.transports`
+      as its `configure`; onboarding that offers `tor` (the account
+      manager adds `direct` accounts only); the status-bar segment,
+      "waiting for Tor" and the "Restart Tor" action (D25);
+      `.well-known` discovery over an onion server name (Q14's
+      remainder); packaging `kyubi-tor` beside the `kyubi` executable,
+      where `HelperCommand::beside_executable` looks and which nothing
+      tests yet; `build_client`, which waits for a `tor` account's gate
+      with no bound of its own, so only the caller's timeout ends a wait
+      on a helper that never becomes ready; a bridge report to a running
+      actor, after which a `tor` account whose sync service stopped
+      while it waited for Tor must have that service started by the
+      actor, as no restart timer does (verification.md §45, stale input
+      (d), D107); and the `tor` tier in Linux CI. Done when a `tor`
+      account added through the app survives a helper restart on a new
+      port, with each gate opening after its own delay.
 
 - [ ] IPv4-only `direct` clients, what is left
       ([D43](docs/architecture.md#decision-records)): a change to
@@ -10882,29 +10881,6 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       cross-account confirmation shown first.
 
 ## Done
-
-- [x] The form for a new account asks how it connects, and logs in
-      through the browser
-      ([D310, D311](docs/architecture.md#decision-records)). Done
-      2026-12-22: the form offers each policy the core allows with its
-      address and warnings, logs in by password, single sign-on or
-      OAuth, asks before OAuth, copies the login page's address and
-      takes the final one back, warns of a user who is already here, and
-      stops a login. An add that fails signs its device out and removes
-      its files (component 98, AA-1 to AA-11, proved). Tested:
-      `it::adding` in `kyubi-matrix` against `MatrixMockServer`,
-      `tor_login` in `kyubi-e2e` against a stand-in for `kyubi-tor`, the
-      view tests in `add_account_tests.rs`, and by eye in the running
-      app on Linux against a stand-in homeserver. Not tested against a
-      real OAuth server or over the real Tor network.
-
-- [x] The app starts `kyubi-tor` when an account needs it
-      ([D312](docs/architecture.md#decision-records)). Done 2026-12-22:
-      `kyubi_matrix::account::tor_service`, `network.tor.bridges`,
-      `privacy.timing.startup_delay_max_secs` as the gates' bound, the
-      status in the login form, "Restart Tor", and a bridge report to a
-      running account (AS-11). Tested: `tor_login` in `kyubi-e2e` and
-      `the_bridges_setting_resolves` in `kyubi`.
 
 - [x] Saving received files, and the media viewer
       ([D300, D301](docs/architecture.md#decision-records),

@@ -3696,51 +3696,6 @@ Backfilled on 2026-12-19 (issue 2).
   readable space table reaches the room.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
-### 2026-12-22, clippy on `add_account`'s two hosts, slip
-
-- **Check**: `clippy::byte_char_slices`, in the clippy job of
-  `check.yml` on CI (run 51124019040, job 157876878035) on `a96e5cfa`.
-- **Change under test**: the bodies and proofs of
-  `kyubi-core::add_account`.
-- **What failed**: "can be more succinctly written as a byte str", for
-  the two arrays of byte literals that `on_machine` compares a host
-  with.
-- **Cause**: the prover wrote the bytes as character literals. A byte
-  string has no value in a Verus specification
-  ([verus.md](implementation/verus.md#findings-of-2026-12-05)), and
-  `network` writes such words in hex.
-- **Bug**: none.
-- **Follow-up**: hex in `dcc30b09`.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-22, an inventory row that named a module, slip
-
-- **Check**: `inventory::inventory_rows_name_code_that_exists`, in
-  `kyubi-e2e`, run in a cloud container before the landing.
-- **Change under test**: the egress inventory's code paths for logins
-  through the browser (D311).
-- **What failed**: row 2 named the module `account::login`, and row 5 a
-  module path without its parent.
-- **Cause**: the rows must name functions, by their whole path.
-- **Bug**: none.
-- **Follow-up**: the rows name the functions.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
-### 2026-12-22, view tests after the login form's rebuild, slip
-
-- **Check**: `kyubi-ui`'s tests of the login form, of the palette's list
-  of actions left out, and of the keymap's drift, in a cloud container.
-- **Change under test**: the form that asks how an account connects
-  (D310).
-- **What failed**: one test expected an empty form to be sent, and two
-  lists had no place for `add_account::UseConnection`.
-- **Cause**: the form now refuses an empty one, and the new action takes
-  a name as its argument and is a button's.
-- **Bug**: none.
-- **Follow-up**: the test fills the form in, and the action has its row
-  in both lists.
-- **Model**: `claude-opus-5-6`, in Claude Code.
-
 ### 2026-12-22, the switcher's first test run, slip
 
 - **Check**: `cargo test -p kyubi-ui --lib`, 674 of 679 passed.
@@ -3882,14 +3837,17 @@ Backfilled on 2026-12-19 (issue 2).
 
 - **Check**: `cargo clippy --workspace --all-targets --locked` and
   `cargo test -p kyubi-matrix --test it room_settings`, in the cloud
-  container.
+  container; then six of `workspace::room_settings_tests`, merged with
+  the accessibility contract of a landing that several features shared.
 - **Change under test**: the editor of one room's settings (D146).
 - **What failed**: `unwrap_in_result`, `map_unwrap_or`,
   `wrong_self_convention` and `redundant_closure` in the change; a match
   in `kyubi-ctl` without the panel's new fields; and the actor's test,
-  which took the space for the room.
+  which took the space for the room. In the merge: "a selected state and
+  no Click", for the editor's one scope tab.
 - **Cause**: style slips, and a test that took the first of the listed
-  rooms, among which the space is.
-- **Bug**: none.
+  rooms, among which the space is. The tab named a scope that no action
+  could choose.
+- **Bug**: [B178](bug-ledger.md) for the tab, none for the rest.
 - **Follow-up**: fixed before the commit.
 - **Model**: `claude-opus-5-6`, in Claude Code.

@@ -327,9 +327,31 @@ fn header(
                 .items_center()
                 .justify_between()
                 .gap_x(scaled(12.))
-                .child(tabs(view, p, t))
+                .child(scopes(view, p, t))
                 .children(message),
         )
+        .into_any_element()
+}
+
+/// Whom a change applies to: the scope tabs, or the name of the one scope an
+/// editor has. A room's or a space's has nothing to switch to.
+fn scopes(view: &EditorView, p: u64, t: &Tokens) -> AnyElement {
+    let [only] = view.targets.as_slice() else {
+        return tabs(view, p, t);
+    };
+    let whom = format!("Changes apply to: {}", only.label);
+    div()
+        .id(SharedString::from(format!("settings-target-{p}")))
+        .role(Role::Label)
+        // The platforms name a `Label` by its value alone.
+        .aria_label(whom.clone())
+        .aria_value(whom)
+        .accessibility_id(format!("kyubi.panel.settings.{p}.target"))
+        .pt(scaled(3.))
+        .pb(scaled(6.))
+        .text_size(scaled(12.5))
+        .text_color(t.text_muted)
+        .child(only.label.clone())
         .into_any_element()
 }
 
