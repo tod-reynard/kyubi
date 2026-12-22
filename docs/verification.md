@@ -125,7 +125,7 @@ attempt, successful or not, is recorded in
 | 3 | Key-pool policy | `kyubi-core::key_pool` | KS-17 to KS-45 (KS-0 to KS-16 superseded by D46) | Only rows that lack a key are pooled; only the other signed-in, unlocked accounts of the requester's own profile are asked to decrypt, and none when the pool is off; a pooled result is shown only if the requester's own trust requirement accepts the state the decrypting account reports; replying to, quoting or reacting to a pooled row needs confirmation and a receipt never does, and with the room's `key_pool.confirm` read as `allow` no action asks ([D80](architecture.md#decision-records)); under the proposed download mapping no pooled attempt fetches from a key backup; an account that receives keys is asked only for the waiting rows it is a candidate for; no decryption for another account without a `KeyPoolPermit`; a row is taken up at its first sight in a run whose own answer is known, if it lacks a key, and never again, and a sight whose answer is not known decides nothing (KS-30, specified again on 2026-12-19); an account that starts, or whose key stream lagged, is asked for exactly the waiting rows it is a candidate for; a result stays, or is recorded, exactly while a permit would still be issued to its decrypter and the requester's own client is known to lack the row's key; a row waits exactly while neither the account's own decryption nor the pool shows it, and the account's own decryption, its own refusal and an answer not known since a key came come first, so a row the account refuses for sender trust is never shown from the pool (KS-33, specified again on 2026-12-19); when an account receives keys its own client is asked again about exactly its own rows of those sessions it does not show, and those whose answer is not known (KS-43, specified on 2026-12-19); an answer of the account's own client read before a key came is never kept, and no candidate is asked for a row before an answer read after it was taken (KS-44, specified on 2026-12-19); the account's own client is read again only while the pool is on for its profile, another account of that profile is registered and its room-key stream is live (KS-45, specified on 2026-12-19); the pool is on only where `key_pool.enabled` was read as `true`; the selection rests on messages and undecryptable rows; an account whose access token the server rejected is never a candidate; one ask names the candidates in their order, each once, and ends when the row no longer waits or no candidate is left; when the pool turns on for a profile exactly the waiting rows of its accounts are asked again; a rejected token is forgotten only when the actor stops; a stopped requester loses exactly its own rows ([D46](architecture.md#decision-records)); under `once-and-per-message` a row of the account's own that lacks a key fetches it from the backup at its first sight in a run and at no later one, one fetch of a session at a time, none after the backup returned its key, and after a fetch that found nothing only at the first sight of another row of the session (KS-42, specified and proved on 2026-12-13; its readings are [Q308](open-questions.md#for-the-user); the shell does not ask it yet) |
 | 4 | Identifier and URI parsers | `kyubi-core::ids` | ID-1 to ID-15 | Accepted exactly when the spec grammar holds; round-trip; a Matrix link names only identifiers that their own parsers accept, and a link kyubi writes reads back as what it was written from; both writers write an identifier with the encoding ruma's writers use ([D23](architecture.md#decision-records)) |
 | 5 | Device-name generator and typed-name checker | `kyubi-core::device_name` | DN-1 to DN-13 | Used only when the user asks for a name: generated names come only from fixed word lists and alphabet; a typed name containing a listed local string is flagged ([D23](architecture.md#decision-records)); a typed name is sent only with the core's permit: never an empty name, a name of white space alone or one of more than 64 bytes, and a flagged name only when the user confirmed that very name (DN-9 to DN-13, specified and proved on 2026-12-12, not yet asked by the shell, which waits on [Q261](open-questions.md#for-the-user); `kyubi-matrix`'s `typed_name::` tests them, by neither Verus role) |
-| 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-13 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)); a value is said to hold a secret exactly when a secret starts anywhere in it, whatever span it lies in (LR-13, [D155](architecture.md#decision-records); specified 2026-12-21, not proved yet) |
+| 6 | Log redactor span finder | `kyubi-core::redact` | LR-1 to LR-13 | In every log value, every identifier or secret the grammar matches is replaced by its kind and a caller-supplied tag; bounded output per value ([D22](architecture.md#decision-records)); a value is said to hold a secret exactly when a secret starts anywhere in it, whatever span it lies in (LR-13, [D155](architecture.md#decision-records); specified and proved 2026-12-21) |
 | 7 | SOCKS5 subset parser and credential map | `kyubi-socks` | SX-1 to SX-11 | Reads no more than declared lengths; only authorised credentials map to an account ([D6](architecture.md#decision-records)) |
 | 8 | Gate evaluation | `kyubi-core::gate` | GT-1 to GT-17 | A feature module is active only when all four checks pass, never with a transport beyond HTTP on a Tor account, and sends the identifiers of its server tier ([D10](architecture.md#decision-records)); a room no panel of its account shows is dropped, with its watch, its hooks and its timeline (GT-14, specified and proved 2026-12-14); a status word a module's service reported counts only while the module's account-level resolution is active (GT-15, specified and proved 2026-12-15); a space browser installs an action only under its module's active account-level resolution (GT-16, specified and proved 2026-12-15); an actor's answer for a room is kept only while the account watches the room (GT-17, specified and proved 2026-12-15) |
 | 9 | Sending-account checks | `kyubi-core::send` | SA-1 to SA-15 | Receipts and typing notices come only from the focused panel's account, and a read receipt names the thread on screen; a message is sent only by the account bound to its context, and never without a confirmation that is due; a privacy setting that cannot be read gives the private receipt and no typing notice, and an unread `composer.confirm_send` sends nothing; one send waits behind a panel's confirmation, and a send that arrives while it waits is refused and never takes its place ([D11](architecture.md#decision-records), [D61](architecture.md#decision-records), [D70](architecture.md#decision-records)) |
@@ -170,7 +170,7 @@ attempt, successful or not, is recorded in
 | 48 | Identifier escapes | `kyubi-core::id_escape` | IE-1 to IE-7 | An identifier is drawn as pieces: each longest run of printable ASCII (`0x20` to `0x7E`) as it is, and each other character, a control, DEL or one above `0x7F`, as an escape of its own, `U+` and its code point in four to six uppercase hexadecimal digits, which reads back as that character; the pieces' originals joined are the identifier, a printable ASCII identifier is one plain piece, and two identifiers drawn as the same characters in the same styles are one, whatever the parts they are drawn in ([D123](architecture.md#decision-records), [D124](architecture.md#decision-records), [D130](architecture.md#decision-records), [Q397, Q398](open-questions.md#for-the-user)); specified 2026-12-20, verified 2026-12-21; restated for D130, frozen again and verified 2026-12-21 |
 | 50 | Emoji presentation | `kyubi-core::emoji` | EP-1 to EP-8 | A text is drawn in runs of characters that hold it whole, each longest and none cut inside a grapheme cluster; a cluster is emoji exactly by Unicode's presentation rule as D133 states it (`Emoji=Yes` first, no `U+FE0E` second, and `Emoji_Presentation`, `U+FE0F` second, or a keycap, modifier, joiner or tag character in the cluster), and text otherwise, whatever the setting; in a reaction key, also a cluster led by an `Emoji=Yes` character above ASCII without `U+FE0E` ([Q411](open-questions.md#for-the-user), answered 2026-12-21); an emoji cluster takes the setting's face, `System` where bundled colour faces are not drawn, and under `System` a flag takes Twemoji where the platform's face has no flags ([D133](architecture.md#decision-records)); specified 2026-12-21, revised after the audit the same day, verified 2026-12-21 |
 | 55 | Settings search | `kyubi-core::settings_search` | SE-1 to SE-8 | Under a query the settings editor lists, in its own order, exactly the settings every word of the query finds: a word that starts with `@` by a tag that begins with it, any other word by standing in the setting's text; a query without a word lists them all, and typing on never adds one; a setting the edited scope may not hold is set in the nearest broader scope that may, else the nearest narrower one ([D150](architecture.md#decision-records)); specified and verified 2026-12-21 |
-| 58 | The log table's order | `kyubi-core::log_order` | LO-1 to LO-8 | The log viewer's table shows every row once, by the column sorted by (the order recorded, the severity from `error`, or the drawn text byte by byte, no account before any), rows the column does not tell apart as they were recorded, and descending the exact reverse; the rule allows one order; a press on a column sorts by it ascending and a second press reverses it ([D155](architecture.md#decision-records)); specified 2026-12-21, not proved yet |
+| 58 | The log table's order | `kyubi-core::log_order` | LO-1 to LO-8 | The log viewer's table shows every row once, by the column sorted by (the order recorded, the severity from `error`, or the drawn text byte by byte, no account before any), rows the column does not tell apart as they were recorded, and descending the exact reverse; the rule allows one order; a press on a column sorts by it ascending and a second press reverses it ([D155](architecture.md#decision-records)); specified and proved 2026-12-21 |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -6743,17 +6743,17 @@ recursion on the scan position, and
   value does not end it.
 - LR-13. Whether a value holds a secret (added 2026-12-21 for
   [D155](architecture.md#decision-records); specified by the
-  verus-specifier and frozen, ledger entry "Log redactor (whether a
-  value holds a secret)"; not proved yet). D155 keeps a value's clear
-  text beside its redacted form in the ring, but for a value in which
-  the redactor finds a credential. `Found::holds_secret` answers true
-  exactly when some text of the value, from any start to any end, is a
-  match of kind `secret`: an `access_token=` value or an `Authorization`
-  header (LR-12). It is stated over matches and not over the kinds of
-  the spans, because a grown span keeps the kind of the match it starts
-  with (LR-10): `#3:Authorization: Bearer syt_secret` is one span of
-  kind `alias`, and read by the spans' kinds the token would stay in
-  clear. It has no precondition and never panics.
+  verus-specifier and frozen, audited and proved the same day, ledger
+  entries "Log redactor (whether a value holds a secret)"). D155 keeps a
+  value's clear text beside its redacted form in the ring, but for a
+  value in which the redactor finds a credential. `Found::holds_secret`
+  answers true exactly when some text of the value, from any start to
+  any end, is a match of kind `secret`: an `access_token=` value or an
+  `Authorization` header (LR-12). It is stated over matches and not over
+  the kinds of the spans, because a grown span keeps the kind of the
+  match it starts with (LR-10): `#3:Authorization: Bearer syt_secret` is
+  one span of kind `alias`, and read by the spans' kinds the token would
+  stay in clear. It has no precondition and never panics.
 
 Readings fixed by proof (2026-11-30, ledger entry "Log redactor"):
 
@@ -21863,9 +21863,12 @@ pub fn escape_identifier(id: &str) -> (pieces: Vec<Piece>)
 ```
 
 **What the shell supplies.** The identifier alone, as the `&str` that
-ruma's identifier types give (`as_str()`), not a text it stands in.
-Rust's `&str` is UTF-8, so its characters are Unicode scalar values; no
-other assumption is made of the library.
+ruma's identifier types give (`as_str()`), not a text it stands in. One
+caller does otherwise: the log view passes the characters of a log value
+that holds an identifier one by one, its other words with them, since
+the redactor says that a value holds one and not where (D155). Rust's
+`&str` is UTF-8, so its characters are Unicode scalar values; no other
+assumption is made of the library.
 
 **Properties.**
 
@@ -22456,7 +22459,10 @@ the core's, in `kyubi-core::log_order`. Which records the table lists is
 [component 46](#46-the-log-viewers-query)'s. Specified and frozen on
 2026-12-21 by the verus-specifier (ledger entry "The log table's
 order"), and amended the same day before its audit so that `LogRow`
-borrows its texts; not audited and not proved yet.
+borrows its texts. Audited the same day by the verus-auditor, which
+found nothing wrong, and proved the same day by the verus-prover (the
+entry of that name with the outcome "verified"). The mutation pass
+([D84](architecture.md#decision-records)) has not run.
 
 *Sketch (as frozen):*
 
@@ -22478,18 +22484,18 @@ pub fn next_sort(current: Sort) -> (sort: Sort)
     ensures !sort.descending, current.column is Time ==> sort.column is Level, ...;
 ```
 
-**What a caller must give.** The log view (`kyubi-ui`, planned in the
-same milestone) passes one `LogRow` for each record its query keeps:
-`seq` the ring's number for the record, which grows by one a record;
-`level` as for the query's `Shape`; `account` the text the account cell
-draws, or `None` when the record has no account; `event`, `source` and
-`details` the UTF-8 bytes of what those cells draw. The answer holds
-places into `rows`, the first to draw first. It asks again when the
-records, the query or the sort change. A press on a header is
+**What a caller must give.** The log view (`kyubi-ui`,
+`workspace/log_view.rs`) passes one `LogRow` for each record its query
+keeps: `seq` the ring's number for the record, which grows by one a
+record; `level` as for the query's `Shape`; `account` the text the
+account cell draws, or `None` when the record has no account; `event`,
+`source` and `details` the UTF-8 bytes of what those cells draw. The
+answer holds places into `rows`, the first to draw first. It asks again
+when the records, the query or the sort change. A press on a header is
 `sort_after_press`, `log::ReverseSort` is `sort_after_press` with the
 column sorted by already, `log::SortNextColumn` is `next_sort`, and
-`log::SortBy` is `sort_after_press` or, where an order is named with it,
-a `Sort` written out. The table opens with `first_sort(Time)`.
+`log::SortBy` is `sort_after_press`. The table opens with
+`first_sort(Time)`.
 
 **Properties.**
 
@@ -22574,7 +22580,8 @@ records and the shell sorts again up to four times a second, so the body
 must sort in O(n log n) comparisons, by a merge sort, and not by the
 insertion of `members.rs`, which is quadratic. LO-6 fixes the answer, so
 the way of sorting is free. A merge sort over places alone moves no
-text.
+text. The body is one: 4,096 made-up rows took 0.3 ms to 1.3 ms by
+column on a CI runner, in a release build (2026-12-21, run 50925350410).
 
 **Not proved.** That the shell passes the records the query keeps, with
 the texts it draws and the ring's numbers, and draws the places in the
@@ -22765,6 +22772,7 @@ island lands.
 | Drops, and previews since D99 (LT-20) | `kyubi-ui` | Not built for either, as open items of [TODO.md](../TODO.md), for neither Verus role ([D77](architecture.md#decision-records)). Drops: `drop_zone` over every point of small panels against a comparison in fractions written from D100; a table of plans for hand-drawn workspaces, with whole groups dragged among them (D102), each carried out by the shell's own steps and compared with the tabs drawn by hand; and random drops, after which the panel set has grown by one only for a room no panel showed, and a dragged group's tabs stand together in their order. Previews: random runs of edits, with the test's own record of which panel is a preview and what ends it by D99 |
 | Sync restarts | `kyubi-matrix` | Written by the shell's author from D107, not from the spec functions, for neither Verus role ([D77](architecture.md#decision-records)), in `tests/sync_restart.rs` in the same branch: every report against a table of D107 (a failure exactly for `Error` and `Offline`), the windows of D107 for counts 0 to 40 and `u32::MAX` over many seeds, every delay within its window and a seed's place in it, the top without a seed, a delay of at least 1 ms for bounds of none, the count raised, held, reset by the list's `Running` and kept by `SettingUp` and `Recovering`, a wake's delay within 0–5 s, `restart_due` and `responded` over every state through a `match` with no wildcard; and, in `kyubi-e2e`'s `tests/outage.rs`, the actor's restart against the harness's mock homeserver behind the harness relay, an account's network cut and restored, which shows `Offline` and syncs again (the `TODO.md` item's done condition), a refused sync that shows `Error` and comes back, and a wake that comes back before its delay |
 | The log viewer's query | `kyubi-ui` | Built 2026-12-18 by neither Verus role ([D77](architecture.md#decision-records)), in `log_filter_tests.rs`, written from [plans/log-viewer.md](plans/log-viewer.md), D108 and the prose of LV-1 to LV-16 and Q365 without reading the specification functions: the plan's example query (LV-5 to LV-9, LV-11, LV-12); malformed terms named with their place and ignored, the terms around them still filtering (LV-2 to LV-4); case variants of keys, level names and `acct:` tags (LV-5 to LV-7, LV-10); `age:` and `since:` at their edges (LV-8, Q365 (d)); terms of one key joined by or, keys and bare words by and (LV-11, LV-12); the quick keys' edits on worked texts (LV-14, LV-15, Q365 (f)); random queries over records of random shapes against a matcher written apart with the standard library (LV-1 to LV-13), and random texts against a rewriting written apart (LV-14, LV-15). The view tests in `workspace/view_tests/log_view.rs` filter through the same calls. All passed against the proved core in `on-ci.yml` run 50420472811 (2026-12-19) |
+| The log table's order, and whether a value holds a secret | `kyubi-ui`, `kyubi` | Built 2026-12-21 by neither Verus role ([D77](architecture.md#decision-records)), from D155, ui-and-keyboard.md and the prose of LO-1 to LO-8, LR-12 and LR-13, without reading the specification functions. In `kyubi-ui`'s `log_order_tests.rs`: four records whose order under each column is written out, both ways (LO-2 to LO-5); every press and step from every sort (LO-7); random rows, some of one number, with short texts of few bytes, against the standard library's stable sort and its order of byte strings (LO-1 to LO-6). In `kyubi`'s `logs/holds_secret_tests.rs`: values read off the design, and all 41,370 values of one to four pieces (both spellings, near misses, and the identifiers whose spans swallow a credential) against a search written with the standard library (LR-13) |
 | Palette expansion | `kyubi-ui` | Built 2026-12-20 in `tests/core/identity_colours.rs`, by neither Verus role (D77): PX-2's cases, and the growth of `kyubi-light`'s anchors and of 12 random themes held to PX-3 to PX-6 in floating-point OKLab and WCAG's ratio (the anchors first, the grid, the least chroma, each surface's floor, the gap within 0.002); `theme.rs` holds every grown colour of both built-in themes to 4.5:1 on eight backgrounds. Open in [TODO.md](../TODO.md) ("Property tests of identity colours"): the fixed-point OKLab against the formula over the grid, and the expansion against a floating-point reimplementation of the mockup's `derivedPalette` |
 | Identifier escapes | `kyubi-ui` | Not built: `escape_identifier` is called by `workspace::id_draw`; its spec was restated for [D130](architecture.md#decision-records) and frozen again on 2026-12-21, and is not proved. Its test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The identifier escapes' property test"), for neither Verus role ([D77](architecture.md#decision-records)): every code point at the edges (`0x00`, `0x1F`, `0x20`, `0x7E`, `0x7F`, `0x80`, `0xFF`, `0x7FF`, `0x800`, `0xFFFF`, `0x10000`, `0xFFFFF`, `0x100000`, `0x10FFFF`) alone and between printable ASCII, and random identifiers mixing ASCII, controls and other scripts, against a reference written with the standard library from the sentences of D124 and D130: runs split by `c == ' ' || c.is_ascii_graphic()`, each other character as `format!("U+{:04X}", c as u32)`; the drawn texts all printable ASCII, the originals joined back into the identifier, and each escape read back by `u32::from_str_radix` and `char::from_u32`; the design's `#rооm` example |
 | Emoji presentation | `kyubi-ui` | Not built: `emoji_runs` is specified and frozen (2026-12-21, again after the audit with EP-8, reaction keys) and proved (2026-12-21). `kyubi-ui`'s `emoji::tests`, written with the shell from D133, check a heart with and without its selector, a flag on each platform and plain text through `overrides_with`, which is partial. The test that does not come from the specification is an open item of [TODO.md](../TODO.md) ("The emoji presentation's property test"), for neither Verus role ([D77](architecture.md#decision-records)): the face of every cluster over every setting and both platform facts, built through a `match` with no wildcard; the sequences of Unicode's `emoji-test.txt` and text-presentation characters with and without each selector, against a reference written from UTS #51 and D133 with `unicode-properties` and `unicode-segmentation`; random texts mixing them, the runs adding up to the characters and every run edge on a grapheme boundary |

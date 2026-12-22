@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 34;
+pub const PROTOCOL_VERSION: u32 = 35;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -759,9 +759,8 @@ pub enum PanelModel {
         /// The shield's code, as matrix-sdk-ui gives it.
         shield_code: Option<String>,
     },
-    /// The log viewer (D108): its query, the records it keeps by number,
-    /// level and names, and the fields it reveals by name; never a value
-    /// (protocol 29).
+    /// The log viewer (D108, D155): its query, its sort and the records it
+    /// keeps by number, level and names; never a value (protocol 35).
     Log {
         /// The query line's text, or a length marker.
         query: String,
@@ -771,13 +770,15 @@ pub enum PanelModel {
         kept: u64,
         /// How many records this run dropped from the ring.
         dropped: u64,
-        /// The newest kept records, at most 200, oldest first.
+        /// The kept records in the table's order, at most 200: those around
+        /// the selected one.
         rows: Vec<LogRowSnapshot>,
         /// The selected record's number.
         selected: Option<u64>,
-        /// The lowest number of the selected range, while there is one.
+        /// The first record of the selected range in the table's order, while
+        /// there is one.
         range_start: Option<u64>,
-        /// The highest number of the selected range, while there is one.
+        /// The last record of the selected range, while there is one.
         range_end: Option<u64>,
         /// Whether the panel follows the newest record.
         follow: bool,
@@ -785,8 +786,11 @@ pub enum PanelModel {
         detail: bool,
         /// The field under the detail's cursor, by name.
         field: Option<String>,
-        /// The revealed fields, by name, in the order revealed.
-        revealed: Vec<String>,
+        /// The column the table is sorted by: `time`, `level`, `account`,
+        /// `event`, `source` or `details`.
+        sort_column: String,
+        /// Whether that column's first order is reversed.
+        descending: bool,
         /// Whether `log.filter` is set for this session.
         session_filter: bool,
         /// Whether the session filter's field is open.

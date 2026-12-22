@@ -117,6 +117,16 @@ const UNREACHED: &[(&str, &str, &[&str])] = &[
         &["log::SelectNext", "log::SelectPrev"],
     ),
     (
+        "log::SelectTo",
+        "a shift-click on a row",
+        &["log::SelectRange", "log::SelectNext", "log::SelectPrev"],
+    ),
+    (
+        "log::SortBy",
+        "a press on a column's header",
+        &["log::SortNextColumn", "log::ReverseSort"],
+    ),
+    (
         "timeline::SelectPinned",
         "absolute select",
         &["timeline::NextPinned", "timeline::PrevPinned"],

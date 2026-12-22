@@ -432,8 +432,8 @@ pub enum ModelSnap {
         /// The shield's code, as matrix-sdk-ui gives it.
         shield_code: Option<&'static str>,
     },
-    /// The log viewer (D108): its query, the records it keeps by number,
-    /// level and names, and the fields it reveals by name. Never a value.
+    /// The log viewer (D108, D155): its query, its sort and the records it
+    /// keeps by number, level and names. Never a value.
     Log {
         /// The query line's text.
         query: String,
@@ -443,11 +443,13 @@ pub enum ModelSnap {
         kept: usize,
         /// How many records this run dropped from the ring.
         dropped: u64,
-        /// The newest kept records, at most 200, oldest first.
+        /// The kept records in the table's order, at most 200: those around
+        /// the selected one.
         rows: Vec<LogRowSnap>,
         /// The selected record's number.
         selected: Option<u64>,
-        /// The selected range, lowest and highest number, while one is.
+        /// The selected range's first and last record in the table's order,
+        /// while one is.
         range: Option<(u64, u64)>,
         /// Whether the panel follows the newest record.
         follow: bool,
@@ -455,8 +457,10 @@ pub enum ModelSnap {
         detail: bool,
         /// The field under the detail's cursor, by name.
         field: Option<String>,
-        /// The revealed fields, by name, in the order revealed.
-        revealed: Vec<String>,
+        /// The column the table is sorted by, in lower case.
+        sort_column: &'static str,
+        /// Whether that column's first order is reversed.
+        descending: bool,
         /// Whether `log.filter` is set for this session.
         session_filter: bool,
         /// Whether the session filter's field is open.

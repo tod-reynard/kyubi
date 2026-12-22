@@ -2,40 +2,42 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The log viewer ([plan](../../../../docs/plans/log-viewer.md),
-//! [D108](../../../../docs/architecture.md#decision-records)): the
-//! in-memory ring's records as D22's outline, filtered by a query the core
-//! decides, with the values of named fields revealed on request.
+//! [D108, D155](../../../../docs/architecture.md#decision-records)): the
+//! in-memory ring's records as a table whose columns sort, unredacted,
+//! filtered by a query the core decides.
 //!
 //! - **Opening.** `workspace::OpenLog` focuses the log panel where it is,
-//!   or opens one in the bottom dock (Q359).
-//! - **Rows.** One line per record the filter keeps, oldest first: local
-//!   time to the millisecond, the level as a word, the account's `acct-id`
-//!   tag where the record is in an account span, the target, the event
-//!   name, and each field as `name: type`, or `name = value` once revealed.
-//!   A row's accessible label is the outline alone: a revealed value is
-//!   drawn as text with no role or label, so neither the accessibility
-//!   tree nor the snapshot holds it, and nothing here logs.
+//!   or opens one in the bottom dock (Q359), which it makes tall enough to
+//!   read while nobody has sized it.
+//! - **Rows.** One line per record the filter keeps: local time to the
+//!   millisecond, the level as a word, the account's user ID, the event
+//!   name, the target, and the message and fields in the clear. A row's
+//!   accessible label is the outline alone, names and types: a value and a
+//!   user ID are drawn as text with no role or label, so neither the
+//!   accessibility tree nor the snapshot holds one, and nothing here logs.
+//! - **The order.** `kyubi_core::log_order` decides the rows' order and
+//!   what a press on a column's header sorts by (LO-1 to LO-8).
 //! - **The filter.** The query line's text goes to
 //!   `kyubi_core::log_filter::parse`, and each record's shape, which holds
 //!   no value but the account's `acct-id`, to `keeps` (D15). The panel
 //!   keeps the matching sequence numbers, never a record: it reads the ring
-//!   for the rows it draws and the records it copies (D74). The quick keys
+//!   for the rows it sorts, draws and copies (D74). The quick keys
 //!   rewrite the query text through the core (`with_level`,
 //!   `with_account`), so the line always says what is filtered.
 //! - **Live.** While a log panel is open, a task looks at the ring's
-//!   counter every 250 ms and reads only what changed. The panel follows
-//!   the newest record until a row above it is selected.
-//! - **Copy.** `log::CopySelected` and `log::CopyShown` copy one outline
-//!   line per record, the lines `kyubi logs --show` prints for the revealed
-//!   fields (Q360). A copy carrying any value goes through the secret
-//!   clipboard, marked, and is refused where marking is impossible; one
-//!   without values is a plain copy.
+//!   counter every 250 ms and reads only what changed. Sorted by time, the
+//!   panel follows the newest record until another row is selected.
+//! - **Copy.** `log::CopySelected` copies the selected records as JSON
+//!   Lines, as shown, through the secret clipboard: marked, and refused
+//!   where marking is impossible. `log::CopySelectedRedacted` copies the
+//!   same lines with the values redacted, a plain copy.
 //! - **The session filter.** `log::EditSessionFilter` opens a field over
 //!   `log.filter`; `log::ApplySessionFilter` sets it at session scope and
 //!   reloads the running filter, and `log::ResetSessionFilter` goes back to
 //!   what the run started with (Q361).
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -43,19 +45,24 @@ use std::time::Duration;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Role, ScrollStrategy, SharedString,
+    IntoElement as _, ParentElement as _, Role, ScrollHandle, ScrollStrategy, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, UniformListScrollHandle,
     Window, div, px, uniform_list,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
-use kyubi_core::layout::{Dest, OpenKind, Region};
+use kyubi_core::layout::{DOCK_MIN_LINES, Dest, OpenKind, Region};
 use kyubi_core::log_filter::{self, Level, Query};
+use kyubi_core::log_order::{self, Column, LogRow, Sort};
+use zeroize::Zeroizing;
 
 use super::status::StatusLine;
-use super::{PanelKind, Workspace, labels};
+use super::{PanelKind, Workspace, id_draw, labels};
 use crate::a11y::Pressable as _;
 use crate::assets::MONO;
-use crate::logs::{FilterReloadGlobal, LogRingGlobal, Record, carries_value, outline};
+use crate::logs::{
+    FieldValue, FilterReloadGlobal, LogRing, LogRingGlobal, Record, details_text, level_of,
+    to_json, to_json_clear,
+};
 use crate::secret_clipboard;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{LogRowSnap, ModelSnap};
@@ -68,8 +75,27 @@ const LOG_FILTER: &str = "log.filter";
 /// How often an open log panel looks at the ring's counter.
 const POLL: Duration = Duration::from_millis(250);
 
-/// How many of the kept records, the newest, the snapshot lists.
+/// How many of the kept records the snapshot lists, around the selected one.
 const SNAP_ROWS: usize = 200;
+
+/// The height, in lines, the log view gives a bottom dock that nobody has
+/// sized (D155).
+const DOCK_LINES: u32 = 16;
+
+/// How many characters of a record's details its row shows and sorts by; the
+/// detail under the table shows them all.
+const DETAILS_SHOWN: usize = 600;
+
+/// The table's columns, from the left, each with its header and its width at
+/// the default text size; the last takes what is left.
+const COLUMNS: [(Column, &str, f32); 6] = [
+    (Column::Time, "Time", 92.),
+    (Column::Level, "Level", 46.),
+    (Column::Account, "Account", 170.),
+    (Column::Event, "Event", 180.),
+    (Column::Source, "Source", 190.),
+    (Column::Details, "Details", 0.),
+];
 
 /// How many hex digits of an `acct-id` a row shows as the account's tag.
 const TAG_DIGITS: usize = 8;
@@ -96,14 +122,18 @@ pub mod actions {
             LeaveFilter,
             /// Keep only the records of the account of the panel focused before.
             FilterFocusedAccount,
-            /// Hide every revealed field value.
-            HideValues,
             /// Follow the newest record, or stop following it.
             ToggleFollow,
-            /// Copy the selected records as JSON Lines.
+            /// Copy the selected log records as JSON Lines, unredacted.
             CopySelected,
-            /// Copy every record the filter keeps as JSON Lines.
-            CopyShown,
+            /// Copy the selected log records as JSON Lines, redacted.
+            CopySelectedRedacted,
+            /// Select every record the filter keeps.
+            SelectAll,
+            /// Sort the log by the next column.
+            SortNextColumn,
+            /// Reverse the log's sort.
+            ReverseSort,
             /// Start or end a range of records at the selected one.
             SelectRange,
             /// Show or hide the selected record's fields.
@@ -112,7 +142,7 @@ pub mod actions {
             SelectNext,
             /// Select the previous record.
             SelectPrev,
-            /// Select the oldest record kept.
+            /// Select the first record listed.
             SelectFirst,
             /// Move to the next field of the selected record.
             NextField,
@@ -151,14 +181,38 @@ pub mod actions {
         pub level: LevelArg,
     }
 
-    /// Reveal or hide the values of a field, in this log panel.
-    #[derive(Clone, PartialEq, Debug, Default, Deserialize, JsonSchema, Action)]
+    /// A column of the log's table, as an action argument.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, JsonSchema)]
+    #[serde(rename_all = "snake_case")]
+    pub enum ColumnArg {
+        /// When it was recorded.
+        Time,
+        /// How severe it is.
+        Level,
+        /// The account it is about.
+        Account,
+        /// The event's name.
+        Event,
+        /// The module that emitted it.
+        Source,
+        /// Its message and fields.
+        Details,
+    }
+
+    /// Sort the log by a column, or reverse the sort when it is sorted by it.
+    #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
     #[action(namespace = log)]
-    pub struct RevealField {
-        /// The field's name; without one, the field under the detail's
-        /// cursor.
-        #[serde(default)]
-        pub name: Option<String>,
+    pub struct SortBy {
+        /// The column.
+        pub column: ColumnArg,
+    }
+
+    /// Select the records from the selected one to the one numbered.
+    #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
+    #[action(namespace = log)]
+    pub struct SelectTo {
+        /// The record's sequence number.
+        pub seq: u64,
     }
 
     /// Select a record by its sequence number.
@@ -181,10 +235,10 @@ pub mod actions {
     }
 }
 
-use actions::LevelArg;
+use actions::{ColumnArg, LevelArg};
 
 /// The core's level of an action's.
-fn level_of(arg: LevelArg) -> Level {
+fn level_arg(arg: LevelArg) -> Level {
     match arg {
         LevelArg::Error => Level::Error,
         LevelArg::Warn => Level::Warn,
@@ -194,7 +248,67 @@ fn level_of(arg: LevelArg) -> Level {
     }
 }
 
-/// The account tag a row shows of an `acct-id`: its first hex digits.
+/// The core's column of an action's.
+fn column_arg(arg: ColumnArg) -> Column {
+    match arg {
+        ColumnArg::Time => Column::Time,
+        ColumnArg::Level => Column::Level,
+        ColumnArg::Account => Column::Account,
+        ColumnArg::Event => Column::Event,
+        ColumnArg::Source => Column::Source,
+        ColumnArg::Details => Column::Details,
+    }
+}
+
+/// A column as an action's argument.
+fn arg_of(column: Column) -> ColumnArg {
+    match column {
+        Column::Time => ColumnArg::Time,
+        Column::Level => ColumnArg::Level,
+        Column::Account => ColumnArg::Account,
+        Column::Event => ColumnArg::Event,
+        Column::Source => ColumnArg::Source,
+        Column::Details => ColumnArg::Details,
+    }
+}
+
+/// A column's name in the snapshot.
+fn column_name(column: Column) -> &'static str {
+    match column {
+        Column::Time => "time",
+        Column::Level => "level",
+        Column::Account => "account",
+        Column::Event => "event",
+        Column::Source => "source",
+        Column::Details => "details",
+    }
+}
+
+/// How a header's label says a column is sorted.
+fn sorted_words(sort: Sort) -> &'static str {
+    match (sort.column, sort.descending) {
+        (Column::Time, false) => "oldest first",
+        (Column::Time, true) => "newest first",
+        (Column::Level, false) => "most severe first",
+        (Column::Level, true) => "least severe first",
+        (_, false) => "A to Z",
+        (_, true) => "Z to A",
+    }
+}
+
+/// What changes the table's sort: a press on a header, or a key.
+#[derive(Clone, Copy)]
+pub(super) enum Press {
+    /// A press on this column's header.
+    Column(ColumnArg),
+    /// `log::SortNextColumn`.
+    Next,
+    /// `log::ReverseSort`.
+    Reverse,
+}
+
+/// The account tag a snapshot and a label give of an `acct-id`, and a row
+/// where no account has it any more: its first hex digits.
 pub(super) fn account_tag(acct: &str) -> String {
     acct.strip_prefix("acct-")
         .unwrap_or(acct)
@@ -209,8 +323,11 @@ struct Field {
     _changes: Option<Subscription>,
 }
 
-/// One log panel's state. It holds sequence numbers and field names, never
-/// a record's value (D74).
+/// The user ID each account is drawn by, by `acct-id`.
+type AccountNames = HashMap<String, String>;
+
+/// One log panel's state. It holds sequence numbers, never a record's value
+/// (D74).
 struct LogPanel {
     /// The query line.
     filter: Field,
@@ -222,6 +339,10 @@ struct LogPanel {
     malformed: Vec<(usize, &'static str)>,
     /// The sequence numbers of the records the filter keeps, oldest first.
     kept: Vec<u64>,
+    /// The same numbers in the order the table lists them.
+    order: Vec<u64>,
+    /// What the table is sorted by.
+    sort: Sort,
     /// The ring's counter when the panel last read it.
     scanned: u64,
     /// The selected record.
@@ -234,9 +355,153 @@ struct LogPanel {
     detail: bool,
     /// The detail's cursor, among the selected record's field names.
     field: usize,
-    /// The fields whose values are revealed, in the order revealed.
-    revealed: Vec<String>,
     scroll: UniformListScrollHandle,
+    /// The detail's scroll position.
+    detail_scroll: ScrollHandle,
+}
+
+impl LogPanel {
+    /// Where the table lists the record numbered `seq`.
+    fn place(&self, seq: u64) -> Option<usize> {
+        self.order.iter().position(|s| *s == seq)
+    }
+
+    /// The first and last place of the selected records.
+    fn chosen(&self) -> Option<(usize, usize)> {
+        let to = self.place(self.selected?)?;
+        let from = self.anchor.and_then(|a| self.place(a)).unwrap_or(to);
+        Some((from.min(to), from.max(to)))
+    }
+
+    /// The numbers of the selected records, in the table's order.
+    fn selection(&self) -> &[u64] {
+        self.chosen()
+            .and_then(|(from, to)| self.order.get(from..=to))
+            .unwrap_or_default()
+    }
+
+    /// Whether the table is sorted by time: following the newest record is
+    /// for that column alone (D155). One comparison with a literal, so it
+    /// stays here (D88).
+    fn by_time(&self) -> bool {
+        self.sort.column == Column::Time
+    }
+
+    /// A selected range whose end is not in `kept` ends at the nearest row of
+    /// it that is. Read before the rows change.
+    fn keep_range(&mut self, kept: &[u64]) {
+        if let Some((from, to)) = self
+            .anchor
+            .and_then(|a| self.place(a))
+            .zip(self.selected.and_then(|s| self.place(s)))
+        {
+            let left: Vec<u64> = self
+                .order
+                .get(from.min(to)..=from.max(to))
+                .unwrap_or_default()
+                .iter()
+                .copied()
+                .filter(|seq| kept.binary_search(seq).is_ok())
+                .collect();
+            let (first, last) = (left.first().copied(), left.last().copied());
+            (self.anchor, self.selected) = if from <= to {
+                (first, last)
+            } else {
+                (last, first)
+            };
+        }
+    }
+
+    /// Lists `kept` in the order the core gives it.
+    fn arrange(&mut self, kept: Vec<u64>, ring: &LogRing, names: &AccountNames) {
+        let order = table_order(ring, &kept, self.sort, names);
+        self.keep_range(&kept);
+        self.kept = kept;
+        self.order = order;
+    }
+
+    /// Keeps the rows `kept` alone, those the ring still holds, in the order
+    /// they stand in.
+    fn drop_rows(&mut self, kept: Vec<u64>) {
+        let left: Vec<u64> = self
+            .order
+            .iter()
+            .copied()
+            .filter(|seq| kept.binary_search(seq).is_ok())
+            .collect();
+        self.keep_range(&kept);
+        self.kept = kept;
+        self.order = left;
+    }
+
+    /// Scrolls to the selected row.
+    fn show_selected(&self) {
+        if let Some(at) = self.selected.and_then(|seq| self.place(seq)) {
+            self.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
+        }
+    }
+}
+
+/// What one column's cell shows of a record, for its order: the core reads
+/// the sorted column of a row alone (LO-2), so the rest stay empty.
+struct Cell {
+    seq: u64,
+    level: Level,
+    account: Option<String>,
+    text: Zeroizing<String>,
+}
+
+/// The numbers `kept` in the order the table lists them under `sort`.
+fn table_order(ring: &LogRing, kept: &[u64], sort: Sort, names: &AccountNames) -> Vec<u64> {
+    let cells: Vec<Cell> = ring
+        .read(kept, |r| Cell {
+            seq: r.seq,
+            level: level_of(r.level),
+            account: r.account().map(|acct| account_text(acct, names)),
+            text: match sort.column {
+                Column::Event => Zeroizing::new(r.name.clone()),
+                Column::Source => Zeroizing::new(r.target.clone()),
+                Column::Details => details_shown(r),
+                Column::Time | Column::Level | Column::Account => Zeroizing::default(),
+            },
+        })
+        .into_iter()
+        .flatten()
+        .collect();
+    let rows: Vec<LogRow<'_>> = cells
+        .iter()
+        .map(|c| LogRow {
+            seq: c.seq,
+            level: c.level,
+            account: c.account.as_deref().map(str::as_bytes),
+            event: c.text.as_bytes(),
+            source: c.text.as_bytes(),
+            details: c.text.as_bytes(),
+        })
+        .collect();
+    log_order::log_order(&rows, sort)
+        .into_iter()
+        .filter_map(|at| cells.get(at).map(|c| c.seq))
+        .collect()
+}
+
+/// What the account cell draws of an `acct-id`: the account's user ID, with
+/// its characters outside ASCII escaped (D124), or the tag of an account the
+/// window no longer has.
+fn account_text(acct: &str, names: &AccountNames) -> String {
+    names
+        .get(acct)
+        .cloned()
+        .unwrap_or_else(|| account_tag(acct))
+}
+
+/// What the details cell draws of a record: one line, cut.
+fn details_shown(record: &Record) -> Zeroizing<String> {
+    let mut line = details_text(record, DETAILS_SHOWN);
+    if let Some((end, _)) = line.char_indices().nth(DETAILS_SHOWN) {
+        line.truncate(end);
+    }
+    line
 }
 
 /// The workspace's log panels.
@@ -253,7 +518,7 @@ pub(super) struct LogUi {
 }
 
 /// The ring, if one is installed.
-fn log_ring(cx: &gpui::App) -> Option<crate::logs::LogRing> {
+fn log_ring(cx: &gpui::App) -> Option<LogRing> {
     cx.try_global::<LogRingGlobal>().map(|g| g.0.clone())
 }
 
@@ -278,7 +543,8 @@ fn problem_name(problem: log_filter::Problem) -> &'static str {
 
 impl Workspace {
     /// `workspace::OpenLog`: focuses the log panel where it is, or opens
-    /// one in the bottom dock (Q359, D108).
+    /// one in the bottom dock (Q359, D108). A bottom dock that still has its
+    /// least size, which shows no row, gets [`DOCK_LINES`] (D155).
     pub(super) fn open_log(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let from = self.layout.focused_panel();
         let facts = ViewKind::Log.facts();
@@ -287,14 +553,29 @@ impl Workspace {
             .panels()
             .into_iter()
             .any(|p| self.panel_kind(p) == PanelKind::View(ViewKind::Log));
-        if open {
-            self.edit(window, cx, |l| l.open(from, facts, OpenKind::Target));
-        } else {
-            self.edit(window, cx, |l| {
-                let panel = l.open(from, facts, OpenKind::Target)?;
-                l.move_panel(panel, Dest::Region(Region::Bottom))
-            });
-        }
+        self.edit(window, cx, |l| {
+            let panel = l.open(from, facts, OpenKind::Target)?;
+            if !open {
+                l.move_panel(panel, Dest::Region(Region::Bottom))?;
+            }
+            let region = l.group_of(panel).and_then(|g| l.region_of(g));
+            if region == Some(Region::Bottom) && l.dock_size(Region::Bottom) == DOCK_MIN_LINES {
+                l.resize_dock(Region::Bottom, i64::from(DOCK_LINES - DOCK_MIN_LINES))?;
+            }
+            Ok(())
+        });
+    }
+
+    /// The name each account is drawn by, for the account column.
+    fn log_accounts(&self) -> AccountNames {
+        self.accounts
+            .iter()
+            .filter(|model| !model.removed)
+            .filter_map(|model| {
+                let id = id_draw::draw_id(model.drawn_id()?).text;
+                Some((model.acct.to_string(), id))
+            })
+            .collect()
     }
 
     /// Gives each open log panel its fields and reads the ring for it, and
@@ -317,7 +598,10 @@ impl Workspace {
                 state.kept.partition_point(|seq| *seq < first)
             });
             if gone > 0 {
-                state.kept.drain(..gone);
+                let kept = state.kept.split_off(gone);
+                // The rows that are left keep their order, so nothing is
+                // read or sorted again here.
+                state.drop_rows(kept);
                 Self::settle_log_selection(state);
             }
         }
@@ -334,14 +618,16 @@ impl Workspace {
                     query: log_filter::parse(b"").query,
                     malformed: Vec::new(),
                     kept: Vec::new(),
+                    order: Vec::new(),
+                    sort: log_order::first_sort(Column::Time),
                     scanned: 0,
                     selected: None,
                     anchor: None,
                     follow: true,
                     detail: false,
                     field: 0,
-                    revealed: Vec::new(),
                     scroll: UniformListScrollHandle::new(),
+                    detail_scroll: ScrollHandle::new(),
                 },
             );
             self.rescan_log(*panel, cx);
@@ -440,11 +726,13 @@ impl Workspace {
 
     /// Filters the whole ring for log panel `panel`.
     fn rescan_log(&mut self, panel: u64, cx: &gpui::App) {
+        let names = self.log_accounts();
         let Some(state) = self.log.panels.get_mut(&panel) else {
             return;
         };
         let Some(ring) = log_ring(cx) else {
             state.kept.clear();
+            state.order.clear();
             return;
         };
         let now = now_ms();
@@ -452,11 +740,12 @@ impl Workspace {
         // record stored after the read is the next pass's, never kept twice.
         let shapes = ring.shapes_since(0);
         state.scanned = shapes.last().map_or(0, |shape| shape.seq);
-        state.kept = shapes
+        let kept = shapes
             .iter()
             .filter(|shape| log_filter::keeps(&state.query, shape, now))
             .map(|shape| shape.seq)
             .collect();
+        state.arrange(kept, &ring, &names);
         Self::settle_log_selection(state);
     }
 
@@ -480,12 +769,7 @@ impl Workspace {
         }
         // The detail's cursor is on the new record's first field.
         state.field = 0;
-        if let Some(at) = state
-            .selected
-            .and_then(|seq| state.kept.binary_search(&seq).ok())
-        {
-            state.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
-        }
+        state.show_selected();
     }
 
     /// Reads what the ring stored since each log panel last looked, and
@@ -500,6 +784,7 @@ impl Workspace {
             self.log.ticks = 0;
         }
         let last = ring.last_seq();
+        let names = self.log_accounts();
         let panels: Vec<u64> = self.log.panels.keys().copied().collect();
         let mut changed = false;
         for panel in panels {
@@ -507,13 +792,13 @@ impl Workspace {
                 continue;
             };
             if full {
-                let before = state.kept.clone();
+                let before = state.order.clone();
                 self.rescan_log(panel, cx);
                 changed |= self
                     .log
                     .panels
                     .get(&panel)
-                    .is_some_and(|s| s.kept != before);
+                    .is_some_and(|s| s.order != before);
                 continue;
             }
             if state.scanned == last {
@@ -521,9 +806,10 @@ impl Workspace {
             }
             let now = now_ms();
             let first = ring.first_seq().unwrap_or(0);
-            state.kept.retain(|seq| *seq >= first);
+            let mut kept = state.kept.clone();
+            kept.retain(|seq| *seq >= first);
             let shapes = ring.shapes_since(state.scanned);
-            state.kept.extend(
+            kept.extend(
                 shapes
                     .iter()
                     .filter(|shape| log_filter::keeps(&state.query, shape, now))
@@ -532,8 +818,11 @@ impl Workspace {
             if let Some(shape) = shapes.last() {
                 state.scanned = shape.seq;
             }
-            Self::settle_log_selection(state);
-            changed = true;
+            if kept != state.kept {
+                state.arrange(kept, &ring, &names);
+                Self::settle_log_selection(state);
+                changed = true;
+            }
         }
         if changed {
             self.data_revision += 1;
@@ -553,7 +842,7 @@ impl Workspace {
     }
 
     /// `log::SelectNext`, `SelectPrev` and `SelectFirst`: moves the
-    /// selection among the kept records; selecting the newest follows it.
+    /// selection among the rows; selecting the newest record follows it.
     pub(super) fn step_log(&mut self, by: Option<bool>, cx: &mut Context<'_, Self>) {
         let Some(panel) = self.focused_log(cx) else {
             return;
@@ -561,57 +850,143 @@ impl Workspace {
         let Some(state) = self.log.panels.get_mut(&panel) else {
             return;
         };
-        let len = state.kept.len();
+        let len = state.order.len();
         if len == 0 {
             return;
         }
-        let at = state
-            .selected
-            .and_then(|seq| state.kept.binary_search(&seq).ok());
+        let at = state.selected.and_then(|seq| state.place(seq));
         let to = match (by, at) {
             (None, _) => 0,
             (Some(true), Some(i)) => (i + 1).min(len - 1),
             (Some(false), Some(i)) => i.saturating_sub(1),
             (Some(_), None) => len - 1,
         };
-        state.selected = state.kept.get(to).copied();
-        // A range held open stops the panel following, so a rescan keeps it.
-        state.follow = to + 1 == len && state.anchor.is_none();
-        state.field = 0;
-        state.scroll.scroll_to_item(to, ScrollStrategy::Nearest);
+        let seq = state.order.get(to).copied();
+        self.choose_log(panel, seq, cx);
+    }
+
+    /// Puts log panel `panel`'s selection on the record numbered `seq`. A
+    /// range held open stops the panel following, so a rescan keeps it.
+    fn choose_log(&mut self, panel: u64, seq: Option<u64>, cx: &mut Context<'_, Self>) {
+        if let Some(state) = self.log.panels.get_mut(&panel) {
+            state.selected = seq;
+            state.follow =
+                state.anchor.is_none() && state.by_time() && seq == state.kept.last().copied();
+            state.field = 0;
+            state.show_selected();
+        }
         self.status = None;
         self.data_revision += 1;
         cx.notify();
     }
 
-    /// `log::Select`: selects the record numbered `seq`, where the focused
-    /// log panel keeps it.
+    /// `log::Select`: selects the record numbered `seq` alone, where the
+    /// focused log panel keeps it.
     pub(super) fn select_log(&mut self, seq: u64, cx: &mut Context<'_, Self>) {
+        let Some(panel) = self.log_keeping(seq, cx) else {
+            return;
+        };
+        if let Some(state) = self.log.panels.get_mut(&panel) {
+            state.anchor = None;
+        }
+        self.choose_log(panel, Some(seq), cx);
+    }
+
+    /// `log::SelectTo`: selects the rows from the selected one, or from the
+    /// other end of the range there is, to the record numbered `seq`.
+    pub(super) fn select_log_to(&mut self, seq: u64, cx: &mut Context<'_, Self>) {
+        let Some(panel) = self.log_keeping(seq, cx) else {
+            return;
+        };
+        if let Some(state) = self.log.panels.get_mut(&panel) {
+            state.anchor = state.anchor.or(state.selected).or(Some(seq));
+        }
+        self.choose_log(panel, Some(seq), cx);
+    }
+
+    /// `log::SelectAll`: selects every record the filter keeps.
+    pub(super) fn select_all_log(&mut self, cx: &mut Context<'_, Self>) {
         let Some(panel) = self.focused_log(cx) else {
             return;
         };
-        let Some(state) = self.log.panels.get_mut(&panel) else {
-            return;
-        };
-        let Ok(at) = state.kept.binary_search(&seq) else {
-            self.refuse("Refused: the log panel keeps no such record", cx);
-            return;
-        };
-        state.selected = Some(seq);
-        state.follow = at + 1 == state.kept.len() && state.anchor.is_none();
-        state.field = 0;
-        state.scroll.scroll_to_item(at, ScrollStrategy::Nearest);
+        if let Some(state) = self.log.panels.get_mut(&panel) {
+            state.anchor = state.order.first().copied();
+            state.selected = state.order.last().copied();
+            state.follow = false;
+            state.field = 0;
+        }
         self.status = None;
         self.data_revision += 1;
         cx.notify();
     }
 
-    /// `log::ToggleFollow`: follows the newest record again, or stops
-    /// following it with it selected.
+    /// The focused log panel, where it keeps the record numbered `seq`, or a
+    /// refusal on the status line.
+    fn log_keeping(&mut self, seq: u64, cx: &mut Context<'_, Self>) -> Option<u64> {
+        let panel = self.focused_log(cx)?;
+        let kept = self
+            .log
+            .panels
+            .get(&panel)
+            .is_some_and(|state| state.kept.binary_search(&seq).is_ok());
+        if !kept {
+            self.refuse("Refused: the log panel keeps no such record", cx);
+        }
+        kept.then_some(panel)
+    }
+
+    /// `log::SortBy`, `SortNextColumn` and `ReverseSort`: sorts the table as
+    /// the core says the press does (LO-7). The selection stays on its
+    /// records. Sorted by another column than time, the panel no longer
+    /// follows the newest record.
+    pub(super) fn sort_log(&mut self, press: Press, cx: &mut Context<'_, Self>) {
+        let Some(panel) = self.focused_log(cx) else {
+            return;
+        };
+        let Some(state) = self.log.panels.get(&panel) else {
+            return;
+        };
+        let sort = match press {
+            Press::Column(column) => log_order::sort_after_press(state.sort, column_arg(column)),
+            Press::Next => log_order::next_sort(state.sort),
+            Press::Reverse => log_order::sort_after_press(state.sort, state.sort.column),
+        };
+        self.apply_log_sort(panel, sort, cx);
+        self.status = None;
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Lists log panel `panel`'s rows under `sort`.
+    fn apply_log_sort(&mut self, panel: u64, sort: Sort, cx: &gpui::App) {
+        let names = self.log_accounts();
+        let (Some(state), Some(ring)) = (self.log.panels.get_mut(&panel), log_ring(cx)) else {
+            return;
+        };
+        state.sort = sort;
+        state.follow &= state.by_time();
+        // The rows between a range's ends are others under another order, so
+        // the range goes and its last row stays selected.
+        state.anchor = None;
+        let kept = std::mem::take(&mut state.kept);
+        state.arrange(kept, &ring, &names);
+        if state.selected.is_some() {
+            state.show_selected();
+        } else {
+            state.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        }
+    }
+
+    /// `log::ToggleFollow`: follows the newest record again, sorted by time,
+    /// or stops following it with it selected.
     pub(super) fn toggle_log_follow(&mut self, cx: &mut Context<'_, Self>) {
         let Some(panel) = self.focused_log(cx) else {
             return;
         };
+        let by_time = self.log.panels.get(&panel).is_some_and(LogPanel::by_time);
+        if !by_time {
+            self.apply_log_sort(panel, log_order::first_sort(Column::Time), cx);
+        }
         if let Some(state) = self.log.panels.get_mut(&panel) {
             state.follow = !state.follow;
             if state.follow {
@@ -683,50 +1058,7 @@ impl Workspace {
             } else {
                 state.field.saturating_sub(1)
             };
-        }
-        self.data_revision += 1;
-        cx.notify();
-    }
-
-    /// `log::RevealField`: reveals the values of the field named, or of the
-    /// field under the detail's cursor, in the focused log panel alone, or
-    /// hides them again if they are shown.
-    pub(super) fn reveal_log_field(&mut self, name: Option<String>, cx: &mut Context<'_, Self>) {
-        let Some(panel) = self.focused_log(cx) else {
-            return;
-        };
-        let name = match name {
-            Some(name) if !name.is_empty() => name,
-            _ => {
-                let at = self.log.panels.get(&panel).map_or(0, |s| s.field);
-                if let Some(name) = self.log_field_names(panel, cx).into_iter().nth(at) {
-                    name
-                } else {
-                    self.refuse("Refused: no field to reveal", cx);
-                    return;
-                }
-            }
-        };
-        if let Some(state) = self.log.panels.get_mut(&panel) {
-            if let Some(at) = state.revealed.iter().position(|n| *n == name) {
-                state.revealed.remove(at);
-            } else {
-                state.revealed.push(name);
-            }
-        }
-        self.status = None;
-        self.data_revision += 1;
-        cx.notify();
-    }
-
-    /// `log::HideValues`: hides every revealed value of the focused log
-    /// panel.
-    pub(super) fn hide_log_values(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(panel) = self.focused_log(cx) else {
-            return;
-        };
-        if let Some(state) = self.log.panels.get_mut(&panel) {
-            state.revealed.clear();
+            state.detail_scroll.scroll_to_item(state.field);
         }
         self.data_revision += 1;
         cx.notify();
@@ -793,7 +1125,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         self.edit_log_query(
-            |text| Some(log_filter::with_level(text, level_of(level))),
+            |text| Some(log_filter::with_level(text, level_arg(level))),
             window,
             cx,
         );
@@ -819,63 +1151,54 @@ impl Workspace {
         );
     }
 
-    /// The sequence numbers `log::CopySelected` copies: the range from the
-    /// anchor to the selection, or the selected record.
-    fn log_selection(state: &LogPanel) -> Vec<u64> {
-        let Some(selected) = state.selected else {
-            return Vec::new();
-        };
-        let (low, high) = match state.anchor {
-            Some(anchor) => (anchor.min(selected), anchor.max(selected)),
-            None => (selected, selected),
-        };
-        state
-            .kept
-            .iter()
-            .copied()
-            .filter(|seq| (low..=high).contains(seq))
-            .collect()
-    }
-
-    /// `log::CopySelected` and `log::CopyShown`: copies the selected
-    /// records, or every one the filter keeps, as outline JSON Lines with
-    /// the revealed fields' values; marked as a secret when a value goes
-    /// with them (Q360, D108).
-    pub(super) fn copy_log(&mut self, all: bool, cx: &mut Context<'_, Self>) {
+    /// `log::CopySelected` and `log::CopySelectedRedacted`: copies the
+    /// selected records as JSON Lines, in the table's order. Unredacted they
+    /// go through the secret clipboard, marked, or are refused; redacted
+    /// they are a plain copy (D155).
+    pub(super) fn copy_log(&mut self, redacted: bool, cx: &mut Context<'_, Self>) {
         let Some(panel) = self.focused_log(cx) else {
             return;
         };
         let Some(state) = self.log.panels.get(&panel) else {
             return;
         };
-        let seqs = if all {
-            state.kept.clone()
-        } else {
-            Self::log_selection(state)
-        };
-        let show = state.revealed.clone();
-        let records = log_ring(cx).map_or_default(|r| r.records(&seqs));
-        if records.is_empty() {
+        let write = if redacted { to_json } else { to_json_clear };
+        let lines: Vec<Zeroizing<String>> = log_ring(cx)
+            .map_or_default(|ring| {
+                ring.read(state.selection(), |r| Zeroizing::new(write(r).to_string()))
+            })
+            .into_iter()
+            .flatten()
+            .collect();
+        if lines.is_empty() {
             self.refuse("Refused: no log records to copy", cx);
             return;
         }
-        let (text, valued) = copy_text(&records, &show);
-        let count = records.len();
-        let what = if count == 1 {
-            "1 log record".to_owned()
+        let mut text = Zeroizing::new(String::with_capacity(
+            lines.iter().map(|line| line.len() + 1).sum(),
+        ));
+        for line in &lines {
+            text.push_str(line);
+            text.push('\n');
+        }
+        let records = if lines.len() == 1 {
+            "record"
         } else {
-            format!("{count} log records")
+            "records"
         };
-        self.status = Some(if valued.is_empty() {
-            StatusLine::copied(&what, crate::clipboard::copy(&text, cx))
+        let count = lines.len();
+        self.status = Some(if redacted {
+            StatusLine::copied(
+                &format!("{count} redacted log {records}"),
+                crate::clipboard::copy(&text, cx),
+            )
         } else {
-            let fields = valued.join(", ");
             match secret_clipboard::current(cx).copy(&text) {
                 Ok(_) => StatusLine::from(format!(
-                    "{what} copied, marked sensitive, with the values of {fields}"
+                    "{count} log {records} copied unredacted, marked sensitive"
                 )),
                 Err(e) => StatusLine::failed(format!(
-                    "{what} not copied: {e}; hide the values to copy the outline alone"
+                    "{count} log {records} not copied: {e}; they can be copied redacted"
                 )),
             }
         });
@@ -1060,12 +1383,18 @@ impl Workspace {
     }
 
     /// A log panel's view model: names, levels and sequence numbers, never
-    /// a value, and the revealed fields by name.
+    /// a value.
     pub(super) fn log_model(&self, panel: u64, cx: &gpui::App) -> Option<ModelSnap> {
         let state = self.log.panels.get(&panel)?;
         let ring = log_ring(cx);
-        let newest = state.kept.len().saturating_sub(SNAP_ROWS);
-        let seqs = state.kept.get(newest..).unwrap_or_default();
+        let from = state
+            .selected
+            .and_then(|seq| state.place(seq))
+            .unwrap_or(0)
+            .saturating_sub(SNAP_ROWS / 2)
+            .min(state.order.len().saturating_sub(SNAP_ROWS));
+        let to = (from + SNAP_ROWS).min(state.order.len());
+        let seqs = state.order.get(from..to).unwrap_or_default();
         let rows = ring
             .as_ref()
             .map_or_default(|r| {
@@ -1095,12 +1424,13 @@ impl Workspace {
             selected: state.selected,
             range: state
                 .anchor
-                .zip(state.selected)
-                .map(|(a, s)| (a.min(s), a.max(s))),
+                .and(state.selection().first().copied())
+                .zip(state.selection().last().copied()),
             follow: state.follow,
             detail: state.detail,
             field,
-            revealed: state.revealed.clone(),
+            sort_column: column_name(state.sort.column),
+            descending: state.sort.descending,
             session_filter: cx
                 .try_global::<SettingsGlobal>()
                 .is_some_and(|s| s.0.session_toggle(LOG_FILTER).is_some()),
@@ -1108,32 +1438,35 @@ impl Workspace {
         })
     }
 
-    /// Draws log panel `p`: the query line, the session filter's field
-    /// while open, what is kept and revealed, the rows and the detail.
+    /// Draws log panel `p`: the query line with the buttons, the session
+    /// filter's field while open, the table and the detail.
     pub(super) fn render_log_panel(&self, p: u64, cx: &mut Context<'_, Self>) -> AnyElement {
         let t = &self.tokens;
         let id = format!("kyubi.panel.{}.{p}", ViewKind::Log.name());
         let Some(state) = self.log.panels.get(&p) else {
             return div().into_any_element();
         };
-        let ring = log_ring(cx);
-        let dropped = ring
+        let dropped = log_ring(cx)
             .as_ref()
-            .and_then(crate::logs::LogRing::first_seq)
+            .and_then(LogRing::first_seq)
             .map_or(0, |f| f - 1);
-        let mut summary = format!("{} records kept", state.kept.len());
-        if state.follow {
-            summary.push_str(", following the newest");
+        let mut summary = format!("{} records", state.kept.len());
+        let chosen = state.selection().len();
+        if chosen > 1 {
+            let _infallible = write!(summary, ", {chosen} selected");
         }
-        if !state.revealed.is_empty() {
-            summary.push_str(", values shown: ");
-            summary.push_str(&state.revealed.join(", "));
+        if state.follow {
+            summary.push_str(", following");
+        }
+        if dropped > 0 {
+            let _infallible = write!(summary, ", {dropped} older dropped");
         }
         let field_box = |input: &Entity<InputState>, context: &'static str| {
             div()
                 .key_context(context)
-                .flex_none()
-                .h(px(26.))
+                .flex_1()
+                .min_w(px(120.))
+                .h(scaled(26.))
                 .px(px(8.))
                 .flex()
                 .items_center()
@@ -1143,7 +1476,10 @@ impl Workspace {
                 .text_size(scaled(12.))
                 .child(Input::new(input))
         };
-        let count = state.kept.len();
+        let button = |name: &str, label: &'static str, action: Box<dyn Action>| {
+            self.text_button(p, format!("{id}.{name}"), label, false, action)
+        };
+        let count = state.order.len();
         let rows = uniform_list(
             SharedString::from(format!("log-{p}-rows")),
             count,
@@ -1159,33 +1495,42 @@ impl Workspace {
             .gap_1()
             .min_h_0()
             .overflow_hidden()
-            .child(field_box(&state.filter.input, "LogFilter"))
-            .when_some(state.directives.as_ref(), |d, field| {
-                d.child(field_box(&field.input, "LogSessionFilter"))
-            })
             .child(
                 div()
-                    .id(SharedString::from(format!("log-{p}-summary")))
-                    .role(Role::Paragraph)
-                    .aria_label(summary.clone())
-                    .accessibility_id(format!("{id}.summary"))
-                    .text_sm()
-                    .text_color(t.text_muted)
-                    .child(summary),
+                    .flex_none()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(field_box(&state.filter.input, "LogFilter"))
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("log-{p}-summary")))
+                            .role(Role::Paragraph)
+                            .aria_label(summary.clone())
+                            .accessibility_id(format!("{id}.summary"))
+                            .flex_none()
+                            .text_size(scaled(12.))
+                            .text_color(t.text_muted)
+                            .child(summary),
+                    )
+                    .child(button("copy", "Copy", Box::new(actions::CopySelected)))
+                    .child(button(
+                        "copy_redacted",
+                        "Copy redacted",
+                        Box::new(actions::CopySelectedRedacted),
+                    ))
+                    .child(button("fields", "Fields", Box::new(actions::ToggleDetail))),
             )
-            .when(dropped > 0, |d| {
-                let text = format!("{dropped} older records were dropped");
+            .when_some(state.directives.as_ref(), |d, field| {
                 d.child(
                     div()
-                        .id(SharedString::from(format!("log-{p}-dropped")))
-                        .role(Role::Paragraph)
-                        .aria_label(text.clone())
-                        .accessibility_id(format!("{id}.dropped"))
-                        .text_sm()
-                        .text_color(t.text_muted)
-                        .child(text),
+                        .flex_none()
+                        .flex()
+                        .child(field_box(&field.input, "LogSessionFilter")),
                 )
             })
+            .child(self.log_header(p, state.sort))
             .child(
                 div()
                     .id(SharedString::from(format!("log-{p}-list")))
@@ -1205,41 +1550,91 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The rows of log panel `p` in `range` of its kept records, read from
-    /// the ring now.
+    /// The table's header: a button for each column that sorts by it, with
+    /// an arrow on the one it is sorted by.
+    fn log_header(&self, p: u64, sort: Sort) -> AnyElement {
+        let t = &self.tokens;
+        let cells = COLUMNS.map(|(column, title, width)| {
+            let sorted = sort.column == column;
+            let name = column_name(column);
+            let label = if sorted {
+                format!("{title}, sorted {}", sorted_words(sort))
+            } else {
+                format!("Sort by {name}")
+            };
+            let action = Box::new(actions::SortBy {
+                column: arg_of(column),
+            });
+            cell(width)
+                .id(SharedString::from(format!("log-{p}-column-{name}")))
+                .role(Role::Button)
+                .aria_label(label)
+                .pressable(
+                    format!("kyubi.panel.{}.{p}.column.{name}", ViewKind::Log.name()),
+                    crate::a11y::click_handler(Some(p), action),
+                )
+                .cursor_pointer()
+                .hover(|d| d.text_color(t.text))
+                .when(sorted, |d| d.text_color(t.text))
+                .child(match (sorted, sort.descending) {
+                    (false, _) => title.to_owned(),
+                    (true, false) => format!("{title} \u{2191}"),
+                    (true, true) => format!("{title} \u{2193}"),
+                })
+        });
+        div()
+            .flex_none()
+            .w_full()
+            .px(px(6.))
+            .py(px(2.))
+            .flex()
+            .flex_row()
+            .gap(px(8.))
+            .border_b_1()
+            .border_color(t.divider)
+            .text_size(scaled(12.))
+            .text_color(t.text_muted)
+            .children(cells)
+            .into_any_element()
+    }
+
+    /// The rows of log panel `p` in `range` of the table, read from the ring
+    /// now.
     fn log_rows(&self, p: u64, range: Range<usize>, cx: &gpui::App) -> Vec<AnyElement> {
         let Some(state) = self.log.panels.get(&p) else {
             return Vec::new();
         };
         let seqs = state
-            .kept
-            .get(range.start..range.end.min(state.kept.len()))
+            .order
+            .get(range.start..range.end.min(state.order.len()))
             .unwrap_or_default();
-        let selection = Self::log_selection(state);
+        let chosen = state.chosen();
+        let names = self.log_accounts();
         let texts = log_ring(cx).map_or_else(
             || vec![None; seqs.len()],
-            |r| r.read(seqs, |record| row_text(record, &state.revealed)),
+            |r| r.read(seqs, |record| row_text(record, &names)),
         );
         seqs.iter()
             .zip(texts)
             .enumerate()
             .map(|(i, (seq, text))| {
+                let at = range.start + i;
                 let text = text.unwrap_or_else(RowText::dropped);
-                let chosen = selection.contains(seq);
-                self.log_row(p, *seq, text, range.start + i, state, chosen)
+                let chosen = chosen.is_some_and(|(from, to)| (from..=to).contains(&at));
+                self.log_row(p, *seq, text, at, state.order.len(), chosen)
             })
             .collect()
     }
 
-    /// One record's row. Its accessible label is the outline alone; a
-    /// revealed value is drawn as text with no role or label.
+    /// One record's row. Its accessible label is the outline alone; the
+    /// values and the user ID are drawn as text with no role or label.
     fn log_row(
         &self,
         p: u64,
         seq: u64,
         text: RowText,
         at: usize,
-        state: &LogPanel,
+        of: usize,
         chosen: bool,
     ) -> AnyElement {
         let t = &self.tokens;
@@ -1249,20 +1644,30 @@ impl Workspace {
             _ => t.text_muted,
         };
         let action = Box::new(actions::Select { seq });
+        let click = crate::a11y::click_handler(None, action.boxed_clone());
+        let extend = crate::a11y::click_handler(None, Box::new(actions::SelectTo { seq }));
+        let [time, level, account, event, source, details] =
+            COLUMNS.map(|(_, _, width)| cell(width));
         div()
             .id(SharedString::from(format!("log-{p}-{seq}")))
             .role(Role::ListItem)
             .aria_label(text.label)
             .aria_selected(chosen)
             .aria_position_in_set(at + 1)
-            .aria_size_of_set(state.kept.len())
+            .aria_size_of_set(of)
             .on_a11y_action(
                 gpui::AccessibleAction::Click,
-                crate::a11y::select_handler(Some(p), action.boxed_clone()),
+                crate::a11y::select_handler(Some(p), action),
             )
             .pressable(
                 format!("kyubi.panel.{}.{p}.record.{seq}", ViewKind::Log.name()),
-                crate::a11y::click_handler(None, action),
+                move |event, window, cx| {
+                    if event.modifiers().shift {
+                        extend(event, window, cx);
+                    } else {
+                        click(event, window, cx);
+                    }
+                },
             )
             .cursor_pointer()
             .w_full()
@@ -1270,8 +1675,6 @@ impl Workspace {
             .flex()
             .flex_row()
             .gap(px(8.))
-            .whitespace_nowrap()
-            .overflow_hidden()
             .map(|d| {
                 if chosen {
                     d.bg(t.selection)
@@ -1279,20 +1682,17 @@ impl Workspace {
                     d.hover(|d| d.bg(t.hover))
                 }
             })
-            .child(div().text_color(t.text_muted).child(text.time))
-            .child(div().text_color(level_colour).child(text.level))
-            .children(
-                text.account
-                    .map(|tag| div().text_color(t.accent).child(tag)),
-            )
-            .child(div().text_color(t.text_muted).child(text.target))
-            .child(div().child(text.name))
-            .child(div().text_color(t.text_muted).child(text.fields))
+            .child(time.text_color(t.text_muted).child(text.time))
+            .child(level.text_color(level_colour).child(text.level))
+            .child(account.text_color(t.accent).child(text.account))
+            .child(event.child(text.name))
+            .child(source.text_color(t.text_muted).child(text.target))
+            .child(details.child(text.details))
             .into_any_element()
     }
 
-    /// The selected record's span fields and fields, one per line, by type
-    /// unless revealed, with the cursor's field marked.
+    /// The selected record's span fields and fields, one per line, with the
+    /// cursor's field marked.
     fn render_log_detail(&self, p: u64, cx: &gpui::App) -> AnyElement {
         let t = &self.tokens;
         let id = format!("kyubi.panel.{}.{p}.detail", ViewKind::Log.name());
@@ -1301,9 +1701,7 @@ impl Workspace {
         };
         let detail = state
             .selected
-            .and_then(|seq| {
-                log_ring(cx).map(|r| r.read(&[seq], |r| detail_lines(r, &state.revealed)))
-            })
+            .and_then(|seq| log_ring(cx).map(|r| r.read(&[seq], detail_lines)))
             .and_then(|mut lines| lines.pop().flatten());
         let lines: Vec<AnyElement> = detail.map_or_else(Vec::new, |lines| {
             lines
@@ -1330,8 +1728,9 @@ impl Workspace {
             .aria_label("Fields of the selected record")
             .accessibility_id(id)
             .flex_none()
-            .max_h(px(160.))
+            .max_h(scaled(160.))
             .overflow_y_scroll()
+            .track_scroll(&state.detail_scroll)
             .border_t_1()
             .border_color(t.divider)
             .font_family(MONO)
@@ -1341,18 +1740,28 @@ impl Workspace {
     }
 }
 
+/// An empty cell of a column `width` wide, or of the last one, which takes
+/// what is left. The header and the rows share it, so they line up.
+fn cell(width: f32) -> gpui::Div {
+    let cell = div().truncate();
+    if width > 0. {
+        cell.flex_none().w(scaled(width))
+    } else {
+        cell.flex_1().min_w(px(0.))
+    }
+}
+
 /// What a row shows of a record: its accessible label, which is the
-/// outline alone, and its drawn parts, which show the values of the
-/// revealed fields.
+/// outline alone, and its drawn cells.
 #[derive(Clone)]
 struct RowText {
     time: String,
     level: &'static str,
-    account: Option<String>,
+    account: String,
     target: String,
     name: String,
+    details: String,
     label: String,
-    fields: String,
 }
 
 impl RowText {
@@ -1361,53 +1770,48 @@ impl RowText {
         Self {
             time: String::new(),
             level: "",
-            account: None,
+            account: String::new(),
             target: String::new(),
             name: "(dropped)".to_owned(),
+            details: String::new(),
             label: "A record the log no longer holds".to_owned(),
-            fields: String::new(),
         }
     }
 }
 
-/// A record's row, with `revealed` the fields whose values are shown.
-fn row_text(record: &Record, revealed: &[String]) -> RowText {
+/// A record's row.
+fn row_text(record: &Record, names: &AccountNames) -> RowText {
     let time = labels::log_time(record.time_ms).unwrap_or_default();
-    let account = record.account().map(account_tag);
     let mut label = format!("{time} {} ", record.level);
-    if let Some(tag) = &account {
+    if let Some(acct) = record.account() {
         label.push_str("acct ");
-        label.push_str(tag);
+        label.push_str(&account_tag(acct));
         label.push(' ');
     }
     label.push_str(&record.target);
     label.push(' ');
     label.push_str(&record.name);
-    let mut fields = Vec::new();
     for (name, value) in record.spans.iter().chain(&record.fields) {
         label.push_str(", ");
         label.push_str(name);
         label.push_str(": ");
         label.push_str(value.json_type());
-        if revealed.iter().any(|r| r == name) {
-            fields.push(format!("{name} = {}", value.to_json()));
-        } else {
-            fields.push(format!("{name}: {}", value.json_type()));
-        }
     }
     RowText {
         time,
         level: record.level,
-        account,
+        account: record
+            .account()
+            .map_or_default(|acct| account_text(acct, names)),
         target: record.target.clone(),
         name: record.name.clone(),
+        details: details_shown(record).to_string(),
         label,
-        fields: fields.join("  "),
     }
 }
 
 /// One line of the detail: the field's name, its accessible label (kind,
-/// name and type) and its drawn text (the value, once revealed).
+/// name and type) and its drawn text, with the value.
 struct DetailLine {
     name: String,
     label: String,
@@ -1415,21 +1819,20 @@ struct DetailLine {
 }
 
 /// The detail's lines of a record, span fields first.
-fn detail_lines(record: &Record, revealed: &[String]) -> Vec<DetailLine> {
+fn detail_lines(record: &Record) -> Vec<DetailLine> {
     let spans = record.spans.iter().map(|f| ("span", f));
     let own = record.fields.iter().map(|f| ("field", f));
     spans
         .chain(own)
         .map(|(kind, (name, value))| {
-            let label = format!("{kind} {name}: {}", value.json_type());
-            let text = if revealed.iter().any(|n| n == name) {
-                format!("{kind} {name} = {}", value.to_json())
-            } else {
-                label.clone()
-            };
+            let mut text = format!("{kind} {name} = ");
+            match value {
+                FieldValue::Str(value) => value.draw(&mut text, usize::MAX, false),
+                other => text.push_str(&other.to_json().to_string()),
+            }
             DetailLine {
                 name: name.clone(),
-                label,
+                label: format!("{kind} {name}: {}", value.json_type()),
                 text,
             }
         })
@@ -1446,26 +1849,6 @@ fn field_names(record: &Record) -> Vec<String> {
         .collect()
 }
 
-/// The JSON Lines a copy of `records` holds with `show` revealed, and the
-/// revealed fields whose values went with them, in the order revealed.
-pub(super) fn copy_text(records: &[Record], show: &[String]) -> (String, Vec<String>) {
-    let mut text = String::new();
-    for record in records {
-        text.push_str(&outline(record, show).to_string());
-        text.push('\n');
-    }
-    let valued = show
-        .iter()
-        .filter(|name| {
-            records
-                .iter()
-                .any(|r| carries_value(r, std::slice::from_ref(*name)))
-        })
-        .cloned()
-        .collect();
-    (text, valued)
-}
-
 #[cfg(test)]
 impl LogUi {
     /// The panels this keeps state for, by what it keeps, for the
@@ -1477,11 +1860,15 @@ impl LogUi {
 
 #[cfg(test)]
 mod tests {
-    use super::{detail_lines, row_text};
-    use crate::logs::{ACCOUNT_FIELD, FieldValue, Record};
+    use zeroize::Zeroizing;
 
-    /// A record in an account span with one string and one number field,
-    /// each holding a seeded value.
+    use super::{AccountNames, DETAILS_SHOWN, detail_lines, row_text};
+    use crate::logs::{ACCOUNT_FIELD, FieldValue, LogText, MESSAGE_FIELD, Record};
+
+    const ACCT: &str = "acct-3f2a9c00-0000-4000-8000-000000000000";
+
+    /// A record in an account span with a message, a string kept in both
+    /// forms and a number, each holding a seeded value.
     fn record() -> Record {
         Record {
             seq: 3,
@@ -1489,40 +1876,89 @@ mod tests {
             level: "warn",
             target: "kyubi_net".to_owned(),
             name: "net.retry".to_owned(),
-            spans: vec![(
-                ACCOUNT_FIELD.to_owned(),
-                FieldValue::Str("acct-3f2a9c00-0000-4000-8000-000000000000".to_owned()),
-            )],
+            spans: vec![(ACCOUNT_FIELD.to_owned(), FieldValue::text(ACCT))],
             fields: vec![
                 (
-                    "reason".to_owned(),
-                    FieldValue::Str("seeded-value".to_owned()),
+                    "user".to_owned(),
+                    FieldValue::Str(LogText::with_clear(
+                        "<user::3f9a>",
+                        Zeroizing::new("@seeded:example.org".to_owned()),
+                    )),
                 ),
                 ("tries".to_owned(), FieldValue::Uint(424_242)),
+                (MESSAGE_FIELD.to_owned(), FieldValue::text("line\nbreak")),
             ],
         }
     }
 
-    /// D108: a revealed value is drawn, but neither a row's nor a detail
-    /// line's accessible label holds it, so the accessibility tree does
-    /// not; the account shows as its tag alone.
+    /// D155: a value is drawn in the clear and the account as its user ID,
+    /// but neither a row's nor a detail line's accessible label holds a
+    /// value or a user ID, so the accessibility tree does not (D25).
     #[test]
-    fn a_revealed_value_is_drawn_and_never_labelled() {
-        let revealed = vec!["reason".to_owned(), "tries".to_owned()];
-        let row = row_text(&record(), &revealed);
-        assert!(row.fields.contains("seeded-value") && row.fields.contains("424242"));
-        for label in [&row.label, &row_text(&record(), &[]).label] {
-            assert!(!label.contains("seeded-value") && !label.contains("424242"));
-            assert!(label.contains("acct 3f2a9c00 ") && !label.contains("acct-3f2a"));
-            assert!(label.contains("reason: string") && label.contains("tries: number"));
+    fn a_value_is_drawn_and_never_labelled() {
+        let names = AccountNames::from([(ACCT.to_owned(), "@me:example.org".to_owned())]);
+        let row = row_text(&record(), &names);
+        assert_eq!(
+            row.details,
+            "line break  user=@seeded:example.org  tries=424242"
+        );
+        assert_eq!(row.account, "@me:example.org");
+        assert_eq!(
+            row_text(&record(), &AccountNames::new()).account,
+            "3f2a9c00"
+        );
+        assert!(row.label.contains("acct 3f2a9c00 ") && !row.label.contains("acct-3f2a"));
+        assert!(row.label.contains("user: string") && row.label.contains("tries: number"));
+        let lines = detail_lines(&record());
+        assert_eq!(lines[1].text, "field user = @seeded:example.org");
+        for label in lines.iter().map(|line| &line.label).chain([&row.label]) {
+            for value in ["example.org", "3f9a>", "424242", "break", "acct-3f2a"] {
+                assert!(!label.contains(value), "{label}");
+            }
         }
-        let lines = detail_lines(&record(), &revealed);
-        assert_eq!(lines.len(), 3);
-        for line in &lines {
-            assert!(!line.label.contains("seeded-value") && !line.label.contains("424242"));
-            assert!(!line.label.contains("acct-3f2a"));
-        }
-        assert_eq!(lines[1].text, "field reason = \"seeded-value\"");
-        assert_eq!(lines[0].text, lines[0].label, "acct is not revealed");
+    }
+
+    /// D124, D130: a value that holds an identifier is drawn with every
+    /// character outside printable ASCII escaped, so a look-alike or a
+    /// bidirectional override shows; any other keeps its letters; and no
+    /// value breaks a line of the detail.
+    #[test]
+    fn a_look_alike_and_a_line_feed_are_drawn_escaped() {
+        let mut odd = record();
+        odd.fields = vec![
+            (
+                "room".to_owned(),
+                FieldValue::Str(LogText::with_clear(
+                    "<alias::3f9a>",
+                    Zeroizing::new("#r\u{43e}om\u{202e}:example.org".to_owned()),
+                )),
+            ),
+            (
+                "error".to_owned(),
+                FieldValue::text("pas trouv\u{e9}\nfield room = ok"),
+            ),
+        ];
+        let lines = detail_lines(&odd);
+        assert_eq!(lines[1].text, "field room = #rU+043EomU+202E:example.org");
+        assert_eq!(
+            lines[2].text,
+            "field error = pas trouv\u{e9}U+000Afield room = ok"
+        );
+        assert_eq!(
+            row_text(&odd, &AccountNames::new()).details,
+            "room=#rU+043EomU+202E:example.org  error=pas trouv\u{e9} field room = ok"
+        );
+    }
+
+    /// A row draws a long value cut, whatever its characters take.
+    #[test]
+    fn a_long_value_is_cut_in_its_row() {
+        let mut long = record();
+        long.fields = vec![(
+            MESSAGE_FIELD.to_owned(),
+            FieldValue::text("\u{e9}".repeat(2 * DETAILS_SHOWN)),
+        )];
+        let row = row_text(&long, &AccountNames::new());
+        assert_eq!(row.details.chars().count(), DETAILS_SHOWN);
     }
 }
