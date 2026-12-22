@@ -1189,6 +1189,10 @@ impl Workspace {
         below.extend(self.render_row_thread(p, r));
         below.extend(self.render_reactions(p, r));
         self.row_frame(frame, below)
+            .when(
+                selected,
+                gpui::StatefulInteractiveElement::aria_active_descendant,
+            )
             .on_hover(Self::pointed_at(p, r.key, PointedAt::Row, cx))
             .map(|d| {
                 let pointed = self.timeline_ui.get(&p).and_then(|u| u.pointed.message());
@@ -1474,7 +1478,7 @@ impl Workspace {
             .id(SharedString::from(format!("{id}-{key}")))
             .role(role)
             .aria_label(label)
-            .keys_on(selected)
+            .aria_selected(selected)
             .when_some(at, |d, (at, of)| {
                 d.aria_position_in_set(at + 1).aria_size_of_set(of)
             })

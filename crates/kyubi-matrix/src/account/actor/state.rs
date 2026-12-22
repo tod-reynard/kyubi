@@ -29,8 +29,7 @@ use kyubi_core::account_state::{
     BridgeReport, SyncReport, after_bridge, after_server_check, after_stop, after_sync,
     after_sync_response, after_unknown_token, at_restore, at_start, sync_phase,
 };
-use kyubi_core::gate::{SyncPhase, refresh_due};
-use kyubi_core::poll::sync_returned;
+use kyubi_core::gate::refresh_due;
 use matrix_sdk::HttpError;
 use matrix_sdk_ui::sync_service::{Error as SyncError, State as SyncState};
 use matrix_sdk_ui::{encryption_sync_service, room_list_service};
@@ -116,8 +115,6 @@ pub struct Stepped {
     /// Whether the step asks for the server facts to be read again
     /// (GT-13).
     pub refresh_facts: bool,
-    /// Whether sync came back after it was offline (PL-26).
-    pub returned: bool,
     /// Whether the receiver of the account's events is still there.
     pub heard: bool,
 }
@@ -167,12 +164,6 @@ impl StateCell {
         *self.state.lock().unwrap()
     }
 
-    /// The state as the core's rules about a return of sync read it.
-    #[must_use]
-    pub fn phase(&self) -> SyncPhase {
-        sync_phase(self.get())
-    }
-
     /// The sync service reported its state.
     pub fn sync_reported(&self, report: SyncReport) -> Stepped {
         self.step(|current| after_sync(current, report))
@@ -189,7 +180,6 @@ impl StateCell {
             return Stepped {
                 next,
                 refresh_facts: false,
-                returned: false,
                 heard: !self.events.is_closed(),
             };
         }
@@ -199,7 +189,6 @@ impl StateCell {
         Stepped {
             next,
             refresh_facts: refresh_due(sync_phase(last), sync_phase(next)),
-            returned: sync_returned(sync_phase(last), sync_phase(next)),
             heard,
         }
     }
@@ -243,7 +232,6 @@ impl StateCell {
         Stepped {
             next,
             refresh_facts: refresh_due(sync_phase(last), sync_phase(next)),
-            returned: sync_returned(sync_phase(last), sync_phase(next)),
             heard,
         }
     }

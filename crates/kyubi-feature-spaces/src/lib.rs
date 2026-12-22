@@ -171,8 +171,6 @@ actions!(
         Expand,
         /// Stop showing the selected subspace's rooms in place, or, on a room shown in place, its parent's.
         Collapse,
-        /// Also make the space the home space of the room to add, or not.
-        ToggleHomeSpace,
     ]
 );
 
@@ -189,10 +187,9 @@ const WHILE_JOINING: &str = "SpaceBrowser && confirming";
 const WHILE_PREVIEWING: &str = "SpaceBrowser && previewing";
 const WHILE_LEAVING: &str = "SpaceBrowser && leaving";
 const WHILE_EDITING: &str = "SpaceBrowser && editing";
-const WHILE_CHOOSING_HOME: &str = "SpaceBrowser && home";
 
 /// Every action with its palette entry and the request it hands the host.
-const ACTIONS: [(PaletteEntry, HostRequest); 24] = [
+const ACTIONS: [(PaletteEntry, HostRequest); 23] = [
     (
         palette(
             "Open space browser",
@@ -340,7 +337,7 @@ const ACTIONS: [(PaletteEntry, HostRequest); 24] = [
     (
         palette(
             "Confirm space change",
-            "Choose the room to add, add it, or remove the selected room",
+            "Choose the room to add, or remove the selected room",
             WHILE_EDITING,
         ),
         HostRequest::ConfirmSpaceEdit,
@@ -368,14 +365,6 @@ const ACTIONS: [(PaletteEntry, HostRequest); 24] = [
             IN_BROWSER,
         ),
         HostRequest::CollapseSpaceChild,
-    ),
-    (
-        palette(
-            "Toggle home space",
-            "Also make this space the home space of the room you add, or not",
-            WHILE_CHOOSING_HOME,
-        ),
-        HostRequest::ToggleHomeSpace,
     ),
 ];
 
@@ -414,7 +403,6 @@ const CONFIRMING: &str = "SpaceBrowser && confirming && !Input";
 const PREVIEWING: &str = "SpaceBrowser && previewing && !Input";
 const LEAVING: &str = "SpaceBrowser && leaving && !Input";
 const EDITING: &str = "SpaceBrowser && editing && !Input";
-const CHOOSING_HOME: &str = "SpaceBrowser && home && !Input";
 
 /// The default bindings (ui-and-keyboard.md, `SpaceBrowser`). They load
 /// after the core's, so in a browser, whose panel is also `Navigation`,
@@ -424,7 +412,7 @@ const CHOOSING_HOME: &str = "SpaceBrowser && home && !Input";
 /// `j` and `k` move through the rooms it lists. `space o b` is bound for
 /// the whole workspace, but acts only on a navigator or a browser, where
 /// the handler is.
-static BINDINGS: [KeyBindingSpec; 34] = [
+static BINDINGS: [KeyBindingSpec; 33] = [
     bind(WORKSPACE, "space o b", "spaces::OpenBrowser"),
     bind(BROWSER, "j", "spaces::SelectNext"),
     bind(BROWSER, "down", "spaces::SelectNext"),
@@ -458,7 +446,6 @@ static BINDINGS: [KeyBindingSpec; 34] = [
     bind(EDITING, "escape", "spaces::CancelEdit"),
     bind(BROWSER, "right", "spaces::Expand"),
     bind(BROWSER, "left", "spaces::Collapse"),
-    bind(CHOOSING_HOME, "x", "spaces::ToggleHomeSpace"),
 ];
 
 const fn bind(
@@ -515,7 +502,6 @@ impl FeatureModule for Spaces {
         register::<CancelEdit>(reg, 20);
         register::<Expand>(reg, 21);
         register::<Collapse>(reg, 22);
-        register::<ToggleHomeSpace>(reg, 23);
     }
 
     fn keybindings(&self) -> &'static [KeyBindingSpec] {

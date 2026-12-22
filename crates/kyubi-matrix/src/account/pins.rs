@@ -14,9 +14,10 @@
 //! the room's pinned list from the homeserver (`Room::load_pinned_events`)
 //! and send the new `m.room.pinned_events` state event when it changed;
 //! the room's info is not read, since its list may be older than the
-//! homeserver's. The list a pin or an unpin sends is the core's `pin_edit`
-//! (PN-1 to PN-3), over the list's entries and the event numbered for the
-//! call; an unpin takes out every entry of the event (D380). Whether the user may send that
+//! homeserver's. The list a pin sends is the core's `pin_edit` (PN-1,
+//! PN-2), over the list's entries and the event numbered for the call. An
+//! unpin removes the event's first entry as `Room::unpin_event` would, in
+//! the shell until the owner answers Q316. Whether the user may send that
 //! state event is the core's GT-6, asked through the pins module's room
 //! predicate before the UI offers the actions; the homeserver checks it
 //! again. The list is a
@@ -389,8 +390,12 @@ impl Pins {
             .await
             .map_err(|e| PinError::Request(Box::new(e)))?
             .unwrap_or_default();
-        let edit = if pin { PinEdit::Pin } else { PinEdit::Unpin };
-        let Some(pinned) = edited_list(&pinned, &event, edit)? else {
+        let sent = if pin {
+            pinned_list(&pinned, &event)?
+        } else {
+            unpinned_list(pinned, &event)
+        };
+        let Some(pinned) = sent else {
             return Ok(PinChange::Unchanged);
         };
         sdk_room
@@ -453,18 +458,17 @@ pub fn locate_reply() -> (
     oneshot::channel()
 }
 
-/// The list a pin or an unpin of `event` sends, as the core's `pin_edit`
-/// decides it (PN-1 to PN-3), or `None` when nothing is sent. `pinned` is the list read
+/// The list a pin of `event` sends, as the core's `pin_edit` decides it
+/// (PN-1, PN-2), or `None` when nothing is sent. `pinned` is the list read
 /// from the homeserver. Its entries and the event are numbered for the one
 /// call, two of them the same number exactly when they are the same event
 /// ID, and the answer's numbers are turned back into their event IDs in
-/// the answer's order. The answer holds only numbers given here (PN-2, PN-3); a
+/// the answer's order. The answer holds only numbers given here (PN-2); a
 /// number that names no event ID is refused with
 /// [`PinError::Unnumbered`] and sends nothing.
-fn edited_list(
+fn pinned_list(
     pinned: &[OwnedEventId],
     event: &OwnedEventId,
-    edit: PinEdit,
 ) -> Result<Option<Vec<OwnedEventId>>, PinError> {
     // `ids[n]` is the event ID numbered `n`.
     let mut ids: Vec<OwnedEventId> = Vec::new();
@@ -480,7 +484,7 @@ fn edited_list(
     };
     let listed: Vec<u64> = pinned.iter().map(&mut number).collect();
     let event = number(event);
-    let Some(sent) = pin_edit(&listed, event, edit) else {
+    let Some(sent) = pin_edit(&listed, event, PinEdit::Pin) else {
         return Ok(None);
     };
     sent.iter()
@@ -488,6 +492,20 @@ fn edited_list(
         .collect::<Option<Vec<_>>>()
         .map(Some)
         .ok_or(PinError::Unnumbered)
+}
+
+/// The list an unpin of `event` sends, or `None` when the list read from
+/// the homeserver, `pinned`, does not hold it, which sends nothing. As
+/// `Room::unpin_event` changes it (matrix-sdk 0.20.0): the event's first
+/// entry is removed. The core's `pin_edit` has the same rule (PN-3), but
+/// its call for an unpin waits on the owner's answer to Q316 (whether an
+/// unpin of an event listed twice removes every entry), so the shell keeps
+/// this rule until then (TODO.md, "Pinned events: the rest of the
+/// module").
+fn unpinned_list(mut pinned: Vec<OwnedEventId>, event: &OwnedEventId) -> Option<Vec<OwnedEventId>> {
+    let at = pinned.iter().position(|e| e == event)?;
+    pinned.remove(at);
+    Some(pinned)
 }
 
 /// The event item of `timeline` whose row key is `row`.

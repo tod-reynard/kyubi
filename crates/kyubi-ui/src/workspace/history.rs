@@ -135,7 +135,9 @@ impl Workspace {
             PanelKind::Thread(account, room, key) => {
                 (account, thread(ThreadCommand::Open { room, thread: key }))
             }
-            PanelKind::ThreadList(account, room) => return self.ask_thread_list(account, room),
+            PanelKind::ThreadList(account, room) => {
+                (account, thread(ThreadCommand::OpenList { room }))
+            }
             _ => return,
         };
         if let Some(model) = self.accounts.get(account) {

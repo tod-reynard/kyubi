@@ -5031,22 +5031,6 @@ impl fmt::Debug for crate::announce::SendRow {
     }
 }
 
-// When an account lost its Tor connection (AN-11).
-impl fmt::Debug for crate::announce::TorWatch {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TorWatch").finish_non_exhaustive()
-    }
-}
-
-impl fmt::Debug for crate::announce::TorStepped {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TorStepped")
-            .field("watch", &self.watch)
-            .field("lost", &self.lost)
-            .finish()
-    }
-}
-
 debug_variants!(crate::pins::PinEdit { Pin, Unpin });
 
 impl fmt::Debug for crate::room_tree::TreeRoom {
@@ -5881,87 +5865,6 @@ impl fmt::Debug for crate::quiet::Outlook {
             Self::Off(push) => f.debug_tuple("Off").field(push).finish(),
             Self::Unknown => f.write_str("Unknown"),
         }
-    }
-}
-
-// How far an add got and what it undoes (AA-1 to AA-3): names and flags, which
-// hold nothing of the account.
-impl fmt::Debug for crate::add_account::Reached {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Nothing => "Nothing",
-            Self::Stores => "Stores",
-            Self::Sent => "Sent",
-            Self::Accepted => "Accepted",
-            Self::Recorded => "Recorded",
-            Self::Published => "Published",
-        })
-    }
-}
-
-impl fmt::Debug for crate::add_account::Undo {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Undo")
-            .field("sign_out", &self.sign_out)
-            .field("remove_entry", &self.remove_entry)
-            .field("delete_stores", &self.delete_stores)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::add_account::Left {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Nothing => "Nothing",
-            Self::Unknown => "Unknown",
-            Self::Device => "Device",
-            Self::Kept => "Kept",
-        })
-    }
-}
-
-// A place in a list, and no user ID (AA-6).
-impl fmt::Debug for crate::add_account::HeldAs {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::At(place) => f.debug_tuple("At").field(place).finish(),
-            Self::NotHeld => f.write_str("NotHeld"),
-            Self::CannotTell => f.write_str("CannotTell"),
-        }
-    }
-}
-
-impl fmt::Debug for crate::add_account::PageStep {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Open => f.write_str("Open"),
-            Self::AskFirst => f.write_str("AskFirst"),
-            Self::ShowOnly { new_identity } => f
-                .debug_struct("ShowOnly")
-                .field("new_identity", new_identity)
-                .finish(),
-            Self::Refuse => f.write_str("Refuse"),
-        }
-    }
-}
-
-impl fmt::Debug for crate::add_account::HopWarnings {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("HopWarnings")
-            .field("resolves_name", &self.resolves_name)
-            .field("clear_hop", &self.clear_hop)
-            .finish()
-    }
-}
-
-impl fmt::Debug for crate::add_account::BrowserMethod {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Sso => "Sso",
-            Self::OAuth => "OAuth",
-            Self::AskOAuth => "AskOAuth",
-            Self::Nothing => "Nothing",
-        })
     }
 }
 

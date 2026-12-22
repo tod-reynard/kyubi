@@ -117,7 +117,7 @@ pub mod actions {
 /// in its panel.
 pub(super) const LINK_WAITS: &str = "Refused: a question waits for an answer in this panel";
 
-/// A question a panel asks before it acts on a link, with the link
+/// A question a timeline panel asks before it acts on a link, with the link
 /// it shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum LinkAsk {
@@ -295,12 +295,11 @@ impl Workspace {
         }
     }
 
-    /// Puts `ask` before the user in panel `panel`, which shows the
-    /// message the link is in, unless a question already waits there.
+    /// Puts `ask` before the user in timeline panel `panel`, unless a
+    /// question already waits there.
     pub(super) fn ask_link(&mut self, panel: u64, ask: LinkAsk, cx: &mut Context<'_, Self>) {
-        let sends = self.thread_send_confirming(panel);
         let ui = self.timeline_ui.entry(panel).or_default();
-        if sends || ui.link.is_some() || ui.confirm.is_some() || ui.send_confirm.is_some() {
+        if ui.link.is_some() || ui.confirm.is_some() || ui.send_confirm.is_some() {
             self.status = Some(LINK_WAITS.into());
         } else {
             ui.link = Some(ask);
@@ -310,11 +309,13 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The focused panel's question, taken from it, with the panel's
-    /// account.
+    /// The focused timeline panel's question, taken from it, with the
+    /// panel's account.
     fn take_link(&mut self) -> Option<(u64, usize, LinkAsk)> {
         let panel = self.layout.focused_panel();
-        let account = self.message_panel(panel)?.account;
+        let PanelKind::Timeline(account, _) = self.panel_kind(panel) else {
+            return None;
+        };
         let ask = self.timeline_ui.get_mut(&panel.raw())?.link.take()?;
         Some((panel.raw(), account, ask))
     }
@@ -444,14 +445,15 @@ impl Workspace {
         self.status = Some(StatusLine::copied("Link", clipboard::copy(href, cx)));
     }
 
-    /// Whether panel `panel` waits for an answer to a link's question.
+    /// Whether timeline panel `panel` waits for an answer to a link's
+    /// question.
     pub(super) fn link_asking(&self, panel: u64) -> bool {
         self.timeline_ui
             .get(&panel)
             .is_some_and(|ui| ui.link.is_some())
     }
 
-    /// Panel `panel`'s question, as snapshots show it.
+    /// Timeline panel `panel`'s question, as snapshots show it.
     pub(super) fn link_snap(&self, panel: u64) -> Option<LinkAskSnap> {
         let ask = self.timeline_ui.get(&panel)?.link.as_ref()?;
         Some(LinkAskSnap {
@@ -461,7 +463,7 @@ impl Workspace {
         })
     }
 
-    /// Panel `p`'s question, while one waits: an `AlertDialog`
+    /// Timeline panel `p`'s question, while one waits: an `AlertDialog`
     /// labelled with the question, the full link as text with no role or
     /// label, and the keys that answer it.
     pub(super) fn render_link_ask(&self, p: u64) -> Option<AnyElement> {
@@ -473,7 +475,7 @@ impl Workspace {
                 .id(SharedString::from(format!("link-ask-{p}")))
                 .role(Role::AlertDialog)
                 .aria_label(text.clone())
-                .accessibility_id(format!("kyubi.panel.{}.{p}.link", self.message_view(p)))
+                .accessibility_id(format!("kyubi.panel.timeline.{p}.link"))
                 .border_1()
                 .border_color(t.divider)
                 .p_1()

@@ -36,9 +36,7 @@
 //!    the entry listed;
 //! 7. a key that opens a new-tab panel's choice opens the entry the last
 //!    frame showed selected;
-//! 8. the log filter the settings claim is the one running;
-//! 9. the frame keeps the accessibility contract
-//!    ([`contract_tests::frame_holds`]), a screen reader being connected.
+//! 8. the log filter the settings claim is the one running.
 //!
 //! At the end, a save of the workspace, restored and saved again, gives
 //! the same file.
@@ -75,7 +73,7 @@ use proptest_state_machine::{ReferenceStateMachine, StateMachineTest, prop_state
 
 use super::drag_tests::entry;
 use super::view_tests::{message_row, model};
-use super::{PanelKind, Workspace, contract_tests};
+use super::{PanelKind, Workspace};
 use crate::clipboard::{Clipboard, ClipboardError, ClipboardGlobal, Copied};
 use crate::logs::{FieldValue, FilterReload, FilterReloadGlobal, LogRing, LogRingGlobal, Record};
 use crate::paint;
@@ -524,7 +522,6 @@ impl Running {
             (workspace, handle)
         };
         let mut cx = VisualTestContext::from_window(handle, &app_cx);
-        cx.simulate_accessibility_activation();
         workspace.update(&mut cx, |ws, cx| {
             for order in 0..2 {
                 let handle: Arc<dyn AccountHandle> = Arc::new(Quiet {
@@ -893,11 +890,6 @@ impl Running {
         }
         if let Err(e) = self.claims() {
             self.fail(&format!("claims: {e}"));
-        }
-        let holds =
-            |window: &mut gpui::Window, _: &mut gpui::App| contract_tests::frame_holds(window);
-        if let Err(e) = self.cx.update(holds) {
-            self.fail(&format!("accessibility: {e}"));
         }
     }
 

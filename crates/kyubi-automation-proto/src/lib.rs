@@ -655,9 +655,6 @@ pub enum PanelModel {
         /// waits for it.
         #[serde(default)]
         send_as: Option<SendAsSnapshot>,
-        /// The question a link asks before it opens, while it waits.
-        #[serde(default)]
-        link: Option<Box<LinkAskSnapshot>>,
     },
     /// A members view of (account, room): the members of one membership,
     /// in the core's order under the filter.
@@ -718,9 +715,6 @@ pub enum PanelModel {
         /// the focused event's.
         #[serde(default)]
         selected: Option<String>,
-        /// The question a link asks before it opens, while it waits.
-        #[serde(default)]
-        link: Option<Box<LinkAskSnapshot>>,
     },
     /// A room's thread list, seen through one account.
     ThreadList {
@@ -999,43 +993,13 @@ pub struct AddAccountSnapshot {
     pub homeserver_chars: Option<usize>,
     /// Whether the password field holds anything.
     pub password: bool,
-    /// How the account will connect: `direct`, `tor`, `tor_external` or
-    /// `proxy`.
-    pub connection: String,
-    /// The connections it may have.
-    pub connections: Vec<String>,
-    /// How many characters the address it connects through holds; `null`
-    /// while that field is hidden.
-    pub endpoint_chars: Option<usize>,
-    /// What the form warns of about that address: `resolves_name` (the
-    /// system resolver learns it) and `clear_hop` (the way there is not
-    /// encrypted).
-    pub warnings: Vec<String>,
-    /// `here` when an account here is the user typed, `unknown` when that
-    /// cannot be told.
-    pub signed_in: Option<String>,
     /// Whether the login is out.
     pub sending: bool,
-    /// Whether the user has stopped it.
-    pub stopping: bool,
-    /// What may be done with the server's login page, while the login waits
-    /// for the browser: `open`, `ask_first` (the browser misses the proxy),
-    /// `show_only` (copy the link) or `refuse`.
-    pub page: Option<String>,
-    /// Whether the address pasted last was no answer to this login.
-    pub not_an_answer: bool,
-    /// Why the last try added no account: `empty`, `username`, `server`,
-    /// `endpoint`, `address`, `proxy_address`, `not_allowed`, `tor_down`,
-    /// `no_server`, `not_through` (nothing answered through the proxy or
-    /// the own Tor), `no_sliding_sync`, `tor_required`, `credentials`,
-    /// `too_many_tries`, `no_password_login`, `no_browser_login`,
-    /// `needs_oauth` (the question waits), `browser_refused`,
-    /// `answer_refused`, `closed`, `login`, `no_answer`, `other_user`,
-    /// `not_kept` or `local`.
+    /// Why the last try added no account: `empty`, `username`, `address`,
+    /// `not_allowed`, `no_server`, `no_sliding_sync`, `tor_required`,
+    /// `credentials`, `too_many_tries`, `no_password_login`, `closed`,
+    /// `login`, `unclear`, `other_user`, `signed_in` or `local`.
     pub problem: Option<String>,
-    /// What the last try left on the server: `device`, or `unknown` when it
-    /// may have.
-    pub left: Option<String>,
 }
 
 /// The page of a room the account is not in, without who invited it or
@@ -1209,9 +1173,6 @@ pub struct SpaceEditSnapshot {
     pub offered: Vec<String>,
     /// Whether the room picker is open for it.
     pub picking: bool,
-    /// Whether the box that makes the space the home space of the room to
-    /// add is ticked; none while it is not shown.
-    pub home: Option<bool>,
 }
 
 /// A space browser's leave question.
@@ -1422,8 +1383,8 @@ pub struct RowSnapshot {
     /// thread panel.
     #[serde(default)]
     pub thread: Option<RowThreadSnapshot>,
-    /// What its panel draws of its HTML body, in a timeline, thread or
-    /// event panel.
+    /// What a timeline panel draws of its HTML body; none in the other
+    /// panels.
     #[serde(default)]
     pub rich: Option<RichSnapshot>,
     /// How many people have read up to it, as its panel draws them at

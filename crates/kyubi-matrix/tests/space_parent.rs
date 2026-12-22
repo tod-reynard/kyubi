@@ -10,12 +10,13 @@
 //! open-questions.md, D81 and features-and-mscs.md's "Spaces" and "Creators
 //! have unlimited power (MSC4289)".
 //!
-//! Since 2026-12-22 (D381) also against two readings of Q285: an add that
-//! asks for a parent it may not send is refused whole (1), and a child room
-//! that gives no level for `m.space.parent`, which the actor reports as the
-//! highest level, offers nothing to an account below it (3). The actor's
-//! part (an add sends one state event, or two with the option) is in
-//! `space_edits.rs`.
+//! Left out, as readings of Q285 still open: a child room that gives no
+//! level for `m.space.parent` (Q285 (3), which level the actor passes), and
+//! whether an add that asks for a parent it may not send is refused whole
+//! or sent as `m.space.child` alone (Q285 (1)); for that case the test
+//! checks only that no permit names the parent. The actor's part (an add
+//! sends one state event, or two with the option) waits until the actor
+//! sends the events itself, which is held on Q285.
 
 use std::iter::successors;
 
@@ -122,16 +123,6 @@ fn table() -> Vec<(&'static str, Option<EditorFacts>, bool)> {
             }),
             false,
         ),
-        // A room that gives no level for the event asks for the highest
-        // (Q285 (3)), which no number of the power levels passes.
-        (
-            "no level for the event",
-            Some(EditorFacts {
-                required: i64::MAX,
-                ..report(ME, true, 100)
-            }),
-            false,
-        ),
     ]
 }
 
@@ -200,17 +191,17 @@ fn rl22_the_permit_names_the_parent_only_when_asked_and_allowed() {
                     assert!(permit.parent(), "{case}: the parent asked and allowed");
                     issued += 1;
                 }
-                // Asked where the account may not send it: the add is
-                // refused whole, for that reason (Q285 (1)).
+                // Asked where the account may not send it: whether the add
+                // is refused whole is Q285 (1). No permit names the parent.
                 ParentAsk::Canonical => {
                     assert!(
-                        matches!(r, Err(AddRefusal::Parent)),
-                        "{case}: a parent the account may not send: {r:?}"
+                        !matches!(&r, Ok(permit) if permit.parent()),
+                        "{case}: a parent the account may not send"
                     );
                 }
             }
         }
     }
     // Every report with the option unticked, and the four that offer it.
-    assert_eq!(issued, 12 + 4);
+    assert_eq!(issued, 11 + 4);
 }

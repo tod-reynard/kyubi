@@ -142,7 +142,6 @@ fn every_action_and_binding_is_in_the_spaces_namespace() {
             "spaces::CancelEdit",
             "spaces::Expand",
             "spaces::Collapse",
-            "spaces::ToggleHomeSpace",
         ]
     );
     let mut seen = Vec::new();

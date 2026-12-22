@@ -31,7 +31,6 @@ use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::actions;
-use crate::live_region;
 use crate::scroll::scrolled;
 use crate::snapshot::{ModelSnap, NewTabEntrySnap};
 use crate::theme::scaled;
@@ -368,7 +367,6 @@ impl Workspace {
         }
         let selected = self.selected(p, &offers);
         let workspace = cx.entity().downgrade();
-        let mut spoken = None;
         let rows: Vec<AnyElement> = offers
             .iter()
             .enumerate()
@@ -397,9 +395,6 @@ impl Workspace {
                         None,
                     ),
                 };
-                if is_selected {
-                    spoken = Some(label.clone());
-                }
                 div()
                     .id(SharedString::from(format!("new-tab-{p}-{item}")))
                     .role(Role::ListBoxOption)
@@ -449,14 +444,6 @@ impl Workspace {
                     .into_any_element()
             })
             .collect();
-        // The keys stay in the field, so what they chose is spoken here.
-        let chosen = live_region::selection(
-            "kyubi.panel.new_tab.selection",
-            spoken.as_deref(),
-            selected.unwrap_or_default(),
-            count,
-        )
-        .map(|region| region.typing_in(ui.input.read(cx).focus_handle(cx)));
         let empty = rows.is_empty().then(|| {
             div()
                 .id(SharedString::from(format!("new-tab-{p}-empty")))
@@ -510,7 +497,6 @@ impl Workspace {
                 )
                 .follow(selected),
             )
-            .children(chosen)
             .into_any_element()
     }
 }

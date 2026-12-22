@@ -211,7 +211,6 @@ impl Account {
             facts_timer: None,
             own_users: None,
             restart_bounds: None,
-            tor: None,
         };
         let (handle, events) = actor::start_with(acct, client, writer, options)
             .await

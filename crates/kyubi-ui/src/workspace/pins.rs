@@ -45,7 +45,6 @@ use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, TimelineRow};
 use super::row_actions::Act;
 use super::{PanelKind, Workspace, move_in};
 use crate::a11y::Pressable as _;
-use crate::live_region;
 use crate::snapshot::{PinnedEntrySnap, PinnedSnap};
 use crate::theme::scaled;
 
@@ -124,15 +123,6 @@ impl PinsUi {
     fn rows(&self, account: usize, room: RoomKey) -> &[TimelineRow] {
         self.lists.get(&(account, room)).map_or(&[], Vec::as_slice)
     }
-}
-
-/// A pinned entry's label: who wrote it, and what it shows.
-fn entry_label(row: &TimelineRow) -> String {
-    format!(
-        "{}, {}",
-        crate::accounts::sender_label(row),
-        entry_text(row)
-    )
 }
 
 /// What a pinned row shows, as one line.
@@ -476,7 +466,7 @@ impl Workspace {
                 div()
                     .id(SharedString::from(format!("pinned-{p}-{}", r.key.0)))
                     .role(Role::ListItem)
-                    .aria_label(entry_label(r))
+                    .aria_label(format!("{}, {text}", crate::accounts::sender_label(r)))
                     .aria_selected(selected)
                     .aria_position_in_set(at + 1)
                     .aria_size_of_set(count)
@@ -501,19 +491,6 @@ impl Workspace {
             })
             .collect();
         let label = format!("Pinned events in {room_name}");
-        // The panel's focus stays on the messages while `]` and `[` go
-        // through this list, so what they chose is spoken instead.
-        let chosen = rows.iter().position(|r| shown.selected == Some(r.key));
-        let chosen = chosen.filter(|_| self.layout.focused_panel().raw() == p);
-        let chosen = chosen.and_then(|at| Some((at, entry_label(rows.get(at)?))));
-        let chosen = chosen.and_then(|(at, name)| {
-            live_region::selection(
-                "kyubi.panel.timeline.pinned.selection",
-                Some(&name),
-                at,
-                count,
-            )
-        });
         Some(
             div()
                 .id(SharedString::from(format!("pinned-{p}")))
@@ -532,7 +509,6 @@ impl Workspace {
                     format!("Pinned ({count}) · ] / [: select · g p: go to · space p u: unpin")
                 }))
                 .children(entries)
-                .children(chosen)
                 .into_any_element(),
         )
     }

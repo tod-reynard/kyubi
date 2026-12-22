@@ -34,11 +34,11 @@ use kyubi_matrix::account::downloads::{
 use kyubi_matrix::account::rows::{FileKind, RoomKey, RowFile, RowKey, TimelineRow};
 use tokio::sync::oneshot;
 
-use super::Workspace;
 use super::key_tip::Words;
 use super::previews::in_words;
 use super::rich_rows::actions::OpenLink;
 use super::status::StatusLine;
+use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
 use crate::theme::{RADIUS_CONTROL, scaled};
@@ -240,23 +240,53 @@ impl Workspace {
         &self,
         panel: PanelId,
     ) -> Option<(usize, RoomKey, &Vector<TimelineRow>)> {
-        let at = self.message_panel(panel)?;
-        Some((at.account, at.room, self.rows_of(at)?))
+        match self.panel_kind(panel) {
+            PanelKind::Timeline(account, room) => {
+                let rows = self.accounts.get(account)?.timelines.get(&room)?;
+                Some((account, room, rows))
+            }
+            PanelKind::Thread(account, room, thread) => {
+                let rows = self.threads.rows(account, room, thread)?;
+                Some((account, room, rows))
+            }
+            PanelKind::Event(account, room, focus) => {
+                Some((account, room, self.focused.rows(focus)?))
+            }
+            _ => None,
+        }
     }
 
     /// The message `row` names in the panel `panel` names, or the selected
-    /// one in the focused panel ([`Self::message_row`]).
+    /// one in the focused panel.
     fn find_message(
         &self,
         panel: Option<u64>,
         row: Option<u64>,
     ) -> Result<(PanelId, usize, RoomKey, &TimelineRow), &'static str> {
-        let found = self.message_row(panel, row)?;
-        let panel = self
-            .panel_numbered(found.at.panel)
-            .ok_or("Refused: no such panel")?;
-        let row = self.row_at(found).ok_or("Refused: no such message")?;
-        Ok((panel, found.at.account, found.at.room, row))
+        let panel = match panel {
+            Some(raw) => self.panel_numbered(raw).ok_or("Refused: no such panel")?,
+            None => self.layout.focused_panel(),
+        };
+        let (account, room, rows) = self
+            .message_rows(panel)
+            .ok_or("Refused: the panel shows no messages")?;
+        let key = match row {
+            Some(row) => Some(RowKey(row)),
+            None => match self.panel_kind(panel) {
+                PanelKind::Thread(..) => self.threads.selected_row(panel.raw()),
+                PanelKind::Event(_, _, focus) => self.focused.chosen(focus),
+                _ => self
+                    .timeline_ui
+                    .get(&panel.raw())
+                    .and_then(|ui| ui.selected),
+            },
+        }
+        .ok_or("Refused: no message selected")?;
+        let row = rows
+            .iter()
+            .find(|r| r.key == key)
+            .ok_or("Refused: no such message")?;
+        Ok((panel, account, room, row))
     }
 
     /// What `media::Open` does with the selected message.

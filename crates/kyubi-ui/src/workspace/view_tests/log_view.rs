@@ -735,31 +735,3 @@ fn the_session_filter_is_set_refused_and_reset(cx: &mut TestAppContext) {
     assert_eq!(*reloads.reloaded.borrow(), ["warn,kyubi=debug", "info"]);
     assert!(!model(&workspace, cx).1.session_filter);
 }
-
-/// A click on a line of the selected record's fields puts the cursor there,
-/// as `l` and `h` move it (B343), and a place without a field changes
-/// nothing.
-#[gpui::test]
-fn a_field_is_selected_by_its_place(cx: &mut TestAppContext) {
-    let (workspace, cx, _, _) = logging(cx);
-    cx.dispatch_action(Select { seq: 3 });
-    cx.dispatch_action(log::ToggleDetail);
-    cx.run_until_parked();
-    let field = |cx: &mut VisualTestContext| {
-        cx.update(|_, cx| {
-            let ws = workspace.read(cx);
-            let panel = ws.layout.focused_panel().raw();
-            ws.log.field_of(panel)
-        })
-    };
-    assert_eq!(field(cx), Some(0));
-    cx.dispatch_action(log::SelectField { field: 1 });
-    cx.run_until_parked();
-    assert_eq!(field(cx), Some(1));
-    cx.dispatch_action(log::SelectField { field: 1_000 });
-    cx.run_until_parked();
-    assert_eq!(field(cx), Some(1));
-    cx.dispatch_action(log::PrevField);
-    cx.run_until_parked();
-    assert_eq!(field(cx), Some(0));
-}

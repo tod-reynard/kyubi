@@ -13,9 +13,7 @@
 
 use eyeball_im::Vector;
 use kyubi_core::layout::AcctRef;
-use kyubi_core::room_list::{
-    EditorFacts, ParentAsk, space_add_permit, space_edit_permit, space_editors,
-};
+use kyubi_core::room_list::{EditorFacts, space_edit_permit, space_editors};
 use kyubi_core::space::{BrowserContext, browse_as, hierarchy_permit};
 use kyubi_e2e_peer::Peer;
 use kyubi_matrix::account::actor::{AccountHandle as _, Command};
@@ -257,10 +255,16 @@ async fn editor(kyubi: &Kyubi, space: &SpaceRef, account: u32) -> EditorFacts {
         .facts(AcctRef::new(account))
 }
 
-/// Sends an edit of `space`'s children, with its permit, through kyubi's
+/// Sends an edit of `space`'s children under `permit` through kyubi's
 /// actor.
-async fn edit_child(kyubi: &Kyubi, space: &SpaceRef, child: &SpaceRef, edit: SpaceEdit) {
-    try_edit_child(kyubi, space, child, edit)
+async fn edit_child(
+    kyubi: &Kyubi,
+    permit: kyubi_core::room_list::SpaceEditPermit,
+    space: &SpaceRef,
+    child: &SpaceRef,
+    edit: SpaceEdit,
+) {
+    try_edit_child(kyubi, permit, space, child, edit)
         .await
         .expect("the edit is made");
 }
@@ -268,6 +272,7 @@ async fn edit_child(kyubi: &Kyubi, space: &SpaceRef, child: &SpaceRef, edit: Spa
 /// Sends an edit as [`edit_child`] does and returns the actor's answer.
 async fn try_edit_child(
     kyubi: &Kyubi,
+    permit: kyubi_core::room_list::SpaceEditPermit,
     space: &SpaceRef,
     child: &SpaceRef,
     edit: SpaceEdit,
@@ -276,6 +281,7 @@ async fn try_edit_child(
     kyubi
         .handle
         .command(Command::EditSpaceChild {
+            permit,
             space: space.clone(),
             child: child.clone(),
             edit,
@@ -313,7 +319,7 @@ async fn via(peer: &Peer, space: &OwnedRoomId, child: &OwnedRoomId) -> Option<Ve
 }
 
 /// T1a, `spaces::AddChild` and `spaces::RemoveChild` without the view
-/// (D63, RL-7, RL-15, RL-22): peer-a makes a space and a room, invites kyubi-a to
+/// (D63, RL-7, RL-15): peer-a makes a space and a room, invites kyubi-a to
 /// both and gives it the level `m.space.child` needs in the space. kyubi-a
 /// joins them; its actor reports, from local state, an editor the core
 /// offers; the core's permit for it adds the room to the space and then,
@@ -405,16 +411,8 @@ async fn a_space_child_is_added_and_removed_through_the_permitted_account() {
     }
     let candidates = [facts];
     assert_eq!(space_editors(&candidates), [0], "kyubi-a is offered");
-    let permit = space_add_permit(
-        1,
-        &candidates,
-        AcctRef::new(1),
-        2,
-        None,
-        ParentAsk::ChildOnly,
-    )
-    .expect("kyubi-a's permit");
-    edit_child(&a, &space, &child, SpaceEdit::Add(permit)).await;
+    let permit = space_edit_permit(1, &candidates, AcctRef::new(1)).expect("kyubi-a's permit");
+    edit_child(&a, permit, &space, &child, SpaceEdit::Add).await;
     let mut seen = None;
     for _ in 0..100 {
         seen = via(&peer, &space_id, &child_id).await;
@@ -434,7 +432,7 @@ async fn a_space_child_is_added_and_removed_through_the_permitted_account() {
     let mut removal = Err(SpaceEditError::NotAChild);
     for _ in 0..100 {
         let permit = space_edit_permit(1, &candidates, AcctRef::new(1)).expect("kyubi-a's permit");
-        removal = try_edit_child(&a, &space, &child, SpaceEdit::Remove(permit)).await;
+        removal = try_edit_child(&a, permit, &space, &child, SpaceEdit::Remove).await;
         if !matches!(removal, Err(SpaceEditError::NotAChild)) {
             break;
         }

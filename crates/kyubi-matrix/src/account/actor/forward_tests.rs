@@ -14,7 +14,7 @@ use eyeball_im::VectorDiff;
 use matrix_sdk_ui::timeline::TimelineItem;
 use tokio::sync::mpsc;
 
-use super::{Forward, StateCell};
+use super::Forward;
 use crate::account::ReceiveFrom;
 use crate::account::polls::Polls;
 use crate::account::readers::ReadBy;
@@ -45,11 +45,7 @@ async fn the_room_timeline_reports_its_rows_again_when_asked() {
     let keys = Keys::default();
     let (events, _rows) = mpsc::unbounded_channel();
     let threads = Threads::new(fixture.client.clone(), keys.clone(), events.clone(), key);
-    let polls = Polls::new(
-        fixture.client.clone(),
-        keys.clone(),
-        StateCell::starting(events.clone()),
-    );
+    let polls = Polls::new(fixture.client.clone(), keys.clone());
     let room = keys.room(fixture.room.room_id());
     let forward = Forward {
         room,

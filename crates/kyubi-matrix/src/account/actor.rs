@@ -41,7 +41,7 @@ use matrix_sdk::ruma::events::room::message::{
 use matrix_sdk::ruma::events::space::child::SyncSpaceChildEvent;
 use matrix_sdk::ruma::presence::PresenceState;
 use matrix_sdk::ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
-use matrix_sdk::{Client, Room, RoomState};
+use matrix_sdk::{AuthSession, Client, Room, RoomState};
 use matrix_sdk_ui::room_list_service::filters::{BoxedFilterFn, new_filter_non_left};
 use matrix_sdk_ui::room_list_service::{RoomListItem, RoomListLoadingState};
 use matrix_sdk_ui::spaces::{SpaceFilter, SpaceService};
@@ -94,19 +94,16 @@ use super::spaces::{
     SpaceRef, SpaceTarget,
 };
 use super::threads::{self, Roots, ThreadCommand, ThreadEvent, Threads, next_generic};
-use super::tor_service::AccountTor;
 use super::typing::Typists;
 use crate::key_pool::{self, KeyPool, Seat};
 use crate::log_events;
 use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
 
-mod bridge;
 #[cfg(test)]
 mod forward_tests;
 mod gate;
 mod restart;
 mod session;
-mod space_lists;
 mod state;
 
 use gate::GateInputs;
@@ -114,7 +111,6 @@ pub use gate::{FactsTimer, SERVER_FACTS_PERIOD};
 pub use kyubi_core::sync_restart::RestartBounds;
 use restart::{Restart, SyncSignal};
 use session::SessionTask;
-use space_lists::SpaceLists;
 pub use state::{AccountState, StateCell, Stepped, state_name};
 
 /// A command from the UI.
@@ -596,23 +592,16 @@ pub enum Command {
         /// Answered with the report.
         done: oneshot::Sender<EditorLocal>,
     },
-    /// What this account knows of a room it may add to a space, for making
-    /// that space the room's canonical parent (RL-21), from local state
-    /// alone.
-    SpaceParentEditor {
-        /// The room.
-        child: SpaceRef,
-        /// Answered with the report.
-        done: oneshot::Sender<EditorLocal>,
-    },
     /// Add a child to a space, or remove one, through this account, under
-    /// the core's permit (RL-15, RL-22), taken by value.
+    /// the core's permit (RL-15), taken by value.
     EditSpaceChild {
+        /// The core's permit, for this account.
+        permit: kyubi_core::room_list::SpaceEditPermit,
         /// The space.
         space: SpaceRef,
         /// The child.
         child: SpaceRef,
-        /// Add or remove, with the core's permit for this account.
+        /// Add or remove.
         edit: SpaceEdit,
         /// Answered when made, or with why not.
         done: oneshot::Sender<Result<(), SpaceEditError>>,
@@ -693,7 +682,7 @@ pub enum Command {
 }
 
 /// What an actor is started with beside its client.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Options {
     /// The key pool the account takes part in (D46); none for an account
     /// outside any pool.
@@ -722,11 +711,6 @@ pub struct Options {
     /// after an error (D107); none, and the core's
     /// `kyubi_core::sync_restart::RESTART_BOUNDS`. Only a test passes others.
     pub restart_bounds: Option<RestartBounds>,
-    /// For a `tor` account: its slots and gate, which its client was built
-    /// with. The actor holds them for as long as it runs, reports the gate
-    /// to the account's state (AS-11), and lets go of them before it
-    /// answers a [`Command::Stop`].
-    pub tor: Option<AccountTor>,
 }
 
 /// How a [`Command::Paginate`] ended.
@@ -1164,21 +1148,6 @@ pub struct Pending {
     /// Commands taken out of the channel while the actor waited to start,
     /// served first once it runs.
     held: Vec<Command>,
-    /// The answer to the [`Command::Stop`] that ended the wait, given when
-    /// this is dropped: what the caller made for the start goes before it.
-    stopped: StopAnswer,
-}
-
-/// Answers a [`Command::Stop`] when it is dropped.
-#[derive(Default)]
-struct StopAnswer(Option<oneshot::Sender<()>>);
-
-impl Drop for StopAnswer {
-    fn drop(&mut self) {
-        if let Some(done) = self.0.take() {
-            let _answered = done.send(());
-        }
-    }
 }
 
 impl std::fmt::Debug for Pending {
@@ -1195,9 +1164,8 @@ impl std::fmt::Debug for Pending {
 pub enum Waited {
     /// The wait ended; the actor may start.
     Done,
-    /// A [`Command::Stop`] came first, as a removal sends it: the actor
-    /// never starts, and the stop is answered when the [`Pending`] is
-    /// dropped.
+    /// A [`Command::Stop`] came first, as a removal sends it: it was
+    /// answered, and the actor never starts.
     Stopped,
 }
 
@@ -1210,10 +1178,8 @@ impl Pending {
 
     /// Waits for `until` while holding the commands that arrive. A
     /// [`Command::Stop`] ends the wait at once: the state steps as at the
-    /// actor's shutdown, and every held command is dropped, which answers
-    /// its sender as a gone actor would. The stop itself is answered when
-    /// this [`Pending`] is dropped, so the caller drops what it made for
-    /// the account before it.
+    /// actor's shutdown, the stop is answered, and every held command is
+    /// dropped, which answers its sender as a gone actor would.
     pub async fn hold<F: Future>(
         &mut self,
         state: &StateCell,
@@ -1229,7 +1195,7 @@ impl Pending {
                     Some(Command::Stop { done }) => {
                         let _stepped = state.stopped();
                         self.held.clear();
-                        self.stopped = StopAnswer(Some(done));
+                        let _answered = done.send(());
                         return (Waited::Stopped, None);
                     }
                     Some(command) => self.held.push(command),
@@ -1259,7 +1225,6 @@ pub fn prepare(acct: AcctId) -> (ActorHandle, Pending, mpsc::UnboundedReceiver<A
         commands: commands_rx,
         busy,
         held: Vec::new(),
-        stopped: StopAnswer::default(),
     };
     (handle, pending, events_rx)
 }
@@ -1284,7 +1249,6 @@ pub async fn start_prepared(
         commands: waiting,
         busy,
         held,
-        stopped: _,
     } = pending;
     // The held commands go first, then the channel's, in the order sent.
     let commands_rx = if held.is_empty() {
@@ -1348,13 +1312,12 @@ pub async fn start_prepared(
     let mut tasks: Vec<JoinHandle<()>> = Vec::new();
     // Sync state. A return to running after an error or going offline asks
     // the actor to read the server facts again (features-and-mscs.md, When
-    // the gate is re-evaluated), and one after going offline to ask again
-    // for the polls whose back-fill failed (PL-26). Each report then goes to the command loop,
+    // the gate is re-evaluated). Each report then goes to the command loop,
     // which asks the core whether and when the service starts again (D107,
     // `restart`).
     let mut states = sync.state();
     let sync_state = state.clone();
-    let (recovered, recovered_rx) = mpsc::unbounded_channel::<Stepped>();
+    let (recovered, recovered_rx) = mpsc::unbounded_channel();
     let (signals, signals_rx) = mpsc::unbounded_channel();
     let sync_recovered = recovered.clone();
     let sync_signals = signals.clone();
@@ -1365,8 +1328,8 @@ pub async fn start_prepared(
                 // the facts again, are the core's (AS-5, GT-13).
                 let report = state::report_of(&reported);
                 let stepped = sync_state.sync_reported(report);
-                if stepped.refresh_facts || stepped.returned {
-                    let _asked = sync_recovered.send(stepped);
+                if stepped.refresh_facts {
+                    let _asked = sync_recovered.send(());
                 }
                 if !stepped.heard || sync_signals.send(SyncSignal::Report(report)).is_err() {
                     break;
@@ -1387,8 +1350,8 @@ pub async fn start_prepared(
                 let list = notify::list_state(&reported);
                 if kyubi_core::sync_restart::responded(list) {
                     let stepped = list_state_cell.responded();
-                    if stepped.refresh_facts || stepped.returned {
-                        let _asked = recovered.send(stepped);
+                    if stepped.refresh_facts {
+                        let _asked = recovered.send(());
                     }
                     if !stepped.heard {
                         break;
@@ -1513,8 +1476,8 @@ pub async fn start_prepared(
         move || {
             let (client, sessions) = (session_client.clone(), Arc::clone(&sessions));
             async move {
-                if let Some(session) = super::login::stored_session(&client) {
-                    sessions.write(session).await;
+                if let Some(AuthSession::Matrix(session)) = client.session() {
+                    sessions.write(StoredSession::Matrix(session)).await;
                 }
             }
         },
@@ -1622,7 +1585,7 @@ pub async fn start_prepared(
         tasks.extend(key_pool::spawn(&seat, seat_tasks, acct, &client, &keys));
         seat
     });
-    let polls = Polls::new(client.clone(), keys.clone(), state.clone());
+    let polls = Polls::new(client.clone(), keys.clone());
     let threads = Threads::new(
         client.clone(),
         keys.clone(),
@@ -1709,7 +1672,6 @@ pub async fn start_prepared(
             own_users: options.own_users.clone(),
             finds: super::saved::Finds::default(),
             list_loaded,
-            bridge: bridge::Bridge::new(options.tor),
         })
         .instrument(span),
     );
@@ -1807,8 +1769,6 @@ struct Actor {
     finds: super::saved::Finds,
     /// Told once, when the room list is complete for this run.
     list_loaded: mpsc::UnboundedReceiver<()>,
-    /// The account's connect gate, for a `tor` account.
-    bridge: bridge::Bridge,
 }
 
 /// The user a request permit names, as the SDK's calls take it: the bytes
@@ -1836,10 +1796,10 @@ async fn browse_tabs(
     let (stream, controller) = list.entries_with_dynamic_adapters(WHOLE_LIST);
     let mut stream = std::pin::pin!(stream);
     let (initial, filter_stream) = spaces.subscribe_to_space_filters().await;
-    let mut lists = SpaceLists::new(initial);
+    let mut filters = initial;
     let mut filter_stream = std::pin::pin!(filter_stream);
     let mut tab = Tab::Outside;
-    controller.set_filter(tab_filter(tab, lists.whole(), &keys));
+    controller.set_filter(tab_filter(tab, &filters, &keys));
     // A space's child events order its rooms (D175). The SDK's filters hold
     // a space's rooms by room ID and do not change with that order, so the
     // events are followed themselves. Only the last one waits here, which
@@ -1868,14 +1828,14 @@ async fn browse_tabs(
             choice = choices.recv() => {
                 let Some(choice) = choice else { break };
                 tab = choice;
-                controller.set_filter(tab_filter(tab, lists.whole(), &keys));
+                controller.set_filter(tab_filter(tab, &filters, &keys));
             }
             changed = filter_stream.next() => {
                 let Some(changed) = changed else { break };
-                if !lists.take(changed) {
-                    continue;
+                for diff in changed {
+                    diff.apply(&mut filters);
                 }
-                controller.set_filter(tab_filter(tab, lists.whole(), &keys));
+                controller.set_filter(tab_filter(tab, &filters, &keys));
                 children = space_children(&client, &spaces, &keys).await;
                 if events.send(AccountEvent::SpaceChildren(children.clone())).is_err() {
                     break;
@@ -1954,13 +1914,8 @@ async fn serve(mut actor: Actor) {
                 }
                 continue;
             }
-            Some(stepped) = actor.gate.recovered.recv() => {
-                if stepped.returned {
-                    actor.polls.returned();
-                }
-                if stepped.refresh_facts {
-                    actor.refresh_server_facts().await;
-                }
+            Some(()) = actor.gate.recovered.recv() => {
+                actor.refresh_server_facts().await;
                 continue;
             }
             Some(()) = actor.list_loaded.recv() => {
@@ -1980,10 +1935,6 @@ async fn serve(mut actor: Actor) {
             () = restart::due(&mut actor.restart.timer) => {
                 actor.restart.timer = None;
                 actor.restart_if_due().await;
-                continue;
-            }
-            open = actor.bridge.changed() => {
-                actor.bridge_changed(open).await;
                 continue;
             }
             command = actor.commands.recv() => command,
@@ -2383,17 +2334,17 @@ async fn serve(mut actor: Actor) {
             Command::SpaceEditor { space, done } => {
                 let _answered = done.send(space_edits::editor(&actor.client, &space).await);
             }
-            Command::SpaceParentEditor { child, done } => {
-                let _answered = done.send(space_edits::parent_editor(&actor.client, &child).await);
-            }
             Command::EditSpaceChild {
+                permit,
                 space,
                 child,
                 edit,
                 done,
             } => {
                 let _busy = actor.busy.raise();
-                let result = space_edits::edit(&actor.client, &space, &child, edit).await;
+                let result =
+                    space_edits::edit(&actor.client, &actor.spaces, permit, &space, &child, edit)
+                        .await;
                 let _answered = done.send(result);
             }
             Command::Polls(command) => {
@@ -2560,9 +2511,7 @@ async fn serve(mut actor: Actor) {
             }
             Command::SignOut { done } => {
                 let _busy = actor.busy.raise();
-                let ok = tokio::time::timeout(SIGN_OUT_LIMIT, actor.client.logout())
-                    .await
-                    .is_ok_and(|answer| answer.is_ok());
+                let ok = actor.client.logout().await.is_ok();
                 tracing::info!(name: log_events::ACCOUNT_SIGNED_OUT, ok);
                 let _answered = done.send(ok);
             }
@@ -2632,11 +2581,6 @@ async fn serve(mut actor: Actor) {
 /// viewport is the performance plan's item 6
 /// (performance-and-responsiveness.md).
 const WHOLE_LIST: usize = usize::MAX;
-
-/// How long the server may take over a sign-out: an OAuth server is asked
-/// without the SDK's own limits, and the actor serves nothing else
-/// meanwhile.
-const SIGN_OUT_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// How long [`stop_sync`] waits before it asks the room list's sync loop
 /// to stop again.

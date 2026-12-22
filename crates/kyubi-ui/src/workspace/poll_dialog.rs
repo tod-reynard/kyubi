@@ -281,8 +281,6 @@ impl Workspace {
                 .id(SharedString::from(format!("poll-draft-{p}-{at}")))
                 .role(Role::ListItem)
                 .aria_label(SharedString::from(format!("Answer {}: {answer}", at + 1)))
-                .aria_position_in_set(at + 1)
-                .aria_size_of_set(draft.answers.len())
                 .accessibility_id(format!("kyubi.panel.timeline.{p}.poll.answer_{at}"))
                 .child(crate::emoji::text(format!("{}. {answer}", at + 1)))
         });

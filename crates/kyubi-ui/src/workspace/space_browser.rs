@@ -65,7 +65,6 @@ use kyubi_matrix::account::spaces::{
 };
 
 use super::space_edit::EditUi;
-use super::timeline_view::click_all;
 use super::{PanelKind, Workspace, move_in};
 use crate::a11y::Pressable as _;
 use crate::accounts::{Reader, Text};
@@ -74,9 +73,6 @@ use crate::scroll::scrolled;
 use crate::snapshot::{LeaveRoomSnap, ModelSnap, SpaceEntrySnap, SpaceLeaveSnap, SpacePreviewSnap};
 use crate::theme::scaled;
 use crate::views::ViewKind;
-
-/// What the box says that writes the room's `m.space.parent` (D81).
-const HOME_SPACE: &str = "Also make this space the room's home space";
 
 /// The ID of the module whose resolution enables the view.
 const MODULE: &str = "spaces";
@@ -451,17 +447,12 @@ impl BrowserUi {
 
     /// The panel's key context: `confirming` while a join waits,
     /// `previewing` while a summary shows, `leaving` while the leave
-    /// question waits, and `editing` while an edit does, with `home` while
-    /// it asks about the room's home space.
+    /// question waits.
     pub(super) fn key_context(&self) -> &'static str {
         if self.leave.is_some() {
             "Navigation SpaceBrowser leaving"
-        } else if let Some(edit) = &self.edit {
-            if edit.home().is_some() {
-                "Navigation SpaceBrowser editing home"
-            } else {
-                "Navigation SpaceBrowser editing"
-            }
+        } else if self.edit.is_some() {
+            "Navigation SpaceBrowser editing"
         } else if self.confirm.is_some() {
             "Navigation SpaceBrowser confirming"
         } else if self.preview.is_some() {
@@ -625,7 +616,6 @@ impl Workspace {
                 | HostRequest::AddSpaceChild
                 | HostRequest::RemoveSpaceChild
                 | HostRequest::NextSpaceEditor
-                | HostRequest::ToggleHomeSpace
                 | HostRequest::ConfirmSpaceEdit
                 | HostRequest::CancelSpaceEdit
                 | HostRequest::ExpandSpaceChild
@@ -751,7 +741,6 @@ impl Workspace {
             (HostRequest::AddSpaceChild, Some(context)) => self.browser_edit(context, true, cx),
             (HostRequest::RemoveSpaceChild, Some(context)) => self.browser_edit(context, false, cx),
             (HostRequest::NextSpaceEditor, Some(context)) => self.browser_next_editor(context, cx),
-            (HostRequest::ToggleHomeSpace, Some(context)) => self.browser_toggle_home(context, cx),
             (HostRequest::ConfirmSpaceEdit, Some(context)) => {
                 self.browser_confirm_edit(context, window, cx)
             }
@@ -1700,17 +1689,16 @@ impl Workspace {
         context: u64,
         cx: &mut Context<'_, Self>,
     ) -> Result<(), HostError> {
-        let Some((account, rooms)) =
-            self.browsers
-                .get_mut(&context)
-                .and_then(|ui| match ui.leave.take() {
-                    Some(leave) if !leave.loading => Some((ui.account, leave.to_leave())),
-                    waiting => {
-                        ui.leave = waiting;
-                        None
-                    }
-                })
-        else {
+        let Some((account, space, rooms)) = self.browsers.get_mut(&context).and_then(|ui| match ui
+            .leave
+            .take()
+        {
+            Some(leave) if !leave.loading => Some((ui.account, ui.room, leave.to_leave())),
+            waiting => {
+                ui.leave = waiting;
+                None
+            }
+        }) else {
             self.refuse("Refused: no leave question is ready", cx);
             return Err(HostError::NothingSelected);
         };
@@ -1734,6 +1722,9 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let outcome = answer.await;
             let _updated = this.update(cx, |this, cx| {
+                if matches!(outcome, Ok(Ok(()))) {
+                    this.leave_nav_tab(account, space);
+                }
                 match outcome {
                     Ok(Ok(())) if count == 0 => this.notice = Some("Left the space".into()),
                     Ok(Ok(())) => {
@@ -1753,6 +1744,30 @@ impl Workspace {
         })
         .detach();
         Ok(())
+    }
+
+    /// After account `account` left `space`: if the navigator browses that
+    /// space's tab, it browses the first tab, the pinned one, as the left
+    /// space's tab goes (the core's `First` move, NV-3). Done here rather
+    /// than when the tabs change, since the SDK replaces the list of
+    /// spaces as a clear and an append, which a batch may split.
+    fn leave_nav_tab(&mut self, account: usize, space: Option<RoomKey>) {
+        let Some(space) = space else {
+            return;
+        };
+        if self.nav.account != account || self.nav.tab != Tab::Space(space) {
+            return;
+        }
+        let tabs = self.nav_tabs();
+        let Some(tab) = move_in(None, tabs.len(), Step::First).and_then(|i| tabs.get(i).copied())
+        else {
+            return;
+        };
+        if let Some(model) = self.accounts.get(account) {
+            let _sent = model.handle.command(Command::BrowseTab { tab });
+        }
+        self.nav.tab = tab;
+        self.set_nav_selection(0);
     }
 
     /// `spaces::CancelLeave`: drops the leave question here and on the
@@ -1999,46 +2014,6 @@ impl Workspace {
         })
     }
 
-    /// The box that makes the browser's space the home space of the room to
-    /// add, ticked or not (`spaces::ToggleHomeSpace`).
-    fn home_box(&self, p: u64, on: bool) -> AnyElement {
-        let t = &self.tokens;
-        let id = format!("kyubi.panel.space_browser.{p}.edit.home");
-        let mark = div()
-            .flex_none()
-            .size(scaled(14.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(scaled(3.))
-            .border_1()
-            .border_color(if on { t.accent } else { t.border })
-            .when(on, |d| {
-                d.child(div().size(scaled(8.)).rounded(scaled(1.5)).bg(t.accent))
-            });
-        div()
-            .id(SharedString::from(id.clone()))
-            .role(Role::CheckBox)
-            .aria_label(HOME_SPACE)
-            .aria_toggled(on.into())
-            .debug_selector(|| id.clone())
-            .pressable(id, move |event, window, cx| {
-                // The module's action, which this crate knows by name.
-                if let Ok(toggle) = cx.build_action("spaces::ToggleHomeSpace", None) {
-                    click_all(p, vec![toggle])(event, window, cx);
-                }
-            })
-            .cursor_pointer()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(scaled(8.))
-            .child(mark)
-            .child(HOME_SPACE)
-            .child(div().text_color(t.text_muted).child("x"))
-            .into_any_element()
-    }
-
     /// Draws a space browser: a header that names the space and the
     /// account it is browsed as, the children, the join question while it
     /// waits, and where paging stands.
@@ -2099,7 +2074,6 @@ impl Workspace {
             .and_then(crate::accounts::AccountModel::drawn_id)
             .map(str::to_owned);
         let count = rows.len();
-        let asking = leave.is_some();
         let entries: Vec<AnyElement> = rows
             .iter()
             .enumerate()
@@ -2164,11 +2138,7 @@ impl Workspace {
                     // A row shown in place adds the number its
                     // expansion pages under, which does not move when
                     // rows above it change.
-                    // The keys move the leave question's choice while it waits.
-                    .when(
-                        selected && !asking,
-                        StatefulInteractiveElement::aria_active_descendant,
-                    )
+                    .when(selected, StatefulInteractiveElement::aria_active_descendant)
                     .selectable(
                         match list {
                             None => format!("kyubi.panel.space_browser.{p}.entry.{k}"),
@@ -2282,7 +2252,7 @@ impl Workspace {
                         } else {
                             Toggled::False
                         })
-                        .keys_on(selected)
+                        .aria_selected(selected)
                         .aria_position_in_set(i + 1)
                         .aria_size_of_set(size)
                         .selectable(
@@ -2351,7 +2321,6 @@ impl Workspace {
                             .as_slice(),
                         &format!("sbedit-{p}-text"),
                     ))
-                    .children(e.home().map(|on| self.home_box(p, on)))
             });
         let footer = match paging {
             "more" => "m  load more",

@@ -132,11 +132,8 @@ pub enum HostRequest {
     /// Offer the next account the core lets edit the space
     /// (`spaces::NextEditor`).
     NextSpaceEditor,
-    /// Also make the browser's space the home space of the room to add, or
-    /// not (`spaces::ToggleHomeSpace`).
-    ToggleHomeSpace,
-    /// Go on with the edit: choose the room to add, add it, or remove the
-    /// child (`spaces::ConfirmEdit`).
+    /// Go on with the edit: choose the room to add, or remove the child
+    /// (`spaces::ConfirmEdit`).
     ConfirmSpaceEdit,
     /// Do not edit the space (`spaces::CancelEdit`).
     CancelSpaceEdit,

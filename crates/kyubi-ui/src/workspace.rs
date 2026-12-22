@@ -32,7 +32,7 @@ use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_core::timeline_list::Move;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::{AccountState, Command, Tab};
-use kyubi_matrix::account::manager::PasswordLogin;
+use kyubi_matrix::account::manager::{AddFailure, PasswordLogin};
 use kyubi_matrix::account::rows::{RoomKey, RowContent, RowKey, RowPool, SendState};
 
 use crate::a11y::Pressable as _;
@@ -58,7 +58,6 @@ use crate::which_key::WhichKey;
 
 mod account_manager;
 mod add_account;
-mod add_account_view;
 pub use add_account::AddSnap;
 #[cfg(test)]
 mod add_account_tests;
@@ -83,7 +82,6 @@ mod drag_tests;
 #[cfg(test)]
 mod drift_tests;
 mod focused;
-mod focused_row;
 #[cfg(test)]
 mod golden_tests;
 #[cfg(test)]
@@ -105,7 +103,7 @@ pub use membership::{InvitationSnap, LeavingSnap};
 #[cfg(test)]
 mod invite_tests;
 pub(crate) mod key_tip;
-pub(crate) mod labels;
+mod labels;
 pub(crate) mod layouts;
 #[cfg(test)]
 mod layouts_tests;
@@ -179,8 +177,6 @@ mod trust_mark;
 mod typing;
 mod verification;
 pub use verification::{FlowSnap, VerificationSnap};
-#[cfg(test)]
-mod contract_tests;
 #[cfg(test)]
 mod verification_tests;
 mod view_place;
@@ -800,11 +796,10 @@ impl Workspace {
     }
 
     /// The idle signal's inputs: how many operations the UI waits on are in
-    /// flight (logins here, but for one that waits for the user in the
-    /// browser, and each actor's sends and timeline opens), and
+    /// flight (logins here, and each actor's sends and timeline opens), and
     /// the data revision, which every account event bumps.
     pub fn busy_and_data_revision(&self) -> (usize, u64) {
-        let busy = self.pending_logins.saturating_sub(self.adding.waiting())
+        let busy = self.pending_logins
             + self.pending_recoveries
             + self.verification.pending()
             + self.members.pending()
@@ -863,22 +858,93 @@ impl Workspace {
         .detach();
     }
 
-    /// `account_manager::AddPassword`: a password login of a `direct`
-    /// account of this window's profile, with no form to tell.
-    fn log_in_with_password(
+    /// Runs a password login through the account manager `kyubi` installed,
+    /// then mirrors the new account and drains its events. `form` is the
+    /// account manager's form that asked, which hears how it went; the
+    /// answer is whether the login runs.
+    fn log_in(
         &mut self,
         login: &accounts::AddPassword,
+        form: Option<add_account::FormRef>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
-    ) {
-        let login = PasswordLogin {
+    ) -> bool {
+        let Some(manager) = cx.try_global::<AccountsGlobal>().map(|g| Arc::clone(&g.0)) else {
+            self.status = Some("Refused: no account manager in this build".into());
+            cx.notify();
+            return false;
+        };
+        let reply = manager.add_password(PasswordLogin {
             homeserver: login.homeserver.clone(),
             user: login.user.clone(),
             password: login.password.clone(),
             profile: self.window_profile().to_owned(),
-        };
-        // Nobody holds the login: it goes on to its end.
-        let _runs = self.log_in(login.into(), None, window, cx);
+        });
+        self.pending_logins += 1;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = reply.await;
+            let started = this.update_in(cx, |this, window, cx| {
+                this.pending_logins = this.pending_logins.saturating_sub(1);
+                this.data_revision += 1;
+                cx.notify();
+                match result {
+                    Ok(Ok(started)) => {
+                        this.status = None;
+                        let index = this.account_started(
+                            AccountStart {
+                                acct: started.acct,
+                                user_id: started.user_id,
+                                handle: Arc::new(started.handle),
+                                added: started.added,
+                                profile: started.profile,
+                                homeserver: started.homeserver,
+                                network: started.network,
+                                state: AccountState::Starting,
+                            },
+                            cx,
+                        );
+                        if let Some(form) = form {
+                            this.account_added(form, index, window, cx);
+                        }
+                        Some((index, started.events))
+                    }
+                    Ok(Err(e)) => {
+                        let failure = e.failure();
+                        if let Some(form) = form {
+                            this.account_not_added(form, failure, window, cx);
+                        }
+                        this.status = Some(match failure {
+                            AddFailure::OtherUser | AddFailure::OtherUserSignedIn => {
+                                "Login refused: the homeserver logged in another user than the \
+                                 one entered"
+                                    .into()
+                            }
+                            AddFailure::SignedIn => {
+                                "The homeserver accepted the login, but the account could not be \
+                                 set up here"
+                                    .into()
+                            }
+                            _ => format!("Login failed: {e}").into(),
+                        });
+                        None
+                    }
+                    Err(_) => {
+                        if let Some(form) = form {
+                            this.account_not_added(form, AddFailure::Unclear, window, cx);
+                        }
+                        this.status = Some("Login failed: the task ended".into());
+                        None
+                    }
+                }
+            });
+            let Ok(Some((index, events))) = started else {
+                return;
+            };
+            drain_events(&this, cx, index, events).await;
+        })
+        .detach();
+        true
     }
 
     /// Lists the registry's accounts once, when the main window opens: the
@@ -903,7 +969,6 @@ impl Workspace {
         let Some(manager) = cx.try_global::<AccountsGlobal>().map(|g| Arc::clone(&g.0)) else {
             return;
         };
-        self.watch_tor(&manager, cx);
         let listing = manager.restore_listing();
         // Read beside the listing, unless read already, so the window's
         // layout is restored in the turn the accounts are known (D110).
@@ -2335,7 +2400,7 @@ impl Workspace {
             PanelKind::Settings(account) => self.settings_model(panel.raw(), account, cx),
             PanelKind::SpaceBrowser(context) => self.browser_model(context),
             PanelKind::Thread(..) | PanelKind::ThreadList(..) => self.thread_model(panel, cx),
-            PanelKind::Event(_, _, focus) => self.focused_model(panel.raw(), focus, cx),
+            PanelKind::Event(_, _, focus) => self.focused_model(focus),
             PanelKind::Members(..) => self.members_model(panel, cx),
             PanelKind::Verification(_) => {
                 self.verification_model(panel).map(ModelSnap::Verification)
@@ -2479,18 +2544,6 @@ impl Workspace {
         }
     }
 
-    /// A tab group's name to a reader: its place among the window's groups,
-    /// in the layout's order, where there are several.
-    fn group_label(&self, id: NodeId) -> String {
-        let panels = self.layout.panels().into_iter();
-        let mut groups: Vec<NodeId> = panels.filter_map(|p| self.layout.group_of(p)).collect();
-        groups.dedup();
-        match groups.iter().position(|group| *group == id) {
-            Some(at) if groups.len() > 1 => format!("Tab group {} of {}", at + 1, groups.len()),
-            _ => "Tab group".to_owned(),
-        }
-    }
-
     fn render_group(
         &mut self,
         id: NodeId,
@@ -2509,7 +2562,7 @@ impl Workspace {
         let mut group = div()
             .id(SharedString::from(format!("group-{group_name}")))
             .role(Role::Group)
-            .aria_label(self.group_label(id))
+            .aria_label(format!("Tab group {group_name}"))
             .accessibility_id(format!("kyubi.group.{group_name}"))
             .key_context("TabGroup")
             .relative()
@@ -2560,9 +2613,6 @@ impl Workspace {
                 PanelKind::View(ViewKind::AccountManager) if self.renaming(panel.raw()) => {
                     "AccountManager renaming"
                 }
-                PanelKind::View(ViewKind::AccountManager) if self.login_page_shown(panel.raw()) => {
-                    "AccountManager adding login_page"
-                }
                 PanelKind::View(ViewKind::AccountManager) if self.adding_account(panel.raw()) => {
                     "AccountManager adding"
                 }
@@ -2601,10 +2651,8 @@ impl Workspace {
                 PanelKind::Thread(..) if self.thread_send_confirming(panel.raw()) => {
                     "ThreadPanel send_confirming"
                 }
-                PanelKind::Thread(..) if self.link_asking(panel.raw()) => "ThreadPanel link_asking",
                 PanelKind::Thread(..) => "ThreadPanel",
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
-                PanelKind::Event(..) if self.link_asking(panel.raw()) => "EventPanel link_asking",
                 PanelKind::Event(..) => "EventPanel",
                 PanelKind::Members(..) if self.member_chat_asking(panel.raw()) => {
                     "Navigation Members chat_asking"
@@ -2690,7 +2738,7 @@ impl Workspace {
                     body.child(self.render_navigator(panel, cx))
                 }
                 PanelKind::View(ViewKind::AccountManager) => {
-                    body.child(self.render_account_manager(panel, cx))
+                    body.child(self.render_account_manager(panel))
                 }
                 PanelKind::View(ViewKind::NewTab) => body.child(self.render_new_tab(panel, cx)),
                 PanelKind::View(ViewKind::Features) if !self.live_accounts().is_empty() => {
@@ -2895,7 +2943,7 @@ impl Workspace {
     }
 
     /// The account manager: each account with its name and state.
-    fn render_account_manager(&self, panel: PanelId, cx: &gpui::App) -> AnyElement {
+    fn render_account_manager(&self, panel: PanelId) -> AnyElement {
         let t = self.tokens.clone();
         let p = panel.raw();
         let selected = self.manager_selection(p);
@@ -2916,7 +2964,7 @@ impl Workspace {
                         .id(SharedString::from(format!("account-{p}-{i}")))
                         .role(Role::ListItem)
                         .aria_label(format!("{}, {state}{marks}", a.label))
-                        .keys_on(chosen)
+                        .aria_selected(chosen)
                         .aria_position_in_set(place + 1)
                         .aria_size_of_set(live.len())
                         .flex()
@@ -2978,7 +3026,7 @@ impl Workspace {
             .when(!none, |d| d.child(list))
             .when(none && !adding, |d| d.child(heading))
             .when(!adding, |d| d.child(add))
-            .children(self.render_add_form(p, cx))
+            .children(self.render_add_form(p))
             .children(self.render_rename_dialog(p))
             .children(self.render_removal_dialog(p));
         scrolled(
@@ -3386,53 +3434,13 @@ impl Render for Workspace {
                 }),
             )
             .on_action(
-                cx.listener(|this, _: &add_account::actions::NextConnection, w, cx| {
-                    this.add_step(add_account::AddAct::NextConnection, w, cx);
-                }),
-            )
-            .on_action(
                 cx.listener(|this, _: &add_account::actions::Submit, w, cx| {
                     this.add_step(add_account::AddAct::Submit, w, cx);
                 }),
             )
             .on_action(
-                cx.listener(|this, _: &add_account::actions::SubmitBrowser, w, cx| {
-                    this.add_step(add_account::AddAct::SubmitBrowser, w, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &add_account::actions::UseOAuth, w, cx| {
-                    this.add_step(add_account::AddAct::UseOAuth, w, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &add_account::actions::OpenPage, w, cx| {
-                    this.add_step(add_account::AddAct::OpenPage, w, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &add_account::actions::CopyPage, w, cx| {
-                    this.add_step(add_account::AddAct::CopyPage, w, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &add_account::actions::Answer, w, cx| {
-                    this.add_step(add_account::AddAct::Answer, w, cx);
-                }),
-            )
-            .on_action(
                 cx.listener(|this, _: &add_account::actions::Cancel, w, cx| {
                     this.add_step(add_account::AddAct::Cancel, w, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, a: &add_account::actions::UseConnection, w, cx| {
-                    this.add_step(add_account::AddAct::Connect(a.connection), w, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &add_account::actions::Restart, _, cx| {
-                    this.restart_tor(cx);
                 }),
             )
             .on_action(
@@ -3616,9 +3624,6 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, a: &log_actions::SelectTo, _, cx| {
                 this.select_log_to(a.seq, cx);
             }))
-            .on_action(cx.listener(|this, a: &log_actions::SelectField, _, cx| {
-                this.select_log_field(a.field, cx);
-            }))
             .on_action(cx.listener(|this, _: &log_actions::ToggleFollow, _, cx| {
                 this.toggle_log_follow(cx);
             }))
@@ -3702,7 +3707,7 @@ impl Render for Workspace {
                 this.zoom_by(ZoomStep::Reset, w, cx);
             }))
             .on_action(cx.listener(|this, a: &accounts::AddPassword, w, cx| {
-                this.log_in_with_password(a, w, cx);
+                let _runs = this.log_in(a, None, w, cx);
             }))
             .on_action(cx.listener(|this, a: &accounts::Recover, _, cx| {
                 this.recover(a, cx);
@@ -4438,13 +4443,6 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let this = self;
-        // The announcer hears what failed to send, read against the rows
-        // held before the event, and a lost Tor connection (`announcer.rs`).
-        let failed = this.failed_sends(index, &event);
-        let state = match &event {
-            kyubi_matrix::account::actor::AccountEvent::State(state) => Some(*state),
-            _ => None,
-        };
         // A space browser's hierarchy belongs to the browser,
         // not to the account's mirror.
         let event = match event {
@@ -4582,10 +4580,6 @@ impl Workspace {
             if let Some((room, rows)) = heard {
                 this.heard_rows(index, room, &rows, cx);
             }
-        }
-        this.heard_failed(index, failed, cx);
-        if let Some(state) = state {
-            this.watch_tor_state(index, state, cx);
         }
         this.data_revision += 1;
         cx.notify();

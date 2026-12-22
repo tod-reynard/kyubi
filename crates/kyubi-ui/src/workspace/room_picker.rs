@@ -21,7 +21,6 @@ use super::Workspace;
 use crate::a11y::Pressable as _;
 use crate::accounts::Text;
 use crate::actions;
-use crate::live_region;
 use crate::palette::fold;
 use crate::theme::{Tokens, scaled};
 
@@ -117,10 +116,10 @@ impl RoomPicker {
             .order
             .get(self.selected)
             .and_then(|i| self.rooms.get(*i))
-            .cloned();
+            .map(|r| r.handle.clone());
         let browser = self.browser;
         if let (Some(room), Some(workspace)) = (chosen, self.workspace.upgrade()) {
-            workspace.update(cx, |w, cx| w.space_child_picked(browser, &room, window, cx));
+            workspace.update(cx, |w, cx| w.space_child_picked(browser, room, window, cx));
         } else {
             self.close(window, cx);
         }
@@ -138,16 +137,6 @@ impl RoomPicker {
         };
         cx.notify();
     }
-}
-
-/// An entry's name and what it is, as it is drawn and read.
-fn entry_words(room: &JoinedRoom) -> (String, &'static str) {
-    let name = if room.name.is_empty() {
-        "Unnamed room".to_owned()
-    } else {
-        room.name.clone()
-    };
-    (name, if room.is_space { "space" } else { "room" })
 }
 
 impl Focusable for RoomPicker {
@@ -169,7 +158,12 @@ impl Render for RoomPicker {
             .filter_map(|(row, i)| {
                 let room = self.rooms.get(*i)?;
                 let selected = row == self.selected;
-                let (name, kind) = entry_words(room);
+                let kind = if room.is_space { "space" } else { "room" };
+                let name = if room.name.is_empty() {
+                    "Unnamed room".to_owned()
+                } else {
+                    room.name.clone()
+                };
                 Some(
                     div()
                         .id(SharedString::from(format!("room-picker-entry-{row}")))
@@ -207,18 +201,6 @@ impl Render for RoomPicker {
                 )
             })
             .collect();
-        // The keys stay in the field, so what they chose is spoken here.
-        let chosen = self.order.get(self.selected);
-        let chosen = chosen.and_then(|i| self.rooms.get(*i)).map(|room| {
-            let (name, kind) = entry_words(room);
-            format!("{name}, {kind}")
-        });
-        let chosen = live_region::selection(
-            "kyubi.room_picker.selection",
-            chosen.as_deref(),
-            self.selected,
-            shown,
-        );
         div()
             .id("room-picker")
             .role(Role::Dialog)
@@ -264,6 +246,5 @@ impl Render for RoomPicker {
                     .flex_col()
                     .children(rows),
             )
-            .children(chosen)
     }
 }

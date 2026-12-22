@@ -172,9 +172,6 @@ pub enum Paging {
 /// A change of a room's thread list.
 #[derive(Debug)]
 pub enum ListUpdate {
-    /// The list was asked for, and is loaded from its first page: nothing
-    /// sent of the room's list before holds any more.
-    Opened,
     /// Its entries changed.
     Entries(Vec<VectorDiff<ThreadEntry>>),
     /// Its paging changed.
@@ -1011,14 +1008,10 @@ impl Threads {
         if let Some(list) = self.lists.remove(&room) {
             list.task.abort();
         }
-        let known = self.keys.room_id(room);
-        let Some(sdk_room) = known.and_then(|id| self.client.get_room(&id)) else {
-            // No page of it will ever start, so what waits for the list
-            // hears that it could not be loaded.
-            let _heard = self.events.send(AccountEvent::Threads(ThreadEvent::List {
-                room,
-                update: ListUpdate::Failed,
-            }));
+        let Some(room_id) = self.keys.room_id(room) else {
+            return;
+        };
+        let Some(sdk_room) = self.client.get_room(&room_id) else {
             return;
         };
         let service = Arc::new(ThreadListService::new(sdk_room.clone()));
@@ -1408,12 +1401,9 @@ impl ForwardList {
         self.send(ListUpdate::Paging(Paging::Idle { end }))
     }
 
-    /// Forwards the list: that it is new, what it holds, the first page, then its changes,
+    /// Forwards the list: what it holds, the first page, then its changes,
     /// the room's counts, and every page `asked` asks for.
     async fn run(self, mut asked: mpsc::UnboundedReceiver<()>) {
-        if !self.send(ListUpdate::Opened) {
-            return;
-        }
         let (items, stream) = self.service.subscribe_to_items_updates();
         let mut mirror = items;
         let mut shown = eyeball_im::Vector::new();

@@ -14,19 +14,16 @@
 //! relations are loaded. A failed back-fill is asked for again after the
 //! core's wait or on a vote (PL-20 to PL-25), a dropped poll's wait asks
 //! nothing of the next watch, and a response the send queue held before
-//! the actor watched it is noted (PL-19). When sync comes back after it was
-//! offline, a failed poll is asked for again once the core's wait is over
-//! and sync still runs, and a complete one is not (PL-26, PL-27).
+//! the actor watched it is noted (PL-19).
 
 use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
-use kyubi_core::account_state::SyncReport;
 use kyubi_core::attachment::{Generated, generated_text};
 use kyubi_core::poll::BallotRefusal;
 use kyubi_core::poll::DraftFault;
-use kyubi_matrix::account::actor::{SendError, StateCell};
+use kyubi_matrix::account::actor::SendError;
 use kyubi_matrix::account::filter::{self, TimelineClaims};
 use kyubi_matrix::account::poll_start::AnswerRef;
 use kyubi_matrix::account::polls::{
@@ -166,8 +163,6 @@ struct Account {
     client: Client,
     keys: Keys,
     polls: Polls,
-    /// The account's state, which a wait given on the return of sync asks.
-    state: StateCell,
     room: RoomKey,
     timeline: Arc<Timeline>,
     /// The account's `acct-id`, which its sends carry.
@@ -227,16 +222,12 @@ async fn account_with(own_level: i64, start: &Value) -> Account {
     let keys = Keys::default();
     let room = keys.room(room_id);
     let (held, waits) = held_waits();
-    let (events, _heard) = mpsc::unbounded_channel();
-    let state = StateCell::starting(events);
-    let _ran = state.sync_reported(SyncReport::Running);
-    let polls = Polls::with_waits(client.clone(), keys.clone(), state.clone(), held);
+    let polls = Polls::with_waits(client.clone(), keys.clone(), held);
     Account {
         server,
         client,
         keys,
         polls,
-        state,
         room,
         timeline,
         acct: AcctId::new_random(),
@@ -1248,61 +1239,6 @@ async fn a_failed_backfill_is_asked_again_after_the_cores_wait() {
         .await
         .expect("the vote goes through");
     assert_eq!(sent_ballots(&a, 1).await, [json!(["a", "b"])]);
-}
-
-/// Sync stops on a network error, and a response arrives: the step the actor's
-/// sync tasks hand it, on which it calls `Polls::returned`.
-fn offline_and_back(a: &Account) {
-    assert!(!a.state.sync_reported(SyncReport::Offline).returned);
-    assert!(a.state.responded().returned);
-}
-
-/// PL-26 and PL-27 in the actor: when sync comes back, a poll whose
-/// back-fill failed gets a wait of at most 30 seconds, and is asked for
-/// again once that is over; a complete poll gets none on the next return.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_failed_poll_is_asked_again_when_sync_comes_back() {
-    let mut a = account_with(0, &poll_of_two()).await;
-    fails_once(&a).await;
-    a.activate().await;
-    let _failed = a.until("the failed back-fill", |_| true).await;
-    let (_secs, _retry) = a.next_wait().await;
-    offline_and_back(&a);
-    a.polls.returned();
-    let (secs, release) = a.next_wait().await;
-    assert!(secs <= 30, "the wait after a return is {secs} seconds");
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(a.relation_requests().await, 1, "nothing before the wait");
-    release.send(()).expect("the wait is armed");
-    let _complete = a.until("the back-fill", |p| p.complete).await;
-    assert_eq!(a.relation_requests().await, 2);
-    offline_and_back(&a);
-    a.polls.returned();
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(a.waits.try_recv().is_err(), "a complete poll gets no wait");
-}
-
-/// PL-27 in the actor: a wait that is over while sync is offline again asks
-/// nothing, and the next return gives another.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_returns_wait_over_while_offline_asks_nothing() {
-    let mut a = account_with(0, &poll_of_two()).await;
-    fails_once(&a).await;
-    a.activate().await;
-    let _failed = a.until("the failed back-fill", |_| true).await;
-    let (_secs, _retry) = a.next_wait().await;
-    offline_and_back(&a);
-    a.polls.returned();
-    let (_secs, release) = a.next_wait().await;
-    let _offline = a.state.sync_reported(SyncReport::Offline);
-    release.send(()).expect("the wait is armed");
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(a.relation_requests().await, 1, "nothing while offline");
-    assert!(a.state.responded().returned);
-    a.polls.returned();
-    let (_secs, release) = a.next_wait().await;
-    release.send(()).expect("the wait is armed");
-    let _complete = a.until("the back-fill", |p| p.complete).await;
 }
 
 /// PL-23 in the actor: a vote on a poll whose back-fill failed is refused,

@@ -355,7 +355,8 @@ fn lists_up_to_four() -> Vec<Vec<&'static str>> {
 /// every entry where it was and repeats kept, and the event after its last
 /// entry. Second, what matrix-sdk 0.20.0's own `Room::pin_event` sends for
 /// the same list from the same homeserver (the room's info holds no list,
-/// so the SDK reads the homeserver's too).
+/// so the SDK reads the homeserver's too). An unpin is not checked here:
+/// its call waits on Q316.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pin_sends_what_the_rule_and_the_sdk_send() {
     let messages: Vec<Raw<AnySyncTimelineEvent>> = THREE
@@ -405,70 +406,6 @@ async fn a_pin_sends_what_the_rule_and_the_sdk_send() {
             );
             assert_eq!(sent, sdk_sent, "the SDK, list {list:?}, pin {id}");
             assert_eq!(sdk_changed, want.is_some(), "the SDK's answer");
-        }
-    }
-}
-
-/// An unpin sends the list the core's `pin_edit` gives (PN-1, PN-3),
-/// checked apart from the core's specification (D77), over the same lists
-/// as the pin. First, against a rule written with the standard library
-/// from D380: a list without the event sends nothing, and any other is
-/// sent without every entry of it, the others kept in their order with
-/// their repeats. Second, against matrix-sdk's own `Room::unpin_event`,
-/// asked again until it changes nothing: it takes out one entry at a time,
-/// so its last list is the one kyubi sends at once, and where the list
-/// holds the event once the two send the same.
-#[tokio::test(flavor = "multi_thread")]
-async fn an_unpin_sends_what_the_rule_and_the_sdk_send_in_the_end() {
-    let messages: Vec<Raw<AnySyncTimelineEvent>> = THREE
-        .iter()
-        .zip(0u64..)
-        .map(|((id, body), n)| message_of(id, body, n))
-        .collect();
-    let mut a = account_of(None, &messages).await;
-    a.server
-        .mock_set_room_pinned_events()
-        .ok(owned_event_id!("$set:hs.test"))
-        .mount()
-        .await;
-    let mut rows = Vec::new();
-    for (_, body) in THREE {
-        rows.push(a.row_of(body).await);
-    }
-    for list in &lists_up_to_four() {
-        for ((id, _), row) in THREE.iter().zip(&rows) {
-            let left: Vec<&str> = list.iter().copied().filter(|e| e != id).collect();
-            let want = (left.len() != list.len()).then_some(&left);
-            let want_sent: Vec<serde_json::Value> =
-                want.iter().map(|l| json!({ "pinned": l })).collect();
-
-            let event = OwnedEventId::try_from(*id).expect("an event ID");
-            let mut sdk_last = Vec::new();
-            let mut held = list.clone();
-            loop {
-                let _served = a.serve_list_while(&held).await;
-                let before = a.sent_lists().await.len();
-                let changed = a.sdk_room.unpin_event(&event).await.expect("the SDK's");
-                if !changed {
-                    break;
-                }
-                sdk_last = a.sent_lists().await.split_off(before);
-                let at = held.iter().position(|e| e == id).expect("listed");
-                held.remove(at);
-            }
-
-            let _served = a.serve_list_while(list).await;
-            let before = a.sent_lists().await.len();
-            let changed = a.change(false, *row).await.expect("kyubi's unpin");
-            let sent = a.sent_lists().await.split_off(before);
-
-            assert_eq!(sent, want_sent, "the rule, list {list:?}, unpin {id}");
-            assert_eq!(
-                changed == PinChange::Changed,
-                want.is_some(),
-                "the answer, list {list:?}, unpin {id}"
-            );
-            assert_eq!(sent, sdk_last, "the SDK, list {list:?}, unpin {id}");
         }
     }
 }

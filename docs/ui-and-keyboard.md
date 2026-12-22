@@ -1518,11 +1518,9 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   `Navigation` between `Panel` and its view's context. Key-context
   values never carry identifiers (no MXIDs, room IDs or `acct-id`s),
   because they show up in debugging tools and logs.
-
 - **Every view works in every region** (D17). A view lays itself out for
   its panel's size, not for its region: a timeline in a 28 em dock wraps
   as it would in a narrow centre group.
-
 - **Room entries across accounts.** Kyubi browses rooms with the
   navigator ([D38](architecture.md#decision-records)): an account rail,
   space tabs and a room tree. In its all-accounts view a room that two
@@ -1533,7 +1531,6 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   RL-3 in [verification.md](verification.md#14-room-list)). Every
   binding on an entry acts through that entry's own account, and no
   binding acts through several accounts at once (D11).
-
 - **What navigation panels open.** Every navigation panel opens through
   the rules in [Where an open lands](#where-an-open-lands), so `p`, `v`
   and `s` work in each. Opening a member opens the direct-message room
@@ -1544,7 +1541,6 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   Opening a notification opens its room at the event. Opening an entry
   in the account list selects it as a filter instead
   ([Navigation panels](#navigation-panels)).
-
 - **Device names in the account manager.** Logins send no device name,
   and no default name says kyubi
   ([D23](architecture.md#decision-records), decided). Where an OAuth
@@ -1572,58 +1568,31 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   name shows an `Alert` (`.rename.flagged`) that says what it holds. The
   account's own actor checks the name; the chosen name is not kept as
   `privacy.device_name` yet ([TODO.md](../TODO.md)).
-
 - **Adding an account** happens in the account manager
   ([accounts-and-crypto.md](accounts-and-crypto.md#adding-an-account)).
-  *Built, 2026-12-17, and with a choice of connection and the browser
-  since 2026-12-22 ([D310, D311](architecture.md#decision-records)):*
-  the navigator's `+`, its button while there is no account, and `a` in
-  the account manager (`account_manager::Add`) open a form
-  (`kyubi.panel.account_manager.<p>.add`), and the panel's context then
-  says `adding`. Opening the account manager opens it too while there is
-  no account.
-  - *Fields.* The username, which is the whole user ID
-    (`@name:example.org`), and a masked password. The homeserver is
-    found from the user ID. A field for its address appears on request
-    (`alt-h`, `add_account::ToggleHomeserver`, or its button), and by
-    itself after a login that found no server.
-  - *Connection.* One button for each policy the account may have
-    (`.add.connection.<policy>`): "Direct", "Tor", "Your own Tor" and
-    "Proxy", with a sentence on what the chosen one shows to whom, a
-    field for the address where it needs one, and the core's warnings
-    about that address (AA-9). `alt-c` takes the next one. The first
-    choice is `network.default_policy`'s.
-  - *Logging in.* "Log in" with the password, or "Log in with the
-    browser" (`alt-b`, `add_account::SubmitBrowser`), which needs only
-    the server. Where the server's browser login is OAuth, the form asks
-    first, says that it marks the user as one of the few who run Kyubi,
-    and "Use OAuth anyway" (`ctrl-enter`, `add_account::UseOAuth`) goes
-    on.
-  - *The login page.* While the login waits for the browser the context
-    says `login_page` too, and the form shows the page's address with
-    "Copy link" (`alt-l`), "Open in browser" (`alt-o`) where the account
-    may use the system's browser (AA-7), and a field for the address the
-    browser ended at (`enter`, `add_account::Answer`). An address that
-    is no answer to this login is said to be none, and the login goes on
-    waiting.
-  - *Tor.* While a login waits for Tor the form says how far it is, and
-    that it seems blocked where it does. "Restart Tor" (`tor::Restart`)
-    is in the palette once Tor has given up.
-  - *Stopping and failing.* "Cancel" (`escape`) stops a login and undoes
-    what it did. A login that adds no account is told in the form in an
-    `Alert` (`.add.problem`), with everything but the password kept, and
-    so is a device it left on the server, or may have. One that adds an
-    account closes the form, and the navigator browses it. A server that
-    signs in another user than the one typed adds no account
-    ([D96](architecture.md#decision-records)). When the panel is closed,
-    a password login goes on and its outcome is told in the status line;
-    one that waits for the browser stops.
-
-  Nothing is sent before the form is submitted, and the password leaves
-  its field as the login starts. No field's value is in the
-  accessibility tree, and the snapshot gives lengths and the names of
-  states, never the page's address (protocol 41).
-
+  *Built, 2026-12-17:* the navigator's `+`, its button while there is no
+  account, and `a` in the account manager (`account_manager::Add`) open
+  a form (`kyubi.panel.account_manager.<p>.add`), and the panel's
+  context then says `adding`. Opening the account manager opens it too
+  while there is no account. It has a field for the username, which is
+  the whole user ID (`@name:example.org`), and a masked one for the
+  password, says that the account will connect directly, and sends
+  nothing before `add_account::Submit`. The homeserver is found from the
+  user ID. A field for its address appears on request (`alt-h`,
+  `add_account::ToggleHomeserver`, or its button), and by itself after a
+  login that found no server. The password leaves its field as the login
+  starts. A login that adds no account is told in the form in an `Alert`
+  (`.add.problem`), with the username and the address kept; one that
+  does closes the form, and the navigator browses the account. A server
+  that signs in another user than the one typed adds no account
+  ([D96](architecture.md#decision-records)). The form says whether the
+  server had accepted a login that failed, since the server then holds a
+  device and another try adds one more. A login that is out cannot be
+  stopped; when its form or panel is closed it goes on, any open form
+  says that another login is running, and its outcome is told in the
+  status line and never in a later form. No field's value is in the
+  accessibility tree, and the snapshot gives lengths (protocol 26:
+  `user_chars`, and `homeserver_chars` while the address has a field).
 - **Removing an account** happens in the account manager
   ([accounts-and-crypto.md](accounts-and-crypto.md#removing-an-account)).
   *Built, 2026-12-07 (M6 R6-A):* `shift-d` opens the removal dialog for
@@ -1652,14 +1621,12 @@ Service names are from [research/matrix-sdk.md](research/matrix-sdk.md)
   removed, the account's verification panel opens and the account starts
   setting up recovery there, as `verification::SetUpRecovery` does; the
   user runs the removal again afterwards, and its facts are read again.
-
 - **Settings that name kyubi to the homeserver.** Turning on a setting
   whose data sits in kyubi's own namespace, such as
   `accounts.settings_sync` ([Q18](open-questions.md#for-the-user)),
   opens a confirmation dialog that says the homeserver will learn the
   client's name ([D23](architecture.md#decision-records), decided). The
   settings editor also shows that note beside the setting (proposed).
-
 - **Media viewer, dialogs and pickers** are overlays, not panels. They
   take GPUI focus and restore it on close, and they never change the
   workspace's `focus` field ([Focus rules](#focus-rules)).
@@ -2222,7 +2189,6 @@ the browser's key context (2026-12-13); none does yet. The earlier names
 | `j` / `k`, `x`, `y` / `enter`, `n` / `escape` | while the leave question waits: move through its rooms, choose the selected room to leave with the space or not (`spaces::ToggleLeaveRoom`; the space itself stays chosen), leave (`spaces::ConfirmLeave`), or not (`spaces::CancelLeave`); other browser actions refuse until it is answered | yes |
 | `c` | add a room to the space (`spaces::AddChild`, built 2026-12-05, D63): the browser offers the first local account the core lets change the space's rooms (RL-7) in an `AlertDialog` (`kyubi.panel.space_browser.<p>.edit`), and `enter` opens a room picker over that account's joined rooms, filtered like the palette and answered with the palette's keys (`kyubi.room_picker`, `kyubi.room_picker.item.<k>`) | yes |
 | `shift-d` | remove the selected child from the space (`spaces::RemoveChild`), through an account offered the same way | yes |
-| `x` | while the room to add is chosen and the account may set its home space: tick or clear "Also make this space the room's home space" (`spaces::ToggleHomeSpace`, built 2026-12-22, D81; also a click on the box), which starts clear | yes |
 | `tab`, `y` / `enter`, `n` / `escape` | while a change waits: offer the next account (`spaces::NextEditor`), go on (`spaces::ConfirmEdit`: open the picker, or remove), or not (`spaces::CancelEdit`) | yes |
 
 #### SettingsEditor
@@ -2287,11 +2253,11 @@ fan-out and the confirmation for security-ordered settings are not built
 #### AccountManager
 
 Context `AccountManager`, with `renaming` while its device-rename dialog
-is open, `removing` while its removal dialog is, `adding` while its form
-for a new account is, and `login_page` too while that waits for the
-browser ([Device names in the account manager](#views)).
-*Built, 2026-12-07:* the list, the rename dialog and the removal dialog;
-the form, 2026-12-17.
+is open, `removing` while its removal dialog is and `adding` while its
+form for a new account is
+([Device names in the account manager](#views)). *Built, 2026-12-07:*
+the list, the rename dialog and the removal dialog; the form,
+2026-12-17.
 
 | Keys | Action | Not in text |
 |---|---|---|
@@ -2299,12 +2265,7 @@ the form, 2026-12-17.
 | `a` | add an account (`account_manager::Add`): opens the form | yes |
 | `tab` / `shift-tab` in the form | next / previous field (`add_account::NextField`, `PrevField`) | |
 | `alt-h` in the form | show or hide the field for the homeserver's address (`add_account::ToggleHomeserver`) | |
-| `alt-c` in the form | the next connection (`add_account::NextConnection`); `add_account::UseConnection {connection}` takes one by name | |
-| `enter` / `escape` in the form | go on to the next field, and in the password log in (`add_account::Submit`) / stop a login, and with none close the form (`add_account::Cancel`) | |
-| `alt-b` in the form | log in with the browser (`add_account::SubmitBrowser`) | |
-| `ctrl-enter` in the form | go on with OAuth after the form asked (`add_account::UseOAuth`) | |
-| `alt-o` / `alt-l` with the login page | open the page in the system's browser, where the account may (`add_account::OpenPage`) / copy its address (`add_account::CopyPage`) | |
-| `enter` / `escape` with the login page | hand kyubi the address the browser ended at (`add_account::Answer`) / stop the login (`add_account::Cancel`) | |
+| `enter` / `escape` in the form | go on to the next field, and in the password log in (`add_account::Submit`) / close the form (`add_account::Cancel`) | |
 | `r` | rename the selected account's device (`account_manager::RenameDevice`): the dialog shows the public-name warning first | yes |
 | `enter` / `escape` while `renaming` | go on past the warning to the name field (`device_rename::Continue`) / close the dialog (`device_rename::Cancel`) | yes |
 | `alt-g` in the name field | offer a generated name (`device_rename::Generate`) | |
@@ -2682,7 +2643,6 @@ hosted by `kyubi-ui`.
 | `q` | close the thread panel and focus the parent timeline | yes |
 | `shift-p` | keep this thread panel: the next thread opened from the timeline is added beside it instead of replacing it (`panel::KeepOpen`) | yes |
 | `shift-s` | toggle the thread subscription (MSC4306; gated per account) | yes |
-| `o`, `g h`, `g d` | on the selected message, as in a timeline panel: open what it holds, an image, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details` (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click). The link's question waits in this panel and is answered with the timeline's keys | yes |
 
 *Built (2026-12-03):* the thread panel (view `thread`, key context
 `ThreadPanel`) and the thread list (view `thread_list`, key context
@@ -2710,16 +2670,13 @@ already. The move goes through the room's thread list. Where none is
 loaded, the first move asks for it through the panel's own account, says
 so, and waits; since 2026-12-13 it is made by itself once the list's
 first page has ended, while the panel still has focus and shows the
-thread it was asked from, and dropped otherwise: when the user leaves
-the panel, when the list fails to load, when the page ends with no other
-unread thread, when a later press takes its place, or when the panel's
-composer holds a draft, which the move would drop (the notice says the
-panel stayed). Since 2026-12-22 the core decides both the press and what
-becomes of the wait (`UnreadWait`, TH-14 to TH-17, D381), and the press
-after a list that could not be loaded asks for it again. Opening a
-thread asks for no list. The thread panel draws its rows through a list
-as a timeline panel does (since 2026-12-13): it follows its tail, and
-its read receipt goes out only while it shows its newest row. Only the
+thread it was asked from, and dropped otherwise: when the list fails to
+load, when the page ends with no other unread thread, when a later move
+is answered at once, or when the panel's composer holds a draft, which
+the move would drop (the notice says the panel stayed). Opening a thread
+asks for no list. The thread panel draws its rows through a list as a
+timeline panel does (since 2026-12-13): it follows its tail, and its
+read receipt goes out only while it shows its newest row. Only the
 threads the list has loaded count, and a draft in the old thread's
 composer goes with its panel, as on `q`.
 
@@ -2879,10 +2836,9 @@ pinned entry, and `timeline::SelectThreadRoot` on a reply whose root is
 not loaded, open the event with its context in a panel of its own,
 through the timeline panel's account, where the layout core's
 `open(from, facts, OpenKind::Target)` places it; the timeline keeps its
-live tail, its context and its selection. The panel reads and does not
-write: its rows, oldest first, with the event selected, and no composer,
-read receipt or action that sends. Links, spoilers and `details` act in
-it (D382). Key context `EventPanel`; accessibility IDs
+live tail, its context and its selection. The panel is read-only: its
+rows, oldest first, with the event selected, and no composer, row
+actions or read receipt. Key context `EventPanel`; accessibility IDs
 `kyubi.panel.event.<p>`, its `.state` (a `Status` while it loads or when
 it failed), `.rows` (a `List`) and `.row.<k>` (each a `ListItem`, the
 event's `aria-selected`). Its snapshot model is `event`: the account,
@@ -2908,7 +2864,6 @@ as a timeline panel's does (D25), in context `EventPanel && !Input`:
 | `j` / `down`, `k` / `up` | select the next / previous row (`event::SelectNextRow` / `SelectPrevRow`) | yes |
 | `g g`, `home` | select the oldest loaded row (`event::SelectOldestRow`) | yes |
 | `shift-g`, `end` | select the newest loaded row (`event::SelectNewestRow`) | yes |
-| `o`, `g h`, `g d` | open what the selected message holds, an image, another file or its first link (`media::Open`, D301), reveal or mask its spoilers, open or close its `details`, as in a timeline panel (`timeline::ToggleSpoilers`, `ToggleDetails`; built 2026-12-22, D382; also a click) | yes |
 
 Each goes where the core's `move_selection` says (TL-4 to TL-7) over the
 rows as the panel draws them: the selection rests where it would on a
@@ -4266,27 +4221,24 @@ handling, and stable accessibility IDs.
   read the policy is not known (LA-11). A Matrix link opens in the app.
   A link the core confirms waits in the panel as a question, which adds
   `link_asking` to the panel's context: the `AlertDialog`
-  (`kyubi.panel.timeline.<p>.link`, and since 2026-12-22
-  `kyubi.panel.thread.<p>.link` and `kyubi.panel.event.<p>.link`, D382)
-  says what the site learns, and for a `proxy` account that the browser
-  does not use the proxy, then shows the full link as text with no role
-  or label. `enter` (`link::Confirm`) opens it in the browser, `ctrl-c`
-  or `c` (`link::Copy`) copies it instead, and `escape` (`link::Cancel`)
-  drops the question, in
-  `(Timeline || ThreadPanel || EventPanel) && link_asking && !Input`.
-  Where the core answers "copy only" (a `tor` or `tor-external` account,
-  `network.require_tor`, a `magnet` link, or a policy not known), the
-  dialog offers "Copy link" alone and `enter` copies; a refused link
-  opens nothing and the status line says so. The browser is reached only
-  through `kyubi_ui::workspace::link_opener::open_in_browser`, which
-  asks the core again with the policy as it stands when the user
-  confirms. One question waits a panel: while it, a pooled row's
-  confirmation or a send's confirmation waits, another link is refused
-  with "Refused: a question waits for an answer in this panel".
-  Snapshots show the question as the timeline's `link` (`open` or
-  `copy`, whether it warns of the proxy, and its text), never the link
-  itself (automation protocol 18; on thread and event models since
-  protocol 41). A Matrix link to a room the account has not joined, or
+  (`kyubi.panel.timeline.<p>.link`) says what the site learns, and for a
+  `proxy` account that the browser does not use the proxy, then shows
+  the full link as text with no role or label. `enter` (`link::Confirm`)
+  opens it in the browser, `ctrl-c` or `c` (`link::Copy`) copies it
+  instead, and `escape` (`link::Cancel`) drops the question, in
+  `Timeline && link_asking && !Input`. Where the core answers "copy
+  only" (a `tor` or `tor-external` account, `network.require_tor`, a
+  `magnet` link, or a policy not known), the dialog offers "Copy link"
+  alone and `enter` copies; a refused link opens nothing and the status
+  line says so. The browser is reached only through
+  `kyubi_ui::workspace::link_opener::open_in_browser`, which asks the
+  core again with the policy as it stands when the user confirms. One
+  question waits a panel: while it, a pooled row's confirmation or a
+  send's confirmation waits, another link is refused with "Refused: a
+  question waits for an answer in this panel". Snapshots show the
+  question as the timeline's `link` (`open` or `copy`, whether it warns
+  of the proxy, and its text), never the link itself (automation
+  protocol 18). A Matrix link to a room the account has not joined, or
   to a user it has no direct room with, asks the same way (`join` or
   `chat` in the snapshot, the core's `AskJoin` and `AskChat`):
   `link::Confirm` joins over the link's routing servers or starts the
@@ -4337,10 +4289,9 @@ handling, and stable accessibility IDs.
   holds shows only once it is opened. A click on the summary, or `g d`
   (`timeline::ToggleDetails`) on the selected message, opens or closes
   it; the panel keeps which blocks are open, and the snapshot's row says
-  `rich.details`. Since 2026-12-22 a thread panel and an event panel do
-  the same, each with its own open blocks (D382); before, they drew
-  every block open. Matrix does not list the `open` attribute, so every
-  block starts closed ([D139](architecture.md#decision-records)).
+  `rich.details`. Thread panels and the event panel draw every block
+  open. Matrix does not list the `open` attribute, so every block starts
+  closed ([D139](architecture.md#decision-records)).
 
 - **Spoilers.** A spoiler's text is drawn masked, in the colour of its
   own background. *Built (2026-12-13):* `g h`
@@ -4349,11 +4300,9 @@ handling, and stable accessibility IDs.
   masked text reveals that message's; a link inside a masked spoiler
   takes no click until it is revealed. The panel keeps which rows are
   revealed, and the snapshot's row says `rich.spoilers` (`masked` or
-  `revealed`). Since 2026-12-22 a thread panel and an event panel do the
-  same, each with its own revealed rows, and forget them when the thread
-  or the event is loaded again (D382). The spoiler's reason is not shown
-  yet. Since 2026-12-14 (M6 task 19D) `g h` also reveals the spoilers of
-  a row the generic fallback draws from a formatted `m.text`
+  `revealed`). The spoiler's reason is not shown yet. Since 2026-12-14
+  (M6 task 19D) `g h` also reveals the spoilers of a row the generic
+  fallback draws from a formatted `m.text`
   ([features-and-mscs.md](features-and-mscs.md#the-generic-fallback-and-view-source)).
 
   A message's plain `body` holds a spoiler's text in the clear, so a
@@ -4364,7 +4313,8 @@ handling, and stable accessibility IDs.
   sanitizer kept nothing of it, the row shows "Message with a spoiler";
   once read, its label and snapshot text are the parsed text with each
   spoiler read as "(spoiler)". The pinned list draws no rich text, so it
-  shows "Message with a spoiler" for such a message, and so does a
+  shows "Message with a spoiler" for such a message, and so do the
+  labels and snapshot text of the event panel and a thread panel, and a
   desktop notification at a content level that would show the text. The
   quote `>` puts in the composer takes the parsed text with each spoiler
   as "(spoiler)", even one the panel revealed, since a quote is sent, or
@@ -4389,9 +4339,9 @@ handling, and stable accessibility IDs.
   syntax collection, coloured from the theme's tokens (keywords accent,
   strings success, constants warning, comments muted italic, names link
   colour); an unknown language, or a block over 32 KiB, stays plain.
-  Thread panels and the event panel draw a message's rich text too, and
-  since 2026-12-22 its links, spoilers and `details` act there as in a
-  timeline panel (D382).
+  Thread panels and the event panel draw a message's rich text too, read
+  only: links are drawn but take no click there and spoilers stay
+  masked.
 
 - **Fallback.** Without `formatted_body`, or when sanitizing leaves
   nothing, `body` is shown as plain text with URLs detected. Received
@@ -5258,25 +5208,7 @@ above, with the gaps listed below. The roles in use:
 
 The selected entry, row or setting is the focused panel's active
 descendant (`aria_active_descendant`), because `j` and `k` move the
-selection while focus stays on the panel. Every list whose selection
-keys move takes it from `a11y::Pressable::keys_on` (2026-12-22, B341):
-the navigator, a timeline, a thread and the event panel, the thread
-list, the members, the log's records and fields, the accounts, the
-verification flows, the space browser and its leave question, the
-settings, and an open context menu. At most one element of a frame may
-claim it, and GPUI heeds the claim only inside the element that has the
-focus, so three kinds of list are spoken by a live region instead
-(`live_region::selection`: "name, 3 of 40", assertive, not drawn): those
-steered from a text field, which stand beside it (the command palette
-`kyubi.palette.selection`, the room picker
-`kyubi.room_picker.selection`, a new tab
-`kyubi.panel.new_tab.selection`, and the navigator while its filter has
-the keys, `kyubi.panel.navigator.selection`); a setting's open list of
-values, which is drawn over everything and is no part of the panel in
-the tree (`kyubi.panel.settings.choice`); and the pinned events, which
-`]` and `[` go through while the focus stays on the messages
-(`kyubi.panel.timeline.pinned.selection`). A new list with a selection
-takes one of the two. The checks are in
+selection while focus stays on the panel. The checks are in
 [testing-and-automation.md](testing-and-automation.md#the-os-accessibility-channel).
 
 *Built (2026-12-13, M6 task 11B):* a timeline row's label reads "sender,
@@ -5285,13 +5217,12 @@ machine's zone as `YYYY-MM-DD HH:MM`, left out when it is outside what a
 calendar holds (the sender's server sets it). Reading the OS zone is
 display only, at the one site `clippy.toml` sanctions
 (`kyubi_ui::workspace::labels::row_head`). A room entry's label reads
-"name, 3 unread, 1 mention, as account" (a count of none is left out:
-"name, unread, as account", since 2026-12-22), or "name, nothing unread,
-as account", the core's `room_badge` (TH-6, TH-7) over the room list's
-own counts without threads, as the owner ruled on 2026-12-06. The
-snapshot (protocol 21) gives each row its `time` in milliseconds and
-each room entry `unread`, `count` and `mentions`; `kyubi-ctl view` shows
-the entry's `unread` and `mentions`. Protocol 24 (2026-12-16) adds each
+"name, 3 unread, 1 mentions, as account", or "name, nothing unread, as
+account", the core's `room_badge` (TH-6, TH-7) over the room list's own
+counts without threads, as the owner ruled on 2026-12-06. The snapshot
+(protocol 21) gives each row its `time` in milliseconds and each room
+entry `unread`, `count` and `mentions`; `kyubi-ctl view` shows the
+entry's `unread` and `mentions`. Protocol 24 (2026-12-16) adds each
 entry's `depth`, `space` and `open`, the navigator's `filter`, and a
 timeline's `members`, the model of its member sidebar while it is shown.
 The wording is pinned by unit tests and the data by view tests; no tier
@@ -5301,38 +5232,38 @@ Not built yet (TODO.md, Accessibility):
 
 - the `Splitter` dividers, whose Increment and Decrement need a named
   resize action for one divider;
+- the time in a module row's label, such as a poll's, whose label the
+  module builds;
+- reading the row and room-entry labels from the OS tree (the GUI tier);
 - masked inputs other than the recovery-key field: the verification
   panel's (2026-12-07) is masked and sets `with_value_exposed(false)`,
   and the contract test checks that a field labelled "Recovery key"
   publishes no value and writes no text runs; since 2026-12-13 the GUI
   tier opens it in a live window with text typed into it (not yet run).
   Login still takes its password as action arguments;
-- a source for the announcer's Tor-loss event: the window tells the
-  announcer of a loss (2026-12-22), and nothing reports a bridge down at
-  run time yet, because the app does not start the `kyubi-tor` helper;
+- the live-region announcer's send-failure and Tor-loss events: the
+  element and its message announcements are built (2026-12-05), those
+  two events are not fed to it yet;
 - a run of the GUI tier's contract checks with each view open that has
   selectable elements (built 2026-12-13): the thread panel, the thread
   list, the space browser and its leave question, the members view and
   the pinned-events list and the event panel `g p` opens from it.
 
-**Live regions.** GPUI has no live-region API (0.3.0;
-[Q66](open-questions.md#waiting-on-upstream)), so `kyubi-ui` carries its
-own element, `live_region::LiveRegion`, on GPUI's two hooks `a11y_role`
-and `write_a11y_info`: role `Status`, `live` polite or assertive, the
-text as both label and value. The platforms' adapters speak a live
-region only when its text changes, so an announcement in the same words
-as the one before it ends in a no-break space, turn about: "Message not
-sent" twice in a row was spoken once (B340, 2026-12-22). Announcement
-policy:
+**Live regions.** Core GPUI has no live-region API, and `LiveRegion` is
+not in the pinned gpui-component: it exists only on gpui-kit's `main`
+branch, not in `gpui-component` 0.11.0 or `gpui-base` 0.11.0
+([Q66](open-questions.md#waiting-on-upstream)). There it writes
+AccessKit's `live` property from `write_a11y_info`. **Proposed:** until
+a pinned gpui-component release ships it, `kyubi-ui` carries its own
+element on the same two hooks, which `gpui-pre` 0.3.14 has: role
+`Status`, `live` polite or assertive, text written to both label and
+value. Vendoring gpui-kit's Apache-2.0 file with its notice and a
+recorded origin is equally acceptable under D21. Announcement policy:
 
 - New messages are announced politely only for the focused panel's room,
   coalesced ("3 new messages from Alice"), at most once every 2 seconds.
 - Send failures and Tor connection loss for the focused panel's account
-  are assertive. A message is heard when it fails to send and not again
-  while it stays failed ([Q317](open-questions.md#for-the-user), AN-10),
-  a lost Tor connection once an outage
-  ([Q315](open-questions.md#for-the-user), AN-11); both are built on a
-  reading of an open question (2026-12-22).
+  are assertive.
 - Typing notices are not announced by default.
 
 Which events are announced, how they are coalesced and rate-limited, and
@@ -5413,16 +5344,22 @@ the test boundary in
   ([Q8](open-questions.md#settled-by-a-test-or-prototype)); a test that
   the snapshot of component bindings survives a reload
   ([Q60](open-questions.md#settled-by-a-test-or-prototype)).
-- **Accessibility.** The accessibility contract is held in process
-  (2026-12-22, `kyubi-ui`'s `workspace/contract_tests.rs`;
-  [testing-and-automation.md](testing-and-automation.md#4-gpui-view-tests)):
-  every view test's window has a screen reader connected, and every
-  frame it draws is judged by the tree GPUI made for the reader. The
-  dump of that tree holds no `accessibility_id`, so the
+- **Accessibility.** The in-process accessibility contract test renders
+  each view and asserts, through `gpui-base` 0.11.0's
+  `test_support::snapshots(window)`, that every element reported with a
+  role has a label and an element path unique in the frame
+  ([testing-and-automation.md](testing-and-automation.md#4-gpui-view-tests)).
+  It has two limits (`src/test_support.rs`, read 2026-11-29).
+  `ElementSnapshot` records role, path, states, value, bounds, label,
+  description and placeholder but no `accessibility_id`, so the
   `accessibility_id` scheme ([Accessibility](#accessibility)) is checked
-  only out of process. The out-of-process smoke test over the live OS
-  tree is the second half of the CI gate and catches what the helpers
-  miss. Screen-reader behaviour is tested outside the gate
+  only out of process. And `snapshots` lists only elements that called
+  `.test_support()`, so `kyubi-ui`'s helpers for role-bearing elements
+  always call it. Whether `test_support` fits kyubi's assertions under
+  `gpui-pre` is [Q75](open-questions.md#settled-by-a-test-or-prototype).
+  The out-of-process smoke test over the live OS tree is the second half
+  of the CI gate and catches what the helpers miss. Screen-reader
+  behaviour is tested outside the gate
   ([Q11](open-questions.md#settled-by-a-test-or-prototype)): NVDA in a
   local session, Orca in the `orca-linux` workflow (2026-12-14).
   *Built differently, 2026-12-03 (M6):* the contract test runs on the
@@ -5480,6 +5417,8 @@ Questions this document depends on, all held in
   detection.
 - [Q66](open-questions.md#waiting-on-upstream): `LiveRegion` in a pinned
   gpui-component.
+- [Q75](open-questions.md#settled-by-a-test-or-prototype): whether
+  gpui-base's `test_support` suits the accessibility contract test.
 - [Q108](open-questions.md#settled-by-a-test-or-prototype): one draft
   shared between two composers without losing IME state.
 - [Q109](open-questions.md#settled-by-a-test-or-prototype): whether an

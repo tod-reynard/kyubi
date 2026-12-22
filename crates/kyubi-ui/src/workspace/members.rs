@@ -80,8 +80,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement as _, ParentElement as _, Role, ScrollStrategy,
-    SharedString, StatefulInteractiveElement, Styled as _, Subscription, UniformListScrollHandle,
-    Window, div, px, uniform_list,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{
@@ -1332,7 +1332,6 @@ impl Workspace {
         let selected = state.selected == Some(member.user);
         let name = member_name(member);
         let power = member_power(member);
-        let holds_keys = self.members.sidebars.get(&panel).is_none_or(|s| s.active);
         // The sidebar is narrow, and its headings say the roles.
         let wide = !self.members_shown(panel);
         let label = name.as_deref().unwrap_or(UNNAMED);
@@ -1372,13 +1371,6 @@ impl Workspace {
             .id(SharedString::from(format!("members-{panel}-{key}")))
             .role(Role::ListItem)
             .aria_label(format!("{label}, {power}"))
-            // A sidebar's list is chosen in only while it has the keys: the
-            // focus is the timeline's otherwise, and so is what a reader
-            // says.
-            .when(
-                selected && holds_keys,
-                StatefulInteractiveElement::aria_active_descendant,
-            )
             .aria_selected(selected)
             .aria_position_in_set(at + 1)
             .aria_size_of_set(state.shown.len())

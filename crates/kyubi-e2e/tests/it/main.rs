@@ -53,7 +53,5 @@ mod threads;
 mod tls;
 #[path = "../tor.rs"]
 mod tor;
-#[path = "../tor_login.rs"]
-mod tor_login;
 #[path = "../wire.rs"]
 mod wire;

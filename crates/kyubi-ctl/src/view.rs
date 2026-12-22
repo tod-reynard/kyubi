@@ -12,9 +12,7 @@
 
 use std::fmt::Write as _;
 
-use kyubi_automation_proto::{
-    LinkAskSnapshot, NodeSnapshot, PanelModel, PanelSnapshot, RowSnapshot, Snapshot,
-};
+use kyubi_automation_proto::{NodeSnapshot, PanelModel, PanelSnapshot, Snapshot};
 use kyubi_core::ctl::{FocusRef, NodeSeen, PanelSeen};
 use serde_json::{Value, json};
 
@@ -175,25 +173,6 @@ fn panel_node(panel: &PanelSnapshot, active: bool, snapshot: &Snapshot) -> Node 
     }
 }
 
-/// A row's rich text, as its panel draws it.
-fn rich_attrs(article: Node, row: &RowSnapshot) -> Node {
-    let Some(rich) = &row.rich else {
-        return article;
-    };
-    article
-        .flag("shortened", rich.shortened)
-        .attr_opt("spoilers", rich.spoilers.clone())
-        .attr_opt("image", rich.image.clone())
-        .attr_opt("file", rich.file.clone())
-}
-
-/// A link's question, while it waits.
-fn link_node(link: &LinkAskSnapshot) -> Node {
-    Node::new("alertdialog", link.text.clone())
-        .attr("link", link.ask.clone())
-        .flag("bypasses-proxy", link.bypasses_proxy)
-}
-
 /// The question before a room is left: which room, and what it warns of.
 fn leaving_node(question: &kyubi_automation_proto::LeavingSnapshot) -> Node {
     Node::new("alertdialog", "leave the room")
@@ -336,7 +315,13 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         "readers",
                         (row.readers > 0).then(|| row.readers.to_string()),
                     );
-                article = rich_attrs(article, row);
+                if let Some(rich) = &row.rich {
+                    article = article
+                        .flag("shortened", rich.shortened)
+                        .attr_opt("spoilers", rich.spoilers.clone())
+                        .attr_opt("image", rich.image.clone())
+                        .attr_opt("file", rich.file.clone());
+                }
                 if let Some(pool) = &row.pool {
                     article = article
                         .attr("pool", pool.state.clone())
@@ -368,7 +353,11 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 );
             }
             if let Some(link) = link {
-                panel = panel.child(link_node(link));
+                panel = panel.child(
+                    Node::new("alertdialog", link.text.clone())
+                        .attr("link", link.ask.clone())
+                        .flag("bypasses-proxy", link.bypasses_proxy),
+                );
             }
             if let Some(pinned) = pinned {
                 let mut list = Node::new("list", "pinned events")
@@ -533,7 +522,6 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     Node::new("alertdialog", change.kind.clone())
                         .flag("loading", change.loading)
                         .flag("picking", change.picking)
-                        .attr_opt("home", change.home.map(|on| on.to_string()))
                         .attr_opt("account", change.account.clone())
                         .attr("offered", change.offered.join(" ")),
                 );
@@ -586,7 +574,6 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             count,
             mentions,
             send_as,
-            link,
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
@@ -607,10 +594,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     .flag("own", row.own)
                     .attr("state", row.state.clone());
                 article.text.clone_from(&row.text);
-                panel = panel.child(rich_attrs(article, row));
-            }
-            if let Some(link) = link {
-                panel = panel.child(link_node(link));
+                panel = panel.child(article);
             }
             if let Some(send_as) = send_as {
                 panel = panel.child(
@@ -674,7 +658,6 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             rows,
             target,
             selected,
-            link,
         } => {
             let mut panel = panel
                 .attr("account", account.clone())
@@ -691,10 +674,7 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     .flag("selected", selected.as_ref() == Some(&row.reference))
                     .attr("state", row.state.clone());
                 article.text.clone_from(&row.text);
-                panel = panel.child(rich_attrs(article, row));
-            }
-            if let Some(link) = link {
-                panel = panel.child(link_node(link));
+                panel = panel.child(article);
             }
             panel
         }

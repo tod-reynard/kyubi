@@ -9,9 +9,8 @@
 //! in the form with the rest kept, and nothing typed reaches the snapshot.
 
 use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
-use kyubi_core::add_account::{Left, PageStep};
 use kyubi_core::layout::Region;
-use kyubi_matrix::account::manager::{AddFailure, AddNews};
+use kyubi_matrix::account::manager::AddFailure;
 use kyubi_settings::groups::KeymapPreset;
 
 use super::add_account::{AddSnap, actions as add};
@@ -30,7 +29,6 @@ fn workspace(cx: &mut TestAppContext) -> (Entity<Workspace>, &mut VisualTestCont
         crate::keymap::bind_preset(cx, KeymapPreset::VimLike);
     });
     let (workspace, cx) = cx.add_window_view(Workspace::new);
-    super::contract_tests::hold(&workspace, cx);
     cx.run_until_parked();
     (workspace, cx)
 }
@@ -59,7 +57,7 @@ fn form(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<Add
 fn field_focused(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Option<usize> {
     cx.update(|window, cx| {
         let ws = workspace.read(cx);
-        ws.add_fields(ws.layout.focused_panel().raw(), cx)?
+        ws.add_fields(ws.layout.focused_panel().raw())?
             .iter()
             .position(|f| f.read(cx).focus_handle(cx).is_focused(window))
     })
@@ -69,7 +67,7 @@ fn field_focused(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> O
 fn fill(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
     workspace.update_in(cx, |ws, window, cx| {
         let fields = ws
-            .add_fields(ws.layout.focused_panel().raw(), cx)
+            .add_fields(ws.layout.focused_panel().raw())
             .expect("the form is open");
         for (field, text) in fields.iter().zip(TYPED) {
             field.update(cx, |state, cx| state.set_value(text, window, cx));
@@ -160,25 +158,19 @@ fn a_failed_login_is_told_in_the_form(cx: &mut TestAppContext) {
     cx.run_until_parked();
     fill(&workspace, cx);
     let (panel, _) = focused(&workspace, cx);
-    let sent = workspace.update(cx, |ws, cx| {
-        ws.add_sent(panel, cx).expect("the form is open")
-    });
-    // While the login is out the form is not sent again, and `escape` stops
-    // the login rather than closing the form: its outcome is still to come.
-    for (action, stopping) in [
-        (Box::new(add::Submit) as Box<dyn gpui::Action>, false),
-        (Box::new(add::SubmitBrowser), false),
-        (Box::new(add::NextConnection), false),
-        (Box::new(add::Cancel), true),
+    let sent = workspace.update(cx, |ws, _| ws.add_sent(panel).expect("the form is open"));
+    // While the login is out the form is neither closed nor sent again.
+    for action in [
+        Box::new(add::Cancel) as Box<dyn gpui::Action>,
+        Box::new(add::Submit),
     ] {
         cx.update(|window, cx| window.dispatch_action(action, cx));
         cx.run_until_parked();
         let snap = form(&workspace, cx).expect("the form stays open");
         assert!(snap.sending && snap.password, "{snap:?}");
-        assert_eq!((snap.stopping, snap.connection), (stopping, "direct"));
     }
     workspace.update_in(cx, |ws, window, cx| {
-        ws.account_not_added(sent, AddFailure::Credentials, Left::Nothing, window, cx);
+        ws.account_not_added(sent, AddFailure::Credentials, window, cx);
         cx.notify();
     });
     cx.run_until_parked();
@@ -198,10 +190,9 @@ fn an_outcome_does_not_reach_a_later_form(cx: &mut TestAppContext) {
     let (workspace, cx) = workspace(cx);
     cx.dispatch_action(add::Add);
     cx.run_until_parked();
-    fill(&workspace, cx);
     let (panel, _) = focused(&workspace, cx);
-    let old = workspace.update(cx, |ws, cx| {
-        let sent = ws.add_sent(panel, cx).expect("the form is open");
+    let old = workspace.update(cx, |ws, _| {
+        let sent = ws.add_sent(panel).expect("the form is open");
         ws.keep_add_forms(&[]);
         sent
     });
@@ -209,12 +200,10 @@ fn an_outcome_does_not_reach_a_later_form(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(focused(&workspace, cx).0, panel, "the same panel");
     fill(&workspace, cx);
-    let later = workspace.update(cx, |ws, cx| {
-        ws.add_sent(panel, cx).expect("the form is open")
-    });
+    let later = workspace.update(cx, |ws, _| ws.add_sent(panel).expect("the form is open"));
     assert_ne!(old, later);
     workspace.update_in(cx, |ws, window, cx| {
-        ws.account_not_added(old, AddFailure::NoServer, Left::Nothing, window, cx);
+        ws.account_not_added(old, AddFailure::NoServer, window, cx);
     });
     let snap = form(&workspace, cx).expect("the form is open");
     assert!(snap.sending, "its own login is still out");
@@ -235,7 +224,7 @@ fn the_username_must_be_a_whole_user_id(cx: &mut TestAppContext) {
     for user in ["someone", "@someone", "someone:hs.invalid", "@some one:"] {
         workspace.update_in(cx, |ws, window, cx| {
             let fields = ws
-                .add_fields(ws.layout.focused_panel().raw(), cx)
+                .add_fields(ws.layout.focused_panel().raw())
                 .expect("the form is open");
             let field = fields.first().expect("the username");
             field.update(cx, |state, cx| state.set_value(user, window, cx));
@@ -272,11 +261,9 @@ fn the_address_field_comes_on_demand(cx: &mut TestAppContext) {
 
     fill(&workspace, cx);
     let (panel, _) = focused(&workspace, cx);
-    let sent = workspace.update(cx, |ws, cx| {
-        ws.add_sent(panel, cx).expect("the form is open")
-    });
+    let sent = workspace.update(cx, |ws, _| ws.add_sent(panel).expect("the form is open"));
     workspace.update_in(cx, |ws, window, cx| {
-        ws.account_not_added(sent, AddFailure::NoServer, Left::Nothing, window, cx);
+        ws.account_not_added(sent, AddFailure::NoServer, window, cx);
         cx.notify();
     });
     cx.run_until_parked();
@@ -284,325 +271,6 @@ fn the_address_field_comes_on_demand(cx: &mut TestAppContext) {
     assert_eq!(snap.problem, Some("no_server"));
     assert_eq!(snap.homeserver_chars, Some(0));
     assert_eq!(field_focused(&workspace, cx), Some(0), "focus stays");
-}
-
-/// Sets the form's field `at` to `text`.
-fn set(workspace: &Entity<Workspace>, at: usize, text: &str, cx: &mut VisualTestContext) {
-    workspace.update_in(cx, |ws, window, cx| {
-        let fields = ws
-            .add_fields(ws.layout.focused_panel().raw(), cx)
-            .expect("the form is open");
-        let field = fields.get(at).expect("the field is shown");
-        field.update(cx, |state, cx| state.set_value(text, window, cx));
-    });
-    cx.run_until_parked();
-}
-
-/// `alt-c` goes through the connections and back to the first, each that
-/// needs an address shows its field and focuses it, one left empty sends
-/// nothing, and an address without a scheme is taken for the user's own Tor.
-#[gpui::test]
-fn the_connection_is_chosen_by_key(cx: &mut TestAppContext) {
-    let (workspace, cx) = workspace(cx);
-    cx.dispatch_action(add::Add);
-    cx.run_until_parked();
-    fill(&workspace, cx);
-    let snap = form(&workspace, cx).expect("the form is open");
-    assert_eq!(snap.connection, "direct", "the default");
-    assert_eq!(snap.connections, ["direct", "tor", "tor_external", "proxy"]);
-    for (connection, at) in [
-        ("tor", Some(0)),
-        ("tor_external", Some(2)),
-        ("proxy", Some(2)),
-        ("direct", Some(0)),
-    ] {
-        cx.simulate_keystrokes("alt-c");
-        cx.run_until_parked();
-        let snap = form(&workspace, cx).expect("the form is open");
-        assert_eq!(snap.connection, connection);
-        assert_eq!(field_focused(&workspace, cx), at, "{connection}");
-        assert_eq!(snap.endpoint_chars.is_some(), at == Some(2), "{connection}");
-    }
-    cx.dispatch_action(add::UseConnection {
-        connection: add::Connection::Proxy,
-    });
-    cx.run_until_parked();
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
-    let snap = form(&workspace, cx).expect("the form is open");
-    assert_eq!(snap.problem, Some("endpoint"));
-    assert!(snap.password && !snap.sending, "{snap:?}");
-}
-
-/// A login through the browser needs no username, but a server.
-#[gpui::test]
-fn a_browser_login_needs_a_server_alone(cx: &mut TestAppContext) {
-    let (workspace, cx) = workspace(cx);
-    cx.dispatch_action(add::Add);
-    cx.run_until_parked();
-    cx.simulate_keystrokes("alt-b");
-    cx.run_until_parked();
-    let snap = form(&workspace, cx).expect("the form is open");
-    assert_eq!(snap.problem, Some("server"));
-    assert_eq!(snap.homeserver_chars, Some(0), "its field is shown");
-    set(&workspace, 1, "hs.invalid", cx);
-    cx.simulate_keystrokes("alt-b");
-    cx.run_until_parked();
-    let snap = form(&workspace, cx).expect("the form is open");
-    // It was sent, and this window has no account manager to take it.
-    assert_eq!(snap.problem, None);
-}
-
-/// Gives the focused form, whose login is out, a login page.
-fn give_page(
-    workspace: &Entity<Workspace>,
-    step: PageStep,
-    cx: &mut VisualTestContext,
-) -> super::add_account::FormRef {
-    let (panel, _) = focused(workspace, cx);
-    let sent = workspace.update(cx, |ws, cx| {
-        ws.add_sent(panel, cx).expect("the form is open")
-    });
-    workspace.update_in(cx, |ws, window, cx| {
-        let address = PAGE.to_owned();
-        ws.login_news(sent, AddNews::Page { address, step }, window, cx);
-    });
-    cx.run_until_parked();
-    sent
-}
-
-/// A login page's address: synthetic.
-const PAGE: &str = "https://hs.invalid/login?state=synthetic";
-
-/// The login page is never opened by itself. The form shows it with the
-/// field for the way back focused, `alt-l` copies its address and neither
-/// the snapshot nor the status line holds it, and what comes back wrong is
-/// told.
-#[gpui::test]
-fn the_login_page_is_copied_and_answered(cx: &mut TestAppContext) {
-    let (workspace, cx) = workspace(cx);
-    cx.dispatch_action(add::Add);
-    cx.run_until_parked();
-    fill(&workspace, cx);
-    let sent = give_page(&workspace, PageStep::Open, cx);
-    assert_eq!(cx.opened_url(), None, "nothing opened it");
-    let snap = form(&workspace, cx).expect("the form is open");
-    assert_eq!((snap.page, snap.not_an_answer), (Some("open"), false));
-    assert_eq!(field_focused(&workspace, cx), Some(0), "the way back");
-    let all = cx.update(|_, cx| format!("{:?}", workspace.read(cx).snapshot(cx)));
-    assert!(!all.contains("hs.invalid"), "the snapshot holds the page");
-
-    cx.simulate_keystrokes("alt-l");
-    cx.run_until_parked();
-    let copied = cx.read_from_clipboard().and_then(|item| item.text());
-    assert_eq!(copied.as_deref(), Some(PAGE));
-    assert_eq!(cx.opened_url(), None, "a copy opens nothing");
-
-    set(&workspace, 0, "synthetic", cx);
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
-    let left = cx.update(|_, cx| {
-        let ws = workspace.read(cx);
-        let fields = ws.add_fields(ws.layout.focused_panel().raw(), cx);
-        fields.map(|f| f.iter().map(|f| f.read(cx).value().len()).sum::<usize>())
-    });
-    assert_eq!(left, Some(0), "the answer left its field");
-    workspace.update_in(cx, |ws, window, cx| {
-        ws.login_news(sent, AddNews::NotAnAnswer, window, cx);
-    });
-    let snap = form(&workspace, cx).expect("the form is open");
-    assert!(snap.not_an_answer);
-
-    // The page goes with the login, and focus goes back to the fields.
-    workspace.update_in(cx, |ws, window, cx| {
-        ws.account_not_added(sent, AddFailure::BrowserRefused, Left::Nothing, window, cx);
-        cx.notify();
-    });
-    cx.run_until_parked();
-    let snap = form(&workspace, cx).expect("the form is open");
-    assert_eq!((snap.page, snap.problem), (None, Some("browser_refused")));
-    assert_eq!(field_focused(&workspace, cx), Some(0));
-}
-
-/// Once the browser's answer is there the form says so by going on without
-/// the page, and the window counts as busy again; and once the account stays,
-/// a stop does nothing and is not told as one.
-#[gpui::test]
-fn an_answered_login_goes_on_and_a_kept_one_is_not_stopped(cx: &mut TestAppContext) {
-    let (workspace, cx) = workspace(cx);
-    cx.dispatch_action(add::Add);
-    cx.run_until_parked();
-    fill(&workspace, cx);
-    let sent = give_page(&workspace, PageStep::Open, cx);
-    workspace.update_in(cx, |ws, window, cx| {
-        ws.login_news(sent, AddNews::Answered, window, cx);
-    });
-    cx.run_until_parked();
-    let snap = form(&workspace, cx).expect("the form is open");
-    assert_eq!((snap.page, snap.sending), (None, true));
-    assert_eq!(field_focused(&workspace, cx), Some(0), "focus stays in it");
-    for (kept, stopping) in [(true, false), (false, true)] {
-        if kept {
-            workspace.update_in(cx, |ws, window, cx| {
-                ws.login_news(sent, AddNews::Kept, window, cx);
-            });
-        } else {
-            let (panel, _) = focused(&workspace, cx);
-            workspace.update(cx, |ws, cx| ws.add_sent(panel, cx));
-        }
-        cx.dispatch_action(add::Cancel);
-        cx.run_until_parked();
-        let snap = form(&workspace, cx).expect("the form is open");
-        assert_eq!((snap.sending, snap.stopping), (true, stopping));
-    }
-}
-
-/// A page that this account may not open is copied by the key that opens
-/// it elsewhere, and `alt-o` is refused. Without a settings store the
-/// policy is not known, so not even a direct account's page opens (LA-11).
-#[gpui::test]
-fn a_tor_accounts_page_never_opens(cx: &mut TestAppContext) {
-    let (workspace, cx) = workspace(cx);
-    cx.dispatch_action(add::Add);
-    cx.run_until_parked();
-    fill(&workspace, cx);
-    let step = PageStep::ShowOnly { new_identity: true };
-    let _sent = give_page(&workspace, step, cx);
-    assert_eq!(
-        form(&workspace, cx).expect("the form is open").page,
-        Some("show_only")
-    );
-    cx.simulate_keystrokes("alt-o");
-    cx.run_until_parked();
-    assert_eq!(cx.opened_url(), None);
-    assert!(cx.read_from_clipboard().is_none());
-    cx.simulate_keystrokes("enter");
-    cx.run_until_parked();
-    assert_eq!(cx.opened_url(), None);
-    let copied = cx.read_from_clipboard().and_then(|item| item.text());
-    assert_eq!(copied.as_deref(), Some(PAGE));
-}
-
-/// The settings of the configuration directory `dir`.
-fn settings(dir: &std::path::Path) -> kyubi_settings::store::Settings {
-    use kyubi_settings::schema::FileFormat;
-    use kyubi_settings::store::{Options, Settings};
-    Settings::load(Options {
-        config: dir.to_path_buf(),
-        machine_policy: None,
-        env: kyubi_core::network::EnvFindings {
-            whonix_workstation_file: false,
-            whonix_marker_file: false,
-            tails_version_file: false,
-            tor_socks_vars: false,
-        },
-        new_file_format: FileFormat::Jsonc,
-    })
-    .expect("the settings load")
-}
-
-/// `alt-o` hands a direct account's login page to the system's browser,
-/// and does not once `network.require_tor` is on.
-#[gpui::test]
-fn a_direct_accounts_page_opens_when_asked(cx: &mut TestAppContext) {
-    let dir = std::env::temp_dir().join(format!("kyubi-login-page-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("a directory");
-    let (workspace, cx) = workspace(cx);
-    for (require_tor, opened) in [(true, None), (false, Some(PAGE))] {
-        std::fs::write(
-            dir.join("settings.jsonc"),
-            format!("{{\"network.require_tor\": {require_tor}}}"),
-        )
-        .expect("the settings file");
-        let settings = settings(&dir);
-        cx.update(|_, cx| cx.set_global(crate::settings::SettingsGlobal(settings)));
-        cx.dispatch_action(add::Add);
-        cx.run_until_parked();
-        fill(&workspace, cx);
-        let _sent = give_page(&workspace, PageStep::Open, cx);
-        cx.simulate_keystrokes("alt-o");
-        cx.run_until_parked();
-        assert_eq!(cx.opened_url().as_deref(), opened, "{require_tor}");
-        workspace.update_in(cx, |ws, _, _| ws.keep_add_forms(&[]));
-    }
-    let _removed = std::fs::remove_dir_all(&dir);
-}
-
-/// The question about OAuth is answered by `ctrl-enter` alone, and only for
-/// the account it was asked about: a changed form drops it, and the key
-/// without a question sends nothing.
-#[gpui::test]
-fn oauth_is_agreed_to_for_the_form_as_asked(cx: &mut TestAppContext) {
-    let (workspace, cx) = workspace(cx);
-    cx.dispatch_action(add::Add);
-    cx.run_until_parked();
-    fill(&workspace, cx);
-    let refused = |cx: &mut VisualTestContext| {
-        cx.update(|_, cx| {
-            let status = workspace.read(cx).status.as_ref();
-            status.is_some_and(|s| s.text().contains("asks about OAuth first"))
-        })
-    };
-    cx.simulate_keystrokes("ctrl-enter");
-    cx.run_until_parked();
-    assert!(refused(cx), "nothing was asked");
-
-    let ask = |cx: &mut VisualTestContext| {
-        let (panel, _) = focused(&workspace, cx);
-        workspace.update_in(cx, |ws, window, cx| {
-            ws.status = None;
-            let sent = ws.add_sent(panel, cx).expect("the form is open");
-            ws.account_not_added(sent, AddFailure::NeedsOAuth, Left::Nothing, window, cx);
-            cx.notify();
-        });
-        cx.run_until_parked();
-        let snap = form(&workspace, cx).expect("the form is open");
-        assert_eq!(snap.problem, Some("needs_oauth"));
-    };
-    ask(cx);
-    set(&workspace, 0, "@another:hs.invalid", cx);
-    let snap = form(&workspace, cx).expect("the form is open");
-    assert_eq!(snap.problem, None, "the question was about another user");
-    cx.simulate_keystrokes("ctrl-enter");
-    cx.run_until_parked();
-    assert!(refused(cx), "the form has changed");
-
-    ask(cx);
-    cx.simulate_keystrokes("ctrl-enter");
-    cx.run_until_parked();
-    assert!(!refused(cx), "it was sent");
-    // The agreement was for that one login.
-    cx.simulate_keystrokes("ctrl-enter");
-    cx.run_until_parked();
-    assert!(refused(cx), "the agreement is used up");
-}
-
-/// What a failed login left on the server is told beside the reason, and a
-/// login the user stopped has no reason but what it left.
-#[gpui::test]
-fn what_a_login_left_is_told(cx: &mut TestAppContext) {
-    let (workspace, cx) = workspace(cx);
-    cx.dispatch_action(add::Add);
-    cx.run_until_parked();
-    fill(&workspace, cx);
-    let (panel, _) = focused(&workspace, cx);
-    for (failure, left, told) in [
-        (
-            AddFailure::NoAnswer,
-            Left::Unknown,
-            (Some("no_answer"), Some("unknown")),
-        ),
-        (AddFailure::Stopped, Left::Device, (None, Some("device"))),
-        (AddFailure::Stopped, Left::Nothing, (None, None)),
-    ] {
-        workspace.update_in(cx, |ws, window, cx| {
-            let sent = ws.add_sent(panel, cx).expect("the form is open");
-            ws.account_not_added(sent, failure, left, window, cx);
-        });
-        let snap = form(&workspace, cx).expect("the form is open");
-        assert_eq!((snap.problem, snap.left), told, "{failure:?}");
-        assert!(!snap.sending);
-    }
 }
 
 /// The navigator's sidebar is not split, zoomed, moved or shared, with no

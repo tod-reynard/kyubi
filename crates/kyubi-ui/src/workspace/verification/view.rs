@@ -368,7 +368,7 @@ impl Workspace {
                     .id(SharedString::from(format!("verification-{p}-{k}")))
                     .role(Role::ListItem)
                     .aria_label(row.describe())
-                    .keys_on(selected)
+                    .aria_selected(selected)
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(count)
                     .selectable(part(p, &format!("flow.{k}")), Some(p), Box::new(select))

@@ -21,7 +21,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Interval, MissedTickBehavior};
 use tracing::Instrument as _;
 
-use super::{AccountEvent, Actor, Stepped};
+use super::{AccountEvent, Actor};
 use crate::account::facts::{self, SendType, ServerFactsData};
 use crate::account::room_settings::{self, RoomInputs, RoomSettingValues, RoomSettingsLookups};
 use crate::account::rows::RoomKey;
@@ -106,8 +106,8 @@ struct Running {
 
 /// What the actor keeps for the gate and the services.
 pub(super) struct GateInputs {
-    /// The steps, from the sync-state tasks, at which sync recovered.
-    pub(super) recovered: mpsc::UnboundedReceiver<Stepped>,
+    /// Signals from the sync-state task that sync recovered.
+    pub(super) recovered: mpsc::UnboundedReceiver<()>,
     /// The timer of the periodic reading; none, and the facts are read only
     /// on the other triggers.
     pub(super) timer: Option<Interval>,
@@ -131,7 +131,7 @@ pub(super) struct GateInputs {
 impl GateInputs {
     /// Nothing read and nothing running yet.
     pub(super) fn new(
-        recovered: mpsc::UnboundedReceiver<Stepped>,
+        recovered: mpsc::UnboundedReceiver<()>,
         acct: AcctId,
         lookups: Option<RoomSettingsLookups>,
         timer: Option<FactsTimer>,

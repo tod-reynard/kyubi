@@ -46,8 +46,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement as _, ParentElement as _, Role, ScrollHandle, ScrollStrategy, SharedString,
-    StatefulInteractiveElement, Styled as _, Subscription, Task, UniformListScrollHandle, Window,
-    div, px, uniform_list,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, UniformListScrollHandle,
+    Window, div, px, uniform_list,
 };
 use gpui_base::input::{Input, InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::{DOCK_MIN_LINES, Dest, OpenKind, Region};
@@ -214,14 +214,6 @@ pub mod actions {
     pub struct SelectTo {
         /// The record's sequence number.
         pub seq: u64,
-    }
-
-    /// Put the detail's cursor on a field of the selected record.
-    #[derive(Clone, PartialEq, Debug, Deserialize, JsonSchema, Action)]
-    #[action(namespace = log)]
-    pub struct SelectField {
-        /// The field's place in the list, from 0.
-        pub field: usize,
     }
 
     /// Select a record by its sequence number.
@@ -1073,23 +1065,6 @@ impl Workspace {
         cx.notify();
     }
 
-    /// `log::SelectField`: puts the detail's cursor on field `field`, which a
-    /// click on its line does. Nothing for a place the record has no field
-    /// at.
-    pub(super) fn select_log_field(&mut self, field: usize, cx: &mut Context<'_, Self>) {
-        let Some(panel) = self.focused_log(cx) else {
-            return;
-        };
-        let count = self.log_field_names(panel, cx).len();
-        if let Some(state) = self.log.panels.get_mut(&panel)
-            && field < count
-        {
-            state.field = field;
-            self.data_revision += 1;
-            cx.notify();
-        }
-    }
-
     /// `log::FocusFilter`: puts focus in the focused log panel's query line.
     pub(super) fn focus_log_filter(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(panel) = self.focused_log(cx) else {
@@ -1656,10 +1631,7 @@ impl Workspace {
                 let at = range.start + i;
                 let text = text.unwrap_or_else(RowText::dropped);
                 let chosen = chosen.is_some_and(|(from, to)| (from..=to).contains(&at));
-                // The keys move one end of the selection, or go through the
-                // record's fields.
-                let under = state.selected == Some(*seq) && state.field == 0;
-                self.log_row(p, *seq, text, (at, state.order.len()), (chosen, under))
+                self.log_row(p, *seq, text, at, state.order.len(), chosen)
             })
             .collect()
     }
@@ -1671,8 +1643,9 @@ impl Workspace {
         p: u64,
         seq: u64,
         text: RowText,
-        (at, of): (usize, usize),
-        (chosen, under): (bool, bool),
+        at: usize,
+        of: usize,
+        chosen: bool,
     ) -> AnyElement {
         let t = &self.tokens;
         let level_colour = match text.level {
@@ -1689,7 +1662,6 @@ impl Workspace {
             .id(SharedString::from(format!("log-{p}-{seq}")))
             .role(Role::ListItem)
             .aria_label(text.label)
-            .when(under, StatefulInteractiveElement::aria_active_descendant)
             .aria_selected(chosen)
             .aria_position_in_set(at + 1)
             .aria_size_of_set(of)
@@ -1752,15 +1724,7 @@ impl Workspace {
                         .role(Role::ListItem)
                         .aria_label(label)
                         .aria_selected(under)
-                        .when(
-                            under && state.field > 0,
-                            StatefulInteractiveElement::aria_active_descendant,
-                        )
-                        .selectable(
-                            format!("{id}.field.{name}"),
-                            Some(p),
-                            Box::new(actions::SelectField { field: i }),
-                        )
+                        .accessibility_id(format!("{id}.field.{name}"))
                         .px(scaled(6.))
                         .when(under, |d| d.bg(t.selection))
                         .child(crate::emoji::text(text))
@@ -1902,11 +1866,6 @@ impl LogUi {
     /// workspace walk's check that each names a live panel.
     pub(super) fn panel_keys(&self) -> Vec<(&'static str, Vec<u64>)> {
         vec![("LogUi.panels", self.panels.keys().copied().collect())]
-    }
-
-    /// The place of the detail's cursor in log panel `panel`.
-    pub(super) fn field_of(&self, panel: u64) -> Option<usize> {
-        self.panels.get(&panel).map(|state| state.field)
     }
 }
 

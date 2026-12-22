@@ -170,13 +170,6 @@ pub(crate) const ROWS: &[Row] = &[
         "Add an account",
         "log in login sign in",
     ),
-    found_by(
-        APP,
-        ANYWHERE,
-        "tor::Restart",
-        "Restart Tor",
-        "network connection stuck blocked",
-    ),
     each(APP, ANYWHERE, "workspace::ToggleDock", toggle_docks),
     each(APP, ANYWHERE, "notifications::DoNotDisturb", do_not_disturb),
     each(ROOM, ANYWHERE, "notifications::Mute", mute),
@@ -279,22 +272,13 @@ pub(crate) const ROWS: &[Row] = &[
         "Save the selected message's file",
         "download",
     ),
-    one(
-        MESSAGE,
-        IN_MESSAGES,
-        "timeline::OpenLink",
-        "Open the selected message's link",
-    ),
+    on_message("timeline::OpenLink", "Open the selected message's link"),
     on_message("timeline::ShowImage", "Load the selected message's image"),
-    one(
-        MESSAGE,
-        IN_MESSAGES,
+    on_message(
         "timeline::ToggleSpoilers",
         "Reveal or hide the selected message's spoilers",
     ),
-    one(
-        MESSAGE,
-        IN_MESSAGES,
+    on_message(
         "timeline::ToggleDetails",
         "Open or close the selected message's details",
     ),

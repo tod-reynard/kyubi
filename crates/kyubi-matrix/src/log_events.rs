@@ -80,20 +80,14 @@ pub const ACCOUNT_REMOVAL_BEGAN: &str = "account.removal_began";
 /// whether it succeeded and `next` is what the core answered: `step`,
 /// `finished`, `failed` or `not_running`.
 pub const ACCOUNT_REMOVAL_STEP: &str = "account.removal_step";
+/// An account's actor did not start after its registry entry was written;
+/// `entry_removed` says whether the entry was taken out again.
+pub const ACCOUNT_START_FAILED: &str = "account.start_failed";
 /// An account was not added; `step` names where it stopped (`seed`, `key`,
-/// `client`, `require_tor`, `offers`, `browser`, `login`, `user`, `session`,
-/// `registry`, `stopped` or `task`), `failure` what the form says of it and
-/// `left` what the homeserver may still hold (`nothing`, `unknown` or
-/// `device`).
+/// `client`, `require_tor`, `login`, `account_client`, `session`,
+/// `registry`, `actor` or `task`) and `failure` what the form says of it.
 pub const ACCOUNT_ADD_FAILED: &str = "account.add_failed";
-/// What an add that stopped or failed had made was taken back: `signed_out`
-/// says whether the server took the logout of the new device, and `undone`
-/// whether everything kept here is gone.
-pub const ACCOUNT_ADD_UNDONE: &str = "account.add_undone";
-/// The tokens a new account's client had refreshed while its identity was
-/// made could not be stored.
-pub const ACCOUNT_SESSION_UNSAVED: &str = "account.session_unsaved";
-/// A login was kept, and the cross-signing identity its account
+/// A password login was kept, and the cross-signing identity its account
 /// may have needed was not made.
 pub const ACCOUNT_IDENTITY_FAILED: &str = "account.identity_failed";
 /// The registry's accounts were listed at application start; `accounts`
@@ -187,19 +181,14 @@ pub const ACCOUNT_POLL_SENT: &str = "account.poll_sent";
 pub const ACCOUNT_POLL_BACKFILLED: &str = "account.poll_backfilled";
 /// A back-fill of a poll's related events was started; `by` says what asked
 /// for it (`shown`, the poll's row showing first; `wait`, a wait the core
-/// gave after a failure; `vote`, a toggle on a failed poll; `return`, a wait
-/// given when sync came back) and `run` is the number the poll's watch gave
-/// it.
+/// gave after a failure; `vote`, a toggle on a failed poll) and `run` is
+/// the number the poll's watch gave it.
 pub const ACCOUNT_POLL_BACKFILL_ASKED: &str = "account.poll_backfill_asked";
 /// A failed back-fill is asked for again after `secs` seconds, the wait
 /// the core gave for failure number `failure`.
 pub const ACCOUNT_POLL_BACKFILL_WAITING: &str = "account.poll_backfill_waiting";
-/// Sync came back, and a poll whose back-fill is not complete is asked for
-/// again after `secs` seconds, the wait the core gave it.
-pub const ACCOUNT_POLL_RETURN_WAITING: &str = "account.poll_return_waiting";
 /// The operating system gave no seed for the wait after failure number
-/// `failure` (0 for the wait given when sync came back), so none was armed:
-/// only a vote, or the next return of sync, asks for the back-fill again.
+/// `failure`, so none was armed: only a vote asks for the back-fill again.
 pub const ACCOUNT_POLL_BACKFILL_UNSEEDED: &str = "account.poll_backfill_unseeded";
 /// An event the push rules flagged was not reported for a desktop
 /// notification; `reason` is `settings_gone` or `setting_unread`.
@@ -461,23 +450,14 @@ pub const EVENTS: &[EventDecl] = &[
         fields: &[("step", "string"), ("ok", "boolean"), ("next", "string")],
     },
     EventDecl {
+        name: ACCOUNT_START_FAILED,
+        level: "warn",
+        fields: &[("entry_removed", "boolean")],
+    },
+    EventDecl {
         name: ACCOUNT_ADD_FAILED,
         level: "warn",
-        fields: &[
-            ("step", "string"),
-            ("failure", "string"),
-            ("left", "string"),
-        ],
-    },
-    EventDecl {
-        name: ACCOUNT_ADD_UNDONE,
-        level: "info",
-        fields: &[("signed_out", "boolean"), ("undone", "boolean")],
-    },
-    EventDecl {
-        name: ACCOUNT_SESSION_UNSAVED,
-        level: "warn",
-        fields: &[],
+        fields: &[("step", "string"), ("failure", "string")],
     },
     EventDecl {
         name: ACCOUNT_IDENTITY_FAILED,
@@ -666,11 +646,6 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_POLL_BACKFILL_WAITING,
         level: "info",
         fields: &[("secs", "number"), ("failure", "number")],
-    },
-    EventDecl {
-        name: ACCOUNT_POLL_RETURN_WAITING,
-        level: "info",
-        fields: &[("secs", "number")],
     },
     EventDecl {
         name: ACCOUNT_POLL_BACKFILL_UNSEEDED,

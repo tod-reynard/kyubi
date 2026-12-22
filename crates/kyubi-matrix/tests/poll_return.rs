@@ -13,16 +13,18 @@
 //! also asks again when the account's sync comes back after it was
 //! offline, with the same per-account jitter (D11)".
 //!
-//! Since 2026-12-22 (D381) also against the readings of Q286: sync running
-//! again after another error, a rejected token or a shutdown is no return
-//! (1); a wait takes at most 30 seconds, with no least wait (2); every poll
-//! that is not complete gets one, and it asks only if the back-fill stands
-//! failed when it is over (3); a return does not reset the five retries
-//! (4); and a wait that is over while sync is not running asks nothing (5).
-//! What a wait does once a retry or a vote has asked since it was given,
-//! and that back-fill failed too, is not among them: the model takes the
-//! watch's answer there. The actor's part (a mock server's failed poll
-//! asked for again after sync comes back) is in `polls.rs`.
+//! Left out, as readings of Q286 still open: whether sync running again
+//! after another error, a rejected token or a shutdown is a return (1);
+//! the wait's bounds (2); whether a poll whose back-fill is running gets a
+//! wait, and what a wait does once a retry or a vote has asked since it was
+//! given (3); whether a return resets the five retries (4), so the bound of
+//! five is checked only up to the first back-fill a return asked for; and
+//! what a wait that is over while sync is not running does (5). The model
+//! takes the watch's answer in those cases and checks only what holds
+//! under every reading: one back-fill at a time, nothing for a complete
+//! poll, and at most one back-fill a return. The actor's part (a mock
+//! server's failed poll asked for again after sync comes back) waits until
+//! the actor steps the watch on a return, which is held on Q286.
 
 use std::iter::successors;
 
@@ -48,45 +50,48 @@ fn phases() -> Vec<SyncPhase> {
 }
 
 /// The answer to Q179 as code: whether a change of the sync state from
-/// `last` to `now` is sync coming back after it was offline.
-fn owner_returned(last: SyncPhase, now: SyncPhase) -> bool {
+/// `last` to `now` is sync coming back after it was offline. `None` where
+/// the answer leaves it to a reading of Q286 (1).
+fn owner_returned(last: SyncPhase, now: SyncPhase) -> Option<bool> {
     match now {
         SyncPhase::Syncing => match last {
             // "when the account's sync comes back after it was offline":
             // `Offline` is "Sync stopped on a network error".
-            SyncPhase::Offline => true,
-            // Sync had not stopped (a first start, or no change), or it
-            // stopped for another reason, which is not "offline"
-            // (Q286 (1)).
-            SyncPhase::Starting
-            | SyncPhase::Syncing
-            | SyncPhase::Error
-            | SyncPhase::TokenRejected
-            | SyncPhase::Stopped => false,
+            SyncPhase::Offline => Some(true),
+            // Sync had not stopped: a first start, or no change.
+            SyncPhase::Starting | SyncPhase::Syncing => Some(false),
+            // Sync stopped for another reason: whether that is "offline"
+            // is Q286 (1).
+            SyncPhase::Error | SyncPhase::TokenRejected | SyncPhase::Stopped => None,
         },
         // Sync has not come back while it is not running.
         SyncPhase::Starting
         | SyncPhase::Offline
         | SyncPhase::Error
         | SyncPhase::TokenRejected
-        | SyncPhase::Stopped => false,
+        | SyncPhase::Stopped => Some(false),
     }
 }
 
-/// PL-26: every pair of sync states, of which one is a return.
+/// PL-26: every pair of sync states, of which one is a return and three
+/// are left to Q286 (1).
 #[test]
 fn pl26_a_return_is_sync_running_again_after_it_was_offline() {
     let phases = phases();
     assert_eq!(phases.len(), 6);
-    let mut returns = 0_u32;
+    let (mut returns, mut left) = (0_u32, 0_u32);
     for &last in &phases {
         for &now in &phases {
-            let expected = owner_returned(last, now);
-            assert_eq!(sync_returned(last, now), expected, "{last:?} to {now:?}");
-            returns += u32::from(expected);
+            match owner_returned(last, now) {
+                Some(expected) => {
+                    assert_eq!(sync_returned(last, now), expected, "{last:?} to {now:?}");
+                    returns += u32::from(expected);
+                }
+                None => left += 1,
+            }
         }
     }
-    assert_eq!(returns, 1);
+    assert_eq!((returns, left), (1, 3));
 }
 
 /// PL-26, PL-27: the case the answer was given for. A back-fill fails and
@@ -218,12 +223,13 @@ fn carry(watch: &mut BackfillWatch, record: &mut Record, step: Step, seed: u64) 
         }
         Step::Due { failure } => {
             let ask = watch.due(failure);
-            // The retries of PL-21, as the answer keeps them: a wait asks
-            // for the failure it was given for, the first five. A
-            // back-fill a return asked for counts as any other (Q286 (4)).
-            let expected =
-                record.failed() && failure == record.failures && failure <= BACKFILL_RETRIES;
-            assert_eq!(ask, expected, "{step:?} on {record:?}");
+            if record.by_return == 0 {
+                // The retries of PL-21, as the answer keeps them: a wait
+                // asks for the failure it was given for, the first five.
+                let expected =
+                    record.failed() && failure == record.failures && failure <= BACKFILL_RETRIES;
+                assert_eq!(ask, expected, "{step:?} on {record:?}");
+            }
             if ask {
                 record.by_wait += 1;
                 record.ask();
@@ -245,11 +251,11 @@ fn carry(watch: &mut BackfillWatch, record: &mut Record, step: Step, seed: u64) 
             let wait = watch.returned(seed);
             record.returns += 1;
             // "the actor also asks again when the account's sync comes
-            // back": every poll that is not complete gets a wait (Q286
-            // (3)), of at most 30 seconds (Q286 (2)).
-            assert_eq!(wait.is_some(), !record.complete, "{record:?}");
+            // back": a failed poll gets a wait.
+            if record.failed() {
+                assert!(wait.is_some(), "a failed poll on {record:?}");
+            }
             if let Some(wait) = wait {
-                assert!(wait.secs <= 30, "{} seconds", wait.secs);
                 record.held.push(Held {
                     wait,
                     on_failed: record.failed(),
@@ -273,11 +279,6 @@ fn carry(watch: &mut BackfillWatch, record: &mut Record, step: Step, seed: u64) 
             // over while sync runs, nothing having asked since, asks.
             if fresh && now == SyncPhase::Syncing {
                 assert!(ask, "{step:?} on {record:?}");
-            }
-            // Only a failed back-fill is asked for again, and only while
-            // sync runs (Q286 (3), (5)).
-            if !record.failed() || now != SyncPhase::Syncing {
-                assert!(!ask, "{step:?} on {record:?}");
             }
             // At most one back-fill a return.
             assert!(!(ask && used), "{step:?} asked twice on {record:?}");
@@ -308,25 +309,13 @@ fn carry(watch: &mut BackfillWatch, record: &mut Record, step: Step, seed: u64) 
         record.started,
         1 + u64::from(record.by_wait + record.by_vote + record.by_return)
     );
-    // "five retries", which a return does not reset (Q286 (4)).
-    assert!(record.by_wait <= BACKFILL_RETRIES, "{record:?}");
+    // "five retries": up to the first back-fill a return asked for, since
+    // whether a return resets the count is Q286 (4).
+    if record.by_return == 0 {
+        assert!(record.by_wait <= BACKFILL_RETRIES, "{record:?}");
+    }
     // One back-fill a return at most.
     assert!(record.by_return <= record.returns, "{record:?}");
-}
-
-/// PL-26: the seed places a return's wait anywhere from none to 30 seconds
-/// (Q286 (2)).
-#[test]
-fn pl26_a_return_waits_from_none_to_thirty_seconds() {
-    let mut watch = BackfillWatch::begun();
-    let _retry = watch.ended(0, false, 0);
-    let mut seen: Vec<u32> = (0..10_000)
-        .filter_map(|seed| watch.returned(seed))
-        .map(|wait| wait.secs)
-        .collect();
-    seen.sort_unstable();
-    seen.dedup();
-    assert_eq!(seen, (0..=30).collect::<Vec<u32>>());
 }
 
 /// The model over 4,000 runs of sixty steps from a fixed generator. Ends
