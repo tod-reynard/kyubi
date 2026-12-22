@@ -190,11 +190,7 @@ impl Workspace {
         };
         let outcome = settings_editor::act(state, &subject, action, window, cx);
         if outcome.wrote {
-            self.refresh_markers(cx);
-            self.notifications_settings_changed(cx);
-            self.refresh_features(cx);
-            self.apply_appearance(window, cx);
-            self.apply_capture(window, cx);
+            self.settings_written(window, cx);
         }
         if let (Some(asked), SettingsOf::Room(account, room)) = (outcome.ask, of) {
             self.change_room(panel.raw(), account, room, asked, window, cx);

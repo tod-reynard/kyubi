@@ -61,7 +61,7 @@ found is answered under I or V, which would have come before it.
 
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
-| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it | 32: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B125, B128, B165, B166 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take |
+| W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it; an entry the palette offers changes the snapshot, asks an account or says something | 35: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B99, B100, B115, B117, B124, B125, B128, B175, B176 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take; the palette's rule is judged by `workspace/palette_tests.rs` instead, over every entry from ten places |
 | I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 28: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 3: B2, B4, B39 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 2: B1, B91 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
@@ -73,16 +73,17 @@ found is answered under I or V, which would have come before it.
 | O. Every OS | the same tests on each OS | two outputs that describe one thing agree (the accessibility tree's key and the automation endpoint's); a name kyubi asks the platform for (a face's family) resolves there | 3: B16, B93, B126 | nightly only on macOS |
 | V. Second statements | each rule stated a second time from the design in another form: the design's worked examples and sentences in values, cases at its corners, relational properties (a set in another order is the same set) (D77) | Verus proves each against the frozen spec | 3: B24, B25, B26 | yes, for properties specified or changed since 2026-12-12 (D77); older properties have them where a change touched them |
 | A. Spec audit | nothing run: an agent that did not write the spec reads the design, then the frozen spec and the source of the libraries it relies on (D89) | each case the spec permits that the design rules out | 6: B40, B41, B44, B45, B48, B142 | yes, at every freeze since 2026-12-16; the one-time audit of 2026-12-16 ran it late over specs proved before |
-| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 3: B49, B110, B167 | yes, with every change |
+| E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 3: B49, B110, B177 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 2: B58, B81 | no |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
-| Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background | 3: B56, B71, B120 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace") |
+| Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 5: B56, B71, B111, B116, B120 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
 | G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths | 5: B82, B83, B85, B86, B121 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
 | U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 1: B88 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
 | M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it | 1: B92 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
-| V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one; a sequence with text presentation is drawn in the text face | 2: B89, B94 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
+| V. Unicode corpus | every sequence of Unicode's emoji test list (fully qualified, unqualified, with `U+FE0E`) and every character a bundled text face has a glyph for, inside and between words, through every kind of site that draws text a user or a server wrote, with each `appearance.emoji` value, on each OS | Unicode's own rules: a sequence with emoji presentation is drawn from a colour glyph of an emoji face, one glyph per sequence where the face has one, and none of its ink is lost; a sequence with text presentation is drawn in the text face | 5: B89, B94, B165, B166, B168 | no; `TODO.md`, "Every emoji sequence drawn as Unicode presents it" |
 | K. Refused steps in scripts | each git push, gh call and file write of a workflow script (`scripts/land.py`, `scripts/app-install.py`) refused or failing in turn, in a throwaway repository | the script ends, says what failed, and leaves nothing held that it does not name (a lock, a moved branch, a half-installed file) | 1: B95 | in part: `just land-test` makes up a refused deletion, a refused takeover and a refused push to master, chosen by hand |
-| X. Read scopes | nothing run: every place in the shell that reads a setting | a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 1: B98 | no; `TODO.md`, "A lint for settings read in too broad a place" |
+| X. Zoom scaling | every frame of the workspace, drawn at two interface zooms in windows whose sizes have the same ratio | each element's bounds have that ratio too, but for one-pixel lines | 1: B123 | in part, since 2026-12-21: `kyubi-ui`'s `zoom_tests` measure parts chosen by hand; not over every drawn element (`TODO.md`, "Every drawn element follows the zoom") |
+| J. Read scopes | nothing run: every place in the shell that reads a setting | a setting whose max scope is `room` is read for its room, except at listed sites with a reason | 1: B98 | no; `TODO.md`, "A lint for settings read in too broad a place" |
 
 ## Entries
 
@@ -2596,7 +2597,7 @@ found is answered under I or V, which would have come before it.
   and were right.
 - **Since**: 2026-12-18.
 - **Would have caught it first**: the read scopes check
-  ([X](#checks-the-entries-call-for)): a setting whose max scope is
+  ([J](#checks-the-entries-call-for)): a setting whose max scope is
   `room` is read for `Place::Account` only at listed sites, each with a
   reason. The registry knows every setting's scope. That lint does not
   exist yet ([TODO.md](../TODO.md)).
@@ -2672,6 +2673,65 @@ found is answered under I or V, which would have come before it.
   not 12, the height D155 gives the log's table, and the design's table
   now says so. D155's own rule still raises a dock that an older session
   saved at 4 lines.
+
+### B115. 2026-12-21, most of the command palette's first entries do nothing where it is opened
+
+- **Found by**: the owner using the app: selecting the next account from
+  the palette did nothing, and opening the settings was not to be found.
+- **Where**: `kyubi-ui`'s `palette.rs`, unverified shell.
+- **What goes wrong**: the palette offered every action with a handler
+  on the focus path. The workspace root handles most of them and ignores
+  those whose panel is not focused or shown, so they ran and changed
+  nothing, silently. `navigator::NextAccount` moved the navigator's
+  account while the navigator was hidden. The entries were sorted by the
+  action's name and only the first twelve were drawn, with no scrolling:
+  `workspace::OpenSettings` stood near the end of about 320.
+- **Since**: the palette's first version (M2), more with each panel.
+- **Would have caught it first**: every entry offered in each state of
+  the workspace, run, and judged by "the snapshot changed, an account
+  was asked or something was said" (a judge for
+  [W](#checks-the-entries-call-for), which runs actions at random but
+  asks only that nothing breaks).
+- **Regression test**: `workspace::palette_tests`: ten
+  `every_entry_does_something_*` tests, and
+  `the_first_entries_are_the_ones_everyone_needs`.
+- **Fixed by**: this entry's commit (D165).
+
+### B116. 2026-12-21, the command palette is as tall as the window whenever its list scrolls
+
+- **Found by**: Claude, in screenshots of the running app under Xvfb,
+  before D165's change landed.
+- **Where**: `kyubi-ui`'s `palette.rs`, unverified shell.
+- **What goes wrong**: the list had GPUI's `ListSizingBehavior::Infer`
+  under a maximum height. The list kept to the maximum, but the box
+  around it took the height of every entry, so the palette ran past the
+  window's foot with nothing below the twelfth entry.
+- **Since**: D165's branch; never on master.
+- **Would have caught it first**: every overlay a view test or the
+  workspace walk draws, judged by its bounds staying inside the window
+  (a judge for [Z](#checks-the-entries-call-for), which already collects
+  the overlays' bounds).
+- **Regression test**:
+  `workspace::palette_tests::the_palette_is_as_tall_as_what_it_shows`,
+  seen to fail on the old layout.
+- **Fixed by**: this entry's commit.
+
+### B117. 2026-12-22, the palette says a theme is in use when something else holds it
+
+- **Found by**: Claude, reading the zoom's code (D170) while merging it:
+  the zoom refuses what the command line or a policy holds, and the
+  theme's entries did not.
+- **Where**: `kyubi-ui`'s `workspace/commands.rs`, unverified shell.
+- **What goes wrong**: "Use the light theme" wrote the profile's file
+  and said the light theme was in use, while a mode set on the command
+  line or by a policy stayed in force.
+- **Since**: D165's branch; never on master.
+- **Would have caught it first**: every entry run with each setting it
+  writes held by the command line, judged by "what the status line says
+  is what the window has" (a judge for
+  [W](#checks-the-entries-call-for)). It does not exist.
+- **Regression test**: `workspace::zoom_tests`:
+  `a_theme_the_command_line_holds_is_refused_and_not_written`.
 - **Fixed by**: this entry's commit.
 
 ### B125. 2026-12-22, a late answer to the create or join dialog takes the focus
@@ -2805,6 +2865,66 @@ found is answered under I or V, which would have come before it.
 - **Regression test**:
   `workspace::zoom_tests::each_profile_keeps_its_own_zoom`.
 - **Fixed by**: the merge that would have brought it.
+
+### B123. 2026-12-22, the window's own buttons stay narrow when the interface is zoomed
+
+- **Found by**: the owner, on Windows at 200 %.
+- **Where**: gpui-component's `TitleBar` in `kyubi-ui`'s
+  `Workspace::render_window_bar`.
+- **What goes wrong**: gpui-component 1.0.0 gives each window button a
+  width of 34 pixels (`title_bar.rs`), whatever the text size, while the
+  bar's height and the icons follow the zoom. At 200 % minimize and
+  restore stand close together and the close button's red is a tall,
+  narrow strip; at 50 % they stand far apart.
+- **Since**: the interface zoom (D170). Its test of drawn sizes measured
+  five parts chosen by hand, none of them a widget of gpui-component's.
+- **Would have caught it first**: every element of a frame drawn at two
+  zooms in a window that grows with them, judged by "each is as much
+  larger as the zoom is, but for one-pixel lines"
+  ([X](#checks-the-entries-call-for)). It does not exist.
+- **Regression test**:
+  `workspace::zoom_tests::the_windows_own_buttons_keep_their_shape_at_every_zoom`.
+- **Fixed by**: this entry's commit: kyubi draws the buttons, in text
+  units.
+
+### B124. 2026-12-22, the close button on Linux skips saving the layout
+
+- **Found by**: Claude Opus 5.6 reading gpui-component's title bar for
+  B123.
+- **Where**: gpui-component's `TitleBar` as `kyubi-ui` used it, where
+  kyubi decorates the window itself.
+- **What goes wrong**: its close button removes the window at once, and
+  the save at closing (D110) hangs on `Window::on_window_should_close`,
+  which only a close by the system asks. What changed since the last
+  scheduled save, such as the window's size, is lost. Read in the
+  source, not seen.
+- **Since**: the window bar.
+- **Would have caught it first**: the workspace walk with a step for
+  each way to close the window, judged by "save then restore gives the
+  same workspace" ([W](#checks-the-entries-call-for)).
+- **Regression test**:
+  `workspace::zoom_tests::the_close_button_quits_through_the_save`.
+- **Fixed by**: this entry's commit: the button dispatches `app::Quit`,
+  which saves.
+
+### B111. 2026-12-22, the start panel's mark is drawn over the window bar
+
+- **Found by**: Claude Opus 5.6 looking at a screenshot of B123's fix, a
+  window of 1024 by 720 pixels at 200 % on Windows.
+- **Where**: `kyubi-ui`'s `Workspace::render_start`.
+- **What goes wrong**: the panel centres what it shows and neither clips
+  nor scrolls it. Where the panel is lower than that, the mark runs over
+  the window bar and hides a dock's button and the minimize button.
+- **Since**: the start panel, for a low window; the zoom (D170) made it
+  easy to reach.
+- **Would have caught it first**: what is drawn over an element by
+  another that is no overlay, in every frame at random window and text
+  sizes, icons included ([Z](#checks-the-entries-call-for)); the check
+  that exists sees quads only.
+- **Regression test**:
+  `workspace::zoom_tests::the_start_panel_stays_under_the_window_bar`.
+- **Fixed by**: this entry's commit: the panel scrolls what does not
+  fit.
 
 ### B130. 2026-12-22, somebody can stay "typing" after the timeline closed or the sync stopped
 
@@ -2984,6 +3104,77 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: the places come from the parser's
   tree, and the colours ask whether the message goes out formatted.
 
+### B165. 2026-12-22, names over quoted replies and other plain text ignore the emoji setting
+
+- **Found by**: the owner using the app, for the names over replies;
+  reading every site that draws text, for the rest.
+- **Where**: `kyubi-ui`, unverified shell: about forty sites that hand a
+  `div` a text as a plain string, among them the name over a reply's
+  quote, room and space names in tabs and headers, topics, thread rows,
+  the member list, pickers, invites, polls and the log view.
+- **What goes wrong**: an emoji in such a text is drawn in the text
+  face's own symbol or the system's emoji face, whatever
+  `appearance.emoji` says.
+- **Since**: 6778612 (D133), which left them as a `TODO.md` item.
+- **Would have caught it first**: the Unicode corpus
+  ([V](#checks-the-entries-call-for)) through every kind of site that
+  draws text a user or a server wrote. It does not exist.
+- **Regression test**:
+  `view_tests::timeline_look::every_written_text_of_a_room_is_drawn_with_the_chosen_emoji`,
+  for a room's timeline, header and replies; none for the other sites.
+- **Fixed by**: this entry's commit.
+
+### B166. 2026-12-22, some flags and keycaps are drawn as other emoji on Windows
+
+- **Found by**: an agent looking at a black flag in the owner's picture
+  of reactions, then a probe of DirectWrite on CI.
+- **Where**: `kyubi-ui`'s bundled fonts and `emoji`, unverified shell,
+  with gpui's Windows text system.
+- **What goes wrong**: DirectWrite drops tag characters and `U+FE0F`
+  before it applies a font's ligatures. The flags of England, Scotland
+  and Wales are drawn as a black flag in every setting, and in OpenMoji
+  the rainbow and pirate flags, keycaps and other sequences spelled with
+  `U+FE0F` come apart into their parts.
+- **Since**: 6778612 (D133).
+- **Would have caught it first**: the Unicode corpus
+  ([V](#checks-the-entries-call-for)) on Windows, judged by one glyph a
+  sequence. It does not exist.
+- **Regression test**: `an_emoji_sequence_is_drawn_as_one_glyph` in
+  `crates/kyubi/tests/faces.rs`, on Windows, and
+  `emoji::tests::a_flag_spelled_in_tags_keeps_its_place`.
+- **Fixed by**: this entry's commit (D211).
+
+### B167. 2026-12-22, emoji nearly touch in Twemoji
+
+- **Found by**: the owner using the app.
+- **Where**: `Twemoji.ttf`, as `scripts/build-twemoji-font.sh` built it.
+- **What goes wrong**: 0.07 em stands between two emoji, about a pixel
+  in a message, and as little between an emoji and a word.
+- **Since**: 6778612 (D133).
+- **Would have caught it first**: none; how much room looks right is
+  judged by eye.
+- **Regression test**: none for the look.
+  `assets::tests::no_emoji_is_cut_in_a_reaction` keeps every glyph's ink
+  inside its advance and a pixel.
+- **Fixed by**: this entry's commit (D211).
+
+### B168. 2026-12-22, reactions cut off the top and bottom of an emoji
+
+- **Found by**: the owner using the app.
+- **Where**: `kyubi-ui::workspace::timeline_view`, unverified shell.
+- **What goes wrong**: a reaction's key stands in a box that cuts what
+  is too long, as high as its text size, 11 px. An emoji of that size is
+  taller in Twemoji and in Segoe UI Emoji, and loses its top and bottom
+  edge. OpenMoji's tallest glyphs are cut too, though most have room.
+- **Since**: not looked up.
+- **Would have caught it first**: a pixel comparison of every emoji
+  drawn in each box that clips with the same emoji drawn freely, the
+  Unicode corpus ([V](#checks-the-entries-call-for)) judged by "no ink
+  is lost". It does not exist.
+- **Regression test**: `assets::tests::no_emoji_is_cut_in_a_reaction`,
+  over every glyph of both bundled faces.
+- **Fixed by**: this entry's commit (D211).
+
 ### B99. 2026-12-22, a restored room settings editor is opened a second time instead of focused
 
 - **Found by**: the `shell-reviewer` on the change that adds the editor.
@@ -3003,7 +3194,7 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: the lookup prefers the key a panel
   shows, as the other views' does.
 
-### B165. 2026-12-22, an account's late answer lands in another room's settings editor
+### B175. 2026-12-22, an account's late answer lands in another room's settings editor
 
 - **Found by**: the `shell-reviewer` on the change that adds the editor.
 - **Where**: `kyubi-ui`'s `workspace/room_settings.rs`.
@@ -3021,7 +3212,7 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: an answer goes to the editor that
   asked, or nowhere.
 
-### B166. 2026-12-22, a room's settings editor opens on an old report
+### B176. 2026-12-22, a room's settings editor opens on an old report
 
 - **Found by**: the `shell-reviewer` on the change that adds the editor.
 - **Where**: `kyubi-ui`'s `workspace/room_settings.rs`, `drop_reports`.
@@ -3039,7 +3230,7 @@ found is answered under I or V, which would have come before it.
   `workspace::room_settings_tests::an_old_report_is_not_shown`.
 - **Fixed by**: this entry's commit.
 
-### B167. 2026-12-22, a reset says a room has no settings of its own when an old table still sets some
+### B177. 2026-12-22, a reset says a room has no settings of its own when an old table still sets some
 
 - **Found by**: the `shell-reviewer` on the change that adds the editor,
   which also found that a refused change closed the field and lost what

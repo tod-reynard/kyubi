@@ -10,7 +10,7 @@
 //! and the two emoji faces `appearance.emoji` may choose (D133): Twemoji,
 //! built as a COLRv0 font from the project's SVGs by
 //! `scripts/build-twemoji-font.sh` (CC-BY-4.0), and OpenMoji's own COLRv0
-//! font, unmodified (CC-BY-SA-4.0).
+//! font (CC-BY-SA-4.0), both fitted by `scripts/fit-emoji-font.py` (D211).
 //! The icons are the Suzuri proposal's, drawn as masks in the colour the
 //! view gives them.
 
@@ -364,6 +364,63 @@ mod tests {
                     u32::from(c)
                 );
             }
+        }
+    }
+
+    /// B168: a reaction's key is drawn in a box that cuts what is outside
+    /// it, one line high. No emoji of either face reaches out of it: the
+    /// ink of every colour glyph stands inside the line as GPUI places it,
+    /// with the face's ascent and descent centred in the line's height, and
+    /// inside its advance and the box's padding.
+    #[test]
+    fn no_emoji_is_cut_in_a_reaction() {
+        use crate::emoji::{REACTION_LINE, REACTION_PAD, REACTION_TEXT};
+        use skrifa::raw::TableProvider as _;
+        for (bytes, family) in EMOJI_FACES.iter().zip([TWEMOJI, OPENMOJI]) {
+            let face = FontRef::new(bytes).expect("the face parses");
+            // Sizes in the text size of a reaction.
+            let (size, location) = (Size::new(1.), LocationRef::default());
+            let line = face.metrics(size, location);
+            let metrics = face.glyph_metrics(size, location);
+            let above = f32::midpoint(REACTION_LINE, line.ascent + line.descent);
+            let below = REACTION_LINE - above;
+            let beside = REACTION_PAD / REACTION_TEXT;
+            let colr = face.colr().expect("colour layers");
+            let mut seen = 0_usize;
+            for glyph in (0..metrics.glyph_count()).map(skrifa::GlyphId::new) {
+                let Some(layers) = colr.v0_base_glyph(glyph).expect("base glyphs") else {
+                    continue;
+                };
+                seen += 1;
+                let advance = metrics.advance_width(glyph).expect("an advance");
+                for layer in layers {
+                    let (part, _) = colr.v0_layer(layer).expect("a layer");
+                    let ink = metrics.bounds(part.into()).expect("bounds");
+                    assert!(
+                        ink.y_max <= above && -ink.y_min <= below,
+                        "{family} glyph {glyph}: {ink:?} in {above} over {below}"
+                    );
+                    assert!(
+                        ink.x_min >= -beside && ink.x_max <= advance + beside,
+                        "{family} glyph {glyph}: {ink:?} in {advance}"
+                    );
+                }
+            }
+            assert!(seen > 3000, "{family} has {seen} emoji");
+        }
+    }
+
+    /// B166: the bundled faces draw the flags of England, Scotland and
+    /// Wales from their private code points, each a glyph of its own.
+    #[test]
+    fn the_flags_spelled_in_tags_have_private_code_points() {
+        for bytes in EMOJI_FACES {
+            let charmap = FontRef::new(bytes).expect("the face parses").charmap();
+            let flags: BTreeSet<_> = crate::emoji::TAG_FLAGS
+                .iter()
+                .map(|(_, private)| charmap.map(*private).expect("a glyph").to_u32())
+                .collect();
+            assert_eq!(flags.len(), crate::emoji::TAG_FLAGS.len());
         }
     }
 

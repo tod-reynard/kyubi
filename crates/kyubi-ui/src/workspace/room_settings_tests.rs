@@ -558,3 +558,34 @@ fn settings_of_no_room_are_refused(cx: &mut TestAppContext) {
     assert!(w.said().contains("no longer has the room"), "{}", w.said());
     let _clean = std::fs::remove_dir_all(&w.config);
 }
+
+/// D211: the editor's heading names the room through the emoji module, so
+/// an emoji in the name takes the face the setting names.
+#[gpui::test]
+fn a_rooms_name_is_drawn_with_the_chosen_emoji(cx: &mut TestAppContext) {
+    let mut w = window(cx);
+    w.workspace.update(w.cx, |ws, cx| {
+        let model = &mut ws.accounts[0];
+        let at = (0..model.rooms.len())
+            .find(|at| model.rooms.get(*at).is_some_and(|e| e.room == RoomKey(2)))
+            .expect("the room");
+        let mut entry = model.rooms.get(at).cloned().expect("the room");
+        entry.name = "Room \u{1f3e0}".to_owned();
+        model.rooms.set(at, entry);
+        cx.notify();
+    });
+    w.cx.run_until_parked();
+    w.menu_entry(2, "settings");
+    w.serve();
+    let _before = crate::emoji::drawn::take();
+    w.cx.update(|window, _| window.refresh());
+    w.cx.run_until_parked();
+    let drawn = crate::emoji::drawn::take();
+    assert!(
+        drawn
+            .iter()
+            .any(|text| text.starts_with("Settings for Room \u{1f3e0}")),
+        "{drawn:?}"
+    );
+    let _clean = std::fs::remove_dir_all(&w.config);
+}

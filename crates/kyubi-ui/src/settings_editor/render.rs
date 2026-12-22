@@ -232,7 +232,7 @@ fn header(
                 .truncate()
                 .text_size(scaled(15.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(format!("Settings for {}", name.drawn)),
+                .child(crate::emoji::text(format!("Settings for {}", name.drawn))),
         )
         .child(
             div()

@@ -12,7 +12,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement as _,
     MouseButton, ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, div, transparent_black,
+    Styled as _, Window, div, transparent_black,
 };
 use gpui_component::TitleBar;
 use kyubi_core::egress::NetworkPolicy;
@@ -25,6 +25,7 @@ use super::context_menu::{HasMenu as _, side_of};
 use super::identity::{Element, quiet_frame};
 use super::key_tip::{Words, key_cap};
 use super::navigator_view::{id_text, id_tip};
+use super::window_buttons::{End, window_buttons};
 use super::{PanelKind, SettingsOf, Workspace, node_name, region_name};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, Reader, Text};
@@ -115,7 +116,8 @@ impl Workspace {
     }
 
     /// What the start panel shows: the mark, that no room is open, which is
-    /// the one line of `lines`, and the keys that lead on.
+    /// the one line of `lines`, and the keys that lead on. It scrolls where
+    /// the panel is too low for it, as in a small window at a large zoom.
     pub(super) fn render_start(&self, p: u64, lines: &[&'static str]) -> AnyElement {
         let t = &self.tokens;
         let leads = self.frame_keys.start_leads(p).iter().enumerate();
@@ -138,14 +140,20 @@ impl Workspace {
                 )
                 .child(div().w(scaled(180.)).text_color(t.text_muted).child(*what))
         });
-        div()
-            .size_full()
+        let content = div()
+            .w_full()
+            .min_h_full()
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
             .gap(scaled(18.))
-            .child(icon(Icon::Kamon, 72.).text_color(t.divider))
+            .child(
+                div()
+                    .flex_none()
+                    .debug_selector(|| "start-mark".to_owned())
+                    .child(icon(Icon::Kamon, 72.).text_color(t.divider)),
+            )
             .children(lines.first().map(|line| {
                 div()
                     .id(SharedString::from(format!("empty-{p}-0")))
@@ -163,15 +171,20 @@ impl Workspace {
                     .text_size(scaled(12.5))
                     .children(keys),
             )
-            .child(self.render_start_accounts(p))
+            .child(self.render_start_accounts(p));
+        div()
+            .id(SharedString::from(format!("start-{p}")))
+            .size_full()
+            .overflow_y_scroll()
+            .child(content)
             .into_any_element()
     }
 
     /// The window bar: the mark, the field that opens the command palette,
-    /// and the buttons that show and hide the docks. The window's own
-    /// buttons are gpui-component's `TitleBar`'s. The field lies over the
-    /// bar, centred on the window whatever stands at either end.
-    pub(super) fn render_window_bar(&self) -> AnyElement {
+    /// and the buttons that show and hide the docks, and the window's own
+    /// buttons ([`window_buttons`]) in gpui-component's `TitleBar`, which
+    /// moves the window. The field lies over the bar, centred on the window whatever stands at either end.
+    pub(super) fn render_window_bar(&self, window: &Window, cx: &App) -> AnyElement {
         let t = &self.tokens;
         let dock = |region: Region, side: Side, which: Icon, label: &'static str| {
             let shown = self.layout.dock_visibility(region) != Visibility::Hidden;
@@ -223,7 +236,11 @@ impl Workspace {
             .child(div().flex_1().min_w_0().truncate().child("Run a command"))
             .children(self.frame_keys.palette().map(|k| self.key_cap(&k)));
         let bar = TitleBar::new()
+            .window_controls(false)
             .h(scaled(WINDOW_BAR))
+            // On macOS the bar keeps room for the system's own buttons.
+            .when(cfg!(not(target_os = "macos")), |bar| bar.pl(scaled(12.)))
+            .children(window_buttons(End::Left, window, cx))
             .bg(t.background)
             .text_color(t.text)
             .child(
@@ -272,11 +289,13 @@ impl Workspace {
                             ))
                             .children(dock(Region::Right, Side::Right, Icon::Expand, "Right dock")),
                     ),
-            );
+            )
+            .children(window_buttons(End::Right, window, cx));
         div()
             .relative()
             .flex_none()
             .w_full()
+            .debug_selector(|| "window-bar".to_owned())
             .child(bar)
             .child(
                 div()
@@ -432,7 +451,7 @@ impl Workspace {
             }
             // A middle click closes the tab, a dock's too, and leaves the
             // focus where it was unless it was there (D160).
-            let close = move |window: &mut gpui::Window, cx: &mut App| {
+            let close = move |window: &mut Window, cx: &mut App| {
                 window.dispatch_action(Box::new(actions::panel::Close { panel: p }), cx);
             };
             let avatar = self.tab_avatars(*panel, mixed);
@@ -640,7 +659,7 @@ impl Workspace {
                     .min_w_0()
                     .truncate()
                     .text_color(t.text)
-                    .child(status.drawn.clone()),
+                    .child(crate::emoji::text(status.drawn.clone())),
             )
             .children(hints)
             .child(self.render_announcer())

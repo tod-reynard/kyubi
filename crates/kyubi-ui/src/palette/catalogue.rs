@@ -1,0 +1,1126 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the command palette says of each of kyubi's own actions (D165;
+//! [ui-and-keyboard.md](../../../docs/ui-and-keyboard.md#command-palette)):
+//! a title in plain words, a group, and where the action does something. An
+//! action is offered only there, and one with no row here is never offered:
+//! `workspace::palette_tests` names each of those, and checks that every
+//! keymap preset binds it where it acts or that an offered action does the
+//! same.
+//!
+//! The table's order is the order the palette lists its entries in while
+//! nothing is typed, and the order of entries the query fits equally well:
+//! what a newcomer looks for first, then what the focused panel can do, then
+//! the layout. The feature modules' entries are their own
+//! (`kyubi_feature_api::actions::PaletteEntry`) and stand before the
+//! layout's.
+
+use gpui::Action;
+use kyubi_settings::groups::{RoomRows, RoomSort};
+
+use super::Offer;
+use crate::accounts::{self, Text, navigator};
+use crate::actions::{self, RegionArg, Side, Towards, appearance};
+use crate::notify::actions::DoNotDisturb;
+use crate::workspace::layouts::Preset;
+
+/// An entry made from what the workspace offers: the action with its
+/// arguments, and its title.
+pub(super) type Filled = (Box<dyn Action>, Text);
+
+/// What the palette does with one action.
+#[derive(Clone, Copy)]
+pub(crate) enum Entry {
+    /// One entry, with this title. The words after it find the entry and
+    /// are not shown.
+    One(&'static str, &'static str),
+    /// As [`Entry::One`], while a message is selected.
+    OnMessage((&'static str, &'static str)),
+    /// An entry for each set of arguments worth offering now.
+    Each(fn(&Offer) -> Vec<Filled>),
+}
+
+/// One action's row.
+#[derive(Clone, Copy)]
+pub(crate) struct Row {
+    /// The action's name.
+    pub(crate) name: &'static str,
+    /// The group shown beside the title.
+    pub(crate) group: &'static str,
+    /// The key-context predicate of the panels the action does something
+    /// in; empty for one that works from anywhere.
+    pub(crate) when: &'static str,
+    /// The entry or entries.
+    pub(crate) entry: Entry,
+}
+
+const APP: &str = "App";
+const GO: &str = "Go to";
+const ROOM: &str = "Room";
+const MESSAGE: &str = "Message";
+const MEMBERS: &str = "Members";
+const ACCOUNTS: &str = "Accounts";
+const NAVIGATOR: &str = "Navigator";
+const VERIFICATION: &str = "Verification";
+const SETTINGS: &str = "Settings";
+const LOG: &str = "Log";
+/// The group whose first row the modules' entries stand before.
+pub(super) const LAYOUT: &str = "Layout";
+
+const ANYWHERE: &str = "";
+const IN_TIMELINE: &str = "Timeline";
+const IN_MEMBERS: &str = "Members";
+const IN_NAVIGATOR: &str = "Navigator";
+const IN_ACCOUNTS: &str = "AccountManager";
+const IN_LOG: &str = "LogViewer";
+const IN_SETTINGS: &str = "SettingsEditor";
+const IN_VERIFICATION: &str = "Verification";
+
+const fn one(
+    group: &'static str,
+    when: &'static str,
+    name: &'static str,
+    title: &'static str,
+) -> Row {
+    found_by(group, when, name, title, "")
+}
+
+/// As [`one`], found by `words` too.
+const fn found_by(
+    group: &'static str,
+    when: &'static str,
+    name: &'static str,
+    title: &'static str,
+    words: &'static str,
+) -> Row {
+    Row {
+        name,
+        group,
+        when,
+        entry: Entry::One(title, words),
+    }
+}
+
+/// An action on the focused timeline's selected message.
+const fn on_message(name: &'static str, title: &'static str) -> Row {
+    Row {
+        name,
+        group: MESSAGE,
+        when: IN_TIMELINE,
+        entry: Entry::OnMessage((title, "")),
+    }
+}
+
+const fn each(
+    group: &'static str,
+    when: &'static str,
+    name: &'static str,
+    fill: fn(&Offer) -> Vec<Filled>,
+) -> Row {
+    Row {
+        name,
+        group,
+        when,
+        entry: Entry::Each(fill),
+    }
+}
+
+/// The actions the palette offers, once each.
+pub(crate) const ROWS: &[Row] = &[
+    // What a newcomer looks for.
+    one(GO, ANYWHERE, "navigator::FindRoom", "Find a room"),
+    found_by(
+        APP,
+        ANYWHERE,
+        "workspace::OpenSettings",
+        "Open settings",
+        "preferences options configuration",
+    ),
+    one(GO, ANYWHERE, "workspace::NewTab", "Open a new tab"),
+    found_by(
+        GO,
+        ANYWHERE,
+        "navigator::OpenCreateJoin",
+        "Create or join a room or space",
+        "new address alias start chat",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "workspace::OpenAccountManager",
+        "Open accounts",
+        "manage remove rename devices sign out log out",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "account_manager::Add",
+        "Add an account",
+        "log in login sign in",
+    ),
+    each(APP, ANYWHERE, "workspace::ToggleDock", toggle_docks),
+    each(APP, ANYWHERE, "notifications::DoNotDisturb", do_not_disturb),
+    each(APP, ANYWHERE, "appearance::SetMode", theme_modes),
+    found_by(
+        APP,
+        ANYWHERE,
+        "app::ZoomIn",
+        "Zoom in",
+        "larger bigger text size scale",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "app::ZoomOut",
+        "Zoom out",
+        "smaller text size scale",
+    ),
+    one(APP, ANYWHERE, "app::ResetZoom", "Reset the zoom to 100 %"),
+    one(
+        GO,
+        ANYWHERE,
+        "notifications::Open",
+        "Go to the latest notification",
+    ),
+    each(GO, ANYWHERE, "navigator::BrowseAccount", browse_accounts),
+    each(GO, ANYWHERE, "navigator::ShowNthSpace", show_spaces),
+    each(GO, ANYWHERE, "navigator::ShowDirect", show_direct),
+    each(GO, ANYWHERE, "navigator::ShowOutside", show_outside),
+    one(
+        GO,
+        ANYWHERE,
+        "workspace::OpenNavigator",
+        "Go to the navigator",
+    ),
+    each(APP, ANYWHERE, "verification::Open", verify),
+    one(APP, ANYWHERE, "workspace::OpenLog", "Open the log"),
+    one(APP, ANYWHERE, "features::Open", "See which features are on"),
+    one(
+        APP,
+        ANYWHERE,
+        "hint::Start",
+        "Press anything on screen by its label",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "context_menu::Open",
+        "Open the menu of what is selected",
+        "context right click",
+    ),
+    one(APP, ANYWHERE, "app::Quit", "Quit Kyubi"),
+    // The room a timeline shows, and its selected message.
+    one(
+        ROOM,
+        "Timeline && !Input",
+        "timeline::FocusComposer",
+        "Write a message",
+    ),
+    found_by(
+        ROOM,
+        "Timeline || Composer",
+        "composer::Attach",
+        "Attach a file",
+        "upload send image",
+    ),
+    on_message("timeline::Reply", "Reply to the selected message"),
+    on_message("timeline::PickReaction", "React to the selected message"),
+    each(
+        MESSAGE,
+        IN_TIMELINE,
+        "timeline::ToggleNthReaction",
+        toggle_reactions,
+    ),
+    on_message("timeline::Quote", "Quote the selected message"),
+    on_message("timeline::CopyText", "Copy the selected message's text"),
+    on_message(
+        "timeline::CopyPermalink",
+        "Copy a link to the selected message",
+    ),
+    on_message("timeline::OpenLink", "Open the selected message's link"),
+    on_message("timeline::ShowImage", "Load the selected message's image"),
+    on_message(
+        "timeline::ToggleSpoilers",
+        "Reveal or hide the selected message's spoilers",
+    ),
+    on_message(
+        "timeline::ToggleDetails",
+        "Open or close the selected message's details",
+    ),
+    on_message(
+        "timeline::SelectThreadRoot",
+        "Go to the start of the selected message's thread",
+    ),
+    on_message(
+        "timeline::ShowRowNotes",
+        "Say what the selected message's icons mean",
+    ),
+    on_message(
+        "timeline::ViewSource",
+        "Show or hide the selected message's source",
+    ),
+    one(
+        MESSAGE,
+        "Timeline || EventSource",
+        "timeline::CopySource",
+        "Copy the shown source",
+    ),
+    one(
+        ROOM,
+        IN_TIMELINE,
+        "timeline::SelectNewestRow",
+        "Go to the newest message",
+    ),
+    one(
+        ROOM,
+        IN_TIMELINE,
+        "timeline::SelectOldestRow",
+        "Go to the oldest loaded message",
+    ),
+    one(
+        ROOM,
+        "Timeline || MembersSidebar",
+        "timeline::ToggleMembers",
+        "Show or hide the member list",
+    ),
+    one(
+        ROOM,
+        IN_TIMELINE,
+        "timeline::FocusMembers",
+        "Go to the member list",
+    ),
+    one(
+        ROOM,
+        IN_TIMELINE,
+        "timeline::OpenMembers",
+        "Open the members in a tab",
+    ),
+    one(
+        ROOM,
+        IN_TIMELINE,
+        "invite::Open",
+        "Invite someone to this room",
+    ),
+    each(ROOM, IN_TIMELINE, "invite::RetryWithHistory", retry_invite),
+    each(ROOM, ANYWHERE, "room::OpenSettings", open_own_settings),
+    each(ROOM, ANYWHERE, "room::ResetSettings", reset_own_settings),
+    each(
+        ROOM,
+        IN_TIMELINE,
+        "invite::SendWithoutHistory",
+        invite_without_history,
+    ),
+    one(
+        ROOM,
+        IN_TIMELINE,
+        "timeline::ShowPinned",
+        "Show or hide the pinned messages",
+    ),
+    one(
+        ROOM,
+        IN_TIMELINE,
+        "timeline::NextPinned",
+        "Select the next pinned message",
+    ),
+    one(
+        ROOM,
+        IN_TIMELINE,
+        "timeline::PrevPinned",
+        "Select the previous pinned message",
+    ),
+    one(
+        ROOM,
+        IN_TIMELINE,
+        "timeline::GoToPinned",
+        "Go to the selected pinned message",
+    ),
+    each(ROOM, ANYWHERE, "navigator::RevealFocused", reveal_room),
+    one(
+        MESSAGE,
+        "Timeline && confirming",
+        "pooled_row::OpenInDecrypter",
+        "Open the room as the account that decrypted the message",
+    ),
+    // The member list.
+    one(
+        MEMBERS,
+        IN_MEMBERS,
+        "members::OpenChat",
+        "Message the selected member",
+    ),
+    one(
+        MEMBERS,
+        IN_MEMBERS,
+        "members::RequestVerification",
+        "Ask the selected member to verify",
+    ),
+    one(
+        MEMBERS,
+        IN_MEMBERS,
+        "members::FocusFilter",
+        "Filter the members",
+    ),
+    one(
+        MEMBERS,
+        IN_MEMBERS,
+        "members::NextMembership",
+        "Show the next kind of member: joined, invited, left, banned",
+    ),
+    one(
+        MEMBERS,
+        IN_MEMBERS,
+        "members::PrevMembership",
+        "Show the previous kind of member",
+    ),
+    one(
+        MEMBERS,
+        IN_MEMBERS,
+        "members::Refresh",
+        "Reload the members",
+    ),
+    // The navigator.
+    each(NAVIGATOR, ANYWHERE, "navigator::SetSort", room_orders),
+    each(NAVIGATOR, ANYWHERE, "navigator::SetRows", room_rows),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "navigator::Preview",
+        "Preview the selected room",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "navigator::OpenRight",
+        "Open the selected room in a split to the right",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "navigator::OpenBelow",
+        "Open the selected room in a split below",
+    ),
+    one(
+        NAVIGATOR,
+        IN_NAVIGATOR,
+        "navigator::ToggleFold",
+        "Fold or unfold the selected space",
+    ),
+    one(
+        NAVIGATOR,
+        "NavigatorFilter",
+        "navigator::LeaveFilter",
+        "Keep the filter and go back to the rooms",
+    ),
+    // The account manager.
+    one(
+        ACCOUNTS,
+        IN_ACCOUNTS,
+        "account_manager::RenameDevice",
+        "Rename the selected account's device",
+    ),
+    found_by(
+        ACCOUNTS,
+        IN_ACCOUNTS,
+        "account_manager::RemoveAccount",
+        "Remove the selected account",
+        "log out sign out",
+    ),
+    one(
+        ACCOUNTS,
+        IN_ACCOUNTS,
+        "account_manager::ForgetAccount",
+        "Forget the selected account without signing out",
+    ),
+    // The verification panel.
+    one(
+        VERIFICATION,
+        IN_VERIFICATION,
+        "verification::VerifyDevice",
+        "Verify this device with another one",
+    ),
+    one(
+        VERIFICATION,
+        IN_VERIFICATION,
+        "verification::EnterRecoveryKey",
+        "Verify this device with a recovery key",
+    ),
+    one(
+        VERIFICATION,
+        IN_VERIFICATION,
+        "verification::SetUpRecovery",
+        "Set up recovery",
+    ),
+    one(
+        VERIFICATION,
+        IN_VERIFICATION,
+        "verification::Accept",
+        "Accept the selected request",
+    ),
+    one(
+        VERIFICATION,
+        IN_VERIFICATION,
+        "verification::StartSas",
+        "Compare emoji for the selected request",
+    ),
+    one(
+        VERIFICATION,
+        IN_VERIFICATION,
+        "verification::AcceptSas",
+        "Accept comparing emoji",
+    ),
+    one(
+        VERIFICATION,
+        IN_VERIFICATION,
+        "verification::Confirm",
+        "Confirm that the emoji match",
+    ),
+    one(
+        VERIFICATION,
+        IN_VERIFICATION,
+        "verification::Cancel",
+        "Cancel the selected verification",
+    ),
+    one(
+        VERIFICATION,
+        "Verification && key_shown",
+        "verification::CopyRecoveryKey",
+        "Copy the recovery key",
+    ),
+    one(
+        VERIFICATION,
+        "Verification && key_shown",
+        "verification::DismissRecoveryKey",
+        "Stop showing the recovery key, once it is saved",
+    ),
+    // The settings editor.
+    one(
+        SETTINGS,
+        IN_SETTINGS,
+        "settings_editor::FocusSearch",
+        "Search the settings",
+    ),
+    one(
+        SETTINGS,
+        IN_SETTINGS,
+        "settings_editor::Reset",
+        "Reset the selected setting here",
+    ),
+    one(
+        SETTINGS,
+        IN_SETTINGS,
+        "settings_editor::NextTarget",
+        "Edit the next, narrower scope",
+    ),
+    one(
+        SETTINGS,
+        IN_SETTINGS,
+        "settings_editor::PrevTarget",
+        "Edit the previous, broader scope",
+    ),
+    one(
+        SETTINGS,
+        ANYWHERE,
+        "workspace::DiscardUnreadRoomSettings",
+        "Discard unread room settings",
+    ),
+    // The log viewer.
+    one(LOG, IN_LOG, "log::FocusFilter", "Filter the log"),
+    each(LOG, IN_LOG, "log::SetLevel", log_levels),
+    one(
+        LOG,
+        IN_LOG,
+        "log::ToggleFollow",
+        "Follow the newest record, or stop",
+    ),
+    one(
+        LOG,
+        IN_LOG,
+        "log::FilterFocusedAccount",
+        "Keep only the records of the account used last",
+    ),
+    one(
+        LOG,
+        IN_LOG,
+        "log::CopySelected",
+        "Copy the selected records",
+    ),
+    one(
+        LOG,
+        IN_LOG,
+        "log::CopySelectedRedacted",
+        "Copy the selected records, redacted",
+    ),
+    one(LOG, IN_LOG, "log::SelectAll", "Select every shown record"),
+    one(
+        LOG,
+        IN_LOG,
+        "log::SelectRange",
+        "Start or end a range of records",
+    ),
+    each(LOG, IN_LOG, "log::SortBy", log_columns),
+    one(LOG, IN_LOG, "log::ReverseSort", "Reverse the log's order"),
+    one(
+        LOG,
+        IN_LOG,
+        "log::EditSessionFilter",
+        "Change what is logged until Kyubi exits",
+    ),
+    one(
+        LOG,
+        IN_LOG,
+        "log::ResetSessionFilter",
+        "Log what this run started with again",
+    ),
+    // The layout.
+    one(LAYOUT, ANYWHERE, "tab_group::Close", "Close this tab"),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "workspace::ReopenClosed",
+        "Reopen the last closed tab",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "tab_group::CloseOtherTabs",
+        "Close the other tabs of this group",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "panel::KeepOpen",
+        "Keep this preview open",
+    ),
+    one(LAYOUT, ANYWHERE, "workspace::JumpBack", "Go back"),
+    one(LAYOUT, ANYWHERE, "workspace::JumpForward", "Go forward"),
+    each(LAYOUT, ANYWHERE, "tab_group::ActivateTab", go_to_tabs),
+    each(LAYOUT, ANYWHERE, "workspace::FocusGroup", go_to_groups),
+    each(LAYOUT, ANYWHERE, "workspace::FocusDock", go_to_docks),
+    one(LAYOUT, ANYWHERE, "tab_group::SplitDown", "Split below"),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "tab_group::SplitOutDown",
+        "Move this tab into a split below",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "tab_group::SplitOutRight",
+        "Move this tab into a split to the right",
+    ),
+    one(LAYOUT, ANYWHERE, "tab_group::SplitRight", "Split right"),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "tab_group::ToggleZoom",
+        "Maximize this group, or restore it",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "tab_group::CloseGroup",
+        "Close this group and its tabs",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "tab_group::CloseOthers",
+        "Close every other group",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "tab_group::Merge",
+        "Merge this group into the previous one",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "tab_group::Equalize",
+        "Make the splits equal",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "tab_group::Wider",
+        "Make this group wider",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "tab_group::Narrower",
+        "Make this group narrower",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "tab_group::Taller",
+        "Make this group taller",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "tab_group::Shorter",
+        "Make this group shorter",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "tab_group::Collapse",
+        "Collapse this group",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "tab_group::Restore",
+        "Expand this group again",
+    ),
+    each(LAYOUT, ANYWHERE, "tab_group::MovePanel", move_panel),
+    each(LAYOUT, ANYWHERE, "tab_group::MoveGroup", move_group),
+    each(LAYOUT, ANYWHERE, "workspace::MoveToRegion", move_to_region),
+    each(
+        LAYOUT,
+        ANYWHERE,
+        "workspace::MoveGroupToRegion",
+        move_group_to_region,
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "tab_group::SwapNext",
+        "Swap this group with the next",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "tab_group::FlipAxis",
+        "Turn this split the other way",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "tab_group::RotateForward",
+        "Rotate the groups forward",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "tab_group::RotateBack",
+        "Rotate the groups back",
+    ),
+    each(
+        LAYOUT,
+        ANYWHERE,
+        "workspace::ToggleDockAutoHide",
+        auto_hide_docks,
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "hint::StartSplit",
+        "Press something by its label, opening it in a split",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "link::SetTarget",
+        "Choose the group this panel opens things in",
+    ),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "link::ToggleFilter",
+        "Have this panel filter another, or stop",
+    ),
+    each(LAYOUT, ANYWHERE, "workspace::OpenLayout", open_layouts),
+    one(
+        LAYOUT,
+        ANYWHERE,
+        "workspace::ResetLayout",
+        "Reset the layout",
+    ),
+];
+
+fn filled(action: impl Action, title: impl Into<String>) -> Filled {
+    (Box::new(action), Text::from(title.into()))
+}
+
+/// As [`filled`], with a title that names something: `verb`, then `name` as
+/// each reader knows it (D96).
+fn naming(action: impl Action, verb: &str, name: &Text) -> Filled {
+    let title = Text {
+        drawn: format!("{verb} {}", name.drawn),
+        label: format!("{verb} {}", name.label),
+    };
+    (Box::new(action), title)
+}
+
+/// A dock, in words. The left one is the navigator's (D94).
+fn dock_words(side: Side) -> &'static str {
+    match side {
+        Side::Left => "the navigator",
+        Side::Right => "the right dock",
+        Side::Bottom => "the bottom dock",
+    }
+}
+
+fn toggle_docks(offer: &Offer) -> Vec<Filled> {
+    let title = |side| format!("Show or hide {}", dock_words(side));
+    let docks = offer.docks.iter().copied();
+    docks
+        .map(|side| filled(actions::ToggleDock { side }, title(side)))
+        .collect()
+}
+
+/// The left dock is `workspace::OpenNavigator`'s.
+fn go_to_docks(offer: &Offer) -> Vec<Filled> {
+    let docks = offer.docks.iter().copied().filter(|d| *d != Side::Left);
+    docks
+        .map(|side| {
+            let title = format!("Go to {}", dock_words(side));
+            filled(actions::FocusDock { side }, title)
+        })
+        .collect()
+}
+
+fn auto_hide_docks(offer: &Offer) -> Vec<Filled> {
+    let docks = offer.docks.iter().copied();
+    docks
+        .map(|side| {
+            let title = format!("Hide {} while it is not used, or stop", dock_words(side));
+            filled(actions::ToggleDockAutoHide { side }, title)
+        })
+        .collect()
+}
+
+fn do_not_disturb(_: &Offer) -> Vec<Filled> {
+    [
+        (None, "Turn do not disturb on or off"),
+        (Some(30), "Do not disturb for 30 minutes"),
+        (Some(60), "Do not disturb for an hour"),
+        (Some(8 * 60), "Do not disturb for 8 hours"),
+    ]
+    .into_iter()
+    .map(|(minutes, title)| filled(DoNotDisturb { minutes }, title))
+    .collect()
+}
+
+fn theme_modes(_: &Offer) -> Vec<Filled> {
+    use appearance::{Mode, SetMode};
+    [
+        (Mode::Dark, "Use the dark theme"),
+        (Mode::Light, "Use the light theme"),
+        (Mode::System, "Use the system's light or dark theme"),
+    ]
+    .into_iter()
+    .map(|(mode, title)| filled(SetMode { mode }, title))
+    .collect()
+}
+
+fn browse_accounts(offer: &Offer) -> Vec<Filled> {
+    let others = offer.accounts.iter().filter(|(a, _)| *a != offer.browsed);
+    others
+        .map(|(account, name)| {
+            let account = *account;
+            naming(
+                navigator::BrowseAccount { account },
+                "Browse the rooms of",
+                name,
+            )
+        })
+        .collect()
+}
+
+/// One entry where the account is plain, else one for each account.
+fn verify(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::verification_actions::Open;
+    if offer.account_known || offer.accounts.len() == 1 {
+        let title = "Verify devices or set up recovery";
+        return vec![filled(Open::default(), title)];
+    }
+    let accounts = offer.accounts.iter();
+    accounts
+        .map(|(account, name)| {
+            let account = Some(*account);
+            naming(
+                Open { account },
+                "Verify devices or set up recovery of",
+                name,
+            )
+        })
+        .collect()
+}
+
+fn show_spaces(offer: &Offer) -> Vec<Filled> {
+    let spaces = offer.spaces.iter();
+    spaces
+        .map(|(space, name)| {
+            let space = *space;
+            filled(
+                navigator::ShowNthSpace { space },
+                format!("Show the space {name}"),
+            )
+        })
+        .collect()
+}
+
+fn show_outside(offer: &Offer) -> Vec<Filled> {
+    offer
+        .outside
+        .then(|| filled(navigator::ShowOutside, "Show the rooms outside any space"))
+        .into_iter()
+        .collect()
+}
+
+fn show_direct(offer: &Offer) -> Vec<Filled> {
+    offer
+        .direct
+        .then(|| filled(navigator::ShowDirect, "Show the direct messages"))
+        .into_iter()
+        .collect()
+}
+
+/// The orders the navigator's rooms are not in.
+fn room_orders(offer: &Offer) -> Vec<Filled> {
+    let Some(now) = offer.listed.as_ref().map(|listed| listed.sort) else {
+        return Vec::new();
+    };
+    [
+        (RoomSort::Recent, "Sort the rooms by latest activity"),
+        (RoomSort::Name, "Sort the rooms by name"),
+        (RoomSort::SpaceOrder, "Sort the rooms as their space does"),
+    ]
+    .into_iter()
+    .filter(|(sort, _)| *sort != now)
+    .map(|(sort, title)| filled(navigator::SetSort { sort }, title))
+    .collect()
+}
+
+/// The rows the navigator does not draw.
+fn room_rows(offer: &Offer) -> Vec<Filled> {
+    let Some(now) = offer.listed.as_ref().map(|listed| listed.rows) else {
+        return Vec::new();
+    };
+    [
+        (
+            RoomRows::Preview,
+            "Show each room's latest message in the navigator",
+        ),
+        (
+            RoomRows::Compact,
+            "Show rooms by name alone in the navigator",
+        ),
+    ]
+    .into_iter()
+    .filter(|(rows, _)| *rows != now)
+    .map(|(rows, title)| filled(navigator::SetRows { rows }, title))
+    .collect()
+}
+
+fn reveal_room(offer: &Offer) -> Vec<Filled> {
+    offer
+        .room
+        .then(|| filled(navigator::RevealFocused, "Show this room in the navigator"))
+        .into_iter()
+        .collect()
+}
+
+fn toggle_reactions(offer: &Offer) -> Vec<Filled> {
+    (1..)
+        .zip(&offer.reactions)
+        .map(|(nth, key)| {
+            // A custom reaction's key is an `mxc:` address, which says
+            // nothing to a reader and names a homeserver.
+            let title = if key.starts_with("mxc:") {
+                format!("Add or take back reaction {nth}")
+            } else {
+                format!("Add or take back the reaction {key}")
+            };
+            filled(accounts::ToggleNthReaction { nth }, title)
+        })
+        .collect()
+}
+
+/// What opens or resets the settings of the room in view, and of the space
+/// the navigator shows.
+fn own_settings<A: Action>(
+    offer: &Offer,
+    action: fn(bool) -> A,
+    titles: [&'static str; 2],
+) -> Vec<Filled> {
+    [false, true]
+        .into_iter()
+        .zip(offer.own_settings)
+        .zip(titles)
+        .filter(|((_, there), _)| *there)
+        .map(|((space, _), title)| filled(action(space), title))
+        .collect()
+}
+
+fn open_own_settings(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::room_settings_actions::OpenSettings;
+    let titles = [
+        "Open this room's settings",
+        "Open the settings of the space shown",
+    ];
+    own_settings(offer, |space| OpenSettings { space }, titles)
+}
+
+fn reset_own_settings(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::room_settings_actions::ResetSettings;
+    let titles = [
+        "Reset this room's settings",
+        "Reset the settings of the space shown",
+    ];
+    own_settings(offer, |space| ResetSettings { space }, titles)
+}
+
+fn retry_invite(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::invite_actions::RetryWithHistory;
+    offer
+        .failed_invite
+        .then(|| {
+            let title = "Retry the failed invite, sharing the room's history";
+            filled(RetryWithHistory::default(), title)
+        })
+        .into_iter()
+        .collect()
+}
+
+fn invite_without_history(offer: &Offer) -> Vec<Filled> {
+    use crate::workspace::invite_actions::SendWithoutHistory;
+    offer
+        .failed_invite
+        .then(|| {
+            let title = "Send the failed invite without the room's history";
+            filled(SendWithoutHistory::default(), title)
+        })
+        .into_iter()
+        .collect()
+}
+
+fn log_levels(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::log_actions::{LevelArg, SetLevel};
+    [
+        (LevelArg::Error, "Show errors only"),
+        (LevelArg::Warn, "Show warnings and errors"),
+        (LevelArg::Info, "Show info and above"),
+        (LevelArg::Debug, "Show debug and above"),
+        (LevelArg::Trace, "Show every level"),
+    ]
+    .into_iter()
+    .map(|(level, title)| filled(SetLevel { level }, title))
+    .collect()
+}
+
+fn log_columns(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::log_actions::{ColumnArg, SortBy};
+    [
+        (ColumnArg::Time, "Sort the log by time"),
+        (ColumnArg::Level, "Sort the log by level"),
+        (ColumnArg::Account, "Sort the log by account"),
+        (ColumnArg::Event, "Sort the log by event"),
+        (ColumnArg::Source, "Sort the log by source"),
+        (ColumnArg::Details, "Sort the log by details"),
+    ]
+    .into_iter()
+    .map(|(column, title)| filled(SortBy { column }, title))
+    .collect()
+}
+
+fn go_to_tabs(offer: &Offer) -> Vec<Filled> {
+    let tabs = offer.tabs.iter();
+    tabs.map(|(tab, title)| {
+        let tab = *tab;
+        naming(actions::ActivateTab { tab }, "Go to the tab", title)
+    })
+    .collect()
+}
+
+/// Offered once there are two groups to tell apart.
+fn go_to_groups(offer: &Offer) -> Vec<Filled> {
+    if offer.groups < 2 {
+        return Vec::new();
+    }
+    (1..=offer.groups)
+        .map(|group| {
+            filled(
+                actions::FocusGroup { group },
+                format!("Go to group {group}"),
+            )
+        })
+        .collect()
+}
+
+/// The directions, in the order of `Offer::moves`.
+const TOWARDS: [(Towards, &str); 4] = [
+    (Towards::Left, "left"),
+    (Towards::Down, "down"),
+    (Towards::Up, "up"),
+    (Towards::Right, "right"),
+];
+
+fn move_panel(offer: &Offer) -> Vec<Filled> {
+    let ways = TOWARDS.into_iter().zip(offer.moves).filter(|(_, can)| *can);
+    ways.map(|((direction, word), _)| {
+        let title = format!("Move this tab {word}");
+        filled(actions::MovePanel { direction }, title)
+    })
+    .collect()
+}
+
+fn move_group(offer: &Offer) -> Vec<Filled> {
+    let ways = TOWARDS.into_iter().zip(offer.group_moves);
+    ways.filter(|(_, can)| *can)
+        .map(|((direction, word), _)| {
+            let title = format!("Move this group {word}");
+            filled(actions::MoveGroup { direction }, title)
+        })
+        .collect()
+}
+
+/// A region, in words. Nothing moves to the left dock, which is the
+/// navigator's (D94).
+fn region_words(region: RegionArg) -> &'static str {
+    match region {
+        RegionArg::Left => dock_words(Side::Left),
+        RegionArg::Right => dock_words(Side::Right),
+        RegionArg::Bottom => dock_words(Side::Bottom),
+        RegionArg::Centre => "the centre",
+    }
+}
+
+fn move_to_region(offer: &Offer) -> Vec<Filled> {
+    let regions = offer.regions.iter().copied();
+    regions
+        .map(|region| {
+            let title = format!("Move this tab to {}", region_words(region));
+            filled(actions::MoveToRegion { region }, title)
+        })
+        .collect()
+}
+
+fn move_group_to_region(offer: &Offer) -> Vec<Filled> {
+    let regions = offer.group_regions.iter().copied();
+    regions
+        .map(|region| {
+            let title = format!("Move this group to {}", region_words(region));
+            filled(actions::MoveGroupToRegion { region }, title)
+        })
+        .collect()
+}
+
+fn open_layouts(_: &Offer) -> Vec<Filled> {
+    Preset::ALL
+        .into_iter()
+        .map(|preset| {
+            let name = Some(preset.name().to_owned());
+            filled(
+                actions::OpenLayout { name },
+                format!("Use the {} layout", preset.name()),
+            )
+        })
+        .collect()
+}

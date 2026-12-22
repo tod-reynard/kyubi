@@ -48,7 +48,11 @@ impl Workspace {
             self.refuse("Refused: settings are not loaded", cx);
             return;
         }
-        if let Some(holder) = held_by(&cx.global::<SettingsGlobal>().0, self.window_profile()) {
+        if let Some(holder) = held_by(
+            &cx.global::<SettingsGlobal>().0,
+            self.window_profile(),
+            ZOOM,
+        ) {
             self.status = Some(format!("Refused: {holder} holds the zoom at {now} %").into());
             cx.notify();
             return;
@@ -74,10 +78,14 @@ impl Workspace {
     }
 }
 
-/// What sets the zoom over the file of `profile`, if anything does.
-fn held_by(settings: &kyubi_settings::store::Settings, profile: &str) -> Option<&'static str> {
+/// What sets `key` over the file of `profile`, if anything does.
+pub(super) fn held_by(
+    settings: &kyubi_settings::store::Settings,
+    profile: &str,
+    key: &str,
+) -> Option<&'static str> {
     let stack = settings.stack(&SettingsContext::Window { profile }).ok()?;
-    let layers = stack.inspect(ZOOM).ok()?.layers;
+    let layers = stack.inspect(key).ok()?.layers;
     let winner = layers.into_iter().find(|l| l.role == Role::Winner)?;
     match winner.origin {
         Origin::Session => Some("this session"),

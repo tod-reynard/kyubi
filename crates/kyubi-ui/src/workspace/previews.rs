@@ -189,18 +189,22 @@ impl PreviewsUi {
         let _closed = self.wants.send((account, want));
     }
 
+    /// Whether [`Self::insist`] would ask for the preview at `place`.
+    fn waits(&self, place: Place) -> bool {
+        let shown = self.answers.get(&place).map(|entry| &entry.shown);
+        matches!(shown, Some(Shown::Held | Shown::Failed))
+    }
+
     /// Asks for the preview at `place` as the user's own wish. `false` when
     /// it is shown, on its way, or too large whoever asks.
     fn insist(&mut self, place: Place) -> bool {
-        match self.answers.get(&place).map(|entry| &entry.shown) {
-            Some(Shown::Held | Shown::Failed) => {
-                self.answers.remove(&place);
-                self.asked.borrow_mut().insert(place);
-                self.ask(place, true);
-                true
-            }
-            _ => false,
+        let waits = self.waits(place);
+        if waits {
+            self.answers.remove(&place);
+            self.asked.borrow_mut().insert(place);
+            self.ask(place, true);
         }
+        waits
     }
 
     /// Takes the answer for `place`, and drops the pictures drawn longest
@@ -480,6 +484,13 @@ impl Workspace {
         };
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Whether the selected message has an image that was held back or did
+    /// not load, which [`actions::ShowImage`] would load.
+    pub(super) fn image_waits(&self) -> bool {
+        self.find_image(&actions::ShowImage::default())
+            .is_ok_and(|(place, _)| self.previews.waits(place))
     }
 
     /// The preview `action` names, and its row.

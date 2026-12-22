@@ -81,7 +81,9 @@ impl Element for LiveRegion {
     ) -> (LayoutId, AnyElement) {
         // Drawn as one small line of text, so a sighted user sees what a
         // screen reader is told.
-        let mut inner = div().child(self.text.clone()).into_any_element();
+        let mut inner = div()
+            .child(crate::emoji::text(self.text.clone()))
+            .into_any_element();
         let layout = inner.request_layout(window, cx);
         (layout, inner)
     }

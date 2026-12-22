@@ -1,0 +1,723 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the command palette offers (D165): every action of kyubi's own is
+//! in its catalogue or named here with the way to do the same, an action is
+//! offered wherever a key runs it, and every entry offered does something
+//! or says why not.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+
+use gpui::{
+    BorrowAppContext as _, Entity, KeyBindingContextPredicate, TestAppContext, VisualTestContext,
+    px,
+};
+use kyubi_core::appearance::ThemeMode;
+use kyubi_core::layout::{OpenKind, Region, Visibility};
+use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
+use kyubi_matrix::account::avatars::Face;
+use kyubi_matrix::account::rows::{Reaction, RoomKey, SpaceTab};
+use kyubi_matrix::storage::AcctId;
+use kyubi_settings::edit::EditOp;
+use kyubi_settings::groups::KeymapPreset;
+use kyubi_settings::write::{Edit as SettingsEdit, Target};
+
+use super::drift_tests::{self, PRESETS};
+use super::preset_tests::workspace_with;
+use super::view_tests::workspace_in;
+use super::walk_tests::{fill, record, settings};
+use super::{PanelKind, Workspace};
+use crate::accounts::navigator::BrowseAccount;
+use crate::accounts::{FocusComposer, SelectNewestRow};
+use crate::actions;
+use crate::logs::{LogRing, LogRingGlobal};
+use crate::palette::catalogue::ROWS;
+use crate::settings::SettingsGlobal;
+use crate::views::ViewKind;
+
+/// The actions the palette never offers. One with no name beside it is a
+/// step of a list, a field, a dialog or of the focus, which every keymap
+/// preset binds where it acts; the others are what the offered actions
+/// beside them do.
+const UNLISTED: &[(&str, &[&str])] = &[
+    ("navigator::NextAccount", &["navigator::BrowseAccount"]),
+    ("navigator::PrevAccount", &["navigator::BrowseAccount"]),
+    (
+        "navigator::NextTab",
+        &["navigator::ShowNthSpace", "navigator::ShowOutside"],
+    ),
+    (
+        "navigator::PrevTab",
+        &["navigator::ShowNthSpace", "navigator::ShowOutside"],
+    ),
+    (
+        "navigator::ShowNthTab",
+        &["navigator::ShowNthSpace", "navigator::ShowOutside"],
+    ),
+    ("navigator::ShowLastSpace", &["navigator::ShowNthSpace"]),
+    ("navigator::NextSort", &["navigator::SetSort"]),
+    ("navigator::ToggleRows", &["navigator::SetRows"]),
+    ("create_join::NextPage", &[]),
+    ("create_join::PrevPage", &[]),
+    ("create_join::ToggleEncryption", &[]),
+    ("create_join::Submit", &[]),
+    ("create_join::Cancel", &[]),
+    ("navigator::OpenNthRoom", &["navigator::FindRoom"]),
+    ("navigator::FocusFilter", &["navigator::FindRoom"]),
+    ("timeline::React", &["timeline::PickReaction"]),
+    ("tab_group::FocusNext", &["workspace::FocusGroup"]),
+    ("tab_group::FocusPrev", &["workspace::FocusGroup"]),
+    ("tab_group::FocusPreviousGroup", &["workspace::FocusGroup"]),
+    (
+        "tab_group::ToggleDockFocus",
+        &["workspace::FocusDock", "workspace::OpenNavigator"],
+    ),
+    ("context_menu::SelectNext", &[]),
+    ("context_menu::SelectPrev", &[]),
+    ("context_menu::Confirm", &[]),
+    ("context_menu::Close", &[]),
+    ("palette::Open", &[]),
+    ("palette::Close", &[]),
+    ("palette::SelectNext", &[]),
+    ("palette::SelectPrev", &[]),
+    ("palette::Confirm", &[]),
+    ("tab_group::FocusLeft", &[]),
+    ("tab_group::FocusDown", &[]),
+    ("tab_group::FocusUp", &[]),
+    ("tab_group::FocusRight", &[]),
+    ("tab_group::NextTab", &[]),
+    ("tab_group::PrevTab", &[]),
+    ("navigator::SelectNext", &[]),
+    ("navigator::SelectPrev", &[]),
+    ("navigator::Open", &[]),
+    ("navigator::OpenTab", &[]),
+    ("navigator::Expand", &[]),
+    ("navigator::Collapse", &[]),
+    ("navigator::ClearFilter", &[]),
+    ("timeline::SelectNextRow", &[]),
+    ("timeline::SelectPrevRow", &[]),
+    ("composer::Send", &[]),
+    ("composer::Leave", &[]),
+    ("event::SelectNextRow", &[]),
+    ("event::SelectPrevRow", &[]),
+    ("event::SelectOldestRow", &[]),
+    ("event::SelectNewestRow", &[]),
+    ("source::ScrollDown", &[]),
+    ("source::ScrollUp", &[]),
+    ("source::ScrollToTop", &[]),
+    ("source::ScrollToBottom", &[]),
+    ("pooled_row::Continue", &[]),
+    ("pooled_row::Cancel", &[]),
+    ("send_as::Confirm", &[]),
+    ("send_as::Cancel", &[]),
+    ("link::Confirm", &[]),
+    ("link::Copy", &[]),
+    ("link::Cancel", &[]),
+    ("members::SelectNext", &[]),
+    ("members::SelectPrev", &[]),
+    ("members::ClearFilter", &[]),
+    ("members::LeaveFilter", &[]),
+    ("members::LeaveSidebar", &[]),
+    ("room::StartDm", &[]),
+    ("room::CancelStartDm", &[]),
+    ("invite_dialog::Send", &[]),
+    ("invite_dialog::Cancel", &[]),
+    ("report_dialog::Send", &[]),
+    ("report_dialog::Cancel", &[]),
+    ("poll_dialog::Next", &[]),
+    ("poll_dialog::AddAnswer", &[]),
+    ("poll_dialog::RemoveAnswer", &[]),
+    ("poll_dialog::ToggleDisclosed", &[]),
+    ("poll_dialog::MoreSelections", &[]),
+    ("poll_dialog::FewerSelections", &[]),
+    ("poll_dialog::Send", &[]),
+    ("poll_dialog::Cancel", &[]),
+    ("attachment_review::Send", &[]),
+    ("attachment_review::Cancel", &[]),
+    ("attachment_review::ToggleKeepName", &[]),
+    ("attachment_review::ToggleOriginalQuality", &[]),
+    ("attachment_review::ConfirmFindings", &[]),
+    ("account_manager::SelectNext", &[]),
+    ("account_manager::SelectPrev", &[]),
+    ("add_account::NextField", &[]),
+    ("add_account::PrevField", &[]),
+    ("add_account::ToggleHomeserver", &[]),
+    ("add_account::Submit", &[]),
+    ("add_account::Cancel", &[]),
+    ("account_removal::Confirm", &[]),
+    ("account_removal::ConfirmKeyLoss", &[]),
+    ("account_removal::SetUpRecoveryFirst", &[]),
+    ("account_removal::KeepSettings", &[]),
+    ("account_removal::Cancel", &[]),
+    ("device_rename::Continue", &[]),
+    ("device_rename::Generate", &[]),
+    ("device_rename::Submit", &[]),
+    ("device_rename::SendAnyway", &[]),
+    ("device_rename::Cancel", &[]),
+    ("verification::SelectNext", &[]),
+    ("verification::SelectPrev", &[]),
+    ("verification::SubmitRecoveryKey", &[]),
+    ("verification::CancelRecoveryKey", &[]),
+    ("settings_editor::SelectNext", &[]),
+    ("settings_editor::SelectPrev", &[]),
+    ("settings_editor::SelectFirst", &[]),
+    ("settings_editor::SelectLast", &[]),
+    ("settings_editor::NextSection", &[]),
+    ("settings_editor::PrevSection", &[]),
+    ("settings_editor::LeaveSearch", &[]),
+    ("settings_editor::ClearSearch", &[]),
+    ("settings_editor::Edit", &[]),
+    ("settings_editor::Apply", &[]),
+    ("settings_editor::Cancel", &[]),
+    ("room::ConfirmReset", &[]),
+    ("room::CancelReset", &[]),
+    ("log::SelectNext", &[]),
+    ("log::SelectPrev", &[]),
+    ("log::SelectFirst", &[]),
+    ("log::ClearFilter", &[]),
+    ("log::LeaveFilter", &[]),
+    ("log::SortNextColumn", &["log::SortBy"]),
+    ("log::ToggleDetail", &[]),
+    ("log::NextField", &[]),
+    ("log::PrevField", &[]),
+    ("log::ApplySessionFilter", &[]),
+    ("log::CancelSessionFilter", &[]),
+];
+
+/// The actions the palette offers somewhere, by themselves or through one
+/// that does the same.
+pub(super) fn reached() -> impl Iterator<Item = &'static str> {
+    let instead = UNLISTED.iter().filter(|(_, others)| !others.is_empty());
+    let offered = ROWS.iter().map(|row| row.name);
+    offered.chain(instead.map(|(name, _)| *name))
+}
+
+/// Each of kyubi's actions has one place: a row of the catalogue, a reason
+/// in [`UNLISTED`], or an exception of the drift test's.
+#[gpui::test]
+fn every_action_is_offered_or_named_here(cx: &mut TestAppContext) {
+    let (_, cx) = workspace_with(cx, KeymapPreset::Kyubi);
+    let registered: BTreeSet<&'static str> = cx.update(|_, cx| {
+        let names = cx.all_action_names().iter().copied();
+        names.filter(|name| drift_tests::is_kyubis(name)).collect()
+    });
+    let mut places: BTreeMap<&str, usize> = BTreeMap::new();
+    let offered = ROWS.iter().map(|row| row.name);
+    let unlisted = UNLISTED.iter().map(|(name, _)| *name);
+    let excepted = drift_tests::UNREACHED.iter().map(|(name, ..)| *name);
+    for name in offered.chain(unlisted).chain(excepted) {
+        *places.entry(name).or_default() += 1;
+    }
+    let without: Vec<_> = registered
+        .iter()
+        .filter(|name| !places.contains_key(**name))
+        .collect();
+    assert_eq!(without, Vec::<&&str>::new(), "actions with no place");
+    let gone: Vec<_> = places
+        .keys()
+        .filter(|name| !registered.contains(**name))
+        .collect();
+    assert_eq!(gone, Vec::<&&str>::new(), "places of actions that are gone");
+    let twice: Vec<_> = places.iter().filter(|(_, n)| **n > 1).collect();
+    assert_eq!(
+        twice,
+        Vec::<(&&str, &usize)>::new(),
+        "actions with two places"
+    );
+}
+
+/// An action that is never offered is reached without the palette: every
+/// preset binds it, or the catalogue holds what does the same.
+#[test]
+fn an_action_not_offered_is_reached_otherwise() {
+    let mut problems = Vec::new();
+    for (name, instead) in UNLISTED {
+        for other in *instead {
+            if !ROWS.iter().any(|row| row.name == *other) {
+                problems.push(format!("{name}: {other} is not offered"));
+            }
+        }
+        for preset in PRESETS {
+            let mut bound = crate::keymap::defaults(preset).into_iter();
+            if instead.is_empty() && !bound.any(|d| d.action.name() == *name) {
+                problems.push(format!("{name}: not bound in {preset:?}"));
+            }
+        }
+    }
+    assert_eq!(problems, Vec::<String>::new());
+}
+
+/// Actions that a key runs in more places than they work in, where they are
+/// refused.
+const BOUND_WIDER: &[&str] = &["timeline::ToggleMembers"];
+
+/// Wherever a key of a preset runs an offered action, the palette offers it
+/// too: its predicate holds in every context the binding's does.
+#[test]
+fn an_action_is_offered_wherever_a_key_runs_it() {
+    let mut problems = Vec::new();
+    for row in ROWS {
+        if row.when.is_empty() {
+            continue;
+        }
+        let when = KeyBindingContextPredicate::parse(row.when).unwrap();
+        for preset in PRESETS {
+            for binding in crate::keymap::defaults(preset) {
+                if binding.action.name() != row.name {
+                    continue;
+                }
+                let context = binding.context;
+                let covered = KeyBindingContextPredicate::parse(context)
+                    .is_ok_and(|context| when.is_superset(&context));
+                let wider = context == "Workspace" && BOUND_WIDER.contains(&row.name);
+                if !covered && !wider {
+                    problems.push(format!("{}: bound in {context}", row.name));
+                }
+            }
+        }
+    }
+    problems.dedup();
+    assert_eq!(problems, Vec::<String>::new());
+}
+
+/// What the offered actions are chosen from, one state for each kind of
+/// panel the catalogue has actions for.
+#[derive(Clone, Copy, Debug)]
+enum From {
+    /// The window as it opens, with no account.
+    NoAccount,
+    /// A room open, its newest message selected.
+    Message,
+    /// The composer.
+    Composer,
+    /// A room open with its member list focused.
+    Members,
+    Navigator,
+    Accounts,
+    Settings,
+    Log,
+    /// One of two groups side by side, with two tabs.
+    Split,
+    /// The settings, moved to the right dock.
+    Dock,
+}
+
+/// An account actor that only counts what it is asked.
+struct Counting {
+    acct: AcctId,
+    asked: Arc<AtomicUsize>,
+}
+
+impl AccountHandle for Counting {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, _command: Command) -> Result<(), ActorGone> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// A window with focus where `from` says. Except for
+/// [`From::NoAccount`] it has two accounts, the first with a space, three
+/// rooms and messages in two of them.
+fn window_at(
+    from: From,
+    cx: &mut TestAppContext,
+) -> (Entity<Workspace>, Arc<AtomicUsize>, &mut VisualTestContext) {
+    static CASE: AtomicU64 = AtomicU64::new(0);
+    // Apart from the walk's own directories, which count from 1.
+    let case = u64::MAX - CASE.fetch_add(1, Ordering::SeqCst);
+    let ring = LogRing::default();
+    for n in 1..=2 {
+        ring.push(record(n));
+    }
+    cx.update(|cx| {
+        cx.set_global(SettingsGlobal(settings(case)));
+        cx.set_global(LogRingGlobal(ring));
+    });
+    let asked = Arc::new(AtomicUsize::new(0));
+    let accounts = if matches!(from, From::NoAccount) {
+        0
+    } else {
+        2
+    };
+    let handles = (0..accounts)
+        .map(|_| {
+            Arc::new(Counting {
+                acct: AcctId::new_random(),
+                asked: Arc::clone(&asked),
+            }) as Arc<dyn AccountHandle>
+        })
+        .collect();
+    let (workspace, cx) = workspace_in(cx, handles, KeymapPreset::Kyubi);
+    workspace.update(cx, |ws, cx| {
+        for account in &mut ws.accounts {
+            fill(account);
+            account.strip.push_back(SpaceTab {
+                space: RoomKey(9),
+                name: "Garden".to_owned(),
+                face: Face::default(),
+            });
+            for row in account.timelines.values_mut().flat_map(|t| t.iter_mut()) {
+                row.reactions.push(Reaction {
+                    key: "\u{1f44d}".to_owned(),
+                    count: 1,
+                    own: false,
+                });
+            }
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let room = matches!(from, From::Message | From::Composer | From::Members);
+    if room {
+        workspace.update_in(cx, |ws, window, cx| {
+            ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+        });
+        cx.run_until_parked();
+        cx.dispatch_action(SelectNewestRow);
+    }
+    match from {
+        From::NoAccount | From::Message => {}
+        From::Composer => cx.dispatch_action(FocusComposer),
+        From::Members => cx.dispatch_action(super::members_actions::FocusMembers),
+        From::Navigator => cx.dispatch_action(actions::OpenNavigator),
+        From::Accounts => cx.dispatch_action(actions::OpenAccountManager),
+        From::Settings => cx.dispatch_action(actions::OpenSettings),
+        From::Log => cx.dispatch_action(actions::OpenLog),
+        From::Split => {
+            cx.dispatch_action(actions::OpenSettings);
+            cx.run_until_parked();
+            cx.dispatch_action(actions::SplitRight);
+            cx.run_until_parked();
+            cx.dispatch_action(actions::OpenAccountManager);
+            cx.run_until_parked();
+            cx.dispatch_action(actions::NewTab);
+        }
+        From::Dock => {
+            cx.dispatch_action(actions::OpenSettings);
+            cx.run_until_parked();
+            let region = actions::RegionArg::Right;
+            cx.dispatch_action(actions::MoveToRegion { region });
+        }
+    }
+    cx.run_until_parked();
+    (workspace, asked, cx)
+}
+
+/// Opens the palette and gives its entries' IDs.
+fn open_palette(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<String> {
+    cx.dispatch_action(actions::palette::Open);
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let palette = workspace.read(cx).palette.as_ref();
+        palette.expect("the palette is open").read(cx).shown_ids()
+    })
+}
+
+/// Everything an action can change that the user sees, or asks an actor
+/// for.
+fn seen(workspace: &Entity<Workspace>, asked: &AtomicUsize, cx: &mut VisualTestContext) -> String {
+    let asked = asked.load(Ordering::SeqCst);
+    let prompted = cx.did_prompt_for_paths();
+    cx.update(|window, cx| {
+        let ws = workspace.read(cx);
+        format!(
+            "{:?} {:?} {:?} {:?} {asked} {prompted}",
+            ws.snapshot(cx),
+            ws.status,
+            ws.notice,
+            window.focused(cx),
+        )
+    })
+}
+
+/// Refusals that say what the workspace knows only by trying, or that come
+/// from the fixture.
+const REFUSED: &[(&str, &str)] = &[
+    ("workspace::ReopenClosed", "the core tells only by trying"),
+    ("workspace::JumpBack", "the core tells only by trying"),
+    ("workspace::JumpForward", "the core tells only by trying"),
+    (
+        "timeline::CopyPermalink",
+        "the fixture's actor answers nothing",
+    ),
+];
+
+/// Entries that say or show nothing here, each with the reason.
+const SILENT: &[(&str, &str)] = &[("app::Quit", "ends the program")];
+
+/// Runs every entry the palette offers at `from`, each in a window of its
+/// own, and gives those after which nothing is different and nothing is
+/// said, and those that are refused.
+fn run_all(from: From) -> (Vec<String>, Vec<String>) {
+    let mut app = TestAppContext::single();
+    let ids = {
+        let (workspace, _, cx) = window_at(from, &mut app);
+        open_palette(&workspace, cx)
+    };
+    let (mut nothing, mut refused) = (Vec::new(), Vec::new());
+    for id in ids {
+        if SILENT.iter().any(|(name, _)| id.ends_with(name)) {
+            continue;
+        }
+        let mut app = TestAppContext::single();
+        let (workspace, asked, cx) = window_at(from, &mut app);
+        let before = seen(&workspace, &asked, cx);
+        open_palette(&workspace, cx);
+        let palette = cx.update(|_, cx| workspace.read(cx).palette.clone());
+        let palette = palette.expect("the palette is open");
+        let ran = palette.update_in(cx, |p, window, cx| p.run_id(&id, window, cx));
+        assert!(ran, "{from:?}: {id} is offered again");
+        cx.run_until_parked();
+        let said = cx.update(|_, cx| {
+            let status = workspace.read(cx).status.as_ref();
+            status.map(|s| s.text().to_string())
+        });
+        if seen(&workspace, &asked, cx) == before {
+            nothing.push(id);
+        } else if let Some(said) = said.filter(|s| s.starts_with("Refused"))
+            && !REFUSED.iter().any(|(name, _)| id.ends_with(name))
+        {
+            refused.push(format!("{id}: {said}"));
+        }
+    }
+    (nothing, refused)
+}
+
+macro_rules! every_entry_does_something {
+    ($($name:ident: $from:expr;)*) => {$(
+        #[test]
+        fn $name() {
+            let (nothing, refused) = run_all($from);
+            assert_eq!((nothing, refused), (Vec::new(), Vec::new()), "{:?}", $from);
+        }
+    )*};
+}
+
+every_entry_does_something! {
+    every_entry_does_something_without_an_account: From::NoAccount;
+    every_entry_does_something_from_a_message: From::Message;
+    every_entry_does_something_from_the_composer: From::Composer;
+    every_entry_does_something_from_the_members: From::Members;
+    every_entry_does_something_from_the_navigator: From::Navigator;
+    every_entry_does_something_from_the_accounts: From::Accounts;
+    every_entry_does_something_from_the_settings: From::Settings;
+    every_entry_does_something_from_the_log: From::Log;
+    every_entry_does_something_from_a_split: From::Split;
+    every_entry_does_something_from_a_dock: From::Dock;
+}
+
+/// The entries' titles as the accessibility tree has them, in the
+/// palette's order for `query`.
+fn titles(workspace: &Entity<Workspace>, query: &str, cx: &mut VisualTestContext) -> Vec<String> {
+    open_palette(workspace, cx);
+    cx.simulate_input(query);
+    cx.run_until_parked();
+    let titles = cx.update(|_, cx| {
+        let palette = workspace.read(cx).palette.as_ref();
+        palette
+            .expect("the palette is open")
+            .read(cx)
+            .shown_titles()
+    });
+    cx.dispatch_action(actions::palette::Close);
+    cx.run_until_parked();
+    titles
+}
+
+/// With nothing typed the list begins with what a newcomer looks for, in
+/// plain words, wherever focus is; and a few letters find each.
+#[gpui::test]
+fn the_first_entries_are_the_ones_everyone_needs(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let all = titles(&workspace, "", cx);
+    let first: Vec<&str> = all.iter().take(11).map(String::as_str).collect();
+    assert_eq!(
+        first,
+        [
+            "Find a room",
+            "Open settings",
+            "Open a new tab",
+            "Create or join a room or space",
+            "Open accounts",
+            "Add an account",
+            "Show or hide the navigator",
+            "Turn do not disturb on or off",
+            "Do not disturb for 30 minutes",
+            "Do not disturb for an hour",
+            "Do not disturb for 8 hours",
+        ]
+    );
+    for (query, found) in [
+        ("settings", "Open settings"),
+        ("preferences", "Open settings"),
+        ("dark", "Use the dark theme"),
+        ("log out", "Open accounts"),
+        ("reply", "Reply to the selected message"),
+        ("quit", "Quit Kyubi"),
+        ("open_settings", ""),
+        ("OpenSettings", "Open settings"),
+    ] {
+        let best = titles(&workspace, query, cx).into_iter().next();
+        assert_eq!(best.unwrap_or_default(), found, "for {query:?}");
+    }
+}
+
+/// Accounts, spaces and tabs are offered by name, and only those that are
+/// not the one in view.
+#[gpui::test]
+fn what_can_be_gone_to_is_offered_by_name(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window_at(From::Split, cx);
+    let all = titles(&workspace, "", cx);
+    let named = |start: &str| -> Vec<&str> {
+        let starting = all.iter().filter(|t| t.starts_with(start));
+        starting.map(String::as_str).collect()
+    };
+    assert_eq!(named("Browse"), ["Browse the rooms of Account 2"]);
+    assert_eq!(
+        named("Show the"),
+        ["Show the space Garden", "Show the direct messages"]
+    );
+    assert_eq!(named("Go to group"), ["Go to group 1", "Go to group 2"]);
+}
+
+/// Choosing an account shows it: the navigator comes back where it was
+/// hidden, and browses that account.
+#[gpui::test]
+fn browsing_an_account_shows_the_navigator(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let side = actions::Side::Left;
+    cx.dispatch_action(actions::ToggleDock { side });
+    cx.run_until_parked();
+    let seen = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let ws = workspace.read(cx);
+            (ws.layout.dock_visibility(Region::Left), ws.nav.account)
+        })
+    };
+    assert_eq!(seen(cx), (Visibility::Hidden, 0));
+    cx.dispatch_action(BrowseAccount { account: 2 });
+    cx.run_until_parked();
+    assert_eq!(seen(cx), (Visibility::Shown, 1));
+}
+
+/// The theme entries save the mode and draw in it at once.
+#[gpui::test]
+fn a_theme_entry_saves_the_mode_and_draws_in_it(cx: &mut TestAppContext) {
+    use actions::appearance::{Mode, SetMode};
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    // Over a mode the window's profile has already (D145), which one saved
+    // for all profiles would not change.
+    cx.update(|_, cx| {
+        cx.update_global::<SettingsGlobal, _>(|settings, _| {
+            settings.0.write(&SettingsEdit {
+                target: Target::Profile(kyubi_core::settings::DEFAULT_PROFILE.to_owned()),
+                condition: None,
+                key: "appearance.mode".to_owned(),
+                op: EditOp::Set("dark".into()),
+            })
+        })
+        .expect("the profile's mode is written");
+    });
+    for (mode, drawn) in [
+        (Mode::Light, ThemeMode::Light),
+        (Mode::Dark, ThemeMode::Dark),
+        (Mode::Light, ThemeMode::Light),
+    ] {
+        cx.dispatch_action(SetMode { mode });
+        cx.run_until_parked();
+        assert_eq!(cx.update(|_, cx| workspace.read(cx).mode), drawn);
+    }
+}
+
+/// `up` from the first entry goes to the last one of the whole list, which
+/// scrolls into view, and `enter` runs it.
+#[gpui::test]
+fn the_selection_goes_through_the_whole_list(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let shown = open_palette(&workspace, cx);
+    assert!(shown.len() > 40, "{} entries", shown.len());
+    assert_eq!(
+        shown.last().map(String::as_str),
+        Some("kyubi.palette.item.workspace::ResetLayout")
+    );
+    cx.dispatch_action(actions::palette::SelectPrev);
+    cx.run_until_parked();
+    let (selected, scrolled) = cx.update(|_, cx| {
+        let palette = workspace.read(cx).palette.as_ref();
+        palette.expect("the palette is open").read(cx).position()
+    });
+    assert_eq!(selected, shown.len() - 1);
+    assert!(scrolled, "the list scrolled");
+    cx.dispatch_action(actions::palette::SelectNext);
+    cx.dispatch_action(actions::palette::Confirm);
+    cx.run_until_parked();
+    let (open, focused) = cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        (
+            ws.palette.is_some(),
+            ws.panel_kind(ws.layout.focused_panel()),
+        )
+    });
+    assert!(!open);
+    assert_eq!(focused, PanelKind::View(ViewKind::Navigator), "find a room");
+}
+
+/// The palette is as tall as the entries in view, however many it lists,
+/// and stands inside a window too short for them (B116).
+#[gpui::test]
+fn the_palette_is_as_tall_as_what_it_shows(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window_at(From::Message, cx);
+    let height = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        let palette = cx.debug_bounds("palette").expect("the palette is drawn");
+        let window = cx.update(|window, _| window.viewport_size());
+        assert!(
+            palette.bottom() <= window.height,
+            "{palette:?} in {window:?}"
+        );
+        palette.size.height
+    };
+    cx.simulate_resize(gpui::size(px(1200.), px(900.)));
+    let shown = open_palette(&workspace, cx);
+    assert!(shown.len() > 40, "{} entries", shown.len());
+    let every = height(cx);
+    assert!(every > px(12. * 28.) && every < px(14.5 * 28.), "{every:?}");
+    // Nothing in the catalogue has these letters in this order.
+    cx.simulate_input("qxq");
+    let none = height(cx);
+    assert!(none < px(4. * 28.), "{none:?}");
+    cx.dispatch_action(actions::palette::Close);
+    cx.simulate_resize(gpui::size(px(1200.), px(300.)));
+    open_palette(&workspace, cx);
+    height(cx);
+}
+
+/// A collapsed group that has focus again is offered back, and only then:
+/// collapsing it is offered while it is not.
+#[gpui::test]
+fn a_collapsed_group_is_offered_back(cx: &mut TestAppContext) {
+    let (workspace, _, cx) = window_at(From::Split, cx);
+    let (collapse, restore) = ("Collapse this group", "Expand this group again");
+    let has = |all: &[String], title: &str| all.iter().any(|t| t == title);
+    let all = titles(&workspace, "", cx);
+    assert!(has(&all, collapse) && !has(&all, restore), "{all:?}");
+    let group = cx.update(|_, cx| workspace.read(cx).layout.focus());
+    cx.dispatch_action(actions::Collapse);
+    cx.run_until_parked();
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.edit(window, cx, |l| l.focus_group(group));
+    });
+    cx.run_until_parked();
+    let all = titles(&workspace, "", cx);
+    assert!(has(&all, restore) && !has(&all, collapse), "{all:?}");
+}

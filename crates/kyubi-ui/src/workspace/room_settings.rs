@@ -97,7 +97,7 @@ const LOST: &str = "An account's room settings could not all be read, so the saf
 
 /// The accounts, by `acct-id`, whose sealed room settings could not be read
 /// in full.
-fn lost(cx: &gpui::App) -> BTreeSet<String> {
+pub(super) fn lost(cx: &gpui::App) -> BTreeSet<String> {
     let Some(settings) = cx.try_global::<SettingsGlobal>() else {
         return BTreeSet::new();
     };
@@ -125,7 +125,7 @@ fn in_words(
 impl Workspace {
     /// The room or space a `room::` settings action is for: with `space`,
     /// the one whose tab the navigator shows.
-    fn settings_room(&self, space: bool) -> Option<(usize, RoomKey)> {
+    pub(super) fn settings_room(&self, space: bool) -> Option<(usize, RoomKey)> {
         let focused = self.layout.focused_panel();
         let account = self.nav.account;
         if space {
