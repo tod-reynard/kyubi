@@ -249,6 +249,53 @@ expression: s
       ],
       "x-kyubi-safe-order": "subset"
     },
+    "navigator.rows": {
+      "description": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+      "type": "string",
+      "enum": [
+        "compact",
+        "preview"
+      ],
+      "enumDescriptions": [
+        "The room's picture and name, on one line.",
+        "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+      ],
+      "markdownEnumDescriptions": [
+        "The room's picture and name, on one line.",
+        "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+      ],
+      "title": "Room rows",
+      "markdownDescription": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+      "default": "compact",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
+    "navigator.sort": {
+      "description": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it.",
+      "type": "string",
+      "enum": [
+        "recent",
+        "name",
+        "space-order"
+      ],
+      "enumDescriptions": [
+        "The rooms with the latest activity first.",
+        "By name.",
+        "As each space orders its rooms. Rooms outside spaces and direct\nmessages keep the latest activity first."
+      ],
+      "markdownEnumDescriptions": [
+        "The rooms with the latest activity first.",
+        "By name.",
+        "As each space orders its rooms. Rooms outside spaces and direct\nmessages keep the latest activity first."
+      ],
+      "title": "Room order",
+      "markdownDescription": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it.",
+      "default": "recent",
+      "x-kyubi-max-scope": "account",
+      "x-kyubi-merge": "replace",
+      "x-kyubi-sync": "never"
+    },
     "network.direct.ipv4_only": {
       "type": "boolean",
       "title": "Connect over IPv4 only",
@@ -1012,6 +1059,59 @@ expression: s
             "privacy"
           ],
           "x-kyubi-safe-order": "subset"
+        }
+      },
+      "additionalProperties": false
+    },
+    "navigator": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "description": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+          "type": "string",
+          "enum": [
+            "compact",
+            "preview"
+          ],
+          "enumDescriptions": [
+            "The room's picture and name, on one line.",
+            "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+          ],
+          "markdownEnumDescriptions": [
+            "The room's picture and name, on one line.",
+            "A larger picture, the name, and under it the room's latest message,\ncut to fit."
+          ],
+          "title": "Room rows",
+          "markdownDescription": "What each row of the list shows. The latest message is read from\nthis computer; showing it asks no server for anything.",
+          "default": "compact",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
+        },
+        "sort": {
+          "description": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it.",
+          "type": "string",
+          "enum": [
+            "recent",
+            "name",
+            "space-order"
+          ],
+          "enumDescriptions": [
+            "The rooms with the latest activity first.",
+            "By name.",
+            "As each space orders its rooms. Rooms outside spaces and direct\nmessages keep the latest activity first."
+          ],
+          "markdownEnumDescriptions": [
+            "The rooms with the latest activity first.",
+            "By name.",
+            "As each space orders its rooms. Rooms outside spaces and direct\nmessages keep the latest activity first."
+          ],
+          "title": "Room order",
+          "markdownDescription": "The order rooms are listed in. Subspaces always come after the\nrooms beside them. The button at the top of the list changes it.",
+          "default": "recent",
+          "x-kyubi-max-scope": "account",
+          "x-kyubi-merge": "replace",
+          "x-kyubi-sync": "never"
         }
       },
       "additionalProperties": false

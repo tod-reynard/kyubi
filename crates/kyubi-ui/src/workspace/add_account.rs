@@ -36,13 +36,14 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    Styled as _, Window, div,
 };
 use gpui_base::input::{Input, InputAccessibility, InputState};
 use kyubi_core::ids::UserId;
 use kyubi_core::navigator::Step;
 use kyubi_matrix::account::manager::AddFailure;
 
+use super::key_tip::Words;
 use super::timeline_view::click_all;
 use super::{Workspace, move_in};
 use crate::a11y::Pressable as _;
@@ -517,15 +518,20 @@ impl Workspace {
         actions: Vec<Box<dyn Action>>,
     ) -> AnyElement {
         let t = &self.tokens;
+        let named = actions.last().map(|action| action.boxed_clone());
+        let tip = self.key_tip_for(Words::OnButton(label.into()), Some(panel), move |_| {
+            named.iter().map(|action| action.boxed_clone()).collect()
+        });
         div()
             .id(SharedString::from(accessibility_id.clone()))
             .role(Role::Button)
             .aria_label(label)
             .pressable(accessibility_id, click_all(panel, actions))
+            .tooltip(tip)
             .cursor_pointer()
             .flex_none()
-            .px(px(12.))
-            .py(px(5.))
+            .px(scaled(12.))
+            .py(scaled(5.))
             .rounded(RADIUS_CONTROL)
             .border_1()
             .border_color(if strong { t.accent } else { t.divider })
@@ -548,7 +554,7 @@ impl Workspace {
         div()
             .flex()
             .flex_col()
-            .gap(px(4.))
+            .gap(scaled(4.))
             .child(
                 div()
                     .text_size(scaled(12.))
@@ -559,7 +565,7 @@ impl Workspace {
                 div()
                     .key_context(context)
                     .h(scaled(30.))
-                    .px(px(8.))
+                    .px(scaled(8.))
                     .flex()
                     .items_center()
                     .rounded(RADIUS_CONTROL)
@@ -611,10 +617,10 @@ impl Workspace {
                 .aria_label(title)
                 .accessibility_id(base.clone())
                 .key_context("AddAccount")
-                .max_w(px(420.))
+                .max_w(scaled(420.))
                 .flex()
                 .flex_col()
-                .gap(px(12.))
+                .gap(scaled(12.))
                 .child(
                     div()
                         .text_size(scaled(16.))
@@ -640,44 +646,51 @@ impl Workspace {
                 )
                 .children(other)
                 .children(problem)
-                .child(div().flex().flex_row().items_center().gap(px(8.)).map(|d| {
-                    if form.sending {
-                        d.child(
-                            div()
-                                .id(SharedString::from(format!("add-sending-{p}")))
-                                .role(Role::Status)
-                                .aria_label("Logging in")
-                                .text_color(t.text_muted)
-                                .child("Logging in…"),
-                        )
-                    } else {
-                        d.child(self.text_button(
-                            p,
-                            format!("{base}.submit"),
-                            "Log in",
-                            true,
-                            Box::new(actions::Submit),
-                        ))
-                        .child(self.text_button(
-                            p,
-                            format!("{base}.cancel"),
-                            "Cancel",
-                            false,
-                            Box::new(actions::Cancel),
-                        ))
-                        .child(self.text_button(
-                            p,
-                            format!("{base}.toggle_homeserver"),
-                            if form.homeserver.is_some() {
-                                "Find the server by name"
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(scaled(8.))
+                        .map(|d| {
+                            if form.sending {
+                                d.child(
+                                    div()
+                                        .id(SharedString::from(format!("add-sending-{p}")))
+                                        .role(Role::Status)
+                                        .aria_label("Logging in")
+                                        .text_color(t.text_muted)
+                                        .child("Logging in…"),
+                                )
                             } else {
-                                "Enter the server's address"
-                            },
-                            false,
-                            Box::new(actions::ToggleHomeserver),
-                        ))
-                    }
-                }))
+                                d.child(self.text_button(
+                                    p,
+                                    format!("{base}.submit"),
+                                    "Log in",
+                                    true,
+                                    Box::new(actions::Submit),
+                                ))
+                                .child(self.text_button(
+                                    p,
+                                    format!("{base}.cancel"),
+                                    "Cancel",
+                                    false,
+                                    Box::new(actions::Cancel),
+                                ))
+                                .child(self.text_button(
+                                    p,
+                                    format!("{base}.toggle_homeserver"),
+                                    if form.homeserver.is_some() {
+                                        "Find the server by name"
+                                    } else {
+                                        "Enter the server's address"
+                                    },
+                                    false,
+                                    Box::new(actions::ToggleHomeserver),
+                                ))
+                            }
+                        }),
+                )
                 .into_any_element(),
         )
     }

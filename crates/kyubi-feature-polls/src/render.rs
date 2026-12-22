@@ -11,7 +11,7 @@
 
 use gpui::{
     App, FontWeight, IntoElement as _, ParentElement as _, SharedString, Styled as _, Window, div,
-    px,
+    rems,
 };
 use kyubi_feature_api::dispatch::PARSE_NOTE;
 use kyubi_feature_api::render::{RenderCx, Rendered};
@@ -118,7 +118,7 @@ pub fn draw(row: &TimelineRow, view: &PollView, kit: &dyn WidgetKit) -> gpui::An
     let mut body = div()
         .flex()
         .flex_col()
-        .gap(px(7.))
+        .gap(rems(7. / 16.))
         .child(kit.sender_line(SharedString::from(row.sender_name.clone())))
         .child(
             div()
@@ -131,7 +131,7 @@ pub fn draw(row: &TimelineRow, view: &PollView, kit: &dyn WidgetKit) -> gpui::An
         .flex_row()
         .items_center()
         .justify_between()
-        .gap(px(8.))
+        .gap(rems(8. / 16.))
         .child(div().text_sm().opacity(0.75).child(status_line(view)));
     if view.may_end {
         foot = foot.child(kit.button(

@@ -838,14 +838,11 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
   [D91, D98](docs/architecture.md#decision-records)), left out of the
   pass of 2026-12-16, which put looks and navigation first. Each part is
   done with its action, binding, palette entry and view test:
-  - the space rail's `+` button directly after the spaces and its Create
-    / Join popover (`navigator::OpenCreateJoin`, `space n c`) (the
-    window titlebar's sentence-cased `Kyubi` and nine-tails mark were
-    done on 2026-12-20, under the item below);
   - a timeline's member sidebar gives way, or lies over the messages,
     when the panel is too narrow for both;
-  - the space rail's buttons for direct messages, threads and invites,
-    and its wide form with names;
+  - the space rail's buttons for threads and invites, and its wide form
+    with names (direct messages have theirs in the item
+    *The navigator's orders, rows, direct messages and create or join*);
   - successive messages of one sender under one name;
   - how the account trusts a member's identity, in the member list's
     rows;
@@ -856,6 +853,37 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
     ([Hashed colours](docs/ui-and-keyboard.md#hashed-colours));
   - an account's own avatar and name read again when they change, not
     only when it starts.
+
+- [ ] The navigator's orders, rows, direct messages and create or join
+      ([D175, D176, D177](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#navigator)), asked
+      for by the owner on 2026-12-21. *Problem:* the navigator sorts by
+      latest activity only, draws one kind of row, mixes direct messages
+      with the rooms outside spaces, and offers no way to create or join
+      a room or a space. *Done when:* the three records are built, with
+      their settings, actions, keys, palette entries, buttons, snapshot
+      fields and view tests, RO-1 to RO-8 and RL-23 are proved, and a
+      live fixture session shows each. *Built 2026-12-22* but for the
+      proofs, which the lists wait for, and the live session.
+      *Left for later:*
+
+      - the sender's name before another person's latest message, which
+        also ends that a message beginning with "You:" reads as one's own;
+      - a room created while a space is browsed put in that space, under
+        the core's `space_add_permit`;
+      - the homeserver's public directory in the create or join dialog;
+      - a public room, with an address, from the same dialog.
+
+- [ ] A link's late answer leaves the focus alone, and no dialog takes a
+      character macOS types. *Problem:* the review of the navigator's
+      dialog ([B125, B126](docs/bug-ledger.md)) found two older
+      siblings: a link that joins a room opens it and takes the focus
+      whenever the answer comes (`workspace/rich_rows.rs`), and `alt-n`
+      in the attachment review and `alt-h` in the account form are bound
+      where option types a character on macOS. *Done when:* a late
+      answer opens the room only while the panel the link was in still
+      has the keys, those two chords are ones option does not type, and
+      the keymap's `AltGr` test walks macOS too.
 
 - [ ] The account's own avatar as an input of the core's `media_loads`.
       Since 2026-12-16 the shell passes it as an item of a private room
@@ -1059,8 +1087,8 @@ What M6 built is under Done. What is left of the rules in
       `a11y` tier (`RAN tier=a11y`), dividers in GPUI's tree included,
       and on Linux in a11y-linux run 49316517518. Left: changing a weight
       through UIA on Windows, which waits on Q314 (drop the test's
-      Windows branch when it is settled), and dragging a divider with the
-      mouse, not built
+      Windows branch when it is settled). The mouse drags a divider since
+      2026-12-21
       ([ui-and-keyboard.md](docs/ui-and-keyboard.md#reconcile-into-gpui-entities)).
 
 - [ ] Labels that need data the models lack: the time in a timeline
@@ -1343,6 +1371,34 @@ What M6 built is under Done. What is left of the rules in
       exists, fails on the frozen spec's stub and passes on the proved
       body.
 
+- [ ] The log table's order, component 58 (LO-1 to LO-8), and whether a
+      log value holds a secret (LR-13 of component 6)
+      ([verification.md §58](docs/verification.md#58-the-log-tables-order)
+      and [§6](docs/verification.md#6-log-redactor),
+      [D155](docs/architecture.md#decision-records)): both specs were
+      frozen on 2026-12-21, audited by the verus-auditor
+      ([D89](docs/architecture.md#decision-records)) with nothing found
+      wrong, and proved by the verus-prover the same day (ledger entries
+      "The log table's order" and "Log redactor (whether a value holds a
+      secret)", outcome "verified"). Left: the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when it has
+      run and what survives has gone to the verus-specifier.
+
+- [ ] The second checks of the log table's order and of LR-13
+      ([verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), in
+      `crates/kyubi-ui/src/log_order_tests.rs`, written from D155 and
+      ui-and-keyboard.md's table of columns without reading the
+      specification functions: `log_order` against the standard
+      library's stable sort for every column both ways (no account, an
+      empty account, prefixes, equal texts, text outside ASCII, equal
+      sequence numbers) and the presses and steps from every sort; and
+      `Found::holds_secret` over values where a credential stands alone,
+      starts inside an alias, an opaque ID and a user ID, or is only a
+      name with no value, against a search with the standard library.
+      Done when the tests exist, fail on the frozen specs' stubs and
+      pass on the proved bodies.
+
 - [ ] Emoji presentation, component 50 (EP-1 to EP-8;
       [verification.md §50](docs/verification.md#50-emoji-presentation),
       [D133](docs/architecture.md#decision-records)): the spec of
@@ -1437,6 +1493,53 @@ What M6 built is under Done. What is left of the rules in
       against D150's sentence on the nearest scope that may hold a
       setting. Done when the test exists, fails on the frozen spec's
       stubs and passes on the proved bodies.
+
+- [ ] Docks and the centre's edits, component 61 (DK-1 to DK-5;
+      [verification.md §61](docs/verification.md#61-docks-and-the-centres-edits),
+      [D160](docs/architecture.md#decision-records)): the independent
+      mutation pass. The spec of `Layout::centre_answer` was frozen on
+      2026-12-21 and audited the same day, with nothing that must
+      change; the verus-prover proved the body and DK-4's lemma that day
+      (ledger entry "Docks and the centre's edits, verified"; 5,224
+      verified, 0 errors on `kyubi-core` whole, and the API scan clean).
+      The caller is `kyubi-ui`'s `workspace.rs`, before each edit D160
+      lists. Left: the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)) over the
+      misreadings and slips the ledger entry "Docks and the centre's
+      edits, not verified" plans. Done when it has run with each
+      survivor fixed or explained.
+
+- [ ] The room order's property test, and the tab of direct messages'
+      (RO-1 to RO-8, RL-10, RL-11, RL-14, RL-23 and RT-8;
+      [verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), written from
+      [D175 and D176](docs/architecture.md#decision-records) without
+      reading the specification functions of `room_order`, `room_list`
+      or `room_tree`. In `kyubi-ui`: random space graphs, loops, shared
+      subspaces and rooms no list holds included, with random names
+      (empty, equal and one the beginning of another among them), drawn
+      in each of the three orders by a reference written with the
+      standard library from D175's sentences, row for row; the action's
+      round of the orders; the four cases of the file an order is
+      written to; and `tests/core/room_tree.rs` with direct rooms and
+      the tab of direct messages. In `kyubi-matrix`: the rooms each tab
+      lists, over every membership, space or not, direct or not, held by
+      no, one or two spaces, against D176's sentences, with `m.direct`
+      served by the mock server and an invitation that says it is
+      direct. Done when the tests exist, fail on the frozen spec's stubs
+      and pass on the proved bodies. *Written 2026-12-22* by the shell's
+      author, who had read the audits' reports on the spec, in
+      `crates/kyubi-ui/tests/core/room_tree.rs` and
+      `crates/kyubi-matrix/tests/room_list.rs`; they fail on the stubs.
+      What remains is to pass on the proved bodies.
+
+- [ ] A row's head in a very narrow timeline (B121,
+      [bug-ledger.md](docs/bug-ledger.md)). At about 150 text units a
+      sender's server name is drawn over the time. Outcome: the time
+      stays readable, and what gives way last is settled in
+      [design-language.md](docs/design-language.md#timeline). Done when
+      the row head's text geometry tests draw panels down to the
+      narrowest a split allows and no two texts overlap.
 
 - [ ] Layout contracts that a wrong body meets, for the verus-specifier
   ([audit batch L1](docs/audits/2026-12-16-core-specs/L1.md), L1-1 to
@@ -10322,18 +10425,18 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       n-th reaction and a picker over a short list. Left of the table,
       each with the action it names: the quick switcher, the help sheet,
       editing and redacting a message, multi-select, a sender's details,
-      mentioning, the first unread message, search, a context menu, the
-      composer's bold, italic and code chords, and the picker's full
-      emoji list. Left of the plan: everything else above. `ctrl-w`'s
-      functions without a chord in `kyubi` (zoom, merge, swap, rotate,
-      equal sizes, collapse, resize) are in the palette alone. *Rebuilt
-      (2026-12-20, [D119](docs/architecture.md#decision-records)):* the
-      `kyubi` preset has no `space` leader. Its panel chords take the
-      panel modifier (`alt` on Windows and Linux, `ctrl-alt` on macOS),
-      and its app chords take `secondary`, holding in text. Added for
-      it: finding a room (`secondary-k`), the rooms outside spaces, and
-      the n-th and last space. The `ctrl-h/j/k/l`, `f4` and `ctrl-b`
-      rows above are gone; the n-th group is in the palette alone
+      mentioning, the first unread message, search, the composer's bold,
+      italic and code chords, and the picker's full emoji list. Left of
+      the plan: everything else above. `ctrl-w`'s functions without a
+      chord in `kyubi` (zoom, merge, swap, rotate, equal sizes,
+      collapse, resize) are in the palette alone. *Rebuilt (2026-12-20,
+      [D119](docs/architecture.md#decision-records)):* the `kyubi`
+      preset has no `space` leader. Its panel chords take the panel
+      modifier (`alt` on Windows and Linux, `ctrl-alt` on macOS), and
+      its app chords take `secondary`, holding in text. Added for it:
+      finding a room (`secondary-k`), the rooms outside spaces, and the
+      n-th and last space. The `ctrl-h/j/k/l`, `f4` and `ctrl-b` rows
+      above are gone; the n-th group is in the palette alone
       ([The kyubi preset](docs/ui-and-keyboard.md#the-kyubi-preset)).
       Tested: `on-ci.yml` runs 50653594426 (Linux, 1344 of 1344) and
       50653597934 (Windows, 1355 of 1355) on `99a3577fc`, with the
@@ -10443,14 +10546,16 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       the document is linked from architecture.md's requirements table
       and its items are here.
 
-- [ ] Context menus (the owner, 2026-12-18). Nothing opens on a right
-      click (no `MouseButton::Right` handler in `kyubi-ui`); the
-      keybinding item above lists "a context menu" for messages only.
-      Intended outcome: a menu on a message, a room, a space tab, a tab
-      and a member, each listing the actions that already exist for it
-      with their keys, opened by a right click, `shift-f10` and the menu
-      key (D25). Done when a view test opens each by key and by click
-      and runs an action from it.
+- [ ] Settings for one room from its menu
+      ([D161](docs/architecture.md#decision-records)). *Problem:* a
+      room's context menu offers ways to open it and nothing that
+      changes how kyubi treats that room. *Intended outcome:* an entry
+      after a line that opens the settings with that account and room as
+      their scope, by a named action, once the design of what can be set
+      for a room is settled; `Workspace::room_items` in
+      `workspace/context_menu.rs` is the place. Done when a view test
+      sets one setting for one room from its menu, by click and by key,
+      and another room of the same account keeps its own.
 
 - [ ] Spoilers and blur on media ([plan](docs/plans/media.md),
       [Q349, Q350](docs/open-questions.md#for-the-user)). *Problem:* a
@@ -10551,16 +10656,22 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       it by actions (work item 6); its poll task, which reads the ring's
       counter every 250 ms while a log panel is open, runs under no test
       (GPUI's test clock runs every due timer, so the view tests read
-      the ring by hand); and `kyubi_ui::logs::carries_value`, which
-      decides whether a copy must go to the marked clipboard, decides
-      over plain data outside the core (D15). Wiping the ring's records
-      on eviction and on lock belongs to the D74 item above.
-      *Intended outcome:* the e2e test; a test that the poll picks up a
-      record and stops when the last log panel closes; `carries_value`
-      in `kyubi_core::log_filter` with a contract, or named in
-      verification.md as an exception with its reason. *Done when:* the
-      e2e test passes on CI, the poll has a test, and `carries_value` is
-      proved or recorded as an exception.
+      the ring by hand); the table's columns have fixed widths, which
+      the user cannot change; the mutation pass (D84) over LO-1 to LO-8
+      and LR-13 has not run; no test reads the rendered accessibility
+      tree of a log panel to show that no value is in it; and two small
+      decisions stand in `log_view.rs` and not in the core (D15), found
+      by the shell review of 2026-12-22: which ends of a selected range
+      survive when its records leave the ring (`keep_range`), and the
+      dock height `open_log` asks for. The values in the clear are wiped
+      on eviction (D155); wiping the ring on lock belongs to the D74
+      item above. *Intended outcome:* the e2e test; a test that the poll
+      picks up a record and stops when the last log panel closes;
+      columns that can be made wider by a drag and by an action; the
+      pass's kills written down; a test over the tree; both decisions in
+      the core with contracts. *Done when:* the e2e test and the tree's
+      pass on CI, the poll has a test, the widths can be changed, the
+      pass is in the verification ledger, and both decisions are proved.
 
 - [ ] User-visible words for the window's parts
       ([plan](docs/plans/terminology.md),
@@ -10596,6 +10707,70 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       cross-account confirmation shown first.
 
 ## Done
+
+- [x] The log viewer as a table of unredacted records
+      ([D155](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#logviewer)). Done
+      2026-12-21: six columns that sort by a press on their header or by
+      `log::SortBy`, `SortNextColumn` and `ReverseSort`, in an order the
+      core decides (component 58, LO-1 to LO-8, proved); values and
+      account IDs drawn in the clear, but for a value holding a
+      credential (LR-13, proved); `log::CopySelected` unredacted and
+      marked, `log::CopySelectedRedacted` redacted and plain,
+      `log::SelectAll` and `log::SelectTo`; a bottom dock nobody has
+      sized gets 16 lines. Automation protocol 35. Tested:
+      `view_tests/log_view.rs`, `log_order_tests.rs`,
+      `logs/holds_secret_tests.rs` and `logs.rs`.
+
+- [x] Context menus (the owner, 2026-12-18 and 2026-12-21;
+      [D161](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#context-menus)). Done
+      2026-12-21: a right click on a message, a room, a space's tab, an
+      account, a panel's tab or header, a member or a dock opens a menu
+      of its actions with their keys (`workspace/context_menu.rs`);
+      `shift-f10`, the menu key and `.` open it for what is selected,
+      and `context_menu::Open` for any subject. Tested in
+      `workspace/context_menu_tests.rs`: menus of rooms, messages, tabs,
+      docks, accounts and members by click, by key or by the action, an
+      entry of each but the last two run, a subject that is gone, the
+      focus given back, and the menu kept in the window. A space's tab
+      has no test of its own.
+
+- [x] Dividers and docks' edges dragged by the mouse
+      ([D161](docs/architecture.md#decision-records)). Done 2026-12-21
+      in `workspace/dividers.rs`: each move of the pointer makes one
+      `resize` or `resize_dock` edit, and a dock's drag stops before a
+      dock would yield. Tested in `context_menu_tests.rs`
+      (`a_divider_is_dragged`, `a_docks_edge_is_dragged`,
+      `a_dragged_dock_does_not_yield`). The member list beside a
+      timeline is not resized: its width is no part of the layout.
+
+- [x] The docks' property test (DK-1 to DK-4;
+      [verification.md](docs/verification.md#property-tests-in-the-shell),
+      [D160](docs/architecture.md#decision-records)). Done 2026-12-21,
+      by the session that wrote the shell's side and neither Verus role
+      (D77): `sidebar_tests::a_docks_group_is_answered_by_its_dock`
+      takes 1,000 random runs of the shell's edits from both built-in
+      layouts and compares each group's answer with the region whose
+      tree it is found in; `context_menu_tests` holds what a dock
+      refuses, in the bottom dock and the navigator's, with one tab,
+      several, zoomed and auto-hidden, and what still works there. Not
+      run against the frozen spec's stub.
+
+- [x] The interface zoom and keys in button tooltips
+      ([D170](docs/architecture.md#decision-records)). Done 2026-12-21:
+      `app::ZoomIn`, `ZoomOut` and `ResetZoom` on `secondary-+`,
+      `secondary--` and `secondary-0` in every preset step
+      `appearance.zoom` through the core's `zoom_after` (ZM-1 to ZM-6)
+      and write it to the profile; the views' sizes are in text units
+      (`theme::scaled`), which the zoom sets; pictures are resized for
+      the size they are drawn at (D143); `Workspace::key_tip` ends a
+      button's tooltip with its key. Tested: `workspace::zoom_tests`
+      (each preset's keys, the composer, the ends, a zoom the command
+      line holds, parts twice as large at 200 %, a tooltip's key, a key
+      bound later), `tests/core/interface_zoom.rs` (the property test
+      ZM-1 to ZM-5 asked for, which fails on the spec's stub), and
+      `keymap::tests`.
 
 - [x] A message's `details` collapsed until opened
       ([D139](docs/architecture.md#decision-records)). Done 2026-12-21:

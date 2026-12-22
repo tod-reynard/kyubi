@@ -107,6 +107,7 @@ fn entry(key: u64, name: &str, space: bool) -> RoomEntry {
         face: Face::default(),
         address: "#room:example.org".to_owned(),
         direct_with: Vec::new(),
+        latest: None,
     }
 }
 
@@ -155,6 +156,7 @@ fn fill(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
             model.strip = spaces;
             let shown: &[u64] = match tab {
                 Tab::Outside => &[2],
+                Tab::Direct => &[],
                 Tab::Space(_) => &[1, 11, 12],
             };
             model.tab_rooms = rooms()
@@ -716,6 +718,160 @@ fn the_open_room_is_revealed(cx: &mut TestAppContext) {
         selected.and_then(|at| rows.get(at)).map(String::as_str),
         Some("    kernel")
     );
+}
+
+/// The rows of the room tree that show a line under the name, each with it.
+fn latest(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<(String, String)> {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.layout
+            .panels()
+            .into_iter()
+            .find_map(|p| match ws.panel_model(p, cx) {
+                Some(ModelSnap::Navigator { entries, .. }) => Some(entries),
+                _ => None,
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|e| Some((e.name, e.latest?)))
+            .collect()
+    })
+}
+
+/// The navigator's order and rows, as its snapshot names them.
+fn style(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> (&'static str, &'static str) {
+    cx.update(|_, cx| {
+        let ws = workspace.read(cx);
+        ws.layout
+            .panels()
+            .into_iter()
+            .find_map(|p| match ws.panel_model(p, cx) {
+                Some(ModelSnap::Navigator { sort, rows, .. }) => Some((sort, rows)),
+                _ => None,
+            })
+            .expect("a navigator")
+    })
+}
+
+/// D176: `navigator::ShowDirect` browses the tab of direct messages, and
+/// revealing a direct room that no space holds goes there.
+#[gpui::test]
+fn the_direct_messages_have_a_tab(cx: &mut TestAppContext) {
+    let (handle, heard) = hearing();
+    let (workspace, cx) = browsing(cx, handle);
+    take(&heard);
+    cx.simulate_keystrokes("space n m");
+    cx.run_until_parked();
+    assert_eq!(take(&heard), [Said::Browse(Tab::Direct)]);
+
+    workspace.update_in(cx, |ws, window, cx| {
+        if let Some(model) = ws.accounts.get_mut(0) {
+            for mut room in rooms() {
+                room.direct = room.room == RoomKey(2);
+                let at = model.rooms.iter().position(|r| r.room == room.room);
+                if let Some(at) = at {
+                    model.rooms.set(at, room);
+                }
+            }
+        }
+        ws.open_room(0, RoomKey(2), OpenKind::Target, window, cx);
+        ws.browse_tab(Tab::Outside, cx);
+        ws.reveal_focused(window, cx);
+        assert_eq!(ws.nav.tab, Tab::Direct);
+    });
+}
+
+/// D175: the order and the rows are settings of the browsed account's
+/// profile until its own file sets them, every way to change them keeps the
+/// selected room selected, and a typed filter ranks as before.
+#[gpui::test]
+fn the_order_and_the_rows_are_settings(cx: &mut TestAppContext) {
+    use kyubi_matrix::account::latest::{Latest, LatestKind};
+
+    let (handle, _) = hearing();
+    let acct = handle.acct().to_string();
+    let (workspace, cx) = browsing(cx, handle);
+    let dir = std::env::temp_dir().join(format!("kyubi-navigator-style-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a directory");
+    let mut store = settings(&dir);
+    store.set_account(
+        &acct,
+        kyubi_settings::store::AccountInfo {
+            profile: "default".to_owned(),
+            network: kyubi_core::egress::NetworkPolicy::Direct,
+        },
+    );
+    cx.update(|_, cx| cx.set_global(crate::settings::SettingsGlobal(store)));
+    workspace.update(cx, |ws, cx| {
+        if let Some(model) = ws.accounts.get_mut(0) {
+            for list in [&mut model.rooms, &mut model.tab_rooms] {
+                let at = list.iter().position(|r| r.room == RoomKey(1));
+                if let Some(at) = at {
+                    let mut room = list[at].clone();
+                    room.latest = Some(Latest {
+                        own: true,
+                        kind: LatestKind::Text,
+                        body: "see  you\nthere".to_owned(),
+                        html: None,
+                    });
+                    list.set(at, room);
+                }
+            }
+        }
+        ws.refresh_markers(cx);
+    });
+    assert_eq!(style(&workspace, cx), ("recent", "compact"));
+    assert_eq!(latest(&workspace, cx), []);
+    let names = |cx: &mut VisualTestContext| {
+        tree(&workspace, cx)
+            .0
+            .iter()
+            .map(|row| row.trim_start().trim_start_matches("v ").to_owned())
+            .collect::<Vec<_>>()
+    };
+    let recent = names(cx);
+    assert_eq!(recent.get(1).map(String::as_str), Some("design"));
+    cx.dispatch_action(nav::SelectNext);
+    let selected = |cx: &mut VisualTestContext| {
+        let (rows, at) = tree(&workspace, cx);
+        at.and_then(|at| rows.get(at).cloned())
+    };
+    assert_eq!(selected(cx).as_deref(), Some("v design"));
+
+    cx.simulate_keystrokes("space n s");
+    cx.run_until_parked();
+    let said = workspace.update(cx, |ws, _| ws.status.as_ref().map(|s| s.text().to_string()));
+    assert_eq!(style(&workspace, cx).0, "name", "{said:?}");
+    let by_name = names(cx);
+    assert_eq!(by_name.get(1).map(String::as_str), Some("code"));
+    assert_eq!(selected(cx).as_deref(), Some("v design"), "still selected");
+    let profile = std::fs::read_dir(dir.join("profiles"))
+        .expect("the profile's file")
+        .count();
+    assert_eq!(profile, 1, "the profile sets it");
+    assert!(
+        !dir.join("accounts").join(&acct).exists(),
+        "the account's file does not"
+    );
+
+    cx.simulate_keystrokes("space n v");
+    cx.run_until_parked();
+    assert_eq!(style(&workspace, cx).1, "preview");
+    assert_eq!(
+        latest(&workspace, cx),
+        [("general".to_owned(), "You: see you there".to_owned())]
+    );
+    for (sort, rows) in [("space-order", "compact"), ("recent", "preview")] {
+        cx.dispatch_action(nav::NextSort);
+        cx.dispatch_action(nav::ToggleRows);
+        cx.run_until_parked();
+        assert_eq!(style(&workspace, cx), (sort, rows));
+    }
+    assert_eq!(names(cx), recent);
+    let _left_behind = std::fs::remove_dir_all(&dir);
 }
 
 /// An avatar is asked for through the account that shows it and no other,

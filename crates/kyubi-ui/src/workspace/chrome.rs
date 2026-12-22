@@ -12,7 +12,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement as _,
     MouseButton, ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, div, px, transparent_black,
+    Styled as _, div, transparent_black,
 };
 use gpui_component::TitleBar;
 use kyubi_core::egress::NetworkPolicy;
@@ -20,8 +20,11 @@ use kyubi_core::identity::{FocusBorder, Frame, focus_frame};
 use kyubi_core::layout::{NodeId, PanelId, Region, Visibility};
 use kyubi_matrix::account::actor::AccountState;
 
+use super::context_menu::actions::Subject;
+use super::context_menu::{HasMenu as _, side_of};
 use super::identity::{Element, quiet_frame};
-use super::navigator_view::{id_text, id_tip, tip};
+use super::key_tip::{Words, key_cap};
+use super::navigator_view::{id_text, id_tip};
 use super::{PanelKind, Workspace, node_name, region_name};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, Reader, Text};
@@ -64,15 +67,17 @@ impl Workspace {
         action: Box<dyn Action>,
     ) -> Stateful<gpui::Div> {
         let t = &self.tokens;
+        let tip = self.key_tip(Words::say(label), panel, action.boxed_clone());
         div()
             .id(SharedString::from(accessibility_id.clone()))
             .role(Role::Button)
             .aria_label(label)
+            .debug_selector(|| accessibility_id.clone())
             .pressable(accessibility_id, a11y::click_handler(panel, action))
-            .tooltip(tip(label))
+            .tooltip(tip)
             .cursor_pointer()
             .flex_none()
-            .size(px(26.))
+            .size(scaled(26.))
             .flex()
             .items_center()
             .justify_center()
@@ -83,21 +88,30 @@ impl Workspace {
             .child(icon(which, 15.).text_color(if on { t.text } else { t.text_muted }))
     }
 
+    /// The button that hides dock `dock`, drawn at the end of the tab bar or
+    /// the header of its panel `panel` (D160).
+    pub(super) fn hide_dock_button(&self, dock: Region, panel: u64) -> AnyElement {
+        let (side, which, label) = match dock {
+            Region::Left => (Side::Left, Icon::Sidebar, "Hide the left dock"),
+            Region::Right => (Side::Right, Icon::Expand, "Hide the right dock"),
+            Region::Bottom => (Side::Bottom, Icon::BottomPanel, "Hide the bottom dock"),
+            // The centre is no dock.
+            Region::Centre => return div().into_any_element(),
+        };
+        self.icon_button(
+            format!("kyubi.dock.{}.hide.{panel}", region_name(dock)),
+            which,
+            label,
+            false,
+            None,
+            Box::new(actions::ToggleDock { side }),
+        )
+        .into_any_element()
+    }
+
     /// A key, or keys pressed in turn, as a small cap.
     pub(super) fn key_cap(&self, keys: &str) -> gpui::Div {
-        let t = &self.tokens;
-        div()
-            .flex_none()
-            .px(px(5.))
-            .py(px(1.))
-            .rounded(px(3.))
-            .border_1()
-            .border_color(t.divider)
-            .bg(t.surface_raised)
-            .font_family(MONO)
-            .text_size(scaled(10.5))
-            .text_color(t.text_muted)
-            .child(keys.to_owned())
+        key_cap(&self.tokens, keys)
     }
 
     /// What the start panel shows: the mark, that no room is open, which is
@@ -113,7 +127,7 @@ impl Workspace {
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(12.))
+                .gap(scaled(12.))
                 .child(
                     div()
                         .w(scaled(120.))
@@ -130,7 +144,7 @@ impl Workspace {
             .flex_col()
             .items_center()
             .justify_center()
-            .gap(px(18.))
+            .gap(scaled(18.))
             .child(icon(Icon::Kamon, 72.).text_color(t.divider))
             .children(lines.first().map(|line| {
                 div()
@@ -145,7 +159,7 @@ impl Workspace {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(8.))
+                    .gap(scaled(8.))
                     .text_size(scaled(12.5))
                     .children(keys),
             )
@@ -172,6 +186,7 @@ impl Workspace {
                     Box::new(actions::ToggleDock { side }),
                 )
                 .aria_toggled(shown.into())
+                .menu_of(Subject::Dock { side })
             })
         };
         let search = div()
@@ -184,14 +199,19 @@ impl Workspace {
             )
             .occlude()
             .cursor_pointer()
-            .w(px(360.))
-            .min_w_0()
-            .h(px(25.))
-            .px(px(9.))
+            .w(scaled(360.))
+            // The field gives way before the bar's ends do, down to its key
+            // and a word, and never past its edge.
+            .min_w(scaled(160.))
+            .flex_shrink(1000.)
+            .overflow_hidden()
+            .debug_selector(|| "bar-search".to_owned())
+            .h(scaled(25.))
+            .px(scaled(9.))
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(8.))
+            .gap(scaled(8.))
             .rounded(RADIUS_CONTROL)
             .border_1()
             .border_color(t.divider)
@@ -203,7 +223,7 @@ impl Workspace {
             .child(div().flex_1().min_w_0().truncate().child("Run a command"))
             .children(self.frame_keys.palette().map(|k| self.key_cap(&k)));
         let bar = TitleBar::new()
-            .h(px(WINDOW_BAR))
+            .h(scaled(WINDOW_BAR))
             .bg(t.background)
             .text_color(t.text)
             .child(
@@ -212,7 +232,7 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(scaled(8.))
                     .child(icon(Icon::Kamon, 17.).text_color(t.accent))
                     .child(
                         div()
@@ -228,13 +248,13 @@ impl Workspace {
                     .flex_row()
                     .items_center()
                     .justify_end()
-                    .pr(px(8.))
+                    .pr(scaled(8.))
                     .child(
                         div()
                             .occlude()
                             .flex()
                             .flex_row()
-                            .gap(px(3.))
+                            .gap(scaled(3.))
                             .child(self.icon_button(
                                 "kyubi.bar.settings".to_owned(),
                                 Icon::Settings,
@@ -262,12 +282,13 @@ impl Workspace {
                 div()
                     .absolute()
                     .inset_0()
-                    .px(px(BAR_ENDS))
                     .flex()
                     .flex_row()
                     .items_center()
                     .justify_center()
-                    .child(search),
+                    .child(div().w(scaled(BAR_ENDS)).flex_shrink(1.))
+                    .child(search)
+                    .child(div().w(scaled(BAR_ENDS)).flex_shrink(1.)),
             )
             .into_any_element()
     }
@@ -335,7 +356,7 @@ impl Workspace {
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(4.))
+                .gap(scaled(4.))
                 .child(
                     self.room_avatar(account, room, face, &name, 16., Element::TabAvatar)
                         .debug_selector(|| format!("tab-{p}-room")),
@@ -367,6 +388,7 @@ impl Workspace {
     ) -> AnyElement {
         let t = &self.tokens;
         let count = panels.len();
+        let dock = self.dock_of(id);
         let drawn = match panels {
             [only] => !matches!(
                 self.panel_kind(*only),
@@ -407,10 +429,10 @@ impl Workspace {
             if !drawn {
                 return tab.into_any_element();
             }
-            // A middle click closes the tab, as `ctrl-w q` on it does.
+            // A middle click closes the tab, a dock's too, and leaves the
+            // focus where it was unless it was there (D160).
             let close = move |window: &mut gpui::Window, cx: &mut App| {
-                window.dispatch_action(Box::new(actions::ActivatePanel { panel: p }), cx);
-                window.dispatch_action(Box::new(actions::Close), cx);
+                window.dispatch_action(Box::new(actions::panel::Close { panel: p }), cx);
             };
             let avatar = self.tab_avatars(*panel, mixed);
             // A room's tab takes the room's colour on its name and on the
@@ -422,7 +444,8 @@ impl Workspace {
                 .unwrap_or(t.accent);
             let tab = self.draggable(tab, What::Panel(p), self.tab_title(*panel));
             let tab = self.drop_tab(tab, (id, i), *panel, cx);
-            tab.on_mouse_up(MouseButton::Middle, move |_, window, cx| close(window, cx))
+            tab.menu_of(Subject::Panel { panel: p })
+                .on_mouse_up(MouseButton::Middle, move |_, window, cx| close(window, cx))
                 .tooltip(id_tip(
                     self.title_for(Reader::Eye, *panel),
                     self.panel_account_id(*panel).as_slice(),
@@ -431,13 +454,13 @@ impl Workspace {
                 .relative()
                 .flex_none()
                 .h_full()
-                .max_w(px(220.))
-                .pl(px(10.))
-                .pr(px(6.))
+                .max_w(scaled(220.))
+                .pl(scaled(10.))
+                .pr(scaled(6.))
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(7.))
+                .gap(scaled(7.))
                 .border_r_1()
                 .border_color(t.divider)
                 .text_size(scaled(12.5))
@@ -452,7 +475,7 @@ impl Workspace {
                                     .top_0()
                                     .left_0()
                                     .right_0()
-                                    .h(px(2.))
+                                    .h(scaled(2.))
                                     .bg(rule)
                                     .debug_selector(|| format!("tab-{p}-rule")),
                             )
@@ -473,7 +496,9 @@ impl Workspace {
                             self.panel_account_id(*panel).as_slice(),
                         )),
                 )
-                .child(
+                // A dock's tabs carry no X: the dock is hidden, and a panel of
+                // it is closed by name, from its menu (D160).
+                .children(dock.is_none().then(|| {
                     div()
                         .id(SharedString::from(format!("tab-close-{p}")))
                         .role(Role::Button)
@@ -482,14 +507,19 @@ impl Workspace {
                             cx.stop_propagation();
                             close(window, cx);
                         })
-                        .size(px(17.))
+                        .tooltip(self.key_tip(
+                            Words::say("Close"),
+                            shown.then_some(p),
+                            Box::new(actions::Close),
+                        ))
+                        .size(scaled(17.))
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(3.))
+                        .rounded(scaled(3.))
                         .hover(|d| d.bg(t.surface_raised))
-                        .child(icon(Icon::Close, 10.).text_color(t.text_muted)),
-                )
+                        .child(icon(Icon::Close, 10.).text_color(t.text_muted))
+                }))
                 .into_any_element()
         });
         let bar = div().id(SharedString::from(format!("tabs-{}", node_name(id))));
@@ -507,12 +537,27 @@ impl Workspace {
             .flex_none()
             .flex()
             .flex_row()
-            .h(px(TAB_BAR))
+            .h(scaled(TAB_BAR))
             .bg(t.background)
             .border_b_1()
             .border_color(t.divider)
             .child(bar.h_full().min_w_0().overflow_x_scroll())
-            .child(self.drop_rest(id, panels, active, cx))
+            .map(|d| {
+                let rest = self.drop_rest(id, panels, active, cx);
+                match dock.and_then(|dock| Some((dock, side_of(dock)?))) {
+                    Some((dock, side)) => {
+                        let shown = panels.get(active).map_or(0, PanelId::raw);
+                        d.child(rest.menu_of(Subject::Dock { side })).child(
+                            div()
+                                .flex_none()
+                                .px(scaled(3.))
+                                .child(self.hide_dock_button(dock, shown)),
+                        )
+                    }
+                    None => d.child(rest),
+                }
+            })
+            .items_center()
             .into_any_element()
     }
 
@@ -528,7 +573,7 @@ impl Workspace {
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(5.))
+                .gap(scaled(5.))
                 .child(self.key_cap(keys))
                 .child(*what)
         });
@@ -545,7 +590,7 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(5.))
+                    .gap(scaled(5.))
                     .child(
                         self.account_avatar(i, 14., Element::StatusBarAvatar)
                             .debug_selector(|| format!("status-{i}-avatar")),
@@ -561,12 +606,12 @@ impl Workspace {
         });
         div()
             .flex_none()
-            .h(px(STATUS_LINE))
-            .px(px(9.))
+            .h(scaled(STATUS_LINE))
+            .px(scaled(9.))
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(12.))
+            .gap(scaled(12.))
             .bg(t.background)
             .border_t_1()
             .border_color(t.divider)
@@ -575,9 +620,9 @@ impl Workspace {
             .child(
                 div()
                     .flex_none()
-                    .px(px(7.))
-                    .py(px(1.))
-                    .rounded(px(3.))
+                    .px(scaled(7.))
+                    .py(scaled(1.))
+                    .rounded(scaled(3.))
                     .bg(t.accent)
                     .text_color(t.on_accent)
                     .font_family(MONO)

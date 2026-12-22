@@ -34,7 +34,7 @@ impl Workspace {
     }
 
     /// The strip's space tabs for the browsed account, in its order.
-    fn nav_spaces(&self) -> impl Iterator<Item = Tab> {
+    pub(super) fn nav_spaces(&self) -> impl Iterator<Item = Tab> {
         self.nav_tabs()
             .into_iter()
             .filter(|tab| matches!(tab, Tab::Space(_)))
@@ -56,6 +56,11 @@ impl Workspace {
     /// `navigator::ShowOutside`: shows the tab of rooms outside any space.
     pub(super) fn show_outside(&mut self, cx: &mut Context<'_, Self>) {
         self.show_space(Some(Tab::Outside), "", cx);
+    }
+
+    /// `navigator::ShowDirect`: shows the tab of direct chats (D176).
+    pub(super) fn show_direct(&mut self, cx: &mut Context<'_, Self>) {
+        self.show_space(Some(Tab::Direct), "", cx);
     }
 
     /// Browses `tab` unless it is browsed already, or says `refused` when

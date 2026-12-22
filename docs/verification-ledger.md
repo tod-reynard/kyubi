@@ -40855,6 +40855,1213 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   words apart with it. `nearest_scope` answers an `edited` past the end
   before it computes `edited + 1`, so `usize::MAX` cannot overflow.
 
+### 2026-12-21, The log table's order, not verified
+
+- **Component and properties**:
+  [58. The log table's order](verification.md#58-the-log-tables-order),
+  LO-1 to LO-8, in a new module, `kyubi-core::log_order`. Attempted: all
+  eight, specified and frozen with stub bodies. Not audited, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  Claude Code subagent of the session that wrote D155; the session's
+  system turns gave a reasoning-effort setting of 8. No switch of model.
+  Prover: not yet, frozen spec only.
+
+- **Size**: `log_order.rs`, 594 lines formatted: one enum and two
+  structs (`Column`, `Sort`, `LogRow`), 13 closed specification
+  functions, four exec functions with stub bodies and ten lemmas with
+  empty bodies. Exec and proof lines are for the prover's entry to
+  count.
+
+- **Effort**: one session. Verus runs: one, `on-ci.yml` run 50914081508,
+  the whole crate with `--no-cheating`, together with LR-13 (next
+  entry): 5,227 verified, 15 errors, every one a postcondition of a stub
+  or an empty lemma, none of names, types or triggers; the API scan 0
+  findings, clippy and rustdoc clean. Of this module 11 functions fail:
+  the four exec functions, `lemma_lo3_the_first_difference_decides`,
+  `lemma_lo3_texts_in_values`, `lemma_lo5_descending_is_the_reverse`,
+  both lemmas of LO-6, `lemma_lo_a_table_in_values` and
+  `lemma_lo7_what_a_first_press_shows`.
+  `lemma_lo2_what_each_column_compares`,
+  `lemma_lo4_ties_stand_as_recorded` and `lemma_lo7_presses_and_steps`
+  verified with their empty bodies. The run before it (50913802521)
+  stopped at a missing `verusfmt` on the runner and checked nothing.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: LO-1 the literal clauses of `log_order`; LO-2
+  `lemma_lo2_what_each_column_compares` and
+  `lemma_lo_a_table_in_values`; LO-3
+  `lemma_lo3_the_first_difference_decides` and
+  `lemma_lo3_texts_in_values`; LO-4 `lemma_lo4_ties_stand_as_recorded`
+  and the table; LO-5 the two literal clauses of `log_order` on every
+  two places and `lemma_lo5_descending_is_the_reverse`; LO-6
+  `lemma_lo6_every_two_rows_are_ordered` and
+  `lemma_lo6_the_order_is_the_only_one`; LO-7 the literal clauses of
+  `first_sort`, `sort_after_press` and `next_sort`,
+  `lemma_lo7_what_a_first_press_shows` and
+  `lemma_lo7_presses_and_steps`; LO-8 the signatures.
+
+- **Mutants**: planned by the specifier; the mutation pass runs them
+  (D84). Misreadings, the body and the specification function together:
+  - (1) LO-2, `Time` puts the newest first (`spec_column_before`):
+    `lemma_lo2_what_each_column_compares` and the table;
+  - (2) LO-2, ascending levels from `trace` (`spec_level_place`): the
+    same lemma, the table and `lemma_lo7_what_a_first_press_shows`;
+  - (3) LO-2, `Event` and `Source` swapped: the same lemma, the table;
+  - (4) LO-3, a longer text before its prefix (`spec_text_before_from`):
+    `lemma_lo3_the_first_difference_decides`, the values and the table's
+    `Event`;
+  - (5) LO-3, the shorter text first, whatever the bytes: the values
+    (`ab` before `b`) and the first-difference lemma;
+  - (6) LO-3, bytes compared as signed numbers: the values (`z` before
+    the bytes of `é`);
+  - (7) LO-3, no account last, or no account taken as an empty text:
+    LO-2's lemma and the table's `Account`, where row 3's account is
+    empty and row 4 was recorded after it;
+  - (8) LO-4, ties by place alone, without `seq`:
+    `lemma_lo4_ties_stand_as_recorded` and the table's `Level`, where
+    row 3 stands before row 1;
+  - (9) LO-4, ties by `seq` alone: LO-6's first lemma (two places of one
+    `seq` are not ordered) and the table's `Time`;
+  - (10) LO-5, descending turns the column round and leaves the ties
+    ascending (`spec_shown`): `lemma_lo5_descending_is_the_reverse` and
+    the table's descending `Level`;
+  - (11) LO-7, `first_sort(Level)` descending (`spec_first_sort`): the
+    literal clause and `lemma_lo7_what_a_first_press_shows`;
+  - (12) LO-7, a press on another column keeps the direction
+    (`spec_sort_after_press`): the literal clause and
+    `lemma_lo7_presses_and_steps`;
+  - (13) LO-7, `next_sort` keeps the direction, or stops at `Details`
+    (`spec_next_sort`): the literal clauses and the six steps.
+
+  Slips, the body alone, each rejected by the exec contract:
+  - (14) the merge takes the right run's row where neither row stands
+    before the other by column and `seq` (not stable): LO-4 through
+    LO-5's clauses;
+  - (15) the merge drops what is left of one run: LO-1's length;
+  - (16) the reversal is done by turning the comparison round for the
+    column only;
+  - (17) the text comparison stops at the shorter text and answers
+    "equal";
+  - (18) `sort_after_press` compares the pressed column with
+    `Column::Time` instead of the current one.
+
+- **Amended before the audit**, by the shell's author (Claude Opus 5.6)
+  on the specifier's own suggestion: `LogRow` borrows its texts
+  (`&[u8]`) instead of owning them, so a sort copies no clear value. No
+  property, spec function body or lemma changed, only the types they
+  name.
+
+- **Second check**: the row "The log table's order" of
+  *Property tests in the shell*: planned,
+  `crates/kyubi-ui/src/log_order_tests.rs`, by neither Verus role; a
+  `TODO.md` item.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D155,
+  ui-and-keyboard.md's table of columns and the ring in `kyubi-ui::logs`
+  (`LogRing::push` numbers records from 1, one apart). The table's six
+  ascending orders were compared outside Verus with every permutation of
+  the five rows, under a comparison written in Python: each is the only
+  one that passes. The determinacy of the contract: LO-6. A stub that
+  gives no places fails LO-1 (the run above). The caller, the log view's
+  table, is being written in the same milestone against this API. Not on
+  the high-stakes list: it decides an order and shows nothing the view
+  does not already show. The verus-auditor has not read it. Not reviewed
+  by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the failing lemmas, the
+  verus-prover's.
+
+- **Notes**: the body must sort in O(n log n), a merge sort: section
+  58's *Cost*. Since `log_order`'s text comparison repeats
+  `members.rs`'s name comparison over bytes, its loop's invariant can be
+  taken from there.
+
+### 2026-12-21, Log redactor (whether a value holds a secret), not verified
+
+- **Component and properties**:
+  [6. Log redactor](verification.md#6-log-redactor), LR-13, in
+  `kyubi-core::redact`: `Found::holds_secret`, for D155. Specified and
+  frozen with a stub body. Not audited, not proved. LR-1 to LR-12, their
+  functions and their contracts are unchanged.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: as in the entry above. Prover: not yet, frozen
+  spec only.
+
+- **Size**: in `redact/scan.rs`, one specification function
+  (`secret_in`), one method with a stub body, three lemmas with empty
+  bodies; in `redact/pattern.rs`, one byte string for the value lemma
+  (`access_token_key`).
+
+- **Effort**: one session, with the entry above; the same run, which
+  reports `holds_secret` and its three lemmas, four functions, and
+  nothing else of `redact`.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: the two literal clauses of `holds_secret` on
+  the spans; `lemma_lr13_the_bytes_that_make_a_secret`, the condition in
+  bytes without `secret_ok` or an end;
+  `lemma_lr13_a_secret_lies_in_one_span`, the relation to the scan; and
+  `lemma_lr13_secrets_in_values`.
+
+- **Mutants**: planned by the specifier; the mutation pass runs them
+  (D84). Misreadings, `holds_secret` and `secret_in` together:
+  - (1) the kinds of the spans alone: rejected by the alias and the room
+    value of `lemma_lr13_secrets_in_values`, each one span of another
+    kind;
+  - (2) only a secret at the start of the value, or of a span: the same
+    two values and `lemma_lr13_the_bytes_that_make_a_secret`;
+  - (3) only the `Authorization` pattern, or only `access_token=`: the
+    values `access_token=x` and `Authorization: Bearer syt_secret`;
+  - (4) the name alone is enough: `access_token=` alone and
+    `authorizations: x`;
+  - (5) any span at all: `@alice:example.org`.
+
+  Slips, the body alone:
+  - (6) the loop over the positions stops one short of the last place a
+    secret can start, or skips the first byte: the contract, with
+    `access_token=x`;
+  - (7) the body looks at the spans' first bytes only: the contract;
+  - (8) it answers false for a value with a span of kind `secret` after
+    one of another kind: the literal clause.
+
+- **Second check**: the log redactor's row of
+  *Property tests in the shell*: planned with the entry above's, by
+  neither Verus role; a `TODO.md` item.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D155's "What stays
+  hidden", D33, LR-10 and LR-12, and the caller, `kyubi`'s
+  `logs::Redactor::redact`, which holds the `Found` of the whole value
+  before `apply` takes it, so it can ask first. The ten values were
+  checked outside Verus against a regular expression written from LR-12.
+  A stub that always answers true fails the contract (the run above),
+  and one that always answers false fails the same clause and the one on
+  spans of kind `secret`. Component 6 is on the high-stakes list: the
+  owner has not read the new top-level statement, which the specifier's
+  report quotes. The verus-auditor has not read it.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the body and the lemmas, the verus-prover's.
+
+- **Notes**: the stub answers true, so until the proof lands no value
+  keeps a clear form: the wrong answer that hides too much. Two ways to
+  a body: `longest_free(.., Kind::Secret, ..)` at every position, whose
+  contract gives the answer at once, or a look only inside the spans,
+  which `lemma_lr13_a_secret_lies_in_one_span` justifies and which
+  leaves a value without spans at no cost.
+
+### 2026-12-21, The log table's order, verified
+
+- **Component and properties**:
+  [58. The log table's order](verification.md#58-the-log-tables-order),
+  LO-1 to LO-8, against the spec frozen in `8ee4926` and amended in
+  `07194f7` (types only). Proved: all eight, the four exec functions and
+  the ten lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry "The log table's order, not
+    verified".
+  - Proof: `claude-opus-5-6`, as the verus-prover, a Claude Code
+    subagent of the session that wrote D155; the session's system turns
+    gave a reasoning-effort setting of 8. No switch of model, no
+    escalation to the specifier.
+
+- **Size**: `log_order.rs` grows from 604 to 1,339 lines; the diff
+  removes only the stubs' lines. Counted by a script (not committed)
+  over the formatted file, as non-blank, non-comment lines: 194 exec (44
+  before), 159 specification (114 before), 599 proof functions (233
+  before) and 131 contracts, invariants and proof blocks of exec
+  functions (37 before). Ratio of the rest to exec about 4.6 to 1. New:
+  eight private exec functions, five private specification functions and
+  15 private lemmas.
+
+- **Effort**: one session of about an hour and a half with LR-13 (next
+  entry), most of it waiting for CI. Every run went through `on-ci.yml`
+  on the scratch branch `ci/log-order-proof`. The first run
+  (50919546769) stopped in its own script and checked nothing. Failed
+  runs of this module: 50919696297 and, with an edit that had not been
+  applied, 50920401306, both one quantifier over five places for which
+  Verus found no trigger, so nothing was verified; it became a private
+  specification function. Run 50921218209: the module alone, 43
+  verified, 0 errors, so every body and lemma went through the first
+  time Verus read it. Run 50922046673 then trimmed: it deleted the
+  single-line assertions one at a time a function, 13 rounds, and kept
+  the 25 deletions after which the module still verified. The gate on
+  the trimmed files, run 50925329158: `just verus kyubi-core`
+  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`),
+  5,274 verified, 0 errors; `just api-check`, 439 files, 0 findings; and
+  again on the final text, run 50926894975, the same, with
+  `verusfmt --check`, clippy and `just erase kyubi-core` clean. The
+  module's solver time was 0.8 s.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: a `TODO.md` item, as in the entry above. A throwaway
+  comparison, not committed and no substitute for it, sorted made-up
+  rows (0 to 4,096 of them, one in 20 with a shared sequence number, no
+  account, an empty one and equal texts among them) by every column both
+  ways and agreed with the standard library's stable sort every time
+  (run 50925350410). It also gave the times in section 58's *Cost*.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `==` on a derived `PartialEq` was
+  avoided in exec code, as elsewhere (`same_column`).
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited by the verus-auditor (`claude-fable-5-2`,
+  D89) on 2026-12-21, before the proof: no WRONG, one WEAK, one DOUBT.
+  WEAK: that a sort by another column than the order recorded stops the
+  table from following the newest record is decided in the view and not
+  in the core. Answer: it is one comparison with a literal, which D88
+  leaves to the shell; the session that wrote D155 documents it. DOUBT:
+  A to Z is by bytes, capitals first. Answer: kept, as the reading
+  recorded in section 58. The prover changed no specification function,
+  `requires` or `ensures`, found no statement false, and noticed no slip
+  that the spec lets through. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; the shell's part is in
+  section 58's *Not proved*.
+
+- **Notes**: the sort is `sorted_places`, which sorts each half of a
+  range of places and merges the two with `merged`; the descending order
+  copies the ascending one from its end. A comparison reads two texts
+  once (`earlier_text` answers which is first, or neither). The merge's
+  invariant: what is out is in order and stands before what is left of
+  each half, and `lemma_take`, one lemma for both halves, carries it
+  over a step by LO-6's first lemma. All of LO-6 rests on
+  `lemma_column_order`: a column's order is strict, and a third row
+  stands the same way to two it does not tell apart. The table in values
+  gives each order's four neighbours; `lemma_five_in_order` does the
+  rest.
+
+### 2026-12-21, Log redactor (whether a value holds a secret), verified
+
+- **Component and properties**:
+  [6. Log redactor](verification.md#6-log-redactor), LR-13, against the
+  spec frozen in `8ee4926`. Proved: the whole contract of
+  `Found::holds_secret` and its three lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification as in the entry "Log redactor
+  (whether a value holds a secret), not verified"; proof as in the entry
+  above.
+
+- **Size**: `redact/scan.rs` grows from 1,963 to 2,226 lines. By the
+  same count: exec 213 to 240, specification 257 unchanged, proof
+  functions 1,058 to 1,227, contracts, invariants and proof blocks 146
+  to 195. New: one private exec function (`secret_starts_in`) and three
+  private lemmas.
+
+- **Effort**: the session of the entry above, and its runs. Failed runs
+  of this module: 50919696297 and 50920401306, 55 verified and the same
+  1 error each, `holds_secret` where it answers true: the loop's
+  invariant did not say that the ghost copy of the value is the value.
+  Run 50921218209: 56 verified, 0 errors. The three lemmas and their
+  helpers verified at the first try. Trimmed in run 50922046673 (19
+  assertions deleted). Gates as above. The module's solver time was 5.9
+  s.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above of the same name; all
+  proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: a `TODO.md` item, as in that entry.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited by the verus-auditor (`claude-fable-5-2`,
+  D89) on 2026-12-21, before the proof: no finding. The prover changed
+  no statement and noticed no gap. Component 6 is on the high-stakes
+  list: the owner has not read the new top-level statement.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of LR-13.
+
+- **Notes**: the body reads only the spans again, which
+  `lemma_lr13_a_secret_lies_in_one_span` justifies, and answers at once
+  where there are none, or where one is of kind `secret`. `Runs` keeps
+  the runs it reads, as in the scan, so a run is not read under each
+  secret in it. Measured on a CI runner in a release build, on values of
+  about 64 KB (run 50925350410): 60 ns with no span, 0.3 ms where the
+  whole value is spans, about a tenth of what `find` took on the same
+  value. LR-10's lemma on covered bytes had the step "a match that
+  starts inside a span ends in it" within its proof; it is now a lemma
+  of its own (`lemma_a_match_ends_in_its_span`) that both use, and
+  LR-10's statement is unchanged. The five values that hold no secret
+  are read off `lemma_no_secret`, which asks where `ac` and `au` stand.
+
+### 2026-12-21, Docks and the centre's edits, not verified
+
+- **Component and properties**:
+  [61. Docks and the centre's edits](verification.md#61-docks-and-the-centres-edits),
+  in `kyubi-core::layout`'s `docks` module, a new module and a new
+  component. Attempted: DK-1 to DK-5 (a dock's group is answered by its
+  dock, everything else runs, the answer for the focused group, the
+  navigator's sidebar, totality). Specified and frozen; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (D71), a subagent of the session that writes the
+  shell's side (Claude Code harness, in a cloud container), at a
+  reasoning-effort setting of 8, not the definition's. No switch of
+  model; no subagent was started.
+- **Size**: one file, `docks.rs`: one enum, one public function with a
+  stub body, one specification function and one lemma with an empty
+  body. Lines are for the prover's entry to count.
+- **Effort**: one session, the wall-clock time not measured. Verus ran
+  in the container, not on CI. The module alone type-checked on its
+  first run. The gate on the whole crate, with `--no-cheating` and
+  `--check-toolchain`: 5,222 verified and 2 errors, the stub of
+  `centre_answer` (its first clause and DK-3's; Verus stops reporting
+  there) and `lemma_dk4_the_sidebar_is_a_docks`, both expected. The API
+  scan had 0 findings, and clippy with warnings denied passed. To see
+  that the statements can be proved, the specifier ran the module once
+  on a copy outside the repository with a trial body and a one-line
+  proof: 3 verified, 0 errors. Neither was kept or handed on.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: DK-1 and DK-2 the clause of `centre_answer`
+  that gives the answer region by region, and the clause for an ID that
+  names no tab group; DK-3 its own literal clause; DK-4
+  `lemma_dk4_the_sidebar_is_a_docks`, which is also a second statement
+  of DK-1; DK-5 the signature.
+- **Mutants**: planned for the independent mutation pass (D84); none was
+  run. Slips, each a change to the body once it is written: (1) it runs
+  everything; (2) it answers `Dock` for a group of the centre; (3) it
+  names the left dock whatever the dock; (4) it does not check that the
+  ID is live; (5) it asks about the focused group and not the one named.
+  Misreadings, each applied to the specification function and the body
+  together: (6) DK-1, only the navigator's dock is meant, so the right
+  and the bottom dock's groups run: the clause region by region; (7)
+  DK-1, the left dock has component 43 and is left out here: the same
+  clause and the lemma of DK-4; (8) DK-1, a hidden or auto-hidden dock
+  does not count: the same clause; (9) DK-1, the answer always names the
+  dock, `Dock(Centre)` for the centre: the same clause and DK-3's; (10)
+  DK-2, a split of a dock is refused as its groups are: the clause for
+  an ID that names no tab group; (11) DK-2, a stale ID is refused by
+  some dock: the same clause; (12) DK-1, a zoomed group is out of its
+  dock and runs: the clause region by region.
+- **Second check**: none yet. The row "Docks and the centre's edits" of
+  verification.md's *Property tests in the shell* says so; the test is
+  an open item of [TODO.md](../TODO.md) ("The docks' property test"),
+  for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the specifier checked it against D160 and D94,
+  against the contract of `sidebar_answer`, and against the places in
+  `kyubi-ui`'s `workspace.rs` that run the seven kinds of edit, each of
+  which takes the focused group or the focused panel. The shell's call
+  was being written at the same time and was not read. The
+  verus-auditor's audit (D89) is due before the proof. Not reviewed by a
+  person. The component is not on the high-stakes list: it decides
+  nothing about what leaves the machine or is kept secret.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body and the lemma, the verus-prover's; and
+  what section 61 lists under "Not proved".
+- **Notes**: verusfmt was not available in the container, so `docks.rs`
+  was laid out by hand after `sidebar.rs`; `just fmt` may still move a
+  line.
+
+### 2026-12-21, Docks and the centre's edits, verified
+
+- **Component and properties**:
+  [61. Docks and the centre's edits](verification.md#61-docks-and-the-centres-edits),
+  in `kyubi-core::layout`'s `docks` module: the proof of the spec frozen
+  in `980c2f2` (the entry above). Attempted and proved: DK-1 to DK-5.
+  Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover (D71), a subagent of
+    the session that writes the shell's side (Claude Code harness, in a
+    cloud container), at a reasoning-effort setting of 8, not the
+    definition's. No switch of model; no subagent was started; no
+    escalation to the specifier.
+- **Size**: the body of `centre_answer`, 10 lines, 3 of them its `proof`
+  block, and one line in the lemma of DK-4. `docks.rs` has 94 lines, 57
+  of them neither blank nor comment (counted by `grep`), specification
+  included.
+- **Effort**: one session, the wall-clock time not measured. Verus ran
+  in the container, not on CI. The proof went through on the first run
+  in which Verus reached it. One earlier run failed to parse: a scripted
+  edit had garbled `docks.rs`, which was put back to the frozen text
+  byte for byte before the body was written. The module alone: 3
+  verified, 0 errors. The gate on the whole crate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`
+  with `CARGO_BUILD_WARNINGS=warn`: 5,224 verified, 0 errors, 3 min 20 s
+  for the command. The API scan (`scripts/verus-api-check.py`): 439
+  files, 0 findings. Clippy on `kyubi-core` with warnings denied passed,
+  and so did its plain build. The two hints were not trimmed.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as in the entry above; all proved.
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+- **Second check**: the property test
+  `sidebar_tests::a_docks_group_is_answered_by_its_dock` in `kyubi-ui`,
+  written later the same day from D160's text by the session that wrote
+  the shell's side, neither Verus role (D77): 1,000 runs, passed the
+  first time.
+- **Human help**: none from a person. The proof's outline was handed to
+  the prover: the auditor had confirmed in a scratch copy that the
+  layout's type invariant with `arena.is_group` and `arena.region`
+  suffices for the body, and that one call of
+  `lemma_sb1_the_left_docks_only_panel` (component 43) proves DK-4.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: the verus-auditor audited the frozen spec before the
+  proof (D89) and found nothing that must change. Its report reached the
+  prover as a summary that did not name its model; the agent's
+  definition names Fable at `high`, and which model answered was not
+  recorded. Its findings: (1) weak: which edits ask, and in which order
+  against `sidebar_answer`, stays with the shell. Answer of the session
+  that writes the shell's side: all seven go through one shell function
+  that asks `centre_answer` first, and the shell's view tests cover it;
+  the prover did not read that code. (2) weak: the reason DK-2 gives for
+  letting a stale ID run rests on the caller asking about the group that
+  holds the panel. Section 61 states that under "What a caller must
+  give", and lists it as not proved. (3) a doubt:
+  `docs/ui-and-keyboard.md` still stated the old rule; that session is
+  correcting it. The prover changed no specification function,
+  `requires`, `ensures` or public signature, and noticed no gap beyond
+  these. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Left unverified**: nothing of the component; what section 61 lists
+  under "Not proved" is the shell's or component 1's.
+- **Notes**: verusfmt was not available in the container, so the new
+  lines were laid out by hand; `just fmt` may still move one.
+
+### 2026-12-21, Room list and room tree (the tab of direct messages), not verified
+
+- **Component and properties**:
+  [14. Room list](verification.md#14-room-list), RL-10, RL-11, RL-12,
+  RL-14, RL-16, RL-17 and RL-20 restated for two pinned tabs and RL-23
+  new; and [41. Room tree](verification.md#41-room-tree), RT-8 with a
+  direct room and the tab of direct messages, whose argument RT-10's
+  lemma takes on ([D176](architecture.md#decision-records)). Specified
+  and frozen in the commit "Freeze the spec of the direct messages' tab
+  and the room order (D175, D176; RL-23, RT-8, RO-1 to RO-8)"; not
+  audited yet and not proved. The other properties of both components
+  are unchanged.
+
+- **Kind**: core (`kyubi-core::room_list`, `kyubi-core::room_tree`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (Claude Code harness, a subagent of the session that
+  wrote D176, at a reasoning-effort setting of 8). No switch of model;
+  no subagent was started.
+
+- **Size**: `room_list.rs` 172 lines added and 59 removed,
+  `room_tree.rs` 117 and 53 (`git diff --numstat`, comments included).
+  Three lemmas new, all with empty bodies.
+
+- **Effort**: one session, with the entry below. No draft was committed:
+  each run applied the working diff to the branch's head through
+  `on-ci.yml`. The first Verus run (50914460551) was well formed, with
+  5,225 verified and 18 errors, of which seven functions are this
+  entry's: `room_facts`, `nav_tabs`, `kept_tab`, `kept_tab_after`,
+  `tab_lists` and `lemma_rl14_kept_tab` in `room_list.rs`, and
+  `reveal_tab` (two errors, its loop's exits and its end) in
+  `room_tree.rs`. The three lemmas of RL-23, `lemma_rl10_tab_order`,
+  `lemma_rl11_pinned_tab`, `lemma_rl12_space_tab`,
+  `lemma_rl20_a_cleared_list_would_show_the_pinned_tabs_alone`,
+  `lemma_rt_cases_reveal` with its nine new cases and
+  `lemma_rt10_a_revealed_room_has_a_row` verified as they stand, so
+  their statements are proved once. The run of the frozen text is
+  50915521118 (5,225 verified, the same 18 errors).
+
+- **Exec bugs a failed proof exposed**: none. The bodies are the old
+  ones with stubs where the new tab needs code: `room_facts` answers
+  `direct: false`, `kept_tab` leaves the tab of direct messages,
+  `tab_lists` lists nothing on it, and `nav_tabs`, the Rooms tab's
+  branch of `tab_lists` and `reveal_tab` do not know it.
+
+- **Second statements**: RL-10, the clauses of `nav_tabs` on places 0, 1
+  and from 2 on, and two tab lists in values in `lemma_rl10_tab_order`.
+  RL-11, the clause of `tab_lists` that a direct room is not on the
+  Rooms tab, `lemma_rl11_pinned_tab` over the lists' places, and the two
+  relations of RL-23. RL-12, `lemma_rl12_space_tab`, and
+  `lemma_rl23_direct_moves_a_room_between_the_pinned_tabs`, by which a
+  space's tab does not read `direct`. RL-14, the clause of `kept_tab`
+  that neither pinned tab is left, and `lemma_rl14_kept_tab`'s last two.
+  RL-23, the literal clause of `tab_lists`, `lemma_rl23_direct_tab` in
+  values, the relation and the coverage
+  (`lemma_rl23_a_room_no_space_holds_is_on_one_pinned_tab`). RT-8, seven
+  literal clauses of `reveal_tab` and `lemma_rt_cases_reveal`.
+
+- **Mutants**: planned for the independent pass (D84); none run but the
+  stubs. Misreadings, in the specification function and the body
+  together: (1) RL-11, the Rooms tab lists direct rooms too (`!direct`
+  dropped): the clause of `tab_lists` and the coverage lemma; (2) RL-23,
+  the tab of direct messages lists only those no space holds: the
+  literal clause, and the first case of `lemma_rl23_direct_tab`; (3)
+  RL-23, it lists a direct space: the clause and the last case; (4)
+  RL-23, it lists a direct room the account left: the clause
+  `room.left ==> !listed` and the third case; (5) RL-12, a space's tab
+  leaves direct rooms out: the relation over every space, and
+  `lemma_rl12_space_tab`; (6) RL-10, the tab of direct messages after
+  the spaces, or first, or only for an account that has a space: the
+  clauses on places 0 and 1 and the values; (7) RL-14, the tab of direct
+  messages given up when the spaces change: the clause on pinned tabs;
+  (8) RL-14, `Direct` in place of `Outside` for a tab whose space is
+  gone: `tab == current || tab == Outside`, and `Browse`'s clause in
+  `kept_tab_after`; (9) RT-8, a direct room always answered with
+  `Direct`: the clause for a browsed space that holds it, the clause on
+  `tab is Direct`, and the cases that answer 1 and 20 with `direct`;
+  (10) RT-8, the tab of direct messages left for a space that holds the
+  room: the clause for it and the first new case; (11) RT-8, `Direct`
+  kept for a room that is not direct: the clause
+  `tab is Direct ==> direct` and the cases with `false`; (12) RT-8,
+  `Direct` kept for a direct room that is a tab's own space: the first
+  literal clause and the last case; (13) RT-8, `Outside` for a direct
+  room no space holds: the clause `tab is Outside ==> !direct` and three
+  cases. Slips: (14) `room_facts` passes `is_space` for `direct`: its
+  clause; (15) `kept_tab_after` compares `Direct` with `Direct` as
+  changed: the clause on `Keep`; (16) `nav_tabs` pushes `Direct` twice:
+  the length.
+
+- **Second check**: partial. The rows of both components in
+  verification.md's *Property tests in the shell* cover what was there;
+  the tab of direct messages is with the `TODO.md` item "The room
+  order's property test, and the tab of direct messages'", for neither
+  Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by its author against D176 and Q460, against
+  the callers (`kyubi-matrix`'s `tab_filter`, `kyubi-ui`'s `nav_tabs`,
+  `kept_tab_after` and `reveal_focused`), and against the source of
+  matrix-sdk-base 0.20.1, where `Room::is_direct` answers an
+  invitation's own flag and not `m.direct`, which the doc comment of
+  `room_facts` and section 14 now say. A stub that always answers one
+  tab, or lists nothing, fails. The verus-auditor (D89) has not read it
+  yet. Not on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the seven functions named above; and, in the
+  shell, that `direct` is read from `m.direct` and the tab's filter
+  asked again when it changes.
+
+- **Notes**: what is left for the prover is small: the arms for
+  `Tab::Direct`, the test of `direct`, the shift of the spaces by two in
+  `nav_tabs`' invariant, and two assertions in `lemma_rl14_kept_tab`
+  (`tabs[1]`, and `tabs[i + 2]` for `tabs[i + 1]`, with `k > 1` and
+  `spaces[k - 2]` for a space's place). The private `lemma_first_tab`
+  and `lemma_first_tab_holds` took the argument `direct` on and verify.
+  `kyubi-matrix` and `kyubi-ui` do not compile against the changed
+  `Tab`, `room_facts` and `reveal_tab` until their part of D176 is in.
+
+### 2026-12-21, Room order, not verified
+
+- **Component and properties**:
+  [70. Room order](verification.md#70-room-order), a new component, RO-1
+  to RO-8, in a new module, `kyubi-core::room_order` (`ordered_rows`,
+  `next_order`, `write_scope`, and the types `RoomOrder`, `NamedRoom`
+  and `WriteScope`; [D175](architecture.md#decision-records)). Specified
+  and frozen in the commit the entry above names; not audited yet and
+  not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, in the same session as the entry above, at a
+  reasoning-effort setting of 8. The shape of the three functions and
+  the eight properties came in the task's text from the session that
+  wrote D175; the specification functions, the lemmas and the cases are
+  the specifier's.
+
+- **Size**: `room_order.rs` 769 lines, 541 without blank and comment
+  lines: 21 specification functions, eight lemmas (seven with empty
+  bodies, one that answers its arguments), three exec functions, stubs
+  of one or two lines. And three `Debug` impls in `fmt.rs`;
+  `NamedRoom`'s prints the length of the name and never its text.
+
+- **Effort**: one session, with the entry above. Before any run the
+  specification functions were written a second time in a script outside
+  the repository, and the statements of
+  `lemma_ro1_the_tree_of_the_lists_in_another_order`,
+  `lemma_ro1_every_order_shows_the_same_rooms`,
+  `lemma_ro3_side_by_side_by_name`,
+  `lemma_ro4_side_by_side_in_the_spaces_order`,
+  `lemma_ro5_subspaces_by_the_first_list_that_holds_them` and the
+  literal clauses of `ordered_rows` held on 60,000 random space graphs,
+  with loops, keys listed twice and spaces named twice among them. The
+  rows of `lemma_ro_cases` were read against D175 by hand and match the
+  script's. In the run named above (50914460551) the module was well
+  formed and ten of the 18 errors were its own: the three stubs and the
+  seven lemmas of RO-1 to RO-5. `lemma_ro7_every_order_has_its_turn`
+  verified with its empty body. Run 50914519986 (clippy, rustdoc and
+  verusfmt 0.7.4): clippy, with warnings denied, refused `TreeRoom`
+  imported outside `cfg(verus_only)`, moved since; verusfmt's layout is
+  the frozen text's. The runs of the frozen text: Verus 50915521118
+  (5,225 verified, the same 18 errors); clippy, the plain build, rustdoc
+  and `verusfmt --check` 50915496367, passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: RO-1: the clauses of `ordered_rows` on parents,
+  on the open space a row stands under, on plain rooms before spaces, on
+  one row for a parent and a room, and on the browsed space and the open
+  rows; `lemma_ro1_the_tree_of_the_lists_in_another_order` (the entries
+  and the rows as multisets, and what stands at each place);
+  `lemma_ro1_every_order_shows_the_same_rooms`, a relation between two
+  orders. RO-2: the clause for `Recent`. RO-3:
+  `lemma_ro3_side_by_side_by_name`, through `spec_reads_first`, a common
+  beginning and what follows it, where the model recurs over both names;
+  `lemma_ro3_names_in_values`, eleven pairs. RO-4 and RO-5:
+  `lemma_ro4_side_by_side_in_the_spaces_order` and
+  `lemma_ro5_subspaces_by_the_first_list_that_holds_them`, over the
+  entries of `spaces` and the places in their lists, where the model
+  counts places in joined lists. RO-1 to RO-5: `lemma_ro_cases`, five
+  trees in values. RO-6: the signatures. RO-7: three literal clauses and
+  `lemma_ro7_every_order_has_its_turn`. RO-8: three literal clauses for
+  the four cases.
+
+- **Mutants**: planned for the independent pass (D84). None was run with
+  Verus but the stubs; those marked (s) were applied to the script's
+  copy of the model, where the named statement failed. Misreadings, in
+  the specification function and the body together: (1) RO-3, names
+  descending (s): `lemma_ro3_side_by_side_by_name` and the cases; (2)
+  RO-3, the shorter name first (s): the same, and "aaz" with "ab" in
+  `lemma_ro3_names_in_values`; (3) RO-3, only the tab's entries sorted
+  and not `rooms` (s): the lemma for depth above 0 and the cases; (4)
+  RO-3, a name after the longer ones it begins, or the empty name last:
+  the values; (5) equal entries in reversed order (s):
+  `lemma_ro1_the_tree_of_the_lists_in_another_order` and the cases; (6)
+  RO-4, the last place of a room and not its first (s): RO-4's lemma;
+  (7) RO-4, entries the browsed space does not hold first (s): RO-4's
+  lemma and the cases, room 9; (8) RO-4, the plain rooms under every
+  space in one order, the per-space step left out (s): RO-4's lemma and
+  the cases, rooms 4 and 5; (9) RO-4, the tab's own entries by all the
+  lists joined and not by the browsed space's (s): RO-4's lemma alone,
+  since the cases give the browsed space's list first; (10) RO-4, depth
+  0 sorted on a pinned tab too (s): RO-4's lemma and the last case; (11)
+  RO-4, only the first entry of `spaces` for a space read (s): RO-4's
+  lemma alone; (12) RO-5, subspaces left in the recent order (s): RO-5's
+  lemma and the cases; (13) RO-5, a shared subspace by its parent's
+  list: RO-5's lemma and the cases, 30 and 40 under 20; (14) RO-7, from
+  space on to name, or from recent to space: the clauses; (15) RO-8, the
+  account's file whenever the profile does not set the setting: the
+  clause for neither; (16) RO-8, the profile's file first where both set
+  it: the clause for the account. Slips, the body alone: (17) subspaces'
+  rows moved without the rows under them (s, in 150,000 graphs; the
+  cases miss it): the first clause, and the clause on the space a row
+  stands under; (18) the plain rows under a space sorted across a
+  subspace's row: the clause on plain rooms before spaces; (19) the
+  first and second list exchanged in a merge, so that equal names change
+  places: the first clause; (20) `<=` for `<` in the comparison of two
+  places or names: the same.
+
+- **Second check**: none yet. A `TODO.md` item, "The room order's
+  property test, and the tab of direct messages'", for neither Verus
+  role (D77); the component's row in verification.md's
+  *Property tests in the shell* says so. The script above is the
+  specifier's own and is not that check.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none. None is foreseen: the body needs
+  what `room_tree` uses, `BTreeMap` and `BTreeSet` over `u64`, and a
+  merge sort of its own for the names, since vstd specifies no exec sort
+  over a comparison.
+
+- **Spec review**: checked by its author against D175 and Q461, and
+  against the navigator's caller of `tree_rows` (`kyubi-ui`'s
+  `workspace/navigator.rs`) and the actor's `space_children` in
+  `kyubi-matrix`. A stub that answers no rows, keeps the order, or
+  always names the profile fails. The verus-auditor (D89) has not read
+  it yet. For the owner or the auditor: reading 1 of section 70, by
+  which a subspace two spaces hold can put its siblings out of their
+  parent's order, is less than D175's "for each space on its own" says.
+  Not on the high-stakes list.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the three bodies and the seven lemmas named
+  above.
+
+- **Notes**: for the prover. The body meant: sort `top` and `rooms`,
+  call `tree_rows`, and under `Space` give each run of plain rows its
+  parent's order. By place no comparison sort is needed: walking the
+  children lists once gives the order, and what no list holds follows.
+  `tree_rows` and its specification stay as they are; what the proofs
+  here need of `room_tree`'s private lemmas (`lemma_tree_contract`, and
+  `lemma_tree_by_hand` with the `spec_hand_*` functions for the cases,
+  since `spec_tree_rows` is closed there) can be made `pub(crate)`
+  without changing a statement.
+  `lemma_rt2_under_an_open_space_that_holds_it` and
+  `lemma_rt3_plain_rooms_first_then_the_lists_order` are public already
+  and carry most of RO-1, RO-3 and RO-5. A row is moved by
+  `spec_by_parent` only past a neighbour with the same parent, so
+  `spec_in_order` over the rows sorts each run on its own.
+
+### 2026-12-21, Room order, revised after the audit, not verified
+
+- **Component and properties**:
+  [70. Room order](verification.md#70-room-order), RO-5 restated, and
+  with it the `Space` arm of the model that RO-1, RO-4 and RO-6 speak
+  of; RO-2, RO-3, RO-7 and RO-8 and every statement of theirs are as
+  frozen in `e4d9162df`. In
+  [41. Room tree](verification.md#41-room-tree) the last argument of
+  `reveal_tab` has a new name, `on_direct_tab`, and a fuller
+  description; RT-8 is unchanged. Frozen again in the commit "Freeze the
+  revised spec of the room order (D175; RO-5)"; not proved.
+
+- **Kind**: core (`kyubi-core::room_order`; a name and visibility in
+  `kyubi-core::room_tree`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier (Claude Code harness, a subagent of the session that
+  wrote D175, at a reasoning-effort setting of 8). No switch of model;
+  no subagent was started.
+
+- **Size**: `room_order.rs` 277 lines added and 83 removed (963 lines,
+  700 without blank and comment lines): still 21 specification
+  functions, 14 lemmas (ten with empty bodies, one that answers its
+  arguments, three proved), and the three stubs. `room_tree.rs` 21 and
+  19.
+
+- **Effort**: one session. The model and every changed statement were
+  first written in a script outside the repository, on top of the
+  auditor's, and held on 180,000 random space graphs, a third with keys
+  and spaces listed twice and a third whose lists also disagree on what
+  is a space; the hand-written cases were read against D175 and match
+  the script's. Verus, run 50920206206 on the draft: well formed, 5,227
+  verified and 21 errors. Clippy, the plain build and rustdoc passed in
+  run 50920227745, where verusfmt changed the layout of one line (check
+  ledger). The runs of the frozen text: Verus 50921261045 (5,227
+  verified, the same 21 errors: thirteen functions and lemmas of
+  `room_order.rs`, and the seven functions of the entry "Room list and
+  room tree (the tab of direct messages)"); clippy, the plain build,
+  rustdoc and `verusfmt --check` 50921284381, passed.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: RO-5:
+  `lemma_ro5_subspaces_in_their_parents_order`, over the entries of
+  `spaces` and the places in their lists, where the model sorts by
+  places in one joined list;
+  `lemma_ro5_a_space_with_no_open_row_orders_nothing`, a relation
+  between two groups of children lists;
+  `lemma_ro5_cases_another_space_lists_them`, in which a joined space
+  without a row lists the same two subspaces in the other order, first
+  or last in `spaces`, and changes nothing; and
+  `lemma_ro5_cases_shared_below_the_first_level`, two shared subspaces
+  whose two holders the recent order has the other way round.
+  `lemma_ro_cases` has 40 before 30 under 20 now, in two of its trees.
+  RO-1, RO-4 and RO-6 keep the statements the entry "Room order" names;
+  of RO-6, that the new walk ends is `lemma_ro6_the_walk_ends`, proved.
+
+- **Mutants**: planned for the independent pass (D84). None was run with
+  Verus but the stub of `ordered_rows`; the misreadings were applied to
+  the script's model, where what is named failed. They replace (8),
+  (12), (13), (17) and (18) of the entry "Room order", whose other
+  mutants stand. Misreadings, in the specification function and the body
+  together: (1) every space's children by all the lists joined, the rule
+  before the audit: RO-4's and RO-5's lemmas, the relation, and the
+  cases; (2) the subspaces left in the recent order: RO-5's lemma and
+  both new lemmas of cases; (3) the plain rooms left in the recent
+  order: RO-4's lemma and `lemma_ro_cases`; (4) only the first entry of
+  `spaces` for a space read: RO-4's and RO-5's lemmas alone, since the
+  cases give each space one entry; (5) the subspaces of a space placed
+  after its siblings and not under it: the clause on the space a row
+  stands under, and the cases; (6) the subspaces in the reverse of their
+  order: RO-5's lemma and the cases; (7) a folded space keeps the
+  subspaces it holds from a later one: the relation,
+  `lemma_ro1_every_order_shows_the_same_rooms` and the case with 60
+  folded; (8) two passes of `tree_rows`, the second sorted by where the
+  first, in the recent order, had each subspace:
+  `lemma_ro5_cases_shared_below_the_first_level` (30,000 random graphs
+  did not meet it, so the case is the check to keep). Slips, the body
+  alone: (9) the subspaces pushed on a stack in the order they are
+  listed, so that they are drawn from the last: the first clause; (10) a
+  subspace not taken from those waiting when it gets its place: the
+  first clause, and the clause that a space has one row; (11) a child
+  listed twice drawn twice: the first clause, and the clause on one row
+  for a parent and a room.
+
+- **Second check**: none yet; the `TODO.md` item "The room order's
+  property test, and the tab of direct messages'" stands as it is, since
+  it asks for D175's sentences and names no model. Its random graphs
+  need spaces that are joined and have no row, and subspaces two spaces
+  share below the first level.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is foreseen.
+
+- **Spec review**: the audit (D89), by the verus-auditor before any
+  proof, run by the session that wrote D175; the model it ran as is not
+  known to this entry's author (its definition names Fable 5.2 at
+  `high`). It found: (1) WRONG, RO-5: the subspaces below depth 0 stood
+  by the first entry of `spaces` that listed them, so a joined space
+  without a row could reorder another's, and since keys are interned per
+  process the order could differ between runs. Answered: D175 was
+  amended (`83d5c16f7`) and the specification changed. (2) WEAK,
+  `reveal_tab`'s `direct`: a caller could take it for what `m.direct`
+  says. Answered: the argument is `on_direct_tab`, and its description
+  says `false` for a space and for a room that was left. Checked again
+  by its author against D175 as amended: a subspace is ordered by the
+  list of the space it stands under, and no other list is read. A stub
+  that answers no rows fails. Not on the high-stakes list. The revision
+  was audited on 2026-12-21 by the verus-auditor against a model of its
+  own, 180,000 random graphs and nine wrong rules, each caught: nothing
+  WRONG, and the specification functions stand as frozen. WEAK: the
+  caller was not told where a child known only by its `m.space.parent`
+  goes, and RT-7 was claimed of the ordered rows where no statement
+  gives it; DOUBT: D175's status line had no place in section 70.
+  Answered in the text of section 70 and of `ordered_rows`, the commit
+  after; no `ensures` changed.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: `ordered_rows`, `next_order` and `write_scope`,
+  and ten lemmas of `room_order.rs`: those of RO-1, RO-3, RO-4 and RO-5
+  and the three lemmas of cases. And what the entry "Room list and room
+  tree (the tab of direct messages)" names.
+
+- **Notes**: why a walk of its own. A cheaper-looking construction calls
+  `tree_rows` twice, the second time with the subspaces sorted by where
+  the first tree had them. It is not D175's rule where two spaces that
+  share a subspace change places between the two trees (mutant 8), and
+  no fixed number of passes is. The walk is exact, reads each open
+  space's list once, and needs neither a second tree nor the sort of the
+  finished rows that the first specification had. For the prover: (a)
+  the body under `Space` does not call `tree_rows`; it needs a walk like
+  `room_tree`'s `push_walk`, in which an open space's children are met
+  by going through its own list, each key once, with a map of `rooms`
+  for the kind and a set of the spaces still waiting. (b) RO-1's two
+  lemmas, and the literal clauses under `Space`, follow from one lemma:
+  the walk's rows are, but for plain rooms side by side, those of
+  `spec_walk` when `waiting` is listed in the order in which the walk
+  places it; `lists.1` is `rooms` with the entries of the spaces placed
+  first, in that order, and the others after them as given. (c) RO-4
+  below depth 0 and RO-5 are one induction over the walk. (d)
+  `spec_fresh`, `spec_split`, `spec_of_kind`, `spec_rows` and
+  `spec_root_taken` of `room_tree` are `pub(crate) open` now, and
+  `lemma_split_len` is `pub(crate)`, for the model and its termination;
+  no statement, body or proof of `tree_rows` changed. `spec_walk` and
+  `spec_tree_rows` stay closed there, so the lemma of (b) belongs in
+  `room_tree`, or needs a lemma there that unfolds a step.
+
+### 2026-12-22, Room order and the tab of direct messages, verified
+
+- **Component and properties**:
+  [70. Room order](verification.md#70-room-order), RO-1 to RO-8, as
+  frozen in `2d4f289fb`; [14. Room list](verification.md#14-room-list),
+  RL-10, RL-11, RL-12, RL-14, RL-16, RL-17, RL-20 and RL-23, and
+  [41. Room tree](verification.md#41-room-tree), RT-8 with a direct room
+  ([D175, D176](architecture.md#decision-records)). This entry closes
+  what the three entries of 2026-12-21 left open: the three bodies and
+  ten lemmas of `room_order.rs`, six functions of `room_list.rs` and
+  `reveal_tab`. All are proved; no specification function, `requires` or
+  `ensures` was changed.
+
+- **Kind**: core (`kyubi-core::room_order` with its private submodules
+  `sorting`, `walk`, `listed`, `tree` and `cases`,
+  `kyubi-core::room_list`, `kyubi-core::room_tree`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier at a reasoning-effort setting of 8 (the entries of
+  2026-12-21). The bodies and proofs, `claude-opus-5-6`, as the
+  verus-prover (Claude Code harness, a subagent, at a reasoning-effort
+  setting of 8), in one session continued once from a summary of itself.
+  No escalation to the specifier, no switch of model, no subagent.
+
+- **Size**: `room_list.rs` 16 lines added and 12 removed, `room_tree.rs`
+  171 and 76, `room_order.rs` 267 and 9 (`git diff --numstat`). The
+  submodules hold 4,438 lines: `sorting` 1,186 (five exec functions),
+  `walk` 776 (seven exec functions), `listed` 424, `tree` 1,206 and
+  `cases` 846, with 36 specification functions and 83 lemmas between
+  them. In `room_tree.rs` most of the change is visibility:
+  specification functions, lemmas and four exec helpers are `pub(crate)`
+  now, `spec_walk` is so and stays closed, and four small lemmas say
+  what the closed ones are made of.
+
+- **Effort**: one session. Each run applied the working diff to the
+  branch's head through `on-ci.yml`, one module at a time. The bodies
+  passed the shell's property test of the three orders before their
+  proofs were finished. The runs that failed, with their causes:
+  50933644682 (lemmas named and not yet written), 50934206867 and
+  50934207187 (a private specification function in the `ensures` of a
+  `pub(crate)` lemma), 50935097059 (`lemma_first_kept_was`, a missing
+  trigger for the shorter list), 50935097525 and 50935522158 (the
+  multiset of an empty list, which extensionality alone does not give;
+  `lemma_multiset_empty_len` does), 50936236483, 50936236511,
+  50936236519 and 50936236571 (one type error in `cases.rs`, `nat` for
+  `int`, in four runs started together), and 50936519945 (the relation
+  of RO-5: the hypothesis is about the rows of `spec_ordered_rows`, and
+  the proof named the same rows only by the model behind it). The runs
+  that verified: `room_list` and `room_tree` 50935096899 (231), `walk`
+  50935096993 (20), `sorting` 50935522326 (38), `listed` 50936518842
+  (14), `tree` 50936520013 (21), `cases` 50936519289 (24), `room_order`
+  50936519945 (24, and the one error above) and that lemma alone
+  50937120559. The gate, on the committed text, is run 50938388964:
+  `just verus kyubi-core` (`--no-cheating`, unfocused; 5,369 verified, 0
+  errors), `just api-check` (449 files, 0 findings) and
+  `just erase kyubi-core`; `verusfmt --check` passed in 50938388541. No
+  function has an rlimit of its own. The proofs were not trimmed
+  afterwards.
+
+- **Exec bugs a failed proof exposed**: none. Every failed run was a
+  matter of the proof.
+
+- **Second statements**: as the entries of 2026-12-21 list them; all are
+  proved. The trees of `lemma_ro_cases` and of RO-5's two lemmas of
+  cases are computed (`by (compute_only)`) by functions without
+  quantifiers in `cases.rs`, each proved equal to the model.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: the shell's tests, by neither Verus role (D77):
+  `cargo test -p kyubi-ui --test layout_props -- room_tree`, six passed,
+  `every_order_is_the_references` among them, which waited for these
+  bodies. Of `cargo test -p kyubi-matrix --test it -- room_list`, 28
+  passed and one failed for an expectation older than D176 (check
+  ledger, 2026-12-22); it says nothing of the body.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: none beyond the audit of 2026-12-21. The prover found
+  no gap.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the three components' frozen text. The
+  shell's part stays the shell's: that names come folded, that
+  `children` stands in the space's order, and that `direct` is read from
+  `m.direct`.
+
+- **Notes**: under `Name` both lists are merge sorted, by indices; under
+  `Space` nothing is compared by name, and each open space's children
+  list is walked once with a set of what is still to be placed. On a
+  release build in a cloud container a made-up account with 4,000 rooms
+  and 100 spaces, giving 9,007 rows, took 2.4 ms under `Recent`, 5.3 ms
+  under `Name` and 3.1 ms under `Space`, and one four times as large
+  took 14, 29 and 13 ms.
+
+### 2026-12-21, Interface zoom, not verified
+
+- **Component and properties**:
+  [74. Interface zoom](verification.md#74-interface-zoom), a new
+  component, ZM-1 to ZM-6, in `kyubi-core::appearance` (`zoom_after`,
+  `ZoomStep`, `ZOOM_MIN`, `ZOOM_MAX`, `ZOOM_DEFAULT`). Specified and
+  frozen; not audited; not proved.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D170 (Claude
+  Code harness), at a reasoning-effort setting of 8. No switch of model;
+  no subagent was started.
+- **Size**: 75 lines added to `appearance.rs` without blank and comment
+  lines: one specification function, three constants, one enum and one
+  exec function, whose stub is two lines. And `ZoomStep`'s `Debug` in
+  `fmt.rs`.
+- **Effort**: one session. Draft commit `2aee95e`, whose code the frozen
+  commit leaves as it is. Runs on CI on it: `check` 50913373319 passed
+  (clippy, and the format check with verusfmt 0.7.4); `check-verus`
+  50913373398, well formed, 5,225 verified and 1 error, `zoom_after`,
+  whose stub fails ZM-1's two clauses. Verus names the first clauses
+  that fail, not every one.
+- **Exec bugs a failed proof exposed**: none. No body is written.
+- **Second statements**: ZM-1: `ZOOM_MIN <= r <= ZOOM_MAX`, and the
+  values of ZM-2 to ZM-4. ZM-2 and ZM-3: fourteen literal `ensures`
+  clauses each, one for each stretch of zooms between two levels, which
+  do not name `spec_is_zoom_level` or a constant; the first statements
+  are the clauses on the neighbouring level. ZM-4: `r == 100` beside
+  `r == ZOOM_DEFAULT`. ZM-5: stated in values, and implied by the
+  literal clauses of ZM-2 to ZM-4. ZM-6: the signature.
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stub. Misreadings, applied to the body and to the clauses or
+  the specification function that state the rule first: (1) ZM-1, a
+  level left out (110) or another added (120) in `spec_is_zoom_level`:
+  the literal clauses for 100 to 125 in and out; (2) ZM-2, a zoom that
+  is a level already stays, or a zoom between two levels goes to the
+  nearer one whatever the step: the literal clauses at each lower edge,
+  and `r > current`; (3) ZM-2 and ZM-3, the step counted from the level
+  nearest the zoom, so that `In` from 105 answers 125: the literal
+  clause for 100 to 110; (4) ZM-2 and ZM-3, the ends wrap (`In` at 300
+  answers 50): the literal clauses at 300 and 50, and ZM-5; (5) the
+  steps swapped: the literal clauses of both; (6) ZM-1, `ZOOM_MAX` as
+  400 or `ZOOM_MIN` as 25 with the levels as they are: the clauses that
+  name the constants against the literal ones at the ends; (7) ZM-4,
+  `ZOOM_DEFAULT` as 125: `r == 100`; (8) a zoom outside the bounds given
+  back unchanged: ZM-1 and the literal clauses at the ends. Slips, the
+  body alone: (9) `<=` for `<` at one level in `In`; (10) 175 written as
+  170; (11) `Out` from 50 answering 0; (12) `Reset` answering `current`.
+- **Second check**: missing. The component's row in verification.md's
+  *Property tests in the shell* describes the test, and it is the
+  `TODO.md` item "The interface zoom's property test", for neither Verus
+  role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: checked by the specifier against D170 and the brief
+  of the session that wrote it. A transcription of the contract in
+  Python, run once, compared the two statements over the zooms 0 to 419,
+  1,000 and `u32::MAX` and every step, with candidate answers of 0 to
+  419: each statement alone admits exactly one answer, and it is the
+  same one. A stub that answers the zoom it was given fails (the run
+  above), and one that always answers 100 fails ZM-2 and ZM-3. Not yet
+  audited (D89). Not on the high-stakes list: it decides how large the
+  window is drawn. Not reviewed by a person.
+- **Upgrade breakage**: none yet.
+- **Left unverified**: the body of `zoom_after`, the verus-prover's; the
+  shell's reading and writing of `appearance.zoom`.
+- **Notes**: the caller is `kyubi-ui`'s zoom actions, written in
+  parallel with the spec. `Reset` at 100 answers the zoom in force,
+  which is not an end (ZM-5), so the caller tells it apart by the step.
+
+### 2026-12-21, Interface zoom, verified
+
+- **Component and properties**:
+  [74. Interface zoom](verification.md#74-interface-zoom), ZM-1 to ZM-6,
+  against the spec frozen in `d486d8b`. Proved: the whole contract of
+  `zoom_after`. Not proved: none.
+- **Kind**: core (`kyubi-core`).
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D170 (Claude Code harness), at a reasoning-effort
+    setting of 8. No switch of model; no subagent was started; no
+    escalation to the specifier.
+- **Size**: the stub's two lines became 61 exec lines, a `match` on the
+  step with a chain of comparisons for `In` and one for `Out`; no proof
+  line, invariant, lemma or hint. Counted as the lines of the diff, none
+  of them blank or a comment.
+- **Effort**: one session. The proof went through at the first run, with
+  no failed run. The body is commit `ad634bc`, pushed with this entry
+  open; the entry was completed from its runs. `check-verus`
+  50916870202:
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`,
+  5,226 verified, 0 errors (the stub's run had 5,225 and 1), and the
+  erasure build of `kyubi-core`. `check` 50916870222: clippy, the format
+  check with verusfmt 0.7.4, and the API scan with 0 findings, all
+  passed. Verification time: about two minutes for the whole crate; the
+  function's own share was not measured.
+- **Exec bugs a failed proof exposed**: none.
+- **Second statements**: as in the entry above; all proved.
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+- **Second check**: missing, as in the entry above: the `TODO.md` item
+  "The interface zoom's property test", for neither Verus role (D77).
+- **Human help**: none.
+- **Unsupported features met**: none.
+- **Trusted assumptions added**: none.
+- **Spec review**: audited before this proof (D89) with nothing found
+  wrong, as the session that started the proof reported it; this entry
+  does not name the auditor's model, which the prover was not told. The
+  prover changed no specification function, `requires`, `ensures` or
+  public signature, and noticed no slip or misreading that the spec lets
+  through. Not reviewed by a person.
+- **Upgrade breakage**: none.
+- **Left unverified**: the shell's reading and writing of
+  `appearance.zoom`, and the drawing, as section 74's *Not proved* says.
+- **Notes**: the body names the constants at the two ends and for a
+  reset, and the levels between them as numbers.
+
+### 2026-12-21, Interface zoom, audit (D89) and property test, verified
+
+- **Component and properties**:
+  [74. Interface zoom](verification.md#74-interface-zoom), ZM-1 to ZM-6,
+  the spec frozen in `d486d8b`; completes the two entries above.
+- **Kind**: core (`kyubi-core`).
+- **Audit**: by the `verus-auditor`, a subagent of the session that
+  wrote D170, before the proof. Its definition names Fable 5.2 at
+  `high`; the model that ran was not reported. Nothing wrong and nothing
+  weak: the contract admits one answer for each zoom and step, by either
+  statement alone, checked over 0 to 419, 1000, 2^31 and `u32::MAX`
+  outside the repository. One doubt: D170 did not say what a reset
+  resets to where the application's value is not 100. D170 now lists "to
+  100 %" as a proposed choice; no clause changed.
+- **Second check**: `kyubi-ui`'s `tests/core/interface_zoom.rs`, written
+  from D170 by neither Verus role (D77). With the stub of `d486d8b` in
+  place two of its three tests fail; with the proved body all pass.
+- **Mutants**: still planned for the independent pass (D84).
+- **Human help**: none.
+
 ### 2026-12-22, Settings resolver (what could not be read), not verified
 
 - **Component and properties**:

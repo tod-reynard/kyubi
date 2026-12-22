@@ -177,6 +177,9 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             rail,
             tabs,
             filter,
+            sort,
+            rows,
+            create,
             entries,
             report,
         } => {
@@ -215,15 +218,29 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                         .attr_opt(
                             "mentions",
                             (entry.mentions > 0).then(|| entry.mentions.to_string()),
-                        ),
+                        )
+                        .attr_opt("latest", entry.latest.clone()),
                 );
             }
             let mut panel = panel
                 .attr_opt("account", account.clone())
                 .attr_opt("filter", filter.clone())
+                .attr_opt("sort", sort.clone())
+                .attr_opt("rows", rows.clone())
                 .child(accounts)
                 .child(spaces)
                 .child(rooms);
+            if let Some(create) = create {
+                panel = panel.child(
+                    Node::new("dialog", "create or join")
+                        .attr("page", create.page.clone())
+                        .attr("field", format!("{} chars", create.chars))
+                        .flag("encrypted", create.encrypted)
+                        .attr("submit", create.submit.clone())
+                        .flag("sending", create.sending)
+                        .attr_opt("problem", create.problem.clone()),
+                );
+            }
             if let Some(report) = report {
                 panel = panel.child(report_node(report));
             }
@@ -765,7 +782,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             follow,
             detail,
             field,
-            revealed,
+            sort_column,
+            descending,
             session_filter,
             editing_session_filter,
         } => {
@@ -779,13 +797,12 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .flag("follow", *follow)
                 .flag("detail", *detail)
                 .attr_opt("field", field.clone())
+                .attr("sort", sort_column.clone())
+                .flag("descending", *descending)
                 .flag("session_filter", *session_filter)
                 .flag("editing_session_filter", *editing_session_filter);
             for term in malformed {
                 panel = panel.child(Node::new("ignored", term.clone()));
-            }
-            for name in revealed {
-                panel = panel.child(Node::new("revealed", name.clone()));
             }
             let mut list = Node::new("list", "log records");
             for row in rows {

@@ -49,8 +49,8 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Bounds, Context, FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveText,
-    IntoElement, ParentElement, Pixels, Rgba, Role, SharedString, StrikethroughStyle, TextLayout,
-    UnderlineStyle, Window, canvas, div, fill, point, prelude::*, px,
+    IntoElement, ParentElement, Pixels, Rems, Rgba, Role, SharedString, StrikethroughStyle,
+    TextLayout, UnderlineStyle, Window, canvas, div, fill, point, prelude::*, px,
 };
 use kyubi_core::egress::{LinkAction, link_action_for};
 use kyubi_core::ids::{MatrixUri, UriKind};
@@ -64,6 +64,7 @@ use kyubi_matrix::account::links::{LinkCommand, LinkTarget, LinkedEvent, link_re
 use kyubi_matrix::account::rows::{RoomKey, RowKey, RowSource, TimelineRow};
 
 use super::identity::Element;
+use super::key_tip::Words;
 use super::link_opener::{LinkAsk, facts};
 use super::navigator_view::tip;
 use super::{PanelKind, Workspace};
@@ -71,7 +72,7 @@ use crate::a11y::Pressable as _;
 use crate::assets::{Icon, icon};
 use crate::snapshot::RichSnap;
 use crate::syntax::{self, Syntax};
-use crate::theme::Tokens;
+use crate::theme::{Tokens, scaled};
 
 /// The rich-text actions: core timeline actions.
 pub mod actions {
@@ -155,7 +156,7 @@ enum BlockKind {
 }
 
 /// The corner radius of a pill.
-const PILL: Pixels = px(5.);
+const PILL: Rems = scaled(5.);
 
 /// How strongly a pill's wash shows its colour, the accent's or the
 /// mentioned person's.
@@ -1385,12 +1386,12 @@ impl Workspace {
         // take a click is drawn open, so nothing in it is out of reach
         // (D139).
         let open = |d: usize| !interactive || self.details_open(p, key, d);
-        let mut column = div().flex().flex_col().gap(px(4.)).min_w_0();
+        let mut column = div().flex().flex_col().gap(scaled(4.)).min_w_0();
         for (at, block) in rich.blocks.iter().enumerate() {
             if !block.fold.inside.iter().all(|d| open(*d)) {
                 continue;
             }
-            let left = px(16.0 * f32::from(u16::try_from(block.indent).unwrap_or(u16::MAX)));
+            let left = scaled(16.0 * f32::from(u16::try_from(block.indent).unwrap_or(u16::MAX)));
             if block.kind == BlockKind::Rule {
                 column = column.child(div().my_1().ml(left).h(px(1.)).bg(t.divider));
                 continue;
@@ -1452,9 +1453,10 @@ impl Workspace {
                 canvas(
                     |_, _, _| (),
                     move |_, (), window, _| {
+                        let round = PILL.to_pixels(window.rem_size());
                         for (range, wash) in &pills {
                             for piece in pill_pieces(&layout, &text, range) {
-                                window.paint_quad(fill(piece, *wash).corner_radii(PILL));
+                                window.paint_quad(fill(piece, *wash).corner_radii(round));
                             }
                         }
                     },
@@ -1522,19 +1524,19 @@ impl Workspace {
             line = match block.kind {
                 BlockKind::Heading => line.font_weight(FontWeight::BOLD),
                 BlockKind::Quote => line
-                    .pl(px(9.))
+                    .pl(scaled(9.))
                     .border_l_2()
                     .border_color(t.border)
                     .text_color(t.text_muted),
                 BlockKind::Code => line
-                    .px(px(10.))
-                    .py(px(8.))
+                    .px(scaled(10.))
+                    .py(scaled(8.))
                     .rounded(crate::theme::RADIUS_CONTROL)
                     .border_1()
                     .border_color(t.divider)
                     .bg(t.code_background)
                     .font_family(crate::assets::MONO)
-                    .text_size(crate::theme::scaled(11.5)),
+                    .text_size(scaled(11.5)),
                 BlockKind::Small => line.text_xs().text_color(t.text_muted),
                 BlockKind::Text | BlockKind::Rule => line,
             };
@@ -1573,6 +1575,11 @@ impl Workspace {
                         format!("kyubi.panel.timeline.{p}.row.{}.shortened", key.0),
                         move |_, window, cx| show(window, cx),
                     )
+                    .tooltip(self.key_tip(
+                        Words::OnButton("Show its source".into()),
+                        Some(p),
+                        Box::new(crate::accounts::ViewSource),
+                    ))
                     .cursor_pointer()
                     .text_sm()
                     .text_color(t.text_muted)
@@ -1602,7 +1609,7 @@ impl Workspace {
         let line = div()
             .flex()
             .items_center()
-            .gap(px(4.))
+            .gap(scaled(4.))
             .min_w_0()
             .child(icon(which, 12.).flex_none().text_color(t.text_muted))
             .child(text.min_w_0());
@@ -1996,7 +2003,7 @@ impl Workspace {
     /// the event it names where the room's timeline has loaded it, and
     /// opens it in an event panel beside the timeline where it has not
     /// (D68), as `timeline::GoToPinned` does.
-    fn go_to_linked(
+    pub(super) fn go_to_linked(
         &mut self,
         account: usize,
         room: RoomKey,

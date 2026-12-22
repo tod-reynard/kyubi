@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 34;
+pub const PROTOCOL_VERSION: u32 = 36;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -411,12 +411,24 @@ pub enum PanelModel {
         account: Option<String>,
         /// The account rail: one marker per account of the window's profile.
         rail: Vec<RailSnapshot>,
-        /// The pinned tab, then the browsed account's space tabs.
+        /// The pinned tabs, then the browsed account's space tabs.
         tabs: Vec<TabSnapshot>,
         /// The text in the filter field, or a length marker; none while it
         /// is empty (protocol 24).
         #[serde(default)]
         filter: Option<String>,
+        /// The order of the rooms: `recent`, `name` or `space-order`, the
+        /// browsed account's `navigator.sort` (protocol 36).
+        #[serde(default)]
+        sort: Option<String>,
+        /// `compact` or `preview`, the browsed account's `navigator.rows`
+        /// (protocol 36).
+        #[serde(default)]
+        rows: Option<String>,
+        /// The dialog that creates a room or a space or joins one, while it
+        /// is open in place of the rows (protocol 36).
+        #[serde(default)]
+        create: Option<CreateJoinSnapshot>,
         /// The rows shown, each seen through the browsed account: the
         /// chosen tab's rooms and subspaces as a tree, or what the filter
         /// lists.
@@ -759,9 +771,8 @@ pub enum PanelModel {
         /// The shield's code, as matrix-sdk-ui gives it.
         shield_code: Option<String>,
     },
-    /// The log viewer (D108): its query, the records it keeps by number,
-    /// level and names, and the fields it reveals by name; never a value
-    /// (protocol 29).
+    /// The log viewer (D108, D155): its query, its sort and the records it
+    /// keeps by number, level and names; never a value (protocol 35).
     Log {
         /// The query line's text, or a length marker.
         query: String,
@@ -771,13 +782,15 @@ pub enum PanelModel {
         kept: u64,
         /// How many records this run dropped from the ring.
         dropped: u64,
-        /// The newest kept records, at most 200, oldest first.
+        /// The kept records in the table's order, at most 200: those around
+        /// the selected one.
         rows: Vec<LogRowSnapshot>,
         /// The selected record's number.
         selected: Option<u64>,
-        /// The lowest number of the selected range, while there is one.
+        /// The first record of the selected range in the table's order, while
+        /// there is one.
         range_start: Option<u64>,
-        /// The highest number of the selected range, while there is one.
+        /// The last record of the selected range, while there is one.
         range_end: Option<u64>,
         /// Whether the panel follows the newest record.
         follow: bool,
@@ -785,8 +798,11 @@ pub enum PanelModel {
         detail: bool,
         /// The field under the detail's cursor, by name.
         field: Option<String>,
-        /// The revealed fields, by name, in the order revealed.
-        revealed: Vec<String>,
+        /// The column the table is sorted by: `time`, `level`, `account`,
+        /// `event`, `source` or `details`.
+        sort_column: String,
+        /// Whether that column's first order is reversed.
+        descending: bool,
         /// Whether `log.filter` is set for this session.
         session_filter: bool,
         /// Whether the session filter's field is open.
@@ -921,6 +937,25 @@ pub struct AddAccountSnapshot {
     /// `not_allowed`, `no_server`, `no_sliding_sync`, `tor_required`,
     /// `credentials`, `too_many_tries`, `no_password_login`, `closed`,
     /// `login`, `unclear`, `other_user`, `signed_in` or `local`.
+    pub problem: Option<String>,
+}
+
+/// The navigator's dialog that creates or joins, without what was typed.
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CreateJoinSnapshot {
+    /// `room`, `space` or `address`.
+    pub page: String,
+    /// How many characters the page's field holds.
+    pub chars: usize,
+    /// Whether a new room will be encrypted; `false` on the other pages.
+    pub encrypted: bool,
+    /// The word on the button.
+    pub submit: String,
+    /// Whether the request is out.
+    pub sending: bool,
+    /// Why the last try did nothing: `empty`, `address`, `stopped`,
+    /// `request`, `not_allowed`, `too_many_tries`, `refused` or `link`; or
+    /// `unclear`, when the homeserver may have created it.
     pub problem: Option<String>,
 }
 
@@ -1162,7 +1197,8 @@ pub struct RailSnapshot {
 /// One space tab of the navigator.
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TabSnapshot {
-    /// `tab:outside` for the pinned tab of rooms outside any space, or
+    /// `tab:outside` for the pinned tab of rooms outside any space,
+    /// `tab:direct` for the one of direct messages (protocol 36), or
     /// `space:<k>`.
     #[serde(rename = "ref")]
     pub reference: String,
@@ -1202,6 +1238,11 @@ pub struct EntrySnapshot {
     /// The badge's unread mentions (TH-6).
     #[serde(default)]
     pub mentions: u64,
+    /// The line under the name while the rows are `preview`, or a length
+    /// marker: the room's latest message, and `You: ` before the account's
+    /// own (protocol 36).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest: Option<String>,
 }
 
 /// One timeline row.

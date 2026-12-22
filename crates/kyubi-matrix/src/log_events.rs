@@ -217,6 +217,9 @@ pub const ACCOUNT_LINK_JOINED: &str = "account.link_joined";
 /// The user confirmed a link's chat; `ok` whether the direct room was
 /// created.
 pub const ACCOUNT_LINK_CHAT_STARTED: &str = "account.link_chat_started";
+/// The user created a room or a space from the navigator (D177); `space`
+/// says which, `outcome` is `created` or why it is not.
+pub const ACCOUNT_ROOM_CREATED: &str = "account.room_created";
 /// A row's permalink was written for the UI to copy.
 pub const ACCOUNT_PERMALINK_WRITTEN: &str = "account.permalink_written";
 /// A row has no permalink; `reason` a written-out word.
@@ -664,6 +667,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_LINK_CHAT_STARTED,
         level: "info",
         fields: &[("ok", "boolean")],
+    },
+    EventDecl {
+        name: ACCOUNT_ROOM_CREATED,
+        level: "info",
+        fields: &[("outcome", "string"), ("space", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_PERMALINK_WRITTEN,

@@ -36,6 +36,7 @@ use kyubi_core::layout::{FilterPair, Link, NodeId, PanelId, SidebarEdit};
 use super::{Workspace, node_name};
 use crate::a11y::{Pressables, Pressed};
 use crate::snapshot::HintSnap;
+use crate::theme::scaled;
 use crate::views::ViewKind;
 
 /// The alphabet when `keyboard.hint_alphabet` cannot be read: the
@@ -134,6 +135,13 @@ impl HintUi {
     pub(super) fn begin_frame(&self, window: &Window, cx: &mut gpui::App) {
         *self.seen.borrow_mut() = Frame::default();
         Pressables::begin_frame(window, cx);
+    }
+
+    /// Where the last frame drew panel `panel`.
+    pub(super) fn panel_bounds(&self, panel: PanelId) -> Option<Bounds<Pixels>> {
+        let seen = self.seen.borrow();
+        let found = seen.panels.iter().find(|(p, _)| *p == panel);
+        found.map(|(_, bounds)| *bounds)
     }
 
     /// The labels on screen, for the snapshot.
@@ -559,13 +567,13 @@ impl Workspace {
                         .child(crate::paint::overlay_mark())
                         .left(bounds.origin.x)
                         .top(bounds.origin.y)
-                        .px(px(4.))
-                        .rounded(px(3.))
+                        .px(scaled(4.))
+                        .rounded(scaled(3.))
                         .bg(t.hint_label_background)
                         .text_color(t.hint_label_text)
                         .font_family(crate::assets::MONO)
                         .font_weight(gpui::FontWeight::BOLD)
-                        .text_size(crate::theme::scaled(11.))
+                        .text_size(scaled(11.))
                         .child(rest)
                         .into_any_element(),
                 )

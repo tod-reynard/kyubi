@@ -1852,8 +1852,9 @@ is open.
 | 44 | Automatic read receipts and typing notices ([ui-and-keyboard.md](ui-and-keyboard.md#focus-rules)): `POST /rooms/{roomId}/receipt/{type}/{eventId}` (`m.read.private` by default, `m.read` with `privacy.receipts.public`; unthreaded, `main` or a thread root, D61), the `m.marked_unread` room account data the SDK clears when it marks a room read, and `PUT /rooms/{roomId}/typing/{userId}` while `privacy.typing.send` is on. Part of row 1, listed because each tells when the user read or typed, and only the focused panel's account may send them (D11) | the account's homeserver; a public receipt and a typing notice go on to the room's other servers over federation | TCP | To the homeserver: how far and when the account read each room or thread, and when it typed. A public receipt and a typing notice also to the room's members and their servers | account slot | account slot | proxy | direct | private receipts from the focused panel at its tail in an active window; no typing notices | P |
 | 45 | Space edits ([features-and-mscs.md](features-and-mscs.md#spaces)): an `m.space.child` state event in the space, and the `m.space.parent` the SDK also writes in the child where the account may (matrix-sdk-ui 0.20.0 `add_child_to_space` and `remove_child_from_space`). Part of row 1, listed because it links two rooms in the open, under the core's `SpaceEditPermit` (RL-15) | the account's homeserver, and the rooms' other servers over federation | TCP | To both rooms' members and servers: that the account linked or unlinked the child and the space, and the child's `via` servers | account slot | account slot | proxy | direct | only on the user's action | P |
 | 46 | Attachment uploads ([Metadata in content](#metadata-in-content)): the bytes `kyubi-media`'s processing step produced, or the file as the user gave it when the step left it as it is, to the account's media repository (`POST /_matrix/media/v3/upload`, encrypted on the device first in an encrypted room), then the `m.room.message` media event with its `body`, `filename` and MIME type, through the room's send queue (matrix-sdk-ui 0.20.0 `Timeline::send_attachment` with `use_send_queue`). Part of row 1, listed because it sends new content and metadata | the account's homeserver, which federates the event and serves the media to the room's members' servers on request | TCP | To the homeserver, in every room: the upload's size, its time, and that this account sent it. In an unencrypted room also the bytes, the MIME type and the event's `body` and `filename` (the neutral name, or the original name when the user kept it), which the room's members and their servers read. In an encrypted room the event's content and the file are encrypted, but the size and timing are not. The stored file outlives a redaction of the event. The upload request carries no file name (the plain upload's `filename` query parameter is not set by matrix-sdk 0.20.0's `upload_plain_media_and_thumbnail`). Before its first upload the client asks the homeserver for its media configuration (`GET /_matrix/client/v1/media/config`, or the legacy `/_matrix/media/v3/config`, for `m.upload.size`; matrix-sdk 0.20.0 `Client::load_or_fetch_max_upload_size`), once per client. Before the send the SDK keeps a copy of the bytes in its media cache and send-queue store, under the account's store key | account slot | account slot | proxy | direct | only on the user's `Send` in the review panel | P |
-| 47 | A direct chat started from a Matrix link ([ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model)) or from the members view ([ui-and-keyboard.md](ui-and-keyboard.md#views), `room::StartDm`, since 2026-12-13): when the account has no joined direct room with the user a link names, or with the member the members view opens, and the user confirms the question, the SDK's `create_dm` (`createRoom` with `is_direct`, encrypted, inviting the user, and the `m.direct` account data). Part of row 1, listed because it creates a lasting record between two users | the account's homeserver, which sends the invite to the user's homeserver over federation when that is another server (inferred) | TCP | To both homeservers: that the account opened a direct room with the user, and when; the user sees the invite. The room outlives the chat on both servers | account slot | account slot | proxy | direct | only when the user confirms the link's or the members view's question | P |
+| 47 | A direct chat started from a Matrix link ([ui-and-keyboard.md](ui-and-keyboard.md#rich-text-formatted_body-to-kyubis-span-model)) or from the members view ([ui-and-keyboard.md](ui-and-keyboard.md#views), `room::StartDm`, since 2026-12-13), or from an address in the navigator's dialog (D177, since 2026-12-21): when the account has no joined direct room with the user a link names, or with the member the members view opens, and the user confirms the question, or presses the dialog's "Start a chat", the SDK's `create_dm` (`createRoom` with `is_direct`, encrypted, inviting the user, and the `m.direct` account data). Part of row 1, listed because it creates a lasting record between two users | the account's homeserver, which sends the invite to the user's homeserver over federation when that is another server (inferred) | TCP | To both homeservers: that the account opened a direct room with the user, and when; the user sees the invite. The room outlives the chat on both servers | account slot | account slot | proxy | direct | only when the user confirms the link's or the members view's question, or presses the navigator dialog's "Start a chat" | P |
 | 48 | The user's ffmpeg ([D51, D52](architecture.md#decision-records)): `kyubi-media` runs the program `privacy.attachments.ffmpeg_path` names, or an `ffmpeg` on `PATH` whose full path the user approved once, to convert a HEIC or AVIF attachment to one PNG frame or to copy a video's streams without its metadata. ffmpeg is a network client of its own ("all protocols are allowed by default"), and a crafted file can be probed as a playlist that fetches URLs | none intended; a third party a crafted file names, if the whitelists fail ([Q107](open-questions.md#settled-by-a-test-or-prototype)) | a process outside `kyubi-net`, started with an empty environment (Windows keeps `SystemRoot`), standard error discarded unread, stopped after 60 seconds or 512 MiB of output; HEIC and AVIF from a private temporary file under `-protocol_whitelist file`, `-format_whitelist mov` and `-enable_drefs 0`, video on standard input under `-protocol_whitelist pipe` and `-format_whitelist mov,mp4` | Nothing, if the whitelists hold. If they failed on a crafted file: the real address, and that the file was opened, to whatever host the file names; the file's own URL may carry an identifier its sender chose | never (Q107; the core's `attachment_action` gives no ffmpeg action, and the run refuses one) | never (Q107) | allowed; a request it made would bypass the proxy | allowed | not run: the account actor gives `kyubi-media` no ffmpeg until the re-encode is built (AT-22 and AT-23 change first for [D85](architecture.md#decision-records), the answer to [Q260](open-questions.md#for-the-user)) and [Q300](open-questions.md#for-the-user) is answered. Then only for a HEIC, AVIF, MP4 or `QuickTime` file the user attached, with the strip on | D51, D52; Q107 |
+| 49 | A room or a space created from the navigator's dialog ([D177](architecture.md#decision-records), since 2026-12-21): matrix-sdk 0.20.1's `Client::create_room` (`POST /_matrix/client/v3/createRoom`) with the name the user typed, the `private_chat` preset, visibility `private`, `m.room.encryption` in the initial state unless the user turned it off, and for a space its type and power level 100 to send messages. No invitation, address, topic or room version. Not retried by itself. Part of row 1, listed because it sends new content and creates a lasting record | the account's homeserver; other servers only once someone there is invited | TCP | To the homeserver: that the account created a room or a space, when, and its name, which no room encrypts. Whoever joins later, and their servers, read the name and who created it | account slot | account slot | proxy | direct | only when the user presses the dialog's button | P |
 
 **Row 43's review (2026-12-03).** Reporting sends new content, the
 reason, but only to the account's own homeserver, so D16 asks for its
@@ -2012,7 +2013,7 @@ it.
 | 1 | `kyubi_matrix::account::build_client` and the private `kyubi_matrix::account::build_client_telling` it shares with `login_password`, `kyubi_net::make_http_client`, `kyubi_matrix::account::actor::start`; and `kyubi_matrix::account::removal::sign_out` (since 2026-12-07: the actor's `SignOut` command calls the SDK's logout on the account's own client, which is the matrix-auth `/logout` or, for an OAuth session, token revocation at the account's OAuth issuer, row 1's account-management destination) |
 | 2 | `kyubi_matrix::account::login_password`, `kyubi_matrix::account::build_client` |
 | 3 | `kyubi_matrix::account::build_client` (media travels on the account's client) |
-| 29 | `kyubi_matrix::account::spaces::page` (`/hierarchy`, which the homeserver fetches over federation for a remote space) and `kyubi_matrix::account::spaces::join` (a join over a space child's `via` servers) and `kyubi_matrix::account::spaces::preview` (the room summary of a child the account has not joined, over its `via` servers), and `kyubi_matrix::account::links::join` (since 2026-12-07: a join over the `via` servers a Matrix link names, or of the room an alias resolves to, only after the user confirms the link's question), on the account's own client |
+| 29 | `kyubi_matrix::account::spaces::page` (`/hierarchy`, which the homeserver fetches over federation for a remote space) and `kyubi_matrix::account::spaces::join` (a join over a space child's `via` servers) and `kyubi_matrix::account::spaces::preview` (the room summary of a child the account has not joined, over its `via` servers), and `kyubi_matrix::account::links::join` (since 2026-12-07: a join over the `via` servers a Matrix link names, or of the room an alias resolves to, only after the user confirms the link's question, or presses "Join" for an address in the navigator's dialog, D177), on the account's own client |
 | 6 | `kyubi_net::tor::start` (the supervisor, which spawns `tor/kyubi-tor`; arti makes the connections) |
 | 8 | `kyubi_matrix::account::admit` (the core's revocation answer), `kyubi_net::make_http_client` (platform verifier or bundled roots) |
 | 9 | `kyubi_ui::workspace::link_opener::open_in_browser` (since 2026-12-07: the one call of GPUI's `open_url`, made only when the core's `link_action_for` answers `Confirm` for the panel's policy as it stands when the user confirms the dialog that shows the full link) |
@@ -2024,8 +2025,9 @@ it.
 | 44 | `kyubi_matrix::account::receipts::command` (the `Receipts` of each account, the only automatic caller of the SDK's receipt and typing calls), on the account's own client, under `ReceiptPermit` |
 | 45 | `kyubi_matrix::account::space_edits::edit`, on the account's own client, under `SpaceEditPermit` |
 | 46 | `kyubi_matrix::account::attachments::upload` (the only call of the SDK's upload and attachment methods, under the core's `AttachmentPermit`, with the send-as permit and the processed item), after `kyubi_matrix::account::attachments::prepare` (the processing step, which sends nothing), on the account's own client |
-| 47 | `kyubi_matrix::account::links::start_dm` (the one call of the SDK's `create_dm`, on the account's own client), from `kyubi_matrix::account::links::start_chat` for a link and from `kyubi_matrix::account::members::command` for the members view's question (its start-chat command), each only when the core's `link_opens` answers `Chat`, which it does only for a confirmed question |
+| 47 | `kyubi_matrix::account::links::start_dm` (the one call of the SDK's `create_dm`, on the account's own client), from `kyubi_matrix::account::links::start_chat` for a link or the navigator's dialog and from `kyubi_matrix::account::members::command` for the members view's question (its start-chat command), each only when the core's `link_opens` answers `Chat`, which it does only for a confirmed question or the dialog's button |
 | 48 | `kyubi_media::ffmpeg::run` (since 2026-12-12: the one place kyubi starts ffmpeg, with an empty environment, from the methods `still_to_png` and `remux` of `Ffmpeg`, which refuse a `tor` or `tor-external` account), reached only from `kyubi_media::process::process` where the core's `attachment_action` answers an ffmpeg action. The account actor (`kyubi_matrix::account::attachments::settings`) gives it no ffmpeg yet, so nothing in the running client reaches it |
+| 49 | `kyubi_matrix::account::new_room::create` (the one call of the SDK's `create_room` in the app; `create_dm` is row 47's), from the actor's command to create a room, which only the navigator's dialog sends, on the account's own client |
 | 25 | `kyubi_matrix::account::notify::watch` (the facts of a flagged event, read from local state), `kyubi_ui::notify::init` (the process's identity, activation, and the history cleared on exit) and `kyubi_ui::notify::clear_history` (the Windows toast history); the notifier posts through GPUI's `show_system_notification` |
 
 **Row 6 against the
@@ -3330,11 +3332,27 @@ read by outline without seeing their values.
   path), the event name, the fields of the spans the event is in, and
   the event's own fields. Every string value, in span fields and event
   fields alike, passes through `kyubi-core`'s redactor (below) before
-  the record is serialized, so no unredacted record exists in the ring
-  buffer or on disk. Numbers and booleans pass unchanged. The layer
-  serializes the records itself rather than through tracing-subscriber's
-  `json` feature, which [dependencies.md](dependencies.md) does not
-  enable, because redaction has to happen before serialization.
+  the record is stored or serialized, and the redacted form is what
+  `kyubi logs`, `kyubi-ctl logs`, a snapshot and a log file take.
+  Numbers and booleans pass unchanged. The layer serializes the records
+  itself rather than through tracing-subscriber's `json` feature, which
+  [dependencies.md](dependencies.md) does not enable, because redaction
+  has to happen before serialization.
+- **The values in the clear, for the log view alone**
+  ([D155](architecture.md#decision-records)). Where redaction changes a
+  value, the ring keeps the value as it was given beside the redacted
+  one, in memory that is wiped when the record leaves the ring. The log
+  view draws it, sorts by it and copies it when asked; nothing else
+  reads it, and no unredacted record is written to disk. A value in
+  which the redactor finds a credential (an `Authorization` header's
+  value or an `access_token=`; LR-13 of
+  [verification.md](verification.md#6-log-redactor)) keeps no such form.
+  A clear value is cut at the redactor's length limit. The wiping covers
+  the ring's own copy: the rows on screen, a copy being made and the
+  redactor's input are ordinary memory that is freed and not wiped. So
+  whoever can read the process's memory while kyubi runs finds in it the
+  identifiers of up to 4,096 recent records, as they find the rooms and
+  messages the window shows.
 - **Dropped fields.** Before anything is redacted or stored, the layer
   drops every field named `device_id`, `curve25519_key` or
   `ed25519_key`, from events and spans alike, whatever their target
@@ -3359,9 +3377,9 @@ read by outline without seeing their values.
   layer and the same redactor, but their names are whatever the
   dependency gives them.
 - **Where records go.** By default only into an in-memory ring buffer of
-  a fixed number of records, shown in the log view (outline first,
-  values only of the fields the user names, for that panel; D108).
-  In-memory logs receive the same memory hardening as the rest of kyubi
+  a fixed number of records, shown in the log view (a table of the
+  records in the clear; D155). In-memory logs receive the same memory
+  hardening as the rest of kyubi
   ([D74](architecture.md#decision-records)): process dump and attach
   hardening, locked memory for the redactor's per-run tag key, zeroized
   pre-redaction scratch buffers, and zeroization on ring eviction and
@@ -3617,19 +3635,20 @@ under Xvfb with `xclip` and under a headless sway with `wl-clipboard`
 run), and on macOS with `osascript` and `pbpaste` (ci-macos run
 49159952528).
 
-*Built, 2026-12-18 (D108).* The log viewer copies records as outline
-JSON Lines ([plan](plans/log-viewer.md#copy)). A copy that carries the
-value of any revealed field goes through `kyubi_ui::secret_clipboard`,
-marked whatever `privacy.clipboard.mark_messages` says, and is refused
-where marking is impossible (headless Linux, a Wayland compositor with
-neither data-control protocol), the status line saying so and that
-hiding the values would let the outline be copied; the status line calls
-such a copy "marked sensitive". It is not cleared after
-`secret_clear_secs`: the user copied it to paste it elsewhere. A copy of
-the outline alone, which holds no value at all (the `acct-id` is a value
-there too), is a plain copy. On Windows a marked copy that fails after
-its text was placed empties the clipboard before closing it, so a failed
-copy never leaves the text unmarked.
+*Built, 2026-12-18 (D108), changed 2026-12-21 (D155).* The log viewer
+copies records as JSON Lines, unredacted or redacted
+([ui-and-keyboard.md](ui-and-keyboard.md#logviewer)). The unredacted
+copy goes through `kyubi_ui::secret_clipboard`, marked whatever
+`privacy.clipboard.mark_messages` says, and is refused where marking is
+impossible (headless Linux, a Wayland compositor with neither
+data-control protocol), the status line saying so and that the records
+can be copied redacted; the status line calls such a copy "unredacted,
+marked sensitive". It is not cleared after `secret_clear_secs`: the user
+copied it to paste it elsewhere. The redacted copy, made to be handed
+on, is a plain copy; it still holds `acct-id`s, numbers and whatever
+free text the redactor has no category for. On Windows a marked copy
+that fails after its text was placed empties the clipboard before
+closing it, so a failed copy never leaves the text unmarked.
 
 *Registered, 2026-12-12 (M6).* Both settings are in `kyubi-settings`
 (`groups.rs`, group `privacy.clipboard`).
@@ -3718,7 +3737,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `notifications.images` | `false` | room | replace\* | P |
 | `privacy.at_rest.key_storage` | `keyring`, with automatic passphrase fallback | application | replace | D14 (details P) |
 | `privacy.logs.to_file` | `false`; when `true`, encrypted redacted JSON Lines files under `<cache>/logs/` | application | replace | D22 (P), D74 |
-| Fixed: log redaction | Always on. Every string value passes the verified redactor before a record is stored, so the former `privacy.logs.redact` switch is dropped; `kyubi logs` shows names and types, and values only by name with permission | n/a | n/a | D22 (P) |
+| Fixed: log redaction | Always on. Every string value passes the verified redactor before a record is stored; the value in the clear is kept beside it in memory for the log view alone (D155), and the former `privacy.logs.redact` switch is dropped; `kyubi logs` shows names and types, and values only by name with permission | n/a | n/a | D22 (P) |
 | `privacy.screen_capture.exclude` | `true` on Windows, `false` elsewhere; `true` in the built-in "private" profile | profile | replace | D42 |
 | `privacy.clipboard.mark_messages` | `false`; secrets are always marked | room | replace\* | P |
 | `privacy.clipboard.secret_clear_secs` | `45` | profile | replace | P |
@@ -3850,6 +3869,7 @@ a guarantee above.
 - [ ] Give every log event a written-out `name:` constant and add it to
       the pinned list (D22). Never put data in an event or field name,
       and never add a way to write a record before the redactor runs.
+      Only the log view reads a value's clear form (D155).
 - [ ] Do not turn on reqwest's `cookies` or `hickory-dns` features in
       the main workspace.
 - [ ] Calls must not activate for Tor accounts. WebRTC does not use the

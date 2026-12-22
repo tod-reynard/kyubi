@@ -9,9 +9,10 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Div, Focusable as _, FontWeight, Hsla, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledText, Window, div, px, transparent_black, uniform_list,
+    AnyElement, App, AppContext as _, Context, Div, Focusable as _, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledText, Window, div, px, transparent_black,
+    uniform_list,
 };
 use gpui_base::input::Input;
 use gpui_component::tooltip::Tooltip;
@@ -20,12 +21,17 @@ use kyubi_core::notify::badge_total;
 use kyubi_core::room_tree::{self, Presence};
 use kyubi_matrix::account::actor::{AccountState, Tab};
 use kyubi_matrix::account::rows::RoomKey;
+use kyubi_settings::groups::RoomRows;
 
 use super::add_account::actions as add_account;
+use super::context_menu::HasMenu as _;
+use super::context_menu::actions::Subject;
+use super::create_join::actions as create_join;
 use super::id_draw;
 use super::identity::Element;
+use super::key_tip::Words;
 use super::navigator::NavRow;
-use super::{PanelKind, Workspace, labels, notifier};
+use super::{PanelKind, Workspace, labels, nav_style, notifier};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, navigator};
 use crate::actions;
@@ -36,6 +42,11 @@ use crate::views::ViewKind;
 
 /// The height of a row of the tree, in design pixels.
 const ROW: f32 = 27.;
+/// The height of a row that shows the room's latest message (D175).
+const PREVIEW_ROW: f32 = 46.;
+/// The size of a row's avatar, and of one beside two lines.
+const AVATAR: f32 = 19.;
+const PREVIEW_AVATAR: f32 = 32.;
 /// How far a subspace's children stand in from it.
 const INDENT: f32 = 14.;
 /// The width of the chevron column every row of the tree has, empty for a
@@ -51,7 +62,31 @@ pub(super) fn tip(
     text: impl Into<SharedString>,
 ) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
     let text = text.into();
-    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+    move |window, cx| {
+        let tip = Tooltip::new(text.clone()).build(window, cx);
+        cx.new(|_| Tip(tip)).into()
+    }
+}
+
+/// A tooltip, which draws nothing while a context menu is open: GPUI shows
+/// the one that waited when the button was pressed, over the menu, though
+/// the menu covers what it is of.
+pub(super) struct Tip(pub(super) gpui::AnyView);
+
+impl gpui::Render for Tip {
+    fn render(&mut self, window: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+        let menu = window
+            .context_stack()
+            .iter()
+            .any(|context| context.contains(super::context_menu::CONTEXT));
+        if menu {
+            return gpui::Empty.into_any_element();
+        }
+        div()
+            .debug_selector(|| "tip".to_owned())
+            .child(self.0.clone())
+            .into_any_element()
+    }
 }
 
 /// Where each of `ids` stands in `text`, in order and without overlaps:
@@ -100,7 +135,9 @@ pub(super) fn drawn_tip(
 ) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
     move |window, cx| {
         let drawn = drawn.clone();
-        Tooltip::element(move |_, _| id_draw::styled(drawn.clone(), &[])).build(window, cx)
+        let tip =
+            Tooltip::element(move |_, _| id_draw::styled(drawn.clone(), &[])).build(window, cx);
+        cx.new(|_| Tip(tip)).into()
     }
 }
 
@@ -156,11 +193,15 @@ impl Workspace {
                             .min_w_0()
                             .min_h_0()
                             .bg(t.surface)
-                            .child(self.render_tree_head(p))
-                            .children(self.render_verify_banner(p))
-                            .children(self.render_nav_filter(p, cx))
-                            .child(self.render_tree(p, &label, cx))
-                            .children(self.render_on_screen(p))
+                            .map(|d| match self.render_create_join(p, cx) {
+                                Some(dialog) => d.child(dialog),
+                                None => d
+                                    .child(self.render_tree_head(p))
+                                    .children(self.render_verify_banner(p))
+                                    .children(self.render_nav_filter(p, cx))
+                                    .child(self.render_tree(p, &label, cx))
+                                    .children(self.render_on_screen(p)),
+                            })
                             .children(self.render_navigator_report(p)),
                     ),
             )
@@ -184,10 +225,10 @@ impl Workspace {
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(5.))
-            .px(px(7.))
-            .pt(px(6.))
-            .pb(px(7.))
+            .gap(scaled(5.))
+            .px(scaled(7.))
+            .pt(scaled(6.))
+            .pb(scaled(7.))
             .bg(t.background)
             .border_b_1()
             .border_color(t.divider)
@@ -199,7 +240,7 @@ impl Workspace {
                     .flex()
                     .flex_row()
                     .flex_wrap()
-                    .gap(px(6.))
+                    .gap(scaled(6.))
                     .children(chips),
             )
             .child(self.icon_button(
@@ -247,6 +288,11 @@ impl Workspace {
             accounts::state_name(a.state)
         );
         let browse = navigator::BrowseAccount { account: i + 1 };
+        let tip = self.key_tip(
+            Words::naming(&said, a.drawn_id().as_slice()),
+            Some(p),
+            Box::new(browse.clone()),
+        );
         // The chosen account has no ring: its indicator and its tile mark it
         // (D127). An account that is not syncing has a dashed edge, a layer
         // of its own: GPUI draws an element's border over its children, and
@@ -255,24 +301,24 @@ impl Workspace {
             .absolute()
             .inset_0()
             .rounded(RADIUS_ACCOUNT)
-            .border(px(1.5))
+            .border(scaled(1.5))
             .border_color(t.border)
             .border_dashed()
             .debug_selector(|| format!("rail-{p}-{}-edge", i + 1));
         let underline = div()
             .absolute()
-            .bottom(px(-7.5))
-            .left(px(6.5))
-            .right(px(6.5))
-            .h(px(2.5))
-            .rounded(px(2.))
+            .bottom(scaled(-7.5))
+            .left(scaled(6.5))
+            .right(scaled(6.5))
+            .h(scaled(2.5))
+            .rounded(scaled(2.))
             .bg(indicator)
             .debug_selector(|| format!("rail-{p}-{}-indicator", i + 1));
         let shield = div()
             .absolute()
-            .bottom(px(-2.5))
-            .right(px(-2.5))
-            .p(px(1.))
+            .bottom(scaled(-2.5))
+            .right(scaled(-2.5))
+            .p(scaled(1.))
             .rounded_full()
             .bg(t.background)
             .child(icon(Icon::ShieldWarning, 11.).text_color(t.warning));
@@ -293,11 +339,12 @@ impl Workspace {
                 format!("kyubi.panel.navigator.{p}.account.{}", i + 1),
                 a11y::click_handler(None, Box::new(browse)),
             )
-            .tooltip(id_tip(said, a.drawn_id().as_slice()))
+            .menu_of(Subject::Account { account: i + 1 })
+            .tooltip(tip)
             .cursor_pointer()
             .relative()
             .flex_none()
-            .p(px(3.5))
+            .p(scaled(3.5))
             .rounded(RADIUS_ACCOUNT)
             .debug_selector(|| format!("rail-{p}-{}", i + 1))
             .when(selected, |d| d.bg(t.surface_raised))
@@ -324,7 +371,7 @@ impl Workspace {
     /// mark, since GPUI lets an element's fill show faintly around its own
     /// border.
     fn mark_edge(colour: Hsla) -> Div {
-        div().absolute().p(px(1.5)).rounded_full().bg(colour)
+        div().absolute().p(scaled(1.5)).rounded_full().bg(colour)
     }
 
     /// The dot on the account at `place` (from 1) of navigator `p` with an
@@ -339,12 +386,12 @@ impl Workspace {
         };
         Some(
             Self::mark_edge(edge)
-                .top(px(-1.5))
-                .left(px(-1.5))
+                .top(scaled(-1.5))
+                .left(scaled(-1.5))
                 .debug_selector(|| format!("rail-{p}-{place}-presence-edge"))
                 .child(
                     div()
-                        .size(px(5.))
+                        .size(scaled(5.))
                         .rounded_full()
                         .bg(fill)
                         .debug_selector(|| format!("rail-{p}-{place}-presence")),
@@ -356,13 +403,13 @@ impl Workspace {
     fn corner_badge(&self, count: u64) -> Div {
         let t = &self.tokens;
         Self::mark_edge(t.background)
-            .top(px(-3.5))
-            .right(px(-4.5))
+            .top(scaled(-3.5))
+            .right(scaled(-4.5))
             .child(
                 div()
-                    .min_w(px(12.))
-                    .h(px(12.))
-                    .px(px(3.))
+                    .min_w(scaled(12.))
+                    .h(scaled(12.))
+                    .px(scaled(3.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -390,13 +437,13 @@ impl Workspace {
         };
         div()
             .flex_none()
-            .min_w(px(18.))
-            .h(px(16.))
-            .px(px(4.))
+            .min_w(scaled(18.))
+            .h(scaled(16.))
+            .px(scaled(4.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(4.))
+            .rounded(scaled(4.))
             .bg(back)
             .text_color(ink)
             .font_family(MONO)
@@ -409,7 +456,7 @@ impl Workspace {
         let t = &self.tokens;
         div()
             .flex_none()
-            .size(px(7.))
+            .size(scaled(7.))
             .rounded_full()
             .bg(if mentions {
                 t.highlight_badge
@@ -419,23 +466,26 @@ impl Workspace {
     }
 
     /// The browsed account's spaces down the side: first the rooms outside
-    /// any space, then each top-level space's avatar. A dot says a room in
+    /// any space, then the direct messages, then each top-level space's avatar. A dot says a room in
     /// the space is unread, in the accent where one mentions the account.
     fn render_space_rail(&self, p: u64, label: &str) -> AnyElement {
         let t = &self.tokens;
         let account = self.nav.account;
-        let home = div()
-            .size(scaled(26.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                icon(Icon::Home, 16.).text_color(if self.nav.tab == Tab::Outside {
+        let pinned = [(Tab::Outside, Icon::Home), (Tab::Direct, Icon::Chat)].map(|(tab, which)| {
+            let face = div()
+                .size(scaled(26.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon(which, 16.).text_color(if self.nav.tab == tab {
                     t.text
                 } else {
                     t.text_muted
-                }),
-            );
+                }));
+            let title = super::navigator::pinned_title(tab).unwrap_or_default();
+            let mark = self.pinned_mark(account, tab);
+            self.render_space_tab(p, (tab, None), title, face, mark)
+        });
         let spaces: Vec<AnyElement> = self.accounts.get(account).map_or_else(Vec::new, |m| {
             m.strip
                 .iter()
@@ -463,34 +513,45 @@ impl Workspace {
             .role(Role::TabList)
             .aria_label(format!("Spaces of {label}"))
             .flex_none()
-            .w(px(RAIL))
+            .w(scaled(RAIL))
             .h_full()
             .flex()
             .flex_col()
-            .py(px(6.))
-            .gap(px(2.))
+            .py(scaled(6.))
+            .gap(scaled(2.))
             .bg(t.background)
             .border_r_1()
             .border_color(t.divider)
             .overflow_y_scroll()
-            .child(self.render_space_tab(
-                p,
-                (Tab::Outside, None),
-                "Rooms outside spaces",
-                home,
-                (false, false),
-            ))
+            .children(pinned)
             .when(divided, |d| {
                 d.child(
                     div()
                         .flex_none()
-                        .mx(px(12.))
-                        .my(px(4.))
+                        .mx(scaled(12.))
+                        .my(scaled(4.))
                         .h(px(1.))
                         .bg(t.divider),
                 )
             })
             .children(spaces)
+            .when(self.browsed().is_some(), |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .pt(scaled(4.))
+                        .flex()
+                        .justify_center()
+                        .child(self.icon_button(
+                            format!("kyubi.panel.navigator.{p}.create_join.open"),
+                            Icon::Plus,
+                            "Create or join a room or a space",
+                            self.creating(),
+                            None,
+                            Box::new(create_join::OpenCreateJoin),
+                        )),
+                )
+            })
             .into_any_element()
     }
 
@@ -510,18 +571,36 @@ impl Workspace {
         let indicator = seed
             .and_then(|seed| self.identity(Element::SpaceRailIndicator, seed))
             .unwrap_or(t.link);
-        let key = match tab {
-            Tab::Outside => "outside".to_owned(),
-            Tab::Space(k) => k.0.to_string(),
-        };
+        let key = super::navigator::tab_key(tab);
         let show = navigator::ShowTab { tab: key.clone() };
+        let spaces: Vec<Tab> = self.nav_spaces().collect();
+        let place = spaces.iter().position(|space| *space == tab);
+        let last = place.is_some_and(|at| at + 1 == spaces.len());
+        let tip = self.key_tip_for(Words::say(name.to_owned()), Some(p), {
+            let show = show.clone();
+            move |_| {
+                let mut acts: Vec<Box<dyn gpui::Action>> = vec![Box::new(show.clone())];
+                match (tab, place) {
+                    (Tab::Outside, _) => acts.push(Box::new(navigator::ShowOutside)),
+                    (Tab::Direct, _) => acts.push(Box::new(navigator::ShowDirect)),
+                    (Tab::Space(_), Some(at)) => {
+                        acts.push(Box::new(navigator::ShowNthSpace { space: at + 1 }));
+                    }
+                    (Tab::Space(_), None) => {}
+                }
+                if last {
+                    acts.push(Box::new(navigator::ShowLastSpace));
+                }
+                acts
+            }
+        });
         let bar = div()
             .absolute()
             .left_0()
-            .top(px(8.))
-            .bottom(px(8.))
-            .w(px(3.))
-            .rounded_r(px(2.))
+            .top(scaled(8.))
+            .bottom(scaled(8.))
+            .w(scaled(3.))
+            .rounded_r(scaled(2.))
             .bg(indicator)
             .debug_selector(|| format!("navtab-{p}-{key}-indicator"));
         div()
@@ -537,18 +616,22 @@ impl Workspace {
                 format!("kyubi.panel.navigator.{p}.tab.{key}"),
                 a11y::click_handler(None, Box::new(show)),
             )
-            .tooltip(tip(name.to_owned()))
+            .menu_of(Subject::Space {
+                account: self.nav.account + 1,
+                tab: key.clone(),
+            })
+            .tooltip(tip)
             .cursor_pointer()
             .relative()
             .flex_none()
             .w_full()
-            .h(px(36.))
+            .h(scaled(36.))
             .flex()
             .items_center()
             .justify_center()
             .child(
                 div()
-                    .p(px(2.))
+                    .p(scaled(2.))
                     .rounded(RADIUS_ACCOUNT)
                     .when(selected, |d| d.bg(t.selection))
                     .when(!selected, |d| d.hover(|d| d.bg(t.hover)))
@@ -562,8 +645,8 @@ impl Workspace {
                 let out = if mark.1 { 1. } else { 0. };
                 d.child(
                     Self::mark_edge(t.background)
-                        .top(px(2. - out))
-                        .right(px(5. - out))
+                        .top(scaled(2. - out))
+                        .right(scaled(5. - out))
                         .child(
                             self.space_dot(seed, mark.1)
                                 .debug_selector(|| format!("navtab-{p}-{key}-unread")),
@@ -586,7 +669,11 @@ impl Workspace {
             let own = seed.and_then(|seed| self.identity(Element::SpaceRailUnread, seed));
             (7., own.unwrap_or(t.text_muted))
         };
-        div().flex_none().size(px(size)).rounded_full().bg(colour)
+        div()
+            .flex_none()
+            .size(scaled(size))
+            .rounded_full()
+            .bg(colour)
     }
 
     /// The tree's head: the chosen space, with its avatar, and the account
@@ -597,11 +684,12 @@ impl Workspace {
         let t = &self.tokens;
         let model = self.browsed();
         let chosen = match self.nav.tab {
-            Tab::Outside => None,
+            Tab::Outside | Tab::Direct => None,
             Tab::Space(k) => model.and_then(|m| m.strip.iter().find(|s| s.space == k)),
         };
         let space = match self.nav.tab {
             Tab::Outside => "Rooms".to_owned(),
+            Tab::Direct => "Direct messages".to_owned(),
             Tab::Space(_) => chosen.map_or_else(String::new, |s| s.name.clone()),
         };
         let space_colour =
@@ -617,6 +705,9 @@ impl Workspace {
             )
             .debug_selector(|| format!("navigator-{p}-head-avatar"))
         });
+        // Beside the list's two buttons the name of the tab needs the room
+        // more than the account's, which the marker above says too.
+        let aside_width = if chosen.is_some() { 72. } else { 110. };
         let aside = model.map(|model| {
             let state = accounts::state_name(model.state);
             let syncing = model.state == AccountState::Syncing;
@@ -630,7 +721,8 @@ impl Workspace {
                 .role(Role::Status)
                 .aria_label(format!("{}: {state}", model.label))
                 .accessibility_id(format!("kyubi.panel.navigator.{p}.sync"))
-                .max_w(px(110.))
+                .ml_auto()
+                .max_w(scaled(aside_width))
                 .truncate()
                 .text_size(scaled(11.5))
                 .text_color(if syncing { t.text_muted } else { t.warning })
@@ -638,27 +730,62 @@ impl Workspace {
         });
         div()
             .flex_none()
-            .h(px(34.))
-            .px(px(11.))
+            .h(scaled(34.))
+            .px(scaled(11.))
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(8.))
+            .gap(scaled(8.))
             .border_b_1()
             .border_color(t.divider)
             .children(avatar)
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
+                    .map(|name| match chosen {
+                        Some(_) => name.flex_1().min_w_0().truncate(),
+                        None => name.flex_none(),
+                    })
                     .text_size(scaled(13.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .when_some(space_colour, gpui::Styled::text_color)
                     .child(space),
             )
             .children(aside)
+            .children(self.render_list_buttons(p))
             .into_any_element()
+    }
+
+    /// The buttons that change the order of the list and what its rows show
+    /// (D175), once there is an account to list the rooms of.
+    fn render_list_buttons(&self, p: u64) -> Option<Div> {
+        let style = &self.browsed()?.navigator;
+        let rows = match style.rows {
+            RoomRows::Compact => Icon::RowsCompact,
+            RoomRows::Preview => Icon::RowsPreview,
+        };
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .flex_row()
+                .mr(scaled(-5.))
+                .child(self.icon_button(
+                    format!("kyubi.panel.navigator.{p}.sort"),
+                    Icon::Sort,
+                    nav_style::sort_label(style.sort),
+                    false,
+                    None,
+                    Box::new(navigator::NextSort),
+                ))
+                .child(self.icon_button(
+                    format!("kyubi.panel.navigator.{p}.rows"),
+                    rows,
+                    nav_style::rows_label(style.rows),
+                    false,
+                    None,
+                    Box::new(navigator::ToggleRows),
+                )),
+        )
     }
 
     /// The filter field, with the key that reaches it.
@@ -675,15 +802,15 @@ impl Workspace {
                     focus,
                 ))
                 .flex_none()
-                .mx(px(8.))
-                .mt(px(8.))
-                .mb(px(4.))
+                .mx(scaled(8.))
+                .mt(scaled(8.))
+                .mb(scaled(4.))
                 .h(scaled(27.))
-                .px(px(7.))
+                .px(scaled(7.))
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(6.))
+                .gap(scaled(6.))
                 .rounded(RADIUS_CONTROL)
                 .border_1()
                 .border_color(t.divider)
@@ -735,12 +862,12 @@ impl Workspace {
             (false, false) => "No rooms here",
         };
         let empty = div()
-            .px(px(12.))
-            .py(px(10.))
+            .px(scaled(12.))
+            .py(scaled(10.))
             .flex()
             .flex_col()
             .items_start()
-            .gap(px(10.))
+            .gap(scaled(10.))
             .text_size(scaled(12.))
             .text_color(self.tokens.text_muted)
             .child(said)
@@ -761,7 +888,7 @@ impl Workspace {
             .flex_col()
             .flex_1()
             .min_h_0()
-            .py(px(3.))
+            .py(scaled(3.))
             .map(|d| {
                 if count == 0 {
                     d.child(empty)
@@ -811,15 +938,22 @@ impl Workspace {
             (Element::RoomListAvatar, Element::RoomListName)
         };
         let named = room.and(self.identity(as_name, face.seed));
+        let preview = self.nav_style().rows == RoomRows::Preview;
+        let (height, size) = if preview {
+            (PREVIEW_ROW, PREVIEW_AVATAR)
+        } else {
+            (ROW, AVATAR)
+        };
+        let latest = self.nav_latest(row.room);
         let avatar = self
-            .room_avatar(account, row.room, face, &row.name, 19., as_avatar)
+            .room_avatar(account, row.room, face, &row.name, size, as_avatar)
             .flex_none()
             .debug_selector(|| format!("navigator-{p}-avatar-{place}"));
         // Every row has the column, a room's empty, so a subspace's avatar
         // stands where a room's of its depth does (Q345, D105).
         let fold = div()
             .flex_none()
-            .w(px(CHEVRON))
+            .w(scaled(CHEVRON))
             .flex()
             .justify_center()
             .when(space, |d| {
@@ -852,13 +986,24 @@ impl Workspace {
             }))
             .when(bright || space, |d| d.font_weight(FontWeight::SEMIBOLD))
             .child(row.name.clone());
+        // Under the name, what was written last (D175). A row without a
+        // message keeps the name in its middle.
+        let under_name = latest.clone().filter(|line| !line.is_empty()).map(|line| {
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(scaled(11.5))
+                .text_color(t.text_muted)
+                .debug_selector(|| format!("navigator-{p}-latest-{place}"))
+                .child(line)
+        });
         let edge = div()
             .absolute()
-            .left(px(-1.))
-            .top(px(4.))
-            .bottom(px(4.))
-            .w(px(2.5))
-            .rounded(px(2.))
+            .left(scaled(-1.))
+            .top(scaled(4.))
+            .bottom(scaled(4.))
+            .w(scaled(2.5))
+            .rounded(scaled(2.))
             .bg(room
                 .and(self.identity(Element::RoomListIndicator, face.seed))
                 .unwrap_or(t.link))
@@ -867,6 +1012,10 @@ impl Workspace {
             .id(SharedString::from(format!("entry-{p}-{place}")))
             .role(Role::ListBoxOption)
             .aria_label(labels::entry_label(&row.name, badge, label))
+            .when_some(
+                latest.clone(),
+                gpui::StatefulInteractiveElement::aria_description,
+            )
             .aria_selected(selected)
             .aria_position_in_set(i + 1)
             .aria_size_of_set(count)
@@ -903,6 +1052,7 @@ impl Workspace {
                     })
                 }
             })
+            .menu_of(Subject::Room { entry: k, under })
             // Focus stays on the panel while j and k move the selection, so
             // the selected entry is the active descendant a screen reader
             // announces.
@@ -915,11 +1065,11 @@ impl Workspace {
             .flex_1()
             .min_w_0()
             .h_full()
-            .px(px(6.))
+            .px(scaled(6.))
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(7.))
+            .gap(scaled(7.))
             .rounded(RADIUS_CONTROL)
             .border_1()
             .border_color(if selected && focused {
@@ -934,8 +1084,26 @@ impl Workspace {
             })
             .child(fold)
             .child(avatar)
-            .child(name)
-            .children(unencrypted)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .gap(scaled(1.))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(scaled(7.))
+                            .child(name)
+                            .children(unencrypted),
+                    )
+                    .children(under_name),
+            )
             .when(hidden.0 || hidden.1, |d| d.child(self.unread_dot(hidden.1)))
             .when(badge.unread && !space, |d| {
                 d.child(self.count_pill(badge.count, badge.mentions > 0))
@@ -953,7 +1121,7 @@ impl Workspace {
         let guides = (0..row.depth).map(|_| {
             div()
                 .flex_none()
-                .w(px(INDENT))
+                .w(scaled(INDENT))
                 .h_full()
                 .flex()
                 .justify_center()
@@ -961,8 +1129,8 @@ impl Workspace {
         });
         div()
             .w_full()
-            .h(scaled(ROW))
-            .px(px(5.))
+            .h(scaled(height))
+            .px(scaled(5.))
             .flex()
             .flex_row()
             .children(guides)
@@ -994,19 +1162,19 @@ impl Workspace {
                 .role(Role::Group)
                 .aria_label("On screen")
                 .flex_none()
-                .max_h(px(190.))
+                .max_h(scaled(190.))
                 .overflow_y_scroll()
-                .px(px(5.))
-                .pt(px(6.))
-                .pb(px(8.))
+                .px(scaled(5.))
+                .pt(scaled(6.))
+                .pb(scaled(8.))
                 .flex()
                 .flex_col()
                 .border_t_1()
                 .border_color(t.divider)
                 .child(
                     div()
-                        .px(px(7.))
-                        .pb(px(3.))
+                        .px(scaled(7.))
+                        .pb(scaled(3.))
                         .text_size(scaled(11.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(t.text_muted)
@@ -1035,14 +1203,15 @@ impl Workspace {
                 format!("kyubi.panel.navigator.{p}.shown.{raw}"),
                 a11y::click_handler(None, Box::new(actions::ActivatePanel { panel: raw })),
             )
+            .menu_of(Subject::Panel { panel: raw })
             .cursor_pointer()
             .flex_none()
             .h(scaled(25.))
-            .px(px(7.))
+            .px(scaled(7.))
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(7.))
+            .gap(scaled(7.))
             .rounded(RADIUS_CONTROL)
             .when(focused, |d| d.bg(t.selection))
             .when(!focused, |d| d.hover(|d| d.bg(t.hover)))
