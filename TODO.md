@@ -1584,6 +1584,25 @@ What M6 built is under Done. What is left of the rules in
       the row head's text geometry tests draw panels down to the
       narrowest a split allows and no two texts overlap.
 
+- [ ] Every drawn element follows the zoom (B123, family X of
+      [bug-ledger.md](docs/bug-ledger.md)). The zoom's tests measure
+      parts chosen by hand, and a widget of gpui-component's with a size
+      in pixels went unseen. Outcome: a test that draws the workspace at
+      two zooms, in windows with the same ratio, and finds each element
+      that kept its size, one-pixel lines aside. Done when it runs over
+      the fixture workspace's panels and fails on the window buttons as
+      they were before B123.
+
+- [ ] Named actions for the window's own buttons
+      ([D25](docs/architecture.md#decision-records)). Minimize and
+      maximize or restore have no action, so no key of kyubi's, palette
+      entry or `kyubi-ctl do` reaches them, and on Windows no hint does:
+      the system carries out their presses, and GPUI's
+      `Window::zoom_window` there maximizes and never restores
+      (gpui_platform_windows 0.3.0). The system's own keys work. Done
+      when both are actions that work on Windows and Linux, bound and in
+      the palette.
+
 - [ ] Layout contracts that a wrong body meets, for the verus-specifier
   ([audit batch L1](docs/audits/2026-12-16-core-specs/L1.md), L1-1 to
   L1-12, and [L2](docs/audits/2026-12-16-core-specs/L2.md), L2-1 to
