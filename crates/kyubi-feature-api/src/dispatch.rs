@@ -171,7 +171,9 @@ impl Modules {
 
     /// What draws `row` in a context with these resolutions: `None` when
     /// the core timeline draws it, else the renderer the core chose or the
-    /// fallback's row.
+    /// fallback's row. A row the key pool shows is the fallback's whatever
+    /// module holds its key: a module acts on an event through the account's
+    /// own client, which could not decrypt this one.
     pub fn choose(
         &self,
         row: &TimelineRow,
@@ -180,7 +182,11 @@ impl Modules {
     ) -> Option<Choice<'_>> {
         let (shape, content_kind, event_type, msgtype) = shape(&row.content)?;
         let key = renderer_key(shape, content_kind, event_type, msgtype);
-        let (holder, found) = self.holder(key, resolutions);
+        let (holder, found) = if row.pool.is_some() {
+            (Holder::None, None)
+        } else {
+            self.holder(key, resolutions)
+        };
         Some(match (render_with(holder, false), found) {
             (Rendering::Renderer, Some((entry, Some(resolution)))) => {
                 Choice::Renderer { entry, resolution }

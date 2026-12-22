@@ -1928,6 +1928,7 @@ mod row_notes;
 /// The people who have read up to a row, under its time (D185), and those
 /// who type, above the composer (D186) (`view_tests/readers.rs`).
 mod readers;
+mod require_tor;
 
 /// The rows on screen as the timeline's list drew them, and when the
 /// panels step the paging watch (`view_tests/paging.rs`).

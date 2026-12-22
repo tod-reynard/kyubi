@@ -5554,7 +5554,10 @@ account's actor now makes that one call, which covers both, at times
   if the account is `Syncing` or `Error` then. `Error` counts because
   the server still accepts the account's token and may take sends while
   its sync fails. In any other state nothing is sent, and the next step
-  into `Syncing` covers it.
+  into `Syncing` covers it. A step into `Error` itself asks for nothing,
+  so a message whose timer ended while the account was offline waits for
+  the step into `Syncing` even where the account turns from `Offline` to
+  `Error`. That is accepted: `Error` says that the server answers badly.
 - **One timer at a time.** One outage makes every room with a waiting
   message report its own error. An error heard while a timer runs
   changes neither the timer nor the count, since that timer's end tries

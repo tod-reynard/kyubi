@@ -215,6 +215,9 @@ pub const ACCOUNT_LINK_REFUSED: &str = "account.link_refused";
 /// A Matrix link names a room the account has not joined, or a user it has
 /// no direct room with: the UI asks the user; `ask` is `join` or `chat`.
 pub const ACCOUNT_LINK_ASKED: &str = "account.link_asked";
+/// A joined room claims a link's alias, so the homeserver was asked which
+/// room the alias names; `ok` whether it answered.
+pub const ACCOUNT_LINK_ALIAS_RESOLVED: &str = "account.link_alias_resolved";
 /// The user confirmed a link's join; `ok` whether the homeserver let the
 /// account join.
 pub const ACCOUNT_LINK_JOINED: &str = "account.link_joined";
@@ -666,6 +669,11 @@ pub const EVENTS: &[EventDecl] = &[
         name: ACCOUNT_LINK_ASKED,
         level: "info",
         fields: &[("ask", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_LINK_ALIAS_RESOLVED,
+        level: "info",
+        fields: &[("ok", "boolean")],
     },
     EventDecl {
         name: ACCOUNT_LINK_JOINED,

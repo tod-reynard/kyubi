@@ -1063,6 +1063,7 @@ mod facts {
     use kyubi_matrix::account::notify::{
         NotifyFacts, ProfileIds, ThreadsActive, Watch, watch_from,
     };
+    use kyubi_matrix::account::own_users::{OwnUsers, ProfileUsers};
     use kyubi_matrix::account::room_settings::RoomSettingsLookups;
     use kyubi_matrix::account::rows::Keys;
     use kyubi_matrix::storage::AcctId;
@@ -1164,6 +1165,92 @@ mod facts {
         .await
     }
 
+    /// B268: the manager's list of the profile's accounts says whose events
+    /// are the user's own, so an account that has not started yet counts and
+    /// a removed one does not.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_account_that_has_not_started_counts_as_the_users_own() {
+        let server = MatrixMockServer::new().await;
+        let ids = ProfileIds::default();
+        let own_users = OwnUsers::new();
+        let (waiting, removed) = (AcctId::new_random(), AcctId::new_random());
+        own_users.record(waiting, "p", user_id!("@carol:hs.test"));
+        own_users.record(removed, "p", user_id!("@gone:hs.test"));
+        own_users.forget(removed);
+        ids.add_own(user_id!("@gone:hs.test"));
+        let (client, mut rx) = account_with(
+            &server,
+            &ids,
+            None,
+            synced(),
+            Some(0),
+            ThreadsActive::default(),
+            Some(own_users.profile("p")),
+        )
+        .await;
+        server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(room())
+                    .add_state_event(member(OWN, "Me"))
+                    .add_timeline_event(message("$m1:hs.test", SENDER, "from my phone")),
+            )
+            .await;
+        let facts = next(&mut rx).await.expect("reported");
+        assert_eq!(facts.own, [facts.sender], "the sender is the user's own");
+    }
+
+    /// B267: a sticker, a poll's start and an event that does not decrypt
+    /// are put to the thread rules when they reply in a thread, as a message
+    /// is.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_thread_reply_of_any_type_is_put_to_the_thread_rules() {
+        let relation = json!({
+            "rel_type": "m.thread",
+            "event_id": "$root:hs.test",
+        });
+        let sticker = json!({
+            "body": "a fox",
+            "url": "mxc://hs.test/fox",
+            "info": {},
+            "m.relates_to": relation,
+        });
+        let encrypted = json!({
+            "algorithm": "m.megolm.v1.aes-sha2",
+            "ciphertext": "AwgAEnACgAkLmt6qF84IK++J7UDH2Za1YVchHyprqTqsg2yyOwAtHaZTwyNg37afzg8f3r9IsN9r4RNFg7MaZencUJe4qvELiDiopUjy5wYVDAtqdBzer5bWRD9ldxp1FLgbQvBcjkkywYjCsmsq6+hArELd9oAQZnGKn/qLsK+5uNX3PaWzDRC9wZPQvWYYPCTov3jCwXKTPsLKIiTrcCXDqMvnn8m+T3zF/I2zqxg158tnUwWWIw51UO",
+            "device_id": "DEVICE",
+            "sender_key": "DeHIg4gwhClxzFYcmNntPNF9YtsdZbmMy8+3kzCMXHA",
+            "session_id": "gM8i47Xhu0q52xLfgUXzanCMpLinoyVyH7R58cBuVBU",
+            "m.relates_to": relation,
+        });
+        for (kind, content) in [("m.sticker", sticker), ("m.room.encrypted", encrypted)] {
+            let server = MatrixMockServer::new().await;
+            let ids = ProfileIds::default();
+            let threads = ThreadsActive::default();
+            threads.set(true);
+            let (client, mut rx) =
+                account_from(&server, &ids, None, synced(), Some(0), threads).await;
+            let reply: Raw<AnySyncTimelineEvent> = serde_json::from_value(json!({
+                "type": kind,
+                "event_id": "$reply:hs.test",
+                "sender": SENDER,
+                "origin_server_ts": 1_000,
+                "content": content,
+            }))
+            .expect("a raw event");
+            server
+                .sync_room(
+                    &client,
+                    JoinedRoomBuilder::new(room())
+                        .add_state_event(member(OWN, "Me"))
+                        .add_timeline_event(reply),
+                )
+                .await;
+            let facts = next(&mut rx).await.expect("the reply is reported");
+            assert!(facts.thread.is_some(), "{kind} in a thread");
+        }
+    }
+
     /// [`account`], for a session that started at `started`, with the
     /// threads module's answers in `threads`.
     async fn account_from(
@@ -1174,6 +1261,19 @@ mod facts {
         started: Option<u64>,
         threads: ThreadsActive,
     ) -> (Client, mpsc::UnboundedReceiver<AccountEvent>) {
+        account_with(server, ids, route, states, started, threads, None).await
+    }
+
+    /// [`account_from`], with the manager's list of the profile's accounts.
+    async fn account_with(
+        server: &MatrixMockServer,
+        ids: &ProfileIds,
+        route: Option<RoomSettingsLookups>,
+        states: impl Stream<Item = ListState> + Send + 'static,
+        started: Option<u64>,
+        threads: ThreadsActive,
+        own_users: Option<ProfileUsers>,
+    ) -> (Client, mpsc::UnboundedReceiver<AccountEvent>) {
         let client = server.client_builder().build().await;
         let (events, rx) = mpsc::unbounded_channel();
         let task = watch_from(
@@ -1182,6 +1282,7 @@ mod facts {
                 client: client.clone(),
                 keys: Keys::default(),
                 ids: ids.clone(),
+                own_users,
                 lookups: route,
                 threads,
                 events,

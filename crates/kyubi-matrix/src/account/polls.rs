@@ -76,10 +76,11 @@ use matrix_sdk::ruma::events::poll::unstable_start::{
     UnstablePollStartContentBlock, UnstablePollStartEventContent,
 };
 use matrix_sdk::ruma::events::relation::RelationType;
+use matrix_sdk::ruma::events::room::power_levels::RoomPowerLevels;
 use matrix_sdk::ruma::events::{AnyMessageLikeEventContent, AnySyncTimelineEvent};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
-    OwnedEventId, OwnedRoomId, OwnedTransactionId, OwnedUserId, RoomId, TransactionId, UInt,
+    OwnedEventId, OwnedRoomId, OwnedTransactionId, OwnedUserId, RoomId, TransactionId, UInt, UserId,
 };
 use matrix_sdk::send_queue::{LocalEcho, LocalEchoContent, RoomSendQueueUpdate};
 use matrix_sdk::{Client, Room};
@@ -561,11 +562,14 @@ pub fn is_poll_start(content: &RowContent) -> bool {
         RowContent::Typed {
             kind: ContentKind::Poll,
         } => true,
-        RowContent::OtherMessageLike { event_type } => {
-            event_type == STABLE_START || event_type == UNSTABLE_START
-        }
+        RowContent::OtherMessageLike { event_type } => is_poll_start_type(event_type),
         _ => false,
     }
+}
+
+/// Whether an event type is a poll's start, under either name.
+pub(crate) fn is_poll_start_type(event_type: &str) -> bool {
+    event_type == STABLE_START || event_type == UNSTABLE_START
 }
 
 /// One related event a poll keeps.
@@ -728,9 +732,11 @@ impl PollWatch {
     /// Fills a converted row's [`TimelineRow::poll`] with what is known of
     /// its poll, in a room where the module is active, and asks for the
     /// poll's back-fill the first time it is seen: its watch begins there
-    /// (PL-20). A local echo has no event ID yet and carries nothing.
+    /// (PL-20). A local echo has no event ID yet and carries nothing, and
+    /// neither does a row the key pool shows: the generic fallback draws it,
+    /// and the account's own client cannot read the poll a vote would answer.
     pub fn attach(&self, room: &RoomId, item: &TimelineItem, row: &mut TimelineRow) {
-        if !is_poll_start(&row.content) {
+        if !is_poll_start(&row.content) || row.pool.is_some() {
             return;
         }
         let Some(event) = item.as_event().and_then(|e| e.event_id()) else {
@@ -1611,17 +1617,31 @@ impl Aggregator {
                 !dropped
             }),
             Request::Live(room, raw) => {
-                let changed = match parse_related(raw.json().get()) {
-                    Some(related) => keep(&mut self.watch.lock(), &room, related, None),
-                    // The power levels decide every end's `can_redact` and
-                    // the account's own.
-                    None => {
-                        raw.get_field::<String>("type").ok().flatten().as_deref()
-                            == Some("m.room.power_levels")
+                let related = parse_related(raw.json().get());
+                // The power levels decide every end's `can_redact` and the
+                // account's own.
+                let levels = related.is_none()
+                    && raw.get_field::<String>("type").ok().flatten().as_deref()
+                        == Some("m.room.power_levels");
+                if related.is_none() && !levels {
+                    return;
+                }
+                // Read before the lock is taken, so that nothing is awaited
+                // between a change and what is published of it.
+                let Some(rights) = Rights::read(&self.client, &room).await else {
+                    return;
+                };
+                let changed = {
+                    let mut store = self.watch.lock();
+                    if let Some(event) = related {
+                        keep_and_publish(&mut store, &self.keys, &rights, &room, event)
+                    } else {
+                        publish(&mut store, &self.keys, &rights, &room);
+                        true
                     }
                 };
                 if changed {
-                    publish(&self.client, &self.keys, &self.watch, &room).await;
+                    let _signalled = self.watch.changes.send(room);
                 }
             }
         }
@@ -1633,7 +1653,17 @@ impl Aggregator {
                 tracing::info!(name: log_events::ACCOUNT_POLL_BACKFILLED, ok, pages);
                 // A fresh seed for this one call (D11, PL-21).
                 let seed = fresh_seed();
-                let taken = take_end(&mut self.watch.lock(), &run, ok, seed.unwrap_or(0));
+                // Read before the lock is taken, as for a live event. A room
+                // the client no longer knows has no row to publish for.
+                let rights = Rights::read(&self.client, &run.room).await;
+                let taken = {
+                    let mut store = self.watch.lock();
+                    let taken = take_end(&mut store, &run, ok, seed.unwrap_or(0));
+                    if let (EndTaken::Taken(_), Some(rights)) = (&taken, &rights) {
+                        publish(&mut store, &self.keys, rights, &run.room);
+                    }
+                    taken
+                };
                 let EndTaken::Taken(wait) = taken else {
                     // The poll's watch was dropped: its report goes with it.
                     return;
@@ -1650,7 +1680,9 @@ impl Aggregator {
                         );
                     }
                 }
-                publish(&self.client, &self.keys, &self.watch, &run.room).await;
+                if rights.is_some() {
+                    let _signalled = self.watch.changes.send(run.room);
+                }
             }
             Outcome::Due {
                 room,
@@ -1792,54 +1824,87 @@ async fn backfill(client: Client, watch: PollWatch, run: Run) -> Outcome {
     Outcome::Ended { run, ok, pages }
 }
 
+/// Who may redact whose events in a room, as its power levels stood when
+/// it was read, and the account's own user.
+struct Rights {
+    own: Option<OwnedUserId>,
+    levels: Option<RoomPowerLevels>,
+}
+
+impl Rights {
+    /// Reads them for `room`. `None` when the client does not know the room.
+    async fn read(client: &Client, room: &RoomId) -> Option<Self> {
+        let room = client.get_room(room)?;
+        Some(Self {
+            own: client.user_id().map(ToOwned::to_owned),
+            levels: room.power_levels().await.ok(),
+        })
+    }
+
+    fn can_redact(&self, user: &UserId) -> bool {
+        self.levels
+            .as_ref()
+            .is_some_and(|levels| levels.user_can_redact_event_of_other(user))
+    }
+}
+
+/// Keeps a related event that came by sync, and publishes the room's polls
+/// again if that changed anything, both under the caller's one lock. The
+/// note an echo drops and the response it brings must change together: a
+/// vote between the two would read neither, and send a ballot without that
+/// answer (bug B262). Whether anything changed.
+fn keep_and_publish(
+    store: &mut Store,
+    keys: &Keys,
+    rights: &Rights,
+    room: &RoomId,
+    event: RelatedEvent,
+) -> bool {
+    let changed = keep(store, room, event, None);
+    if changed {
+        publish(store, keys, rights, room);
+    }
+    changed
+}
+
 /// Converts every watched poll of a room into what its row carries, with
-/// the room's power levels now, and signals the rows to be converted
-/// again.
-async fn publish(client: &Client, keys: &Keys, watch: &PollWatch, room_id: &OwnedRoomId) {
-    let Some(room) = client.get_room(room_id) else {
+/// the room's power levels as `rights` read them. The caller holds the
+/// lock it changed the polls under, and signals the rows to be converted
+/// again once it has let go of it.
+fn publish(store: &mut Store, keys: &Keys, rights: &Rights, room: &RoomId) {
+    let Some(polls) = store.polls.get_mut(room) else {
         return;
     };
-    let levels = room.power_levels().await.ok();
-    let can_redact = |user: &OwnedUserId| {
-        levels
-            .as_ref()
-            .is_some_and(|l| l.user_can_redact_event_of_other(user))
-    };
-    let own = client.user_id().map(ToOwned::to_owned);
-    let own_can_redact = own.as_ref().is_some_and(&can_redact);
-    {
-        let mut store = watch.lock();
-        let Some(polls) = store.polls.get_mut(room_id) else {
-            return;
+    let own_can_redact = rights
+        .own
+        .as_deref()
+        .is_some_and(|own| rights.can_redact(own));
+    for entry in polls.values_mut() {
+        let mut relations = PollRelations {
+            own: rights.own.as_deref().map(|user| keys.user(user)),
+            own_can_redact,
+            complete: matches!(entry.watch.standing(), Backfill::Complete),
+            ..PollRelations::default()
         };
-        for entry in polls.values_mut() {
-            let mut relations = PollRelations {
-                own: own.as_deref().map(|u| keys.user(u)),
-                own_can_redact,
-                complete: matches!(entry.watch.standing(), Backfill::Complete),
-                ..PollRelations::default()
-            };
-            for KeptEvent {
-                sender, ts, kept, ..
-            } in &entry.kept
-            {
-                match kept {
-                    Kept::Response { answers } => relations.responses.push(ResponseFacts {
-                        sender: keys.user(sender),
-                        ts: *ts,
-                        answers: answers.clone(),
-                    }),
-                    Kept::End => relations.ends.push(EndFacts {
-                        sender: keys.user(sender),
-                        ts: *ts,
-                        can_redact: can_redact(sender),
-                    }),
-                }
+        for KeptEvent {
+            sender, ts, kept, ..
+        } in &entry.kept
+        {
+            match kept {
+                Kept::Response { answers } => relations.responses.push(ResponseFacts {
+                    sender: keys.user(sender),
+                    ts: *ts,
+                    answers: answers.clone(),
+                }),
+                Kept::End => relations.ends.push(EndFacts {
+                    sender: keys.user(sender),
+                    ts: *ts,
+                    can_redact: rights.can_redact(sender),
+                }),
             }
-            entry.published = Some(Arc::new(relations));
         }
+        entry.published = Some(Arc::new(relations));
     }
-    let _signalled = watch.changes.send(room_id.clone());
 }
 
 /// What a poll command answers.
@@ -2082,6 +2147,43 @@ mod tests {
             txns(&store),
             Vec::<String>::new(),
             "the echo dropped the note"
+        );
+    }
+
+    fn no_rights() -> Rights {
+        Rights {
+            own: Some(owned_user_id!("@me:hs.test")),
+            levels: None,
+        }
+    }
+
+    /// Bug B262: an echo drops the note of a response and publishes the
+    /// response under one lock, so whoever takes the lock next finds the
+    /// answer in one of the two.
+    #[test]
+    fn an_echo_moves_its_answer_from_the_notes_to_what_is_published() {
+        let mut store = active(0);
+        note(&mut store, &room(), note_of("t1", &["a"]));
+        let changed = keep_and_publish(
+            &mut store,
+            &Keys::default(),
+            &no_rights(),
+            &room(),
+            echo("$e1:hs.test", Some("t1")),
+        );
+        assert!(changed);
+        assert_eq!(txns(&store), Vec::<String>::new());
+        let published = store.polls[&room()][&poll()]
+            .published
+            .clone()
+            .expect("published with the note's going");
+        assert_eq!(
+            published
+                .responses
+                .iter()
+                .map(|r| r.answers.clone())
+                .collect::<Vec<_>>(),
+            [vec!["a".to_owned()]]
         );
     }
 

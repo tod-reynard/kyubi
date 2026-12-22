@@ -119,7 +119,9 @@ impl Notifier {
         // (NT-17); the actor has no clock of it and passed `false`.
         let mut settings = facts.settings;
         settings.do_not_disturb = do_not_disturb(cx);
-        let notification = match decide_notification(&event, settings, &facts.own, &self.shown) {
+        let answer = decide_notification(&event, settings, &facts.own, &self.shown);
+        let merges = matches!(answer, NotifyAnswer::Merge(_));
+        let notification = match answer {
             NotifyAnswer::Silent(_) => return None,
             NotifyAnswer::Show(n) | NotifyAnswer::Merge(n) => n,
         };
@@ -150,11 +152,16 @@ impl Notifier {
             .insert(facts.event, (opens, RoomKey(notification.opens.room)));
         self.latest = Some(facts.event);
         let tag = notify::tag(window, facts.event);
+        if merges && !notify::REPLACES {
+            // The first account's notification of this event stays the only
+            // one: a second would stand beside it (bug B269).
+            return Some((tag, facts.event));
+        }
         notify::post(
             SystemNotification {
                 tag: tag.clone(),
                 title: posted.title.into(),
-                body: posted.body.into(),
+                body: notify::body_text(posted.body),
                 actions: Vec::new(),
             },
             cx,

@@ -25,7 +25,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use kyubi_core::account_state::BridgeReport;
@@ -479,7 +479,7 @@ struct Shared {
     env: Environment,
     book: Arc<AccountBook>,
     known_servers: Option<KnownServerHook>,
-    profiles: HashMap<String, ClientSettings>,
+    profiles: Arc<Mutex<HashMap<String, ClientSettings>>>,
     detect_environment: bool,
     key_pool: KeyPool,
     room_settings: Option<RoomSettingsLookups>,
@@ -494,7 +494,12 @@ impl Shared {
     /// own: the profile's, or the defaults, which refuse an account without
     /// Tor, for a profile the manager was not told of.
     fn profile_settings(&self, profile: &str) -> ClientSettings {
-        self.profiles.get(profile).copied().unwrap_or_default()
+        self.profiles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(profile)
+            .copied()
+            .unwrap_or_default()
     }
 }
 
@@ -538,7 +543,7 @@ impl Manager {
                 env,
                 book,
                 known_servers: None,
-                profiles: HashMap::new(),
+                profiles: Arc::default(),
                 detect_environment: true,
                 key_pool: KeyPool::new(),
                 room_settings: None,
@@ -551,13 +556,34 @@ impl Manager {
     /// Gives the manager the client settings of `profile`, resolved for the
     /// profile: a login into it takes them, and so does a restored account
     /// of it that [`RestoreInputs`] does not name. They are read when the
-    /// manager is built, so a change takes effect when kyubi next starts.
+    /// manager is built, so a change takes effect when kyubi next starts,
+    /// but for `network.require_tor` turned on ([`Self::require_tor`]).
     /// An account of a profile the manager was never told of gets
     /// [`ClientSettings::default`], which refuses it unless it uses Tor.
     #[must_use]
-    pub fn with_profile(mut self, profile: &str, settings: ClientSettings) -> Self {
-        self.shared.profiles.insert(profile.to_owned(), settings);
+    pub fn with_profile(self, profile: &str, settings: ClientSettings) -> Self {
+        self.shared
+            .profiles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(profile.to_owned(), settings);
         self
+    }
+
+    /// `network.require_tor` resolves to on for `profile` now: from here on
+    /// a login into it is refused unless it uses Tor (NP-4). There is no
+    /// way back in the run, since turning the setting off takes effect when
+    /// kyubi next starts.
+    pub fn require_tor(&self, profile: &str) {
+        if let Some(settings) = self
+            .shared
+            .profiles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_mut(profile)
+        {
+            settings.require_tor = true;
+        }
     }
 
     /// Applies the resolved `network.tor.detect_environment` of the
@@ -615,10 +641,7 @@ impl Manager {
     /// [`Self::restore_listing`] lists nothing.
     #[must_use]
     pub fn with_restore(self, inputs: RestoreInputs) -> Self {
-        *self
-            .restore
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(inputs);
+        *self.restore.lock().unwrap_or_else(PoisonError::into_inner) = Some(inputs);
         self
     }
 
@@ -685,7 +708,7 @@ impl Manager {
         let inputs = self
             .restore
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner)
             .take();
         if let Some(inputs) = inputs {
             let shared = self.shared.clone();
@@ -769,9 +792,7 @@ impl Manager {
     fn removals(&self) -> MutexGuard<'_, Removals> {
         // A panic elsewhere cannot leave the run half changed: `Removals`
         // changes only inside its own verified functions.
-        self.removals
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.removals.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The account whose removal runs, if one does.

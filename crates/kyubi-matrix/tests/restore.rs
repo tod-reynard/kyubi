@@ -555,21 +555,26 @@ fn require_tor_keeps_direct_accounts_from_starting_or_being_added() {
         .await;
         assert!(told, "the reason comes before the account stops");
 
-        let refused = step(
-            "the login is refused",
-            manager.add_password(PasswordLogin {
-                homeserver: homeserver.clone(),
-                user: "restore".to_owned(),
-                password: "synthetic".to_owned(),
-                profile: "unresolved".to_owned(),
-            }),
-        )
-        .await
-        .expect("answered");
-        assert!(
-            matches!(refused, Err(AddError::TorRequired)),
-            "a new account of a profile nobody resolved is refused"
-        );
+        // The default profile let `direct` accounts in when kyubi started;
+        // the setting was turned on since.
+        manager.require_tor(DEFAULT_PROFILE);
+        for profile in ["unresolved", DEFAULT_PROFILE] {
+            let refused = step(
+                "the login is refused",
+                manager.add_password(PasswordLogin {
+                    homeserver: homeserver.clone(),
+                    user: "restore".to_owned(),
+                    password: "synthetic".to_owned(),
+                    profile: profile.to_owned(),
+                }),
+            )
+            .await
+            .expect("answered");
+            assert!(
+                matches!(refused, Err(AddError::TorRequired)),
+                "a new account of the {profile} profile is refused"
+            );
+        }
         let requests = server
             .server()
             .received_requests()

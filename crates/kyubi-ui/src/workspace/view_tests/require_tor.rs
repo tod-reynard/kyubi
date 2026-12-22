@@ -1,0 +1,111 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! View tests of `network.require_tor` turned on while accounts run
+//! (`workspace/require_tor.rs`): an account the setting refuses is told to
+//! stop, once, and one that uses Tor is left alone.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use gpui::TestAppContext;
+use kyubi_core::account_state::AccountState;
+use kyubi_core::egress::NetworkPolicy;
+use kyubi_matrix::account::actor::{AccountHandle, ActorGone, Command};
+use kyubi_matrix::storage::AcctId;
+
+use super::super::TOR_REQUIRED;
+use super::super::require_tor::TOR_DISCONNECTED;
+use super::links::settings;
+use super::workspace;
+
+/// An actor that counts how often it was told to stop.
+struct Stops {
+    acct: AcctId,
+    stops: Arc<AtomicUsize>,
+}
+
+impl AccountHandle for Stops {
+    fn acct(&self) -> AcctId {
+        self.acct
+    }
+
+    fn command(&self, command: Command) -> Result<(), ActorGone> {
+        if matches!(command, Command::Stop { .. }) {
+            self.stops.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
+    fn busy(&self) -> usize {
+        0
+    }
+}
+
+/// How often an account under `policy` in `state` is told to stop once
+/// the setting is `on`, and what the status line then says.
+fn stopped(
+    cx: &mut TestAppContext,
+    policy: NetworkPolicy,
+    state: AccountState,
+    on: bool,
+) -> (usize, Option<String>) {
+    let acct = AcctId::new_random();
+    let stops: Arc<AtomicUsize> = Arc::default();
+    let handle: Arc<dyn AccountHandle> = Arc::new(Stops {
+        acct,
+        stops: Arc::clone(&stops),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    settings(cx, "require-tor", acct, policy, on);
+    let status = workspace.update(cx, |ws, cx| {
+        ws.status = None;
+        if let Some(model) = ws.accounts.get_mut(0) {
+            model.policy = policy;
+            model.state = state;
+        }
+        ws.refresh_markers(cx);
+        ws.status.as_ref().map(ToString::to_string)
+    });
+    (stops.load(Ordering::Relaxed), status)
+}
+
+/// B266, NP-4: a running account that does not use Tor is stopped as soon
+/// as the setting is on, whatever its sync is doing, and one that waits to
+/// start is not started.
+#[gpui::test]
+fn requiring_tor_stops_the_accounts_that_do_not_use_it(cx: &mut TestAppContext) {
+    for policy in [NetworkPolicy::Direct, NetworkPolicy::Proxy] {
+        for state in [
+            AccountState::Syncing,
+            AccountState::Offline,
+            AccountState::Error,
+        ] {
+            assert_eq!(
+                stopped(cx, policy, state, true),
+                (1, Some(TOR_DISCONNECTED.to_owned()))
+            );
+        }
+        assert_eq!(
+            stopped(cx, policy, AccountState::Starting, true),
+            (1, Some(TOR_REQUIRED.to_owned()))
+        );
+    }
+}
+
+/// An account that uses Tor goes on, and so does every account while the
+/// setting is off; an account that has ended is not told again.
+#[gpui::test]
+fn requiring_tor_leaves_every_other_account_alone(cx: &mut TestAppContext) {
+    for policy in [NetworkPolicy::Tor, NetworkPolicy::TorExternal] {
+        assert_eq!(stopped(cx, policy, AccountState::Syncing, true), (0, None));
+    }
+    assert_eq!(
+        stopped(cx, NetworkPolicy::Direct, AccountState::Syncing, false),
+        (0, None)
+    );
+    assert_eq!(
+        stopped(cx, NetworkPolicy::Direct, AccountState::Stopped, true),
+        (0, None)
+    );
+}

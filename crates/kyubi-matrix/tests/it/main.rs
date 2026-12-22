@@ -35,6 +35,8 @@ mod facts;
 mod filter;
 #[path = "../focused.rs"]
 mod focused;
+#[path = "../links.rs"]
+mod links;
 #[path = "../log_events.rs"]
 mod log_events;
 #[path = "../matrix_to.rs"]

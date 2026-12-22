@@ -54,11 +54,12 @@ use kyubi_core::notify::{
 };
 use kyubi_core::thread_rules::ThreadNotify;
 use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedTimelineEvent;
-use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType, Relation};
+use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 use matrix_sdk::ruma::events::{
     AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
 };
 use matrix_sdk::ruma::push::Action;
+use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedUserId, UserId};
 use matrix_sdk::sync::Notification;
 use matrix_sdk::{Client, Room};
@@ -67,6 +68,7 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 
 use super::actor::AccountEvent;
+use super::own_users::ProfileUsers;
 use super::room_settings::{self, LookupFor, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use super::threads;
@@ -307,6 +309,11 @@ pub struct Watch {
     pub keys: Keys,
     /// The profile's interner.
     pub ids: ProfileIds,
+    /// The users of the profile's accounts, as the manager keeps them:
+    /// known before an account starts and forgotten once it is removed
+    /// (bug B268). `None` leaves the accounts whose tasks gave themselves
+    /// to `ids`.
+    pub own_users: Option<ProfileUsers>,
     /// The room-scope settings route; `None` reads the registered defaults.
     pub lookups: Option<RoomSettingsLookups>,
     /// Whether the threads module is active for the account.
@@ -475,19 +482,16 @@ fn read(event: &RawAnySyncOrStrippedTimelineEvent) -> Option<Read> {
     let RawAnySyncOrStrippedTimelineEvent::Sync(raw) = event else {
         return None;
     };
+    let thread_root = thread_root(raw);
     let event = raw.deserialize().ok()?;
-    let (body, html, thread_root) = match &event {
+    let (body, html) = match &event {
         AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
             SyncMessageLikeEvent::Original(message),
         )) => (
             message.content.body().to_owned(),
             html_body(&message.content.msgtype),
-            match &message.content.relates_to {
-                Some(Relation::Thread(thread)) => Some(thread.event_id.clone()),
-                _ => None,
-            },
         ),
-        _ => (String::new(), None, None),
+        _ => (String::new(), None),
     };
     Some(Read {
         event: event.event_id().to_owned(),
@@ -496,6 +500,18 @@ fn read(event: &RawAnySyncOrStrippedTimelineEvent) -> Option<Read> {
         html,
         thread_root,
     })
+}
+
+/// The root of the thread `event` replies in, whatever its type: a sticker,
+/// a poll's start and an event that does not decrypt carry the relation as
+/// a message does, the last in the clear on `m.room.encrypted` (bug B267).
+fn thread_root(event: &Raw<AnySyncTimelineEvent>) -> Option<OwnedEventId> {
+    let content = event.get_field::<Value>("content").ok()??;
+    let relates = content.get("m.relates_to")?;
+    if relates.get("rel_type")?.as_str()? != "m.thread" {
+        return None;
+    }
+    OwnedEventId::try_from(relates.get("event_id")?.as_str()?).ok()
 }
 
 /// A message's HTML `formatted_body`, for every msgtype that carries one:
@@ -698,7 +714,10 @@ async fn facts(watch: &Watch, notification: &Notification, room: &Room) -> Optio
         body: read.body,
         html: read.html,
         settings,
-        own: watch.ids.own(),
+        own: watch.own_users.as_ref().map_or_else(
+            || watch.ids.own(),
+            |own| own.read().iter().map(|u| watch.ids.user(u)).collect(),
+        ),
     })
 }
 

@@ -129,6 +129,7 @@ pub use removal::RemovalSnap;
 #[cfg(test)]
 mod removal_tests;
 mod reporting;
+mod require_tor;
 mod rich_rows;
 mod room_picker;
 pub(crate) mod row_actions;
@@ -793,6 +794,11 @@ impl Workspace {
             cx.notify();
             return false;
         };
+        // The manager was given the setting when kyubi started; it may have
+        // been turned on since.
+        if require_tor::profile_requires_tor(self.window_profile(), cx) {
+            manager.require_tor(self.window_profile());
+        }
         let reply = manager.add_password(PasswordLogin {
             homeserver: login.homeserver.clone(),
             user: login.user.clone(),
@@ -1162,6 +1168,7 @@ impl Workspace {
             }
             pool.set_enabled_all(&reads);
         }
+        self.stop_accounts_without_tor(cx);
         // A setting may have held an avatar or an image back
         // (`privacy.media`).
         self.avatars.ask_again(None);

@@ -1486,6 +1486,7 @@ pub async fn start_prepared(
                 client: client.clone(),
                 keys: keys.clone(),
                 ids,
+                own_users: options.own_users.clone(),
                 lookups: options.room_settings.clone(),
                 threads: threads_active.clone(),
                 events: events.clone(),
@@ -2983,12 +2984,8 @@ impl Actor {
     async fn read_key_loss(&self) -> KeyLossFacts {
         let recovery = self.client.encryption().recovery();
         let last_device = recovery.is_last_device().await.ok();
-        let recovery_set_up = match recovery.state() {
-            matrix_sdk::encryption::recovery::RecoveryState::Enabled => Some(true),
-            matrix_sdk::encryption::recovery::RecoveryState::Disabled
-            | matrix_sdk::encryption::recovery::RecoveryState::Incomplete => Some(false),
-            matrix_sdk::encryption::recovery::RecoveryState::Unknown => None,
-        };
+        let backed_up = self.client.encryption().backups().are_enabled().await;
+        let recovery_set_up = super::removal::recovery_keeps_messages(recovery.state(), backed_up);
         KeyLossFacts {
             last_device,
             recovery_set_up,

@@ -32,7 +32,7 @@
 use std::collections::HashMap;
 
 use gpui::{App, Global, SharedString, SystemNotificationResponse, WindowId};
-use kyubi_core::notify::{Delivery as CoreDelivery, delivery_for, delivery_of};
+use kyubi_core::notify::{Delivery as CoreDelivery, body_as_markup, delivery_for, delivery_of};
 
 /// The notification actions (D25).
 pub mod actions {
@@ -73,6 +73,27 @@ pub const APP_ID: &str = "Kyubi";
 
 /// The name the operating system shows for kyubi's notifications.
 pub const APP_NAME: &str = "Kyubi";
+
+/// Whether the desktop's notifications are the freedesktop.org ones, which
+/// `gpui_platform` posts on these systems.
+const FREEDESKTOP: bool = cfg!(any(target_os = "linux", target_os = "freebsd"));
+
+/// Whether a notification posted under the tag of an earlier one takes its
+/// place. On Linux `gpui` 0.3.0 gives the notification server no ID to
+/// replace (`gpui_platform_linux`, `system_notifications.rs`), so a second
+/// one would stand beside the first.
+pub(crate) const REPLACES: bool = !FREEDESKTOP;
+
+/// The body to post for the plain text `body`: escaped by the core where
+/// the desktop may read a body as markup, so that nobody's message or name
+/// puts a link into a notification (NT-25, D321), and as it is elsewhere.
+pub(crate) fn body_text(body: String) -> SharedString {
+    if FREEDESKTOP {
+        body_as_markup(&body).into()
+    } else {
+        body.into()
+    }
+}
 
 /// Which window posted each notification still known, by its tag.
 #[derive(Default)]
