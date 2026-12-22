@@ -5682,3 +5682,24 @@ impl fmt::Debug for crate::membership::Offers {
             .finish()
     }
 }
+
+debug_variants!(crate::switcher::PlaceKind {
+    Room,
+    Direct,
+    Space,
+    Panel,
+    View
+});
+
+// A place's name and words are a user's text: their lengths are printed.
+impl fmt::Debug for crate::switcher::Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Place")
+            .field("kind", &self.kind)
+            .field("name_len", &self.name.len())
+            .field("words_len", &self.words.len())
+            .field("mentions", &self.mentions)
+            .field("unread", &self.unread)
+            .finish()
+    }
+}
