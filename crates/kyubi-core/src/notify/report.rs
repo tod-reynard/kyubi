@@ -6,7 +6,7 @@
 //! count as, and the text that is posted.
 //!
 //! Component 10 of [verification.md](../../../../docs/verification.md),
-//! properties NT-10 to NT-16, NT-20, NT-23 and NT-24. The account's actor
+//! properties NT-10 to NT-16, NT-20 and NT-23 to NT-25. The account's actor
 //! and the window's notifier pass what they read, as it is, and the core
 //! picks what an
 //! unknown, unread or missing fact counts as (D15):
@@ -31,6 +31,8 @@
 //! - [`posted_text`] puts a notification's title and body together; the
 //!   title holds the room's name where the notification names its room
 //!   (NT-24).
+//! - [`body_as_markup`] writes a finished body so that a desktop which reads
+//!   it as markup shows the text it was (NT-25, D321).
 use super::{ContentLevel, Notification, NotifySettings};
 #[cfg(verus_only)]
 use super::{
@@ -228,6 +230,69 @@ pub closed spec fn spec_body(sender: Option<Seq<char>>, text: Seq<char>) -> Seq<
         Some(name) => name + ": "@ + text,
         None => text,
     }
+}
+
+/// NT-25. One character of a body as markup that reads as it: `&`, `<` and
+/// `>` as `&amp;`, `&lt;` and `&gt;`, and every other character as it is.
+pub closed spec fn spec_escaped(c: char) -> Seq<char> {
+    if c == '&' {
+        seq!['&', 'a', 'm', 'p', ';']
+    } else if c == '<' {
+        seq!['&', 'l', 't', ';']
+    } else if c == '>' {
+        seq!['&', 'g', 't', ';']
+    } else {
+        seq![c]
+    }
+}
+
+/// NT-25. A body as markup that reads as it: each character of the body in
+/// turn, so an entity written for one is not escaped again.
+pub closed spec fn spec_as_markup(body: Seq<char>) -> Seq<char>
+    decreases body.len(),
+{
+    if body.len() == 0 {
+        Seq::empty()
+    } else {
+        spec_as_markup(body.drop_last()) + spec_escaped(body.last())
+    }
+}
+
+/// NT-25. Whether `part` stands in `text` at place `at`.
+pub open spec fn spec_stands_at(text: Seq<char>, at: int, part: Seq<char>) -> bool {
+    &&& 0 <= at
+    &&& at + part.len() <= text.len()
+    &&& text.subrange(at, at + part.len()) == part
+}
+
+/// NT-25. What a reader of markup shows of a text without tags, from the
+/// left: `&amp;`, `&lt;` and `&gt;` as the character each names, and
+/// anything else as it is. It is written as the reader and not as the
+/// inverse of the writer, `spec_as_markup`.
+pub open spec fn spec_read_as_markup(markup: Seq<char>) -> Seq<char>
+    decreases markup.len(),
+{
+    if markup.len() == 0 {
+        Seq::empty()
+    } else if spec_stands_at(markup, 0, seq!['&', 'a', 'm', 'p', ';']) {
+        seq!['&'] + spec_read_as_markup(markup.skip(5))
+    } else if spec_stands_at(markup, 0, seq!['&', 'l', 't', ';']) {
+        seq!['<'] + spec_read_as_markup(markup.skip(4))
+    } else if spec_stands_at(markup, 0, seq!['&', 'g', 't', ';']) {
+        seq!['>'] + spec_read_as_markup(markup.skip(4))
+    } else {
+        seq![markup[0]] + spec_read_as_markup(markup.skip(1))
+    }
+}
+
+/// NT-25. Whether a text is markup without a tag and without another entity
+/// than the three: no `<` or `>` stands in it, and at every `&` stands
+/// `&amp;`, `&lt;` or `&gt;`.
+pub open spec fn spec_plain_markup(markup: Seq<char>) -> bool {
+    &&& forall|i: int| 0 <= i < markup.len() ==> #[trigger] markup[i] != '<' && markup[i] != '>'
+    &&& forall|i: int|
+        0 <= i < markup.len() && #[trigger] markup[i] == '&' ==> spec_stands_at(markup, i, "&amp;"@)
+            || spec_stands_at(markup, i, "&lt;"@) || spec_stands_at(markup, i, "&gt;"@)
 }
 
 /// The state of an account's room list, by the names of the variants of
@@ -743,6 +808,41 @@ pub fn posted_text(notification: &Notification<'_>, labels: &[Option<String>]) -
     Posted { title, body }
 }
 
+/// Writes a notification's finished body as markup that reads as the body,
+/// for a desktop whose notification server reads bodies as markup (D321;
+/// the freedesktop.org Desktop Notifications specification). `body` is
+/// [`posted_text`]'s, sender's name included, and is not markup itself.
+///
+/// NT-25: `&`, `<` and `>` become `&amp;`, `&lt;` and `&gt;`, and every
+/// other character stays as and where it is. So the answer holds no tag,
+/// and with it no link and no image; every `&` in it starts one of the
+/// three entities; and a reader that turns those back has the body again,
+/// also where the body itself holds an entity's text. The title is no
+/// markup by that specification, and a desktop that takes plain text gets
+/// the body as it is: which one a desktop is, the shell knows. The function
+/// has no precondition and never panics.
+pub fn body_as_markup(body: &str) -> (markup: String)
+    ensures
+        markup@ == spec_as_markup(body@),
+        // NT-25. No tag, and no entity but the three.
+        forall|i: int| 0 <= i < markup@.len() ==> #[trigger] markup@[i] != '<' && markup@[i] != '>',
+        forall|i: int|
+            0 <= i < markup@.len() && #[trigger] markup@[i] == '&' ==> spec_stands_at(
+                markup@,
+                i,
+                "&amp;"@,
+            ) || spec_stands_at(markup@, i, "&lt;"@) || spec_stands_at(markup@, i, "&gt;"@),
+        // NT-25. It reads as the body.
+        spec_read_as_markup(markup@) == body@,
+        // NT-25. A body with none of the three is as it was.
+        (forall|i: int|
+            0 <= i < body@.len() ==> #[trigger] body@[i] != '&' && body@[i] != '<' && body@[i]
+                != '>') ==> markup@ == body@,
+{
+    let _ = body;
+    String::new()
+}
+
 /// A sync has completed after the first `n` things heard exactly when one
 /// of them is a state that follows a completed sync (NT-10).
 proof fn lemma_synced_after_a_state(run: Seq<Passed>, n: nat)
@@ -1019,6 +1119,34 @@ pub proof fn lemma_nt24_the_title_with_a_room(labels: Seq<Seq<char>>, name: Seq<
     reveal_strlit("work, home: Den");
     assert(spec_joined(two) == "work"@ + ", "@ + "home"@);
     assert("work"@ + ", "@ + "home"@ + ": "@ + "Den"@ =~= "work, home: Den"@);
+}
+
+/// NT-25. The escape is the only one: a text without a tag and without
+/// another entity than the three, that reads as the body, is the escape of
+/// the body. So nothing the escape adds or leaves is a matter of taste.
+pub proof fn lemma_nt25_the_escape_is_the_only_one(body: Seq<char>, markup: Seq<char>)
+    requires
+        spec_plain_markup(markup),
+        spec_read_as_markup(markup) == body,
+    ensures
+        markup == spec_as_markup(body),
+    decreases markup.len(),
+{
+}
+
+/// NT-25. Bodies in values: a link and an image as another person could
+/// write them, a text that holds an entity already, a name and a text with
+/// `&` and `<`, and a text with none of the three, quotes and a line break
+/// among it.
+pub proof fn lemma_nt25_bodies_in_values()
+    ensures
+        spec_as_markup("<a href=\"x\">Hi</a>"@) == "&lt;a href=\"x\"&gt;Hi&lt;/a&gt;"@,
+        spec_as_markup("<img src='x'/>"@) == "&lt;img src='x'/&gt;"@,
+        spec_as_markup("&lt;b&gt;"@) == "&amp;lt;b&amp;gt;"@,
+        spec_as_markup("A&B: 1 < 2"@) == "A&amp;B: 1 &lt; 2"@,
+        spec_as_markup("\"It's\n fine\""@) == "\"It's\n fine\""@,
+        spec_as_markup(""@) == ""@,
+{
 }
 
 /// NT-13. The thread rules apply to replies in threads only, the room's
