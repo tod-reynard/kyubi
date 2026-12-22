@@ -455,6 +455,13 @@ land *args:
     import subprocess, sys
     sys.exit(subprocess.run([sys.executable, "scripts/land.py", *sys.argv[1:]]).returncode)
 
+# In a merge that stopped, settle the conflicts of TODO.md and the ledgers where
+# both sides only added entries, and stage them (D221; scripts/merge_records.py).
+# It names what is left, and exits 1 if anything is. Then run `just fmt`.
+[doc("Settle a merge's conflicts in the records that both sides only added to")]
+merge-records:
+    uv run --no-project python scripts/merge_records.py
+
 # List what GitHub has found wrong with master that no landing waits for:
 # failed nightly and after-landing runs, the issues workflows filed, and open
 # security alerts (D93; scripts/attention.py). `just land` ends with it.

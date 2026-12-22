@@ -307,15 +307,16 @@ its work upstream by pull request.
    ([D93, D103](docs/architecture.md#decision-records)). A Verus feature
    lands its frozen spec first (D71): add
    `--first <spec commit> <message file>`.
-3. If it names a conflict, merge `origin/master` into your branch,
-   resolve, commit and land again. If it stops because local `master`
-   has uncommitted changes or unpushed commits (when landing from
-   another branch), nothing was pushed to `origin/master`: report it to
-   the user or reconcile local `master`, then land again. If CI fails,
-   read the log it names, fix the cause in a new commit and land again.
-   A suspected flake in a test the change cannot reach may be landed
-   again once, unchanged, and reported; a second failure is a real
-   failure.
+3. If it names a conflict, merge `origin/master` into your branch, run
+   `just merge-records` (it settles additions to TODO.md and the
+   ledgers, D221), resolve the rest, commit and land again. If it stops
+   because local `master` has uncommitted changes or unpushed commits
+   (when landing from another branch), nothing was pushed to
+   `origin/master`: report it to the user or reconcile local `master`,
+   then land again. If CI fails, read the log it names, fix the cause in
+   a new commit and land again. A suspected flake in a test the change
+   cannot reach may be landed again once, unchanged, and reported; a
+   second failure is a real failure.
 4. Unless only documentation changed, run `just app-install --wait` in
    the background, which installs the landed build for the user, and
    tell them when it is in.

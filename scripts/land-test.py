@@ -10,7 +10,8 @@ with the branch's changes merged, CI's failure lands nothing, the lock is
 free afterwards either way, a second thread waits for the first and a dead
 thread's lock is taken over, a machine that may not delete branches leaves the
 lock to the workflow that may, a conflict stops before anything is pushed, and
-a frozen spec lands as a commit of its own. scripts/app-install.py installs,
+a frozen spec lands as a commit of its own. Additions both sides made to a
+record are merged (D221). scripts/app-install.py installs,
 replaces and rolls back made-up files in a temporary directory.
 scripts/origin_repo.py reads the forms a remote's URL takes.
 scripts/attention.py lists a workflow by its newest verdict. Standard library
@@ -36,6 +37,7 @@ sys.path.insert(0, str(HERE))
 
 import attention  # noqa: E402
 import land  # noqa: E402
+import merge_records  # noqa: E402
 import origin_repo  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("app_install", HERE / "app-install.py")
@@ -106,11 +108,9 @@ class Sandbox:
         if args[:2] == ("run", "view"):
             return {"jobs": [{"databaseId": 2, "name": "gate", "conclusion": self.conclusion, "status": "completed"},
                              {"databaseId": 3, "name": "gui-windows", "conclusion": "failure", "status": "completed"}]}
-        if "--branch" in args:
-            return [{"databaseId": 1, "workflowName": "ci", "status": "completed",
-                     "conclusion": self.conclusion, "event": "push"}, *self.other_runs]
         stamp = "2026-01-01T00:00:00Z" if self.holder_gone else "2999-01-01T00:00:00Z"
-        return [{"status": "completed", "updatedAt": stamp}]
+        return [{"databaseId": 1, "workflowName": "ci", "status": "completed", "updatedAt": stamp,
+                 "conclusion": self.conclusion, "event": "push"}, *self.other_runs]
 
     def land(self, first: str | None = None, root: Path | None = None) -> tuple[int, str]:
         land.ROOT = root or self.clone
@@ -193,6 +193,18 @@ def test_lock() -> None:
         box.holder_gone = True
         status, report = box.land()
         expect("a dead thread's lock is taken over", (status, "is gone" in report), (0, True))
+    with sandbox() as box:
+        holder = box.locked()
+        head = box.commit("mine", b="b\n")
+        judge = box.gh
+        box.gh = lambda env, *args: (  # type: ignore[method-assign]
+            [{"databaseId": 1, "workflowName": "ci", "status": "in_progress", "conclusion": "", "event": "push",
+              "updatedAt": "2999-01-01T00:00:00Z"},
+             {"databaseId": 5, "workflowName": "fuzz", "status": "completed", "conclusion": "failure",
+              "event": "push", "updatedAt": "2999-01-01T00:00:00Z"}] if holder in args else judge(env, *args))
+        status, report = box.land()
+        expect("a lock is taken at the first failure, while the run goes on", (
+            status, f"CI failed on {holder[:9]}" in report, box.git("rev-parse", "HEAD")), (0, True, head))
 
 
 def test_free() -> None:
@@ -241,7 +253,7 @@ def test_free() -> None:
         box.conclusion = ""
         expect("a lock whose CI still runs stays", free(box), (0, False))
         box.other_runs = [{"databaseId": 5, "workflowName": "fuzz", "status": "completed",
-                           "conclusion": "failure", "event": "push"}]
+                           "conclusion": "failure", "event": "push", "updatedAt": "2999-01-01T00:00:00Z"}]
         box.other_runs.append({**box.other_runs[0], "databaseId": 6, "status": "in_progress", "conclusion": ""})
         expect("so does one whose failed run has a newer one", free(box), (0, False))
         box.other_runs.pop()
@@ -312,6 +324,64 @@ def test_two_commits() -> None:
             status, box.git("log", "-2", "--format=%s", "origin/master").split("\n")),
             (0, ["Land the feature", "Freeze the spec"]))
         expect("the first holding the spec alone", box.git("ls-tree", "--name-only", "origin/master^").split(), ["a", "s"])
+
+
+def test_records() -> None:
+    """Additions both sides made to a record merge by themselves (D221)."""
+    table = "| Family | Entries |\n|---|---|\n| W. Walk | {} | no |\n| O. Every OS | {} | no |\n"
+    base = "## Records\n\n" + table.format("2: B1, B3", "1: B2") + "\n### B3. Three\n\n- **Found by**: a test.\n"
+
+    def entry(number: int) -> str:
+        return f"\n### B{number}. Number {number}\n\n- **Found by**: a test.\n"
+
+    def merged(ours: str, theirs: str) -> str:
+        try:
+            return merge_records.merge(ours.encode(), base.encode(), theirs.encode()).decode()
+        except merge_records.Unsettled as why:
+            return f"unsettled: {why}"
+
+    ours = base.replace("2: B1, B3", "3: B1, B3, B10") + entry(10)
+    theirs = base.replace("2: B1, B3", "4: B1, B3, B4, B5").replace("1: B2", "2: B2, B4") + entry(4) + entry(5)
+    expect("entries both sides added stand in the order of their numbers, and the table counts them",
+           merged(ours, theirs),
+           base.replace("2: B1, B3", "5: B1, B3, B4, B5, B10").replace("1: B2", "2: B2, B4")
+           + entry(4) + entry(5) + entry(10))
+    expect("a side's own order stays, sorted or not",
+           merged(base + entry(9) + entry(5) + entry(6), base + entry(8) + entry(10)),
+           base + entry(8) + entry(9) + entry(5) + entry(6) + entry(10))
+    expect("a number both sides took is a conflict", merged(base + entry(4), base + entry(4) + entry(5) + "x\n")[:9],
+           "unsettled")
+    expect("so is a line both sides changed", merged(base.replace("Three", "3"), base.replace("Three", "III"))[:9],
+           "unsettled")
+    expect("and an addition that is no entry", merged(base + "\nmore\n", base + "\nother\n")[:9], "unsettled")
+    items = [f"\n- [ ] Item {n}\n  of a list.\n" for n in range(2)]
+    expect("items of a list are both kept", merged(base + items[0], base + items[1]), base + items[0] + items[1])
+
+    with sandbox() as box:
+        (box.clone / "docs").mkdir()
+        record = box.clone / "docs" / "bug-ledger.md"
+
+        def write(text: str) -> None:
+            record.write_text(text, encoding="utf-8", newline="\n")
+            box.git("add", "docs")
+
+        write(base)
+        box.git("commit", "-q", "-m", "the record")
+        box.git("push", "-q", "origin", "HEAD:master")
+        box.git("branch", "-f", "master", "HEAD")
+        write(ours)
+        box.commit("mine", b="b\n")
+        box.git("checkout", "-q", "--detach", "master")
+        write(theirs)
+        box.commit("theirs", c="c\n")
+        box.git("push", "-q", "origin", "HEAD:master")
+        box.git("checkout", "-q", "t3/work")
+        status, _ = box.land()
+        box.git("fetch", "-q", "origin")
+        expect("a landing merges a record both sides added to", (
+            status, box.git("show", "origin/master:docs/bug-ledger.md")), (0, merged(ours, theirs).strip()))
+        expect("and holds both sides' other files", box.git("ls-tree", "--name-only", "origin/master").split(),
+               ["a", "b", "c", "docs"])
 
 
 def test_install() -> None:
@@ -530,7 +600,8 @@ def test_local_master() -> None:
 
 
 def main() -> int:
-    for test in (test_attention, test_landing, test_local_master, test_failure, test_lock, test_free, test_refusals, test_two_commits, test_install, test_urls):
+    for test in (test_attention, test_landing, test_local_master, test_failure, test_lock, test_free, test_refusals, test_two_commits,
+                 test_records, test_install, test_urls):
         test()
     for f in failures:
         print(f"land-test: FAILED: {f}", file=sys.stderr)
