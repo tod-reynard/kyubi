@@ -3197,7 +3197,7 @@ keep D11. Never giving up is the reversible choice: a limit can be added
 later, while a limit now would bring B2 back for any outage longer than
 it.
 
-### D108. The log viewer: values revealed by name, the bottom dock, outline copies marked when they carry values, and a session log filter (accepted)
+### D108. The log viewer: values revealed by name, the bottom dock, outline copies marked when they carry values, and a session log filter (accepted; values by name and the outline copies superseded by D155)
 
 The owner answered Q358 to Q361 on 2026-12-18, each as the
 [log viewer plan](plans/log-viewer.md) recommends.
@@ -4915,6 +4915,79 @@ Reason: the owner's request. Taking the widget from the schema keeps
 [configuration.md](configuration.md#the-settings-ui)'s rule that no
 hand-written table of settings exists, so a new setting gets its control
 without a change to the editor.
+
+### D155. The log viewer is a sortable table of the owner's values in the clear, with a redacted and an unredacted copy (accepted; the choices listed as proposed are proposed)
+
+The owner asked on 2026-12-21 for the log viewer to be a detailed list,
+a table whose columns sort; for it to show records unredacted, since the
+log is the user's own data and redaction exists to keep it from others;
+for copies as JSON Lines both with and without redactions; and for a
+dock tall enough to read. This supersedes D108's "Outline first, values
+by name" and its "Copies are outline JSON Lines", and, for the memory of
+the running process alone, D22's and D33's rule that no value is stored
+before redaction. The rest of D108 stands: the bottom dock, the session
+filter, and a query that reads no value.
+
+- **The table.** One row a record, in six columns: time, level, account,
+  event, source (the target) and details (the event's message, then its
+  other fields and its spans' as `name=value`). The account is the
+  account's user ID as the window knows it, or its `acct-id` tag for an
+  account that is gone. A press on a column's header sorts by it, and a
+  second press reverses it. `log::SortBy`, `log::SortNextColumn` (`s`)
+  and `log::ReverseSort` (`shift-s`) do the same from the keyboard. The
+  order is decided in the core (component 58 of
+  [verification.md](verification.md)). Time sorts by the order recorded,
+  so a clock set back does not shuffle the rows (**proposed**). Sorting
+  by another column stops following the newest record (**proposed**).
+- **Both forms are kept.** The logging layer redacts every string value
+  as before and keeps beside it, in the ring and in the open spans whose
+  fields it reads, the text it was given where the two differ. The
+  redacted form is what every reader gets by default: `kyubi-ctl logs`,
+  the `Debug` form, the snapshot, and a log file once
+  `privacy.logs.to_file` is built. The clear form has a name of its own,
+  and only the log view reads it. It is wiped when its record leaves the
+  ring, and it is cut at the redactor's length limit.
+- **As drawn.** A value the redactor hides something of holds an
+  identifier, so all of it is drawn with each character outside
+  printable ASCII escaped (D124, D130): a look-alike letter or a
+  bidirectional control in an ID from another server shows as what it
+  is, at the price of the other words of that value. Any other value
+  keeps its letters. A control character is escaped in the fields under
+  the table and is a space in a row (**proposed**).
+- **What stays hidden.** A value in which the redactor finds a
+  credential (an `Authorization` value or an `access_token=`) keeps no
+  clear form, so the view shows it redacted: nobody reads a log for a
+  token, and one copied into a bug report gives the account away
+  (**proposed**). The fields D78 drops are still dropped.
+- **Copies.** `log::CopySelected` (`y`) copies the selected records
+  whole, as shown. `log::CopySelectedRedacted` (`shift-y`) copies the
+  same records with every value redacted. Both write the log file's line
+  shape, one object a record, not the outline. `log::SelectAll` selects
+  every record the filter keeps and replaces `log::CopyShown`. The
+  unredacted copy is marked as a secret and refused where it cannot be
+  marked, as D108 has it. The redacted copy is a plain one, since it is
+  made to be handed on (**proposed**). The status line says which of the
+  two was made.
+- **Nothing to reveal.** `log::RevealField` and `log::HideValues` are
+  gone. Accessible labels and snapshots still hold names and types and
+  never a value (D25), so a clear value is drawn and nowhere else.
+- **Its height.** `workspace::OpenLog` gives the bottom dock 16 lines
+  when the dock has the least size, 4 lines, which it has until someone
+  sizes it. The layout does not record who sized a dock, so one the user
+  made that small grows too; any other size is left alone.
+- **What an agent can still learn.** In a session that is not a fixture
+  one, the endpoint carries no value, but a `do` can make the unredacted
+  copy, and the snapshot's rows stand in the order of the values when
+  the table is sorted by them ([Q440](open-questions.md#for-the-user)).
+
+Agents still read logs by outline (D22): this record changes what the
+user sees in their own window and what they choose to copy, not what an
+agent may read unasked.
+
+Reason: the owner's request. The tags hid from the user what the rooms
+beside the log already show, and made the log useless for telling which
+room or server a failure was about. Keeping the redacted form as the
+default one means a new reader of the ring cannot leak by omission.
 
 ### D165. The command palette lists commands in plain words, and only those that do something where it was opened (accepted; the choices listed as proposed are proposed)
 

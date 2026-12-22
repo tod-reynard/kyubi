@@ -165,6 +165,7 @@ const UNLISTED: &[(&str, &[&str])] = &[
     ("log::SelectFirst", &[]),
     ("log::ClearFilter", &[]),
     ("log::LeaveFilter", &[]),
+    ("log::SortNextColumn", &["log::SortBy"]),
     ("log::ToggleDetail", &[]),
     ("log::NextField", &[]),
     ("log::PrevField", &[]),

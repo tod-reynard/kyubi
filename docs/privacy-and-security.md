@@ -3330,11 +3330,27 @@ read by outline without seeing their values.
   path), the event name, the fields of the spans the event is in, and
   the event's own fields. Every string value, in span fields and event
   fields alike, passes through `kyubi-core`'s redactor (below) before
-  the record is serialized, so no unredacted record exists in the ring
-  buffer or on disk. Numbers and booleans pass unchanged. The layer
-  serializes the records itself rather than through tracing-subscriber's
-  `json` feature, which [dependencies.md](dependencies.md) does not
-  enable, because redaction has to happen before serialization.
+  the record is stored or serialized, and the redacted form is what
+  `kyubi logs`, `kyubi-ctl logs`, a snapshot and a log file take.
+  Numbers and booleans pass unchanged. The layer serializes the records
+  itself rather than through tracing-subscriber's `json` feature, which
+  [dependencies.md](dependencies.md) does not enable, because redaction
+  has to happen before serialization.
+- **The values in the clear, for the log view alone**
+  ([D155](architecture.md#decision-records)). Where redaction changes a
+  value, the ring keeps the value as it was given beside the redacted
+  one, in memory that is wiped when the record leaves the ring. The log
+  view draws it, sorts by it and copies it when asked; nothing else
+  reads it, and no unredacted record is written to disk. A value in
+  which the redactor finds a credential (an `Authorization` header's
+  value or an `access_token=`; LR-13 of
+  [verification.md](verification.md#6-log-redactor)) keeps no such form.
+  A clear value is cut at the redactor's length limit. The wiping covers
+  the ring's own copy: the rows on screen, a copy being made and the
+  redactor's input are ordinary memory that is freed and not wiped. So
+  whoever can read the process's memory while kyubi runs finds in it the
+  identifiers of up to 4,096 recent records, as they find the rooms and
+  messages the window shows.
 - **Dropped fields.** Before anything is redacted or stored, the layer
   drops every field named `device_id`, `curve25519_key` or
   `ed25519_key`, from events and spans alike, whatever their target
@@ -3359,9 +3375,9 @@ read by outline without seeing their values.
   layer and the same redactor, but their names are whatever the
   dependency gives them.
 - **Where records go.** By default only into an in-memory ring buffer of
-  a fixed number of records, shown in the log view (outline first,
-  values only of the fields the user names, for that panel; D108).
-  In-memory logs receive the same memory hardening as the rest of kyubi
+  a fixed number of records, shown in the log view (a table of the
+  records in the clear; D155). In-memory logs receive the same memory
+  hardening as the rest of kyubi
   ([D74](architecture.md#decision-records)): process dump and attach
   hardening, locked memory for the redactor's per-run tag key, zeroized
   pre-redaction scratch buffers, and zeroization on ring eviction and
@@ -3617,19 +3633,20 @@ under Xvfb with `xclip` and under a headless sway with `wl-clipboard`
 run), and on macOS with `osascript` and `pbpaste` (ci-macos run
 49159952528).
 
-*Built, 2026-12-18 (D108).* The log viewer copies records as outline
-JSON Lines ([plan](plans/log-viewer.md#copy)). A copy that carries the
-value of any revealed field goes through `kyubi_ui::secret_clipboard`,
-marked whatever `privacy.clipboard.mark_messages` says, and is refused
-where marking is impossible (headless Linux, a Wayland compositor with
-neither data-control protocol), the status line saying so and that
-hiding the values would let the outline be copied; the status line calls
-such a copy "marked sensitive". It is not cleared after
-`secret_clear_secs`: the user copied it to paste it elsewhere. A copy of
-the outline alone, which holds no value at all (the `acct-id` is a value
-there too), is a plain copy. On Windows a marked copy that fails after
-its text was placed empties the clipboard before closing it, so a failed
-copy never leaves the text unmarked.
+*Built, 2026-12-18 (D108), changed 2026-12-21 (D155).* The log viewer
+copies records as JSON Lines, unredacted or redacted
+([ui-and-keyboard.md](ui-and-keyboard.md#logviewer)). The unredacted
+copy goes through `kyubi_ui::secret_clipboard`, marked whatever
+`privacy.clipboard.mark_messages` says, and is refused where marking is
+impossible (headless Linux, a Wayland compositor with neither
+data-control protocol), the status line saying so and that the records
+can be copied redacted; the status line calls such a copy "unredacted,
+marked sensitive". It is not cleared after `secret_clear_secs`: the user
+copied it to paste it elsewhere. The redacted copy, made to be handed
+on, is a plain copy; it still holds `acct-id`s, numbers and whatever
+free text the redactor has no category for. On Windows a marked copy
+that fails after its text was placed empties the clipboard before
+closing it, so a failed copy never leaves the text unmarked.
 
 *Registered, 2026-12-12 (M6).* Both settings are in `kyubi-settings`
 (`groups.rs`, group `privacy.clipboard`).
@@ -3718,7 +3735,7 @@ setting. Status: **D-n** is decided by that record, **P** is proposed.
 | `notifications.images` | `false` | room | replace\* | P |
 | `privacy.at_rest.key_storage` | `keyring`, with automatic passphrase fallback | application | replace | D14 (details P) |
 | `privacy.logs.to_file` | `false`; when `true`, encrypted redacted JSON Lines files under `<cache>/logs/` | application | replace | D22 (P), D74 |
-| Fixed: log redaction | Always on. Every string value passes the verified redactor before a record is stored, so the former `privacy.logs.redact` switch is dropped; `kyubi logs` shows names and types, and values only by name with permission | n/a | n/a | D22 (P) |
+| Fixed: log redaction | Always on. Every string value passes the verified redactor before a record is stored; the value in the clear is kept beside it in memory for the log view alone (D155), and the former `privacy.logs.redact` switch is dropped; `kyubi logs` shows names and types, and values only by name with permission | n/a | n/a | D22 (P) |
 | `privacy.screen_capture.exclude` | `true` on Windows, `false` elsewhere; `true` in the built-in "private" profile | profile | replace | D42 |
 | `privacy.clipboard.mark_messages` | `false`; secrets are always marked | room | replace\* | P |
 | `privacy.clipboard.secret_clear_secs` | `45` | profile | replace | P |
@@ -3850,6 +3867,7 @@ a guarantee above.
 - [ ] Give every log event a written-out `name:` constant and add it to
       the pinned list (D22). Never put data in an event or field name,
       and never add a way to write a record before the redactor runs.
+      Only the log view reads a value's clear form (D155).
 - [ ] Do not turn on reqwest's `cookies` or `hickory-dns` features in
       the main workspace.
 - [ ] Calls must not activate for Tor accounts. WebRTC does not use the

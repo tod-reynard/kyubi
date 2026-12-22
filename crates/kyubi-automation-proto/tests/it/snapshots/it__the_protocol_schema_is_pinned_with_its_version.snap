@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 34,
+  "protocol_version": 35,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -1780,7 +1780,7 @@ expression: schema
             ]
           },
           {
-            "description": "The log viewer (D108): its query, the records it keeps by number,\nlevel and names, and the fields it reveals by name; never a value\n(protocol 29).",
+            "description": "The log viewer (D108, D155): its query, its sort and the records it\nkeeps by number, level and names; never a value (protocol 35).",
             "type": "object",
             "properties": {
               "kind": {
@@ -1811,7 +1811,7 @@ expression: schema
                 "minimum": 0
               },
               "rows": {
-                "description": "The newest kept records, at most 200, oldest first.",
+                "description": "The kept records in the table's order, at most 200: those around\nthe selected one.",
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/LogRowSnapshot"
@@ -1827,7 +1827,7 @@ expression: schema
                 "minimum": 0
               },
               "range_start": {
-                "description": "The lowest number of the selected range, while there is one.",
+                "description": "The first record of the selected range in the table's order, while\nthere is one.",
                 "type": [
                   "integer",
                   "null"
@@ -1836,7 +1836,7 @@ expression: schema
                 "minimum": 0
               },
               "range_end": {
-                "description": "The highest number of the selected range, while there is one.",
+                "description": "The last record of the selected range, while there is one.",
                 "type": [
                   "integer",
                   "null"
@@ -1859,12 +1859,13 @@ expression: schema
                   "null"
                 ]
               },
-              "revealed": {
-                "description": "The revealed fields, by name, in the order revealed.",
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
+              "sort_column": {
+                "description": "The column the table is sorted by: `time`, `level`, `account`,\n`event`, `source` or `details`.",
+                "type": "string"
+              },
+              "descending": {
+                "description": "Whether that column's first order is reversed.",
+                "type": "boolean"
               },
               "session_filter": {
                 "description": "Whether `log.filter` is set for this session.",
@@ -1884,7 +1885,8 @@ expression: schema
               "rows",
               "follow",
               "detail",
-              "revealed",
+              "sort_column",
+              "descending",
               "session_filter",
               "editing_session_filter"
             ]

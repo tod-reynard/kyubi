@@ -2560,6 +2560,25 @@ found is answered under I or V, which would have come before it.
 - **Fixed by**: this entry's commit: the rows are GPUI's variable-height
   `list`, which reveals the selected row.
 
+### B105. 2026-12-22, a look-alike or a line feed in a log value is drawn as it stands
+
+- **Found by**: the shell review (D90) of the log table, before it
+  landed; no build outside the branch had it.
+- **Where**: `detail_lines` and `details_shown` in `kyubi-ui`'s
+  `workspace/log_view.rs`, unverified.
+- **What goes wrong**: values drawn in the clear (D155) skipped the
+  escapes D124 and D130 ask of every identifier. A room alias from
+  another server with a Cyrillic letter or a right-to-left override read
+  as another one, and a line feed in a server's error text began a line
+  of the record's fields that looked like a field of its own.
+- **Since**: the branch's own first draft of the table (2026-12-22).
+- **Would have caught it first**: a view test that puts one hostile
+  identifier (look-alikes, U+202E, a line feed) through every place that
+  draws text from a server and refuses any character outside printable
+  ASCII in it. It did not exist.
+- **Regression test**: `a_look_alike_and_a_line_feed_are_drawn_escaped`
+  in `log_view.rs`.
+
 ### B115. 2026-12-21, most of the command palette's first entries do nothing where it is opened
 
 - **Found by**: the owner using the app: selecting the next account from

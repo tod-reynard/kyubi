@@ -1321,6 +1321,34 @@ What M6 built is under Done. What is left of the rules in
       exists, fails on the frozen spec's stub and passes on the proved
       body.
 
+- [ ] The log table's order, component 58 (LO-1 to LO-8), and whether a
+      log value holds a secret (LR-13 of component 6)
+      ([verification.md §58](docs/verification.md#58-the-log-tables-order)
+      and [§6](docs/verification.md#6-log-redactor),
+      [D155](docs/architecture.md#decision-records)): both specs were
+      frozen on 2026-12-21, audited by the verus-auditor
+      ([D89](docs/architecture.md#decision-records)) with nothing found
+      wrong, and proved by the verus-prover the same day (ledger entries
+      "The log table's order" and "Log redactor (whether a value holds a
+      secret)", outcome "verified"). Left: the independent mutation pass
+      ([D84](docs/architecture.md#decision-records)). Done when it has
+      run and what survives has gone to the verus-specifier.
+
+- [ ] The second checks of the log table's order and of LR-13
+      ([verification.md](docs/verification.md#property-tests-in-the-shell)),
+      for neither Verus role (D77), in
+      `crates/kyubi-ui/src/log_order_tests.rs`, written from D155 and
+      ui-and-keyboard.md's table of columns without reading the
+      specification functions: `log_order` against the standard
+      library's stable sort for every column both ways (no account, an
+      empty account, prefixes, equal texts, text outside ASCII, equal
+      sequence numbers) and the presses and steps from every sort; and
+      `Found::holds_secret` over values where a credential stands alone,
+      starts inside an alias, an opaque ID and a user ID, or is only a
+      name with no value, against a search with the standard library.
+      Done when the tests exist, fail on the frozen specs' stubs and
+      pass on the proved bodies.
+
 - [ ] Emoji presentation, component 50 (EP-1 to EP-8;
       [verification.md §50](docs/verification.md#50-emoji-presentation),
       [D133](docs/architecture.md#decision-records)): the spec of
@@ -10497,16 +10525,22 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       it by actions (work item 6); its poll task, which reads the ring's
       counter every 250 ms while a log panel is open, runs under no test
       (GPUI's test clock runs every due timer, so the view tests read
-      the ring by hand); and `kyubi_ui::logs::carries_value`, which
-      decides whether a copy must go to the marked clipboard, decides
-      over plain data outside the core (D15). Wiping the ring's records
-      on eviction and on lock belongs to the D74 item above.
-      *Intended outcome:* the e2e test; a test that the poll picks up a
-      record and stops when the last log panel closes; `carries_value`
-      in `kyubi_core::log_filter` with a contract, or named in
-      verification.md as an exception with its reason. *Done when:* the
-      e2e test passes on CI, the poll has a test, and `carries_value` is
-      proved or recorded as an exception.
+      the ring by hand); the table's columns have fixed widths, which
+      the user cannot change; the mutation pass (D84) over LO-1 to LO-8
+      and LR-13 has not run; no test reads the rendered accessibility
+      tree of a log panel to show that no value is in it; and two small
+      decisions stand in `log_view.rs` and not in the core (D15), found
+      by the shell review of 2026-12-22: which ends of a selected range
+      survive when its records leave the ring (`keep_range`), and the
+      dock height `open_log` asks for. The values in the clear are wiped
+      on eviction (D155); wiping the ring on lock belongs to the D74
+      item above. *Intended outcome:* the e2e test; a test that the poll
+      picks up a record and stops when the last log panel closes;
+      columns that can be made wider by a drag and by an action; the
+      pass's kills written down; a test over the tree; both decisions in
+      the core with contracts. *Done when:* the e2e test and the tree's
+      pass on CI, the poll has a test, the widths can be changed, the
+      pass is in the verification ledger, and both decisions are proved.
 
 - [ ] User-visible words for the window's parts
       ([plan](docs/plans/terminology.md),
@@ -10556,6 +10590,20 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       `palette_tests` runs every entry offered from ten places in the
       app. What it does not do is under
       [Command palette](docs/ui-and-keyboard.md#command-palette).
+
+- [x] The log viewer as a table of unredacted records
+      ([D155](docs/architecture.md#decision-records),
+      [ui-and-keyboard.md](docs/ui-and-keyboard.md#logviewer)). Done
+      2026-12-21: six columns that sort by a press on their header or by
+      `log::SortBy`, `SortNextColumn` and `ReverseSort`, in an order the
+      core decides (component 58, LO-1 to LO-8, proved); values and
+      account IDs drawn in the clear, but for a value holding a
+      credential (LR-13, proved); `log::CopySelected` unredacted and
+      marked, `log::CopySelectedRedacted` redacted and plain,
+      `log::SelectAll` and `log::SelectTo`; a bottom dock nobody has
+      sized gets 16 lines. Automation protocol 35. Tested:
+      `view_tests/log_view.rs`, `log_order_tests.rs`,
+      `logs/holds_secret_tests.rs` and `logs.rs`.
 
 - [x] A message's `details` collapsed until opened
       ([D139](docs/architecture.md#decision-records)). Done 2026-12-21:

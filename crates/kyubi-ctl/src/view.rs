@@ -765,7 +765,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
             follow,
             detail,
             field,
-            revealed,
+            sort_column,
+            descending,
             session_filter,
             editing_session_filter,
         } => {
@@ -779,13 +780,12 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                 .flag("follow", *follow)
                 .flag("detail", *detail)
                 .attr_opt("field", field.clone())
+                .attr("sort", sort_column.clone())
+                .flag("descending", *descending)
                 .flag("session_filter", *session_filter)
                 .flag("editing_session_filter", *editing_session_filter);
             for term in malformed {
                 panel = panel.child(Node::new("ignored", term.clone()));
-            }
-            for name in revealed {
-                panel = panel.child(Node::new("revealed", name.clone()));
             }
             let mut list = Node::new("list", "log records");
             for row in rows {

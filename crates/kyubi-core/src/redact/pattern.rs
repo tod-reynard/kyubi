@@ -211,6 +211,11 @@ pub open spec fn bearer_secret() -> Seq<u8> {
     ]
 }
 
+/// The bytes of `access_token=`.
+pub open spec fn access_token_key() -> Seq<u8> {
+    seq![b'a', b'c', b'c', b'e', b's', b's', b'_', b't', b'o', b'k', b'e', b'n', b'=']
+}
+
 /// LR-8. A hostname byte: `A-Z a-z 0-9 - .`.
 pub open spec fn is_host_byte(b: u8) -> bool {
     is_dns_char(b)

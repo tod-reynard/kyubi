@@ -503,20 +503,21 @@ pub(crate) const ROWS: &[Row] = &[
         "log::CopySelected",
         "Copy the selected records",
     ),
-    one(LOG, IN_LOG, "log::CopyShown", "Copy every shown record"),
+    one(
+        LOG,
+        IN_LOG,
+        "log::CopySelectedRedacted",
+        "Copy the selected records, redacted",
+    ),
+    one(LOG, IN_LOG, "log::SelectAll", "Select every shown record"),
     one(
         LOG,
         IN_LOG,
         "log::SelectRange",
         "Start or end a range of records",
     ),
-    one(
-        LOG,
-        IN_LOG,
-        "log::RevealField",
-        "Reveal the selected field's value",
-    ),
-    one(LOG, IN_LOG, "log::HideValues", "Hide every revealed value"),
+    each(LOG, IN_LOG, "log::SortBy", log_columns),
+    one(LOG, IN_LOG, "log::ReverseSort", "Reverse the log's order"),
     one(
         LOG,
         IN_LOG,
@@ -890,6 +891,21 @@ fn log_levels(_: &Offer) -> Vec<Filled> {
     ]
     .into_iter()
     .map(|(level, title)| filled(SetLevel { level }, title))
+    .collect()
+}
+
+fn log_columns(_: &Offer) -> Vec<Filled> {
+    use crate::workspace::log_actions::{ColumnArg, SortBy};
+    [
+        (ColumnArg::Time, "Sort the log by time"),
+        (ColumnArg::Level, "Sort the log by level"),
+        (ColumnArg::Account, "Sort the log by account"),
+        (ColumnArg::Event, "Sort the log by event"),
+        (ColumnArg::Source, "Sort the log by source"),
+        (ColumnArg::Details, "Sort the log by details"),
+    ]
+    .into_iter()
+    .map(|(column, title)| filled(SortBy { column }, title))
     .collect()
 }
 

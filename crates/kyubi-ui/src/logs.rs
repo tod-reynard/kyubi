@@ -1,21 +1,27 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The in-memory log ring buffer (D22;
+//! The in-memory log ring buffer (D22, D155;
 //! [privacy-and-security.md](../../docs/privacy-and-security.md#logs-and-the-verified-redactor)):
-//! the records kyubi's logging layer stores after every string value has
-//! passed through `kyubi-core`'s redactor. The log view shows it, and in a
-//! development build `kyubi-ctl logs` reads it through the automation
-//! endpoint. Nothing here sees a value before redaction.
+//! the records kyubi's logging layer stores. Every string value stands in
+//! it redacted by `kyubi-core`'s redactor and, where the two differ, in the
+//! clear beside that ([`LogText`]).
 //!
-//! The log view (D108) reads the ring three ways, so that it never keeps a
-//! copy of a value (D74): [`LogRing::last_seq`] says whether anything was
-//! stored since it last looked, [`LogRing::shapes_since`] gives what its
-//! filter may read of each new record (`kyubi_core::log_filter::Shape`:
-//! names, never values, but the account's `acct-id`), and
-//! [`LogRing::records`] gives the records of the rows it draws or copies.
-//! [`outline`] is the one outline of a record, D22's, which `kyubi logs`
-//! prints for a log file and the view copies as JSON Lines.
+//! **The redacted form is what a reader gets.** [`FieldValue::to_json`],
+//! [`to_json`] and every `Debug` form give it, so the automation endpoint
+//! (`kyubi-ctl logs`) and a log file never hold a clear value. The clear
+//! form has names of its own ([`LogText::clear`], [`to_json_clear`],
+//! [`details_text`]), and only the log view calls them: it shows the user
+//! their own log. A clear form is wiped when its record is dropped.
+//!
+//! The log view reads the ring in place, so that it keeps no copy of a
+//! value (D74): [`LogRing::last_seq`] says whether anything was stored
+//! since it last looked, [`LogRing::shapes_since`] gives what its filter
+//! may read of each new record (`kyubi_core::log_filter::Shape`: names,
+//! never values, but the account's `acct-id`), and [`LogRing::read`] reads
+//! the records of the rows it sorts, draws or copies.
+//! [`outline_json`] is the outline of a record, D22's, which `kyubi logs`
+//! prints for a log file.
 //!
 //! [`FilterReload`] is how the view sets `log.filter` for the running
 //! session (Q361, D108): `kyubi` installs one over its `tracing` filter.
@@ -24,7 +30,9 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
+use kyubi_core::id_escape::escape_identifier;
 use kyubi_core::log_filter::{Level, Shape};
+use zeroize::Zeroizing;
 
 /// How many records the ring keeps.
 pub const RING_CAPACITY: usize = 4096;
@@ -36,11 +44,79 @@ pub const ACCOUNT_FIELD: &str = "acct";
 /// What every `acct-id` starts with.
 pub const ACCOUNT_PREFIX: &str = "acct-";
 
-/// One field value, already redacted when it is a string.
+/// The name `tracing` gives an event's message.
+pub const MESSAGE_FIELD: &str = "message";
+
+/// A string value: redacted, and in the clear where that says more (D155).
+#[derive(Clone, PartialEq)]
+pub struct LogText {
+    redacted: String,
+    clear: Option<Zeroizing<String>>,
+}
+
+impl LogText {
+    /// A value of which the redacted form alone is kept: one the redactor
+    /// left as it is, or one that holds a credential.
+    pub fn redacted_only(redacted: impl Into<String>) -> Self {
+        Self {
+            redacted: redacted.into(),
+            clear: None,
+        }
+    }
+
+    /// A value whose redacted form hides something of `clear`.
+    pub fn with_clear(redacted: impl Into<String>, clear: Zeroizing<String>) -> Self {
+        Self {
+            redacted: redacted.into(),
+            clear: Some(clear),
+        }
+    }
+
+    /// The value redacted: what every reader but the log view takes.
+    pub fn redacted(&self) -> &str {
+        &self.redacted
+    }
+
+    /// The value in the clear, or its redacted form where that is all that
+    /// was kept. For the user's own window and a copy they ask for alone.
+    pub fn clear(&self) -> &str {
+        self.clear.as_ref().map_or(&self.redacted, |clear| clear)
+    }
+
+    /// Appends the clear value to `out` as the log view draws it, reading at
+    /// most `most` characters of it. A value the redactor hides something of
+    /// holds an identifier, so every character of it outside printable ASCII
+    /// is drawn escaped, as an identifier's is (D124, D130), its other words'
+    /// with it. Any other value keeps its letters, and only its control
+    /// characters are escaped. In a table's row, which is one line, a
+    /// control character is a space instead.
+    pub fn draw(&self, out: &mut String, most: usize, row: bool) {
+        for c in self.clear().chars().take(most) {
+            if row && c.is_control() {
+                out.push(' ');
+            } else if matches!(c, ' '..='~') || (self.clear.is_none() && !c.is_control()) {
+                out.push(c);
+            } else {
+                for piece in escape_identifier(c.encode_utf8(&mut [0; 4])) {
+                    out.push_str(&piece.drawn);
+                }
+            }
+        }
+    }
+}
+
+/// The redacted form alone, so no panic message or log line holds the other.
+impl std::fmt::Debug for LogText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(&self.redacted, f)
+    }
+}
+
+/// One field value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FieldValue {
-    /// A string, redacted.
-    Str(String),
+    /// A string.
+    Str(LogText),
     /// A signed integer.
     Int(i64),
     /// An unsigned integer.
@@ -61,10 +137,23 @@ impl FieldValue {
         }
     }
 
-    /// The value as the outline and the log file write it.
+    /// A string value the redactor left as it is.
+    pub fn text(text: impl Into<String>) -> Self {
+        Self::Str(LogText::redacted_only(text))
+    }
+
+    /// The value in the clear, as the log file writes one.
+    pub fn to_json_clear(&self) -> serde_json::Value {
+        match self {
+            Self::Str(s) => serde_json::Value::from(s.clear()),
+            Self::Int(_) | Self::Uint(_) | Self::Float(_) | Self::Bool(_) => self.to_json(),
+        }
+    }
+
+    /// The value as the outline and the log file write it: redacted.
     pub fn to_json(&self) -> serde_json::Value {
         match self {
-            Self::Str(s) => serde_json::Value::from(s.as_str()),
+            Self::Str(s) => serde_json::Value::from(s.redacted()),
             Self::Int(n) => serde_json::Value::from(*n),
             Self::Uint(n) => serde_json::Value::from(*n),
             Self::Float(n) => serde_json::Value::from(*n),
@@ -94,7 +183,7 @@ pub struct Record {
 
 impl Record {
     /// The `acct-id` of the innermost account span the record is in, if it
-    /// is in one: the one value the log view shows unasked (D108). A span
+    /// is in one: the one value the log's filter reads (D108). A span
     /// field named `acct` whose value does not start with `acct-`, in either
     /// case, is some other value, never shown or filtered by, as the core
     /// reads it (LV-7).
@@ -103,7 +192,7 @@ impl Record {
             .iter()
             .rev()
             .find_map(|(name, value)| match value {
-                FieldValue::Str(text) if name == ACCOUNT_FIELD => Some(text.as_str()),
+                FieldValue::Str(text) if name == ACCOUNT_FIELD => Some(text.redacted()),
                 _ => None,
             })
             .filter(|text| {
@@ -145,10 +234,21 @@ pub fn level_of(level: &str) -> Level {
     }
 }
 
-/// One record as a JSON object, the line format of a log file.
+/// One record as a JSON object, the line format of a log file, redacted.
 pub fn to_json(record: &Record) -> serde_json::Value {
+    object(record, FieldValue::to_json)
+}
+
+/// [`to_json`] with every value in the clear: the log view's unredacted copy
+/// (D155).
+pub fn to_json_clear(record: &Record) -> serde_json::Value {
+    object(record, FieldValue::to_json_clear)
+}
+
+/// One record as a JSON object, its values as `write` gives them.
+fn object(record: &Record, write: fn(&FieldValue) -> serde_json::Value) -> serde_json::Value {
     let fields = |list: &[(String, FieldValue)]| {
-        serde_json::Value::Object(list.iter().map(|(k, v)| (k.clone(), v.to_json())).collect())
+        serde_json::Value::Object(list.iter().map(|(k, v)| (k.clone(), write(v))).collect())
     };
     serde_json::json!({
         "seq": record.seq,
@@ -194,21 +294,34 @@ pub fn outline_json(record: &serde_json::Value, show: &[String]) -> serde_json::
     })
 }
 
-/// The outline of a stored record: exactly what `kyubi logs --show` prints
-/// for the same record in a log file, since both pass through
-/// [`outline_json`].
-pub fn outline(record: &Record, show: &[String]) -> serde_json::Value {
-    outline_json(&to_json(record), show)
-}
-
-/// Whether the outline of `record` with `show` carries any value: whether
-/// a field it has, in a span or its own, is named in `show`.
-pub fn carries_value(record: &Record, show: &[String]) -> bool {
-    record
-        .spans
-        .iter()
-        .chain(&record.fields)
-        .any(|(name, _)| show.iter().any(|s| s == name))
+/// What the log view's details cell says of a record, in the clear: the
+/// event's message, then its other fields and its spans' as `name=value`,
+/// on one line, reading at most `most` characters of each value. The account
+/// span's `acct` has a column of its own.
+pub fn details_text(record: &Record, most: usize) -> Zeroizing<String> {
+    let mut text = Zeroizing::new(String::new());
+    let mut add = |name: Option<&str>, value: &FieldValue| {
+        if !text.is_empty() {
+            text.push_str("  ");
+        }
+        if let Some(name) = name {
+            text.push_str(name);
+            text.push('=');
+        }
+        match value {
+            FieldValue::Str(s) => s.draw(&mut text, most, true),
+            other => text.push_str(&other.to_json().to_string()),
+        }
+    };
+    for (_, value) in record.fields.iter().filter(|(n, _)| n == MESSAGE_FIELD) {
+        add(None, value);
+    }
+    let own = record.fields.iter().filter(|(n, _)| n != MESSAGE_FIELD);
+    let spans = record.spans.iter().filter(|(n, _)| n != ACCOUNT_FIELD);
+    for (name, value) in own.chain(spans) {
+        add(Some(name), value);
+    }
+    text
 }
 
 /// The JSON type name of a value.
@@ -292,9 +405,8 @@ impl LogRing {
     }
 
     /// `read` of each record numbered `seqs`, in the order asked, in place:
-    /// `None` for one the ring no longer holds. The log view reads names
-    /// this way, and values only of the fields revealed, without copying a
-    /// record (D74).
+    /// `None` for one the ring no longer holds. The log view reads this way,
+    /// without copying a record (D74).
     pub fn read<T>(&self, seqs: &[u64], mut read: impl FnMut(&Record) -> T) -> Vec<Option<T>> {
         let ring = self.inner.lock().unwrap();
         let first = ring.records.front().map(|r| r.seq);
@@ -306,22 +418,6 @@ impl LogRing {
                     .get(at)
                     .filter(|r| r.seq == *seq)
                     .map(&mut read)
-            })
-            .collect()
-    }
-
-    /// The records numbered `seqs` that the ring still holds, in the order
-    /// asked: what the log view copies, read when it does.
-    pub fn records(&self, seqs: &[u64]) -> Vec<Record> {
-        let ring = self.inner.lock().unwrap();
-        let Some(first) = ring.records.front().map(|r| r.seq) else {
-            return Vec::new();
-        };
-        seqs.iter()
-            .filter_map(|seq| {
-                // The ring holds consecutive numbers from `first`.
-                let at = usize::try_from(seq.checked_sub(first)?).ok()?;
-                ring.records.get(at).filter(|r| r.seq == *seq).cloned()
             })
             .collect()
     }
@@ -376,7 +472,7 @@ mod tests {
             name: name.to_owned(),
             spans: vec![(
                 ACCOUNT_FIELD.to_owned(),
-                FieldValue::Str("acct-0f0f0f0f-0000-4000-8000-000000000000".to_owned()),
+                FieldValue::text("acct-0f0f0f0f-0000-4000-8000-000000000000"),
             )],
             fields,
         }
@@ -395,12 +491,8 @@ mod tests {
         let last = u64::try_from(RING_CAPACITY + 3).unwrap();
         assert_eq!(ring.last_seq(), last);
         assert_eq!(ring.first_seq(), Some(4));
-        let got: Vec<u64> = ring
-            .records(&[2, 4, last, last + 1, 5])
-            .iter()
-            .map(|r| r.seq)
-            .collect();
-        assert_eq!(got, [4, last, 5]);
+        let got = ring.read(&[2, 4, last, last + 1, 5], |r| r.seq);
+        assert_eq!(got, [None, Some(4), Some(last), None, Some(5)]);
         assert_eq!(
             ring.read(&[2, 4, last + 1], |r| r.seq),
             [None, Some(4), None]
@@ -414,10 +506,7 @@ mod tests {
     #[test]
     fn only_an_acct_id_is_an_account() {
         let mut r = record("a.b", Vec::new());
-        r.spans = vec![(
-            ACCOUNT_FIELD.to_owned(),
-            FieldValue::Str("xy-3f2a".to_owned()),
-        )];
+        r.spans = vec![(ACCOUNT_FIELD.to_owned(), FieldValue::text("xy-3f2a"))];
         assert_eq!(r.account(), None);
         assert!(r.shape().account.is_none());
     }
@@ -427,10 +516,7 @@ mod tests {
     fn a_shape_holds_names_and_the_account_alone() {
         let r = record(
             "account.send_failed",
-            vec![(
-                "reason".to_owned(),
-                FieldValue::Str("seeded-value".to_owned()),
-            )],
+            vec![("reason".to_owned(), FieldValue::text("seeded-value"))],
         );
         let shape = r.shape();
         assert_eq!(shape.fields, vec![b"reason".to_vec()]);
@@ -442,29 +528,55 @@ mod tests {
         assert!(matches!(shape.level, Level::Warn));
     }
 
+    /// D155: a value kept in both forms reads redacted everywhere but
+    /// through the names that say "clear": not in the file's line, the
+    /// outline with the field shown, or the `Debug` form.
+    #[test]
+    fn a_clear_value_is_read_by_its_own_name_alone() {
+        let mut r = record(
+            "account.send_failed",
+            vec![
+                ("tries".to_owned(), FieldValue::Uint(2)),
+                (
+                    "user".to_owned(),
+                    FieldValue::Str(LogText::with_clear(
+                        "<user::3f9a>",
+                        Zeroizing::new("@qz:example.org".to_owned()),
+                    )),
+                ),
+                (MESSAGE_FIELD.to_owned(), FieldValue::text("could not send")),
+            ],
+        );
+        r.spans.push(("txn".to_owned(), FieldValue::text("m1")));
+        let line = to_json(&r);
+        let shown = outline_json(&line, &["user".to_owned()]).to_string();
+        for text in [line.to_string(), shown, format!("{r:?}")] {
+            assert!(text.contains("<user::3f9a>"), "{text}");
+            assert!(!text.contains("@qz"), "{text}");
+        }
+        assert_eq!(to_json_clear(&r)["fields"]["user"], "@qz:example.org");
+        assert_eq!(
+            details_text(&r, 100).as_str(),
+            "could not send  tries=2  user=@qz:example.org  txn=m1"
+        );
+    }
+
     /// D22: the outline names fields by type, and shows a value only for a
     /// field named in `show`, as `kyubi logs --show` does.
     #[test]
     fn the_outline_shows_only_named_values() {
-        let r = record(
+        let r = to_json(&record(
             "account.send_failed",
             vec![
-                (
-                    "reason".to_owned(),
-                    FieldValue::Str("seeded-value".to_owned()),
-                ),
+                ("reason".to_owned(), FieldValue::text("seeded-value")),
                 ("count".to_owned(), FieldValue::Uint(424_242)),
             ],
-        );
-        let hidden = outline(&r, &[]).to_string();
+        ));
+        let hidden = outline_json(&r, &[]).to_string();
         assert!(!hidden.contains("seeded-value") && !hidden.contains("424242"));
         assert!(!hidden.contains("acct-0f0f"), "the account is a value too");
         assert!(hidden.contains("\"type\":\"string\""));
-        assert!(!carries_value(&r, &[]));
-        let show = vec!["count".to_owned()];
-        let shown = outline(&r, &show).to_string();
+        let shown = outline_json(&r, &["count".to_owned()]).to_string();
         assert!(shown.contains("424242") && !shown.contains("seeded-value"));
-        assert!(carries_value(&r, &show));
-        assert!(!carries_value(&r, &["absent".to_owned()]));
     }
 }
