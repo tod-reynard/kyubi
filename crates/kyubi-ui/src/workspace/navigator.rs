@@ -338,13 +338,17 @@ impl Workspace {
     /// navigator has focus. The action runs from anywhere (the palette,
     /// `kyubi-ctl do`), and the field is drawn only with its navigator, so
     /// from another panel it would take the keys into a field no frame
-    /// draws (B72); `log::FocusFilter` waits for its log the same way.
+    /// draws (B72); `log::FocusFilter` waits for its log the same way. An
+    /// open create-or-join form stands where the field is: it keeps what
+    /// was typed in it, and gets the keys instead (B156).
     pub(super) fn focus_nav_filter(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let focused = self.layout.focused_panel();
         if self.panel_kind(focused) != PanelKind::View(ViewKind::Navigator) {
             return;
         }
-        if let Some(filter) = &self.navigator.filter {
+        if self.creating() {
+            self.sync_focus(window, cx);
+        } else if let Some(filter) = &self.navigator.filter {
             let handle = filter.input.read(cx).focus_handle(cx);
             window.focus(&handle, cx);
         }

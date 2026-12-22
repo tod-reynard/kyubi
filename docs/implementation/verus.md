@@ -1242,6 +1242,33 @@ ledger entry.
   loops as `while` loops, or pass the index to a helper that reads it
   (`timeline::registers_at`).
 
+### Findings of 2026-12-22
+
+Found by the verus-prover's run on PC-1 to PC-9, at the pinned release;
+the ledger entry is "Copied text, verified".
+
+- **Clauses that name witnesses for each other feed the solver without
+  end.** "Every piece ends at an end of a mask" and "every mask's start
+  has a piece" each hand the other a new term. `copied_pieces`, whose
+  proof is five lemma calls, ran out of its rlimit while `spec_copied`,
+  which says the same once more, was unfolded beside them: 264 million
+  units under a raised limit. With `hide(spec_copied);` as the first
+  statement of the exec function it took 0.2 million. `hide` works there
+  as in a proof, and the lemmas carry whatever the hidden function would
+  have given. The same line took `lemma_pc_other_masks_in_values`, 20
+  lemma calls of which ten end in that function, from 25 million units
+  to 4.
+- **Find such a cause by leaving clauses out.** One `on-ci.yml` run gave
+  a scratch copy of the module eight variants (a clause and its lemma
+  call left out, the function hidden or not), each on one function with
+  `--rlimit 200` and `--output-json --time-expanded`, and printed the
+  units of each, in about four minutes with the setup.
+- **A scripted trim must judge a hint by its own function.** The units
+  of untouched lemmas moved several times over between two runs of the
+  module. Two trims that kept a hint because the module's total or
+  another lemma had grown kept some 15 that a third, which asked only
+  the hint's own function, took out.
+
 ### The rustc argument file on Windows (2026-12-13)
 
 CI's first `just verify-heavy` on Windows (run 47910437402, job

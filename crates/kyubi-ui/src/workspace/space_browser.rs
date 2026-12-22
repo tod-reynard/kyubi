@@ -69,6 +69,7 @@ use super::{PanelKind, Workspace, move_in};
 use crate::a11y::Pressable as _;
 use crate::accounts::{Reader, Text};
 use crate::features::ModulesGlobal;
+use crate::scroll::scrolled;
 use crate::snapshot::{LeaveRoomSnap, ModelSnap, SpaceEntrySnap, SpaceLeaveSnap, SpacePreviewSnap};
 use crate::theme::scaled;
 use crate::views::ViewKind;
@@ -2324,13 +2325,18 @@ impl Workspace {
                     .child(crate::emoji::text(space_name.clone())),
             )
             .child(
-                div()
-                    .id(SharedString::from(format!("sbtree-{p}")))
-                    .role(Role::ListBox)
-                    .aria_label(format!("Rooms of {space_name}, as {label}"))
-                    .flex()
-                    .flex_col()
-                    .children(entries),
+                scrolled(
+                    format!("sbtree-{p}-scroll"),
+                    div().min_h_0(),
+                    div()
+                        .id(SharedString::from(format!("sbtree-{p}")))
+                        .role(Role::ListBox)
+                        .aria_label(format!("Rooms of {space_name}, as {label}"))
+                        .flex()
+                        .flex_col()
+                        .children(entries),
+                )
+                .follow(Some(selection)),
             )
             .children(question)
             .children(summary)

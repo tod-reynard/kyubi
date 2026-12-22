@@ -63,6 +63,7 @@ use crate::logs::{
     FieldValue, FilterReloadGlobal, LogRing, LogRingGlobal, Record, details_text, level_of,
     to_json, to_json_clear,
 };
+use crate::scroll::{scroll_bar, scrolled};
 use crate::secret_clipboard;
 use crate::settings::SettingsGlobal;
 use crate::snapshot::{LogRowSnap, ModelSnap};
@@ -1548,10 +1549,12 @@ impl Workspace {
                     .flex_col()
                     .flex_grow(1.)
                     .min_h_0()
+                    .relative()
                     .overflow_hidden()
                     .font_family(MONO)
                     .text_size(scaled(11.5))
-                    .child(rows),
+                    .child(rows)
+                    .child(scroll_bar(&state.scroll)),
             )
             .when(state.detail, |d| d.child(self.render_log_detail(p, cx)))
             .into_any_element()
@@ -1729,20 +1732,21 @@ impl Workspace {
                 })
                 .collect()
         });
-        div()
+        let list = div()
             .id(SharedString::from(format!("log-{p}-detail")))
             .role(Role::List)
             .aria_label("Fields of the selected record")
             .accessibility_id(id)
-            .flex_none()
-            .max_h(scaled(160.))
-            .overflow_y_scroll()
-            .track_scroll(&state.detail_scroll)
-            .border_t_1()
-            .border_color(t.divider)
             .font_family(MONO)
             .text_size(scaled(11.5))
-            .children(lines)
+            .children(lines);
+        let frame = div()
+            .flex_none()
+            .max_h(scaled(160.))
+            .border_t_1()
+            .border_color(t.divider);
+        scrolled(format!("log-{p}-detail-scroll"), frame, list)
+            .track(&state.detail_scroll)
             .into_any_element()
     }
 }

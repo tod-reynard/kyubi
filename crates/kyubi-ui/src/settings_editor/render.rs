@@ -30,8 +30,11 @@ use crate::a11y::{self, Pressable as _};
 use crate::accounts::Text;
 use crate::actions::ActivatePanel;
 use crate::assets::{Icon, MONO, icon};
+use crate::scroll::{Scrolled, list_scroll_bar, scrolled};
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 
+/// How tall an entry not drawn yet is taken to be, for the scroll bar.
+const ROW_ABOUT: f32 = 64.;
 /// The narrowest panel whose sections are listed beside the settings.
 const WITH_SECTIONS: f32 = 640.;
 /// How wide the list of sections is.
@@ -164,7 +167,7 @@ pub fn render(
         })
         .size_full()
     };
-    let divider = t.divider;
+    let bar = list_scroll_bar(&state.list, px(ROW_ABOUT));
     div()
         .flex()
         .flex_col()
@@ -183,17 +186,19 @@ pub fn render(
                         .size_full()
                         .flex()
                         .flex_row()
-                        .when(wide, |d| d.child(nav.border_r_1().border_color(divider)))
+                        .when(wide, |d| d.child(nav))
                         .child(
                             div()
                                 .id(SharedString::from(format!("settings-rows-{p}")))
                                 .role(Role::ListBox)
                                 .aria_label("Settings")
                                 .accessibility_id(format!("kyubi.panel.settings.{p}.rows"))
+                                .relative()
                                 .flex_1()
                                 .min_w_0()
                                 .h_full()
-                                .child(rows),
+                                .child(rows)
+                                .child(bar),
                         )
                 })),
         )
@@ -486,7 +491,7 @@ impl Drawing {
 
     /// The list of sections: where the selected setting is, and a way to
     /// any other.
-    fn section_list(&self, state: &EditorState) -> gpui::Stateful<gpui::Div> {
+    fn section_list(&self, state: &EditorState) -> Scrolled {
         let (p, t) = (self.panel, &self.t);
         let here = self.section_here();
         let count = self.sections.len();
@@ -524,22 +529,24 @@ impl Drawing {
                 })
                 .child(div().truncate().child(section.title))
         });
-        div()
+        let list = div()
             .id(SharedString::from(format!("settings-sections-{p}")))
             .role(Role::ListBox)
             .aria_label("Sections")
             .accessibility_id(format!("kyubi.panel.settings.{p}.sections"))
-            .flex_none()
-            .w(scaled(SECTIONS))
-            .h_full()
-            .overflow_y_scroll()
-            .track_scroll(&state.sections)
             .flex()
             .flex_col()
             .gap(scaled(1.))
             .p(scaled(8.))
             .text_size(scaled(12.5))
-            .children(entries)
+            .children(entries);
+        let frame = div()
+            .flex_none()
+            .w(scaled(SECTIONS))
+            .h_full()
+            .border_r_1()
+            .border_color(t.divider);
+        scrolled(format!("settings-sections-{p}-scroll"), frame, list).track(&state.sections)
     }
 
     /// The list's item at `ix`.
@@ -890,28 +897,28 @@ impl Drawing {
                 window.dispatch_action(Box::new(Cancel), cx);
             },
         );
-        let menu = div()
+        let list = div()
             .id(SharedString::from(format!("setting-choices-{p}")))
             .role(Role::ListBox)
             .aria_label(format!("Values of {}", row.title))
             .accessibility_id(format!("kyubi.panel.settings.{p}.choices"))
-            .occlude()
-            .relative()
-            .child(crate::paint::overlay_mark())
-            .w(scaled(FIELD + 60.))
-            .max_h(scaled(CHOICES))
-            .overflow_y_scroll()
             .flex()
             .flex_col()
             .p(scaled(4.))
+            .text_size(scaled(13.))
+            .text_color(t.text)
+            .children(entries);
+        let frame = div()
+            .occlude()
+            .child(crate::paint::overlay_mark())
+            .w(scaled(FIELD + 60.))
+            .max_h(scaled(CHOICES))
             .rounded(RADIUS_OVERLAY)
             .border_1()
             .border_color(t.border)
             .bg(t.overlay)
-            .shadow_lg()
-            .text_size(scaled(13.))
-            .text_color(t.text)
-            .children(entries);
+            .shadow_lg();
+        let menu = scrolled(format!("setting-choices-{p}-scroll"), frame, list).follow(Some(at));
         div()
             .absolute()
             .top(scaled(30.))

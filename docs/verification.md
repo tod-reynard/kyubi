@@ -23644,7 +23644,9 @@ is a decision over offsets, so under
 `kyubi-core::copied`. Specified and frozen on 2026-12-22 by the
 verus-specifier (ledger entry "Copied text") and audited the same day
 ([D89](architecture.md#decision-records)), with no WRONG and no clause
-changed; not proved yet. It is on the
+changed; proved the same day by the verus-prover (the entry of that name
+with the outcome "verified"). The mutation pass
+([D84](architecture.md#decision-records)) has not run. It is on the
 [high-stakes list](implementation/verus.md#specifications-that-catch-a-wrong-rule),
 since a wrong answer copies a hidden text in clear.
 
@@ -23659,9 +23661,9 @@ pub fn copied_pieces(from: usize, to: usize, masks: &[Range<usize>]) -> (pieces:
 A mask *hides* the offsets from its start up to and without its end, so
 one that ends where it starts, or before it, hides none.
 
-**What the shell supplies** (`kyubi-ui`'s `workspace/rich_rows.rs`: its
-`masked_text`, which decides this in the shell until it calls the
-function, and a new `Prepared::said` for a selected part):
+**What the shell supplies** (`kyubi-ui`'s `workspace/rich_rows.rs`:
+`Block::push_shown`, which `masked_text` calls for a whole block and
+`Prepared::said` for a selected part):
 
 - `from` and `to`: byte offsets into one block's text, on character
   boundaries and at most the text's length. The whole block is 0 and the
@@ -23775,7 +23777,14 @@ event of 64 KiB has room for about 2,000 spoilers of one letter each
 (estimated from the length of the markup). Looking through all masks for
 each piece would take millions of steps for such a block, where today's
 loop takes one pass. The body should take one pass over masks that are
-rising and apart, and may be slower for others.
+rising and apart, and may be slower for others. As proved, it lists the
+masks that hide something in the order of their starts and makes the
+pieces in one pass over that list, up to the first mask that starts at
+`to` or after it. Each mask is put in its place from the list's end, so
+masks that rise take one step each, whether or not they overlap, and
+masks in the opposite order a number of steps that grows with the square
+of their number. Read off the code, not measured. The list is a copy of
+the block's masks, whichever part of the block is asked for.
 
 **Not proved.** That the shell passes the block's spoilers when they are
 masked, offsets of the same text, and no more than the text's length;
@@ -23975,6 +23984,7 @@ island lands.
 | Interface zoom | `kyubi-ui` | Built 2026-12-21 in `tests/core/interface_zoom.rs`, by neither Verus role ([D77](architecture.md#decision-records)): every step, built through a `match` with no wildcard, from every zoom of 0 to 400 and from `u32::MAX`, against a sorted list of D170's levels searched with the standard library; the levels visited in turn from the smallest; and the setting's bounds and default against D170's numbers. It fails on the frozen spec's stub and passes on the proved body |
 | Image previews | `kyubi-matrix` | Partial, and written for the rule before the freeze of 2026-12-22, so its expected values for an encrypted thumbnail over 8 MiB are to change with the proof: built 2026-12-22 in `tests/preview_rules.rs`, from the plan's sentences and the prose of PI-1 to PI-6, PI-8 and PI-9, but by the verus-prover, who had read the specification functions, so it is no independent second check ([D77](architecture.md#decision-records)); one by neither Verus role is an open item of [TODO.md](../TODO.md) ("The image preview's property test"). It holds every combination of a pending upload or not, an encrypted image or not, each kind of thumbnail, a click or not, and each size of image and thumbnail (undeclared, 0, 1, each limit, one byte either side of it, the largest `u64`), built through a `match` with no wildcard, to the sentences, of which exactly one must fit; the click as a relation (PI-5); the limit of every answer; and what each length of body over its limit leaves (PI-9) |
 | Row readers | `kyubi-ui` | Not built: `kyubi-core::readers` is specified and proved (2026-12-21). The test that does not come from the specification is owed by neither Verus role ([D77](architecture.md#decision-records)), written from D185 without reading `readers`' specification functions: `readers_end` over every drawn and undrawn pattern of up to eight rows, against a walk back from each row to the nearest drawn one, with `at` in, at and past the end; `row_readers` over random receipts with few distinct times, some without one, and a sender among them, not among them and unknown, against the standard library's stable sort, and the number of avatars for none to five readers |
+| Copied text | `kyubi-ui` | Built 2026-12-22 (`copied_tests.rs`), by the implementer of the text selection, neither Verus role (D77), from D207 without reading the specification functions: texts of characters of one to four bytes with random spoilers, rising and apart and also in any order, overlapping, empty or reversed, and every stretch of them, against a reference that paints the text character by character. Every piece is sliced out of the text. View tests (`workspace/mouse_tests.rs`) copy a masked spoiler, a part of one, and a revealed one |
 
 Each trusted library specification of a verified island is exercised the
 same way, by a property test in the island's crate that calls the real

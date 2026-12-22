@@ -43391,3 +43391,96 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Notes**: until the proof lands the stub gives no piece, so a caller
   copies nothing. Section 86's *Cost* asks the body for one pass over
   masks as the shell has them.
+
+### 2026-12-22, Copied text, verified
+
+- **Component and properties**:
+  [86. Copied text](verification.md#86-copied-text), PC-1 to PC-9, in
+  `kyubi-core::copied`, against the spec frozen in `54c9a4bc`. Proved:
+  all nine, the whole contract of `copied_pieces` and its six lemmas.
+  Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry "Copied text, not verified".
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote D207 (Claude Code harness, cloud container), at a
+    reasoning-effort setting of 8. No switch of model, no escalation to
+    the specifier.
+
+- **Size**: `copied.rs` grows from 428 to 1,298 lines; the diff removes
+  only the stub's two lines. Counted by a script (not committed) over
+  the formatted file, as non-blank, non-comment lines: 92 exec (15
+  before), 99 specification (63 before), 782 proof functions (178
+  before) and 112 contracts, invariants and proof blocks of exec
+  functions (48 before). Ratio of the rest to exec about 10.8 to 1. New:
+  four private exec functions, five private specification functions and
+  23 private lemmas, seven of them only for the stretches written out.
+
+- **Effort**: one session of about an hour and a quarter, most of it
+  waiting for CI. Failed runs, all for the resource limit and none for a
+  wrong statement:
+  - `check-verus.yml` run 51024793356, the first: 5,348 verified, 1
+    error. `copied_pieces` held the proofs of all its literal clauses in
+    its own body.
+  - Run 51026411371, with those proofs in five lemmas: 5,352 verified, 2
+    errors, `copied_pieces` again and `lemma_pc_spoilers_in_values`,
+    which had gone through in the run before.
+  - Runs 51027535444 and, on the module alone, 51027531523: 1 error,
+    `copied_pieces`. The lemmas of values had been given
+    `hide(spec_copied)`.
+  - `on-ci.yml` run 51027899941 then tried eight variants of
+    `copied_pieces` and gave the cause: 264 million rlimit units with
+    `spec_copied` unfolded beside the literal clauses, 0.2 million with
+    it hidden.
+
+  Run 51028776654, commit `e2e264a6`: the first whole pass, 5,356
+  verified, 0 errors. Three rounds of trimming on the module alone, one
+  hint at a time (`on-ci.yml` runs 51028773595, 51032658908 and
+  51035097152), took out some 60 assertions, choices and lemma calls,
+  the branches they left empty, and three lemmas nothing called any
+  more. The gate on the final text, `check-verus.yml` run 51036789650 on
+  commit `c75006ad`: `just verus kyubi-core`
+  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`),
+  5,353 verified, 0 errors, and `just erase kyubi-core` clean; the
+  `check.yml` run of the same commit had the API scan, `verusfmt` and
+  clippy clean. The module takes about 16 million rlimit units, the
+  heaviest function 3.6 million of its 30.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: a `TODO.md` item, as in the entry above.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `Vec::insert`, a `Range` built
+  with `..` and `hide` in an exec function verified as written.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above. The prover changed no
+  specification function, `requires` or `ensures`, found no statement
+  false, and noticed no slip or misreading that the spec lets through.
+  The owner has not read the top-level statements.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; the shell's part is in
+  section 86's *Not proved*.
+
+- **Notes**: `rising_masks` lists the masks that hide something by their
+  starts, and PC-8's lemma carries the answer back to the masks as
+  given, so the lemma that states the property is also what lets the
+  body sort. The pass, `pieces_over`, keeps how far the masks read so
+  far hide (`reach`); its invariant is `spec_copied` itself for the
+  stretch up to the last start, with `spec_walked` for what is known of
+  the masks. A list that is not rising takes a number of steps that
+  grows with the square of its length, which no list of the shell's is.

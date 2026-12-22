@@ -58,6 +58,7 @@ use super::{PanelKind, Workspace};
 use crate::a11y::Pressable as _;
 use crate::accounts::Reader;
 use crate::clipboard;
+use crate::scroll::scrolled;
 use crate::snapshot::ModelSnap;
 use crate::syntax::{Syntax, pretty_json};
 
@@ -621,53 +622,51 @@ impl Workspace {
             // accessibility tree nor a snapshot holds it, in a column that
             // scrolls by key, in the monospace face and highlighted.
             .when(!shown.is_empty(), |d| {
-                d.child(
-                    div()
-                        .id(SharedString::from(format!("source-json-{p}")))
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .when_some(self.source.scroll_of(p, context), |d, handle| {
-                            d.track_scroll(handle)
-                        })
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .children(shown.into_iter().map(|section| {
-                            let highlights: Vec<_> = section
-                                .syntax
-                                .iter()
-                                .map(|(r, class)| {
-                                    (r.clone(), super::rich_rows::syntax_style(*class, t))
-                                })
-                                .collect();
-                            let plain = highlights.is_empty() && section.heading.is_some();
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .when_some(section.heading, |d, heading| {
-                                    d.child(
-                                        div()
-                                            .text_xs()
-                                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                                            .text_color(t.text_muted)
-                                            .child(heading),
-                                    )
-                                })
-                                .child(
+                let frame = div().flex_1().min_h_0();
+                let json = div()
+                    .id(SharedString::from(format!("source-json-{p}")))
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .children(shown.into_iter().map(|section| {
+                        let highlights: Vec<_> = section
+                            .syntax
+                            .iter()
+                            .map(|(r, class)| {
+                                (r.clone(), super::rich_rows::syntax_style(*class, t))
+                            })
+                            .collect();
+                        let plain = highlights.is_empty() && section.heading.is_some();
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .when_some(section.heading, |d, heading| {
+                                d.child(
                                     div()
-                                        .text_sm()
-                                        .when(!plain, |d| d.font_family(crate::assets::MONO))
-                                        .when(plain, |d| d.text_color(t.text_muted))
-                                        .child(crate::emoji::styled(
-                                            SharedString::from(section.text),
-                                            highlights,
-                                            Vec::new(),
-                                        )),
+                                        .text_xs()
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(t.text_muted)
+                                        .child(heading),
                                 )
-                        })),
-                )
+                            })
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .when(!plain, |d| d.font_family(crate::assets::MONO))
+                                    .when(plain, |d| d.text_color(t.text_muted))
+                                    .child(crate::emoji::styled(
+                                        SharedString::from(section.text),
+                                        highlights,
+                                        Vec::new(),
+                                    )),
+                            )
+                    }));
+                let json = scrolled(format!("source-json-{p}-scroll"), frame, json);
+                d.child(match self.source.scroll_of(p, context) {
+                    Some(handle) => json.track(handle),
+                    None => json,
+                })
             })
             .into_any_element()
     }

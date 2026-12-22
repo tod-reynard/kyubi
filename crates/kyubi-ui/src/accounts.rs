@@ -109,6 +109,9 @@ actions!(
         CopySource,
         /// Copy the selected message's text to the clipboard.
         CopyText,
+        /// Open the selected message's text read-only, to select a part of
+        /// it by key.
+        SelectText,
         /// Say the selected row's notes in the status line: its shield,
         /// edited, pinned, the key pool's and its send state, as the icons
         /// before its time show them.
