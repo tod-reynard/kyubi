@@ -20,12 +20,14 @@ use kyubi_core::notify::badge_total;
 use kyubi_core::room_tree::{self, Presence};
 use kyubi_matrix::account::actor::{AccountState, Tab};
 use kyubi_matrix::account::rows::RoomKey;
+use kyubi_settings::groups::RoomRows;
 
 use super::add_account::actions as add_account;
+use super::create_join::actions as create_join;
 use super::id_draw;
 use super::identity::Element;
 use super::navigator::NavRow;
-use super::{PanelKind, Workspace, labels, notifier};
+use super::{PanelKind, Workspace, labels, nav_style, notifier};
 use crate::a11y::{self, Pressable as _};
 use crate::accounts::{self, AccountModel, navigator};
 use crate::actions;
@@ -36,6 +38,11 @@ use crate::views::ViewKind;
 
 /// The height of a row of the tree, in design pixels.
 const ROW: f32 = 27.;
+/// The height of a row that shows the room's latest message (D175).
+const PREVIEW_ROW: f32 = 46.;
+/// The size of a row's avatar, and of one beside two lines.
+const AVATAR: f32 = 19.;
+const PREVIEW_AVATAR: f32 = 32.;
 /// How far a subspace's children stand in from it.
 const INDENT: f32 = 14.;
 /// The width of the chevron column every row of the tree has, empty for a
@@ -156,11 +163,15 @@ impl Workspace {
                             .min_w_0()
                             .min_h_0()
                             .bg(t.surface)
-                            .child(self.render_tree_head(p))
-                            .children(self.render_verify_banner(p))
-                            .children(self.render_nav_filter(p, cx))
-                            .child(self.render_tree(p, &label, cx))
-                            .children(self.render_on_screen(p))
+                            .map(|d| match self.render_create_join(p, cx) {
+                                Some(dialog) => d.child(dialog),
+                                None => d
+                                    .child(self.render_tree_head(p))
+                                    .children(self.render_verify_banner(p))
+                                    .children(self.render_nav_filter(p, cx))
+                                    .child(self.render_tree(p, &label, cx))
+                                    .children(self.render_on_screen(p)),
+                            })
                             .children(self.render_navigator_report(p)),
                     ),
             )
@@ -419,23 +430,26 @@ impl Workspace {
     }
 
     /// The browsed account's spaces down the side: first the rooms outside
-    /// any space, then each top-level space's avatar. A dot says a room in
+    /// any space, then the direct messages, then each top-level space's avatar. A dot says a room in
     /// the space is unread, in the accent where one mentions the account.
     fn render_space_rail(&self, p: u64, label: &str) -> AnyElement {
         let t = &self.tokens;
         let account = self.nav.account;
-        let home = div()
-            .size(scaled(26.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                icon(Icon::Home, 16.).text_color(if self.nav.tab == Tab::Outside {
+        let pinned = [(Tab::Outside, Icon::Home), (Tab::Direct, Icon::Chat)].map(|(tab, which)| {
+            let face = div()
+                .size(scaled(26.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon(which, 16.).text_color(if self.nav.tab == tab {
                     t.text
                 } else {
                     t.text_muted
-                }),
-            );
+                }));
+            let title = super::navigator::pinned_title(tab).unwrap_or_default();
+            let mark = self.pinned_mark(account, tab);
+            self.render_space_tab(p, (tab, None), title, face, mark)
+        });
         let spaces: Vec<AnyElement> = self.accounts.get(account).map_or_else(Vec::new, |m| {
             m.strip
                 .iter()
@@ -473,13 +487,7 @@ impl Workspace {
             .border_r_1()
             .border_color(t.divider)
             .overflow_y_scroll()
-            .child(self.render_space_tab(
-                p,
-                (Tab::Outside, None),
-                "Rooms outside spaces",
-                home,
-                (false, false),
-            ))
+            .children(pinned)
             .when(divided, |d| {
                 d.child(
                     div()
@@ -491,6 +499,18 @@ impl Workspace {
                 )
             })
             .children(spaces)
+            .when(self.browsed().is_some(), |d| {
+                d.child(div().flex_none().pt(px(4.)).flex().justify_center().child(
+                    self.icon_button(
+                        format!("kyubi.panel.navigator.{p}.create_join.open"),
+                        Icon::Plus,
+                        "Create or join a room or a space",
+                        self.creating(),
+                        None,
+                        Box::new(create_join::OpenCreateJoin),
+                    ),
+                ))
+            })
             .into_any_element()
     }
 
@@ -510,10 +530,7 @@ impl Workspace {
         let indicator = seed
             .and_then(|seed| self.identity(Element::SpaceRailIndicator, seed))
             .unwrap_or(t.link);
-        let key = match tab {
-            Tab::Outside => "outside".to_owned(),
-            Tab::Space(k) => k.0.to_string(),
-        };
+        let key = super::navigator::tab_key(tab);
         let show = navigator::ShowTab { tab: key.clone() };
         let bar = div()
             .absolute()
@@ -597,11 +614,12 @@ impl Workspace {
         let t = &self.tokens;
         let model = self.browsed();
         let chosen = match self.nav.tab {
-            Tab::Outside => None,
+            Tab::Outside | Tab::Direct => None,
             Tab::Space(k) => model.and_then(|m| m.strip.iter().find(|s| s.space == k)),
         };
         let space = match self.nav.tab {
             Tab::Outside => "Rooms".to_owned(),
+            Tab::Direct => "Direct messages".to_owned(),
             Tab::Space(_) => chosen.map_or_else(String::new, |s| s.name.clone()),
         };
         let space_colour =
@@ -617,6 +635,9 @@ impl Workspace {
             )
             .debug_selector(|| format!("navigator-{p}-head-avatar"))
         });
+        // Beside the list's two buttons the name of the tab needs the room
+        // more than the account's, which the marker above says too.
+        let aside_width = if chosen.is_some() { 72. } else { 110. };
         let aside = model.map(|model| {
             let state = accounts::state_name(model.state);
             let syncing = model.state == AccountState::Syncing;
@@ -630,7 +651,8 @@ impl Workspace {
                 .role(Role::Status)
                 .aria_label(format!("{}: {state}", model.label))
                 .accessibility_id(format!("kyubi.panel.navigator.{p}.sync"))
-                .max_w(px(110.))
+                .ml_auto()
+                .max_w(px(aside_width))
                 .truncate()
                 .text_size(scaled(11.5))
                 .text_color(if syncing { t.text_muted } else { t.warning })
@@ -649,16 +671,51 @@ impl Workspace {
             .children(avatar)
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
+                    .map(|name| match chosen {
+                        Some(_) => name.flex_1().min_w_0().truncate(),
+                        None => name.flex_none(),
+                    })
                     .text_size(scaled(13.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .when_some(space_colour, gpui::Styled::text_color)
                     .child(space),
             )
             .children(aside)
+            .children(self.render_list_buttons(p))
             .into_any_element()
+    }
+
+    /// The buttons that change the order of the list and what its rows show
+    /// (D175), once there is an account to list the rooms of.
+    fn render_list_buttons(&self, p: u64) -> Option<Div> {
+        let style = &self.browsed()?.navigator;
+        let rows = match style.rows {
+            RoomRows::Compact => Icon::RowsCompact,
+            RoomRows::Preview => Icon::RowsPreview,
+        };
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .flex_row()
+                .mr(px(-5.))
+                .child(self.icon_button(
+                    format!("kyubi.panel.navigator.{p}.sort"),
+                    Icon::Sort,
+                    nav_style::sort_label(style.sort),
+                    false,
+                    None,
+                    Box::new(navigator::NextSort),
+                ))
+                .child(self.icon_button(
+                    format!("kyubi.panel.navigator.{p}.rows"),
+                    rows,
+                    nav_style::rows_label(style.rows),
+                    false,
+                    None,
+                    Box::new(navigator::ToggleRows),
+                )),
+        )
     }
 
     /// The filter field, with the key that reaches it.
@@ -811,8 +868,15 @@ impl Workspace {
             (Element::RoomListAvatar, Element::RoomListName)
         };
         let named = room.and(self.identity(as_name, face.seed));
+        let preview = self.nav_style().rows == RoomRows::Preview;
+        let (height, size) = if preview {
+            (PREVIEW_ROW, PREVIEW_AVATAR)
+        } else {
+            (ROW, AVATAR)
+        };
+        let latest = self.nav_latest(row.room);
         let avatar = self
-            .room_avatar(account, row.room, face, &row.name, 19., as_avatar)
+            .room_avatar(account, row.room, face, &row.name, size, as_avatar)
             .flex_none()
             .debug_selector(|| format!("navigator-{p}-avatar-{place}"));
         // Every row has the column, a room's empty, so a subspace's avatar
@@ -852,6 +916,17 @@ impl Workspace {
             }))
             .when(bright || space, |d| d.font_weight(FontWeight::SEMIBOLD))
             .child(row.name.clone());
+        // Under the name, what was written last (D175). A row without a
+        // message keeps the name in its middle.
+        let under_name = latest.clone().filter(|line| !line.is_empty()).map(|line| {
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(scaled(11.5))
+                .text_color(t.text_muted)
+                .debug_selector(|| format!("navigator-{p}-latest-{place}"))
+                .child(line)
+        });
         let edge = div()
             .absolute()
             .left(px(-1.))
@@ -867,6 +942,10 @@ impl Workspace {
             .id(SharedString::from(format!("entry-{p}-{place}")))
             .role(Role::ListBoxOption)
             .aria_label(labels::entry_label(&row.name, badge, label))
+            .when_some(
+                latest.clone(),
+                gpui::StatefulInteractiveElement::aria_description,
+            )
             .aria_selected(selected)
             .aria_position_in_set(i + 1)
             .aria_size_of_set(count)
@@ -934,8 +1013,26 @@ impl Workspace {
             })
             .child(fold)
             .child(avatar)
-            .child(name)
-            .children(unencrypted)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .gap(px(1.))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(7.))
+                            .child(name)
+                            .children(unencrypted),
+                    )
+                    .children(under_name),
+            )
             .when(hidden.0 || hidden.1, |d| d.child(self.unread_dot(hidden.1)))
             .when(badge.unread && !space, |d| {
                 d.child(self.count_pill(badge.count, badge.mentions > 0))
@@ -961,7 +1058,7 @@ impl Workspace {
         });
         div()
             .w_full()
-            .h(scaled(ROW))
+            .h(scaled(height))
             .px(px(5.))
             .flex()
             .flex_row()

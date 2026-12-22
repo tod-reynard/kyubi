@@ -145,8 +145,9 @@ pub(super) struct SessionUi {
 pub(super) struct SavedBrowse {
     /// The account it browsed.
     pub(super) account: usize,
-    /// The space tab it browsed, by room ID; none for the rooms outside any
-    /// space.
+    /// Whether it browsed the tab of direct messages (D176).
+    pub(super) direct: bool,
+    /// The space tab it browsed, by room ID; none for a pinned tab.
     pub(super) space: Option<Id>,
     /// What the navigator browsed when the restore was made: the browsing
     /// is restored only while it still browses that, so an answer never
@@ -809,10 +810,15 @@ impl Workspace {
                     folded.push(id.clone());
                 }
             }
-            let (browsed, space) = match pending {
-                Some(b) => (b.account == a, b.space.clone().filter(|_| b.account == a)),
+            let (browsed, direct, space) = match pending {
+                Some(b) => (
+                    b.account == a,
+                    b.direct && b.account == a,
+                    b.space.clone().filter(|_| b.account == a),
+                ),
                 None => (
                     self.nav.account == a,
+                    self.nav.account == a && self.nav.tab == Tab::Direct,
                     match self.nav.tab {
                         Tab::Space(space) if self.nav.account == a => self.space_id(a, space),
                         _ => None,
@@ -826,6 +832,7 @@ impl Workspace {
                 account: model.acct.to_string(),
                 folded,
                 browsed,
+                direct,
                 space,
             });
         }
@@ -1396,6 +1403,7 @@ impl Workspace {
             if nav.browsed && self.session.browse.is_none() {
                 self.session.browse = Some(SavedBrowse {
                     account: a,
+                    direct: nav.direct,
                     space: nav.space.clone(),
                     from: (self.nav.account, self.nav.tab),
                 });
@@ -1467,6 +1475,9 @@ impl Workspace {
             return;
         }
         let Some(space) = space else {
+            if browse.direct && self.nav.tab != Tab::Direct {
+                self.browse_tab(Tab::Direct, cx);
+            }
             return;
         };
         // A space that is no longer one of the account's tabs, such as one

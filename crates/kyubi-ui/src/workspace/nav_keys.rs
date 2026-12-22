@@ -58,6 +58,11 @@ impl Workspace {
         self.show_space(Some(Tab::Outside), "", cx);
     }
 
+    /// `navigator::ShowDirect`: shows the tab of direct chats (D176).
+    pub(super) fn show_direct(&mut self, cx: &mut Context<'_, Self>) {
+        self.show_space(Some(Tab::Direct), "", cx);
+    }
+
     /// Browses `tab` unless it is browsed already, or says `refused` when
     /// there is none, as `navigator::ShowNthTab` does.
     fn show_space(&mut self, tab: Option<Tab>, refused: &'static str, cx: &mut Context<'_, Self>) {

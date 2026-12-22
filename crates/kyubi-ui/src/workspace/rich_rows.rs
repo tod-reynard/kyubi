@@ -1996,7 +1996,7 @@ impl Workspace {
     /// the event it names where the room's timeline has loaded it, and
     /// opens it in an event panel beside the timeline where it has not
     /// (D68), as `timeline::GoToPinned` does.
-    fn go_to_linked(
+    pub(super) fn go_to_linked(
         &mut self,
         account: usize,
         room: RoomKey,

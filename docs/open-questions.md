@@ -4328,7 +4328,13 @@ document in brackets at the end of an entry is the one that raised it.
   now, the account's file first, and otherwise the file of the account's
   profile, so a change shows for every account of the profile. The
   alternative is always the account's file, so each account keeps its
-  own. [verification.md §70](verification.md#70-room-order), RO-8.
+  own. [verification.md §70](verification.md#70-room-order), RO-8. A
+  profile may extend another. As built, a value the base profile sets
+  counts as not set: the change goes to the account's own profile and
+  stands over the base's there, and the base's file is never written.
+  Recommended, since writing the base would change every profile that
+  extends it. The price is that a later change of the base no longer
+  shows in that profile until the setting is reset there.
 
 ## Settled by a test or prototype
 

@@ -159,6 +159,13 @@ pub enum ModelSnap {
         tabs: Vec<TabSnap>,
         /// The text in the filter field.
         filter: String,
+        /// The value of `navigator.sort` for the browsed account.
+        sort: &'static str,
+        /// The value of `navigator.rows` for the browsed account.
+        rows: &'static str,
+        /// The dialog that creates or joins, while it is open in place of
+        /// the rows (D177).
+        create: Option<crate::workspace::CreateJoinSnap>,
         /// The rows shown: the chosen tab's rooms and subspaces as a tree,
         /// or what the filter lists.
         entries: Vec<EntrySnap>,
@@ -727,9 +734,11 @@ pub struct RailSnap {
 /// One space tab of the navigator.
 #[derive(Debug)]
 pub struct TabSnap {
-    /// The space's interned key, or none for the pinned tab of rooms
-    /// outside any space.
-    pub space: Option<u64>,
+    /// `outside` or `direct` for the pinned tabs, or the space's interned
+    /// key.
+    pub key: String,
+    /// Whether it is a space's.
+    pub space: bool,
     /// The space's display name, or the pinned tab's title.
     pub name: String,
     /// Whether it is the chosen tab.
@@ -759,6 +768,9 @@ pub struct EntrySnap {
     pub count: u64,
     /// The badge's unread mentions (TH-6).
     pub mentions: u64,
+    /// The line under the name, where the rows show the latest message
+    /// (D175).
+    pub latest: Option<String>,
 }
 
 /// One timeline row.

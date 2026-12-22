@@ -68,11 +68,11 @@ and time is never read.
 `timeline`, `renderer`, `composer`, `settle`, `announce`, `ctl`,
 `timeline_list`, `members`, `theme`, `identity`, `palette`,
 `custom_event`, `dirs`, `action_answer`, `room_tree`, `sync_restart`,
-`log_filter`, `id_escape`, `emoji`, `log_order`, `settings_search`, plus
-`trusted`. The names for components 8 to 18 are **proposed**. A new
-decision gets its own module, or a fold into an existing one as
-verification.md proposes, never a helper in the shell crate that needed
-it.
+`log_filter`, `id_escape`, `emoji`, `log_order`, `settings_search`,
+`room_order`, plus `trusted`. The names for components 8 to 18 are
+**proposed**. A new decision gets its own module, or a fold into an
+existing one as verification.md proposes, never a helper in the shell
+crate that needed it.
 
 Beyond the two crates, [D18](../architecture.md#decision-records) has
 agents also try *verified islands*: synchronous kernels inside shell

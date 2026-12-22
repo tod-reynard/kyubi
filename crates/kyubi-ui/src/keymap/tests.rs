@@ -157,6 +157,8 @@ fn the_kyubi_preset_has_the_chords_of_d119() {
             ("secondary-shift-m", "notifications::Open"),
             ("secondary-shift-o", "workspace::OpenLayout"),
             ("secondary-shift-h", "navigator::ShowOutside"),
+            ("secondary-shift-d", "navigator::ShowDirect"),
+            ("secondary-n", "navigator::OpenCreateJoin"),
             ("secondary-t", "workspace::NewTab"),
             ("secondary-shift-t", "workspace::ReopenClosed"),
         ] {

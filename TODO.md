@@ -863,13 +863,27 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
       a room or a space. *Done when:* the three records are built, with
       their settings, actions, keys, palette entries, buttons, snapshot
       fields and view tests, RO-1 to RO-8 and RL-23 are proved, and a
-      live fixture session shows each. *Left for later:*
+      live fixture session shows each. *Built 2026-12-22* but for the
+      proofs, which the lists wait for, and the live session.
+      *Left for later:*
 
-      - the sender's name before another person's latest message;
+      - the sender's name before another person's latest message, which
+        also ends that a message beginning with "You:" reads as one's own;
       - a room created while a space is browsed put in that space, under
         the core's `space_add_permit`;
       - the homeserver's public directory in the create or join dialog;
       - a public room, with an address, from the same dialog.
+
+- [ ] A link's late answer leaves the focus alone, and no dialog takes a
+      character macOS types. *Problem:* the review of the navigator's
+      dialog ([B125, B126](docs/bug-ledger.md)) found two older
+      siblings: a link that joins a room opens it and takes the focus
+      whenever the answer comes (`workspace/rich_rows.rs`), and `alt-n`
+      in the attachment review and `alt-h` in the account form are bound
+      where option types a character on macOS. *Done when:* a late
+      answer opens the room only while the panel the link was in still
+      has the keys, those two chords are ones option does not type, and
+      the keymap's `AltGr` test walks macOS too.
 
 - [ ] The account's own avatar as an input of the core's `media_loads`.
       Since 2026-12-16 the shell passes it as an item of a private room
@@ -1466,7 +1480,11 @@ What M6 built is under Done. What is left of the rules in
       no, one or two spaces, against D176's sentences, with `m.direct`
       served by the mock server and an invitation that says it is
       direct. Done when the tests exist, fail on the frozen spec's stubs
-      and pass on the proved bodies.
+      and pass on the proved bodies. *Written 2026-12-22* by the shell's
+      author, who had read the audits' reports on the spec, in
+      `crates/kyubi-ui/tests/core/room_tree.rs` and
+      `crates/kyubi-matrix/tests/room_list.rs`; they fail on the stubs.
+      What remains is to pass on the proved bodies.
 
 - [ ] Layout contracts that a wrong body meets, for the verus-specifier
   ([audit batch L1](docs/audits/2026-12-16-core-specs/L1.md), L1-1 to
