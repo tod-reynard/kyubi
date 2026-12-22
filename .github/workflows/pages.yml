@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: 2026 The Kyubi contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Publishes `site/`, one page, at the address kyubi names itself by at an
+# OAuth login (D311). No server fetches it for a login, so a run that fails
+# breaks no login; it only leaves the link on a consent page dead.
+#
+# It needs the repository's Settings > Pages > Source set to "GitHub Actions"
+# once, which only an administrator can do.
+# Actions are pinned by commit SHA; each comment names the tag the SHA was
+# read from.
+name: pages
+
+on:
+  push:
+    branches: [master]
+    paths: [site/**, .github/workflows/pages.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Only what is on master is published.
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@cd2ce8fcbc39b97be8ca5fce6e763baed58fa128 # v5.0.0

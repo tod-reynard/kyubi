@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 41;
+pub const PROTOCOL_VERSION: u32 = 42;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -978,13 +978,43 @@ pub struct AddAccountSnapshot {
     pub homeserver_chars: Option<usize>,
     /// Whether the password field holds anything.
     pub password: bool,
+    /// How the account will connect: `direct`, `tor`, `tor_external` or
+    /// `proxy`.
+    pub connection: String,
+    /// The connections it may have.
+    pub connections: Vec<String>,
+    /// How many characters the address it connects through holds; `null`
+    /// while that field is hidden.
+    pub endpoint_chars: Option<usize>,
+    /// What the form warns of about that address: `resolves_name` (the
+    /// system resolver learns it) and `clear_hop` (the way there is not
+    /// encrypted).
+    pub warnings: Vec<String>,
+    /// `here` when an account here is the user typed, `unknown` when that
+    /// cannot be told.
+    pub signed_in: Option<String>,
     /// Whether the login is out.
     pub sending: bool,
-    /// Why the last try added no account: `empty`, `username`, `address`,
-    /// `not_allowed`, `no_server`, `no_sliding_sync`, `tor_required`,
-    /// `credentials`, `too_many_tries`, `no_password_login`, `closed`,
-    /// `login`, `unclear`, `other_user`, `signed_in` or `local`.
+    /// Whether the user has stopped it.
+    pub stopping: bool,
+    /// What may be done with the server's login page, while the login waits
+    /// for the browser: `open`, `ask_first` (the browser misses the proxy),
+    /// `show_only` (copy the link) or `refuse`.
+    pub page: Option<String>,
+    /// Whether the address pasted last was no answer to this login.
+    pub not_an_answer: bool,
+    /// Why the last try added no account: `empty`, `username`, `server`,
+    /// `endpoint`, `address`, `proxy_address`, `not_allowed`, `tor_down`,
+    /// `no_server`, `not_through` (nothing answered through the proxy or
+    /// the own Tor), `no_sliding_sync`, `tor_required`, `credentials`,
+    /// `too_many_tries`, `no_password_login`, `no_browser_login`,
+    /// `needs_oauth` (the question waits), `browser_refused`,
+    /// `answer_refused`, `closed`, `login`, `no_answer`, `other_user`,
+    /// `not_kept` or `local`.
     pub problem: Option<String>,
+    /// What the last try left on the server: `device`, or `unknown` when it
+    /// may have.
+    pub left: Option<String>,
 }
 
 /// The page of a room the account is not in, without who invited it or

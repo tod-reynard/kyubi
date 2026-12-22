@@ -2708,9 +2708,10 @@ Backfilled on 2026-12-19 (issue 2).
 - **What failed**: the test timed out "waiting for the incoming
   request": kyubi's side never saw the peer device's verification
   request.
-- **Cause**: not found. Landed again unchanged, as AGENTS.md allows once
-  for a test the change cannot reach, the same test passed
-  (`ec4b654b8`).
+- **Cause**: found on 2026-12-22: matrix-sdk drops a request whose
+  sending device it has not stored yet (Q247). Landed again unchanged,
+  as AGENTS.md allows once for a test the change cannot reach, the same
+  test passed (`ec4b654b8`).
 - **Bug**: none known.
 - **Follow-up**: the [TODO.md](../TODO.md) item on this test's timeout.
 - **Model**: `claude-opus-5-5`, in Claude Code.
@@ -2923,9 +2924,11 @@ Backfilled on 2026-12-19 (issue 2).
 - **What failed**: the test timed out after 60 s "waiting for the
   request at the first device": the first device never saw the second
   one's verification request. The other 37 tests of the tier passed.
-- **Cause**: not found. The SAS test with a peer device failed the same
-  way earlier the same day (job 156837694474, above), before the move to
-  0.20.1, so both may have one cause.
+- **Cause**: most likely that of the SAS test with a peer device, which
+  failed the same way earlier the same day (job 156837694474, above),
+  before the move to 0.20.1, and whose cause was found on 2026-12-22:
+  matrix-sdk drops a request whose sending device it has not stored yet
+  (Q247).
 - **Bug**: none known.
 - **Follow-up**: landed again once with only this record and the TODO
   item's change added. The [TODO.md](../TODO.md) item on the other
@@ -3586,11 +3589,18 @@ Backfilled on 2026-12-19 (issue 2).
   Matrix layer reaches.
 - **What failed**: the test timed out "waiting for the incoming
   request", as on 2026-12-21; the 37 others passed.
-- **Cause**: not found.
-- **Bug**: none known.
-- **Follow-up**: landed again once, unchanged, as AGENTS.md allows; the
-  [TODO.md](../TODO.md) item on this test's timeout names this failure
-  too.
+- **Cause**: matrix-sdk drops a verification request whose sending
+  device it has not stored yet (Q247). The test's peer asks as soon as
+  it has logged in, and at times kyubi's key query for the new device
+  returns only after the request. Seen once in 120 local runs, twelve at
+  a time: the SDK logged that it ignored the request, and the query
+  returned 460 ms later.
+- **Bug**: none of kyubi's; a user who asks from a device that has just
+  logged in can meet it too, which Q247 now says.
+- **Follow-up**: landed again once, unchanged, as AGENTS.md allows. The
+  test, and the one of a second device, now ask again when no request
+  has arrived after 40 s. Of 560 local runs of the two, four lost the
+  first request and all passed.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, `land-test` on a fast machine, wrong check
@@ -3684,6 +3694,51 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: the test gives the parent event and checks first that a
   readable space table reaches the room.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on `add_account`'s two hosts, slip
+
+- **Check**: `clippy::byte_char_slices`, in the clippy job of
+  `check.yml` on CI (run 51124019040, job 157876878035) on `a96e5cfa`.
+- **Change under test**: the bodies and proofs of
+  `kyubi-core::add_account`.
+- **What failed**: "can be more succinctly written as a byte str", for
+  the two arrays of byte literals that `on_machine` compares a host
+  with.
+- **Cause**: the prover wrote the bytes as character literals. A byte
+  string has no value in a Verus specification
+  ([verus.md](implementation/verus.md#findings-of-2026-12-05)), and
+  `network` writes such words in hex.
+- **Bug**: none.
+- **Follow-up**: hex in `dcc30b09`.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, an inventory row that named a module, slip
+
+- **Check**: `inventory::inventory_rows_name_code_that_exists`, in
+  `kyubi-e2e`, run in a cloud container before the landing.
+- **Change under test**: the egress inventory's code paths for logins
+  through the browser (D311).
+- **What failed**: row 2 named the module `account::login`, and row 5 a
+  module path without its parent.
+- **Cause**: the rows must name functions, by their whole path.
+- **Bug**: none.
+- **Follow-up**: the rows name the functions.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, view tests after the login form's rebuild, slip
+
+- **Check**: `kyubi-ui`'s tests of the login form, of the palette's list
+  of actions left out, and of the keymap's drift, in a cloud container.
+- **Change under test**: the form that asks how an account connects
+  (D310).
+- **What failed**: one test expected an empty form to be sent, and two
+  lists had no place for `add_account::UseConnection`.
+- **Cause**: the form now refuses an empty one, and the new action takes
+  a name as its argument and is a button's.
+- **Bug**: none.
+- **Follow-up**: the test fills the form in, and the action has its row
+  in both lists.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, the switcher's first test run, slip

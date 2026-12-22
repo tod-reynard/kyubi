@@ -3,56 +3,75 @@
 
 //! The form that adds an account
 //! ([accounts-and-crypto.md, Adding an account](../../../../docs/accounts-and-crypto.md#adding-an-account);
-//! [ui-and-keyboard.md, Views](../../../../docs/ui-and-keyboard.md#views)).
+//! [ui-and-keyboard.md, Views](../../../../docs/ui-and-keyboard.md#views);
+//! D310, D311). `add_account_view.rs` draws it.
 //!
 //! `account_manager::Add` (the navigator's `+`, and `a` in the account
 //! manager) opens it in an account manager panel, and so does opening the
-//! account manager while there is no account. It has a field for the
-//! username, which is the whole user ID (`@name:example.org`), and a masked
-//! one for the password. The homeserver is the one the username names, and
-//! the login must give that user: the account that is added is the one that
-//! was typed (`LoginError::OtherUser`). A field for the homeserver's address
-//! is shown on demand (`add_account::ToggleHomeserver`, `alt-h`) and after a
-//! try that found no server, for a server whose name does not lead to it.
-//! `tab`
-//! and `shift-tab` move between them (`add_account::NextField`,
-//! `PrevField`), `enter` goes on to the next field and in the last one logs
-//! in (`add_account::Submit`), and `escape` closes the form
+//! account manager while there is no account. It asks for the username,
+//! which is the whole user ID (`@name:example.org`), a password, and how
+//! the account connects: directly, over kyubi's own Tor, over a Tor the
+//! user runs, or over a proxy. The core says which of these an account may
+//! have, and the form offers no other (`Manager::offer`). The homeserver is
+//! the one the username names, and the login must give that user
+//! (`AddFailure::OtherUser`). A field for the homeserver's address is shown
+//! on demand (`add_account::ToggleHomeserver`, `alt-h`) and after a try
+//! that found no server.
+//!
+//! `tab` and `shift-tab` move between the fields, `enter` goes on to the
+//! next one and from the password on logs in (`add_account::Submit`), and
+//! `escape` closes the form, or stops the login that runs
 //! (`add_account::Cancel`).
 //!
-//! Nothing is sent before `Submit`, discovery included. The account
-//! connects directly, and the form says so before it is sent: the manager
-//! can add no other kind yet (TODO.md). The password leaves the field as
-//! the login starts, whatever comes of it. The form logs nothing that was
-//! typed, the accessibility tree reads no value from any field, and the
-//! snapshot says only how long the username and the address are and whether
-//! there is a password. A login goes on when its form or panel is gone; its outcome
-//! reaches only the form that sent it ([`FormRef`]), never a later one in
-//! the same panel.
+//! `add_account::SubmitBrowser` (`alt-b`) logs in on a page of the
+//! server's instead. kyubi never opens that page by itself: the form shows
+//! its address, to be opened in the system's browser or copied into any
+//! other, and takes the address the browser ended at, for one that cannot
+//! reach kyubi. Under a Tor connection the page can only be copied (AA-7).
+//! A server whose only such login is OAuth ends the try with a question,
+//! since OAuth tells the server's operator that the user runs Kyubi;
+//! `add_account::UseOAuth` (`ctrl-enter`) is the only thing that agrees,
+//! and only for the very account and connection the question was about.
+//!
+//! Nothing is sent before one of these, discovery included. The password
+//! leaves the field as the login starts, whatever comes of it. The form
+//! logs nothing that was typed, the accessibility tree reads no value from
+//! any field, and the snapshot tells lengths and no text. A password login
+//! goes on when its form or panel is gone, while one that waits for the
+//! browser stops with it. An outcome reaches only the form that sent it
+//! ([`FormRef`]), never a later one in the same panel.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use gpui::prelude::FluentBuilder as _;
-use gpui::{
-    Action, AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div,
-};
-use gpui_base::input::{Input, InputAccessibility, InputState};
+use gpui::{AppContext as _, Context, Entity, Focusable as _, Role, Subscription, Window};
+use gpui_base::input::{InputAccessibility, InputEvent, InputState};
+use kyubi_core::add_account::{HeldAs, HopWarnings, Left, PageStep, held_as};
+use kyubi_core::egress::{NetworkPolicy, PanelPolicy};
 use kyubi_core::ids::UserId;
 use kyubi_core::navigator::Step;
-use kyubi_matrix::account::manager::AddFailure;
+use kyubi_core::network::PolicySet;
+use kyubi_matrix::account::actor::{AccountState, Events};
+use kyubi_matrix::account::advice::Offer;
+use kyubi_matrix::account::manager::{
+    AddControl, AddFailed, AddFailure, AddNews, LoginBy, NewLogin, Started, left_name,
+};
+use kyubi_matrix::account::tor_service::{TorService, TorStatus};
+use kyubi_matrix::storage;
 
-use super::key_tip::Words;
-use super::timeline_view::click_all;
-use super::{Workspace, move_in};
-use crate::a11y::Pressable as _;
-use crate::accounts::AddPassword;
-use crate::theme::{RADIUS_CONTROL, scaled};
+use super::status::StatusLine;
+use super::{AccountStart, Workspace, drain_events, link_opener, move_in};
+use crate::accounts::AccountsGlobal;
+use crate::settings::SettingsGlobal;
 use crate::views::ViewKind;
 
 /// The form's actions, and the one that opens it.
 pub mod actions {
+    #![expect(
+        clippy::unsafe_derive_deserialize,
+        reason = "the unsafe is in the impls gpui's Action derive generates; the argument struct holds an enum"
+    )]
+
     gpui::actions!(
         account_manager,
         [
@@ -70,17 +89,91 @@ pub mod actions {
             /// Show or hide the field for the homeserver's address, for a
             /// server that is not found by the name in the username.
             ToggleHomeserver,
-            /// Log in with what the form holds, and add the account.
+            /// Choose the next of the connections the account may have.
+            NextConnection,
+            /// Log in with the password, and add the account.
             Submit,
-            /// Close the form without adding an account.
+            /// Log in on a page of the server's, in a browser of your
+            /// choice, and add the account.
+            SubmitBrowser,
+            /// Log in through the browser with OAuth, which tells the
+            /// server that you use Kyubi. Only after the form asked.
+            UseOAuth,
+            /// Open the login page in the system's browser.
+            OpenPage,
+            /// Copy the address of the login page, for a browser of your
+            /// choice.
+            CopyPage,
+            /// Finish the login with the address the browser ended at. With
+            /// none pasted, open the page, or copy its address where this
+            /// account opens no pages.
+            Answer,
+            /// Stop the login, or close the form without adding an account.
             Cancel,
+        ]
+    );
+
+    /// How a new account reaches its homeserver.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema)]
+    #[serde(rename_all = "kebab-case")]
+    pub enum Connection {
+        /// Directly.
+        Direct,
+        /// Over kyubi's own Tor.
+        Tor,
+        /// Over a Tor the user runs.
+        TorExternal,
+        /// Over a proxy.
+        Proxy,
+    }
+
+    /// Choose how the new account connects.
+    #[derive(
+        Clone, PartialEq, Eq, Debug, serde::Deserialize, schemars::JsonSchema, gpui::Action,
+    )]
+    #[action(namespace = add_account)]
+    pub struct UseConnection {
+        /// The connection.
+        pub connection: Connection,
+    }
+
+    gpui::actions!(
+        tor,
+        [
+            /// Start kyubi's own Tor again. Every account that uses it
+            /// reconnects.
+            Restart,
         ]
     );
 }
 
-/// How the account will reach its server, said before anything is sent.
-const ROUTE: &str = "This account will connect directly: the servers it contacts see this \
-     computer's IP address. Accounts over Tor or a proxy cannot be added here yet.";
+/// The connections in the order the form shows them.
+pub(super) const CONNECTIONS: [NetworkPolicy; 4] = [
+    NetworkPolicy::Direct,
+    NetworkPolicy::Tor,
+    NetworkPolicy::TorExternal,
+    NetworkPolicy::Proxy,
+];
+
+/// A connection as snapshots and element ids name it.
+pub(super) fn connection_name(policy: NetworkPolicy) -> &'static str {
+    match policy {
+        NetworkPolicy::Direct => "direct",
+        NetworkPolicy::Tor => "tor",
+        NetworkPolicy::TorExternal => "tor_external",
+        NetworkPolicy::Proxy => "proxy",
+    }
+}
+
+/// The argument of `add_account::UseConnection` for `policy`.
+pub(super) fn connection_arg(policy: NetworkPolicy) -> actions::Connection {
+    match policy {
+        NetworkPolicy::Direct => actions::Connection::Direct,
+        NetworkPolicy::Tor => actions::Connection::Tor,
+        NetworkPolicy::TorExternal => actions::Connection::TorExternal,
+        NetworkPolicy::Proxy => actions::Connection::Proxy,
+    }
+}
 
 /// One of the form's actions, as [`Workspace::add_step`] takes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,89 +181,146 @@ pub(super) enum AddAct {
     Next,
     Prev,
     ToggleHomeserver,
+    NextConnection,
+    Connect(actions::Connection),
     Submit,
+    SubmitBrowser,
+    UseOAuth,
+    OpenPage,
+    CopyPage,
+    Answer,
     Cancel,
 }
 
 /// Why the form is still open after a try.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Problem {
-    /// A field is empty; nothing was sent.
+    /// The username or the password is empty; nothing was sent.
     Empty,
     /// The username is no whole user ID; nothing was sent.
     Username,
+    /// Neither the username nor the address field names a server; nothing
+    /// was sent.
+    Server,
+    /// The address of the proxy or of the user's Tor is empty; nothing was
+    /// sent.
+    Endpoint,
     /// The login did not add an account.
     Failed(AddFailure),
 }
 
 impl Problem {
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Self::Empty => "empty",
             Self::Username => "username",
+            Self::Server => "server",
+            Self::Endpoint => "endpoint",
             Self::Failed(failure) => failure.name(),
         }
     }
 
-    fn text(self) -> &'static str {
+    pub(super) fn text(self) -> &'static str {
         match self {
             Self::Empty => "Fill in the username and the password.",
             Self::Username => "Enter the whole username, such as @name:example.org.",
-            Self::Failed(failure) => match failure {
-                AddFailure::Address => {
-                    "That is not a homeserver: enter a server name such as example.org, or its \
-                     https address."
-                }
-                AddFailure::NotAllowed => {
-                    "That homeserver cannot be used: it needs an https address, and an onion \
-                     service needs Tor."
-                }
-                AddFailure::NoServer => {
-                    "No Matrix homeserver was found there. If its address differs from the name \
-                     in the username, enter it as the homeserver address."
-                }
-                AddFailure::NoSlidingSync => {
-                    "That homeserver does not support simplified sliding sync, which is needed \
-                     to read rooms."
-                }
-                AddFailure::TorRequired => {
-                    "The setting network.require_tor is on, and this account would not use Tor. \
-                     Nothing was sent."
-                }
-                AddFailure::Credentials => "The homeserver refused the username or the password.",
-                AddFailure::TooManyTries => {
-                    "The homeserver wants a pause before another try. Wait a few minutes."
-                }
-                AddFailure::NoPasswordLogin => {
-                    "The homeserver did not take the login: it may not offer password login."
-                }
-                AddFailure::Closed => "The homeserver has closed or locked this user's account.",
-                AddFailure::Login => "The homeserver did not complete the login. Try again later.",
-                AddFailure::Unclear => {
-                    "No answer to the login came back, and the homeserver may have accepted it. \
-                     Before another try, look in another client for a new device of this user \
-                     and sign it out."
-                }
-                AddFailure::OtherUser => {
-                    "The homeserver logged in another user than the one entered, so this device \
-                     was signed out again. No account was added."
-                }
-                AddFailure::OtherUserSignedIn => {
-                    "The homeserver logged in another user than the one entered and did not take \
-                     the logout. No account was added here, but the other user's account lists a \
-                     new device: sign it out there."
-                }
-                AddFailure::SignedIn => {
-                    "The homeserver accepted the login, but the account could not be set up \
-                     here. The log says which step failed. Before another try, sign the new \
-                     device out in another client."
-                }
-                AddFailure::Local => {
-                    "The account could not be set up on this computer. The log says which step \
-                     failed."
-                }
-            },
+            Self::Server => {
+                "Enter the whole username, such as @name:example.org, or the homeserver's address."
+            }
+            Self::Endpoint => "Fill in the address this account connects through.",
+            Self::Failed(failure) => failure_text(failure),
         }
+    }
+}
+
+/// What the form says of a login that added no account.
+fn failure_text(failure: AddFailure) -> &'static str {
+    match failure {
+        AddFailure::Address => {
+            "That is not a homeserver: enter a server name such as example.org, or its https \
+             address."
+        }
+        AddFailure::ProxyAddress => {
+            "That address cannot be used. Your own Tor needs one such as \
+             socks5h://127.0.0.1:9050, with its port; a proxy needs one that starts with \
+             socks5h://, http:// or https://."
+        }
+        AddFailure::NotAllowed => {
+            "That homeserver cannot be used: it needs an https address, and an onion service \
+             needs Tor."
+        }
+        AddFailure::TorDown => {
+            "Tor did not start or did not connect, so nothing was sent. If this network blocks \
+             Tor, add bridges in the setting network.tor.bridges."
+        }
+        AddFailure::NoServer => {
+            "No Matrix homeserver was found there. If its address differs from the name in the \
+             username, enter it as the homeserver address."
+        }
+        AddFailure::NotThrough => {
+            "No Matrix homeserver answered through the address this account connects through. \
+             Check that your proxy or Tor runs there, then the server's name."
+        }
+        AddFailure::NoSlidingSync => {
+            "That homeserver does not support simplified sliding sync, which is needed to read \
+             rooms."
+        }
+        AddFailure::TorRequired => {
+            "The setting network.require_tor is on, and this account would not use Tor. Nothing \
+             was sent."
+        }
+        AddFailure::Credentials => "The homeserver refused the username or the password.",
+        AddFailure::TooManyTries => {
+            "The homeserver wants a pause before another try. Wait a few minutes."
+        }
+        AddFailure::NoPasswordLogin => {
+            "The homeserver did not take the login: it may not offer password login. Try logging \
+             in with the browser."
+        }
+        AddFailure::NoBrowserLogin => {
+            "The homeserver offers no login through the browser. Use the password."
+        }
+        AddFailure::NeedsOAuth => {
+            "This server's only login through the browser is OAuth, and OAuth tells the server \
+             that you use Kyubi. Few people do, so it marks you: whoever runs the server can pick \
+             out the accounts that use Kyubi and guess which belong to one person. The server \
+             can keep that for good. If it takes passwords, log in with the password: that does \
+             not name Kyubi."
+        }
+        AddFailure::BrowserRefused => "The server's page did not let you in.",
+        AddFailure::AnswerRefused => {
+            "The homeserver no longer takes this answer from the browser: it was used already, or \
+             is too old. Log in with the browser again."
+        }
+        AddFailure::Closed => "The homeserver has closed or locked this user's account.",
+        AddFailure::Login => "The homeserver did not complete the login. Try again later.",
+        AddFailure::NoAnswer => "No answer to the login came back.",
+        AddFailure::OtherUser => {
+            "The homeserver logged in another user than the one entered. No account was added."
+        }
+        AddFailure::NotKept => {
+            "The homeserver accepted the login, but the account could not be set up here. The \
+             log says which step failed."
+        }
+        AddFailure::Stopped => "The login was stopped.",
+        AddFailure::Local => {
+            "The account could not be set up on this computer. The log says which step failed."
+        }
+    }
+}
+
+/// What the form says of what a login left behind on the server.
+pub(super) fn left_text(left: Left) -> Option<&'static str> {
+    match left {
+        Left::Nothing | Left::Kept => None,
+        Left::Unknown => Some(
+            "The homeserver may have accepted it all the same. Before another try, look in \
+             another client for a new device of this user and sign it out.",
+        ),
+        Left::Device => Some(
+            "The new device could not be signed out. Before another try, sign it out in another \
+             client.",
+        ),
     }
 }
 
@@ -183,27 +333,148 @@ pub(super) struct FormRef {
     id: u64,
 }
 
+/// What a login goes to and how, without its secret: what the user agreed
+/// to when they agree to OAuth.
+#[derive(Clone, PartialEq, Eq)]
+struct Target {
+    homeserver: String,
+    user: String,
+    network: storage::NetworkPolicy,
+}
+
+/// A form's login that is out.
+pub(super) struct Sending {
+    /// Its hold on the login, while there is one.
+    control: Option<AddControl>,
+    target: Target,
+    /// Whether the user has stopped it: its outcome is still awaited.
+    pub(super) stopping: bool,
+    /// Whether the account stays now, so that nothing stops it any more.
+    pub(super) kept: bool,
+    /// The page to log in on, once the server gave one and until the
+    /// browser's answer is there.
+    pub(super) page: Option<LoginPage>,
+}
+
+/// The server's page a login waits for.
+pub(super) struct LoginPage {
+    /// Its address: for the browser, the clipboard and the form's text
+    /// alone.
+    pub(super) address: String,
+    /// What may be done with it (AA-7).
+    pub(super) step: PageStep,
+    /// Whether what was pasted last was no answer to this login.
+    pub(super) not_an_answer: bool,
+}
+
 /// One panel's open form.
 pub(super) struct AddForm {
     /// Which of the window's forms it is.
     id: u64,
-    user: Entity<InputState>,
+    pub(super) user: Entity<InputState>,
     /// The homeserver's address, while its field is shown.
-    homeserver: Option<Entity<InputState>>,
-    password: Entity<InputState>,
-    /// Whether its login is out.
-    sending: bool,
-    problem: Option<Problem>,
+    pub(super) homeserver: Option<Entity<InputState>>,
+    pub(super) password: Entity<InputState>,
+    /// The address of the user's own Tor, and what kyubi filled in there.
+    socks: Entity<InputState>,
+    filled: Option<String>,
+    /// The address of a proxy.
+    proxy: Entity<InputState>,
+    /// The address the browser ended at.
+    pub(super) answer: Entity<InputState>,
+    /// The connection the user picked; until then the preselected one.
+    picked: Option<NetworkPolicy>,
+    /// The login that is out.
+    pub(super) sending: Option<Sending>,
+    pub(super) problem: Option<Problem>,
+    /// What the last try left on the server.
+    pub(super) left: Left,
+    /// What the question about OAuth was asked for.
+    asked: Option<Target>,
+    /// What is drawn follows what is typed.
+    typed: Vec<Subscription>,
 }
 
 impl AddForm {
-    /// The fields, top to bottom.
-    fn fields(&self) -> Vec<&Entity<InputState>> {
+    /// Whether the form shows the server's page rather than its fields.
+    pub(super) fn page(&self) -> Option<&LoginPage> {
+        self.sending.as_ref()?.page.as_ref()
+    }
+
+    /// The field for the address `policy` connects through.
+    pub(super) fn endpoint(&self, policy: NetworkPolicy) -> Option<&Entity<InputState>> {
+        match policy {
+            NetworkPolicy::TorExternal => Some(&self.socks),
+            NetworkPolicy::Proxy => Some(&self.proxy),
+            NetworkPolicy::Direct | NetworkPolicy::Tor => None,
+        }
+    }
+
+    /// The fields shown while the connection is `policy`, top to bottom.
+    fn fields(&self, policy: NetworkPolicy) -> Vec<&Entity<InputState>> {
+        if self.page().is_some() {
+            return vec![&self.answer];
+        }
         std::iter::once(&self.user)
             .chain(&self.homeserver)
             .chain(std::iter::once(&self.password))
+            .chain(self.endpoint(policy))
             .collect()
     }
+
+    /// The address typed for `policy`. The only scheme the user's own Tor
+    /// takes is `socks5h`, so an address without one gets it.
+    fn endpoint_text(&self, policy: NetworkPolicy, cx: &gpui::App) -> String {
+        let typed = self
+            .endpoint(policy)
+            .map_or_else(String::new, |field| typed(field, cx));
+        if policy == NetworkPolicy::TorExternal && !typed.is_empty() && !typed.contains("://") {
+            format!("socks5h://{typed}")
+        } else {
+            typed
+        }
+    }
+
+    /// The homeserver as it is typed so far: its address, or the server the
+    /// username names.
+    fn server(&self, cx: &gpui::App) -> Option<String> {
+        self.homeserver
+            .as_ref()
+            .map(|field| typed(field, cx))
+            .filter(|address| !address.is_empty())
+            .or_else(|| server_of(&typed(&self.user, cx)))
+    }
+
+    /// Where a login with what is typed goes, or what is missing for it.
+    fn target(&self, policy: NetworkPolicy, cx: &gpui::App) -> Result<Target, Problem> {
+        let user = typed(&self.user, cx);
+        if !user.is_empty() && server_of(&user).is_none() {
+            return Err(Problem::Username);
+        }
+        let homeserver = self.server(cx).ok_or(Problem::Server)?;
+        let endpoint = self.endpoint_text(policy, cx);
+        if self.endpoint(policy).is_some() && endpoint.is_empty() {
+            return Err(Problem::Endpoint);
+        }
+        let network = match policy {
+            NetworkPolicy::Direct => storage::NetworkPolicy::Direct,
+            NetworkPolicy::Tor => storage::NetworkPolicy::Tor,
+            NetworkPolicy::TorExternal => storage::NetworkPolicy::TorExternal {
+                external_socks: endpoint,
+            },
+            NetworkPolicy::Proxy => storage::NetworkPolicy::Proxy { url: endpoint },
+        };
+        Ok(Target {
+            homeserver,
+            user,
+            network,
+        })
+    }
+}
+
+/// What `field` holds, without the spaces around it.
+fn typed(field: &Entity<InputState>, cx: &gpui::App) -> String {
+    field.read(cx).value().trim().to_owned()
 }
 
 /// The field for the homeserver's address in panel `panel`'s form.
@@ -231,9 +502,19 @@ pub(super) struct AddForms {
 }
 
 impl AddForms {
+    /// Panel `panel`'s form, while it is open.
+    pub(super) fn get(&self, panel: u64) -> Option<&AddForm> {
+        self.open.get(&panel)
+    }
+
     /// The form `form` names, while it is still open.
     fn get_mut(&mut self, form: FormRef) -> Option<&mut AddForm> {
         self.open.get_mut(&form.panel).filter(|f| f.id == form.id)
+    }
+
+    /// How many logins wait for the user in the browser, not for a server.
+    pub(super) fn waiting(&self) -> usize {
+        self.open.values().filter(|f| f.page().is_some()).count()
     }
 }
 
@@ -247,14 +528,37 @@ pub struct AddSnap {
     pub homeserver_chars: Option<usize>,
     /// Whether the password field holds anything.
     pub password: bool,
+    /// The chosen connection: `direct`, `tor`, `tor_external` or `proxy`.
+    pub connection: &'static str,
+    /// The connections the account may have.
+    pub connections: Vec<&'static str>,
+    /// How many characters the address it connects through holds, while its
+    /// field is shown.
+    pub endpoint_chars: Option<usize>,
+    /// What the form warns of about that address: `resolves_name` and
+    /// `clear_hop`.
+    pub warnings: Vec<&'static str>,
+    /// Whether an account here is that user already: `here`, or `unknown`
+    /// where an account's user cannot be read.
+    pub signed_in: Option<&'static str>,
     /// Whether the login is out.
     pub sending: bool,
+    /// Whether the user has stopped it.
+    pub stopping: bool,
+    /// What may be done with the login page, while the login waits for it:
+    /// `open`, `ask_first`, `show_only` or `refuse`.
+    pub page: Option<&'static str>,
+    /// Whether what was pasted last was no answer to this login.
+    pub not_an_answer: bool,
     /// Why the last try added no account.
     pub problem: Option<&'static str>,
+    /// What the last try left on the server: `unknown` or `device`.
+    pub left: Option<&'static str>,
 }
 
 /// A field of the form, named under the panel's `accessibility_id`. No
-/// field's value is exposed: the username and the address are identifiers.
+/// field's value is exposed: the username and the addresses are
+/// identifiers.
 fn field(
     (label, placeholder): (&'static str, &'static str),
     id: String,
@@ -281,6 +585,22 @@ fn field(
 fn server_of(user: &str) -> Option<String> {
     let id = UserId::parse(user).ok()?;
     id.as_str().get(id.colon() + 1..).map(str::to_owned)
+}
+
+/// What the status line says of a failed login.
+fn failed_status(failed: &AddFailed) -> StatusLine {
+    match failed.failure() {
+        AddFailure::Stopped => "Login stopped".into(),
+        AddFailure::NeedsOAuth => "The form asks about OAuth before it goes on".into(),
+        AddFailure::TorDown => "Login failed: Tor did not connect".into(),
+        AddFailure::OtherUser => {
+            "Login refused: the homeserver logged in another user than the one entered".into()
+        }
+        AddFailure::NotKept => {
+            "The homeserver accepted the login, but the account could not be set up here".into()
+        }
+        _ => format!("Login failed: {}", failed.error).into(),
+    }
 }
 
 impl Workspace {
@@ -312,43 +632,196 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let AddForms { open, opened } = &mut self.adding;
-        let form = open.entry(panel).or_insert_with(|| {
-            *opened += 1;
-            let base = format!("kyubi.panel.account_manager.{panel}.add");
-            let user = field(
-                ("Username", "@name:example.org"),
-                format!("{base}.user"),
-                false,
-                window,
-                cx,
-            );
-            let password = field(
-                ("Password", ""),
-                format!("{base}.password"),
-                true,
-                window,
-                cx,
-            );
-            AddForm {
-                id: *opened,
-                user,
-                homeserver: None,
-                password,
-                sending: false,
-                problem: None,
-            }
-        });
-        let handle = form.user.read(cx).focus_handle(cx);
-        window.focus(&handle, cx);
+        if !self.adding.open.contains_key(&panel) {
+            self.adding.opened += 1;
+            let form = Self::new_add_form(self.adding.opened, panel, window, cx);
+            self.adding.open.insert(panel, form);
+        }
+        self.focus_add_field(panel, window, cx);
         self.data_revision += 1;
         cx.notify();
     }
 
+    /// An empty form `id` for panel `panel`.
+    fn new_add_form(
+        id: u64,
+        panel: u64,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> AddForm {
+        let base = format!("kyubi.panel.account_manager.{panel}.add");
+        let mut make = |label, placeholder, name: &str, masked| {
+            field(
+                (label, placeholder),
+                format!("{base}.{name}"),
+                masked,
+                window,
+                cx,
+            )
+        };
+        let user = make("Username", "@name:example.org", "user", false);
+        let password = make("Password", "", "password", true);
+        let socks = make(
+            "Address of your Tor",
+            "socks5h://127.0.0.1:9050",
+            "socks",
+            false,
+        );
+        let proxy = make(
+            "Address of the proxy",
+            "socks5h://proxy.example.org:1080",
+            "proxy",
+            false,
+        );
+        let answer = make(
+            "Address the browser ended at",
+            "http://127.0.0.1:…",
+            "answer",
+            false,
+        );
+        let filled = cx
+            .try_global::<AccountsGlobal>()
+            .and_then(|accounts| accounts.0.suggested_socks());
+        if let Some(address) = &filled {
+            socks.update(cx, |state, cx| state.set_value(address, window, cx));
+        }
+        let typed = [&user, &socks, &proxy]
+            .map(|field| Self::redraw_as_typed(field, cx))
+            .into();
+        AddForm {
+            id,
+            user,
+            homeserver: None,
+            password,
+            socks,
+            filled,
+            proxy,
+            answer,
+            picked: None,
+            sending: None,
+            problem: None,
+            left: Left::Nothing,
+            asked: None,
+            typed,
+        }
+    }
+
+    /// The offered connections and the warnings follow what `field` holds.
+    fn redraw_as_typed(field: &Entity<InputState>, cx: &mut Context<'_, Self>) -> Subscription {
+        cx.subscribe(field, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.data_revision += 1;
+                cx.notify();
+            }
+        })
+    }
+
     /// Whether account manager `panel` holds its form open: its key context
-    /// then says `adding`.
+    /// then says `adding`, and `login_page` once the server gave a page.
     pub(super) fn adding_account(&self, panel: u64) -> bool {
         self.adding.open.contains_key(&panel)
+    }
+
+    /// Whether `panel`'s form shows the server's login page.
+    pub(super) fn login_page_shown(&self, panel: u64) -> bool {
+        self.adding.get(panel).is_some_and(|f| f.page().is_some())
+    }
+
+    /// The connections `form` offers, and the chosen one: the user's pick
+    /// while the core allows it, and else the preselected one.
+    pub(super) fn connection(&self, form: &AddForm, cx: &gpui::App) -> (Offer, NetworkPolicy) {
+        let default = self.default_connection(cx);
+        let server = form.server(cx).unwrap_or_default();
+        let offer = cx.try_global::<AccountsGlobal>().map_or(
+            // A window without an account manager logs in nowhere.
+            Offer {
+                allowed: PolicySet {
+                    tor: true,
+                    tor_external: true,
+                    proxy: true,
+                    direct: true,
+                },
+                preselected: default,
+            },
+            |accounts| accounts.0.offer(self.window_profile(), &server, default),
+        );
+        let chosen = form
+            .picked
+            .filter(|picked| offer.allows(*picked))
+            .unwrap_or(offer.preselected);
+        (offer, chosen)
+    }
+
+    /// `network.default_policy`; Tor where it cannot be read.
+    fn default_connection(&self, cx: &gpui::App) -> NetworkPolicy {
+        use kyubi_settings::groups::{DefaultPolicy, Network};
+        let Some(settings) = cx.try_global::<SettingsGlobal>() else {
+            return NetworkPolicy::Direct;
+        };
+        let network = settings
+            .0
+            .stack(&kyubi_settings::store::Context::Window {
+                profile: self.window_profile(),
+            })
+            .and_then(|stack| stack.group::<Network>());
+        match network.map(|group| group.default_policy) {
+            Ok(DefaultPolicy::Direct) => NetworkPolicy::Direct,
+            Ok(DefaultPolicy::TorExternal) => NetworkPolicy::TorExternal,
+            Ok(DefaultPolicy::Proxy) => NetworkPolicy::Proxy,
+            Ok(DefaultPolicy::Tor) | Err(_) => NetworkPolicy::Tor,
+        }
+    }
+
+    /// What the form warns of about the address `form` connects through.
+    pub(super) fn endpoint_warnings(
+        form: &AddForm,
+        policy: NetworkPolicy,
+        cx: &gpui::App,
+    ) -> Option<HopWarnings> {
+        let address = form.endpoint_text(policy, cx);
+        let unchanged =
+            policy == NetworkPolicy::TorExternal && form.filled.as_ref() == Some(&address);
+        cx.try_global::<AccountsGlobal>()?
+            .0
+            .hop_warnings(policy, &address, unchanged)
+    }
+
+    /// Whether an account here is the user typed in `form` already (AA-6);
+    /// nothing while no whole user ID is typed.
+    pub(super) fn signed_in_as(&self, form: &AddForm, cx: &gpui::App) -> Option<HeldAs> {
+        let user = typed(&form.user, cx);
+        server_of(&user)?;
+        let held: Vec<Option<String>> = self
+            .accounts
+            .iter()
+            .filter(|account| !account.removed)
+            .map(|account| account.user_id.clone())
+            .collect();
+        Some(held_as(&user, &held))
+    }
+
+    /// The question about OAuth stands only for what it was asked for.
+    pub(super) fn shown_problem(
+        form: &AddForm,
+        policy: NetworkPolicy,
+        cx: &gpui::App,
+    ) -> Option<Problem> {
+        form.problem.filter(|problem| {
+            *problem != Problem::Failed(AddFailure::NeedsOAuth)
+                || (form.asked.is_some() && form.target(policy, cx).ok() == form.asked)
+        })
+    }
+
+    /// Focuses the first field of panel `panel`'s form.
+    fn focus_add_field(&self, panel: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(form) = self.adding.get(panel) else {
+            return;
+        };
+        let (_, policy) = self.connection(form, cx);
+        if let Some(field) = form.fields(policy).first() {
+            let handle = field.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+        }
     }
 
     /// Carries out one of the form's actions on the focused panel's form.
@@ -361,86 +834,477 @@ impl Workspace {
         let Some(panel) = self.focused_manager() else {
             return;
         };
+        let Some(form) = self.adding.get(panel) else {
+            return;
+        };
+        let (offer, policy) = self.connection(form, cx);
+        // Of a login that is out, only its page and its end are left to act
+        // on, and of a page only while there is one.
+        let page = form.page().is_some();
+        let refused = match act {
+            AddAct::Next | AddAct::Prev | AddAct::Cancel => None,
+            AddAct::OpenPage | AddAct::CopyPage | AddAct::Answer => {
+                (!page).then_some("Refused: no login page is waiting")
+            }
+            AddAct::ToggleHomeserver
+            | AddAct::NextConnection
+            | AddAct::Connect(_)
+            | AddAct::Submit
+            | AddAct::SubmitBrowser
+            | AddAct::UseOAuth => form
+                .sending
+                .is_some()
+                .then_some("Refused: the login is running"),
+        };
+        if let Some(why) = refused {
+            self.status = Some(why.into());
+            cx.notify();
+            return;
+        }
+        match act {
+            AddAct::Next | AddAct::Prev => {
+                self.move_add_field(panel, policy, act == AddAct::Next, window, cx);
+                return;
+            }
+            AddAct::ToggleHomeserver => self.toggle_homeserver(panel, window, cx),
+            AddAct::NextConnection => {
+                let next = CONNECTIONS
+                    .into_iter()
+                    .cycle()
+                    .skip_while(|c| *c != policy)
+                    .skip(1)
+                    .take(CONNECTIONS.len())
+                    .find(|c| offer.allows(*c));
+                self.pick_connection(panel, next.unwrap_or(policy), offer, window, cx);
+            }
+            AddAct::Connect(connection) => {
+                let picked = CONNECTIONS
+                    .into_iter()
+                    .find(|c| connection_arg(*c) == connection)
+                    .unwrap_or(policy);
+                self.pick_connection(panel, picked, offer, window, cx);
+            }
+            AddAct::Submit => self.submit_login(panel, policy, None, window, cx),
+            AddAct::SubmitBrowser => self.submit_login(panel, policy, Some(false), window, cx),
+            AddAct::UseOAuth => self.submit_login(panel, policy, Some(true), window, cx),
+            AddAct::OpenPage => self.open_login_page(panel, cx),
+            AddAct::CopyPage => self.copy_login_page(panel, cx),
+            AddAct::Answer => self.answer_login(panel, window, cx),
+            AddAct::Cancel => self.cancel_login(panel, window, cx),
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// `add_account::NextField` and `PrevField`.
+    fn move_add_field(
+        &self,
+        panel: u64,
+        policy: NetworkPolicy,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(form) = self.adding.get(panel) else {
+            return;
+        };
+        let fields = form.fields(policy);
+        let at = fields
+            .iter()
+            .position(|f| f.read(cx).focus_handle(cx).is_focused(window));
+        let step = if on { Step::Next } else { Step::Prev };
+        if let Some(field) = move_in(at, fields.len(), step).and_then(|i| fields.get(i)) {
+            let handle = field.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+        }
+    }
+
+    /// `add_account::ToggleHomeserver`. Focus follows the field: into it as
+    /// it appears, and to the username rather than nowhere as it goes.
+    fn toggle_homeserver(&mut self, panel: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let hidden = self
+            .adding
+            .open
+            .get_mut(&panel)
+            .is_some_and(|form| form.homeserver.take().is_some());
+        if !hidden {
+            self.show_homeserver(panel, window, cx);
+        }
+        if let Some(form) = self.adding.get(panel) {
+            let field = form.homeserver.as_ref().unwrap_or(&form.user);
+            let handle = field.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+        }
+    }
+
+    /// Shows the field for the homeserver's address, unless it is shown.
+    fn show_homeserver(&mut self, panel: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
         let Some(form) = self.adding.open.get_mut(&panel) else {
             return;
         };
-        match act {
-            AddAct::Next | AddAct::Prev => {
-                let fields = form.fields();
-                let at = fields
-                    .iter()
-                    .position(|f| f.read(cx).focus_handle(cx).is_focused(window));
-                let step = if act == AddAct::Next {
-                    Step::Next
-                } else {
-                    Step::Prev
-                };
-                if let Some(field) = move_in(at, fields.len(), step).and_then(|i| fields.get(i)) {
-                    let handle = field.read(cx).focus_handle(cx);
-                    window.focus(&handle, cx);
+        if form.homeserver.is_none() {
+            let field = homeserver_field(panel, window, cx);
+            form.typed.push(Self::redraw_as_typed(&field, cx));
+            form.homeserver = Some(field);
+        }
+    }
+
+    /// Chooses `picked` where the core allows it. Focus goes to the address
+    /// it asks for, and to the username when the field that had it goes.
+    fn pick_connection(
+        &mut self,
+        panel: u64,
+        picked: NetworkPolicy,
+        offer: Offer,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !offer.allows(picked) {
+            self.status = Some("Refused: this account cannot connect that way".into());
+            return;
+        }
+        let Some(form) = self.adding.open.get_mut(&panel) else {
+            return;
+        };
+        form.picked = Some(picked);
+        let field = form.endpoint(picked).unwrap_or(&form.user);
+        let handle = field.read(cx).focus_handle(cx);
+        let left = [&form.socks, &form.proxy]
+            .into_iter()
+            .any(|field| field.read(cx).focus_handle(cx).is_focused(window));
+        if form.endpoint(picked).is_some() || left {
+            window.focus(&handle, cx);
+        }
+    }
+
+    /// Sends the form: with its password, or for `oauth` through the
+    /// browser, by OAuth only when the user has just agreed to it for what
+    /// the form still holds (AA-11, D311).
+    fn submit_login(
+        &mut self,
+        panel: u64,
+        policy: NetworkPolicy,
+        browser: Option<bool>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(form) = self.adding.open.get_mut(&panel) else {
+            return;
+        };
+        let password = form.password.read(cx).value().to_string();
+        let asked = form.asked.take();
+        let empty = typed(&form.user, cx).is_empty() || password.is_empty();
+        let target = if browser.is_none() && empty {
+            Err(Problem::Empty)
+        } else {
+            form.target(policy, cx)
+        };
+        let target = match target {
+            Ok(target) => target,
+            Err(problem) => {
+                form.problem = Some(problem);
+                form.left = Left::Nothing;
+                if problem == Problem::Server {
+                    self.show_homeserver(panel, window, cx);
                 }
                 return;
             }
-            AddAct::ToggleHomeserver => {
-                // Focus follows the field: into it as it appears, and to the
-                // username rather than nowhere as it goes.
-                let field = match form.homeserver.take() {
-                    Some(_hidden) => form.user.clone(),
-                    None => form
-                        .homeserver
-                        .insert(homeserver_field(panel, window, cx))
-                        .clone(),
-                };
-                let handle = field.read(cx).focus_handle(cx);
-                window.focus(&handle, cx);
+        };
+        if browser == Some(true) && asked.as_ref() != Some(&target) {
+            form.problem = None;
+            self.status =
+                Some("Refused: the form asks about OAuth first (log in with the browser)".into());
+            return;
+        }
+        form.problem = None;
+        form.left = Left::Nothing;
+        let field = form.password.clone();
+        let asked = FormRef { panel, id: form.id };
+        field.update(cx, |state, cx| state.set_value("", window, cx));
+        let login = NewLogin {
+            homeserver: target.homeserver.clone(),
+            user: target.user.clone(),
+            how: browser.map_or(LoginBy::Password(password), |oauth| LoginBy::Browser {
+                oauth,
+            }),
+            profile: self.window_profile().to_owned(),
+            network: target.network.clone(),
+        };
+        let control = self.log_in(login, Some(asked), window, cx);
+        if let Some(form) = self.adding.get_mut(asked) {
+            form.sending = control.map(|control| Sending {
+                control: Some(control),
+                target,
+                stopping: false,
+                kept: false,
+                page: None,
+            });
+        }
+    }
+
+    /// `add_account::Cancel`: stops the login that is out, whose outcome
+    /// then says what it left, or closes the form.
+    fn cancel_login(&mut self, panel: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(form) = self.adding.open.get_mut(&panel) else {
+            return;
+        };
+        if let Some(sending) = &mut form.sending {
+            if sending.kept {
+                return;
             }
-            AddAct::Submit => {
-                if form.sending {
-                    self.status = Some("Refused: the login is running".into());
-                    cx.notify();
-                    return;
-                }
-                let user = form.user.read(cx).value().trim().to_owned();
-                let password = form.password.read(cx).value().to_string();
-                let address = form
-                    .homeserver
-                    .as_ref()
-                    .map(|field| field.read(cx).value().trim().to_owned())
-                    .filter(|address| !address.is_empty());
-                if user.is_empty() || password.is_empty() {
-                    form.problem = Some(Problem::Empty);
-                } else if let Some(server) = server_of(&user) {
-                    form.problem = None;
-                    let field = form.password.clone();
-                    field.update(cx, |state, cx| state.set_value("", window, cx));
-                    let login = AddPassword {
-                        homeserver: address.unwrap_or(server),
-                        user,
-                        password,
-                    };
-                    let asked = FormRef { panel, id: form.id };
-                    let sending = self.log_in(&login, Some(asked), window, cx);
-                    if let Some(form) = self.adding.get_mut(asked) {
-                        form.sending = sending;
+            sending.stopping = true;
+            if let Some(control) = &sending.control {
+                control.stop();
+            }
+            return;
+        }
+        let field = form.password.clone();
+        field.update(cx, |state, cx| state.set_value("", window, cx));
+        self.adding.open.remove(&panel);
+        self.sync_focus(window, cx);
+    }
+
+    /// `add_account::OpenPage`: hands the login page to the system's
+    /// browser, where the core lets this account (AA-7), asked again with
+    /// `network.require_tor` as it stands, as for any link (LA-2, LA-6).
+    fn open_login_page(&mut self, panel: u64, cx: &Context<'_, Self>) {
+        let Some(sending) = self.adding.get(panel).and_then(|f| f.sending.as_ref()) else {
+            return;
+        };
+        let Some(page) = &sending.page else {
+            return;
+        };
+        let said = match page.step {
+            PageStep::Open | PageStep::AskFirst => {
+                let policy = self.login_policy(sending.target.network.kind(), cx);
+                link_opener::open_in_browser(&page.address, policy, cx)
+            }
+            PageStep::ShowOnly { .. } | PageStep::Refuse => {
+                Err("Refused: this account does not open pages in the browser; copy the link")
+            }
+        };
+        self.status = Some(match said {
+            Ok(()) => "Login page opened in the browser".into(),
+            Err(why) => why.into(),
+        });
+    }
+
+    /// What is known of the policy of an account that is not added yet.
+    fn login_policy(&self, policy: NetworkPolicy, cx: &gpui::App) -> PanelPolicy {
+        let network = cx.try_global::<SettingsGlobal>().and_then(|settings| {
+            settings
+                .0
+                .stack(&kyubi_settings::store::Context::Window {
+                    profile: self.window_profile(),
+                })
+                .and_then(|stack| stack.group::<kyubi_settings::groups::Network>())
+                .ok()
+        });
+        network.map_or(PanelPolicy::Unknown, |group| PanelPolicy::Known {
+            policy,
+            require_tor: group.require_tor,
+        })
+    }
+
+    /// `add_account::CopyPage`. The link names the homeserver and logs in
+    /// nobody by itself: what answers it is sent to kyubi alone.
+    fn copy_login_page(&mut self, panel: u64, cx: &mut Context<'_, Self>) {
+        let Some(page) = self.adding.get(panel).and_then(AddForm::page) else {
+            return;
+        };
+        if page.step == PageStep::Refuse {
+            self.status = Some("Refused: that is no web page".into());
+            return;
+        }
+        let address = page.address.clone();
+        self.status = Some(StatusLine::copied(
+            "Login link",
+            crate::clipboard::copy(&address, cx),
+        ));
+    }
+
+    /// `add_account::Answer`: gives the login the address that was pasted.
+    fn answer_login(&mut self, panel: u64, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(form) = self.adding.open.get_mut(&panel) else {
+            return;
+        };
+        let field = form.answer.clone();
+        let text = typed(&field, cx);
+        let Some(sending) = &mut form.sending else {
+            return;
+        };
+        let Some(page) = &mut sending.page else {
+            return;
+        };
+        if text.is_empty() {
+            match page.step {
+                PageStep::Open | PageStep::AskFirst => self.open_login_page(panel, cx),
+                PageStep::ShowOnly { .. } | PageStep::Refuse => self.copy_login_page(panel, cx),
+            }
+            return;
+        }
+        page.not_an_answer = false;
+        if let Some(control) = &sending.control {
+            control.answer(text);
+        }
+        // It holds the login's code: it leaves the field as the password does.
+        field.update(cx, |state, cx| state.set_value("", window, cx));
+    }
+
+    /// Runs a login through the account manager `kyubi` installed, then
+    /// mirrors the new account and drains its events. `form` is the account
+    /// manager's form that asked, which hears how it goes. The answer holds
+    /// the login, or is nothing when none runs.
+    pub(super) fn log_in(
+        &mut self,
+        login: NewLogin,
+        form: Option<FormRef>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<AddControl> {
+        let Some(manager) = cx.try_global::<AccountsGlobal>().map(|g| Arc::clone(&g.0)) else {
+            self.status = Some("Refused: no account manager in this build".into());
+            cx.notify();
+            return None;
+        };
+        let kyubi_matrix::account::manager::AddRun {
+            outcome,
+            mut news,
+            control,
+        } = manager.add(login);
+        self.pending_logins += 1;
+        self.status = None;
+        cx.notify();
+        if let Some(form) = form {
+            cx.spawn_in(window, async move |this, cx| {
+                while let Some(told) = news.recv().await {
+                    let shown = this.update_in(cx, |this, window, cx| {
+                        this.login_news(form, told, window, cx);
+                    });
+                    if shown.is_err() {
+                        return;
                     }
-                } else {
-                    form.problem = Some(Problem::Username);
+                }
+            })
+            .detach();
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            let result = outcome.await.unwrap_or_else(|_| Err(AddFailed::dropped()));
+            let started = this.update_in(cx, |this, window, cx| {
+                this.pending_logins = this.pending_logins.saturating_sub(1);
+                this.data_revision += 1;
+                cx.notify();
+                match result {
+                    Ok(started) => Some(this.login_added(started, form, window, cx)),
+                    Err(failed) => {
+                        if let Some(form) = form {
+                            let (why, left) = (failed.failure(), failed.left);
+                            this.account_not_added(form, why, left, window, cx);
+                        }
+                        this.status = Some(failed_status(&failed));
+                        None
+                    }
+                }
+            });
+            let Ok(Some((index, events))) = started else {
+                return;
+            };
+            drain_events(&this, cx, index, events).await;
+        })
+        .detach();
+        Some(control)
+    }
+
+    /// Mirrors the account a login added, and tells its form.
+    fn login_added(
+        &mut self,
+        started: Started,
+        form: Option<FormRef>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> (usize, Events) {
+        self.status = None;
+        let index = self.account_started(
+            AccountStart {
+                acct: started.acct,
+                user_id: started.user_id,
+                handle: Arc::new(started.handle),
+                added: started.added,
+                profile: started.profile,
+                homeserver: started.homeserver,
+                network: started.network,
+                state: AccountState::Starting,
+            },
+            cx,
+        );
+        if let Some(form) = form {
+            self.account_added(form, index, window, cx);
+        }
+        (index, started.events)
+    }
+
+    /// What the login of `form` told it on the way.
+    pub(super) fn login_news(
+        &mut self,
+        asked: FormRef,
+        news: AddNews,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let in_form = self.in_add_fields(asked.panel, window, cx);
+        let Some(sending) = self
+            .adding
+            .get_mut(asked)
+            .and_then(|form| form.sending.as_mut())
+        else {
+            return;
+        };
+        match news {
+            AddNews::Page { address, step } => {
+                sending.page = Some(LoginPage {
+                    address,
+                    step,
+                    not_an_answer: false,
+                });
+                if in_form {
+                    self.focus_add_field(asked.panel, window, cx);
                 }
             }
-            AddAct::Cancel => {
-                if form.sending {
-                    self.status = Some("Refused: the login is running".into());
-                    cx.notify();
-                    return;
+            AddNews::NotAnAnswer => {
+                if let Some(page) = &mut sending.page {
+                    page.not_an_answer = true;
                 }
-                let field = form.password.clone();
-                field.update(cx, |state, cx| state.set_value("", window, cx));
-                self.adding.open.remove(&panel);
-                self.sync_focus(window, cx);
+            }
+            AddNews::Answered => {
+                sending.page = None;
+                if in_form {
+                    self.focus_add_field(asked.panel, window, cx);
+                }
+            }
+            AddNews::Kept => {
+                sending.kept = true;
+                sending.stopping = false;
             }
         }
         self.data_revision += 1;
         cx.notify();
+    }
+
+    /// Whether focus is in one of the fields of `panel`'s form, shown or
+    /// not: focus follows when the form shows other fields.
+    fn in_add_fields(&self, panel: u64, window: &Window, cx: &gpui::App) -> bool {
+        self.adding.get(panel).is_some_and(|form| {
+            [
+                &form.user,
+                &form.password,
+                &form.socks,
+                &form.proxy,
+                &form.answer,
+            ]
+            .into_iter()
+            .chain(&form.homeserver)
+            .any(|field| field.read(cx).focus_handle(cx).is_focused(window))
+        })
     }
 
     /// The login of `form` added account `index`. While the form is still
@@ -467,262 +1331,167 @@ impl Workspace {
         }
     }
 
-    /// The login of `form` added no account: the form says why, with all
-    /// but the password kept, if it is still open. When no server was found
-    /// it also shows the field for the server's address; focus stays where
-    /// it is.
+    /// The login of `form` added no account: the form says why and what the
+    /// server may still hold, with all but the password kept, if it is
+    /// still open. A login the user stopped has no reason to give. When no
+    /// server was found it also shows the field for the server's address.
+    /// Focus stays where it is, unless the login page went from under it.
     pub(super) fn account_not_added(
         &mut self,
         asked: FormRef,
         failure: AddFailure,
+        left: Left,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         let Some(form) = self.adding.get_mut(asked) else {
             return;
         };
-        form.sending = false;
-        form.problem = Some(Problem::Failed(failure));
-        if failure == AddFailure::NoServer && form.homeserver.is_none() {
-            form.homeserver = Some(homeserver_field(asked.panel, window, cx));
+        let sent = form.sending.take();
+        form.problem = (failure != AddFailure::Stopped).then_some(Problem::Failed(failure));
+        form.left = left;
+        let answer = form.answer.clone();
+        if failure == AddFailure::NeedsOAuth {
+            form.asked = sent.map(|sent| sent.target);
         }
+        if failure == AddFailure::NoServer {
+            self.show_homeserver(asked.panel, window, cx);
+        }
+        if answer.read(cx).focus_handle(cx).is_focused(window) {
+            self.focus_add_field(asked.panel, window, cx);
+        }
+        answer.update(cx, |state, cx| state.set_value("", window, cx));
     }
 
     /// Forgets the forms of panels that are gone. `live` lists the open
-    /// panels' raw IDs. A login that is out goes on.
+    /// panels' raw IDs. A password login that is out goes on; one that
+    /// waits for the browser stops, as nobody could answer it.
     pub(super) fn keep_add_forms(&mut self, live: &[u64]) {
         self.adding.open.retain(|raw, _| live.contains(raw));
     }
 
-    /// A button with a word on it, in an account manager, a verification
-    /// panel or the navigator: `strong` for the one that carries on.
-    pub(super) fn text_button(
-        &self,
-        panel: u64,
-        accessibility_id: String,
-        label: &'static str,
-        strong: bool,
-        action: Box<dyn Action>,
-    ) -> AnyElement {
-        self.text_button_for(panel, accessibility_id, label, strong, vec![action])
-    }
-
-    /// [`Self::text_button`] for a button that stands for several actions,
-    /// dispatched in order: one that selects what the next one acts on.
-    pub(super) fn text_button_for(
-        &self,
-        panel: u64,
-        accessibility_id: String,
-        label: &'static str,
-        strong: bool,
-        actions: Vec<Box<dyn Action>>,
-    ) -> AnyElement {
-        let t = &self.tokens;
-        let named = actions.last().map(|action| action.boxed_clone());
-        let tip = self.key_tip_for(Words::OnButton(label.into()), Some(panel), move |_| {
-            named.iter().map(|action| action.boxed_clone()).collect()
-        });
-        div()
-            .id(SharedString::from(accessibility_id.clone()))
-            .role(Role::Button)
-            .aria_label(label)
-            .pressable(accessibility_id, click_all(panel, actions))
-            .tooltip(tip)
-            .cursor_pointer()
-            .flex_none()
-            .px(scaled(12.))
-            .py(scaled(5.))
-            .rounded(RADIUS_CONTROL)
-            .border_1()
-            .border_color(if strong { t.accent } else { t.divider })
-            .bg(t.surface_raised)
-            .hover(|d| d.border_color(t.border))
-            .text_size(scaled(12.5))
-            .when(strong, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
-            .child(label)
-            .into_any_element()
-    }
-
-    /// One field of a form under its label, in key context `context`.
-    pub(super) fn add_field(
-        &self,
-        label: &'static str,
-        context: &'static str,
-        field: &Entity<InputState>,
-    ) -> gpui::Div {
-        let t = &self.tokens;
-        div()
-            .flex()
-            .flex_col()
-            .gap(scaled(4.))
-            .child(
-                div()
-                    .text_size(scaled(12.))
-                    .text_color(t.text_muted)
-                    .child(label),
-            )
-            .child(
-                div()
-                    .key_context(context)
-                    .h(scaled(30.))
-                    .px(scaled(8.))
-                    .flex()
-                    .items_center()
-                    .rounded(RADIUS_CONTROL)
-                    .border_1()
-                    .border_color(t.divider)
-                    .bg(t.background)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .child(Input::new(field)),
-                    ),
-            )
-    }
-
-    /// Account manager `p`'s form, while it is open.
-    pub(super) fn render_add_form(&self, p: u64) -> Option<AnyElement> {
-        let form = self.adding.open.get(&p)?;
-        let t = &self.tokens;
-        let title = "Add an account";
-        let base = format!("kyubi.panel.account_manager.{p}.add");
-        let problem = form.problem.map(|problem| {
-            let text = problem.text();
-            div()
-                .id(SharedString::from(format!("add-problem-{p}")))
-                .role(Role::Alert)
-                .aria_label(text)
-                .accessibility_id(format!("{base}.problem"))
-                .text_color(t.warning)
-                .child(text)
-        });
-        // A login outlives its form: one whose form was closed, or another
-        // panel's, is told here, so nobody sends it twice.
-        let other = (self.pending_logins > usize::from(form.sending)).then(|| {
-            let text = "Another login is still running.";
-            div()
-                .id(SharedString::from(format!("add-other-{p}")))
-                .role(Role::Status)
-                .aria_label(text)
-                .accessibility_id(format!("{base}.other_login"))
-                .text_color(t.text_muted)
-                .child(text)
-        });
-        Some(
-            div()
-                .id(SharedString::from(format!("add-form-{p}")))
-                .role(Role::Dialog)
-                .aria_label(title)
-                .accessibility_id(base.clone())
-                .key_context("AddAccount")
-                .max_w(scaled(420.))
-                .flex()
-                .flex_col()
-                .gap(scaled(12.))
-                .child(
-                    div()
-                        .text_size(scaled(16.))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child(title),
-                )
-                .child(self.add_field("Username", "AddAccountField", &form.user))
-                .children(
-                    form.homeserver
-                        .as_ref()
-                        .map(|f| self.add_field("Homeserver address", "AddAccountField", f)),
-                )
-                .child(self.add_field("Password", "AddAccountPassword", &form.password))
-                .child(
-                    div()
-                        .id(SharedString::from(format!("add-route-{p}")))
-                        .role(Role::Paragraph)
-                        .aria_label(ROUTE)
-                        .accessibility_id(format!("{base}.route"))
-                        .text_size(scaled(12.))
-                        .text_color(t.text_muted)
-                        .child(ROUTE),
-                )
-                .children(other)
-                .children(problem)
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(scaled(8.))
-                        .map(|d| {
-                            if form.sending {
-                                d.child(
-                                    div()
-                                        .id(SharedString::from(format!("add-sending-{p}")))
-                                        .role(Role::Status)
-                                        .aria_label("Logging in")
-                                        .text_color(t.text_muted)
-                                        .child("Logging in…"),
-                                )
-                            } else {
-                                d.child(self.text_button(
-                                    p,
-                                    format!("{base}.submit"),
-                                    "Log in",
-                                    true,
-                                    Box::new(actions::Submit),
-                                ))
-                                .child(self.text_button(
-                                    p,
-                                    format!("{base}.cancel"),
-                                    "Cancel",
-                                    false,
-                                    Box::new(actions::Cancel),
-                                ))
-                                .child(self.text_button(
-                                    p,
-                                    format!("{base}.toggle_homeserver"),
-                                    if form.homeserver.is_some() {
-                                        "Find the server by name"
-                                    } else {
-                                        "Enter the server's address"
-                                    },
-                                    false,
-                                    Box::new(actions::ToggleHomeserver),
-                                ))
-                            }
-                        }),
-                )
-                .into_any_element(),
-        )
-    }
-
-    /// Account manager `p`'s form, for its snapshot.
+    /// The form of account manager `p`, for the snapshot.
     pub(super) fn add_snap(&self, p: u64, cx: &gpui::App) -> Option<AddSnap> {
-        let form = self.adding.open.get(&p)?;
+        let form = self.adding.get(p)?;
         let chars = |field: &Entity<InputState>| field.read(cx).value().chars().count();
+        let (offer, policy) = self.connection(form, cx);
+        let warned = Self::endpoint_warnings(form, policy, cx);
+        let warnings = [
+            (warned.is_some_and(|w| w.resolves_name), "resolves_name"),
+            (warned.is_some_and(|w| w.clear_hop), "clear_hop"),
+        ];
+        let page = form.page();
         Some(AddSnap {
             user_chars: chars(&form.user),
             homeserver_chars: form.homeserver.as_ref().map(chars),
             password: chars(&form.password) > 0,
-            sending: form.sending,
-            problem: form.problem.map(Problem::name),
+            connection: connection_name(policy),
+            connections: CONNECTIONS
+                .into_iter()
+                .filter(|c| offer.allows(*c))
+                .map(connection_name)
+                .collect(),
+            endpoint_chars: form.endpoint(policy).map(chars),
+            warnings: warnings
+                .into_iter()
+                .filter_map(|(warned, name)| warned.then_some(name))
+                .collect(),
+            signed_in: match self.signed_in_as(form, cx) {
+                Some(HeldAs::At(_)) => Some("here"),
+                Some(HeldAs::CannotTell) => Some("unknown"),
+                Some(HeldAs::NotHeld) | None => None,
+            },
+            sending: form.sending.is_some(),
+            stopping: form.sending.as_ref().is_some_and(|s| s.stopping),
+            page: page.map(|page| match page.step {
+                PageStep::Open => "open",
+                PageStep::AskFirst => "ask_first",
+                PageStep::ShowOnly { .. } => "show_only",
+                PageStep::Refuse => "refuse",
+            }),
+            not_an_answer: page.is_some_and(|page| page.not_an_answer),
+            problem: Self::shown_problem(form, policy, cx).map(Problem::name),
+            left: left_text(form.left).map(|_| left_name(form.left)),
         })
+    }
+
+    /// Draws the window again as the application's Tor changes.
+    #[expect(
+        clippy::unused_self,
+        reason = "called on the window that draws the status"
+    )]
+    pub(super) fn watch_tor(
+        &self,
+        manager: &kyubi_matrix::account::manager::Manager,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(mut status) = manager.tor().map(TorService::status) else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            while status.changed().await.is_ok() {
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// `tor::Restart`.
+    pub(super) fn restart_tor(&mut self, cx: &mut Context<'_, Self>) {
+        self.status = Some(if self.tor_gave_up(cx) {
+            if let Some(tor) = cx
+                .try_global::<AccountsGlobal>()
+                .and_then(|accounts| accounts.0.tor())
+            {
+                tor.restart();
+            }
+            "Tor restarts".into()
+        } else {
+            "Refused: no account uses Kyubi's own Tor now".into()
+        });
+        cx.notify();
+    }
+
+    /// Whether kyubi's own Tor has given up while an account needs it. Until
+    /// then it starts again by itself (RS-5), and a restart does nothing.
+    pub(super) fn tor_gave_up(&self, cx: &gpui::App) -> bool {
+        matches!(self.tor_status(cx), Some(TorStatus::GaveUp { .. }))
+    }
+
+    /// How kyubi's own Tor is doing.
+    #[expect(
+        clippy::unused_self,
+        reason = "the window's view of the application's one helper"
+    )]
+    pub(super) fn tor_status(&self, cx: &gpui::App) -> Option<TorStatus> {
+        let tor = cx.try_global::<AccountsGlobal>()?.0.tor()?;
+        tor.status().borrow().clone()
     }
 
     /// The fields of account manager `panel`'s form, for a view test.
     #[cfg(test)]
-    pub(super) fn add_fields(&self, panel: u64) -> Option<Vec<Entity<InputState>>> {
-        self.adding
-            .open
-            .get(&panel)
-            .map(|f| f.fields().into_iter().cloned().collect())
+    pub(super) fn add_fields(&self, panel: u64, cx: &gpui::App) -> Option<Vec<Entity<InputState>>> {
+        let form = self.adding.get(panel)?;
+        let (_, policy) = self.connection(form, cx);
+        Some(form.fields(policy).into_iter().cloned().collect())
     }
 
     /// Account manager `panel`'s form as a login that is out holds it, for
     /// a view test.
     #[cfg(test)]
-    pub(super) fn add_sent(&mut self, panel: u64) -> Option<FormRef> {
+    pub(super) fn add_sent(&mut self, panel: u64, cx: &gpui::App) -> Option<FormRef> {
+        let form = self.adding.get(panel)?;
+        let (_, policy) = self.connection(form, cx);
         let form = self.adding.open.get_mut(&panel)?;
-        form.sending = true;
+        form.sending = Some(Sending {
+            control: None,
+            target: form.target(policy, cx).ok()?,
+            stopping: false,
+            kept: false,
+            page: None,
+        });
         Some(FormRef { panel, id: form.id })
     }
 }
