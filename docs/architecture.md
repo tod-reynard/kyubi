@@ -5695,8 +5695,9 @@ account's actor now makes that one call, which covers both, at times
   two only a sync response makes (AS-16, D107), so what an outage held
   goes as soon as the server has answered. The first step of a run, and
   a Tor account's after its bridge restarts, follows the sync service's
-  start, before any response (AS-5); there the call costs at most one
-  more failed attempt for each room.
+  start, before any response (AS-5). The first one waits for the room
+  list, as below; the other costs at most one more failed attempt for
+  each room.
 - **After a delay, for a send that failed while the server can still
   take one.** A sending request can fail alone, and one in flight when
   the network went can fail after sync is back; no step into `Syncing`
@@ -5710,6 +5711,15 @@ account's actor now makes that one call, which covers both, at times
   so a message whose timer ended while the account was offline waits for
   the step into `Syncing` even where the account turns from `Offline` to
   `Error`. That is accepted: `Error` says that the server answers badly.
+- **Not before the room list is complete once in the run** (D110's
+  signal). A switch asked for earlier waits for that moment. What an
+  earlier run left would otherwise go out by the store's last word on
+  its room, in plain text into a room that was encrypted since, or by an
+  old list of members. Two limits are accepted. The SDK sends a room's
+  kept messages by itself when the room is opened, which is not held
+  back. And where no room is missing, the signal can come with the run's
+  second response, while the responses until then hold the news of the
+  hundred or so most recently active rooms, not of every room.
 - **One timer at a time.** One outage makes every room with a waiting
   message report its own error. An error heard while a timer runs
   changes neither the timer nor the count, since that timer's end tries
@@ -5763,3 +5773,31 @@ the entities as they are written.
 Reason: "The OS is never handed a URL to fetch"
 ([privacy-and-security.md](privacy-and-security.md)). An entity shown as
 written is ugly; a forged link is harmful.
+
+### D322. "Require Tor" turned on ends every connection it refuses in the same turn (proposed)
+
+Chosen on 2026-12-22 for bug B266 ([bug-ledger.md](bug-ledger.md)). When
+`network.require_tor` comes to resolve to `true` while kyubi runs:
+
+- **Every running account it refuses is told to stop in one turn**, with
+  no drawn delay between them. This is an exception to D11: an observer
+  of the network sees the connections close together, which suggests one
+  owner. Waiting would keep some of them talking over the user's own
+  address after the user asked for that to end, which is worse, and
+  quitting kyubi closes them together too.
+- **A stop does not wait for the server.** The account's actor drops the
+  request it is carrying out. What the send queue keeps stays in the
+  store for the next run.
+- **A login under way ends where it stands** and is refused. The server
+  may already have made the new device, which kyubi then never uses.
+- **A setting that cannot be read stops no running account**, and
+  refuses a login. The last answer stands for a connection the user has
+  already allowed. A new one can be asked for again once the file is
+  repaired. At kyubi's start such a file counts as holding `true`
+  (D147).
+
+The setting is read again whenever the settings store changes, whatever
+wrote it. Turning it off takes effect at the next start.
+
+Reason: the setting is a promise about the user's address, so the moment
+it is on is the moment it has to be kept.

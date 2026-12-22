@@ -3603,3 +3603,19 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none new; the loss of such a wake is accepted there.
 - **Follow-up**: the test wakes again every 2 s, as the one beside it.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `outage::a_message_left_unsent_waits_for_this_runs_rooms`, a new test
+
+- **Check**: `kyubi-e2e`'s `outage` tests in the cloud container.
+- **Change under test**: the answers to the `shell-reviewer`'s findings
+  on B39 and B266 (D320, D322).
+- **What failed**: the kept message never went out once the room list
+  was said to be complete.
+- **Cause**: the test's. It put a mock with a priority over another and
+  dropped its guard. wiremock finds the mock to end by its place in a
+  list that the priority has sorted since (`mock_set.rs`), so it ended
+  another one, and the server went on counting a room too many.
+- **Bug**: none.
+- **Follow-up**: the test mounts one mock after another. Do not give a
+  mock that ends with its guard a priority.
+- **Model**: `claude-opus-5-6`, in Claude Code.

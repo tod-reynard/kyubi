@@ -26,6 +26,10 @@
 //!    state is read and `switch_due` says whether the queue is switched on
 //!    ([`super::Actor::switch_queue_if_due`]).
 //!
+//! A switch before the room list is complete for the run waits for that
+//! moment. To the core's model that is a switch the actor has still to
+//! come to.
+//!
 //! The timer lives in the command loop, so it ends with the actor. A switch
 //! is `SendQueue::set_enabled(true)` on the account's own `Client`: it
 //! builds nothing and changes no route (D6).
@@ -54,6 +58,10 @@ pub(super) struct Resend {
     pub(super) updates: Option<broadcast::Receiver<SendQueueUpdate>>,
     /// One message for each step that asked for a switch.
     pub(super) asked: mpsc::UnboundedReceiver<()>,
+    /// Whether the room list was complete once in this run.
+    rooms_known: bool,
+    /// Whether a switch waits for that.
+    waits: bool,
 }
 
 impl Resend {
@@ -70,7 +78,16 @@ impl Resend {
             timer: None,
             updates: Some(updates),
             asked,
+            rooms_known: false,
+            waits: false,
         }
+    }
+
+    /// The room list is complete for this run. Whether a switch waited for
+    /// it, which the actor comes to now.
+    pub(super) fn rooms_are_known(&mut self) -> bool {
+        self.rooms_known = true;
+        std::mem::take(&mut self.waits)
     }
 
     /// Hands one report to the core, keeps its count and carries out its
@@ -101,7 +118,16 @@ impl super::Actor {
     /// is switched on if the core says so for the state the account holds
     /// now (SQ-5). A signed-out, paused, stopped or bridge-less account
     /// sends nothing.
+    ///
+    /// Until the room list is complete once in this run
+    /// (`super::super::saved::list_complete`), the switch waits: what an
+    /// earlier run left would otherwise go out by the encryption and the
+    /// members its rooms had then.
     pub(super) async fn switch_queue_if_due(&mut self) {
+        if !self.resend.rooms_known {
+            self.resend.waits = true;
+            return;
+        }
         let state = self.state.get();
         if switch_due(state) {
             tracing::info!(name: log_events::ACCOUNT_SEND_QUEUE_ENABLED, state = super::state_name(state));

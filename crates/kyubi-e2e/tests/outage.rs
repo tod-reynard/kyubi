@@ -33,6 +33,8 @@ use matrix_sdk::ruma::events::room::message::RoomMessageEventContent;
 use matrix_sdk::ruma::{RoomId, event_id, owned_device_id, room_id, user_id};
 use matrix_sdk::send_queue::RoomSendQueueUpdate;
 use matrix_sdk::test_utils::mocks::MatrixMockServer;
+use matrix_sdk::test_utils::wiremock::matchers::{method, path_regex};
+use matrix_sdk::test_utils::wiremock::{Mock, ResponseTemplate};
 use matrix_sdk::{Client, SessionMeta, SessionTokens};
 use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
@@ -549,8 +551,9 @@ fn kept_room() -> &'static RoomId {
     room_id!("!kept:hs.test")
 }
 
-/// A sliding-sync answer with [`kept_room`], joined and not encrypted.
-fn synced_room() -> serde_json::Value {
+/// A sliding-sync answer with [`kept_room`], joined and not encrypted, from
+/// a server that says the account has `rooms` rooms.
+fn synced_room(rooms: usize) -> serde_json::Value {
     let state = |kind: &str, key: &str, id: &str, content: serde_json::Value| {
         json!({
             "type": kind,
@@ -563,6 +566,7 @@ fn synced_room() -> serde_json::Value {
     };
     json!({
         "pos": "0",
+        "lists": { "all_rooms": { "count": rooms } },
         "rooms": {
             kept_room().as_str(): {
                 "initial": true,
@@ -616,7 +620,7 @@ async fn until_sent(server: &MatrixMockServer, want: usize, limit: Duration) -> 
 async fn answers(server: &MatrixMockServer, takes: bool) {
     server
         .mock_sliding_sync()
-        .ok_json(synced_room())
+        .ok_json(synced_room(1))
         .mount()
         .await;
     server.mock_room_state_encryption().plain().mount().await;
@@ -629,8 +633,10 @@ async fn answers(server: &MatrixMockServer, takes: bool) {
     }
 }
 
-/// B39, D320: messages sent while the network is down stay in the queue,
-/// and go out in their order, each once, when the account syncs again.
+/// B39, D320: two messages sent while the network is down stay in the
+/// queue, and once the account syncs again each reaches the server in one
+/// request, in their order. The mock server takes every request it hears,
+/// so a request whose answer is lost is not tried here.
 #[tokio::test(flavor = "multi_thread")]
 async fn messages_sent_during_an_outage_go_out_once_after_it() {
     let (server, relay) = server().await;
@@ -749,9 +755,15 @@ async fn a_message_left_unsent_goes_out_in_the_next_run() {
     account.queue("left").await;
     let _down = account.during(Duration::from_secs(3)).await;
     let disk = account.stop().await;
-    assert_eq!(sent(&server).await, ["sent"], "nothing more went out");
-
     relay.cut(false);
+    // The room's sending task may outlive the actor; it takes no request.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(
+        sent(&server).await,
+        ["sent"],
+        "nothing goes out after a stop"
+    );
+
     let mut account = Account::start_from(relay.url(), QUICK, disk).await;
     let _again = account
         .until(AccountState::Syncing, Duration::from_secs(30))
@@ -763,4 +775,113 @@ async fn a_message_left_unsent_goes_out_in_the_next_run() {
     let _later = account.during(Duration::from_secs(2)).await;
     assert_eq!(sent(&server).await.len(), 2, "it goes out once");
     let _disk = account.stop().await;
+}
+
+/// D320: what an earlier run left unsent waits until this run's room list
+/// is complete, so that it goes out by what its room is now and not by what
+/// the store last knew of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_left_unsent_waits_for_this_runs_rooms() {
+    let (server, relay) = server().await;
+    server.mock_room_state_encryption().plain().mount().await;
+    server
+        .mock_room_send()
+        .ok(event_id!("$sent:hs.test"))
+        .mount()
+        .await;
+    let whole = server
+        .mock_sliding_sync()
+        .ok_json(synced_room(1))
+        .mount_as_scoped()
+        .await;
+    let mut account = Account::start(relay.url(), QUICK).await;
+    let _first = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+    account.queue("sent").await;
+    assert_eq!(
+        until_sent(&server, 1, Duration::from_secs(20)).await,
+        ["sent"]
+    );
+    relay.cut(true);
+    account.queue("left").await;
+    let _down = account.during(Duration::from_secs(3)).await;
+    let disk = account.stop().await;
+    drop(whole);
+    relay.cut(false);
+
+    // In the next run the server counts a second room, which it has not
+    // sent yet, and later no more.
+    let partly = server
+        .mock_sliding_sync()
+        .ok_json(synced_room(2))
+        .mount_as_scoped()
+        .await;
+    let mut account = Account::start_from(relay.url(), QUICK, disk).await;
+    let _again = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+    let _waiting = account.during(Duration::from_secs(3)).await;
+    assert_eq!(
+        sent(&server).await,
+        ["sent"],
+        "the room list is not complete"
+    );
+
+    drop(partly);
+    server
+        .mock_sliding_sync()
+        .ok_json(synced_room(1))
+        .mount()
+        .await;
+    assert_eq!(
+        until_sent(&server, 2, Duration::from_secs(20)).await,
+        ["sent", "left"]
+    );
+    let _disk = account.stop().await;
+}
+
+/// NP-4, B266: a stop does not wait behind the command being carried out,
+/// here a sign-out the server does not answer, and no sync follows it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_ends_an_account_in_the_middle_of_a_request() {
+    let (server, relay) = server().await;
+    server.mock_sliding_sync().ok_json(synced()).mount().await;
+    Mock::given(method("POST"))
+        .and(path_regex("/logout$"))
+        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(60)))
+        .mount(server.server())
+        .await;
+    let mut account = Account::start(relay.url(), QUICK).await;
+    let _first = account
+        .until(AccountState::Syncing, Duration::from_secs(30))
+        .await;
+    let (done, signed_out) = oneshot::channel();
+    account
+        .handle
+        .command(Command::SignOut { done })
+        .expect("the actor runs");
+    let asked = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let requests = server.server().received_requests().await;
+            if requests
+                .expect("wiremock records requests")
+                .iter()
+                .any(|request| request.url.path().ends_with("/logout"))
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    asked.await.expect("the sign-out reaches the server");
+
+    let stopping = tokio::time::Instant::now();
+    let _disk = account.stop().await;
+    let took = stopping.elapsed();
+    assert!(took < Duration::from_secs(10), "stopped after {took:?}");
+    assert!(signed_out.await.is_err(), "the sign-out was dropped");
+    let before = syncs(&server).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(syncs(&server).await, before, "no sync after the stop");
 }

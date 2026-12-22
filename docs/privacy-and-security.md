@@ -383,15 +383,17 @@ requiring Tor
 `direct` or `proxy` account then sends nothing and stops, and adding an
 account is refused; the status line says why in both cases. When the
 setting comes to resolve to `true` while kyubi runs, every account of
-the profile that the core's answer rules out is stopped at once and the
-status line says so (bug B266). Turning it off takes effect when kyubi
-is restarted, which the settings editor says. The app cannot yet add an
-account that uses Tor ([TODO.md](../TODO.md), "The `kyubi-tor` helper
-and its supervisor"), so for now turning the setting on keeps every
-account kyubi can add from connecting. The same holds on Tails and
-Whonix, where the derived value turns it on. A user who wants `direct`
-accounts there until then can turn `network.tor.detect_environment` off
-and restart kyubi. Neither system has been tested.
+the profile that the core's answer rules out is stopped at once, in the
+middle of a request if need be, a login under way ends, and the status
+line says so ([D322](architecture.md#decision-records), bug B266).
+Turning it off takes effect when kyubi is restarted, which the settings
+editor says. The app cannot yet add an account that uses Tor
+([TODO.md](../TODO.md), "The `kyubi-tor` helper and its supervisor"), so
+for now turning the setting on keeps every account kyubi can add from
+connecting. The same holds on Tails and Whonix, where the derived value
+turns it on. A user who wants `direct` accounts there until then can
+turn `network.tor.detect_environment` off and restart kyubi. Neither
+system has been tested.
 
 **Onboarding.** Onboarding asks for the policy of each new account. The
 preselected answer is `network.default_policy` (application scope,

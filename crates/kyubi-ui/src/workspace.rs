@@ -7,7 +7,7 @@
 //! It decides nothing about the layout itself (D8, D15, D17): where a panel
 //! goes, which group takes focus and what is drawn are the core's answers.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui::{
@@ -357,6 +357,9 @@ pub struct Workspace {
     threads: threads::ThreadsUi,
     /// Logins in flight, for the idle signal.
     pending_logins: usize,
+    /// The accounts the status line said were disconnected or not started
+    /// because of `network.require_tor`.
+    tor_told: HashSet<kyubi_matrix::storage::AcctId>,
     /// Recoveries in flight (`account_manager::Recover`), for the idle
     /// signal.
     pending_recoveries: usize,
@@ -464,6 +467,7 @@ impl Workspace {
             this.apply_appearance(window, cx);
         });
         let dnd_end = notifier::observe_dnd_end(cx);
+        let tor = require_tor::observe(cx);
         let held_keys = std::rc::Rc::default();
         let keystrokes = held_keys::listen(&held_keys, window, cx);
         // The layout is saved when kyubi quits, as at every edit (D110),
@@ -521,6 +525,7 @@ impl Workspace {
             lists: timeline_list::TimelineLists::default(),
             threads: threads::ThreadsUi::default(),
             pending_logins: 0,
+            tor_told: HashSet::new(),
             pending_recoveries: 0,
             recoveries: HashMap::new(),
             data_revision: 0,
@@ -554,7 +559,7 @@ impl Workspace {
             title: None,
             window: window.window_handle().window_id(),
             session: session::SessionUi::default(),
-            _subscriptions: vec![appearance, dnd_end, keystrokes, quit, moved],
+            _subscriptions: vec![appearance, dnd_end, tor, keystrokes, quit, moved],
         };
         threads::register_host(window, cx.entity().downgrade(), cx);
         this.apply_appearance(window, cx);
@@ -1197,7 +1202,6 @@ impl Workspace {
             }
             pool.set_enabled_all(&reads);
         }
-        self.stop_accounts_without_tor(cx);
         // A setting may have held an avatar or an image back
         // (`privacy.media`).
         self.avatars.ask_again(None);

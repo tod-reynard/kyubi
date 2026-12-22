@@ -10759,13 +10759,13 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       of its own (1–2 s up to 30–60 s) where a send fails while the
       account syncs. The account's actor does it
       (`account/actor/resend.rs`). What an earlier run left unsent goes
-      with the first sync. Tested: `kyubi-matrix`'s `send_queue` (from
-      D320, by neither Verus role), and `kyubi-e2e`'s `outage` module,
-      which cuts the network and sees each message sent once, in order.
-      Whether a server's own `retry_after` should be honoured is
-      [Q621](docs/open-questions.md#for-the-user). The row "Tor helper
-      killed mid-request" of testing-and-automation.md still has no test
-      of its own.
+      once this run's room list is complete. Tested: `kyubi-matrix`'s
+      `send_queue` (from D320, by neither Verus role), and `kyubi-e2e`'s
+      `outage` module, which cuts the network and sees each message sent
+      once, in order. Whether a server's own `retry_after` should be
+      honoured is [Q621](docs/open-questions.md#for-the-user). The row
+      "Tor helper killed mid-request" of testing-and-automation.md still
+      has no test of its own.
 
 - [x] The known privacy bugs of the audits
       ([K](docs/audits/2026-12-16-core-specs/K.md),
@@ -10796,10 +10796,13 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 - [x] Turning `network.require_tor` on ends connections that do not use
       Tor (bug B266). Done 2026-12-22: once the setting resolves to
       `true` for a profile, its `direct` and `proxy` accounts stop at
-      once, by the core's answer (NP-4), and a login into it is refused;
-      the status line says why. Turning it off waits for a restart,
-      which the settings editor says. Tested: `kyubi-ui`'s
-      `view_tests/require_tor.rs` and `kyubi-matrix`'s `restore`.
+      once, by the core's answer (NP-4), and a login into it is refused
+      or, under way, ended
+      ([D322](docs/architecture.md#decision-records), proposed); the
+      status line says why. Turning it off waits for a restart, which
+      the settings editor says. Tested: `kyubi-ui`'s
+      `view_tests/require_tor.rs`, `kyubi-matrix`'s `restore` and
+      `kyubi-e2e`'s `outage`, with a stop during a request.
 
 - [x] A sender's avatar spans the two lines every message has (the
       owner's request, 2026-12-21): `timeline_view::SENDER_AVATAR` is

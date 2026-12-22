@@ -52,7 +52,7 @@ use matrix_sdk_ui::timeline::{
 };
 use secrecy::{ExposeSecret as _, SecretString};
 use tokio::sync::{broadcast, mpsc, oneshot};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 use tracing::Instrument as _;
 
 use super::ReceiveFrom;
@@ -98,6 +98,7 @@ use crate::storage::{AcctId, SecretStore, StoreKey, StoredSession};
 #[cfg(test)]
 mod forward_tests;
 mod gate;
+mod halt;
 mod resend;
 mod restart;
 mod session;
@@ -105,6 +106,8 @@ mod state;
 
 use gate::GateInputs;
 pub use gate::{FactsTimer, SERVER_FACTS_PERIOD};
+pub use halt::Halt;
+use halt::Halts;
 pub use kyubi_core::sync_restart::RestartBounds;
 use resend::Resend;
 use restart::{Restart, SyncSignal};
@@ -615,7 +618,9 @@ pub enum Command {
     },
     /// Stop as [`Command::Shutdown`] does, and answer once every task has
     /// ended and the key pool was told: a removal's `StopActor` step
-    /// (`super::removal::stop_actor`).
+    /// (`super::removal::stop_actor`), and an account "require Tor" refuses
+    /// (NP-4). [`ActorHandle`] gives the actor its [`Halt`] with it, so the
+    /// command being carried out and the ones before it are dropped.
     Stop {
         /// Answered when the actor has stopped.
         done: oneshot::Sender<()>,
@@ -659,6 +664,11 @@ pub struct Options {
     /// `kyubi_core::sync_restart::RESTART_BOUNDS`. The send queue's tries
     /// take the same ones (D320). Only a test passes others.
     pub restart_bounds: Option<RestartBounds>,
+    /// A signal that ends this account beside its handle's own, which it
+    /// may share with others: the account manager's for the accounts logged
+    /// in to a profile, which "require Tor" ends (NP-4). Given before the
+    /// start, the account's sync never starts.
+    pub halt: Option<Halt>,
 }
 
 /// How a [`Command::Paginate`] ended.
@@ -987,6 +997,7 @@ pub struct ActorHandle {
     acct: AcctId,
     commands: mpsc::UnboundedSender<Command>,
     busy: Busy,
+    halt: Halt,
 }
 
 impl AccountHandle for ActorHandle {
@@ -995,7 +1006,14 @@ impl AccountHandle for ActorHandle {
     }
 
     fn command(&self, command: Command) -> Result<(), ActorGone> {
-        self.commands.send(command).map_err(|_closed| ActorGone)
+        let stops = matches!(command, Command::Stop { .. });
+        let sent = self.commands.send(command).map_err(|_closed| ActorGone);
+        if stops {
+            // After the command, so that the actor finds it when it hears
+            // the signal, and answers it.
+            self.halt.give();
+        }
+        sent
     }
 
     fn busy(&self) -> usize {
@@ -1093,6 +1111,7 @@ pub struct Pending {
     events: mpsc::UnboundedSender<AccountEvent>,
     commands: mpsc::UnboundedReceiver<Command>,
     busy: Busy,
+    halt: Halt,
     /// Commands taken out of the channel while the actor waited to start,
     /// served first once it runs.
     held: Vec<Command>,
@@ -1162,16 +1181,19 @@ pub fn prepare(acct: AcctId) -> (ActorHandle, Pending, mpsc::UnboundedReceiver<A
     let (events, events_rx) = mpsc::unbounded_channel();
     let (commands, commands_rx) = mpsc::unbounded_channel();
     let busy = Busy::default();
+    let halt = Halt::default();
     let handle = ActorHandle {
         acct,
         commands,
         busy: busy.clone(),
+        halt: halt.clone(),
     };
     let pending = Pending {
         acct,
         events,
         commands: commands_rx,
         busy,
+        halt,
         held: Vec::new(),
     };
     (handle, pending, events_rx)
@@ -1196,8 +1218,13 @@ pub async fn start_prepared(
         events,
         commands: waiting,
         busy,
+        halt,
         held,
     } = pending;
+    let halts = Halts {
+        own: halt,
+        shared: options.halt.clone(),
+    };
     // The held commands go first, then the channel's, in the order sent.
     let commands_rx = if held.is_empty() {
         waiting
@@ -1512,14 +1539,20 @@ pub async fn start_prepared(
         tasks.push(tokio::spawn(reported.instrument(span.clone())));
     }
 
-    sync.start().await;
+    // An account told to end while it started sends nothing: the command
+    // loop hears the same signal first and stops the actor.
+    if !halts.given() {
+        sync.start().await;
+    }
     span.in_scope(|| tracing::info!(name: log_events::ACCOUNT_STARTED, presence_offline));
     // The key pool: the seat is taken once sync runs, so a candidate that
     // becomes available is asked for the rows that wait. Taking it
     // subscribes the account's room-key stream first.
     let seat = match &options.pool {
-        Some(pool) => key_pool::take_seat(pool, acct, options.receive_from, &client).await,
-        None => None,
+        Some(pool) if !halts.given() => {
+            key_pool::take_seat(pool, acct, options.receive_from, &client).await
+        }
+        _ => None,
     };
     let seat = seat.map(|(seat, seat_tasks)| {
         let _entered = span.enter();
@@ -1571,6 +1604,7 @@ pub async fn start_prepared(
             session_task,
             state,
             restart: Restart::new(options.restart_bounds, signals_rx),
+            halts,
             resend: Resend::new(options.restart_bounds, send_updates, switch_queue_rx),
             tabs,
             commands: commands_rx,
@@ -1657,6 +1691,8 @@ struct Actor {
     restart: Restart,
     /// When the account's send queue is switched on again (D320).
     resend: Resend,
+    /// What ends the actor at once.
+    halts: Halts,
     /// The account's seat in the key pool, if it is in one.
     seat: Option<Seat>,
     tabs: mpsc::UnboundedSender<Tab>,
@@ -1830,9 +1866,7 @@ pub(super) fn membership(state: RoomState) -> kyubi_core::room_list::Membership 
 /// The command loop. What the SDK's event handlers hand over is taken
 /// first, so a flow's SAS is held before the UI, which hears of it only
 /// afterwards, can send a command for it.
-async fn serve(mut actor: Actor) {
-    // A `Stop` is answered once everything below has ended.
-    let mut stopped: Option<oneshot::Sender<()>> = None;
+async fn run(actor: &mut Actor) -> Option<oneshot::Sender<()>> {
     loop {
         let command = tokio::select! {
             biased;
@@ -1850,6 +1884,9 @@ async fn serve(mut actor: Actor) {
                 actor
                     .finds
                     .completed(&actor.client, &actor.keys, actor.threads.ids());
+                if actor.resend.rooms_are_known() {
+                    actor.switch_queue_if_due().await;
+                }
                 continue;
             }
             () = gate::facts_due(&mut actor.gate.timer) => {
@@ -1880,7 +1917,7 @@ async fn serve(mut actor: Actor) {
             }
             command = actor.commands.recv() => command,
         };
-        let Some(command) = command else { break };
+        let command = command?;
         match command {
             Command::OpenTimeline { room, claims } => {
                 let _busy = actor.busy.raise();
@@ -2447,14 +2484,34 @@ async fn serve(mut actor: Actor) {
                 tracing::info!(name: log_events::ACCOUNT_SIGNED_OUT, ok);
                 let _answered = done.send(ok);
             }
-            Command::Stop { done } => {
-                stopped = Some(done);
-                break;
-            }
+            Command::Stop { done } => return Some(done),
             Command::Wake => actor.restart.wake(),
-            Command::Shutdown => break,
+            Command::Shutdown => return None,
         }
     }
+}
+
+/// Runs the command loop until it ends or the actor is told to end at once
+/// ([`Halts`]), which drops the command being carried out; then ends
+/// everything the actor started, and answers each [`Command::Stop`] last.
+async fn serve(mut actor: Actor) {
+    let halts = actor.halts.clone();
+    let mut stopped = tokio::select! {
+        biased;
+        () = halts.wait() => None,
+        stopped = run(&mut actor) => stopped,
+    };
+    // The handle sends its `Stop` before it gives the signal.
+    while stopped.is_none() && halts.own.given() {
+        match actor.commands.recv().await {
+            Some(Command::Stop { done }) => stopped = Some(done),
+            Some(_dropped) => {}
+            None => break,
+        }
+    }
+    // What the send queue keeps stays in the store, and a room's sending
+    // task takes no further request.
+    actor.client.send_queue().set_enabled(false).await;
     actor.hierarchies.close_all();
     actor.threads.stop();
     actor.polls.stop();
@@ -2494,9 +2551,18 @@ async fn serve(mut actor: Actor) {
     // connections themselves close on a background thread
     // (deadpool-sync 0.2.0's `SyncWrapper::drop`), which the deletions
     // wait out (`super::removal`).
+    let (_none, no_commands) = mpsc::unbounded_channel();
+    let mut commands = std::mem::replace(&mut actor.commands, no_commands);
     drop(actor);
     if let Some(done) = stopped {
         let _answered = done.send(());
+    }
+    // A `Stop` that came while the actor was ending.
+    commands.close();
+    while let Some(command) = commands.recv().await {
+        if let Command::Stop { done } = command {
+            let _answered = done.send(());
+        }
     }
 }
 
@@ -3105,6 +3171,7 @@ impl Actor {
             pinned: std::sync::Mutex::new(sdk_room.pinned_event_ids().unwrap_or_default()),
             sdk_room: sdk_room.clone(),
             timeline: Arc::downgrade(&timeline),
+            fills: std::sync::Mutex::default(),
             carried: std::sync::Mutex::default(),
         };
         let task = tokio::spawn(forward.run(items, stream, resends).in_current_span());
@@ -3163,10 +3230,10 @@ impl Actor {
     }
 
     /// Loads one page of older rows of `room`'s open timeline on a task of
-    /// its own, and answers how it went: a room whose timeline is not open,
-    /// and a failed request, answer [`PageAnswer::Failed`], logged by the
-    /// command's name alone.
-    fn paginate(&self, room: RoomKey, done: oneshot::Sender<PageAnswer>) {
+    /// its own, which a `Stop` ends, and answers how it went: a room whose
+    /// timeline is not open, and a failed request, answer
+    /// [`PageAnswer::Failed`], logged by the command's name alone.
+    fn paginate(&mut self, room: RoomKey, done: oneshot::Sender<PageAnswer>) {
         let Some(open) = self.timelines.get(&room) else {
             tracing::warn!(name: log_events::ACCOUNT_COMMAND_FAILED, command = "paginate");
             let _answered = done.send(PageAnswer::Failed);
@@ -3174,7 +3241,8 @@ impl Actor {
         };
         let timeline = Arc::clone(&open.timeline);
         let busy = self.busy.raise();
-        tokio::spawn(
+        self.tasks.retain(|task| !task.is_finished());
+        self.tasks.push(tokio::spawn(
             async move {
                 let answer = if let Ok(reached_start) = timeline.paginate_backwards(PAGE).await {
                     PageAnswer::Loaded { reached_start }
@@ -3186,7 +3254,7 @@ impl Actor {
                 let _answered = done.send(answer);
             }
             .in_current_span(),
-        );
+        ));
     }
 
     /// [`Command::FetchSentEvent`]: finds the row's event in the room's open
@@ -3489,6 +3557,8 @@ struct Forward {
     /// The timeline, to fill its first screen again after the SDK resets
     /// it. Weak, so a closed timeline is not kept alive by its own task.
     timeline: std::sync::Weak<Timeline>,
+    /// The fills under way, which end with the timeline's task.
+    fills: std::sync::Mutex<JoinSet<()>>,
     /// The rows converted since the last send that stand for an event an
     /// earlier row stood for, sent with the next batch.
     carried: std::sync::Mutex<Vec<(RowKey, RowKey)>>,
@@ -3538,7 +3608,12 @@ impl Forward {
             return;
         };
         tracing::info!(name: log_events::ACCOUNT_TIMELINE_REFILLED, rows);
-        tokio::spawn(
+        let mut fills = self
+            .fills
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        while fills.try_join_next().is_some() {}
+        fills.spawn(
             async move {
                 let _filled = timeline.paginate_backwards(FIRST_SCREEN).await;
             }

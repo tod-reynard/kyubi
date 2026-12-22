@@ -47,10 +47,10 @@ type Heard = Arc<Mutex<Vec<String>>>;
 type Replies = Arc<Mutex<Vec<(String, bool, bool)>>>;
 
 /// An actor that records the thread and receipt commands it is sent.
-/// With `asks_send` it answers an unconfirmed thread reply `ConfirmSend`
-/// (`composer.confirm_send` is `always`); with `pooled_root` it refuses
-/// one that does not carry the confirmation of a reply to a pooled root
-/// (`NeedsConfirmation`), after that check, as the actor does.
+/// With `pooled_root` it refuses a thread reply that does not carry the
+/// confirmation of a reply to a pooled root (`NeedsConfirmation`); with
+/// `asks_send` it then answers an unconfirmed one `ConfirmSend`
+/// (`composer.confirm_send` is `always`), in the actor's order.
 struct Recording {
     acct: AcctId,
     heard: Heard,
@@ -107,10 +107,10 @@ impl AccountHandle for Recording {
                 if let Ok(mut replies) = self.replies.lock() {
                     replies.push((body, send_confirmed, confirmed));
                 }
-                let answer = if self.asks_send && !send_confirmed {
-                    Err(ThreadError::SendAs(SendError::ConfirmSend))
-                } else if self.pooled_root && !confirmed {
+                let answer = if self.pooled_root && !confirmed {
                     Err(ThreadError::NeedsConfirmation)
+                } else if self.asks_send && !send_confirmed {
+                    Err(ThreadError::SendAs(SendError::ConfirmSend))
                 } else {
                     Ok(())
                 };
@@ -758,10 +758,11 @@ fn a_reply_to_a_pooled_root_waits_for_its_confirmation(cx: &mut TestAppContext) 
 }
 
 /// Under `composer.confirm_send = always` a reply to a pooled root asks
-/// twice, in the actor's order: first the send-as confirmation, then the
-/// pooled root's. The second resend carries both confirmations.
+/// twice, in the actor's order: first about the pooled root, then the
+/// send-as confirmation. The second resend carries both answers, so
+/// neither question comes again.
 #[gpui::test]
-fn a_reply_to_a_pooled_root_asks_after_the_send_as_check(cx: &mut TestAppContext) {
+fn a_reply_to_a_pooled_root_asks_before_the_send_as_check(cx: &mut TestAppContext) {
     let (handle, _heard, sent) = Recording::start(true, true);
     let (other, _, _) = Recording::start(false, false);
     let (workspace, cx) = workspace_of(cx, vec![handle, other]);
@@ -769,12 +770,12 @@ fn a_reply_to_a_pooled_root_asks_after_the_send_as_check(cx: &mut TestAppContext
     let panel = open_thread_panel(&workspace, cx, 7);
 
     reply(&workspace, cx, panel, "a");
-    let (what, _) = waiting(&workspace, cx).expect("the send-as check asks");
-    assert_eq!(what, "thread_reply");
+    let (what, _) = waiting(&workspace, cx).expect("the pooled root asks");
+    assert_eq!(what, POOLED_THREAD_REPLY);
     cx.dispatch_action(send_as::Confirm);
     cx.run_until_parked();
-    let (what, _) = waiting(&workspace, cx).expect("then the pooled root asks");
-    assert_eq!(what, POOLED_THREAD_REPLY);
+    let (what, _) = waiting(&workspace, cx).expect("then the send-as check asks");
+    assert_eq!(what, "thread_reply");
     cx.dispatch_action(send_as::Confirm);
     cx.run_until_parked();
     assert_eq!(waiting(&workspace, cx), None, "answered");
@@ -782,7 +783,7 @@ fn a_reply_to_a_pooled_root_asks_after_the_send_as_check(cx: &mut TestAppContext
         replies(&sent),
         [
             ("a".to_owned(), false, false),
-            ("a".to_owned(), true, false),
+            ("a".to_owned(), false, true),
             ("a".to_owned(), true, true),
         ]
     );

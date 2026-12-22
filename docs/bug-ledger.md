@@ -1048,11 +1048,15 @@ found is answered under I or V, which would have come before it.
 - **Regression test**: `kyubi-e2e`'s
   `outage::messages_sent_during_an_outage_go_out_once_after_it`,
   `a_message_the_server_failed_to_take_is_sent_again` and
-  `a_message_left_unsent_goes_out_in_the_next_run` (2026-12-22).
+  `a_message_left_unsent_goes_out_in_the_next_run` and
+  `a_message_left_unsent_waits_for_this_runs_rooms` (2026-12-22).
 - **Fixed by**: D320 (2026-12-22): the core says when the queue is
   switched on again (`kyubi_core::send_queue`, verification.md, "Kept
   sends") and the account's actor does it (`account/actor/resend.rs`).
-  matrix-sdk 0.20.1 behaves as 0.20.0 did.
+  matrix-sdk 0.20.1 behaves as 0.20.0 did. The `shell-reviewer` (D90)
+  found in the first fix that an earlier run's messages could go out
+  before the account knew that their room had been encrypted meanwhile;
+  they now wait for the room list.
 
 ### B40. 2026-12-19, the frozen paging spec took the first row on screen from where GPUI names none
 
@@ -3280,15 +3284,23 @@ found is answered under I or V, which would have come before it.
   unverified shell.
 - **What goes wrong**: the setting was read when kyubi started. Turned
   on later, it left `direct` and `proxy` accounts syncing over the real
-  address, and let another be added, until kyubi was restarted.
+  address, and let another be added, until kyubi was restarted. The
+  first fix left four gaps, which the `shell-reviewer` (D90) found
+  before it landed: a login already under way went on, a stop waited
+  behind the command being carried out, the zoom and other writes
+  outside the settings editor did not have the setting read again, and
+  the status line claimed a disconnection for accounts that were signed
+  out.
 - **Since**: the setting's first reading (2026-12-16).
 - **Would have caught it first**: the workspace walk with settings
   writes among its steps, judged by "what the UI claims is what is
   running" (family [W](#checks-the-entries-call-for)). Settings writes
   are not among its steps yet.
-- **Regression test**: `kyubi-ui`'s `view_tests/require_tor.rs` and
-  `kyubi-matrix`'s `restore` test.
-- **Fixed by**: this entry's commit.
+- **Regression test**: `kyubi-ui`'s `view_tests/require_tor.rs`,
+  `kyubi-matrix`'s `restore::requiring_tor_ends_a_login_under_way` and
+  `kyubi-e2e`'s
+  `outage::a_stop_ends_an_account_in_the_middle_of_a_request`.
+- **Fixed by**: this entry's commit (D322).
 
 ### B267. 2026-12-16, a thread reply that is no message skips the thread's notification rule
 

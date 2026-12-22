@@ -40,7 +40,7 @@ use matrix_sdk::ruma::OwnedUserId;
 use matrix_sdk::ruma::events::room::member::{MembershipState, SyncRoomMemberEvent};
 use matrix_sdk::ruma::events::room::power_levels::{SyncRoomPowerLevelsEvent, UserPowerLevel};
 use tokio::sync::{mpsc, oneshot};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 use tracing::Instrument as _;
 
 use super::actor::{AccountEvent, Busy, BusyGuard};
@@ -302,6 +302,8 @@ pub struct Members {
     events: mpsc::UnboundedSender<AccountEvent>,
     busy: Busy,
     open: HashMap<RoomKey, Followed>,
+    /// The chats being started.
+    chats: JoinSet<()>,
 }
 
 impl Members {
@@ -318,6 +320,7 @@ impl Members {
             events,
             busy,
             open: HashMap::new(),
+            chats: JoinSet::new(),
         }
     }
 
@@ -346,7 +349,8 @@ impl Members {
                 let client = self.client.clone();
                 let keys = self.keys.clone();
                 let busy = self.busy.raise();
-                drop(tokio::spawn(
+                while self.chats.try_join_next().is_some() {}
+                self.chats.spawn(
                     async move {
                         let _busy = busy;
                         let answer = match step {
@@ -375,7 +379,7 @@ impl Members {
                         let _gone = done.send(answer);
                     }
                     .in_current_span(),
-                ));
+                );
             }
         }
     }
@@ -477,6 +481,7 @@ impl Members {
 
     /// Stops following every list.
     pub fn stop(&mut self) {
+        self.chats.abort_all();
         let open: Vec<Followed> = self.open.drain().map(|(_, f)| f).collect();
         for followed in open {
             self.unfollow(followed);

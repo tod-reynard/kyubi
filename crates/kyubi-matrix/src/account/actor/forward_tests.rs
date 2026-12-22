@@ -61,6 +61,7 @@ async fn the_room_timeline_reports_its_rows_again_when_asked() {
         pinned: Mutex::new(Vec::new()),
         sdk_room: fixture.room.clone(),
         timeline: Arc::downgrade(&fixture.timeline),
+        fills: Mutex::default(),
         carried: Mutex::default(),
     };
     let (_resend, resends) = mpsc::unbounded_channel();

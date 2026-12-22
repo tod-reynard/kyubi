@@ -393,9 +393,10 @@ make kyubi stand out among SDK clients; privacy wins there
   growing delay. It listens to `SendQueue::subscribe` alone, a broadcast
   of 32 updates in 0.20.1, so a `Lagged` counts as a possible failure.
   `set_enabled(true)` also starts the queues of rooms with requests an
-  earlier run left, which nothing else in kyubi does. Never call
-  `set_enabled(false)`: nothing would switch it on for a room opened
-  later.
+  earlier run left, so the first call of a run waits until the room list
+  is complete (`account::saved::list_complete`). Nothing else in kyubi
+  starts them but opening their room. Call `set_enabled(false)` only as
+  an actor ends: nothing would switch it on for a room opened later.
 
 ## Timelines, threads and spaces
 
