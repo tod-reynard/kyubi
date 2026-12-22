@@ -1467,7 +1467,7 @@ impl Workspace {
                     .min_w_0()
                     .truncate()
                     .text_color(t.text_muted)
-                    .child(body),
+                    .child(crate::emoji::text(body)),
             )
             .into_any_element()
     }

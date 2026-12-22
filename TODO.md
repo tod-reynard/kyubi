@@ -818,20 +818,19 @@ with exit conditions, is in [docs/milestones.md](docs/milestones.md).
 
 - [ ] Emoji in text drawn as plain strings
       ([D133](docs/architecture.md#decision-records)). Since 2026-12-21
-      message bodies, reaction keys, the reaction picker, sender names
-      and the names drawn through `id_draw::styled` (the navigator's
-      rows and tooltips among them) take the emoji face. Text handed to
-      a `div` as a plain string does not: room and space names in tabs
-      and headers, the status line, notices, the member list's names
-      where they are not drawn through `id_draw`, row heads' marks, and
-      the feature API's `RowKit::reaction_row` (`widgets.rs`), which
-      draws a key as a plain string and should go through
-      `emoji::reaction_key` once a module calls it. A sender name's
-      measured width (`head_line::Shaped`) is shaped in the text face,
-      so a name with emoji may be cut a little early. Done when every
-      site that draws text a user or a server wrote goes through
-      `kyubi_ui::emoji`, and a view test per kind of site shows an emoji
-      run.
+      message bodies (rich and plain, B94), quoted replies, pinned
+      entries, reaction keys (also the feature API's
+      `RowKit::reaction_row`), the reaction picker, sender names and the
+      names drawn through `id_draw::styled` (the navigator's rows and
+      tooltips among them) take the emoji face. Text handed to a `div`
+      as a plain string does not: room and space names in tabs and
+      headers, the status line, notices, the member list's names where
+      they are not drawn through `id_draw`, and row heads' marks. A
+      sender name's measured width (`head_line::Shaped`) is shaped in
+      the text face, so a name with emoji may be cut a little early.
+      Done when every site that draws text a user or a server wrote goes
+      through `kyubi_ui::emoji`, and a view test per kind of site shows
+      an emoji run.
 
 - [ ] The rest of Suzuri's window
   ([design-language.md](docs/design-language.md#what-the-spec-shows-and-the-app-does-not),
@@ -5914,25 +5913,29 @@ What M6 built is under Done. What is left of the rules in
       timed out once on Linux "waiting for the incoming request"
       (landing job 156837694474, 2026-12-21,
       [check-ledger.md](docs/check-ledger.md)) and passed when landed
-      again unchanged. The cause is not known: the peer's request may
-      reach kyubi's actor later than the test waits, or not at all.
-      Intended outcome: the cause is shown from the test's logs, and the
-      test waits on the request's arrival rather than a span if that is
-      the cause. Done when the cause is recorded and the test passes 20
-      Linux runs in a row.
+      again unchanged.
+      `e2ee::a_second_device_verified_by_the_first_reads_old_messages`
+      timed out the same way (landing job 157146473802, 2026-12-21),
+      "waiting for the request at the first device". The cause is not
+      known: the request may reach kyubi's actor later than the test
+      waits (60 s in the second), or not at all. Intended outcome: the
+      cause is shown from the test's logs, and the test waits on the
+      request's arrival rather than a span if that is the cause. Done
+      when the cause is recorded and both tests pass 20 Linux runs in a
+      row.
 
 - [ ] The end-to-end test
-      `outage::a_recovered_account_starts_its_delays_over` failed twice
-      on Windows landings of changes it cannot reach (2026-12-20, jobs
-      156212282895 and 156327104355,
+      `outage::a_recovered_account_starts_its_delays_over` failed three
+      times on Windows landings of changes it cannot reach (2026-12-20
+      and 2026-12-21, jobs 156212282895, 156327104355 and 157195324601,
       [check-ledger.md](docs/check-ledger.md)): the account came back
-      after 4.0 s and 1.7 s where the test allows 1.2 s. Inferred, not
-      shown: the test waits a fixed 500 ms after `Syncing` for the room
-      list's `Running`, which starts D107's delays over, and a slow
-      runner reports it later. Intended outcome: the test waits for the
-      reset itself (an event or log line saying the count started over)
-      rather than a fixed span. Done when the cause is shown and the
-      test passes 20 Windows runs in a row.
+      after 4.0 s, 1.7 s and 1.4 s where the test allows 1.2 s.
+      Inferred, not shown: the test waits a fixed 500 ms after `Syncing`
+      for the room list's `Running`, which starts D107's delays over,
+      and a slow runner reports it later. Intended outcome: the test
+      waits for the reset itself (an event or log line saying the count
+      started over) rather than a fixed span. Done when the cause is
+      shown and the test passes 20 Windows runs in a row.
 
 - [ ] The session test
       `session_tests::a_read_file_is_restored_set_aside_and_saved`

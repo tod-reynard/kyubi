@@ -2910,3 +2910,62 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: B93 (not fixed by that commit).
 - **Follow-up**: the script drops names 21 and 22 as well.
 - **Model**: `claude-opus-5-5`, in Claude Code.
+
+### 2026-12-21, a second device's verification request timed out once, unknown
+
+- **Check**: the end-to-end test
+  `e2ee::a_second_device_verified_by_the_first_reads_old_messages`, in
+  the `e2e` job 157146473802 of landing run 50908343904 on Linux, at
+  `a2f7d7901`.
+- **Change under test**: D142, which changes the landing script, its
+  workflow and documents, on matrix-sdk 0.20.1. It builds nothing the
+  test runs; the same job had passed on the commit below it.
+- **What failed**: the test timed out after 60 s "waiting for the
+  request at the first device": the first device never saw the second
+  one's verification request. The other 37 tests of the tier passed.
+- **Cause**: not found. The SAS test with a peer device failed the same
+  way earlier the same day (job 156837694474, above), before the move to
+  0.20.1, so both may have one cause.
+- **Bug**: none known.
+- **Follow-up**: landed again once with only this record and the TODO
+  item's change added. The [TODO.md](../TODO.md) item on the other
+  test's timeout now names both.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-21, `outage::a_recovered_account_starts_its_delays_over` a third time, unknown
+
+- **Check**: the end-to-end test
+  `kyubi-e2e::it outage::a_recovered_account_starts_its_delays_over`,
+  mock tier, in the `test (windows-2025)` job 157195324601 of a landing
+  run, at `a0e524dbd`.
+- **Change under test**: D142 again, which builds nothing the test runs.
+- **What failed**: "back after 1.3707591s, as from a count that did not
+  start over"; the test allows 1.2 s. The other 1454 tests passed.
+- **Cause**: not shown. The two entries of 2026-12-20 infer a slow
+  runner and the test's fixed 500 ms wait.
+- **Bug**: none known.
+- **Follow-up**: `TODO.md`, "The end-to-end test
+  `outage::a_recovered_account_starts_its_delays_over` failed three
+  times"; landed again with only this entry and that item changed. It is
+  the third landing this test has stopped, each of a change it cannot
+  reach.
+- **Model**: `claude-opus-5-6`, in Claude Code, for this entry.
+
+### 2026-12-22, `picture::tests::a_thumbnail_is_decoded_when_drawn` at 50 iterations, wrong check
+
+- **Check**: `just land`'s CI, the `test-ui` job (ubuntu-26.04) on the
+  landing commit `b95f5c520`, job 157225969334, with `ITERATIONS=50`.
+- **Change under test**: D143, raster images drawn one pixel to one
+  device pixel, merged with master at `dc493eca2`.
+- **What failed**: "nothing yet" at `picture.rs:288` on seed 1; seed 0
+  passed.
+- **Cause**: the test's. The thumbnail cache is thread-local, and GPUI
+  runs every iteration of a `#[gpui::test]` on the same thread, so the
+  second iteration found the first one's thumbnails decoded. The
+  branch's CI runs had one iteration each.
+- **Bug**: none; the app draws on one thread for its whole life.
+- **Follow-up**: the test empties the cache when it starts. Run a new
+  `#[gpui::test]` that reads a thread-local or a static with
+  `ITERATIONS` above 1 before landing.
+- **Model**: the commit's `Co-Authored-By` trailer names it, in Claude
+  Code.

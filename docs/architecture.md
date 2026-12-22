@@ -2696,7 +2696,7 @@ identifier itself.
 Reason: the owner's choice. One language lets the placeholder colours go
 and the views be drawn once.
 
-### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18)
+### D93. Work compiles on CI, features land one at a time, and the landed app is installed (accepted; local master update amended by D103 on 2026-12-18; who frees the lock amended by D142 on 2026-12-21)
 
 The owner chose it on 2026-12-17. It supersedes D76, and D83 where that
 said when and where the stages of `just quick` run; D83's choice of
@@ -4679,6 +4679,47 @@ is superseded here; its space rail dots stand.
 Reason: the owner's choice. Even dashed, the frame was a strong line
 around half the window; a quiet solid edge still says which group has
 focus, at a glance, without drawing the eye.
+
+### D142. GitHub frees the landing lock (accepted)
+
+The owner approved it on 2026-12-21, after landings from cloud sessions
+had left `ci/landing` behind again and again. It amends D93, where
+`just land` alone deleted the lock: a cloud session's git proxy lets it
+push a branch but not delete one, so each such landing blocked the next
+until someone deleted the branch from another machine.
+
+- **A workflow deletes it.** `landing-lock.yml` runs on each push to
+  master and whenever a workflow run on `ci/landing` ends. It deletes
+  `ci/landing` if its commit is on master or CI failed on it, and
+  otherwise leaves it. `just land` still deletes the lock itself where
+  it may, which is sooner after a failure.
+- **One judgement.** The workflow runs `scripts/land.py --free`, which
+  reads CI's runs with the function `just land` waits with, so a trial
+  job's failure frees nothing and the newest run of a commit counts.
+- **The commit being landed never gets the token.** The job's token can
+  write to the repository, so the workflow and the script are read from
+  master, not from `ci/landing`, and the delete names the commit it
+  expects there.
+- **A lock left behind is moved, not deleted.** The next `just land`
+  takes it over by pushing its own commit over it, which needs no right
+  to delete. It does so at once when the lock's commit is on master,
+  whether or not the workflow has run. A thread that died after CI
+  passed leaves a lock nobody can tell from a landing still under way;
+  that one is taken over after 30 minutes, as before.
+- **A landing that was cut off can go on.** The commit `just land` makes
+  is the same whenever HEAD, the message and master are, and pushing a
+  commit to a lock already at it succeeds. So running the same command
+  again waits for the CI run it has and finishes. This was so before,
+  but written down nowhere: on 2026-12-21 a cloud machine's restart cut
+  off a landing that had passed, and its agent took it for lost.
+
+Freeing the lock early could not harm master: `just land` checks that it
+still holds the lock before it pushes, and master takes only
+fast-forwards.
+
+Reason: the lock belongs to GitHub's side of the landing, which every
+machine shares. Freeing it there depends on no machine's rights and
+nobody's attention.
 
 ### D143. Raster images are drawn one pixel to one device pixel, resized on the CPU (accepted)
 
