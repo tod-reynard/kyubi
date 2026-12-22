@@ -523,7 +523,7 @@ pub enum ConfirmSend {
 }
 
 /// # Composer
-#[derive(Setting, Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Setting, Debug, Clone, PartialEq, Eq)]
 #[setting(group = "composer", order = 500)]
 pub struct Composer {
     /// # Confirm before sending
@@ -531,9 +531,25 @@ pub struct Composer {
     /// accounts you want to be careful with.
     #[setting(keywords = ["confirm", "send", "account"])]
     pub confirm_send: ConfirmSend,
+    /// Read what you write as Markdown: `**bold**`, `||spoiler||`, `-# small`
+    /// and the rest is coloured as you type and sent as formatting. When off,
+    /// messages go out exactly as typed.
+    #[setting(keywords = ["markdown", "formatting", "spoiler", "bold", "highlight"])]
+    pub markdown: bool,
     /// The key that sends the message you are writing.
     #[setting(keywords = ["enter", "send"])]
     pub send_key: SendKey,
+}
+
+impl Default for Composer {
+    /// Markdown is on (D180).
+    fn default() -> Self {
+        Self {
+            confirm_send: ConfirmSend::default(),
+            markdown: true,
+            send_key: SendKey::default(),
+        }
+    }
 }
 
 /// # Spell checking

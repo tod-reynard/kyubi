@@ -36,8 +36,7 @@ use matrix_sdk::event_handler::EventHandlerHandle;
 use matrix_sdk::ruma::api::client::room::get_room_event;
 use matrix_sdk::ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent;
 use matrix_sdk::ruma::events::room::message::{
-    MessageType, OriginalSyncRoomMessageEvent, RoomMessageEventContent,
-    RoomMessageEventContentWithoutRelation,
+    MessageType, OriginalSyncRoomMessageEvent, RoomMessageEventContentWithoutRelation,
 };
 use matrix_sdk::ruma::events::space::child::SyncSpaceChildEvent;
 use matrix_sdk::ruma::presence::PresenceState;
@@ -159,7 +158,7 @@ pub enum Command {
         /// Answered with the event, or why there is none.
         done: oneshot::Sender<SentEvent>,
     },
-    /// Send a plain-text message through the room's timeline and send
+    /// Send a text message through the room's timeline and send
     /// queue, under the send-as check (`super::send_as`). The reply comes
     /// once the message is queued, with its local echo in the timeline.
     SendText {
@@ -381,7 +380,7 @@ pub enum Command {
         /// Answered when recovered.
         done: oneshot::Sender<CryptoOutcome>,
     },
-    /// Reply to a row with a plain-text message, through the room's
+    /// Reply to a row with a text message, through the room's
     /// timeline (`Timeline::send_reply`), under the send-as check. A row
     /// shown from the key pool is refused unless `confirmed`: the core's
     /// `needs_confirmation` (KS-24).
@@ -898,6 +897,13 @@ pub enum SendError {
     /// was sent.
     #[error("composer.confirm_send could not be read")]
     SettingUnread,
+    /// `composer.markdown` could not be read for the room; nothing was sent.
+    #[error("composer.markdown could not be read")]
+    MarkdownUnread,
+    /// The message hides text and is too long to go out formatted; nothing
+    /// was sent.
+    #[error(transparent)]
+    SpoilerTooLong(#[from] crate::markdown::SpoilerTooLong),
     /// No prepared attachment of that handle waits for this room.
     #[error("the attachment is no longer prepared")]
     NoSuchAttachment,
@@ -2249,8 +2255,16 @@ async fn serve(mut actor: Actor) {
             }
             Command::Threads(command) => {
                 let _busy = actor.busy.raise();
-                match actor.module_send_permit(command.send_check()).await {
-                    Ok(permit) => {
+                let checked = match actor.module_send_permit(command.send_check()).await {
+                    Ok(None) => Ok(None),
+                    Ok(Some(permit)) => actor
+                        .outgoing(RoomKey(permit.room()), command.text().unwrap_or_default())
+                        .await
+                        .map(|message| Some((permit, message))),
+                    Err(refusal) => Err(refusal),
+                };
+                match checked {
+                    Ok(send) => {
                         let timelines = &actor.timelines;
                         actor
                             .threads
@@ -2261,7 +2275,7 @@ async fn serve(mut actor: Actor) {
                                         .get(&room)
                                         .map(|open| (Arc::clone(&open.timeline), open.generation))
                                 },
-                                permit,
+                                send,
                             )
                             .await;
                     }
@@ -2492,6 +2506,8 @@ fn sent_logged(result: Result<(), SendError>) -> Result<(), SendError> {
             SendError::Refused(SendRefusal::NotJoined) => "not_joined",
             SendError::Refused(SendRefusal::CrossContext) => "cross_context",
             SendError::SettingUnread => "setting_unread",
+            SendError::MarkdownUnread => "markdown_unread",
+            SendError::SpoilerTooLong(_) => "spoiler_too_long",
             SendError::NoSuchAttachment => "no_such_attachment",
             SendError::NotSent(NotSent::ParseFailed) => "attachment_parse_failed",
             SendError::NotSent(NotSent::Refused) => "attachment_refused",
@@ -3179,14 +3195,28 @@ impl Actor {
         ));
     }
 
+    /// The message `text` goes to `room` as ([`SendChecks::outgoing`]).
+    async fn outgoing(
+        &self,
+        room: RoomKey,
+        text: &str,
+    ) -> Result<RoomMessageEventContentWithoutRelation, SendError> {
+        let message = self
+            .send_checks
+            .outgoing(&self.client, &self.keys, room, text)
+            .await?;
+        Ok(message.into())
+    }
+
     /// Sends a message under `permit`, which names the room: one of the
     /// send functions that are the only callers of the timeline's sends,
     /// and take the send-as check's permit by value (SA-7).
     async fn send_text(&self, permit: SendPermit, body: String) -> Result<(), SendError> {
         let room = self.permitted_room(&permit)?;
         let open = self.timelines.get(&room).ok_or(SendError::NotOpen)?;
+        let message = self.outgoing(room, &body).await?;
         open.timeline
-            .send(RoomMessageEventContent::text_plain(body).into())
+            .send(message.with_relation(None).into())
             .await
             .map(|_handle| ())
             .map_err(|e| SendError::Queue(Box::new(e)))
@@ -3308,11 +3338,9 @@ impl Actor {
         match action {
             RowAction::Reply(body) => {
                 let event = item.event_id().ok_or(SendError::NoSuchRow)?.to_owned();
+                let message = self.outgoing(room, &body).await?;
                 open.timeline
-                    .send_reply(
-                        RoomMessageEventContentWithoutRelation::text_plain(body),
-                        event,
-                    )
+                    .send_reply(message, event)
                     .await
                     .map(|_handle| ())
                     .map_err(|e| SendError::Queue(Box::new(e)))

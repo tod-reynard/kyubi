@@ -26,21 +26,25 @@
 //! The composer's own keys go through the core's answers: `enter` and
 //! `secondary-enter` through `enter_step` (SL-12, SL-13), from a timeline
 //! panel's composer and a thread panel's, and `escape` through
-//! `escape_step` (SL-10).
+//! `escape_step` (SL-10). The last test is of the colours Markdown takes in
+//! both composers (`composer_marks.rs`).
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    AppContext as _, Context, Entity, EntityInputHandler as _, Focusable as _,
+    AppContext as _, Context, Entity, EntityInputHandler as _, Focusable as _, FontWeight,
     InteractiveElement as _, IntoElement, KeyBinding, KeyBindingContextPredicate,
     ParentElement as _, Render, Styled as _, Subscription, TestAppContext, VisualTestContext,
     Window, div,
 };
 use gpui_base::input::{InputEvent, Textarea, TextareaState};
 use kyubi_core::layout::OpenKind;
-use kyubi_matrix::account::actor::AccountHandle;
+use kyubi_feature_api::registry::Modules;
+use kyubi_matrix::account::actor::{AccountEvent, AccountHandle, AccountState};
+use kyubi_matrix::account::room_settings::RoomSettingValues;
 use kyubi_matrix::account::rows::RoomKey;
+use kyubi_matrix::account::threads::ThreadKey;
 use kyubi_matrix::storage::AcctId;
 
 use super::super::Workspace;
@@ -610,4 +614,139 @@ fn q109_a_held_keystroke_is_dropped_when_focus_moves(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(text(&field, cx, 0), "", "the timeout types it nowhere");
     assert_eq!(text(&field, cx, 1), "");
+}
+
+/// The focused composer's coloured stretches: the text of each, and whether
+/// it is bold, has a text colour and has a background.
+fn colours(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Vec<(String, [bool; 3])> {
+    let composer = composer(workspace, cx);
+    cx.update(|_, cx| {
+        let state = composer.read(cx);
+        let text = state.value();
+        state
+            .decorations()
+            .iter()
+            .map(|d| {
+                (
+                    text.get(d.range.clone())
+                        .expect("whole characters")
+                        .to_owned(),
+                    [
+                        d.style.font_weight == Some(FontWeight::BOLD),
+                        d.style.color.is_some(),
+                        d.style.background_color.is_some(),
+                    ],
+                )
+            })
+            .collect()
+    })
+}
+
+/// Both composers colour Markdown as it is typed (D180), once the room's
+/// `composer.markdown` is known to be on; a slash command, which is never
+/// sent, takes no colours, and an escaped one's stretches stand where they
+/// are typed. Turning the setting off takes the colours away.
+#[gpui::test]
+fn markdown_is_coloured_as_it_is_typed(cx: &mut TestAppContext) {
+    cx.update(|cx| crate::features::install(Modules::collect(), cx));
+    let handle: Arc<dyn AccountHandle> = Arc::new(Queuing {
+        acct: AcctId::new_random(),
+        bodies: Bodies::default(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    let markdown = |cx: &mut VisualTestContext, on: bool| {
+        workspace.update_in(cx, |ws, _, cx| {
+            let handle = Arc::clone(&ws.accounts.first().expect("the account").handle);
+            let event = AccountEvent::RoomSettings {
+                room: RoomKey(1),
+                values: RoomSettingValues(vec![("composer.markdown".to_owned(), Some(on.into()))]),
+            };
+            let syncing = AccountState::Syncing;
+            ws.features
+                .before_event(0, "acct-test", &handle, syncing, &event, cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    let set = |cx: &mut VisualTestContext, text: &'static str| {
+        let composer = composer(&workspace, cx);
+        composer.update_in(cx, |state, window, cx| state.set_value(text, window, cx));
+        cx.run_until_parked();
+    };
+    let bold = |text: &str| {
+        vec![
+            (text.to_owned(), [true, false, false]),
+            ("**".to_owned(), [false, true, false]),
+            ("**".to_owned(), [false, true, false]),
+        ]
+    };
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+
+    set(cx, "a **b** ||c||");
+    assert_eq!(colours(&workspace, cx), [], "the setting is not known yet");
+    markdown(cx, true);
+    let shown = colours(&workspace, cx);
+    assert!(
+        shown.contains(&("**b**".to_owned(), [true, false, false])),
+        "{shown:?}"
+    );
+    assert!(
+        shown.contains(&("||c||".to_owned(), [false, false, true])),
+        "{shown:?}"
+    );
+    set(cx, "/me **b**");
+    assert_eq!(colours(&workspace, cx), [], "a command is not sent");
+    set(cx, "//me **b**");
+    assert_eq!(colours(&workspace, cx), bold("**b**"));
+    set(cx, "plain");
+    assert_eq!(colours(&workspace, cx), []);
+
+    let timeline = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_thread(timeline, 0, RoomKey(1), ThreadKey(7), window, cx);
+    });
+    cx.run_until_parked();
+    set(cx, "**b**");
+    assert_eq!(
+        colours(&workspace, cx),
+        bold("**b**"),
+        "a thread's composer"
+    );
+    markdown(cx, false);
+    assert_eq!(colours(&workspace, cx), [], "off");
+    assert_eq!(composer_text(&workspace, cx), "**b**");
+}
+
+/// A composer is as tall as its draft, up to ten lines, and one line tall
+/// again once the draft is gone.
+#[gpui::test]
+fn a_composer_grows_with_its_draft(cx: &mut TestAppContext) {
+    let handle: Arc<dyn AccountHandle> = Arc::new(Queuing {
+        acct: AcctId::new_random(),
+        bodies: Bodies::default(),
+    });
+    let (workspace, cx) = workspace(cx, handle);
+    workspace.update_in(cx, |ws, window, cx| {
+        ws.open_room(0, RoomKey(1), OpenKind::Target, window, cx);
+    });
+    cx.run_until_parked();
+    let panel = cx.update(|_, cx| workspace.read(cx).layout.focused_panel());
+    let selector: &'static str = format!("composer-input-{}", panel.raw()).leak();
+    let height = |cx: &mut VisualTestContext, lines: usize| {
+        let draft = vec!["x"; lines].join("\n");
+        let composer = composer(&workspace, cx);
+        composer.update_in(cx, |state, window, cx| state.set_value(draft, window, cx));
+        cx.run_until_parked();
+        cx.debug_bounds(selector).expect("the composer").size.height
+    };
+    let one = height(cx, 1);
+    let four = height(cx, 4);
+    assert!(four > one * 3., "{one:?} {four:?}");
+    let ten = height(cx, 10);
+    assert!(ten > four, "{four:?} {ten:?}");
+    assert_eq!(height(cx, 30), ten, "it scrolls past ten lines");
+    assert_eq!(height(cx, 1), one);
 }

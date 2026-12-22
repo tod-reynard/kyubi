@@ -80,6 +80,12 @@ allow = ["CDLA-Permissive-2.0"]
 crate = "unicode_names2"
 allow = ["Unicode-DFS-2016"]
 
+# finl_unicode, Unicode's character classes as tables, through comrak (D180):
+# its data has the same licence as unicode_names2's.
+[[licenses.exceptions]]
+crate = "finl_unicode"
+allow = ["Unicode-DFS-2016"]
+
 # nom-exif declares its licence by file only. The file is the MIT text; the
 # clarification holds only while the file matches this CRC-32.
 [[licenses.clarify]]
@@ -147,6 +153,7 @@ allow-build-scripts = [
   "blake3",
   "blurhash",
   "cbindgen",
+  "comrak",
   "constant_time_eq",
   "crc32fast",
   "crossbeam-deque",

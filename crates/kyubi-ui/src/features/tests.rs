@@ -2105,14 +2105,15 @@ fn a_rooms_own_flag_value_takes_effect(cx: &mut TestAppContext) {
     assert!(matches!(off.reason, GateReason::Flag));
     assert!(test_entry(state.resolutions(0, Some(RoomKey(6)))).is_some_and(|r| r.active));
     assert_eq!(state.resolutions(0, Some(RoomKey(7))).len(), 0);
-    // The watch asked for every module flag and the unsupported-events
-    // setting.
+    // The watch asked for every module flag and the two room settings the
+    // workspace reads itself.
     let keys = cx.update(|cx| {
         cx.try_global::<ModulesGlobal>()
             .map_or_else(Vec::new, |m| room_setting_keys(&m.0))
     });
     assert!(keys.contains(&"features.kyubi_test".to_owned()));
     assert!(keys.contains(&"timeline.unsupported_events".to_owned()));
+    assert!(keys.contains(&"composer.markdown".to_owned()));
 }
 
 /// `timeline.unsupported_events` for a room is the room's own value once
