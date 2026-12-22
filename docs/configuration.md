@@ -1876,8 +1876,9 @@ it applies to.
 The widget comes from the value type's own schema
 (`kyubi_settings::shape`): a checkbox for a boolean, a drop-down list
 with each choice's description for an enum, a text field for text, a
-number with its bounds, and a list of words, and a field of JSON for a
-map or anything else. There is no table editor for a map yet.
+number with its bounds, and a list of words, a toggle per value for a
+set of an enum's values, which can be typed as words too, and a field of
+JSON for a map or anything else. There is no table editor for a map yet.
 
 A row's notes name an origin by its layer or `default`, without an
 `acct-id` or room ID; a value from `kyubi --set` shows the command line

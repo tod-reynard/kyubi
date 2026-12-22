@@ -999,7 +999,9 @@ not touched.
 
 #### Timed mutes, quiet hours and reasons
 
-**Status: proposed** ([D340, D341 and D342][dr]).
+**Status: proposed** ([D340, D341 and D342][dr]), built 2026-12-22. The
+actions and keys are in
+[ui-and-keyboard.md](ui-and-keyboard.md#quiet).
 
 - **A timed mute** silences one room, or one account, for a number of
   minutes, until the next 08:00, or until it is taken off. It is kept

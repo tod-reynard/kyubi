@@ -3624,3 +3624,31 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: laid out as verusfmt asks in `e260ee83` and `c0f3e155`;
   the type expects the lint, with its reason.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on `kyubi-e2e` after a new account event, slip
+
+- **Check**: `cargo clippy --workspace --all-targets`, in the cloud
+  container.
+- **Change under test**: `AccountEvent::Mutes` (D340).
+- **What failed**: two matches of `kyubi-e2e`'s tests, which name every
+  event, did not name the new one (E0004).
+- **Cause**: the earlier runs had checked only the packages changed.
+- **Bug**: none.
+- **Follow-up**: both name it and do nothing with it.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, view tests of quiet and of a set's toggles, slip
+
+- **Check**: `kyubi-ui`'s view tests, run in the cloud container.
+- **Change under test**: the quiet dialog, the answers of "Did this
+  notify?" and the settings editor's toggles for a set.
+- **What failed**: four of the change's own new tests, on their first
+  runs: two on their set-up (no tab room was set, another preset's
+  keys), one on the order in which a typed set is written, and one that
+  pressed `enter` in the same call as the keys that open the dialog,
+  before the actor's answer was drawn.
+- **Cause**: the tests' own expectations. A set is written in the order
+  typed, which its type then reads as a set.
+- **Bug**: none.
+- **Follow-up**: the tests were corrected; none was loosened.
+- **Model**: `claude-opus-5-6`, in Claude Code.

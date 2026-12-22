@@ -10878,6 +10878,20 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
 
 ## Done
 
+- [x] Timed mutes, quiet hours and "Did this notify?"
+      ([D340 to D342](docs/architecture.md#decision-records), proposed;
+      [Quiet](docs/ui-and-keyboard.md#quiet)). Done 2026-12-22: a room
+      or an account can be muted for a while on this machine, quiet
+      hours are settings with days, and one command says why a message
+      did or did not notify and leads to the setting. Decided by
+      `kyubi-core::quiet` (component 101, verified). Tested:
+      `workspace/quiet_tests.rs`, `kyubi-matrix`'s `tests/quiet.rs` and
+      `tests/notify.rs`, and tried in the running app on Linux over a
+      local fixture server. To take it out again: the three `quiet`
+      modules and the calls of them, with the settings
+      `notifications.quiet_*`. Left: the independent test (below
+      "Verified core") and whether a mention gets through (Q640).
+
 - [x] Copies refused to automation outside a fixture session
       ([D156](docs/architecture.md#decision-records), Q440). Done
       2026-12-22: `kyubi_ui::clipboard::withhold`, which the endpoint

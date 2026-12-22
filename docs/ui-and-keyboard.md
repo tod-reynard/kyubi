@@ -39,6 +39,7 @@ gpui-component facts were read in the `gpui-component` 0.11.0 and
 - [Default keymap](#default-keymap)
 - [Keyboard tools: which-key, palette, switcher, hints](#keyboard-tools-which-key-palette-switcher-hints)
 - [Mouse gestures and their keyboard equivalents](#mouse-gestures-and-their-keyboard-equivalents)
+- [Quiet](#quiet)
 - [Focus rules](#focus-rules)
 - [Keymap files, feature bindings and conflicts](#keymap-files-feature-bindings-and-conflicts)
 - [The timeline](#the-timeline)
@@ -1842,6 +1843,8 @@ Context `Workspace`. These work anywhere in the window unless marked.
 | `space o r` / `o s` / `o k` / `o a` | open the navigator (D38; the room list before M3) / settings / keymap editor / account manager; an open one is focused, so `space o r` is the way to reach the navigator wherever it is | yes |
 | `space o n` | open the room of the latest desktop notification, through the account it names first (`notifications::Open`, built 2026-12-05, D62); activating a notification dispatches the same action with its number (`id`) | yes |
 | `space n d` | turn "do not disturb" on until kyubi exits, or off again (`notifications::DoNotDisturb`, built 2026-12-05: the session toggle of `notifications.enabled`; the timed form `{ "minutes": n }`, through the palette or `kyubi-ctl do`, built 2026-12-07, ends by itself when the core's `dnd_holds` says it no longer holds, and since 2026-12-13 says so in the status line) | yes |
+| `space q m` / `q u` | `notifications::Mute` / `notifications::Unmute`: mute the room for a while, or take the mute off ([Quiet](#quiet), built 2026-12-22); `standard` and `kyubi` reach them through menus and the palette | yes |
+| `space q w` / `q r` | `notifications::Why`: say why the selected message did or did not notify, or whether the room notifies now | yes |
 | `space o n` / `o t` / `o l` | open notifications / Tor status / log viewer | yes |
 | `space o m` / `o i` / `o h` / `o b` / `o /` | open members / room info / thread list / space browser / search for the focused room | yes |
 | `space o v` | `verification::Open`: the verification panel of the focused panel's account, of the one selected in the account manager, or of the only account (built 2026-12-07; [Verification](#verification-panel)) | yes |
@@ -3006,6 +3009,13 @@ Context `ContextMenu`, in every preset
 | `enter` | the menu | run the entry |
 | `escape` | the menu | close it |
 
+#### Quiet dialog
+
+Context `QuietDialog`, in every preset ([Quiet](#quiet)): `up` and
+`down`, `shift-tab` and `tab`, `ctrl-p` and `ctrl-n`, and `k` and `j`
+(not in `standard`) move between its buttons, `enter` presses the
+selected one and `escape` closes it.
+
 ### Held keys
 
 A key held down repeats. That moves a selection on, and runs an action
@@ -3263,11 +3273,11 @@ names the subject by its per-process key and `at` a place in the window.
 
 | Subject | Entries |
 |---|---|
-| A message | reply, reply in thread, react, quote; copy text (or the selected text), select text, copy link, view source; pin or unpin, report message, report sender |
-| A room | open, open in a new tab, to the right, below |
+| A message | reply, reply in thread, react, quote; copy text (or the selected text), select text, copy link, view source; "Did this notify?"; pin or unpin, report message, report sender |
+| A room | open, open in a new tab, to the right, below; mute or take the mute off, "Does this room notify?" |
 | A subspace | fold or unfold |
 | A space's tab | show its rooms, browse space |
-| An account of the rail | show its rooms, verification and recovery, manage accounts |
+| An account of the rail | show its rooms, mute or take the mute off, verification and recovery, manage accounts |
 | A panel, by its tab, a room's header or its row under *On screen* | keep open (a preview); close, close other tabs, close the group; move to a split right or below; zoom; move to the centre, the right or the bottom dock |
 | The same in a dock | close; move to the centre or the other dock; hide and auto-hide the dock |
 | A dock, by its button in the window bar or the free part of its tab bar; the navigator | show or hide, auto-hide or stop |
@@ -3381,6 +3391,38 @@ has no drag of a whole group.
 
 Dragging out of the window and dragging a room onto the composer are not
 built.
+
+## Quiet
+
+**Proposed** ([D340 to D342](architecture.md#decision-records)), built
+on 2026-12-22 (`kyubi-ui` `workspace/quiet.rs`). What quiet means is in
+[accounts-and-crypto.md](accounts-and-crypto.md#timed-mutes-quiet-hours-and-reasons).
+
+| Action | Mouse | Keys (`vim-like` preset) |
+|---|---|---|
+| Mute a room or an account (`notifications::Mute`) | "Mute…" in its menu | `space q m` for the room |
+| Take the mute off (`notifications::Unmute`) | the same menu, which then says so | `space q u` for the room |
+| Ask about the selected message, or the room where none is selected (`notifications::Why`) | "Did this notify?" in a message's menu | `space q w` |
+| Ask about the room (`notifications::Why { "room": true }`) | "Does this room notify?" in a room's menu | `space q r` |
+
+The other presets have no key for them. The palette lists all of them,
+for each account too. The room is the focused panel's, or the one
+selected in the navigator.
+
+- **Muting asks how long** in a small dialog whose buttons are the
+  lengths. `kyubi-ctl do` gives it as an argument instead:
+  `{ "length": { "minutes": 60 } }`, `"morning"` or `"always"`, with
+  `"account": 1` for the first account of the rail.
+- **What shows a mute.** A muted room's row has a struck-out bell and
+  its label ends in ", muted"; an account's label and tooltip say it
+  too. It goes away when the mute ends, within a minute of it after the
+  machine slept or its clock was set.
+- **The answer** to "Did this notify?" is one sentence, with a button
+  for what decided where kyubi can change it: take the mute off, end "do
+  not disturb", or open the setting, which the settings editor then has
+  selected.
+- **One thing at a time.** The dialog, a context menu and the palette
+  close one another, and the focus goes back to the panel that had it.
 
 ## Focus rules
 
