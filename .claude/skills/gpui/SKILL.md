@@ -266,6 +266,17 @@ it was read. Paths are relative to the crate root of the pinned version.
 22. **Data actions need the same `schemars` major as GPUI.** The derive
     calls `<Self as gpui::private::schemars::JsonSchema>`; gpui-pre
     0.3.14 uses schemars 1.0 (`gpui-pre-macros/src/derive_action.rs`).
+23. **A shrunk image aliases.** gpui 0.3.0 uploads an image to its
+    sprite atlas at its own size with one mip level, and samples it once
+    per screen pixel, bilinearly (`MipLevels: 1` in
+    `gpui_renderer_d3d11`'s `directx_atlas.rs`, `mip_level_count: 1` in
+    `gpui_renderer_wgpu`'s `wgpu_atlas.rs`). Drawn at less than about
+    half its size, thin lines and edges break into stairs. Resize on the
+    CPU to the device pixels the element covers and paint that with
+    `Window::paint_image` from a `canvas`, which knows its bounds; it
+    snaps each edge with `round_half_toward_zero(logical * scale)`.
+    `RenderImage` holds BGRA, straight alpha. SVGs and glyphs are
+    rasterized at device size and need none of this.
 
 ## Reviewing a GPUI change
 

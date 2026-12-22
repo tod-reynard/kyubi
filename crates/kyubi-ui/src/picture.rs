@@ -1,0 +1,334 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Raster images drawn one image pixel to one device pixel
+//! ([D143](../../../docs/architecture.md#decision-records)).
+//!
+//! GPUI draws an `img()` by uploading the image at its own size and
+//! sampling it once per screen pixel, bilinearly and without mipmaps
+//! (gpui 0.3.0: `MipLevels: 1` in `gpui_renderer_d3d11`'s atlas,
+//! `mip_level_count: 1` in `gpui_renderer_wgpu`'s). Drawn at less than half
+//! its size, each screen pixel reads four of the many pixels under it, and
+//! thin lines and edges break up into stairs (B92). So a [`Picture`] is
+//! painted on a canvas that knows the device pixels it covers, and handed
+//! to GPUI resized to exactly those by `kyubi-media` (`sized::cover`): GPUI
+//! then samples each pixel once, at its centre.
+//!
+//! SVG icons and glyphs need none of this: GPUI rasterizes them at the
+//! device size they are drawn at.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::{App, Bounds, Canvas, Corners, Pixels, RenderImage, Styled as _, Window, canvas, px};
+use image::{Frame, RgbaImage};
+
+use crate::device_px::{device_span, thumbnail_size};
+
+/// How many sizes of one picture are kept: a window moved to a display of
+/// another scale, or a picture drawn at two sizes at once (the rail and a
+/// row), makes a second.
+const SIZES_KEPT: usize = 4;
+
+/// The longest a module's thumbnail is drawn, in logical pixels, as the
+/// widget kit drew it before D143.
+const THUMBNAIL_MOST: f32 = 240.;
+
+/// The shorter side a module's thumbnail is kept at once decoded: its
+/// largest drawn side on a display scaled to 300 %.
+const THUMBNAIL_SIDE: u32 = 720;
+
+/// How many modules' thumbnails are kept decoded.
+const THUMBNAILS_KEPT: usize = 64;
+
+/// The sizes made of a picture, the most recent last, each in BGRA as
+/// GPUI draws it.
+type Sizes = VecDeque<((u32, u32), Arc<RenderImage>)>;
+
+/// An image decoded once, and the sizes it has been drawn at. It lives on
+/// GPUI's main thread, where it is drawn.
+pub(crate) struct Picture {
+    /// The pixels, straight (not premultiplied) RGBA.
+    pixels: RgbaImage,
+    /// The sizes made so far.
+    sizes: RefCell<Sizes>,
+}
+
+impl Picture {
+    /// The picture of `pixels`.
+    pub(crate) fn new(pixels: RgbaImage) -> Self {
+        Self {
+            pixels,
+            sizes: RefCell::default(),
+        }
+    }
+
+    /// Its width and height in pixels.
+    pub(crate) fn dimensions(&self) -> (u32, u32) {
+        self.pixels.dimensions()
+    }
+
+    /// The picture covering `width` by `height` device pixels, made once
+    /// for each size and kept for the next frame.
+    fn at(&self, width: u32, height: u32) -> Arc<RenderImage> {
+        let mut sizes = self.sizes.borrow_mut();
+        if let Some(found) = sizes.iter().position(|(size, _)| *size == (width, height))
+            && let Some(entry) = sizes.remove(found)
+        {
+            let image = Arc::clone(&entry.1);
+            sizes.push_back(entry);
+            return image;
+        }
+        let mut sized = kyubi_media::sized::cover(&self.pixels, width, height);
+        for pixel in sized.pixels_mut() {
+            pixel.0.swap(0, 2);
+        }
+        let image = Arc::new(RenderImage::new(vec![Frame::new(sized)]));
+        if sizes.len() >= SIZES_KEPT {
+            sizes.pop_front();
+        }
+        sizes.push_back(((width, height), Arc::clone(&image)));
+        image
+    }
+}
+
+/// How a picture's corners are cut.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Cut {
+    /// Square corners.
+    Square,
+    /// Corners rounded by this radius.
+    Rounded(Pixels),
+    /// Round: corners of half the shorter side.
+    Round,
+}
+
+/// A canvas that paints `picture` over its whole bounds, cut to `cut`, at
+/// one picture pixel per device pixel. Size it as any element.
+pub(crate) fn pictured(picture: Rc<Picture>, cut: Cut) -> Canvas<()> {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| paint(&picture, cut, bounds, window),
+    )
+}
+
+/// Paints `picture` over `bounds`.
+fn paint(picture: &Picture, cut: Cut, bounds: Bounds<Pixels>, window: &mut Window) {
+    let scale = window.scale_factor();
+    let width = device_span(bounds.origin.x.into(), bounds.size.width.into(), scale);
+    let height = device_span(bounds.origin.y.into(), bounds.size.height.into(), scale);
+    if width == 0 || height == 0 {
+        return;
+    }
+    let radius = match cut {
+        Cut::Square => px(0.),
+        Cut::Rounded(radius) => radius,
+        Cut::Round => bounds.size.width.min(bounds.size.height) / 2.,
+    };
+    let image = picture.at(width, height);
+    // An image too large for the atlas is not drawn; nothing else fails.
+    let _not_drawn = window.paint_image(bounds, bounds, Corners::all(radius), image, 0, false);
+}
+
+/// The window's decoded thumbnails, by the bytes a module gave.
+#[derive(Default)]
+struct Thumbnails {
+    decoded: HashMap<Arc<[u8]>, Thumbnail>,
+    /// The keys of `decoded`, the oldest first.
+    order: VecDeque<Arc<[u8]>>,
+}
+
+/// A thumbnail being decoded, or what came of it.
+#[derive(Clone)]
+enum Thumbnail {
+    Decoding,
+    Decoded(Rc<Picture>),
+    Failed,
+}
+
+thread_local! {
+    /// The thumbnails, on GPUI's main thread, where every row is drawn.
+    static THUMBNAILS: RefCell<Thumbnails> = RefCell::default();
+}
+
+/// What a module's thumbnail is now.
+pub(crate) enum Shown {
+    /// Not decoded yet: the element that asks for it, to draw in its place.
+    Waiting(Canvas<()>),
+    /// Decoded: the picture and the logical size to draw it at.
+    Ready(Canvas<()>, (Pixels, Pixels)),
+    /// Not an image kyubi decodes.
+    Refused,
+}
+
+/// The thumbnail of `bytes`. The first time, it is decoded off the main
+/// thread when the element returned is first painted, and the window is
+/// drawn again once it is.
+pub(crate) fn thumbnail(bytes: &Arc<[u8]>) -> Shown {
+    let known = THUMBNAILS.with(|thumbnails| thumbnails.borrow().decoded.get(bytes).cloned());
+    match known {
+        Some(Thumbnail::Decoded(picture)) => {
+            let (width, height) = picture.dimensions();
+            let (width, height) = thumbnail_size(width, height, THUMBNAIL_MOST);
+            Shown::Ready(pictured(picture, Cut::Square), (px(width), px(height)))
+        }
+        Some(Thumbnail::Failed) => Shown::Refused,
+        Some(Thumbnail::Decoding) => {
+            Shown::Waiting(nothing(canvas(|_, _, _| {}, |_, (), _, _| {})))
+        }
+        None => {
+            let bytes = Arc::clone(bytes);
+            Shown::Waiting(nothing(canvas(
+                |_, _, _| {},
+                move |_, (), window, cx| decode(bytes, window, cx),
+            )))
+        }
+    }
+}
+
+/// `canvas` taking no room.
+fn nothing(canvas: Canvas<()>) -> Canvas<()> {
+    canvas.w(px(0.)).h(px(0.))
+}
+
+/// Starts decoding `bytes` unless it has been started, and draws the
+/// window again when it is done.
+fn decode(bytes: Arc<[u8]>, window: &mut Window, cx: &mut App) {
+    let started = THUMBNAILS.with(|thumbnails| {
+        let mut thumbnails = thumbnails.borrow_mut();
+        if thumbnails.decoded.contains_key(&bytes) {
+            return false;
+        }
+        if thumbnails.order.len() >= THUMBNAILS_KEPT
+            && let Some(oldest) = thumbnails.order.pop_front()
+        {
+            thumbnails.decoded.remove(&oldest);
+        }
+        thumbnails.order.push_back(Arc::clone(&bytes));
+        thumbnails
+            .decoded
+            .insert(Arc::clone(&bytes), Thumbnail::Decoding);
+        true
+    });
+    if !started {
+        return;
+    }
+    let source = Arc::clone(&bytes);
+    let decoding = cx
+        .background_executor()
+        .spawn(async move { kyubi_media::sized::picture(&source, THUMBNAIL_SIDE) });
+    window
+        .spawn(cx, async move |cx| {
+            let outcome = match decoding.await {
+                Ok(pixels) => Thumbnail::Decoded(Rc::new(Picture::new(pixels))),
+                Err(_refused) => Thumbnail::Failed,
+            };
+            THUMBNAILS.with(|thumbnails| {
+                if let Some(entry) = thumbnails.borrow_mut().decoded.get_mut(&bytes) {
+                    *entry = outcome;
+                }
+            });
+            // The window may have closed since; then nothing is drawn.
+            let _closed = cx.update(|window, _| window.refresh());
+        })
+        .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use gpui::{
+        Context, IntoElement, ParentElement as _, Render, Styled as _, TestAppContext, Window, div,
+        px,
+    };
+    use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
+
+    use super::{Picture, Shown, thumbnail};
+
+    /// A PNG of `width` by `height` pixels of one colour.
+    fn png(width: u32, height: u32) -> Arc<[u8]> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        DynamicImage::ImageRgba8(RgbaImage::from_pixel(width, height, Rgba([9, 8, 7, 255])))
+            .write_to(&mut out, ImageFormat::Png)
+            .expect("a PNG encodes");
+        Arc::from(out.into_inner())
+    }
+
+    /// A view drawing the thumbnails of `pictures`, as the widget kit does.
+    struct Thumbnails {
+        pictures: Vec<Arc<[u8]>>,
+    }
+
+    impl Render for Thumbnails {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            div().children(self.pictures.iter().map(|bytes| match thumbnail(bytes) {
+                Shown::Ready(picture, (width, height)) => {
+                    picture.w(width).h(height).into_any_element()
+                }
+                Shown::Waiting(asking) => asking.into_any_element(),
+                Shown::Refused => div().into_any_element(),
+            }))
+        }
+    }
+
+    /// A thumbnail is decoded once it is first drawn, off the main thread,
+    /// and is then drawn at its own size, shrunk to fit 240 logical pixels;
+    /// bytes that are no image kyubi decodes are refused.
+    #[gpui::test]
+    fn a_thumbnail_is_decoded_when_drawn(cx: &mut TestAppContext) {
+        // GPUI runs every iteration of a test on one thread, and the cache
+        // is the thread's: start each one with none decoded.
+        super::THUMBNAILS.set(super::Thumbnails::default());
+        let (large, small, junk) = (
+            png(480, 120),
+            png(30, 20),
+            Arc::<[u8]>::from(&b"<svg/>"[..]),
+        );
+        for bytes in [&large, &small, &junk] {
+            assert!(matches!(thumbnail(bytes), Shown::Waiting(_)), "nothing yet");
+        }
+        let pictures = vec![Arc::clone(&large), Arc::clone(&small), Arc::clone(&junk)];
+        let (_view, cx) = cx.add_window_view(|_, _| Thumbnails { pictures });
+        cx.run_until_parked();
+        let Shown::Ready(_, size) = thumbnail(&large) else {
+            panic!("the large thumbnail was decoded");
+        };
+        assert_eq!(size, (px(240.), px(60.)));
+        let Shown::Ready(_, size) = thumbnail(&small) else {
+            panic!("the small thumbnail was decoded");
+        };
+        assert_eq!(
+            size,
+            (px(30.), px(20.)),
+            "nothing is drawn larger than it is"
+        );
+        assert!(matches!(thumbnail(&junk), Shown::Refused));
+    }
+
+    /// A picture is made once for each size it is drawn at, and only the
+    /// last few sizes are kept.
+    #[test]
+    fn each_size_is_made_once() {
+        let picture = Picture::new(RgbaImage::from_pixel(96, 96, Rgba([1, 2, 3, 255])));
+        let first = picture.at(28, 28);
+        assert!(Arc::ptr_eq(&first, &picture.at(28, 28)), "kept");
+        assert_eq!(first.size(0), gpui::size(28.into(), 28.into()));
+        for side in 29..40 {
+            let _drawn = picture.at(side, side);
+        }
+        assert!(!Arc::ptr_eq(&first, &picture.at(28, 28)), "made again");
+        assert!(picture.sizes.borrow().len() <= super::SIZES_KEPT);
+    }
+
+    /// GPUI draws BGRA: the picture's red and blue change places.
+    #[test]
+    fn a_picture_is_handed_to_gpui_in_bgra() {
+        let picture = Picture::new(RgbaImage::from_pixel(4, 4, Rgba([200, 100, 50, 255])));
+        let drawn = picture.at(2, 2);
+        let bytes = drawn.as_bytes(0).expect("one frame");
+        assert_eq!(bytes.get(..4), Some(&[50, 100, 200, 255][..]));
+    }
+}

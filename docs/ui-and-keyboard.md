@@ -4094,6 +4094,13 @@ D106).
   as for everything else a homeserver answers.
 - **Nothing is said of it** in a snapshot or an accessible label. The
   log has `account.avatar` with the outcome alone.
+- **Drawn one pixel to one device pixel** (since 2026-12-21,
+  [D143](architecture.md#decision-records)). The 96-pixel PNG is decoded
+  once and, at each size it is drawn at, resized on the CPU to exactly
+  the device pixels it covers, in premultiplied alpha, so GPUI, which
+  samples once per screen pixel without mipmaps, draws each pixel once
+  and edges stay smooth (B92). A module's thumbnail is drawn the same
+  way.
 
 ### Hashed colours
 

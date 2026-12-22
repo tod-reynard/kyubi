@@ -18,10 +18,16 @@ gpui.workspace = true
 gpui-base.workspace = true
 gpui-component.workspace = true
 html5ever.workspace = true
+# The pixel buffer and frame GPUI draws a picture from (D143); the same
+# image 0.25.10 that gpui and kyubi-media build.
+image.workspace = true
 jiff.workspace = true
 kyubi-core.workspace = true
 kyubi-feature-api.workspace = true
 kyubi-matrix.workspace = true
+# Pictures resized to the device pixels they cover, and modules'
+# thumbnails decoded, through kyubi's own decoders (D143).
+kyubi-media.workspace = true
 kyubi-settings.workspace = true
 schemars.workspace = true
 serde.workspace = true
