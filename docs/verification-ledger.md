@@ -41076,3 +41076,168 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   contract gives the answer at once, or a look only inside the spans,
   which `lemma_lr13_a_secret_lies_in_one_span` justifies and which
   leaves a value without spans at no cost.
+
+### 2026-12-21, The log table's order, verified
+
+- **Component and properties**:
+  [58. The log table's order](verification.md#58-the-log-tables-order),
+  LO-1 to LO-8, against the spec frozen in `8ee4926` and amended in
+  `07194f7` (types only). Proved: all eight, the four exec functions and
+  the ten lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry "The log table's order, not
+    verified".
+  - Proof: `claude-opus-5-6`, as the verus-prover, a Claude Code
+    subagent of the session that wrote D155; the session's system turns
+    gave a reasoning-effort setting of 8. No switch of model, no
+    escalation to the specifier.
+
+- **Size**: `log_order.rs` grows from 604 to 1,339 lines; the diff
+  removes only the stubs' lines. Counted by a script (not committed)
+  over the formatted file, as non-blank, non-comment lines: 194 exec (44
+  before), 159 specification (114 before), 599 proof functions (233
+  before) and 131 contracts, invariants and proof blocks of exec
+  functions (37 before). Ratio of the rest to exec about 4.6 to 1. New:
+  eight private exec functions, five private specification functions and
+  15 private lemmas.
+
+- **Effort**: one session of about an hour and a half with LR-13 (next
+  entry), most of it waiting for CI. Every run went through `on-ci.yml`
+  on the scratch branch `ci/log-order-proof`. The first run
+  (50919546769) stopped in its own script and checked nothing. Failed
+  runs of this module: 50919696297 and, with an edit that had not been
+  applied, 50920401306, both one quantifier over five places for which
+  Verus found no trigger, so nothing was verified; it became a private
+  specification function. Run 50921218209: the module alone, 43
+  verified, 0 errors, so every body and lemma went through the first
+  time Verus read it. Run 50922046673 then trimmed: it deleted the
+  single-line assertions one at a time a function, 13 rounds, and kept
+  the 25 deletions after which the module still verified. The gate on
+  the trimmed files, run 50925329158: `just verus kyubi-core`
+  (`cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`),
+  5,274 verified, 0 errors; `just api-check`, 439 files, 0 findings; and
+  again on the final text, run 50926894975, the same, with
+  `verusfmt --check`, clippy and `just erase kyubi-core` clean. The
+  module's solver time was 0.8 s.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: a `TODO.md` item, as in the entry above. A throwaway
+  comparison, not committed and no substitute for it, sorted made-up
+  rows (0 to 4,096 of them, one in 20 with a shared sequence number, no
+  account, an empty one and equal texts among them) by every column both
+  ways and agreed with the standard library's stable sort every time
+  (run 50925350410). It also gave the times in section 58's *Cost*.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none. `==` on a derived `PartialEq` was
+  avoided in exec code, as elsewhere (`same_column`).
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited by the verus-auditor (`claude-fable-5-2`,
+  D89) on 2026-12-21, before the proof: no WRONG, one WEAK, one DOUBT.
+  WEAK: that a sort by another column than the order recorded stops the
+  table from following the newest record is decided in the view and not
+  in the core. Answer: it is one comparison with a literal, which D88
+  leaves to the shell; the session that wrote D155 documents it. DOUBT:
+  A to Z is by bytes, capitals first. Answer: kept, as the reading
+  recorded in section 58. The prover changed no specification function,
+  `requires` or `ensures`, found no statement false, and noticed no slip
+  that the spec lets through. Not reviewed by a person.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of the component; the shell's part is in
+  section 58's *Not proved*.
+
+- **Notes**: the sort is `sorted_places`, which sorts each half of a
+  range of places and merges the two with `merged`; the descending order
+  copies the ascending one from its end. A comparison reads two texts
+  once (`earlier_text` answers which is first, or neither). The merge's
+  invariant: what is out is in order and stands before what is left of
+  each half, and `lemma_take`, one lemma for both halves, carries it
+  over a step by LO-6's first lemma. All of LO-6 rests on
+  `lemma_column_order`: a column's order is strict, and a third row
+  stands the same way to two it does not tell apart. The table in values
+  gives each order's four neighbours; `lemma_five_in_order` does the
+  rest.
+
+### 2026-12-21, Log redactor (whether a value holds a secret), verified
+
+- **Component and properties**:
+  [6. Log redactor](verification.md#6-log-redactor), LR-13, against the
+  spec frozen in `8ee4926`. Proved: the whole contract of
+  `Found::holds_secret` and its three lemmas. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: specification as in the entry "Log redactor
+  (whether a value holds a secret), not verified"; proof as in the entry
+  above.
+
+- **Size**: `redact/scan.rs` grows from 1,963 to 2,226 lines. By the
+  same count: exec 213 to 240, specification 257 unchanged, proof
+  functions 1,058 to 1,227, contracts, invariants and proof blocks 146
+  to 195. New: one private exec function (`secret_starts_in`) and three
+  private lemmas.
+
+- **Effort**: the session of the entry above, and its runs. Failed runs
+  of this module: 50919696297 and 50920401306, 55 verified and the same
+  1 error each, `holds_secret` where it answers true: the loop's
+  invariant did not say that the ghost copy of the value is the value.
+  Run 50921218209: 56 verified, 0 errors. The three lemmas and their
+  helpers verified at the first try. Trimmed in run 50922046673 (19
+  assertions deleted). Gates as above. The module's solver time was 5.9
+  s.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above of the same name; all
+  proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: a `TODO.md` item, as in that entry.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: audited by the verus-auditor (`claude-fable-5-2`,
+  D89) on 2026-12-21, before the proof: no finding. The prover changed
+  no statement and noticed no gap. Component 6 is on the high-stakes
+  list: the owner has not read the new top-level statement.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: nothing of LR-13.
+
+- **Notes**: the body reads only the spans again, which
+  `lemma_lr13_a_secret_lies_in_one_span` justifies, and answers at once
+  where there are none, or where one is of kind `secret`. `Runs` keeps
+  the runs it reads, as in the scan, so a run is not read under each
+  secret in it. Measured on a CI runner in a release build, on values of
+  about 64 KB (run 50925350410): 60 ns with no span, 0.3 ms where the
+  whole value is spans, about a tenth of what `find` took on the same
+  value. LR-10's lemma on covered bytes had the step "a match that
+  starts inside a span ends in it" within its proof; it is now a lemma
+  of its own (`lemma_a_match_ends_in_its_span`) that both use, and
+  LR-10's statement is unchanged. The five values that hold no secret
+  are read off `lemma_no_secret`, which asks where `ac` and `au` stand.

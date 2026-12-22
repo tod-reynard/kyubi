@@ -2122,22 +2122,25 @@ column and reverses the sort on a second press.
 | Account | the account's user ID, or its `acct-id` tag once it is gone | A to Z, records of no account first |
 | Event | the event's name | A to Z |
 | Source | the module that emitted it | A to Z |
-| Details | the event's message, then its other fields and its spans' as `name=value`, in the clear | A to Z |
+| Details | the event's message, then its other fields and its spans' as `name=value`, in the clear; escaped as an identifier is where a value holds one | A to Z |
 
 Two rows a column does not tell apart stand in the order recorded. The
 opposite direction is the exact reverse of the first. The table opens
-sorted by time, oldest first, following the newest record.
+sorted by time, oldest first, following the newest record. Only an order
+by time follows it: sorting by another column stops that, and
+`log::ToggleFollow` then goes back to time, oldest first. A selected
+record stays selected when the order changes, and a range ends there.
 
 | Keys | Action | Not in text |
 |---|---|---|
 | `j` / `down`, `k` / `up` | select the next / previous row | yes |
 | `g g`, `home` | select the first row | yes |
-| `shift-g`, `end` | follow the newest record, or stop | yes |
+| `shift-g`, `end` | follow the newest record, sorted by time, or stop | yes |
 | `v` | start or end a range (a `shift`-click takes in the rows up to it) | yes |
 | `secondary-a` | select every record shown | yes |
 | `s` / `shift-s` | sort by the next column / reverse the sort | yes |
 | `y` (`secondary-c` in `standard`) | copy the selected records as JSON Lines, unredacted | yes |
-| `shift-y` | copy the selected records as JSON Lines, redacted | yes |
+| `shift-y` (`secondary-shift-c` in `standard`) | copy the selected records as JSON Lines, redacted | yes |
 | `enter` | show or hide the selected record's fields, one a line | yes |
 | `l` / `right`, `h` / `left` | the next / previous of those fields | yes |
 | `/` | edit the query; there `escape` clears it and `enter` keeps it | yes |

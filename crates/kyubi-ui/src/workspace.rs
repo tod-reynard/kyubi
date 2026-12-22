@@ -3231,11 +3231,20 @@ impl Render for Workspace {
                     this.filter_log_account(w, cx);
                 }),
             )
-            .on_action(cx.listener(|this, a: &log_actions::RevealField, _, cx| {
-                this.reveal_log_field(a.name.clone(), cx);
+            .on_action(cx.listener(|this, a: &log_actions::SortBy, _, cx| {
+                this.sort_log(log_view::Press::Column(a.column), cx);
             }))
-            .on_action(cx.listener(|this, _: &log_actions::HideValues, _, cx| {
-                this.hide_log_values(cx);
+            .on_action(cx.listener(|this, _: &log_actions::SortNextColumn, _, cx| {
+                this.sort_log(log_view::Press::Next, cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::ReverseSort, _, cx| {
+                this.sort_log(log_view::Press::Reverse, cx);
+            }))
+            .on_action(cx.listener(|this, _: &log_actions::SelectAll, _, cx| {
+                this.select_all_log(cx);
+            }))
+            .on_action(cx.listener(|this, a: &log_actions::SelectTo, _, cx| {
+                this.select_log_to(a.seq, cx);
             }))
             .on_action(cx.listener(|this, _: &log_actions::ToggleFollow, _, cx| {
                 this.toggle_log_follow(cx);
@@ -3243,9 +3252,11 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &log_actions::CopySelected, _, cx| {
                 this.copy_log(false, cx);
             }))
-            .on_action(cx.listener(|this, _: &log_actions::CopyShown, _, cx| {
-                this.copy_log(true, cx);
-            }))
+            .on_action(
+                cx.listener(|this, _: &log_actions::CopySelectedRedacted, _, cx| {
+                    this.copy_log(true, cx);
+                }),
+            )
             .on_action(cx.listener(|this, _: &log_actions::SelectRange, _, cx| {
                 this.log_range(cx);
             }))

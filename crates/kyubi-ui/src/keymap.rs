@@ -666,11 +666,10 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
     }
     // The log viewer (`workspace/log_view.rs`, D108): its query line
     // pushes `Input` inside `LogFilter`, and the session filter's field
-    // inside `LogSessionFilter`. `f` and `shift-f` stay hint mode's, so a
-    // field is revealed with `r` and the values hidden with `shift-r`. In
+    // inside `LogSessionFilter`. `f` and `shift-f` stay hint mode's. In
     // `standard`, the arrows, `home`, `end`, `enter` and `escape` are the
-    // same, the filter and the copy have chords, and the palette reaches
-    // the rest.
+    // same, the filter and the copies have chords, and the palette and the
+    // column headers reach the rest.
     {
         use crate::workspace::log_actions as log;
         const LOG: &str = "LogViewer && !Input";
@@ -731,12 +730,14 @@ fn rows(os: OperatingSystem) -> Vec<Row> {
             all("right", log::NextField, LOG),
             bare("h", log::PrevField, LOG),
             all("left", log::PrevField, LOG),
-            bare("r", log::RevealField::default(), LOG),
-            bare("shift-r", log::HideValues, LOG),
+            bare("s", log::SortNextColumn, LOG),
+            bare("shift-s", log::ReverseSort, LOG),
             bare("v", log::SelectRange, LOG),
+            all("secondary-a", log::SelectAll, LOG),
             bare("y", log::CopySelected, LOG),
             standard("secondary-c", log::CopySelected, LOG),
-            bare("shift-y", log::CopyShown, LOG),
+            bare("shift-y", log::CopySelectedRedacted, LOG),
+            standard("secondary-shift-c", log::CopySelectedRedacted, LOG),
             bare("shift-l", log::EditSessionFilter, LOG),
             bare("shift-x", log::ResetSessionFilter, LOG),
             all("enter", log::ApplySessionFilter::default(), SESSION),

@@ -899,7 +899,7 @@ fn outline_fields(
             name: name.clone(),
             kind: value.json_type().to_owned(),
             value: show.iter().any(|s| s == name).then(|| match value {
-                FieldValue::Str(s) => s.clone(),
+                FieldValue::Str(s) => s.redacted().to_owned(),
                 FieldValue::Int(n) => n.to_string(),
                 FieldValue::Uint(n) => n.to_string(),
                 FieldValue::Float(n) => n.to_string(),
@@ -1658,7 +1658,8 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
             follow,
             detail,
             field,
-            revealed,
+            sort_column,
+            descending,
             session_filter,
             editing_session_filter,
         } => PanelModel::Log {
@@ -1681,12 +1682,13 @@ fn convert_model(model: &ModelSnap, clear: Option<&RevealPermit>) -> PanelModel 
                 })
                 .collect(),
             selected: *selected,
-            range_start: range.map(|(low, _)| low),
-            range_end: range.map(|(_, high)| high),
+            range_start: range.map(|(first, _)| first),
+            range_end: range.map(|(_, last)| last),
             follow: *follow,
             detail: *detail,
             field: field.clone(),
-            revealed: revealed.clone(),
+            sort_column: (*sort_column).to_owned(),
+            descending: *descending,
             session_filter: *session_filter,
             editing_session_filter: *editing_session_filter,
         },
@@ -2173,7 +2175,7 @@ mod endpoint_tests {
 #[cfg(test)]
 mod reveal {
     use kyubi_core::dirs::{Reveal, RootSource};
-    use kyubi_ui::logs::FieldValue;
+    use kyubi_ui::logs::{FieldValue, LogText};
 
     use super::{RevealInputs, outline_fields, permit, shown, text_in_clear};
 
@@ -2234,5 +2236,19 @@ mod reveal {
         assert_eq!(value(log.as_ref()).as_deref(), Some("3"));
         assert_eq!(value(text.as_ref()), None);
         assert_eq!(value(None), None);
+    }
+
+    /// D155: a value the ring also keeps in the clear is shown redacted,
+    /// under the permit too.
+    #[test]
+    fn a_log_value_is_shown_redacted_even_under_a_permit() {
+        let kept = LogText::with_clear("<user::3f9a>", "@seeded:example.org".to_owned().into());
+        let fields = vec![("user".to_owned(), FieldValue::Str(kept))];
+        let log = permit(&fixture(), &[], Reveal::LogField);
+        let shown = outline_fields(&fields, &names(&["user"]), log.as_ref());
+        assert_eq!(
+            shown.first().and_then(|field| field.value.as_deref()),
+            Some("<user::3f9a>")
+        );
     }
 }

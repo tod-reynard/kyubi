@@ -30,6 +30,8 @@ pub mod html;
 pub mod keymap;
 #[cfg(test)]
 mod log_filter_tests;
+#[cfg(test)]
+mod log_order_tests;
 pub mod logs;
 #[cfg(test)]
 mod member_order_tests;

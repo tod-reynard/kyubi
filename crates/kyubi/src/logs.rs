@@ -10,9 +10,12 @@
 //! locates the identifiers, secrets and known server names, this module
 //! computes one tag per span as a keyed BLAKE3 hash under a key drawn at
 //! startup (D15's library exception: the hash needs a crypto crate and OS
-//! randomness), and `apply` writes `<kind::tag>` in their place. So no
-//! unredacted value is ever stored. Records go to the in-memory ring only;
-//! files wait for `privacy.logs.to_file` (settings, M3).
+//! randomness), and `apply` writes `<kind::tag>` in their place. The
+//! redacted form is what every reader of a record takes. Beside it the
+//! record keeps the value in the clear, for the log view alone (D155),
+//! unless the core finds a credential in it (LR-13). Records go to the
+//! in-memory ring only; files, which take the redacted form, wait for
+//! `privacy.logs.to_file` (settings, M3).
 //!
 //! Before any of that, the layer drops the fields named in [`DROPPED`],
 //! the SDK's device ID and identity keys, from events and spans alike: they
@@ -22,13 +25,14 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
 
-use kyubi_core::redact::{KnownServers, Tag};
-use kyubi_ui::logs::{FieldValue, LogRing, Record, outline_json};
+use kyubi_core::redact::{KnownServers, MAX_VALUE_BYTES, Tag};
+use kyubi_ui::logs::{FieldValue, LogRing, LogText, Record, outline_json};
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record as SpanValues};
 use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::layer::Context;
 use tracing_subscriber::registry::LookupSpan;
+use zeroize::Zeroizing;
 
 /// The name stored for a dependency's event that has no written-out name.
 /// tracing names such an event after its source file and line, which can
@@ -89,8 +93,20 @@ impl Redactor {
         }
     }
 
-    /// The redacted form of `value`.
-    pub(crate) fn redact(&self, value: &str) -> String {
+    /// `value` as a record keeps it: redacted, and in the clear beside that
+    /// where the two differ and the core finds no credential in it (LR-13,
+    /// D155).
+    pub(crate) fn keep(&self, value: &str) -> LogText {
+        let (redacted, holds_secret) = self.redact(value);
+        if holds_secret || redacted == value {
+            LogText::redacted_only(redacted)
+        } else {
+            LogText::with_clear(redacted, clear_form(value))
+        }
+    }
+
+    /// The redacted form of `value`, and whether `value` holds a credential.
+    fn redact(&self, value: &str) -> (String, bool) {
         let names = self
             .known
             .read()
@@ -98,6 +114,7 @@ impl Redactor {
             .clone();
         let known = KnownServers::new(&names);
         let found = kyubi_core::redact::find(value.as_bytes().to_vec(), &known);
+        let holds_secret = found.holds_secret();
         let mut tags = Vec::with_capacity(found.span_count());
         for k in 0..found.span_count() {
             let text = found.text(k).unwrap_or_default();
@@ -112,11 +129,31 @@ impl Redactor {
                 tags.push(tag);
             }
         }
-        String::from_utf8_lossy(&kyubi_core::redact::apply(found, &tags)).into_owned()
+        let redacted = kyubi_core::redact::apply(found, &tags);
+        (
+            String::from_utf8_lossy(&redacted).into_owned(),
+            holds_secret,
+        )
     }
 }
 
-/// The span fields kept in a span's extensions, already redacted.
+/// What ends a clear value that was cut, as the redactor ends its own.
+const CUT: &str = "<truncated>";
+
+/// `value` as a record keeps it in the clear: whole, or cut at a character's
+/// start so that it is no longer than the redactor lets a value be (LR-6).
+fn clear_form(value: &str) -> Zeroizing<String> {
+    if value.len() <= MAX_VALUE_BYTES {
+        return Zeroizing::new(value.to_owned());
+    }
+    let end = value.floor_char_boundary(MAX_VALUE_BYTES - CUT.len());
+    let mut kept = Zeroizing::new(String::with_capacity(MAX_VALUE_BYTES));
+    kept.push_str(value.get(..end).unwrap_or_default());
+    kept.push_str(CUT);
+    kept
+}
+
+/// The span fields kept in a span's extensions, in both forms.
 struct SpanFields(Vec<(String, FieldValue)>);
 
 /// Collects an event's or a span's fields, redacting every string and
@@ -145,7 +182,7 @@ impl Visit for Collect<'_> {
         {
             self.redactor.know(&parts.host);
         }
-        let value = FieldValue::Str(self.redactor.redact(value));
+        let value = FieldValue::Str(self.redactor.keep(value));
         self.keep(field, value);
     }
 
@@ -153,9 +190,9 @@ impl Visit for Collect<'_> {
         if dropped(field) {
             return;
         }
-        let mut text = String::new();
-        let _infallible = write!(text, "{value:?}");
-        let value = FieldValue::Str(self.redactor.redact(&text));
+        let mut text = Zeroizing::new(String::new());
+        let _infallible = write!(*text, "{value:?}");
+        let value = FieldValue::Str(self.redactor.keep(&text));
         self.keep(field, value);
     }
 
@@ -398,6 +435,8 @@ pub(crate) fn outline_file(path: &Path, show: &[String]) -> anyhow::Result<Vec<S
 }
 
 #[cfg(test)]
+mod holds_secret_tests;
+#[cfg(test)]
 mod opaque_span_tests;
 
 #[cfg(test)]
@@ -407,6 +446,42 @@ mod tests {
     use tracing_subscriber::layer::SubscriberExt as _;
 
     use super::*;
+
+    impl Redactor {
+        /// The redacted form alone.
+        pub(super) fn redact_text(&self, value: &str) -> String {
+            self.keep(value).redacted().to_owned()
+        }
+    }
+
+    /// D155, LR-13: a value that holds a credential keeps no clear form,
+    /// also where the credential starts inside another identifier's span; one
+    /// the redactor leaves alone is kept once; and a long one is cut at a
+    /// character's start, within the redactor's own limit.
+    #[test]
+    fn a_credential_keeps_no_clear_form() {
+        let redactor = Redactor::new().expect("a key");
+        for value in [
+            "GET /sync?access_token=syt_qzsecret for @alice:example.org",
+            "Authorization: Bearer syt_qzsecret",
+            "#3:Authorization: Bearer syt_qzsecret",
+        ] {
+            let kept = redactor.keep(value);
+            assert!(!kept.clear().contains("qzsecret"), "{kept:?}");
+            assert_eq!(kept.clear(), kept.redacted());
+        }
+        let plain = redactor.keep("timed out");
+        assert_eq!(
+            (plain.redacted(), plain.clear()),
+            ("timed out", "timed out")
+        );
+        let long = format!("@alice:example.org {}", "\u{e9}".repeat(MAX_VALUE_BYTES));
+        let kept = redactor.keep(&long);
+        assert!(kept.clear().starts_with("@alice:example.org \u{e9}"));
+        assert!(kept.clear().ends_with(&format!("\u{e9}{CUT}")));
+        assert!(kept.clear().len() <= MAX_VALUE_BYTES);
+        assert!(!kept.redacted().contains("alice"));
+    }
 
     /// Runs `f` under the layer alone and returns what the ring stored.
     fn capture(f: impl FnOnce()) -> Vec<Record> {
@@ -443,6 +518,12 @@ mod tests {
             panic!("reason is a string field");
         };
         assert_eq!(name, "reason");
+        assert_eq!(
+            text.clear(),
+            "via hs.example.org: @alice:hs.example.org in !xyzzy:hs.example.org",
+            "the log view's form (D155)"
+        );
+        let text = text.redacted();
         // Each secret has a letter outside hex, so the keyed hash in a
         // placeholder can never spell it by chance.
         for secret in ["alice", "xyzzy", "hs.example.org"] {
@@ -457,7 +538,7 @@ mod tests {
             record.spans,
             vec![(
                 "acct".to_owned(),
-                FieldValue::Str("acct-00000000-0000-4000-8000-000000000000".to_owned())
+                FieldValue::text("acct-00000000-0000-4000-8000-000000000000")
             )]
         );
     }
@@ -507,9 +588,9 @@ mod tests {
         let redactor = Redactor::new().expect("a key");
         redactor.know("hs.example.org");
         for value in ["failed! retrying in 5s", "cost $ 5"] {
-            assert_eq!(redactor.redact(value), value);
+            assert_eq!(redactor.redact_text(value), value);
         }
-        let text = redactor.redact("sent $qzEvent9 then !qzRoom7\tok");
+        let text = redactor.redact_text("sent $qzEvent9 then !qzRoom7\tok");
         assert!(text.starts_with("sent <event::"), "{text}");
         assert!(text.contains("> then <room::"), "{text}");
         assert!(text.ends_with(">\tok"), "{text}");
@@ -591,7 +672,7 @@ mod tests {
                 "qz.example.org",
             ),
         ] {
-            let text = redactor.redact(value);
+            let text = redactor.redact_text(value);
             assert!(!text.contains(host), "{text}");
             assert!(text.contains("://<server::"), "{text}");
         }
@@ -665,14 +746,6 @@ mod tests {
             "--show state shows it"
         );
         assert!(!shown.contains("424242") && !shown.contains("acct-seeded-span"));
-        // D108: the log view copies, for the same records and revealed
-        // fields, the very lines `kyubi logs --show` prints.
-        let show = ["state".to_owned()];
-        let copied: Vec<String> = records
-            .iter()
-            .map(|r| kyubi_ui::logs::outline(r, &show).to_string())
-            .collect();
-        assert_eq!(copied.join("\n"), shown);
         let _removed = std::fs::remove_file(&file);
     }
 }

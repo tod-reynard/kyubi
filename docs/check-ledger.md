@@ -3048,3 +3048,35 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none.
 - **Follow-up**: fixed before the commit; clippy clean.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-21, clippy of the log table's sort, slip
+
+- **Check**: `cargo clippy -p kyubi-core --all-targets` through
+  `on-ci.yml`, run 50922069935.
+- **Change under test**: the proofs of LO-1 to LO-8 and LR-13, on the
+  scratch branch `ci/log-order-proof`.
+- **What failed**: `semicolon_if_nothing_returned` on a branch of
+  `log_order.rs` that ended in a `proof` block.
+- **Cause**: the lint reads the erased block as the branch's value;
+  `docs/implementation/verus.md` already says so (2026-12-05).
+- **Bug**: none.
+- **Follow-up**: the `proof` block stands after the branch, in the
+  commit that lands the proofs.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy and a view test of the log table, slips
+
+- **Check**: `cargo clippy --workspace --all-targets` and
+  `cargo test -p kyubi-ui`, in a cloud session.
+- **Change under test**: the log viewer as a table (D155), uncommitted.
+- **What failed**: `kyubi-ctl` did not compile, since its rendering of
+  the `log` model still named `revealed`; `format_push_string` twice in
+  `log_view.rs` and `manual_assert_eq` in `log_order_tests.rs`; and
+  `a_record_dropped_between_polls_leaves_the_list` expected a range to
+  end at 4101 where 4102 is right.
+- **Cause**: a field changed in the protocol crate without a search for
+  its readers; the expected number was counted without the poll that ran
+  in between.
+- **Bug**: none.
+- **Follow-up**: all fixed in the commit that adds this entry.
+- **Model**: `claude-opus-5-6`, in Claude Code.

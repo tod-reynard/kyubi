@@ -4940,12 +4940,20 @@ filter, and a query that reads no value.
   so a clock set back does not shuffle the rows (**proposed**). Sorting
   by another column stops following the newest record (**proposed**).
 - **Both forms are kept.** The logging layer redacts every string value
-  as before and keeps beside it, in the ring alone, the text it was
-  given where the two differ. The redacted form is what every reader
-  gets by default: `kyubi-ctl logs`, the `Debug` form, the snapshot, and
-  a log file once `privacy.logs.to_file` is built. The clear form has a
-  name of its own, and only the log view reads it. It is wiped when its
-  record leaves the ring, and it is cut at the redactor's length limit.
+  as before and keeps beside it, in the ring and in the open spans whose
+  fields it reads, the text it was given where the two differ. The
+  redacted form is what every reader gets by default: `kyubi-ctl logs`,
+  the `Debug` form, the snapshot, and a log file once
+  `privacy.logs.to_file` is built. The clear form has a name of its own,
+  and only the log view reads it. It is wiped when its record leaves the
+  ring, and it is cut at the redactor's length limit.
+- **As drawn.** A value the redactor hides something of holds an
+  identifier, so all of it is drawn with each character outside
+  printable ASCII escaped (D124, D130): a look-alike letter or a
+  bidirectional control in an ID from another server shows as what it
+  is, at the price of the other words of that value. Any other value
+  keeps its letters. A control character is escaped in the fields under
+  the table and is a space in a row (**proposed**).
 - **What stays hidden.** A value in which the redactor finds a
   credential (an `Authorization` value or an `access_token=`) keeps no
   clear form, so the view shows it redacted: nobody reads a log for a
@@ -4964,8 +4972,13 @@ filter, and a query that reads no value.
   gone. Accessible labels and snapshots still hold names and types and
   never a value (D25), so a clear value is drawn and nowhere else.
 - **Its height.** `workspace::OpenLog` gives the bottom dock 16 lines
-  when the dock still has the least size, 4 lines, which it has until
-  someone sizes it. A size the user chose is left alone.
+  when the dock has the least size, 4 lines, which it has until someone
+  sizes it. The layout does not record who sized a dock, so one the user
+  made that small grows too; any other size is left alone.
+- **What an agent can still learn.** In a session that is not a fixture
+  one, the endpoint carries no value, but a `do` can make the unredacted
+  copy, and the snapshot's rows stand in the order of the values when
+  the table is sorted by them ([Q440](open-questions.md#for-the-user)).
 
 Agents still read logs by outline (D22): this record changes what the
 user sees in their own window and what they choose to copy, not what an

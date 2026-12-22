@@ -766,7 +766,7 @@ others, so their "used by" column is **proposed**.
 | `zbus-secret-service-keyring-store` | `1.0.1` | 2026-08-15 | MIT OR Apache-2.0 | 1.88 | `kyubi-matrix`, Linux and BSD | `rt-tokio-crypto-rust`: the tokio runtime kyubi already has, and no OpenSSL. No default features exist, so one runtime-and-crypto pair must be chosen | API |
 | `argon2` | `0.6.0` | 2026-08-27 | MIT OR Apache-2.0 | 1.85 | `kyubi-matrix` (passphrase fallback, D14) | default | API; [privacy-and-security.md](privacy-and-security.md) |
 | `chacha20poly1305` | `0.11.0` | 2026-06-28 | Apache-2.0 OR MIT | 1.85 | `kyubi-matrix` (key wrapping, kyubi's own caches) | default | API |
-| `zeroize` | `1.9.2` | 2026-11-17 | Apache-2.0 OR MIT | 1.85 | `kyubi-matrix`, `kyubi-net` | default `alloc` | API; matrix-sdk already requires `^1.9.2` |
+| `zeroize` | `1.9.2` | 2026-11-17 | Apache-2.0 OR MIT | 1.85 | `kyubi-matrix`, `kyubi-net`; since 2026-12-21 `kyubi` and `kyubi-ui`, for the log's values in the clear ([D155](architecture.md#decision-records)) | default `alloc` | API; matrix-sdk already requires `^1.9.2` |
 | `secrecy` | `0.10.3` | 2024-10-09 | Apache-2.0 OR MIT | 1.60 | `kyubi-matrix`, `kyubi-net` (SOCKS credentials) | none | API |
 | `uuid` | `1.29.3` | 2026-11-17 | Apache-2.0 OR MIT | 1.89 | `kyubi-matrix` (`acct-id`s, cache file names) | `v4` | API |
 | `directories` | `6.0.0` | 2025-01-12 | MIT OR Apache-2.0 | not declared | `kyubi` (resolves `ProjectDirs` once as the platform defaults that `kyubi-core`'s directory decision takes, with `--data-root` and, in development builds, `KYUBI_DATA_ROOT` ([D26](architecture.md#decision-records)), and passes the chosen paths down) | none | API. Last release about 22 months ago; it has no known defect that matters here |

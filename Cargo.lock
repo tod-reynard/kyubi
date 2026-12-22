@@ -4982,6 +4982,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "zeroize",
 ]
 
 [[package]]
@@ -5318,6 +5319,7 @@ dependencies = [
  "wayland-protocols-wlr",
  "windows 0.62.2",
  "x11rb 0.13.2",
+ "zeroize",
 ]
 
 [[package]]
