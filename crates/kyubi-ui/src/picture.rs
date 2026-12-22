@@ -279,6 +279,9 @@ mod tests {
     /// bytes that are no image kyubi decodes are refused.
     #[gpui::test]
     fn a_thumbnail_is_decoded_when_drawn(cx: &mut TestAppContext) {
+        // GPUI runs every iteration of a test on one thread, and the cache
+        // is the thread's: start each one with none decoded.
+        super::THUMBNAILS.set(super::Thumbnails::default());
         let (large, small, junk) = (
             png(480, 120),
             png(30, 20),

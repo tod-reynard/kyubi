@@ -2950,3 +2950,22 @@ Backfilled on 2026-12-19 (issue 2).
   the third landing this test has stopped, each of a change it cannot
   reach.
 - **Model**: `claude-opus-5-6`, in Claude Code, for this entry.
+
+### 2026-12-22, `picture::tests::a_thumbnail_is_decoded_when_drawn` at 50 iterations, wrong check
+
+- **Check**: `just land`'s CI, the `test-ui` job (ubuntu-26.04) on the
+  landing commit `b95f5c520`, job 157225969334, with `ITERATIONS=50`.
+- **Change under test**: D143, raster images drawn one pixel to one
+  device pixel, merged with master at `dc493eca2`.
+- **What failed**: "nothing yet" at `picture.rs:288` on seed 1; seed 0
+  passed.
+- **Cause**: the test's. The thumbnail cache is thread-local, and GPUI
+  runs every iteration of a `#[gpui::test]` on the same thread, so the
+  second iteration found the first one's thumbnails decoded. The
+  branch's CI runs had one iteration each.
+- **Bug**: none; the app draws on one thread for its whole life.
+- **Follow-up**: the test empties the cache when it starts. Run a new
+  `#[gpui::test]` that reads a thread-local or a static with
+  `ITERATIONS` above 1 before landing.
+- **Model**: the commit's `Co-Authored-By` trailer names it, in Claude
+  Code.
