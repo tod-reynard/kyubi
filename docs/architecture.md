@@ -6012,18 +6012,6 @@ An entry that both sides took out, or that one changed, stays a
 conflict: two features that finish the same item have done the same
 work, which someone has to look at.
 
-### D225. Neighbouring table rows that each side changed merge too (accepted)
-
-Git also calls it a conflict when two features each change a row of a
-table and the rows are neighbours, as in the tables of
-[verification.md](verification.md). For the reason of
-[D224](#decision-records), `scripts/merge_records.py` takes each row
-from the side that changed it, in the documents of the records and of
-lists, if both sides have as many rows there as before and no row's
-first cell changed. Words may have been taken out: the other side did
-not touch that row. A row that both sides changed follows
-[D223](#decision-records), so it merges only if both added words.
-
 ### D280. Invitations and leaving a room: where they are offered and what each step may send (accepted; the choices listed as proposed are proposed)
 
 Until 2026-12-22 the window listed an invitation as a room like any
@@ -6228,6 +6216,31 @@ thumbnails.
 Reason: an overlay is what a newcomer expects of a click on a picture
 and costs a power user no layout (D200's intent). Fetching only what is
 looked at keeps the request pattern to what the user did.
+
+### D302. A saved name begins with no space and holds no percent sign (accepted)
+
+An addition to D300's rule for the name, made on 2026-12-22 after the
+audit of AT-36 doubted what Windows' save dialog does with a name.
+Tested that day on Windows Server 2025 with .NET's `SaveFileDialog`,
+which opens the same system dialog as GPUI does; GPUI's own call was not
+run.
+
+- **Spaces at the start are left out** (AT-40). The dialog drops them,
+  so `.yarnrc.yml` behind a space came back as `.yarnrc.yml`, the name
+  of a settings file that D300 never lets stay, and `NUL.txt` behind one
+  as a device's name on older Windows. Other blank characters came back
+  as they were and stay.
+- **`%` becomes `_`** (AT-41). The dialog puts in the values of
+  environment variables: `%APPDATA%.txt` came back as `Roaming.txt` in
+  the folder above, so a sender could choose the folder, and
+  `a%OS%b.txt` as `aWindows_NTb.txt`. Firefox replaces the character for
+  the same reason.
+- **On every system,** as D300 does with the characters Windows refuses,
+  so that one file has one name. The cost is that `100%.txt` is offered
+  as `100_.txt`.
+
+Reason: D300 decides over the name it offers, so what a dialog changes
+in it afterwards goes round every rule there.
 
 ### D370. The quick switcher: `secondary-k` goes to any room, space, panel or view by name (accepted as a feature; the choices listed as proposed are proposed)
 
