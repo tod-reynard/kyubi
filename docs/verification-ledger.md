@@ -43065,3 +43065,111 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   read ones do not. `covers` asks it only of a `tighten-only` setting,
   the one merge kind whose steps read the anchor, and there the
   stand-in's own step sets it.
+
+### 2026-12-22, Emoji presentation, Noto and Blobmoji, not verified
+
+- **Component and properties**:
+  [50. Emoji presentation](verification.md#50-emoji-presentation),
+  extended for [D212](architecture.md#decision-records): `EmojiSetting`
+  and `Face` each gain `Noto` and `Blobmoji`, which EP-5 treats as it
+  does `Twemoji` and `OpenMoji`. EP-5 is amended; EP-6 keeps its words
+  and gains cases; EP-1 to EP-4, EP-7 and EP-8 are unchanged. Specified
+  and frozen; not audited, not proved. The component as it stood before
+  is proved
+  ([Emoji presentation, verified](#2026-12-21-emoji-presentation-verified)).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D212 (Claude
+  Code harness); the task is not shown its effort setting. No switch of
+  model; no subagent was started.
+
+- **Size**: `git diff --numstat` of `emoji.rs` is 89 lines added and 15
+  removed, and of `fmt.rs` 6 and 2. No new function or lemma. The exec
+  stub is one arm in `face_of` (`System` for both new settings) and one
+  in `same_face` (`false` for both new faces); the rest of the exec code
+  and every proof body stay as they were proved.
+
+- **Effort**: one session, in a disposable cloud container, where Verus
+  ran locally. `cargo verus focus` on the module: 54 verified, 3 errors:
+  `face_of` and `same_face`, whose stubs fail their contracts as
+  intended, and `lemma_start_facts`, a private lemma this change does
+  not touch. The lemma says nothing of faces and is not false. The
+  module at the commit before gives 57 verified, 0 errors; so does a
+  scratch copy of this one with the two stubs filled in, run with the
+  `verus` binary under the default and four other solver seeds. The
+  lemma failed in both runs of the stubbed module and in both scratch
+  runs whose `face_of` or `same_face` was wrong, so its proof passes or
+  fails with what the solver met before it, and it is fragile.
+  `lemma_ep6_flags_in_values` proves its four new cases with the body it
+  had. verusfmt was not available: the layout follows that of the
+  `OpenMoji` lines by hand.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: EP-5: two literal clauses in `emoji_runs`, one
+  a setting (with bundled colour faces drawn, an emoji character under
+  `Noto` is `Noto`, under `Blobmoji` `Blobmoji`), beside the clause that
+  every emoji character is `System` where they are not drawn, which
+  covers the new settings as it stands; and 16 rows in the table
+  `lemma_ep5_faces_in_values`. EP-6: Germany under `Noto` and under
+  `Blobmoji`, each with bundled colour faces drawn and not, in
+  `lemma_ep6_flags_in_values`. The other properties: as in the entries
+  before. `lemma_faces_ep5`, the proof's private copy of EP-5's literal
+  clauses, gains the same two.
+
+- **Mutants**: numbered on from the first entry's 33. Each was run once
+  by the specifier with the `verus` binary on a scratch copy of the
+  module whose stubs were filled in, and Verus rejected all seven; the
+  independent mutation pass (D84) has not run. Misreadings, applied to
+  `spec_face` and `face_of` together: (34) EP-5, `Noto` taken as
+  `System`, the system's face having that name on Linux: the literal
+  clause on `Noto`, the table and the flags lemma; (35) EP-5, `Blobmoji`
+  drawn in `Noto`, whose name its font also carries: the literal clause
+  on `Blobmoji`, the table and the flags lemma; (36) EP-5, no fallback
+  for `Blobmoji`: the literal clause on `System` without bundled colour
+  faces, the table and the flags lemma; (37) EP-6, a flag under
+  `Blobmoji` in `Twemoji` where the platform's face has none: the
+  literal clause on `Blobmoji`, the table and the flags lemma; (38)
+  EP-6, a flag under `System` in `Noto` in place of `Twemoji`: EP-5's
+  clause on `System`, EP-6's literal clause, the table and the flags
+  lemma. Slips, the body alone: (39) `same_face` false for two `Noto`
+  faces, so that runs are not merged: its contract, on which EP-2 rests;
+  (40) `Face::Noto` for `Face::Blobmoji` in `face_of`: its contract.
+
+- **Second check**: partial, as in the entries before. The `TODO.md`
+  item "The emoji presentation's property test" asks for every
+  `EmojiSetting` through a `match` with no wildcard, so it covers the
+  two new settings as written. `kyubi-ui`'s `emoji::tests` name neither
+  yet.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against D212 and D133,
+  clause by clause, and against the caller, `kyubi-ui`'s
+  `emoji::overrides_with`, whose `family` gives each new face its font's
+  name. The literal clauses still fix the answer for every setting. The
+  stubs fail: `face_of`'s for both settings where bundled colour faces
+  are drawn, `same_face`'s for two equal new faces. Readings D212 leaves
+  open are in section 50: one platform fact for all four bundled faces,
+  and `Noto` never the platform's own face. Not audited (D89). Not on
+  the high-stakes list. Not reviewed by a person.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the two arms, the verus-prover's, who should also
+  see whether `lemma_start_facts` holds steadily once they are written;
+  that the bundled fonts have the glyphs, and the rest of section 50's
+  *Not proved*.
+
+- **Notes**: until the arms are written, the built client draws `Noto`
+  and `Blobmoji` as `System`; nothing passes either setting to the core
+  yet, as `kyubi-settings` has no such value.

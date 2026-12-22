@@ -30,6 +30,11 @@ pub const MONO: &str = "Source Code Pro";
 pub const TWEMOJI: &str = "Twemoji";
 /// The family name of the bundled OpenMoji face (D133).
 pub const OPENMOJI: &str = "OpenMoji";
+/// The family name of the bundled Noto emoji face (D212): not Google's own
+/// name for it, which is the system's face on Linux.
+pub const NOTO: &str = "Kyubi Noto Emoji";
+/// The family name of the bundled Blobmoji2 face (D212).
+pub const BLOBMOJI: &str = "Blobmoji2";
 
 /// The emoji faces' files: Twemoji, then OpenMoji (D133).
 const EMOJI_FACES: [&[u8]; 2] = [
