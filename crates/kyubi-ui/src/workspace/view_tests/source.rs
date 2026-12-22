@@ -53,6 +53,7 @@ pub(super) fn message(key: u64) -> TimelineRow {
             html: None,
             caption_html: None,
             image: None,
+            file: None,
             utd: None,
         })),
         fallback: None,
@@ -83,6 +84,7 @@ pub(super) fn unknown(key: u64) -> TimelineRow {
             html: None,
             caption_html: None,
             image: None,
+            file: None,
             utd: None,
         })),
         ..message(key)
@@ -345,6 +347,7 @@ fn a_plain_row_s_source_asks_nothing(cx: &mut TestAppContext) {
             html: None,
             caption_html: None,
             image: None,
+            file: None,
             utd: None,
         })),
         ..message(6)

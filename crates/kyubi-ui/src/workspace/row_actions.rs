@@ -752,6 +752,7 @@ mod tests {
                 html: None,
                 caption_html: None,
                 image: None,
+                file: None,
                 utd,
             }));
             row

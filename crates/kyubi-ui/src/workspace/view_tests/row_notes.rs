@@ -57,6 +57,7 @@ fn shielded(shield: Shield) -> Arc<RowSource> {
         html: None,
         caption_html: None,
         image: None,
+        file: None,
         utd: None,
     })
 }

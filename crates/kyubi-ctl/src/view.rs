@@ -112,6 +112,17 @@ pub(crate) fn tree(snapshot: &Snapshot) -> Node {
                 .attr("rooms", account.rooms.to_string()),
         );
     }
+    if let Some(viewer) = &snapshot.viewer {
+        let place = viewer.nth.map(|nth| format!("{nth}/{}", viewer.count));
+        window = window.child(
+            Node::new("dialog", "media viewer")
+                .with_ref(viewer.row.clone())
+                .attr("panel", viewer.panel.to_string())
+                .attr("image", viewer.image.clone())
+                .attr_opt("scale", viewer.scale.map(|scale| scale.to_string()))
+                .attr_opt("place", place),
+        );
+    }
     window.child(accounts)
 }
 
@@ -308,7 +319,8 @@ fn model_nodes(panel: Node, model: &PanelModel) -> Node {
                     article = article
                         .flag("shortened", rich.shortened)
                         .attr_opt("spoilers", rich.spoilers.clone())
-                        .attr_opt("image", rich.image.clone());
+                        .attr_opt("image", rich.image.clone())
+                        .attr_opt("file", rich.file.clone());
                 }
                 if let Some(pool) = &row.pool {
                     article = article

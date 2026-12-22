@@ -42862,8 +42862,8 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   the session ran as Opus 5.6 and is not shown its effort setting. No
   switch of model; no subagent was started. The change after the audit,
   the same model and role in a second subagent of that session. The
-  audit, the verus-auditor, another subagent of it, whose model this
-  entry's writer was not told.
+  audit, Claude Fable 5.2, as the verus-auditor, another subagent of it
+  (filled in on 2026-12-22 by the verus-prover, from its task).
 
 - **Size**: 629 lines added and 176 removed in `attachment/saved.rs`, by
   `git diff --numstat` after formatting. Thirteen specification
@@ -43026,9 +43026,12 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
      the further data and the third to WebM's. `m4a` stays M4A's alone,
      as a reading.
 
-  The amended spec was not audited again. The specifier found, while
-  amending it, that settings files without a first full stop are kept as
-  before (`tmux.conf`, `config.toml`), and wrote that down as a reading.
+  The amended spec was audited only after its proof, the same day: no
+  wrong rule, but one reading rests on a wrong fact, that a name with a
+  leading space is another name on Windows ([TODO.md](../TODO.md)). The
+  specifier found, while amending it, that settings files without a
+  first full stop are kept as before (`tmux.conf`, `config.toml`), and
+  wrote that down as a reading.
 
   The lists came with the task; the specifier took `wmv`, `wma`, `kmz`
   and `torrent` off them and moved `ts` from text to the further data,
@@ -43196,6 +43199,177 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   measured lengths (section 97, *Not proved*).
 
 - **Notes**: none.
+
+### 2026-12-22, Attachment decisions (the extension a saved name keeps), verified
+
+- **Component and properties**:
+  [17. Attachment decisions](verification.md#17-attachment-decisions),
+  AT-33 to AT-39, in `kyubi-core::attachment::saved`, against the spec
+  frozen in `adb88b16`. Proved: the whole contract of `saved_name`, the
+  contracts of `is_replaced` and `extended`, the eleven public lemmas
+  the freeze left failing, and the private `lemma_extended` and
+  `lemma_neutral`. Not proved: none. Besides, one proof of
+  [46. The log viewer's query](verification.md#46-the-log-viewers-query)
+  was rewritten, its contract unchanged (*Effort*).
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification and audit: as in the entry "Attachment decisions (the
+    extension a saved name keeps), not verified".
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that builds the shell (Claude Code harness), at a
+    reasoning-effort setting of 8; the agent definition names Opus 5.5
+    at `high`. No switch of model; no subagent was started; no
+    escalation to the specifier.
+
+- **Size**: 2,107 lines added and 389 removed in `attachment/saved.rs`,
+  by `git diff --numstat` after formatting. Exec: `extended` anew, one
+  line of `is_replaced`, and eleven private functions, `type_extension`
+  to `dotfile`. Proof: the bodies above and, private, three
+  specification functions and the lemmas; 35 of these show one name of
+  `lemma_at36_saved_names_in_values` each. Removed: `shell_interpreted`,
+  `shell_interpreted_more`, `safe_tail` and the lemmas over it, and
+  `spec_dot_extension`, which the frozen spec's notes gave up and no
+  contract named any more. In `log_filter.rs`, 95 lines added and 48
+  removed.
+
+- **Effort**: one session, for this entry and the next, in a cloud
+  container, by focused runs of one module (about a minute each) and two
+  of the gate. Failed runs, with their causes:
+
+  1. `saved`: a name bound by `matches` in a condition is not bound in
+     its branch; a compile error.
+  2. `saved`: 141 verified, 5 errors. `lemma_first_byte` lacked the
+     lower bound of the leading bytes of 2 to 4 (`by (bit_vector)`);
+     `notes.md` under no type lacked the witness `MimeKey::Text`; and
+     `lemma_extended`, AT-38's lemma and
+     `lemma_at35_left_out_on_purpose` ran out of rlimit, since they
+     unfold every list. The last had verified with its empty body in the
+     frozen spec. `hide(spec_listed)`, and AT-35's lemma in six parts of
+     eleven extensions, answered it.
+  3. `saved`, trimming: `lemma_listed_chars` was taken out of the values
+     and is needed for the three names whose extension is empty.
+  4. The gate: 5,622 verified, 1 error, in a module this change does not
+     touch: `log_filter`'s `lemma_runs_new` ran out of rlimit, in the
+     crate and in a focused run alike. A focused run on a copy of the
+     committed tree verifies it. So the new code moves the solver's
+     search, and that proof depended on it: `spec_runs`'s clause on
+     neighbouring terms leads from `starts[i]` to `starts[i + 1]`
+     without end.
+  5. `log_filter`: a cast missing, a type error; then the lemma in
+     smaller steps with `spec_run_at` hidden, out of rlimit again; then
+     with `spec_runs` itself hidden and its facts taken one term at a
+     time, which passes with 1.2 million units of the 30 million.
+
+  The gate on the committed text,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+  5,627 verified, 0 errors. `scripts/verus-api-check.py` (488 files, 0
+  findings), clippy, `cargo doc` with warnings denied, a plain build and
+  `verusfmt --check` passed. The dearest function of `saved` takes 8
+  million units, `lemma_at28_reserved_names_in_values`, which is
+  unchanged. No function has an rlimit of its own. But for run 3 the
+  proofs were not trimmed.
+
+- **Exec bugs a failed proof exposed**: none. Every failed run was a
+  matter of the proof.
+
+- **Second statements**: as in the entry of the spec; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan of 31
+  stands as the specifier wrote it. The task asked for them to be run;
+  D84 and the agent definition leave them to the independent pass.
+
+- **Second check**: missing, as in the entry of the spec.
+  `kyubi-media`'s `tests/saved.rs` and `tests/cleaned.rs` still expect
+  the old rule in the places that entry names, and were not run or
+  changed here.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none beyond the `match` on `&str` the
+  entry of the spec names; the lists compare in a chain of `==`.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no `requires`, no `ensures` and no
+  specification function but for taking `spec_dot_extension` out, and
+  found no statement false or unprovable. A script compared every
+  specification function and every contract of `saved.rs` and
+  `received.rs` with those of `adb88b16`. No new gap was noticed.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: as in the entry of the spec.
+
+- **Notes**: the plan of the proof. AT-37 is shown over a name's two
+  parts, what stands before the last full stop and the extension
+  (`lemma_listed_ending`): were the name to end in one of the thirteen,
+  both would have their last full stop in the same place, so the folded
+  extension would be that word (`lemma_ends_in_word`), which AT-35's
+  lemma keeps off the lists. So the thirteen need no table of last
+  bytes, and an extension added to a list costs that proof nothing.
+  AT-33 and AT-38 rest on `lemma_ext`, and the clauses on a first full
+  stop on `lemma_cut_front` and `lemma_unreserved_front`.
+
+### 2026-12-22, Received files, verified
+
+- **Component and properties**:
+  [97. Received files](verification.md#97-received-files), RF-1 to
+  RF-11, in `kyubi-core::received`, against the spec frozen in
+  `adb88b16`. Proved: the whole contracts of `image_fetch`,
+  `image_kept`, `message_opens`, `zoom_stepped` and `zoom_clicked`, and
+  `lemma_rf10_stepping_ends`; the other nine lemmas verified with their
+  empty bodies and are unchanged. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, as in the entry "Received
+  files, not verified"; its audit (RF-1 to RF-6), Claude Fable 5.2, as
+  the verus-auditor. The proof, as in the entry above; the same session.
+
+- **Size**: 196 lines added and 15 removed in `received.rs`: the five
+  bodies, the private `step_over` and `step_under`, and for RF-10 two
+  private tables and two inductions.
+
+- **Effort**: as in the entry above. The module verified at its first
+  run, 26 verified, 0 errors; the gate is the one above. Not trimmed.
+
+- **Exec bugs a failed proof exposed**: none; no run of the module
+  failed.
+
+- **Second statements**: as in the entry of the spec; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan of 23
+  stands as the specifier wrote it.
+
+- **Second check**: missing, as in the entry of the spec.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: the prover changed no specification function,
+  `requires` or `ensures`, and found no statement false or unprovable.
+  RF-7 to RF-11 were not audited before the proof; the verus-auditor
+  read them after it, the same day, and found no wrong rule (D89).
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: as in the entry of the spec.
+
+- **Notes**: stepping ends by an induction over the number of steps:
+  farther, the scale is at most the fixed step of that number, counted
+  from 8000 down, or the image is fitted; closer, at least that step,
+  counted from 50 up.
 
 ### 2026-12-22, Joining and leaving a room, and a space not joined on the tabs, not verified
 

@@ -310,9 +310,13 @@ pub fn image_fetch(image: &ReceivedImage) -> (answer: WholeFetch)
             &&& (image.size is None || image.size->0 <= 67_108_864)
         },
 {
-    // The verus-specifier's stub (the ledger's entry "Received files").
-    let _ = image;
-    WholeFetch::TooLarge
+    if image.pending {
+        return WholeFetch::Stored;
+    }
+    match image.size {
+        Some(bytes) if bytes > VIEW_BYTES => WholeFetch::TooLarge,
+        _ => WholeFetch::Fetch,
+    }
 }
 
 /// Says whether a body of `body` measured bytes is accepted, whether it was
@@ -326,9 +330,7 @@ pub fn image_kept(body: u64) -> (kept: bool)
         kept == spec_image_kept(body),
         kept <==> body <= 67_108_864,
 {
-    // The verus-specifier's stub (the ledger's entry "Received files").
-    let _ = body;
-    false
+    body <= VIEW_BYTES
 }
 
 /// RF-1. Nothing but its being a pending upload matters to one: two of them,
@@ -408,9 +410,84 @@ pub fn message_opens(file: MessageFile, links: bool) -> (opens: Opens)
         opens == Opens::Link <==> file == MessageFile::None && links,
         opens == Opens::Nothing <==> file == MessageFile::None && !links,
 {
-    // The verus-specifier's stub (the ledger's entry "Received files").
-    let _ = (file, links);
-    Opens::Nothing
+    match file {
+        MessageFile::Image => Opens::Viewer,
+        MessageFile::Other => Opens::Save,
+        MessageFile::None if links => Opens::Link,
+        MessageFile::None => Opens::Nothing,
+    }
+}
+
+/// The least of the fixed steps over a scale (RF-8).
+fn step_over(scale: u32) -> (step: Option<u32>)
+    ensures
+        step == spec_step_over(scale),
+{
+    if scale < 50 {
+        Some(50)
+    } else if scale < 100 {
+        Some(100)
+    } else if scale < 250 {
+        Some(250)
+    } else if scale < 330 {
+        Some(330)
+    } else if scale < 500 {
+        Some(500)
+    } else if scale < 670 {
+        Some(670)
+    } else if scale < 1000 {
+        Some(1000)
+    } else if scale < 1500 {
+        Some(1500)
+    } else if scale < 2000 {
+        Some(2000)
+    } else if scale < 3000 {
+        Some(3000)
+    } else if scale < 4000 {
+        Some(4000)
+    } else if scale < 6000 {
+        Some(6000)
+    } else if scale < 8000 {
+        Some(8000)
+    } else {
+        None
+    }
+}
+
+/// The greatest of the fixed steps under a scale (RF-9).
+fn step_under(scale: u32) -> (step: Option<u32>)
+    ensures
+        step == spec_step_under(scale),
+{
+    if scale > 8000 {
+        Some(8000)
+    } else if scale > 6000 {
+        Some(6000)
+    } else if scale > 4000 {
+        Some(4000)
+    } else if scale > 3000 {
+        Some(3000)
+    } else if scale > 2000 {
+        Some(2000)
+    } else if scale > 1500 {
+        Some(1500)
+    } else if scale > 1000 {
+        Some(1000)
+    } else if scale > 670 {
+        Some(670)
+    } else if scale > 500 {
+        Some(500)
+    } else if scale > 330 {
+        Some(330)
+    } else if scale > 250 {
+        Some(250)
+    } else if scale > 100 {
+        Some(100)
+    } else if scale > 50 {
+        Some(50)
+    } else {
+        None
+    }
 }
 
 /// Decides the viewer's zoom after one step closer or farther. `shown` is the
@@ -440,9 +517,13 @@ pub fn zoom_stepped(shown: u32, fit: u32, closer: bool) -> (zoom: ViewZoom)
         !closer && zoom is Fit ==> forall|step: u32| #[trigger]
             spec_is_view_step(step) && step < shown ==> step <= fit,
 {
-    // The verus-specifier's stub (the ledger's entry "Received files").
-    let _ = (shown, fit, closer);
-    ViewZoom::Fit
+    if closer {
+        return ViewZoom::Scale(step_over(shown).unwrap_or(shown));
+    }
+    match step_under(shown) {
+        Some(step) if step > fit => ViewZoom::Scale(step),
+        _ => ViewZoom::Fit,
+    }
 }
 
 /// Decides the viewer's zoom after a click on the image. `fit` is the scale
@@ -459,9 +540,10 @@ pub fn zoom_clicked(zoom: ViewZoom, fit: u32) -> (clicked: ViewZoom)
         clicked == ViewZoom::Scale(1000) <==> zoom is Fit && fit < 1000,
         clicked == ViewZoom::Fit <==> zoom is Scale || fit >= 1000,
 {
-    // The verus-specifier's stub (the ledger's entry "Received files").
-    let _ = (zoom, fit);
-    ViewZoom::Fit
+    match zoom {
+        ViewZoom::Fit if fit < 1000 => ViewZoom::Scale(1000),
+        _ => ViewZoom::Fit,
+    }
 }
 
 /// RF-7. The links of a message with a file change nothing, and those of a
@@ -586,6 +668,105 @@ pub proof fn lemma_rf10_stepping_ends(zoom: ViewZoom, fit: u32, steps: nat)
             &&& spec_view_shown(spec_view_walk(zoom, fit, true, steps + 1), fit) == shown
         },
 {
+    lemma_walk_farther(zoom, fit, steps);
+    lemma_walk_closer(zoom, fit, steps);
+}
+
+/// RF-10. The most a scale can be after so many steps farther, from one to
+/// thirteen: the fixed steps from the largest down.
+spec fn farther_bound(steps: nat) -> u32 {
+    if steps == 1 {
+        8000
+    } else if steps == 2 {
+        6000
+    } else if steps == 3 {
+        4000
+    } else if steps == 4 {
+        3000
+    } else if steps == 5 {
+        2000
+    } else if steps == 6 {
+        1500
+    } else if steps == 7 {
+        1000
+    } else if steps == 8 {
+        670
+    } else if steps == 9 {
+        500
+    } else if steps == 10 {
+        330
+    } else if steps == 11 {
+        250
+    } else if steps == 12 {
+        100
+    } else if steps == 13 {
+        50
+    } else {
+        0
+    }
+}
+
+/// RF-10. The least the scale on screen can be after so many steps closer:
+/// the fixed steps from the smallest up, and 8000 from thirteen on.
+spec fn closer_bound(steps: nat) -> u32 {
+    if steps == 0 {
+        0
+    } else if steps == 1 {
+        50
+    } else if steps == 2 {
+        100
+    } else if steps == 3 {
+        250
+    } else if steps == 4 {
+        330
+    } else if steps == 5 {
+        500
+    } else if steps == 6 {
+        670
+    } else if steps == 7 {
+        1000
+    } else if steps == 8 {
+        1500
+    } else if steps == 9 {
+        2000
+    } else if steps == 10 {
+        3000
+    } else if steps == 11 {
+        4000
+    } else if steps == 12 {
+        6000
+    } else {
+        8000
+    }
+}
+
+/// Farther, step by step: the image is fitted, or its scale is at most the
+/// bound for the number of steps, and from fourteen on it is fitted.
+proof fn lemma_walk_farther(zoom: ViewZoom, fit: u32, steps: nat)
+    ensures
+        ({
+            let walked = spec_view_walk(zoom, fit, false, steps);
+            ||| walked is Fit
+            ||| steps == 0
+            ||| steps < 14 && walked->0 <= farther_bound(steps)
+        }),
+    decreases steps,
+{
+    if steps > 0 {
+        lemma_walk_farther(zoom, fit, (steps - 1) as nat);
+    }
+}
+
+/// Closer, step by step: the scale on screen is at least the bound for the
+/// number of steps.
+proof fn lemma_walk_closer(zoom: ViewZoom, fit: u32, steps: nat)
+    ensures
+        spec_view_shown(spec_view_walk(zoom, fit, true, steps), fit) >= closer_bound(steps),
+    decreases steps,
+{
+    if steps > 0 {
+        lemma_walk_closer(zoom, fit, (steps - 1) as nat);
+    }
 }
 
 /// RF-11. A click goes between two zooms: a second one takes the first back

@@ -18,8 +18,8 @@
 //! case here asks for them: what a character is replaced by, the colon, the
 //! embeddings U+202A to U+202C and the marks, how a device name is changed,
 //! `COM0` and the superscript digits, a device name before a second
-//! extension, and where a long name is cut. Names holding `< > " | ? *` are
-//! not offered either: they stay for the save dialog to report.
+//! extension, and where a long name is cut. Names holding `< > " | ? *`,
+//! which became `_` later (AT-39, D300), are `saved.rs`'s.
 
 use kyubi_core::attachment::{MimeKey, Sniffed, Stem, saved_name};
 
@@ -292,7 +292,7 @@ fn bidi_names() -> Vec<String> {
 fn at27_overrides_and_isolates_are_removed() {
     for b in BIDI {
         let offered = format!("invoice{b}gpj.exe");
-        assert_eq!(saved_name(UNKNOWN, &offered), "invoicegpj.exe");
+        assert_eq!(saved_name(UNKNOWN, &offered), "invoicegpj.exe.bin");
         assert_eq!(saved_name(TEXT, &offered), "invoicegpj.exe.txt");
         let offered = format!("{b}report.txt");
         assert_eq!(saved_name(UNKNOWN, &offered), "report.txt");

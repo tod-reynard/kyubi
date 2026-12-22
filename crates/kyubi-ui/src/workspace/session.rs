@@ -1122,6 +1122,7 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) -> impl Future<Output = ()> + use<> {
         self.see_window_from_app(cx);
+        self.media.abandon();
         let written = self.save_now(cx);
         async move {
             if let Some(written) = written {

@@ -115,6 +115,7 @@ fn linked_row(key: u64, href: &str) -> TimelineRow {
             html: Some(Arc::from(body.as_str())),
             caption_html: None,
             image: None,
+            file: None,
             utd: None,
         })),
         fallback: None,

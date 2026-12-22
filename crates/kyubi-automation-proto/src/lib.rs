@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 39;
+pub const PROTOCOL_VERSION: u32 = 40;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -297,6 +297,29 @@ pub struct Snapshot {
     /// each way.
     #[serde(default)]
     pub notifications: NotificationsSnapshot,
+    /// The media viewer, while it is open: `kyubi.media_viewer` (D301,
+    /// protocol 40).
+    #[serde(default)]
+    pub viewer: Option<ViewerSnapshot>,
+}
+
+/// The open media viewer (D301).
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ViewerSnapshot {
+    /// The panel whose image it shows.
+    pub panel: u64,
+    /// The row the image is in, as `msg:<k>`.
+    pub row: String,
+    /// `loading`, `shown`, `too_large`, `held` or `failed`.
+    pub image: String,
+    /// The scale in thousandths of a device pixel for each image pixel; none
+    /// while the image is fitted to the window.
+    pub scale: Option<u32>,
+    /// The image's place among the panel's, from 1; none once its row has
+    /// left the loaded ones.
+    pub nth: Option<usize>,
+    /// How many images the panel has loaded.
+    pub count: usize,
 }
 
 /// How the process delivers desktop notifications. An automation session
@@ -1367,6 +1390,11 @@ pub struct RichSnapshot {
     /// `kyubi.panel.timeline.<p>.row.<k>.image` (protocol 37).
     #[serde(default)]
     pub image: Option<String>,
+    /// Where the save of the message's file is (D300, protocol 40): `here`
+    /// while there is none, `fetching`, `asking` while the save dialog is
+    /// open, or `writing`; none for a row without a file.
+    #[serde(default)]
+    pub file: Option<String>,
 }
 
 /// A main-timeline row's place in a thread (features-and-mscs.md, Threads).

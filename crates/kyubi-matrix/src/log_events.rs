@@ -206,6 +206,16 @@ pub const ACCOUNT_AVATAR: &str = "account.avatar";
 /// loaded; `outcome` is `loaded`, `held` (until a click), `too_large`,
 /// `failed` or `refused` (bytes that are no image kyubi decodes).
 pub const ACCOUNT_PREVIEW: &str = "account.preview";
+/// A message's file was fetched to be saved, or not; `outcome` is
+/// `fetched`, `held` (by the room's media settings) or `failed`.
+pub const ACCOUNT_FILE: &str = "account.file";
+/// A fetched file was written where the user chose, or not; `outcome` is
+/// `saved`, `unmarked` (saved, without the system's mark of a file from the
+/// internet), `exists`, `no_folder`, `not_allowed`, `full` or `failed`.
+pub const ACCOUNT_FILE_SAVED: &str = "account.file_saved";
+/// An image was fetched for the media viewer, or not; `outcome` is as
+/// `account.preview`'s.
+pub const ACCOUNT_FILE_VIEWED: &str = "account.file_viewed";
 /// The bundled typefaces could not be given to the text system, so the
 /// platform's own are drawn; `count` is how many font files there are.
 pub const UI_FONTS_NOT_LOADED: &str = "ui.fonts_not_loaded";
@@ -658,6 +668,21 @@ pub const EVENTS: &[EventDecl] = &[
     },
     EventDecl {
         name: ACCOUNT_PREVIEW,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_FILE,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_FILE_SAVED,
+        level: "debug",
+        fields: &[("outcome", "string")],
+    },
+    EventDecl {
+        name: ACCOUNT_FILE_VIEWED,
         level: "debug",
         fields: &[("outcome", "string")],
     },

@@ -1,0 +1,1099 @@
+// SPDX-FileCopyrightText: 2026 The Kyubi contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The media viewer (D301;
+//! [ui-and-keyboard.md, Media viewer](../../../../docs/ui-and-keyboard.md#media-viewer)):
+//! one image of a panel's messages, over the whole window, with the keys
+//! until it closes.
+//!
+//! It asks the panel's own account for the image whole
+//! (`Command::ViewImage`) when it shows it and for no other, and the row's
+//! preview stands in until the pixels are there. It keeps the message it
+//! shows by the interned key of its row, and finds it again among the
+//! panel's rows whenever it steps, since a sync may have moved it. Which
+//! image is next is the core's `move_selection`, and which scale a step or a
+//! click goes to is `kyubi_core::received`'s; where that puts the image is
+//! `view_place.rs`.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, AppContext as _, Bounds, Context, Div, FocusHandle, Focusable, Hsla,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ParentElement as _, Pixels, Point, Render, Role, ScrollDelta, ScrollEvent,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, WeakEntity,
+    Window, canvas, div, point, prelude::FluentBuilder as _, px, size,
+};
+use image::RgbaImage;
+use kyubi_core::layout::PanelId;
+use kyubi_core::navigator::{Step, move_selection};
+use kyubi_core::received::{ViewZoom, zoom_clicked, zoom_stepped};
+use kyubi_matrix::account::actor::Command;
+use kyubi_matrix::account::downloads::FileKey;
+use kyubi_matrix::account::previews::PreviewAnswer;
+use kyubi_matrix::account::rows::{FileKind, RoomKey, RowContent, RowKey, TimelineRow};
+use tokio::sync::oneshot;
+
+use super::Workspace;
+use super::key_tip::Words;
+use super::media::file_of;
+use super::view_place::{Pair, drawn, fit, kept, on_image, zoomed};
+use crate::a11y::Pressable as _;
+use crate::assets::{Icon, icon};
+use crate::picture::{Picture, paint_viewed};
+use crate::snapshot::ViewerSnap;
+use crate::theme::{Tokens, scaled};
+
+/// How far a press may move and still be a click, in pixels.
+const CLICK: f32 = 4.;
+/// How far a touchpad scrolls for one step of the zoom, in pixels.
+const SCROLL: f32 = 50.;
+/// The part of the window a key moves the image by.
+const PAN: f32 = 0.15;
+/// The room left on each side of an image fitted to the window.
+const MARGIN: f32 = 12.;
+
+pub mod actions {
+    //! The media viewer's actions.
+    use gpui::actions;
+
+    actions!(
+        media_viewer,
+        [
+            /// Show the image before this one in the media viewer.
+            Previous,
+            /// Show the image after this one in the media viewer.
+            Next,
+            /// Show the media viewer's image a step larger.
+            ZoomIn,
+            /// Show the media viewer's image a step smaller.
+            ZoomOut,
+            /// Fit the media viewer's image to the window.
+            Fit,
+            /// Show one pixel of the media viewer's image for each of the
+            /// screen's.
+            ActualSize,
+            /// Go between the two, as a click on the image does.
+            ToggleSize,
+            /// Look further left in an image larger than the media viewer.
+            PanLeft,
+            /// Look further right in an image larger than the media viewer.
+            PanRight,
+            /// Look further up in an image larger than the media viewer.
+            PanUp,
+            /// Look further down in an image larger than the media viewer.
+            PanDown,
+            /// Save the file of the media viewer's image.
+            Save,
+            /// Ask once more for an image the media viewer could not load.
+            Retry,
+            /// Close the media viewer.
+            Close,
+        ]
+    );
+}
+
+/// The key context of the open viewer.
+pub(super) const CONTEXT: &str = "MediaViewer";
+
+/// What there is of the image.
+enum Shown {
+    /// Asked for, and not answered yet.
+    Loading,
+    /// The image.
+    Picture(Rc<Picture>),
+    /// It is larger than the viewer shows.
+    TooLarge,
+    /// The media rules of the room hold it back.
+    Held,
+    /// It could not be fetched or decoded.
+    Failed,
+}
+
+impl Shown {
+    fn of(answer: PreviewAnswer) -> Self {
+        match answer {
+            PreviewAnswer::Loaded(pixels) => {
+                RgbaImage::from_raw(pixels.width, pixels.height, pixels.rgba)
+                    .map_or(Self::Failed, |image| {
+                        Self::Picture(Rc::new(Picture::large(image)))
+                    })
+            }
+            PreviewAnswer::Held => Self::Held,
+            PreviewAnswer::TooLarge => Self::TooLarge,
+            PreviewAnswer::Failed | PreviewAnswer::Refused => Self::Failed,
+        }
+    }
+
+    /// The state's name in a snapshot.
+    const fn name(&self) -> &'static str {
+        match self {
+            Self::Loading => "loading",
+            Self::Picture(_) => "shown",
+            Self::TooLarge => "too_large",
+            Self::Held => "held",
+            Self::Failed => "failed",
+        }
+    }
+
+    /// What stands in the image's place.
+    const fn words(&self) -> &'static str {
+        match self {
+            Self::Loading => "Loading image",
+            Self::Picture(_) => "",
+            Self::TooLarge => "This image is too large to show here. It can be saved.",
+            Self::Held => "The settings hold this image back",
+            Self::Failed => "The image could not be loaded",
+        }
+    }
+}
+
+/// An image among a panel's messages.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct At {
+    row: RowKey,
+    file: FileKey,
+}
+
+/// A press on the image: where it began, and the offset it began at.
+struct Press {
+    from: Point<Pixels>,
+    offset: Pair,
+    moved: bool,
+}
+
+/// The open media viewer.
+pub(crate) struct MediaViewer {
+    workspace: WeakEntity<Workspace>,
+    /// The panel whose messages it shows, and its account and room.
+    panel: PanelId,
+    place: (usize, RoomKey),
+    at: At,
+    shown: Shown,
+    zoom: ViewZoom,
+    /// How far the middle of the image is from the middle of the stage.
+    offset: Pair,
+    /// Where the last frame drew the image's part of the window.
+    stage: Rc<Cell<Bounds<Pixels>>>,
+    press: Option<Press>,
+    /// Whether a press has begun here: the second of a double click that
+    /// opened the viewer has not.
+    pressed: bool,
+    /// What a touchpad has scrolled since the last step of the zoom.
+    scrolled: f32,
+    focus: FocusHandle,
+    /// What had the focus when the viewer opened, and gets it back.
+    back: Option<FocusHandle>,
+    /// Waits for the image. Dropped, it ends the fetch.
+    loading: Task<()>,
+    _watch: Subscription,
+}
+
+/// The message a viewer shows, as its panel has it now.
+struct Viewed {
+    sender: AnyElement,
+    said: String,
+    time: Option<String>,
+    name: String,
+    caption: Option<String>,
+    /// The image's place among the panel's, from 1, and how many there are.
+    nth: usize,
+    count: usize,
+    /// The preview the row shows, and the size its sender declares.
+    preview: Option<Rc<Picture>>,
+    declared: Option<(u32, u32)>,
+}
+
+/// The image of a row that has one the viewer can show.
+fn image_at(row: &TimelineRow) -> Option<At> {
+    let file = file_of(row).filter(|file| file.kind == FileKind::Image)?;
+    Some(At {
+        row: row.key,
+        file: file.file,
+    })
+}
+
+impl Workspace {
+    /// Opens the media viewer on the image of `row` in `panel`, over one that
+    /// is open already.
+    pub(super) fn open_viewer(
+        &mut self,
+        panel: PanelId,
+        row: RowKey,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.close_viewer(window, cx);
+        self.status = None;
+        // The keys come back to the panel the image is in.
+        self.activate_panel(panel.raw(), window, cx);
+        let found = self.message_rows(panel).and_then(|(account, room, rows)| {
+            let row = rows.iter().find(|r| r.key == row)?;
+            Some(((account, room), image_at(row)?))
+        });
+        let Some((place, at)) = found.filter(|_| self.status.is_none()) else {
+            return;
+        };
+        self.menu = None;
+        let answer = self.ask_image(place, at.file);
+        let workspace = cx.entity();
+        let viewer = cx.new(|cx| {
+            let watch = cx.observe_in(&workspace, window, |this: &mut MediaViewer, ws, w, cx| {
+                if this.is_gone(ws.read(cx)) {
+                    this.close(w, cx);
+                }
+            });
+            let mut viewer = MediaViewer {
+                workspace: workspace.downgrade(),
+                panel,
+                place,
+                at,
+                shown: Shown::Loading,
+                zoom: ViewZoom::Fit,
+                offset: (0., 0.),
+                stage: Rc::default(),
+                press: None,
+                pressed: false,
+                scrolled: 0.,
+                focus: cx.focus_handle(),
+                back: window.focused(cx),
+                loading: Task::ready(()),
+                _watch: watch,
+            };
+            viewer.show(at, answer, cx);
+            viewer
+        });
+        window.focus(&viewer.focus_handle(cx), cx);
+        self.viewer = Some(viewer);
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Asks the account at `place` for `file` whole; nothing where it has
+    /// stopped.
+    fn ask_image(
+        &self,
+        (account, room): (usize, RoomKey),
+        file: FileKey,
+    ) -> Option<oneshot::Receiver<PreviewAnswer>> {
+        let (done, answer) = oneshot::channel();
+        let model = self.accounts.get(account).filter(|m| !m.removed)?;
+        let view = Command::ViewImage { file, room, done };
+        model.handle.command(view).ok().map(|()| answer)
+    }
+
+    /// The images `panel` has loaded, in the order it shows them.
+    fn images(&self, panel: PanelId) -> Vec<At> {
+        self.message_rows(panel)
+            .into_iter()
+            .flat_map(|(_, _, rows)| rows.iter().filter_map(image_at))
+            .collect()
+    }
+
+    /// The image a step from `at` in `panel`; none where that is `at` itself,
+    /// at either end, or `at` is not among them any more.
+    fn image_beside(&self, panel: PanelId, at: At, step: Step) -> Option<At> {
+        let images = self.images(panel);
+        let place = images.iter().position(|image| *image == at)?;
+        let (place, count) = (
+            u32::try_from(place).ok()?,
+            u32::try_from(images.len()).ok()?,
+        );
+        let next = move_selection(Some(place), count, step)?;
+        let next = *images.get(usize::try_from(next).ok()?)?;
+        (next != at).then_some(next)
+    }
+
+    /// What there is to say of the image at `at` in `panel` now.
+    fn viewed(&self, panel: PanelId, at: At) -> Option<Viewed> {
+        let (account, room, rows) = self.message_rows(panel)?;
+        let row = rows.iter().find(|r| r.key == at.row)?;
+        let file = file_of(row)?;
+        let images = self.images(panel);
+        let caption = match &row.content {
+            RowContent::Message { body } if file.captioned => {
+                Some(super::rich_rows::plain_body(row, body))
+            }
+            _ => None,
+        };
+        let image = row.source.as_deref()?.image;
+        Some(Viewed {
+            sender: super::id_draw::name_or_id(&row.sender_name, row.named_by_id())
+                .into_any_element(),
+            said: crate::accounts::sender_label(row).to_owned(),
+            time: row.time.and_then(super::labels::moment),
+            name: file.name.to_string(),
+            caption,
+            nth: images.iter().position(|image| *image == at)? + 1,
+            count: images.len(),
+            preview: image.and_then(|image| self.preview_picture((account, room, image.preview))),
+            declared: image.and_then(|image| image.size),
+        })
+    }
+
+    /// The open viewer, for the snapshot.
+    pub(super) fn viewer_snap(&self, cx: &gpui::App) -> Option<ViewerSnap> {
+        let viewer = self.viewer.as_ref()?.read(cx);
+        let images = self.images(viewer.panel);
+        Some(ViewerSnap {
+            panel: viewer.panel.raw(),
+            row: viewer.at.row.0,
+            image: viewer.shown.name(),
+            scale: match viewer.zoom {
+                ViewZoom::Fit => None,
+                ViewZoom::Scale(scale) => Some(scale),
+            },
+            nth: images
+                .iter()
+                .position(|at| *at == viewer.at)
+                .map(|at| at + 1),
+            count: images.len(),
+        })
+    }
+
+    /// Closes the viewer, if it is open, and gives the focus back to where it
+    /// was.
+    pub(super) fn close_viewer(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(viewer) = self.viewer.take() else {
+            return;
+        };
+        // What took the focus meanwhile keeps it.
+        let (had, back) = {
+            let viewer = viewer.read(cx);
+            (
+                viewer.focus.contains_focused(window, cx),
+                viewer.back.clone(),
+            )
+        };
+        match back {
+            Some(back) if had => window.focus(&back, cx),
+            None if had => self.sync_focus(window, cx),
+            _ => {}
+        }
+        self.data_revision += 1;
+        cx.notify();
+    }
+
+    /// Whether the viewer is open, over what a menu's key or hint mode would
+    /// act on. It says so.
+    pub(super) fn viewer_covers(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        let covers = self.viewer.is_some();
+        if covers {
+            self.status = Some("Refused: the media viewer is open".into());
+            self.data_revision += 1;
+            cx.notify();
+        }
+        covers
+    }
+
+    /// Closes the viewer once something it covers has the focus, so that no
+    /// key goes to what is not seen.
+    pub(super) fn reconcile_viewer(&self, window: &Window, cx: &mut Context<'_, Self>) {
+        let Some(viewer) = &self.viewer else {
+            return;
+        };
+        let focus = viewer.read(cx).focus.clone();
+        let elsewhere = window
+            .focused(cx)
+            .is_some_and(|focused| !focus.contains(&focused, window));
+        if elsewhere {
+            cx.defer_in(window, Self::close_viewer);
+        }
+    }
+
+    /// Moves the open viewer's message to the key it has in a list made anew.
+    pub(super) fn carry_viewer(
+        &self,
+        place: (usize, RoomKey),
+        moved: &impl Fn(&mut RowKey),
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(viewer) = &self.viewer {
+            viewer.update(cx, |viewer, _| {
+                if viewer.place == place {
+                    moved(&mut viewer.at.row);
+                }
+            });
+        }
+    }
+
+    /// Whether the open viewer keeps the keys: it does while its panel is the
+    /// focused one. An edit that moves the focus elsewhere closes it.
+    pub(super) fn viewer_stays(&self, cx: &gpui::App) -> bool {
+        self.viewer
+            .as_ref()
+            .is_some_and(|viewer| viewer.read(cx).panel == self.layout.focused_panel())
+    }
+}
+
+impl MediaViewer {
+    /// Shows the image at `at`, which `answer` brings; none where the account
+    /// was not there to ask.
+    fn show(
+        &mut self,
+        at: At,
+        answer: Option<oneshot::Receiver<PreviewAnswer>>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.at = at;
+        self.shown = Shown::Loading;
+        self.zoom = ViewZoom::Fit;
+        self.offset = (0., 0.);
+        self.press = None;
+        self.scrolled = 0.;
+        self.loading = cx.spawn(async move |this, cx| {
+            let answer = match answer {
+                Some(answer) => answer.await.unwrap_or(PreviewAnswer::Failed),
+                None => PreviewAnswer::Failed,
+            };
+            let _closed = this.update(cx, |this, cx| {
+                this.shown = Shown::of(answer);
+                this.tell(cx);
+            });
+        });
+        cx.notify();
+    }
+
+    /// Draws again, and moves the revision a waiting script looks at.
+    fn tell(&self, cx: &mut Context<'_, Self>) {
+        let _closed = self.workspace.update(cx, |ws, cx| {
+            ws.data_revision += 1;
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    /// Whether the image is no longer the message's, as after it is deleted
+    /// or its account is removed. A message that has only left the loaded
+    /// rows is still shown.
+    fn is_gone(&self, ws: &Workspace) -> bool {
+        let Some((account, _, rows)) = ws.message_rows(self.panel) else {
+            return true;
+        };
+        let row = rows.iter().find(|r| r.key == self.at.row);
+        ws.accounts.get(account).is_none_or(|m| m.removed)
+            || row.is_some_and(|row| image_at(row) != Some(self.at))
+    }
+
+    fn close(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        // The workspace reads this viewer as it closes it.
+        let workspace = self.workspace.clone();
+        window.defer(cx, move |window, cx| {
+            let _gone = workspace.update(cx, |ws, cx| ws.close_viewer(window, cx));
+        });
+    }
+
+    fn step(&mut self, step: Step, cx: &mut Context<'_, Self>) {
+        let (panel, place, at) = (self.panel, self.place, self.at);
+        let next = self.workspace.update(cx, |ws, _| {
+            let next = ws.image_beside(panel, at, step)?;
+            Some((next, ws.ask_image(place, next.file)))
+        });
+        if let Ok(Some((next, answer))) = next {
+            self.show(next, answer, cx);
+            self.tell(cx);
+        }
+    }
+
+    /// Saves the image's file, or gives it up while it is being fetched.
+    fn save(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let save = super::media::actions::Save {
+            panel: Some(self.panel.raw()),
+            row: Some(self.at.row.0),
+            path: None,
+        };
+        window.dispatch_action(Box::new(save), cx);
+    }
+
+    fn retry(&mut self, cx: &mut Context<'_, Self>) {
+        if !matches!(self.shown, Shown::Failed) {
+            return;
+        }
+        let (place, at) = (self.place, self.at);
+        if let Ok(answer) = self
+            .workspace
+            .update(cx, |ws, _| ws.ask_image(place, at.file))
+        {
+            self.show(at, answer, cx);
+            self.tell(cx);
+        }
+    }
+
+    /// The image's pixels a side, and the stage it was last drawn in; none
+    /// until it is there.
+    fn drawn_in(&self) -> Option<((u32, u32), Pair)> {
+        let Shown::Picture(picture) = &self.shown else {
+            return None;
+        };
+        let stage = self.stage.get().size;
+        Some((
+            picture.dimensions(),
+            (stage.width.into(), stage.height.into()),
+        ))
+    }
+
+    /// The size of what stands in for an image that is not there yet.
+    fn standing(&self, cx: &gpui::App) -> Option<(u32, u32)> {
+        let workspace = self.workspace.upgrade()?;
+        let viewed = workspace.read(cx).viewed(self.panel, self.at)?;
+        let preview = viewed.preview?;
+        Some(viewed.declared.unwrap_or_else(|| preview.dimensions()))
+    }
+
+    /// `at` from the middle of the stage.
+    fn off_middle(&self, at: Point<Pixels>) -> Pair {
+        let from = at - self.stage.get().center();
+        (from.x.into(), from.y.into())
+    }
+
+    /// Goes to the zoom `to` gives for the scale shown and the one that fits,
+    /// keeping what is under `pointer`, or in the middle, where it is.
+    fn zoom_to(
+        &mut self,
+        pointer: Option<Point<Pixels>>,
+        to: impl FnOnce(u32, u32) -> ViewZoom,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some((image, stage)) = self.drawn_in() else {
+            return;
+        };
+        let display = window.scale_factor();
+        let fitted = fitting(image, stage, display);
+        let from = scale_of(self.zoom, fitted);
+        self.zoom = to(from, fitted);
+        let scale = scale_of(self.zoom, fitted);
+        let pointer = pointer.map_or((0., 0.), |at| self.off_middle(at));
+        self.offset = kept(
+            zoomed(self.offset, pointer, from, scale),
+            drawn(image, scale, display),
+            stage,
+        );
+        self.tell(cx);
+    }
+
+    fn zoom_by(
+        &mut self,
+        closer: bool,
+        pointer: Option<Point<Pixels>>,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.zoom_to(
+            pointer,
+            |from, fitted| zoom_stepped(from, fitted, closer),
+            window,
+            cx,
+        );
+    }
+
+    fn toggle_size(
+        &mut self,
+        pointer: Option<Point<Pixels>>,
+        window: &Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let zoom = self.zoom;
+        self.zoom_to(pointer, |_, fitted| zoom_clicked(zoom, fitted), window, cx);
+    }
+
+    /// Moves the image to `offset`, as far as it goes.
+    fn move_to(&mut self, offset: Pair, window: &Window, cx: &mut Context<'_, Self>) {
+        let Some((image, stage)) = self.drawn_in() else {
+            return;
+        };
+        let display = window.scale_factor();
+        let scale = scale_of(self.zoom, fitting(image, stage, display));
+        self.offset = kept(offset, drawn(image, scale, display), stage);
+        cx.notify();
+    }
+
+    /// Looks further by a part of the stage: `across` to the right and `down`.
+    fn pan(&mut self, across: f32, down: f32, window: &Window, cx: &mut Context<'_, Self>) {
+        let stage = self.stage.get().size;
+        let offset = (
+            f32::from(stage.width).mul_add(-across * PAN, self.offset.0),
+            f32::from(stage.height).mul_add(-down * PAN, self.offset.1),
+        );
+        self.move_to(offset, window, cx);
+    }
+
+    fn pressed(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<'_, Self>) {
+        window.focus(&self.focus, cx);
+        if event.click_count > 1 && !self.pressed {
+            return;
+        }
+        self.pressed = true;
+        self.press = Some(Press {
+            from: event.position,
+            offset: self.offset,
+            moved: false,
+        });
+    }
+
+    fn dragged(&mut self, event: &MouseMoveEvent, window: &Window, cx: &mut Context<'_, Self>) {
+        let Some(press) = &mut self.press else {
+            return;
+        };
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.press = None;
+            return;
+        }
+        let by = event.position - press.from;
+        let (across, down): Pair = (by.x.into(), by.y.into());
+        press.moved |= across.abs().max(down.abs()) > CLICK;
+        if press.moved {
+            let offset = (press.offset.0 + across, press.offset.1 + down);
+            self.move_to(offset, window, cx);
+        }
+    }
+
+    /// Ends a press. One that did not move is a click: on the image it goes
+    /// between the two sizes, and beside it it closes the viewer.
+    fn released(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(press) = self.press.take() else {
+            return;
+        };
+        if press.moved {
+            return;
+        }
+        let image = match &self.shown {
+            Shown::Picture(picture) => Some(picture.dimensions()),
+            Shown::Loading => self.standing(cx),
+            _ => None,
+        };
+        let on = image.is_some_and(|image| {
+            let stage = self.stage.get().size;
+            let stage = (stage.width.into(), stage.height.into());
+            let display = window.scale_factor();
+            let scale = scale_of(self.zoom, fitting(image, stage, display));
+            let size = drawn(image, scale, display);
+            on_image(self.off_middle(event.position), self.offset, size)
+        });
+        if on {
+            self.toggle_size(Some(event.position), window, cx);
+        } else {
+            self.close(window, cx);
+        }
+    }
+
+    /// Zooms round the pointer: a step for each notch of a wheel, and for
+    /// each [`SCROLL`] a touchpad scrolls.
+    fn wheel(&mut self, event: &ScrollEvent, window: &Window, cx: &mut Context<'_, Self>) {
+        self.scrolled += match event.delta {
+            ScrollDelta::Lines(lines) if lines.y == 0. => 0.,
+            ScrollDelta::Lines(lines) => SCROLL.copysign(lines.y),
+            ScrollDelta::Pixels(by) => f32::from(by.y),
+        };
+        if self.scrolled.abs() >= SCROLL {
+            let closer = self.scrolled > 0.;
+            self.scrolled = 0.;
+            self.zoom_by(closer, Some(event.position), window, cx);
+        }
+    }
+
+    /// The part of the window the image is drawn in, with `standing` in for
+    /// one that is not there yet, at the size `declared`.
+    fn render_stage(
+        &self,
+        viewed: Option<&Viewed>,
+        t: &Tokens,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let standing = matches!(self.shown, Shown::Loading)
+            .then(|| viewed.and_then(|v| v.preview.clone()))
+            .flatten();
+        let picture = match &self.shown {
+            Shown::Picture(picture) => Some((Rc::clone(picture), picture.dimensions())),
+            _ => standing.map(|preview| {
+                let own = preview.dimensions();
+                (preview, viewed.and_then(|v| v.declared).unwrap_or(own))
+            }),
+        };
+        let words = picture.is_none().then(|| self.shown.words());
+        let failed = matches!(self.shown, Shown::Failed);
+        let stage = Rc::clone(&self.stage);
+        let (zoom, offset) = (self.zoom, self.offset);
+        div()
+            .id("media-viewer-stage")
+            .debug_selector(|| "media-viewer-stage".to_owned())
+            .role(Role::Image)
+            .aria_label(match &self.shown {
+                Shown::Picture(_) => "Image",
+                other => other.words(),
+            })
+            .accessibility_id("kyubi.media_viewer.image")
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(scaled(8.))
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::pressed))
+            .on_mouse_move(cx.listener(|this, event, w, cx| this.dragged(event, w, cx)))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::released))
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.press = None),
+            )
+            .on_scroll(cx.listener(|this, event, w, cx| this.wheel(event, w, cx)))
+            .child(
+                canvas(
+                    move |bounds, _, _| stage.set(bounds),
+                    move |bounds, (), window, cx| {
+                        if let Some((picture, image)) = &picture {
+                            let at = image_bounds(*image, zoom, offset, bounds, window);
+                            paint_viewed(picture, at, window, cx);
+                        }
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
+            .children(words.map(|words| div().text_color(t.text_muted).child(words)))
+            .when(failed, |d| {
+                d.child(
+                    div()
+                        .id("media-viewer-retry")
+                        .role(Role::Button)
+                        .aria_label("Try again")
+                        // The press is the button's, and not the stage's.
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .pressable(
+                            "kyubi.media_viewer.retry",
+                            cx.listener(|this, _, _, cx| this.retry(cx)),
+                        )
+                        .cursor_pointer()
+                        .px(scaled(10.))
+                        .py(scaled(4.))
+                        .rounded(scaled(3.))
+                        .border_1()
+                        .border_color(t.border)
+                        .child("Try again"),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// A button of the viewer, drawn by the caller.
+    fn button(
+        id: &'static str,
+        label: &'static str,
+        action: Box<dyn gpui::Action>,
+        ws: &Workspace,
+        focus: &FocusHandle,
+    ) -> gpui::Stateful<Div> {
+        let tipped = action.boxed_clone();
+        div()
+            .id(SharedString::from(format!("media-viewer-{id}")))
+            .debug_selector(move || format!("media-viewer-{id}"))
+            .role(Role::Button)
+            .aria_label(label)
+            .tooltip(
+                ws.key_tip_in(Words::say(label), vec![focus.clone()], move |_| {
+                    vec![tipped.boxed_clone()]
+                }),
+            )
+            .pressable(format!("kyubi.media_viewer.{id}"), move |_, window, cx| {
+                window.dispatch_action(action.boxed_clone(), cx);
+            })
+            .cursor_pointer()
+    }
+
+    /// A side of the viewer: a button as high as the window that goes to the
+    /// next image that way, or nothing where there is none.
+    fn render_side(
+        &self,
+        there: bool,
+        (id, label, which): (&'static str, &'static str, Icon),
+        action: Box<dyn gpui::Action>,
+        ws: &Workspace,
+        t: &Tokens,
+    ) -> AnyElement {
+        let side = |d: Div| d.flex_none().w(scaled(44.)).h_full();
+        if !there {
+            return side(div()).into_any_element();
+        }
+        let hover = t.hover;
+        Self::button(id, label, action, ws, &self.focus)
+            .flex_none()
+            .w(scaled(44.))
+            .h_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .hover(move |d| d.bg(hover))
+            .child(icon(which, 20.).text_color(t.text_muted))
+            .into_any_element()
+    }
+
+    /// Who sent the image and its name, then where it is among the others
+    /// and what can be done with it.
+    fn render_head(
+        &self,
+        viewed: Option<Viewed>,
+        display: f32,
+        ws: &Workspace,
+        t: &Tokens,
+    ) -> AnyElement {
+        let small = |which, id, label, action: Box<dyn gpui::Action>| {
+            let (hover, colour) = (t.hover, t.text_muted);
+            Self::button(id, label, action, ws, &self.focus)
+                .flex_none()
+                .p(scaled(6.))
+                .rounded(scaled(3.))
+                .hover(move |d| d.bg(hover))
+                .child(icon(which, 16.).text_color(colour))
+        };
+        let muted = |text: String| {
+            div()
+                .flex_none()
+                .text_size(scaled(12.))
+                .text_color(t.text_muted)
+                .child(text)
+        };
+        let scale = self
+            .drawn_in()
+            .map(|(image, stage)| scale_of(self.zoom, fitting(image, stage, display)));
+        let step = ws.saving((self.place.0, self.place.1, self.at.file));
+        let count = viewed
+            .as_ref()
+            .filter(|v| v.count > 1)
+            .map(|v| format!("{} of {}", v.nth, v.count));
+        let of_message = viewed.map(|v| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(scaled(10.))
+                .child(
+                    div()
+                        .flex_none()
+                        .max_w(scaled(260.))
+                        .truncate()
+                        .child(v.sender),
+                )
+                .children(v.time.map(muted))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(t.text_muted)
+                        .child(crate::emoji::text(v.name)),
+                )
+        });
+        let save = ws.save_button(
+            self.panel.raw(),
+            self.at.row,
+            step,
+            "kyubi.media_viewer.save".to_owned(),
+            self.focus.clone(),
+            Box::new(actions::Save),
+        );
+        div()
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(scaled(6.))
+            .px(scaled(12.))
+            .py(scaled(5.))
+            .border_b_1()
+            .border_color(t.divider)
+            .bg(t.overlay)
+            .children(of_message)
+            .children(count.map(muted))
+            .child(small(
+                Icon::Minus,
+                "zoom_out",
+                "Zoom out",
+                Box::new(actions::ZoomOut),
+            ))
+            .child(
+                Self::button(
+                    "toggle_size",
+                    "Fit or actual size",
+                    Box::new(actions::ToggleSize),
+                    ws,
+                    &self.focus,
+                )
+                .flex_none()
+                .w(scaled(44.))
+                .text_center()
+                .text_size(scaled(12.))
+                .text_color(t.text_muted)
+                .child(scale.map_or_else(String::new, |s| format!("{} %", s.div_ceil(10)))),
+            )
+            .child(small(
+                Icon::Plus,
+                "zoom_in",
+                "Zoom in",
+                Box::new(actions::ZoomIn),
+            ))
+            .child(save)
+            .child(small(
+                Icon::Close,
+                "close",
+                "Close",
+                Box::new(actions::Close),
+            ))
+            .into_any_element()
+    }
+}
+
+/// The scale `zoom` shows, where `fitted` is the one that fits.
+const fn scale_of(zoom: ViewZoom, fitted: u32) -> u32 {
+    match zoom {
+        ViewZoom::Fit => fitted,
+        ViewZoom::Scale(scale) => scale,
+    }
+}
+
+/// The scale at which `stage` holds the whole image and a margin round it.
+fn fitting(image: (u32, u32), stage: Pair, display: f32) -> u32 {
+    let held = |side: f32| (side - 2. * MARGIN).max(side / 2.);
+    fit(image, (held(stage.0), held(stage.1)), display)
+}
+
+/// Where an image of `image` pixels is drawn in `stage`, from a whole device
+/// pixel, so that at one for one none falls between two.
+fn image_bounds(
+    image: (u32, u32),
+    zoom: ViewZoom,
+    offset: Pair,
+    stage: Bounds<Pixels>,
+    window: &Window,
+) -> Bounds<Pixels> {
+    let display = window.scale_factor();
+    let held: Pair = (stage.size.width.into(), stage.size.height.into());
+    let of = drawn(
+        image,
+        scale_of(zoom, fitting(image, held, display)),
+        display,
+    );
+    let offset = kept(offset, of, held);
+    let middle = stage.center();
+    let whole = |at: f32| px((at * display).round() / display);
+    Bounds {
+        origin: point(
+            whole(f32::from(middle.x) + offset.0 - of.0 / 2.),
+            whole(f32::from(middle.y) + offset.1 - of.1 / 2.),
+        ),
+        size: size(px(of.0), px(of.1)),
+    }
+}
+
+impl Focusable for MediaViewer {
+    fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for MediaViewer {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let Some(workspace) = self.workspace.upgrade() else {
+            return div().into_any_element();
+        };
+        let ws = workspace.read(cx);
+        let t = ws.tokens.clone();
+        let viewed = ws.viewed(self.panel, self.at);
+        let beside = |step| ws.image_beside(self.panel, self.at, step).is_some();
+        let label = match &viewed {
+            Some(v) => format!("Image from {}, {} of {}", v.said, v.nth, v.count),
+            None => "Image".to_owned(),
+        };
+        let under = [
+            viewed.as_ref().and_then(|v| v.caption.clone()),
+            ws.status.as_ref().map(ToString::to_string),
+        ];
+        let previous = self.render_side(
+            beside(Step::Prev),
+            ("previous", "Previous image", Icon::ChevronLeft),
+            Box::new(actions::Previous),
+            ws,
+            &t,
+        );
+        let next = self.render_side(
+            beside(Step::Next),
+            ("next", "Next image", Icon::ChevronRight),
+            Box::new(actions::Next),
+            ws,
+            &t,
+        );
+        let cover: Hsla = t.background;
+        let stage = self.render_stage(viewed.as_ref(), &t, cx);
+        let ws = workspace.read(cx);
+        let head = self.render_head(viewed, window.scale_factor(), ws, &t);
+        let under = under.into_iter().flatten().map(|text| {
+            div()
+                .flex_none()
+                .max_h(scaled(96.))
+                .overflow_hidden()
+                .px(scaled(16.))
+                .py(scaled(6.))
+                .text_center()
+                .child(crate::emoji::text(text))
+        });
+        div()
+            .id("media-viewer")
+            .role(Role::Dialog)
+            .aria_label(label)
+            .accessibility_id("kyubi.media_viewer")
+            .debug_selector(|| "media-viewer".to_owned())
+            .key_context(CONTEXT)
+            .track_focus(&self.focus)
+            .absolute()
+            .inset_0()
+            .child(crate::paint::overlay_mark())
+            .occlude()
+            .flex()
+            .flex_col()
+            .bg(cover)
+            .text_color(t.text)
+            .text_size(scaled(13.))
+            .on_action(cx.listener(|this, _: &actions::Previous, _, cx| this.step(Step::Prev, cx)))
+            .on_action(cx.listener(|this, _: &actions::Next, _, cx| this.step(Step::Next, cx)))
+            .on_action(cx.listener(|this, _: &actions::ZoomIn, w, cx| {
+                this.zoom_by(true, None, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::ZoomOut, w, cx| {
+                this.zoom_by(false, None, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::Fit, w, cx| {
+                this.zoom_to(None, |_, _| ViewZoom::Fit, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::ActualSize, w, cx| {
+                this.zoom_to(None, |_, _| ViewZoom::Scale(1000), w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::ToggleSize, w, cx| {
+                this.toggle_size(None, w, cx);
+            }))
+            .on_action(cx.listener(|this, _: &actions::PanLeft, w, cx| this.pan(-1., 0., w, cx)))
+            .on_action(cx.listener(|this, _: &actions::PanRight, w, cx| this.pan(1., 0., w, cx)))
+            .on_action(cx.listener(|this, _: &actions::PanUp, w, cx| this.pan(0., -1., w, cx)))
+            .on_action(cx.listener(|this, _: &actions::PanDown, w, cx| this.pan(0., 1., w, cx)))
+            .on_action(cx.listener(|this, _: &actions::Save, w, cx| this.save(w, cx)))
+            .on_action(cx.listener(|this, _: &actions::Retry, _, cx| this.retry(cx)))
+            .on_action(cx.listener(|this, _: &actions::Close, w, cx| this.close(w, cx)))
+            .child(head)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_row()
+                    .child(previous)
+                    .child(stage)
+                    .child(next),
+            )
+            .children(under)
+            .into_any_element()
+    }
+}

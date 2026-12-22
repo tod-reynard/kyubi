@@ -1874,6 +1874,9 @@ pub(super) mod rich;
 /// The previews of images in messages (`view_tests/previews.rs`, D190).
 mod previews;
 
+/// Saving a message's file, and the media viewer (D300, D301).
+mod media;
+
 /// The source panel, and a fallback row's formatted text
 /// (`view_tests/source.rs`).
 mod source;

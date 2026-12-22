@@ -210,7 +210,7 @@ impl PreviewsUi {
     /// Takes the answer for `place`, and drops the pictures drawn longest
     /// ago while there are too many: never one the last frame drew, which
     /// the next would ask for again.
-    fn answered(&mut self, place: Place, answer: PreviewAnswer, frame: u64) {
+    pub(super) fn answered(&mut self, place: Place, answer: PreviewAnswer, frame: u64) {
         let (shown, bytes) = match answer {
             PreviewAnswer::Loaded(pixels) => {
                 let bytes = pixels.rgba.len();
@@ -276,7 +276,7 @@ impl PreviewsUi {
 }
 
 /// A declared size in bytes in words, in the units a file manager uses.
-fn in_words(bytes: u64) -> String {
+pub(super) fn in_words(bytes: u64) -> String {
     const KB: u64 = 1000;
     const MB: u64 = 1000 * KB;
     if bytes >= MB {
@@ -345,10 +345,19 @@ impl Workspace {
         Some(self.previews.peek((account, room, image.preview)))
     }
 
+    /// The picture the preview at `place` shows, if it is here.
+    pub(super) fn preview_picture(&self, place: Place) -> Option<Rc<Picture>> {
+        match &self.previews.answers.get(&place)?.shown {
+            Shown::Picture(picture) => Some(Rc::clone(picture)),
+            _ => None,
+        }
+    }
+
     /// A row's image over its text in panel `p`: `text` is drawn where it
     /// is a caption, and, being the file's name otherwise, only while the
     /// image is not shown. With `asks`, the tile in the place of an image
-    /// that is not shown takes a click.
+    /// that is not shown takes a click. One that is shown opens the media
+    /// viewer in any panel (D301).
     pub(super) fn with_preview(
         &self,
         p: u64,
@@ -402,10 +411,18 @@ impl Workspace {
                 .flex_none()
         };
         if let Shown::Picture(picture) = shown {
+            let open = super::media::actions::Open {
+                panel: Some(p),
+                row: Some(key.0),
+            };
             return frame(width, height)
                 .role(Role::Image)
                 .aria_label("Image")
-                .accessibility_id(id)
+                .cursor_pointer()
+                .pressable(id, move |_, window: &mut Window, cx: &mut App| {
+                    cx.stop_propagation();
+                    window.dispatch_action(Box::new(open.clone()), cx);
+                })
                 .child(pictured_later(picture, Cut::Rounded(RADIUS_CONTROL)).size_full())
                 .into_any_element();
         }
@@ -458,7 +475,7 @@ impl Workspace {
     }
 
     /// The view name panel `p`'s accessibility IDs carry.
-    fn preview_view(&self, p: u64) -> &'static str {
+    pub(super) fn preview_view(&self, p: u64) -> &'static str {
         let panel = self.layout.panels().into_iter().find(|id| id.raw() == p);
         match panel.map(|panel| self.panel_kind(panel)) {
             Some(PanelKind::Thread(..)) => super::threads::THREAD_VIEW,

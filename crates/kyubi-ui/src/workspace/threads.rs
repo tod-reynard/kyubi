@@ -420,6 +420,11 @@ impl ThreadsUi {
         self.data.get(&account)?.timelines.get(&(room, thread))
     }
 
+    /// The row selected in thread panel `panel`.
+    pub(super) fn selected_row(&self, panel: u64) -> Option<RowKey> {
+        self.panels.get(&panel)?.row
+    }
+
     fn info(&self, account: usize, room: RoomKey, thread: ThreadKey) -> Option<&Header> {
         self.data.get(&account)?.info.get(&(room, thread))
     }

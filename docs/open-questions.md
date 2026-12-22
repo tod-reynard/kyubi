@@ -2220,6 +2220,11 @@ document in brackets at the end of an entry is the one that raised it.
   replacement, the characters, the fix for a device name or the bound to
   change. [verification.md, privacy-and-security.md]
 
+  *Since 2026-12-22 ([D300](architecture.md#decision-records)), not
+  answered:* the six characters become `_` too, since the save dialog of
+  Windows would refuse the name as a whole. Saving is built on the rest
+  as it stands.
+
 - **Q297. Is the JFIF header the only benign part, and are its other
   readings right?** The owner's answer to Q187 (D80) has "a benign
   header, such as the JFIF `APP0` segment" not be a finding and leaves
@@ -2806,6 +2811,20 @@ document in brackets at the end of an entry is the one that raised it.
   adding extensions to the list does not. The rule may need to be over
   the type rather than over a list of endings.
 
+  *(a) and (b) have an answer for now (2026-12-22,
+  [D300](architecture.md#decision-records)), chosen without the owner:*
+  a name keeps an extension its sniffed type is known by, a type kyubi
+  does not know keeps one from a list of data that opening does not run,
+  a name that begins with a full stop never stays, and any other gets
+  one more extension. What is left to confirm is in the readings at
+  AT-36
+  ([verification.md §17](verification.md#17-attachment-decisions)):
+  which extensions are listed; that an unknown type keeps `.mp4` or
+  `.docx`, so that a playlist with one bad byte passes for a film, which
+  a stricter rule would stop at the price of `.bin` on every real file
+  the sniffer does not know; and that a settings file whose name does
+  not begin with a full stop (`config.toml`) stays. (c) to (f) are open.
+
 - **Q336. Accounts, removal and verification.** From the audit of
   2026-12-16 ([V](audits/2026-12-16-core-specs/V.md),
   [D](audits/2026-12-16-core-specs/D.md),
@@ -3149,6 +3168,12 @@ document in brackets at the end of an entry is the one that raised it.
   removes path separators, control and bidirectional characters and
   device names? [plans/media.md, Downloads]
 
+  *Built 2026-12-22 on these choices, not answered
+  ([D300](architecture.md#decision-records)):* a dialog every time, in
+  the folder last saved to, the downloads folder at first; the mark on
+  Windows and macOS, without an address; the sender's name whole but for
+  what the core replaces, with an extension the content allows.
+
 - **Q354. Playing video.** Servers do not make posters of encrypted
   videos, and Synapse thumbnails no video at all (search snippet), so a
   poster is the sender's thumbnail or nothing. Should kyubi show the
@@ -3187,6 +3212,12 @@ document in brackets at the end of an entry is the one that raised it.
   whenever the size is missing, holds back every image kyubi itself
   sends today, since its uploads declare no size, and stops no hostile
   sender, who can declare a false one.
+
+  *Also proposed 2026-12-22
+  ([D300, D301](architecture.md#decision-records)):* the media viewer
+  fetches an image of up to 64 MiB whole and shows at most 4096 pixels a
+  side of it; a file fetched to be saved has no limit of size and half
+  an hour. Both are held in memory whole while they arrive.
 
 - **Q356. Profile names and labels.** A profile's name is its file name
   under `<config>/profiles/` (`^[a-z0-9][a-z0-9_-]{0,31}$`), so names

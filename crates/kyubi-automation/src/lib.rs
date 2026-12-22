@@ -36,6 +36,7 @@ use kyubi_automation_proto::{
     RenameSnapshot, Reply, ReportSnapshot, Request, Response, RichSnapshot, RowSnapshot,
     RowThreadSnapshot, SENTINEL, SendAsSnapshot, ServiceStatusSnapshot, SettingRowSnapshot,
     SettingsTargetSnapshot, Snapshot, SpaceEntrySnapshot, Stamp, TabSnapshot, ThreadEntrySnapshot,
+    ViewerSnapshot,
 };
 use kyubi_core::action_answer::{DoAnswer, after_edits};
 use kyubi_core::dirs::{AutomationPermit, BuildKind, Reveal, RevealPermit, RootSource};
@@ -1075,6 +1076,7 @@ fn rich(r: &kyubi_ui::snapshot::RichSnap) -> RichSnapshot {
         spoilers: r.spoilers.map(str::to_owned),
         details: r.details.iter().map(|d| (*d).to_owned()).collect(),
         image: r.image.map(str::to_owned),
+        file: r.file.map(str::to_owned),
     }
 }
 
@@ -1145,6 +1147,14 @@ fn convert(snap: &WorkspaceSnap, clear: Option<&RevealPermit>) -> Snapshot {
                 .as_ref()
                 .map(|(_, body)| shown(body, clear)),
         },
+        viewer: snap.viewer.as_ref().map(|v| ViewerSnapshot {
+            panel: v.panel,
+            row: format!("msg:{}", v.row),
+            image: v.image.to_owned(),
+            scale: v.scale,
+            nth: v.nth,
+            count: v.count,
+        }),
     }
 }
 

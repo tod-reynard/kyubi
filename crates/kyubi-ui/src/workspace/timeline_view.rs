@@ -28,8 +28,8 @@ use kyubi_core::renderer::UnsupportedEvents;
 use kyubi_feature_api::registry::Modules;
 use kyubi_matrix::account::actor::AccountState;
 use kyubi_matrix::account::rows::{
-    Divider, Reaction, ReplyPreview, RoomEntry, RoomKey, RowContent, RowKey, RowPool, SendState,
-    TimelineRow,
+    Divider, FileKind, Reaction, ReplyPreview, RoomEntry, RoomKey, RowContent, RowKey, RowPool,
+    SendState, TimelineRow,
 };
 
 use super::context_menu::HasMenu as _;
@@ -1800,6 +1800,10 @@ impl Workspace {
         }
         buttons.push(button("react", "Thumbs up", Icon::React, RowButton::React));
         buttons.push(button("source", "Source", Icon::Source, RowButton::Source));
+        // Any other file has the button on its card.
+        if super::media::file_of(r).is_some_and(|file| file.kind == FileKind::Image) {
+            buttons.push(button("save", "Save", Icon::Download, RowButton::Save));
+        }
         buttons
     }
 
@@ -1881,15 +1885,18 @@ pub(super) enum RowButton {
     Thread,
     React,
     Source,
+    /// On a message with an image, whose preview has no button of its own.
+    Save,
 }
 
 impl RowButton {
     /// Every button, with the name in its `accessibility_id`.
-    pub(super) const ALL: [(&'static str, Self); 4] = [
+    pub(super) const ALL: [(&'static str, Self); 5] = [
         ("reply", Self::Reply),
         ("open_thread", Self::Thread),
         ("react", Self::React),
         ("source", Self::Source),
+        ("save", Self::Save),
     ];
 
     /// The action it dispatches: none for the threads module's in a build
@@ -1902,6 +1909,7 @@ impl RowButton {
                 key: "\u{1f44d}".to_owned(),
             }),
             Self::Source => Box::new(accounts::ViewSource),
+            Self::Save => Box::new(super::media::actions::Save::default()),
         })
     }
 }

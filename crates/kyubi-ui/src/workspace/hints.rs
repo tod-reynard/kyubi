@@ -333,6 +333,9 @@ impl Workspace {
     /// `hint::Start`, `hint::StartSplit`, `link::SetTarget` and
     /// `link::ToggleFilter`: labels the last frame's targets.
     fn start_hints(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.viewer_covers(cx) {
+            return;
+        }
         let targets = self.hint_targets(mode, window, cx);
         let places: Vec<HintTarget> = targets
             .iter()

@@ -6051,9 +6051,10 @@ nothing received could be taken out of kyubi. This builds
 [plans/media.md](plans/media.md) §3 and the
 [saved files](privacy-and-security.md#saved-files) rules.
 
-- **One action.** `media::Save` (`s` on a selected message, the button
-  on its attachment, its context menu, and the same in the media viewer)
-  saves the file of an image, video, audio or file message.
+- **One action.** `media::Save` (`s` or `secondary-s` on a selected
+  message, the button on its attachment, its context menu, and the same
+  in the media viewer) saves the file of an image, video, audio or file
+  message.
 - **Fetched first, then asked.** The account's actor fetches the file
   and decrypts it, and only then does the system's save dialog open,
   since the name it offers depends on what the file is. Until then the
@@ -6071,11 +6072,17 @@ nothing received could be taken out of kyubi. This builds
   extension after it. For a type kyubi does not know, the name keeps an
   extension from a fixed list of documents, archives, media and other
   data that opening does not run, and gets `.bin` after it otherwise:
-  `setup.exe.bin`, `photo.jpg.scr.bin`, `.bashrc.bin`. Web pages, SVG
-  images, scripts and disk images are not on the lists: a browser runs
-  what the first two hold, and mounting the last loses the mark below.
-  The user may type any name in the dialog. The characters
-  `< > " | ? *`, which Windows refuses, become `_` too.
+  `setup.exe.bin`, `photo.jpg.scr.bin`. A name that begins with a full
+  stop always gets one more (`.bashrc.bin`, `.tmux.conf.txt`), since a
+  program reads such a file by its name without anyone opening it. The
+  lists, and what was left off them and why, are at AT-34 to AT-36 of
+  [verification.md §17](verification.md#17-attachment-decisions). Web
+  pages, SVG images, scripts and disk images are not on the lists: a
+  browser runs what the first two hold, and mounting the last loses the
+  mark below. The user may type any name in the dialog. The characters
+  `< > " | ? *`, which Windows refuses, become `_` too. On macOS a name
+  such as `page.html.h` is offered as `page_html.h`: GPUI 0.3.0 would
+  take its last extension off after the dialog.
 - **From the internet.** On Windows a saved file gets a
   `Zone.Identifier` stream with `ZoneId=3` and nothing else, and on
   macOS the quarantine attribute with no address in it, so the system
@@ -6085,7 +6092,15 @@ nothing received could be taken out of kyubi. This builds
   has no such mark.
 - **Written whole or not at all.** The bytes go to a new file beside the
   chosen one, are marked there, and take its name last, so a failed save
-  leaves an earlier file as it was.
+  leaves an earlier file as it was. A file is replaced only when it was
+  there as the dialog answered, since only then did the dialog ask;
+  whether it asks is the system's (on Linux the desktop's portal). When
+  kyubi quits, what is half written is removed. A crash leaves it, as
+  `kyubi-<numbers>.part`.
+- **Once asked for, saved.** Deleting the message or removing the
+  account does not stop a save whose file has been fetched. A window
+  saves at most eight files at once, since each is held in memory
+  (**proposed**).
 - **Nothing kept.** kyubi remembers no saved path, writes none to a log,
   and puts none in a snapshot. What was fetched to be saved is not added
   to the media cache.
@@ -6114,11 +6129,12 @@ not, and the dialog lets the user overrule it.
 This builds [plans/media.md](plans/media.md) §6 for images, for the same
 request as D300.
 
-- **Opening it.** A click on an image, `enter` or `o` on its message, or
+- **Opening it.** A click on an image, `o` on its message, or
   *Open image* in its context menu (`media::Open`), in a timeline, a
-  thread and an event panel. `enter` and `o` on a message with another
-  file save it (D300), and on any other message open its first link, as
-  `o` did.
+  thread and an event panel. `o` on a message with another file saves it
+  (D300), and on any other message opens its first link, as it did; the
+  core says which (RF-7). `enter` does the same in the vim-like and
+  standard presets. In the `kyubi` preset it stays *Reply* (D101).
 - **An overlay, not a panel.** It covers the window and has the keys
   until it closes; nothing under it moves, no tab opens, and the panel
   it was opened from has the focus again afterwards.
@@ -6131,7 +6147,7 @@ request as D300.
   would tell a server of images nobody looked at. The preview stands in
   meanwhile. The actor decodes it under the previews' limits and hands
   over at most 4096 pixels a side (**proposed**): a larger photo is
-  shown shrunk, and saved whole.
+  shown shrunk, and saved whole. Scales count the pixels handed over.
 - **Size.** It opens fitted to the window and never enlarged. `+`, `-`
   and the wheel step through fixed sizes, the wheel round the pointer;
   `0` fits, `1` shows one image pixel for each device pixel, and a click
@@ -6139,7 +6155,10 @@ request as D300.
   dragging, or with `shift` and `h`, `j`, `k`, `l` or the arrows, and
   never leaves the window.
 - **Closing it.** `escape`, `q`, the close button, or a click beside the
-  image.
+  image. It closes by itself when its message or account is gone, and
+  when the palette opens or the focus goes to anything it covers, since
+  what has the keys must be what is on top. Hint mode and a menu's key
+  are refused under it.
 - **Who sent it** stands at the top: the sender and the time, as the
   message has them, with the file's name; and the caption at the bottom.
 - **One image in memory.** The viewer keeps the pixels of the one it

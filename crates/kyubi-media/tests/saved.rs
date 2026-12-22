@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Tests of `kyubi_core::attachment::saved_name` (component 17 of
-//! verification.md, AT-18 and AT-19), kept here because the verified core
-//! holds no tests
+//! verification.md, AT-18, AT-19 and AT-33 to AT-39), kept here because the
+//! verified core holds no tests
 //! ([verification.md, Property tests in the shell](../../../docs/verification.md#property-tests-in-the-shell)).
 //! The rule the answers are compared with is written apart from the core's,
 //! from privacy-and-security.md (Saved files and data directories), with
@@ -11,27 +11,83 @@
 
 use kyubi_core::attachment::{MimeKey, Sniffed, Stem, saved_name};
 
-/// The allow-list of sniffed types and their extensions, as
-/// privacy-and-security.md lists them.
-const EXTENSIONS: [(MimeKey, &str); 17] = [
-    (MimeKey::Jpeg, "jpg"),
-    (MimeKey::Png, "png"),
+/// The allow-list of sniffed types, each with the extensions its files are
+/// known by, its own first, as privacy-and-security.md lists them.
+const KNOWN: [(MimeKey, &str); 17] = [
+    (MimeKey::Jpeg, "jpg jpeg jpe jfif"),
+    (MimeKey::Png, "png apng"),
     (MimeKey::Gif, "gif"),
     (MimeKey::Webp, "webp"),
-    (MimeKey::Heic, "heic"),
+    (MimeKey::Heic, "heic heif hif"),
     (MimeKey::Avif, "avif"),
-    (MimeKey::Mp4, "mp4"),
-    (MimeKey::Webm, "webm"),
-    (MimeKey::QuickTime, "mov"),
-    (MimeKey::Ogg, "ogg"),
+    (MimeKey::Mp4, "mp4 m4v"),
+    (MimeKey::Webm, "webm weba"),
+    (MimeKey::QuickTime, "mov qt"),
+    (MimeKey::Ogg, "ogg oga ogv opus"),
     (MimeKey::Mp3, "mp3"),
-    (MimeKey::M4a, "m4a"),
+    (MimeKey::M4a, "m4a m4b"),
     (MimeKey::Flac, "flac"),
-    (MimeKey::Wav, "wav"),
-    (MimeKey::Pdf, "pdf"),
-    (MimeKey::Zip, "zip"),
-    (MimeKey::Text, "txt"),
+    (MimeKey::Wav, "wav wave"),
+    (MimeKey::Pdf, "pdf ai"),
+    (
+        MimeKey::Zip,
+        "zip docx xlsx pptx odt ods odp odg epub cbz 3mf",
+    ),
+    (
+        MimeKey::Text,
+        "txt md markdown csv tsv log json jsonl yaml yml toml cfg conf srt vtt ics vcf tex \
+         bib diff patch asc rtf rs c h cpp hpp cc go java kt swift css sql obj stl",
+    ),
 ];
+
+/// What a file of no known type may be called beside those: data that
+/// opening does not run.
+const FURTHER: &str = "bin dat doc xls ppt 7z rar gz tgz bz2 xz zst tar lz4 \
+     mkv avi flv mpg mpeg m2ts 3gp 3g2 ts aac mid amr aiff ape bmp tif tiff ico psd cr2 \
+     nef arw dng exr hdr jxl ttf otf woff woff2 sqlite db parquet blend gltf glb pcap \
+     pcapng gpg sig";
+
+/// What no saved file is called, whatever it holds: what runs, what a
+/// browser runs the scripts of, what is mounted, what the shell interprets,
+/// and what fetches from an address it names.
+const LEFT_OUT: &str = "html htm xhtml mht svg xml gpx js py sh bat cmd ps1 rb vbs wsf hta \
+     ini reg ps eps exe scr com msi cpl chm jar apk command app pkg deb rpm appimage iso \
+     img dmg vhd vhdx docm xlsm pptm wmv wma asf asx kml kmz torrent m3u m3u8 pls lnk url \
+     library-ms searchconnector-ms scf desktop pif website theme search-ms appref-ms \
+     webloc inetloc";
+
+/// Every sniffed type with its own extension and the ones its files keep,
+/// and last a file of no known type.
+fn types() -> Vec<(Option<MimeKey>, &'static str, Vec<&'static str>)> {
+    let mut any: Vec<&str> = FURTHER.split_whitespace().collect();
+    let mut types = Vec::new();
+    for (mime, list) in KNOWN {
+        let list: Vec<&str> = list.split_whitespace().collect();
+        any.extend(&list);
+        types.push((Some(mime), list[0], list));
+    }
+    types.push((None, "bin", any));
+    types
+}
+
+/// What the design does with a name that needs no cleaning, written apart
+/// from the core: a listed extension stays, unless the name begins with a
+/// full stop, and any other name gets the type's own after it.
+fn expected(offered: &str, own: &str, kept: &[&str]) -> String {
+    let stays = match offered.rsplit_once('.') {
+        Some((before, extension)) => {
+            !before.is_empty()
+                && !offered.starts_with('.')
+                && kept.contains(&extension.to_ascii_lowercase().as_str())
+        }
+        None => false,
+    };
+    if stays {
+        offered.to_owned()
+    } else {
+        format!("{offered}.{own}")
+    }
+}
 
 /// The extensions of the files the shell interprets, as the design names
 /// them.
@@ -108,96 +164,130 @@ fn offered_names() -> Vec<String> {
     names
 }
 
-/// AT-18 and AT-19: for every sniffed type and every offered name, the
-/// saved name is the one the rule gives, and no saved name is one the shell
-/// interprets.
+/// AT-18, AT-19 and AT-33 to AT-37: for every sniffed type and every offered
+/// name, the saved name is the one the rule gives, ends in an extension
+/// listed for the type, and is never one the shell interprets.
 #[test]
-fn at18_at19_the_saved_name_takes_its_extension_from_the_sniffed_type() {
-    let names = offered_names();
-    let mut sniffed_types: Vec<(Option<MimeKey>, Option<&str>)> = EXTENSIONS
-        .iter()
-        .map(|(mime, extension)| (Some(*mime), Some(*extension)))
-        .collect();
-    sniffed_types.push((None, None));
-    let mut appended_bin = 0_u32;
-    for (mime, extension) in sniffed_types {
+fn at36_a_saved_name_ends_in_a_listed_extension() {
+    let mut names = offered_names();
+    let listed = KNOWN.iter().map(|(_, list)| *list);
+    for extension in listed
+        .chain([FURTHER, LEFT_OUT])
+        .flat_map(str::split_whitespace)
+    {
+        let upper = extension.to_ascii_uppercase();
+        names.extend([
+            format!("file.{extension}"),
+            format!("file.{upper}"),
+            format!("a.{extension}.b"),
+            format!(".{extension}"),
+            format!(".file.{extension}"),
+            format!("file{extension}"),
+        ]);
+    }
+    let (mut stayed, mut added) = (0_u32, 0_u32);
+    for (mime, own, kept) in types() {
         for stem in [Stem::Image, Stem::File] {
             let sniffed = Sniffed { stem, mime };
             for offered in &names {
                 let saved = saved_name(sniffed, offered);
-                // The rule, written apart.
                 let blank = offered.trim_end_matches(['.', ' ']).is_empty();
                 let expected = if blank {
-                    let stem_text = match stem {
-                        Stem::Image => "image",
-                        _ => "file",
-                    };
-                    match extension {
-                        Some(extension) => format!("{stem_text}.{extension}"),
-                        None => "file.bin".to_owned(),
-                    }
-                } else if let Some(extension) = extension {
-                    let dotted = format!(".{extension}");
-                    if offered.to_ascii_lowercase().ends_with(&dotted) {
-                        offered.clone()
-                    } else {
-                        format!("{offered}{dotted}")
-                    }
-                } else if interpreted(offered) {
-                    appended_bin += 1;
-                    format!("{offered}.bin")
+                    let image = matches!(stem, Stem::Image) && mime.is_some();
+                    format!("{}.{own}", if image { "image" } else { "file" })
                 } else {
-                    offered.clone()
+                    expected(offered, own, &kept)
                 };
                 assert_eq!(saved, expected, "{offered:?}");
-                // AT-19, of the answer itself.
-                assert!(!interpreted(&saved), "{saved:?}");
-                assert_ne!(saved, "");
-                if let Some(extension) = extension {
-                    assert!(
-                        saved
-                            .to_ascii_lowercase()
-                            .ends_with(&format!(".{extension}"))
-                    );
+                if saved == *offered {
+                    stayed += 1;
+                } else {
+                    added += 1;
                 }
+                // Of the answer itself.
+                let extension = saved.rsplit('.').next().unwrap_or_default();
+                assert!(kept.contains(&extension.to_ascii_lowercase().as_str()));
+                assert!(!interpreted(&saved), "{saved:?}");
             }
         }
     }
-    assert!(appended_bin > 0);
+    assert!(stayed > 500 && added > 1000, "{stayed} {added}");
 }
 
-/// AT-18 and AT-19: the design's cases, one each.
+/// AT-35: what is left out stays with no type, a known or an unknown one, and
+/// no list holds it. No extension stands on two lists.
 #[test]
-fn at19_the_designs_cases() {
-    let unknown = Sniffed {
-        stem: Stem::File,
-        mime: None,
-    };
-    for name in [
-        "invoice.lnk",
-        "invoice.url",
-        "x.library-ms",
-        "x.searchConnector-ms",
-        "x.scf",
-        "x.desktop",
-    ] {
-        assert_eq!(saved_name(unknown, name), format!("{name}.bin"));
+fn at35_what_runs_or_fetches_is_on_no_list() {
+    let mut all: Vec<&str> = KNOWN
+        .iter()
+        .flat_map(|(_, list)| list.split_whitespace())
+        .chain(FURTHER.split_whitespace())
+        .collect();
+    for left_out in LEFT_OUT.split_whitespace() {
+        assert!(!all.contains(&left_out), "{left_out}");
+        let offered = format!("invoice.{left_out}");
+        for (mime, own, _) in types() {
+            let sniffed = Sniffed {
+                stem: Stem::File,
+                mime,
+            };
+            assert_eq!(saved_name(sniffed, &offered), format!("{offered}.{own}"));
+        }
     }
-    // Windows drops the dots and spaces a name ends in.
-    assert_eq!(saved_name(unknown, "invoice.lnk. "), "invoice.lnk. .bin");
-    // Any other name of a type without an entry is offered as it is.
-    assert_eq!(saved_name(unknown, "setup.exe"), "setup.exe");
-    assert_eq!(saved_name(unknown, "report.docx"), "report.docx");
-    // A type on the allow-list gives its own extension, whatever was
-    // offered.
-    let jpeg = Sniffed {
-        stem: Stem::Image,
-        mime: Some(MimeKey::Jpeg),
-    };
-    assert_eq!(saved_name(jpeg, "photo.jpg"), "photo.jpg");
-    assert_eq!(saved_name(jpeg, "photo.JPG"), "photo.JPG");
-    assert_eq!(saved_name(jpeg, "photo.png"), "photo.png.jpg");
-    assert_eq!(saved_name(jpeg, "invoice.lnk"), "invoice.lnk.jpg");
-    assert_eq!(saved_name(jpeg, ""), "image.jpg");
-    assert_eq!(saved_name(unknown, ""), "file.bin");
+    let count = all.len();
+    all.sort_unstable();
+    all.dedup();
+    assert_eq!(all.len(), count);
+}
+
+/// AT-38: a name too long for a file system is cut before its extension.
+#[test]
+fn at38_a_long_name_keeps_its_extension() {
+    let long = "a".repeat(400);
+    for (mime, _, kept) in types() {
+        let sniffed = Sniffed {
+            stem: Stem::File,
+            mime,
+        };
+        for extension in kept {
+            let offered = format!("{long}.{extension}");
+            let saved = saved_name(sniffed, &offered);
+            assert!(saved.len() <= 255, "{}", saved.len());
+            assert!(saved.ends_with(&format!("a.{extension}")), "{saved}");
+        }
+    }
+}
+
+/// D300's cases, one each.
+#[test]
+fn at36_the_designs_cases() {
+    let of = |stem, mime| move |offered: &str| saved_name(Sniffed { stem, mime }, offered);
+    let unknown = of(Stem::File, None);
+    let jpeg = of(Stem::Image, Some(MimeKey::Jpeg));
+    let zip = of(Stem::File, Some(MimeKey::Zip));
+    let text = of(Stem::File, Some(MimeKey::Text));
+    for (saved, expected) in [
+        (jpeg("photo.jpeg"), "photo.jpeg"),
+        (jpeg("photo.JPG"), "photo.JPG"),
+        (jpeg("photo.png"), "photo.png.jpg"),
+        (jpeg("invoice.lnk"), "invoice.lnk.jpg"),
+        (jpeg(""), "image.jpg"),
+        (zip("report.docx"), "report.docx"),
+        (zip("photo.jpg"), "photo.jpg.zip"),
+        (text("notes.md"), "notes.md"),
+        (text("page.html"), "page.html.txt"),
+        (text("film.ts"), "film.ts.txt"),
+        (text(".tmux.conf"), ".tmux.conf.txt"),
+        (unknown("setup.exe"), "setup.exe.bin"),
+        (unknown("photo.jpg.scr"), "photo.jpg.scr.bin"),
+        (unknown(".bashrc"), ".bashrc.bin"),
+        (unknown("invoice.lnk. "), "invoice.lnk. .bin"),
+        (unknown("report.docx"), "report.docx"),
+        (unknown("film.mkv"), "film.mkv"),
+        (unknown(""), "file.bin"),
+        // AT-39: what Windows refuses in a name.
+        (text("a<b>c\"d|e?f*g.txt"), "a_b_c_d_e_f_g.txt"),
+    ] {
+        assert_eq!(saved, expected);
+    }
 }

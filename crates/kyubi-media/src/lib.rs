@@ -57,6 +57,11 @@ mod window_place;
 #[cfg(kani)]
 #[path = "../../kyubi-ui/src/device_px.rs"]
 mod device_px;
+// Where `kyubi-ui`'s media viewer draws its image (D301), for the same
+// reason.
+#[cfg(kani)]
+#[path = "../../kyubi-ui/src/workspace/view_place.rs"]
+mod view_place;
 
 use vstd::prelude::*;
 
