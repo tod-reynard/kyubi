@@ -11518,14 +11518,15 @@ with a `Close` for every `Open`, void elements such as `br` included: a
 take, and inside a dropped element it leaves the rest of the message
 dropped; that GPUI draws the model faithfully; that the integer
 linearization table for contrast is correct, which a test compares with
-WCAG's formula in floating point; that the composer's Markdown output
-stays within the same allowlist, unless the composer passes it through
-`sanitize` too (proposed); that blocks and inlines nest as HTML's
-content model says, since the renderer draws any nesting; white space,
-which is kept as the parser gives it (HS-8 only reads whether a text is
-all of it); that the shell masks everything inside a spoiler node and
-falls back to `body` exactly when `is_empty` says so
-(`workspace/rich_rows.rs`, `prepare`).
+WCAG's formula in floating point; that the shell writes the composer's
+`formatted_body` as the kept tokens say, though it passes the message
+through `sanitize` and writes from nothing else
+([D180](architecture.md#decision-records), `kyubi_matrix::markdown`,
+tested); that blocks and inlines nest as HTML's content model says,
+since the renderer draws any nesting; white space, which is kept as the
+parser gives it (HS-8 only reads whether a text is all of it); that the
+shell masks everything inside a spoiler node and falls back to `body`
+exactly when `is_empty` says so (`workspace/rich_rows.rs`, `prepare`).
 
 **Effort.** 300 to 500 exec lines; 900 to 2,000 proof lines; 2 to 3
 weeks.

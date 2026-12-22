@@ -62,7 +62,7 @@ found is answered under I or V, which would have come before it.
 | Family | Generates | Judges by | Entries | Exists |
 |---|---|---|---|---|
 | W. Workspace walk | random sequences of actions, keys, pointer moves and window resizes over a fixture workspace, with background events (records, list reorders, an account removed) between any two steps, a draw and a key dispatch among them, and any fallible dependency or OS call failing at any call | the frame drawn equals the frame a forced full redraw draws; what is drawn agrees with each panel's `Snapshot`; every state kept per panel names a live panel; the focused element is drawn and takes keys; a key or press acts on the entry last drawn selected, and on nothing that is not drawn; what the UI claims (snapshot, settings, status line) is what is running; state tied to a selection refers to what is selected; save then restore gives the same workspace; no region draws a frame with nothing drawn in it | 29: B3, B5, B8, B9, B10, B12, B13, B14, B15, B38, B60, B62, B66, B67, B68, B69, B70, B72, B73, B75, B76, B77, B78, B79, B84, B87, B100, B125, B128 | yes, since 2026-12-19: `kyubi-ui`'s `workspace/walk_tests.rs`, layer 5 of [testing-and-automation.md](testing-and-automation.md#5-property-and-model-based-tests), in every `kyubi-ui` run; `TODO.md`, "A random walk of the workspace", names the steps and rules it does not yet take |
-| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 25: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
+| I. Independent tests | random inputs to a verified component, made as its callers make them and through the real library where one is involved (ruma's encoders, GPUI's keymap, matrix-sdk-ui's timeline), written by neither Verus role (D77) | an oracle written from the design, not from the spec: no byte of a planted identifier survives redaction; the library's own answer agrees with the component's; the design's sentences hold after every step | 28: B18, B19, B20, B27, B28, B29, B30, B31, B32, B33, B34, B35, B36, B37, B42, B43, B46, B47, B50, B57, B61, B63, B64, B96, B97, B150, B151, B152 | in part: `conflict_tests` for the keymap's conflict findings since 2026-12-19, and `announce_tests.rs` with hand-built diffs; the rest are planned per component in [verification.md](verification.md#property-tests-in-the-shell) and `TODO.md` |
 | N. Faulty network | random faults on each account's connection at the harness relay (cuts, stalls, resets, redirects, bodies cut short, 5xx) for random spans, while the accounts send messages | once the faults stop, every account syncs again within its bound, and every message sent meanwhile goes out once; the state shown names the fault's class | 3: B2, B4, B39 | in part: `Relay::cut` on a fixed schedule since B2's fix; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | P. Randomised peers | end-to-end scenarios whose peer actions (key rotations, new devices, messages, requests) come in a random order, the seed logged | everything a peer sends kyubi is shown | 2: B1, B91 | no; `TODO.md`, "Random faults and peer orders in end-to-end runs" |
 | C. Interleavings | every schedule of the threads or tasks that share a structure, through loom or shuttle | the result of the same operations run one after another | 4: B7, B51, B130, B141 | no; `TODO.md`, "Interleavings of the shell's shared structures" |
@@ -2783,6 +2783,51 @@ found is answered under I or V, which would have come before it.
   `workspace::zoom_tests::each_profile_keeps_its_own_zoom`.
 - **Fixed by**: the merge that would have brought it.
 
+### B130. 2026-12-22, somebody can stay "typing" after the timeline closed or the sync stopped
+
+- **Found by**: the shell-reviewer's review of the change that brings
+  the line in (D90, D186), before it landed.
+- **Where**: `kyubi-matrix::account::actor`'s forwarding task and
+  `kyubi-ui::accounts`, unverified shell.
+- **What goes wrong**: the forwarding task reads each typist's name from
+  the store before it sends the list. A list sent after the actor's
+  empty one for a closed timeline, or after the account went offline,
+  was drawn until the homeserver's next list, which may never come. A
+  room the account was removed from kept its last list likewise.
+- **Since**: the same change (D186).
+- **Would have caught it first**: every order of the events an account
+  sends for one room, with the end of the timeline and of the sync
+  placed between any two, judged by "nothing of an ended timeline is
+  drawn" ([C](#checks-the-entries-call-for)). It does not exist.
+- **Regression test**: `typing::tests::a_list_after_the_end_is_not_sent`
+  and `readers::nobody_types_in_a_room_the_account_left` in
+  `kyubi-matrix`, and the last step of
+  `view_tests::readers::the_typing_line_moves_nothing_and_ends_with_the_sync`.
+- **Fixed by**: this entry's commit: a lock orders the end after the
+  last list, the model drops a list while the account does not sync, and
+  leaving the room empties the line.
+
+### B131. 2026-12-22, naming readers can repeat without end in a very large, busy room
+
+- **Found by**: the same review.
+- **Where**: `kyubi-matrix::account::readers`, unverified shell.
+- **What goes wrong**: the forwarding task took the room's sync updates
+  from a channel of eight between its other work. With thousands of
+  known readers one pass over their profiles outlasts eight updates; the
+  loss was answered by reading every profile again, which loses the next
+  ones. Rows and typing would lag behind it. Read in the source, not
+  measured.
+- **Since**: the same change (D185).
+- **Would have caught it first**: a room of thousands of members under a
+  steady stream of syncs, judged by the store reads for each update. It
+  does not exist.
+- **Regression test**: none for the load. The paths are covered by
+  `readers::a_reader_the_sync_left_out_is_named_by_the_member_list` and
+  `readers::a_reader_stands_at_the_last_message_they_read`.
+- **Fixed by**: this entry's commit: a task of its own takes the updates
+  and passes on only those that name a member, the forwarder answers all
+  that wait in one pass, and readers no row has any more are forgotten.
+
 ### B140. 2026-12-22, a small PNG can take all memory
 
 - **Found by**: the `shell-reviewer`, reading the image previews before
@@ -2852,47 +2897,66 @@ found is answered under I or V, which would have come before it.
   `kyubi-matrix`'s `previews::a_large_thumbnail_comes_first_on_a_click`.
 - **Fixed by**: the spec frozen in `ba97ed87` and its proof.
 
-### B130. 2026-12-22, somebody can stay "typing" after the timeline closed or the sync stopped
+### B150. 2026-12-21, a spoiler that ends in an address is sent unhidden
 
-- **Found by**: the shell-reviewer's review of the change that brings
-  the line in (D90, D186), before it landed.
-- **Where**: `kyubi-matrix::account::actor`'s forwarding task and
-  `kyubi-ui::accounts`, unverified shell.
-- **What goes wrong**: the forwarding task reads each typist's name from
-  the store before it sends the list. A list sent after the actor's
-  empty one for a closed timeline, or after the account went offline,
-  was drawn until the homeserver's next list, which may never come. A
-  room the account was removed from kept its last list likewise.
-- **Since**: the same change (D186).
-- **Would have caught it first**: every order of the events an account
-  sends for one room, with the end of the timeline and of the sync
-  placed between any two, judged by "nothing of an ended timeline is
-  drawn" ([C](#checks-the-entries-call-for)). It does not exist.
-- **Regression test**: `typing::tests::a_list_after_the_end_is_not_sent`
-  and `readers::nobody_types_in_a_room_the_account_left` in
-  `kyubi-matrix`, and the last step of
-  `view_tests::readers::the_typing_line_moves_nothing_and_ends_with_the_sync`.
-- **Fixed by**: this entry's commit: a lock orders the end after the
-  last list, the model drops a list while the account does not sync, and
-  leaving the room empties the line.
+- **Found by**: the `shell-reviewer` (D90), reviewing the composer's
+  Markdown (D180) before it landed.
+- **Where**: `kyubi_matrix::markdown`, unverified shell, over `comrak`
+  1.4.0's bare links.
+- **What goes wrong**: the parser takes the closing bars of
+  `||https://example.org/x||` into the address, so the stretch is a link
+  and no spoiler: the message goes out as typed, and a second spoiler on
+  the line has its inside and outside exchanged. The composer coloured
+  it as a link, which was the only warning.
+- **Since**: the first commit of D180 on its branch; never on master.
+- **Would have caught it first**: a word between two bars, with random
+  neighbours that include addresses, judged by the rule that it is never
+  in `body` (family [I](#checks-the-entries-call-for)). The property
+  tests of the first version judged the `body` only against the spoilers
+  the parser had found, so they could not see one it missed. It exists
+  now: `markdown::tests::a_word_between_bars_is_hidden`.
+- **Regression test**:
+  `markdown::tests::a_spoiler_may_end_in_an_address` and the end-to-end
+  `send_as` test's message.
+- **Fixed by**: this entry's commit: the draft is parsed with a mark
+  before the bars in an address, at the places the parser's tree gives.
 
-### B131. 2026-12-22, naming readers can repeat without end in a very large, busy room
+### B151. 2026-12-21, a type in angle brackets loses them in a sent message
 
-- **Found by**: the same review.
-- **Where**: `kyubi-matrix::account::readers`, unverified shell.
-- **What goes wrong**: the forwarding task took the room's sync updates
-  from a channel of eight between its other work. With thousands of
-  known readers one pass over their profiles outlasts eight updates; the
-  loss was answered by reading every profile again, which loses the next
-  ones. Rows and typing would lag behind it. Read in the source, not
-  measured.
-- **Since**: the same change (D185).
-- **Would have caught it first**: a room of thousands of members under a
-  steady stream of syncs, judged by the store reads for each update. It
-  does not exist.
-- **Regression test**: none for the load. The paths are covered by
-  `readers::a_reader_the_sync_left_out_is_named_by_the_member_list` and
-  `readers::a_reader_stands_at_the_last_message_they_read`.
-- **Fixed by**: this entry's commit: a task of its own takes the updates
-  and passes on only those that name a member, the forwarder answers all
-  that wait in one pass, and readers no row has any more are forgotten.
+- **Found by**: the `shell-reviewer` (D90), in the same review as B150.
+- **Where**: `kyubi_matrix::markdown`, unverified shell.
+- **What goes wrong**: `Option<io::Error>` holds what CommonMark reads
+  as an address of the scheme `io`. The sanitizer drops the target, and
+  the shell wrote the text without its brackets: `Optionio::Error`.
+- **Since**: as B150.
+- **Would have caught it first**: the characters of the
+  `formatted_body`'s text compared with the draft's, over drafts that
+  hold code as people paste it (family
+  [I](#checks-the-entries-call-for)). The property test compared whole
+  words only, and no draft of its held a scheme in angle brackets. It
+  now draws them, but still compares words.
+- **Regression test**:
+  `markdown::tests::a_path_in_angle_brackets_is_text`.
+- **Fixed by**: this entry's commit.
+
+### B152. 2026-12-21, a draft's own line rules and colours disagree with what is sent
+
+- **Found by**: the `shell-reviewer` (D90), in the same review as B150.
+- **Where**: `kyubi_matrix::markdown`, unverified shell.
+- **What goes wrong**: four small ones. A draft past the size or span
+  limit goes out as typed while the composer colours it. The shell's own
+  search for quotations and code fences disagreed with the parser inside
+  list items and typed HTML, and put a blank line into code. Blocks
+  nested deeper than the sanitizer keeps run together. A `[1]: address`
+  line defined a link, which D180 rules out.
+- **Since**: as B150.
+- **Would have caught it first**: the colours and the message of one
+  random draft, long ones included, compared with each other (two
+  outputs that must agree, family [I](#checks-the-entries-call-for)); it
+  exists for the limits only, as an example test.
+- **Regression test**: in `markdown::tests`,
+  `a_draft_sent_as_typed_has_no_colours`,
+  `code_in_a_list_keeps_its_lines`, `text_nested_too_deep_stays_apart`
+  and `nothing_defines_a_link_by_reference`.
+- **Fixed by**: this entry's commit: the places come from the parser's
+  tree, and the colours ask whether the message goes out formatted.

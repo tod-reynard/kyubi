@@ -66,6 +66,9 @@ gpui-component = "=1.0.0"
 gpui-base = "=1.0.0"
 # The HTML parser behind the rich-text sanitizer (EX-3, EX-5), in kyubi-ui only.
 html5ever = "0.39.0"
+# The Markdown parser of the composer's drafts (D180, EX-3, EX-5), in
+# kyubi-matrix only. No defaults: they are its command line and syntect.
+comrak = { version = "1.4.0", default-features = false }
 # Syntax highlighting of code blocks in messages (D136), in kyubi-ui only:
 # syntect with pure-Rust regexes and bat's syntax collection, the pair
 # gpui-component's optional `syntect` feature names.

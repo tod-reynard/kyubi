@@ -65,6 +65,7 @@ mod announcer;
 mod attachment_review;
 mod avatars;
 mod chrome;
+mod composer_marks;
 mod context_menu;
 #[cfg(test)]
 mod context_menu_tests;
@@ -337,6 +338,9 @@ pub struct Workspace {
     window_units: (u32, u32),
     /// Each timeline panel's composer, by `PanelId`.
     composers: HashMap<u64, Entity<TextareaState>>,
+    /// What each composer's Markdown colours were made from
+    /// (`composer_marks.rs`).
+    composer_marks: composer_marks::ComposerMarks,
     /// Each timeline panel's selection, reply target and pending
     /// confirmation, by `PanelId`.
     timeline_ui: HashMap<u64, TimelineUi>,
@@ -506,6 +510,7 @@ impl Workspace {
             previews: previews::PreviewsUi::new(cx),
             window_units: window_units(window),
             composers: HashMap::new(),
+            composer_marks: composer_marks::ComposerMarks::default(),
             timeline_ui: HashMap::new(),
             lists: timeline_list::TimelineLists::default(),
             threads: threads::ThreadsUi::default(),
@@ -1574,7 +1579,7 @@ impl Workspace {
         for panel in panels {
             match self.panel_kind(panel) {
                 PanelKind::Timeline(..) if !self.composers.contains_key(&panel.raw()) => {
-                    let state = cx.new(|cx| TextareaState::new(window, cx));
+                    let state = cx.new(|cx| composer_marks::new_composer(window, cx));
                     self.composers.insert(panel.raw(), state);
                 }
                 PanelKind::Settings(account) if !self.editors.contains_key(&panel.raw()) => {
@@ -3016,6 +3021,7 @@ impl Render for Workspace {
         self.reconcile_new_tabs(window, cx);
         self.reconcile_lists(cx);
         self.reconcile_threads(window, cx);
+        self.colour_composers(cx);
         self.reconcile_focused();
         self.reconcile_members(window, cx);
         self.reconcile_verification();

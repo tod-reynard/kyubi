@@ -27,15 +27,29 @@
 use kyubi_core::send::{
     ConfirmRead, ConfirmSend, Refusal, SendAnswer, SendContext, SendFacts, SendPermit, SendSession,
 };
+use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
 use matrix_sdk::{Client, RoomState};
 
 use super::actor::SendError;
 use super::room_settings::{self, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
+use crate::markdown::{self, Outgoing};
 use crate::storage::AcctId;
 
 /// The setting that asks for a confirmation before a send.
 pub const CONFIRM_SEND: &str = "composer.confirm_send";
+
+/// The setting that has a room's messages read as Markdown (D180).
+pub const MARKDOWN: &str = "composer.markdown";
+
+impl From<Outgoing> for RoomMessageEventContentWithoutRelation {
+    fn from(message: Outgoing) -> Self {
+        match message.html {
+            Some(html) => Self::text_html(message.body, html),
+            None => Self::text_plain(message.body),
+        }
+    }
+}
 
 /// Who a send command is sent as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,6 +195,46 @@ impl SendChecks {
     /// binds it (SA-4); the send functions look again before they send.
     pub(crate) fn own(&self, permit: &SendPermit) -> bool {
         permit.account().raw() == core_acct(self.acct).raw()
+    }
+
+    /// What the message `text` is sent to `room` as: read as Markdown when
+    /// the room's `composer.markdown` is on, and as typed when it is off
+    /// (D180). An actor started without a settings route takes the
+    /// registered default, on.
+    ///
+    /// # Errors
+    ///
+    /// [`SendError::MarkdownUnread`] when the setting cannot be read for the
+    /// room, so that nothing goes out in a form the user did not choose, and
+    /// [`SendError::SpoilerTooLong`] as [`markdown::render`] says.
+    pub async fn outgoing(
+        &self,
+        client: &Client,
+        keys: &Keys,
+        room: RoomKey,
+        text: &str,
+    ) -> Result<Outgoing, SendError> {
+        let on = match &self.lookups {
+            None => true,
+            Some(lookups) => {
+                let sdk_room = keys
+                    .room_id(room)
+                    .and_then(|id| client.get_room(&id))
+                    .ok_or(SendError::MarkdownUnread)?;
+                let inputs = room_settings::read_inputs(client, &sdk_room).await;
+                lookups
+                    .ask(&self.acct.to_string(), &inputs, &[MARKDOWN.to_owned()])
+                    .await
+                    .and_then(|values| values.into_iter().next().flatten())
+                    .and_then(|value| value.as_bool())
+                    .ok_or(SendError::MarkdownUnread)?
+            }
+        };
+        if on {
+            Ok(markdown::render(text)?)
+        } else {
+            Ok(Outgoing::plain(text))
+        }
     }
 
     /// What reading `composer.confirm_send` for `room` gave: its value,
