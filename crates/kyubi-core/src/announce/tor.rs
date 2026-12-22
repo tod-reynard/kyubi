@@ -143,11 +143,53 @@ impl TorWatch {
                 || state is Unsupported || state is SoftLoggedOut || state is SignedOut
                 || state is Stopped) ==> !r.lost && !r.watch@,
     {
-        // A stub (D71): the verus-prover writes the body. It never hears a
-        // loss, which AN-11 refuses for a connected account that waits.
-        let _ = policy;
-        let _ = state;
-        TorStepped { watch: TorWatch { connected: self.connected }, lost: false }
+        let (connected, lost) = match (policy, state) {
+            (NetworkPolicy::Tor, AccountState::Syncing) => (true, false),
+            (NetworkPolicy::Tor, AccountState::Offline | AccountState::Error) => (
+                self.connected,
+                false,
+            ),
+            (NetworkPolicy::Tor, AccountState::WaitingForTor) => (false, self.connected),
+            _ => (false, false),
+        };
+        TorStepped { watch: TorWatch { connected }, lost }
+    }
+}
+
+/// An account that counts as connected after `n` states is under the `tor`
+/// policy, synced at one of them, and published nothing but `Syncing`,
+/// `Offline` and `Error` since. The other direction is a lemma of its own:
+/// one lemma for both exceeds the resource limit, since the state on which
+/// one quantifier fails is a trigger of the other.
+proof fn lemma_connected_has_synced(policy: NetworkPolicy, states: Seq<AccountState>, n: nat)
+    requires
+        n <= states.len(),
+    ensures
+        spec_tor_run(policy, states, n) ==> policy is Tor && (exists|j: int|
+            0 <= j < n && (#[trigger] states[j]) is Syncing && forall|k: int|
+                j < k < n ==> (#[trigger] states[k]) is Syncing || states[k] is Offline
+                    || states[k] is Error),
+    decreases n,
+{
+    if n > 0 {
+        lemma_connected_has_synced(policy, states, (n - 1) as nat);
+    }
+}
+
+/// The other way round: a `tor` account that synced, and published nothing
+/// but `Syncing`, `Offline` and `Error` since, counts as connected.
+proof fn lemma_synced_is_connected(policy: NetworkPolicy, states: Seq<AccountState>, n: nat)
+    requires
+        n <= states.len(),
+    ensures
+        policy is Tor && (exists|j: int|
+            0 <= j < n && (#[trigger] states[j]) is Syncing && forall|k: int|
+                j < k < n ==> (#[trigger] states[k]) is Syncing || states[k] is Offline
+                    || states[k] is Error) ==> spec_tor_run(policy, states, n),
+    decreases n,
+{
+    if n > 0 {
+        lemma_synced_is_connected(policy, states, (n - 1) as nat);
     }
 }
 
@@ -169,6 +211,8 @@ pub proof fn lemma_an11_a_loss_by_its_history(
                 j < k < i ==> (#[trigger] states[k]) is Syncing || states[k] is Offline
                     || states[k] is Error),
 {
+    lemma_connected_has_synced(policy, states, i as nat);
+    lemma_synced_is_connected(policy, states, i as nat);
 }
 
 /// AN-11. Once for an outage: between two losses of one account it synced.
@@ -185,6 +229,9 @@ pub proof fn lemma_an11_once_an_outage(
     ensures
         exists|k: int| i < k < j && (#[trigger] states[k]) is Syncing,
 {
+    // The `Syncing` before `j` cannot lie at or before `i`: `states[i]`, a
+    // `WaitingForTor`, would stand between them.
+    lemma_an11_a_loss_by_its_history(policy, states, j);
 }
 
 /// AN-11, in values: the runs a `tor` account's actor publishes, and what is
@@ -253,6 +300,9 @@ pub proof fn lemma_an11_cases()
             &&& !spec_tor_lost_at(NetworkPolicy::Direct, seq![syncing, waiting], 1)
         }),
 {
+    // The longest run is five states, the last of them told to a watch that
+    // took four.
+    reveal_with_fuel(spec_tor_run, 5);
 }
 
 /// AN-11, in values: an account that synced and was then paused, stopped,

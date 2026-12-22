@@ -44497,6 +44497,234 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 
 - **Notes**: a pin sends its list again, as before the freeze.
 
+### 2026-12-22, Announcements (a lost Tor connection), not verified
+
+- **Component and properties**:
+  [34. Announcements](verification.md#34-announcements), in
+  `kyubi-core::announce`, the new submodule `announce::tor`. AN-11 (when
+  a state an account publishes is a lost Tor connection) specified and
+  frozen, not proved. This is the half the entry "Announcements (failed
+  sends), not verified" of 2026-12-14 stopped on. The change is
+  additive: `TorWatch`, `TorStepped`, five specification functions and
+  four lemmas are new, and AN-1 to AN-10 are as they were.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
+  subagent (Claude Code harness). The agent definition names Opus 5.5 at
+  `high`; the session is not shown its effort setting. No switch of
+  model; no subagent was started. The task gave the readings to specify;
+  one was changed (Spec review).
+
+- **Size**: `announce/tor.rs`, 280 lines, 186 without blank and comment
+  lines: five specification functions, four lemmas with empty bodies,
+  two exec functions, one of them a stub. And two `Debug` impls in
+  `fmt.rs`.
+
+- **Effort**: one session. Runs on CI, each on a draft commit of this
+  code: on `a5b0d71d`, `check-verus` 51119310764, well formed, 5,517
+  verified and 4 errors, its erasure build stopped by `dead_code` (the
+  first stub did not read the watch's private field), clippy by the same
+  (`check` 51119310770) and `just lint` by verusfmt's layout of a few
+  cases. The stub now copies the field and the layout is the tool's. On
+  `01624252`, whose `kyubi-core` is the frozen commit's, `check`
+  51120674960 passed, and `check-verus` 51120675068 gave 5,517 verified
+  and 4 errors, the ones a stub leaves (Left unverified), with the
+  erasure build passing. No run failed on a type, a mode, a trigger or a
+  parse.
+
+- **Exec bugs a failed proof exposed**: none. No body is written.
+
+- **Second statements**: AN-11 is defined by `spec_tor_connected` and
+  `spec_tor_lost`, which the first two clauses of `step`'s contract
+  name. Stated again: in that contract, five clauses by policy and
+  state, which fix both answers for every input;
+  `lemma_an11_a_loss_by_its_history`, over whole runs, by the states
+  published and not by what the watch keeps;
+  `lemma_an11_once_an_outage`, relational; `lemma_an11_cases`, nineteen
+  answers in values; and `lemma_an11_an_ended_run_loses_nothing`, four
+  answers for each of the six states in which nothing runs.
+
+- **Mutants**: planned for the independent mutation pass (D84); none run
+  but the stub. Misreadings, applied to the specification functions and
+  the body together: (1) only a change straight from `Syncing` is a loss
+  (`Offline` and `Error` end the connection): the clause on the two, the
+  history lemma, and the second to fourth cases; (2) `Offline` counts as
+  connected without a sync before it: the same clause, and the case
+  `Starting, Offline, WaitingForTor`; (3) `WaitingForTor` does not end
+  the connection, so an outage is heard at each telling: the clause on
+  it, `lemma_an11_once_an_outage`, and the case of a state told twice;
+  (4) `Starting` keeps the connection: the last clause, and the case
+  `Syncing, Starting, WaitingForTor`; (5) a pause, or a stop, a lock, a
+  sign-out or an unsupported server, keeps it: the last clause and
+  `lemma_an11_an_ended_run_loses_nothing`; (6) a `tor-external` account
+  loses its connection on `Offline`: the first literal clause and its
+  case; (7) every policy may wait for Tor (the policy is not read): the
+  same clause and the last cases; (8) every first `WaitingForTor` is a
+  loss, a restored account's among them: the clause on it, and the cases
+  of a run that never synced; (9) `Offline` itself is the loss: the
+  clause on it, and the case of a network error alone; (10) the return
+  is heard (`Syncing` or `Starting` after an outage): the clauses on the
+  two and the cases of a return. Slips, the body alone: (11) `lost`
+  always false, the stub; (12) `lost` read from the watch after the step
+  and not before it; (13) `Error` left out beside `Offline`; (14)
+  `Stopped` put with `Offline`; (15) the watch returned unchanged for a
+  policy other than `tor`; (16) `Syncing` keeping the watch as it was.
+
+- **Second check**: none yet. The row "Announcements" of
+  verification.md's *Property tests in the shell* says so, and the test
+  is an open point of [TODO.md](../TODO.md)'s "Which timeline rows are
+  newly failed sends", for neither Verus role (D77).
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: checked by the specifier against ui-and-keyboard.md's
+  announcement policy, Q315, privacy-and-security.md's *Restart*, the
+  States diagram of accounts-and-crypto.md and every edge of
+  `account_state` (AS-1 to AS-16), and `kyubi-matrix`'s `StateCell`,
+  which sends every step's state in order, unchanged ones too. The edges
+  changed one reading of the task: it had `Starting` keep the
+  connection, and here `Starting` ends it. No edge leads from `Syncing`,
+  `Offline` or `Error` to `Starting`, so within one actor the two agree;
+  they differ only for a new actor whose predecessor told no end, whose
+  account waits before it synced and has to be silent. One was added:
+  only an account under `tor` counts as connected, so a sync over
+  another route is no Tor connection. The call is planned, not written
+  (`kyubi-ui`'s `workspace/announcer.rs`); what it has to do is under
+  section 34's *Not proved*. Not audited yet: the verus-auditor's audit
+  (D89) comes before the proof. Component 34 is not on the high-stakes
+  list. Not reviewed by a person; the readings stand under Q315 for the
+  owner to change.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the verus-prover's: the body of `step` and the
+  proofs of `lemma_an11_a_loss_by_its_history`,
+  `lemma_an11_once_an_outage` and `lemma_an11_cases`, which are the four
+  errors. `unconnected`, whose one possible body is written, and
+  `lemma_an11_an_ended_run_loses_nothing` verify as they stand. The
+  shell's part and a source for a bridge that goes down at run time are
+  open in [TODO.md](../TODO.md).
+
+- **Notes**: for the prover. `lemma_an11_once_an_outage` follows from
+  the history lemma: the `Syncing` it gives for `j` cannot lie before
+  `i`, since `states[i]` would be between them. The history lemma is an
+  induction over `spec_tor_run`. The cases need its fuel raised to 5.
+
+### 2026-12-22, Announcements (a lost Tor connection), verified
+
+- **Component and properties**:
+  [34. Announcements](verification.md#34-announcements), in
+  `kyubi-core::announce`, the submodule `announce::tor`. This entry
+  continues
+  ["Announcements (a lost Tor connection), not verified"](#2026-12-22-announcements-a-lost-tor-connection-not-verified)
+  of the same day. Proved, on the spec frozen in `956f2865` and without
+  changing it: AN-11, the body of `TorWatch::step` and the three lemmas
+  `lemma_an11_a_loss_by_its_history`, `lemma_an11_once_an_outage` and
+  `lemma_an11_cases`. Not proved: none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specifier: `claude-opus-5-6`, as in that entry. The audit (D89):
+    `claude-fable-5-2`.
+  - Prover: `claude-opus-5-6`, as the verus-prover, a subagent (Claude
+    Code harness, cloud container), at a reasoning-effort setting of 8.
+    The agent definition names Opus 5.5 at `high`. No switch of model;
+    no subagent was started; no escalation to the specifier.
+
+- **Size**: by `git diff --numstat` against the frozen spec, 55 lines
+  added and 5 removed in `announce/tor.rs`, which has 225 lines without
+  blank and comment lines where it had 186. Exec: the body of `step`,
+  one `match` of nine lines. Proof: two private lemmas,
+  `lemma_connected_has_synced` and `lemma_synced_is_connected`, each an
+  induction over `spec_tor_run` with one recursive call, and four lines
+  of hints in the three frozen lemmas.
+
+- **Effort**: one session, about 18:15 to 18:57 UTC, on CI only. Every
+  run was at the default resource limit. Runs:
+  - `check-verus` 51133781065, on `ef93ec03`: 5,546 verified, 1 error.
+    `step`, `lemma_an11_once_an_outage`, `lemma_an11_cases` (with the
+    fuel the specifier named, 5) and `lemma_an11_a_loss_by_its_history`
+    passed. The error was the resource limit in the private lemma under
+    the last, one induction that stated both directions as `<==>`.
+  - `check-verus` 51135095055, on `3fb09f68`: refused before any proof.
+    `choose|j| synced_since(states, j, (n - 1) as nat)` has no trigger,
+    since a trigger may not hold arithmetic.
+  - `check-verus` 51137745219, on `425710c8`: 5,547 verified, 1 error.
+    With a private predicate and a witness for each direction the two
+    private lemmas passed, and `lemma_an11_a_loss_by_its_history` itself
+    met the resource limit.
+  - `on-ci.yml` 51138988565, focus on `announce::tor`, with five forms
+    of the last lemma beside it as a patch in the command: 18 verified,
+    4 errors, the committed form's among them. Two forms passed, both
+    with a lemma of its own for each direction. 51139690243 sent the
+    same text again by a slip of the script, with the same result, and
+    51140267642 printed no result, another slip.
+  - `on-ci.yml` 51140751268, the same with five forms and the units each
+    took: all five passed, and only the committed form failed. The
+    smallest was taken.
+  - `check-verus` 51141349409, on `b49ae7b6`, the final text: the gate,
+    `cargo verus verify -p kyubi-core --fwd-verus-args-to roots --check-toolchain -- --no-cheating`:
+    5,548 verified, 0 errors, and the erasure build passed. `check`
+    51141349526 passed. `scripts/verus-api-check.py`, run in the
+    container: 491 files, 0 findings.
+
+  By run 51140751268 the costliest new function took 0.26 million units
+  of the 30 million allowed.
+
+- **Exec bugs a failed proof exposed**: none. The body verified on its
+  first run; the failed runs met a resource limit or a trigger, in
+  lemmas.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84). The plan stands as
+  the specifier wrote it.
+
+- **Second check**: `kyubi-ui`'s `announce_runs_tests.rs`, by an agent
+  of neither Verus role. With this body its seven tests of AN-11 pass,
+  every run of up to four states under every policy among them, and so
+  do the three view tests `announcements`, run in the container.
+
+- **Human help**: none. The specifier's notes named the fuel of the
+  cases and the argument of `lemma_an11_once_an_outage`.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: no statement of the frozen spec changed; `git diff`
+  against it removes only the stub's lines. Audited before the proof on
+  2026-12-22 by the `verus-auditor` (D89), with no finding against it.
+  The prover found no statement false and no slip or misreading that the
+  spec lets through. Not reviewed by a person; the readings stand under
+  Q315.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the shell's part, listed under section 34's
+  *Not proved*, and a source for a bridge that goes down at run time,
+  open in [TODO.md](../TODO.md).
+
+- **Notes**: a rule of the form "some place `j`, and every place `k`
+  after it" triggers on `states[j]` and on `states[k]`, which are the
+  same pattern. Where the solver holds the denial of such an `exists`,
+  each `j` gives a `k` that fails, which is a new `j`. Stating it as
+  `<==>` puts a denied and an asserted copy in every case, and the
+  induction ran out. One implication to a lemma, in the same words,
+  needed no witness and no hint.
+
 ### 2026-12-22, The quick switcher's order and the places visited, not verified
 
 - **Component and properties**:
@@ -45362,124 +45590,3 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   relation of AT-41 follows from the one on the cleaning, which is an
   induction over the name; so is the clause on one more bidirectional
   control, over the second name.
-
-### 2026-12-22, Announcements (a lost Tor connection), not verified
-
-- **Component and properties**:
-  [34. Announcements](verification.md#34-announcements), in
-  `kyubi-core::announce`, the new submodule `announce::tor`. AN-11 (when
-  a state an account publishes is a lost Tor connection) specified and
-  frozen, not proved. This is the half the entry "Announcements (failed
-  sends), not verified" of 2026-12-14 stopped on. The change is
-  additive: `TorWatch`, `TorStepped`, five specification functions and
-  four lemmas are new, and AN-1 to AN-10 are as they were.
-
-- **Kind**: core (`kyubi-core`).
-
-- **Versions**: Verus `0.2026.11.22.1ce6a59`,
-  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
-
-- **Model and effort**: `claude-opus-5-6`, as the verus-specifier, a
-  subagent (Claude Code harness). The agent definition names Opus 5.5 at
-  `high`; the session is not shown its effort setting. No switch of
-  model; no subagent was started. The task gave the readings to specify;
-  one was changed (Spec review).
-
-- **Size**: `announce/tor.rs`, 280 lines, 186 without blank and comment
-  lines: five specification functions, four lemmas with empty bodies,
-  two exec functions, one of them a stub. And two `Debug` impls in
-  `fmt.rs`.
-
-- **Effort**: one session. Runs on CI, each on a draft commit of this
-  code: on `a5b0d71d`, `check-verus` 51119310764, well formed, 5,517
-  verified and 4 errors, its erasure build stopped by `dead_code` (the
-  first stub did not read the watch's private field), clippy by the same
-  (`check` 51119310770) and `just lint` by verusfmt's layout of a few
-  cases. The stub now copies the field and the layout is the tool's. On
-  `01624252`, whose `kyubi-core` is the frozen commit's, `check`
-  51120674960 passed, and `check-verus` 51120675068 gave 5,517 verified
-  and 4 errors, the ones a stub leaves (Left unverified), with the
-  erasure build passing. No run failed on a type, a mode, a trigger or a
-  parse.
-
-- **Exec bugs a failed proof exposed**: none. No body is written.
-
-- **Second statements**: AN-11 is defined by `spec_tor_connected` and
-  `spec_tor_lost`, which the first two clauses of `step`'s contract
-  name. Stated again: in that contract, five clauses by policy and
-  state, which fix both answers for every input;
-  `lemma_an11_a_loss_by_its_history`, over whole runs, by the states
-  published and not by what the watch keeps;
-  `lemma_an11_once_an_outage`, relational; `lemma_an11_cases`, nineteen
-  answers in values; and `lemma_an11_an_ended_run_loses_nothing`, four
-  answers for each of the six states in which nothing runs.
-
-- **Mutants**: planned for the independent mutation pass (D84); none run
-  but the stub. Misreadings, applied to the specification functions and
-  the body together: (1) only a change straight from `Syncing` is a loss
-  (`Offline` and `Error` end the connection): the clause on the two, the
-  history lemma, and the second to fourth cases; (2) `Offline` counts as
-  connected without a sync before it: the same clause, and the case
-  `Starting, Offline, WaitingForTor`; (3) `WaitingForTor` does not end
-  the connection, so an outage is heard at each telling: the clause on
-  it, `lemma_an11_once_an_outage`, and the case of a state told twice;
-  (4) `Starting` keeps the connection: the last clause, and the case
-  `Syncing, Starting, WaitingForTor`; (5) a pause, or a stop, a lock, a
-  sign-out or an unsupported server, keeps it: the last clause and
-  `lemma_an11_an_ended_run_loses_nothing`; (6) a `tor-external` account
-  loses its connection on `Offline`: the first literal clause and its
-  case; (7) every policy may wait for Tor (the policy is not read): the
-  same clause and the last cases; (8) every first `WaitingForTor` is a
-  loss, a restored account's among them: the clause on it, and the cases
-  of a run that never synced; (9) `Offline` itself is the loss: the
-  clause on it, and the case of a network error alone; (10) the return
-  is heard (`Syncing` or `Starting` after an outage): the clauses on the
-  two and the cases of a return. Slips, the body alone: (11) `lost`
-  always false, the stub; (12) `lost` read from the watch after the step
-  and not before it; (13) `Error` left out beside `Offline`; (14)
-  `Stopped` put with `Offline`; (15) the watch returned unchanged for a
-  policy other than `tor`; (16) `Syncing` keeping the watch as it was.
-
-- **Second check**: none yet. The row "Announcements" of
-  verification.md's *Property tests in the shell* says so, and the test
-  is an open point of [TODO.md](../TODO.md)'s "Which timeline rows are
-  newly failed sends", for neither Verus role (D77).
-
-- **Human help**: none.
-
-- **Unsupported features met**: none.
-
-- **Trusted assumptions added**: none.
-
-- **Spec review**: checked by the specifier against ui-and-keyboard.md's
-  announcement policy, Q315, privacy-and-security.md's *Restart*, the
-  States diagram of accounts-and-crypto.md and every edge of
-  `account_state` (AS-1 to AS-16), and `kyubi-matrix`'s `StateCell`,
-  which sends every step's state in order, unchanged ones too. The edges
-  changed one reading of the task: it had `Starting` keep the
-  connection, and here `Starting` ends it. No edge leads from `Syncing`,
-  `Offline` or `Error` to `Starting`, so within one actor the two agree;
-  they differ only for a new actor whose predecessor told no end, whose
-  account waits before it synced and has to be silent. One was added:
-  only an account under `tor` counts as connected, so a sync over
-  another route is no Tor connection. The call is planned, not written
-  (`kyubi-ui`'s `workspace/announcer.rs`); what it has to do is under
-  section 34's *Not proved*. Not audited yet: the verus-auditor's audit
-  (D89) comes before the proof. Component 34 is not on the high-stakes
-  list. Not reviewed by a person; the readings stand under Q315 for the
-  owner to change.
-
-- **Upgrade breakage**: none yet.
-
-- **Left unverified**: the verus-prover's: the body of `step` and the
-  proofs of `lemma_an11_a_loss_by_its_history`,
-  `lemma_an11_once_an_outage` and `lemma_an11_cases`, which are the four
-  errors. `unconnected`, whose one possible body is written, and
-  `lemma_an11_an_ended_run_loses_nothing` verify as they stand. The
-  shell's part and a source for a bridge that goes down at run time are
-  open in [TODO.md](../TODO.md).
-
-- **Notes**: for the prover. `lemma_an11_once_an_outage` follows from
-  the history lemma: the `Syncing` it gives for `j` cannot lie before
-  `i`, since `states[i]` would be between them. The history lemma is an
-  induction over `spec_tor_run`. The cases need its fuel raised to 5.

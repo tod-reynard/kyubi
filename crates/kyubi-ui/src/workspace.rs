@@ -104,7 +104,7 @@ pub use membership::{InvitationSnap, LeavingSnap};
 #[cfg(test)]
 mod invite_tests;
 pub(crate) mod key_tip;
-mod labels;
+pub(crate) mod labels;
 pub(crate) mod layouts;
 #[cfg(test)]
 mod layouts_tests;
@@ -180,6 +180,8 @@ mod trust_mark;
 mod typing;
 mod verification;
 pub use verification::{FlowSnap, VerificationSnap};
+#[cfg(test)]
+mod contract_tests;
 #[cfg(test)]
 mod verification_tests;
 mod view_place;
@@ -2549,6 +2551,18 @@ impl Workspace {
         }
     }
 
+    /// A tab group's name to a reader: its place among the window's groups,
+    /// in the layout's order, where there are several.
+    fn group_label(&self, id: NodeId) -> String {
+        let panels = self.layout.panels().into_iter();
+        let mut groups: Vec<NodeId> = panels.filter_map(|p| self.layout.group_of(p)).collect();
+        groups.dedup();
+        match groups.iter().position(|group| *group == id) {
+            Some(at) if groups.len() > 1 => format!("Tab group {} of {}", at + 1, groups.len()),
+            _ => "Tab group".to_owned(),
+        }
+    }
+
     fn render_group(
         &mut self,
         id: NodeId,
@@ -2567,7 +2581,7 @@ impl Workspace {
         let mut group = div()
             .id(SharedString::from(format!("group-{group_name}")))
             .role(Role::Group)
-            .aria_label(format!("Tab group {group_name}"))
+            .aria_label(self.group_label(id))
             .accessibility_id(format!("kyubi.group.{group_name}"))
             .key_context("TabGroup")
             .relative()
@@ -2930,7 +2944,7 @@ impl Workspace {
                         .id(SharedString::from(format!("account-{p}-{i}")))
                         .role(Role::ListItem)
                         .aria_label(format!("{}, {state}{marks}", a.label))
-                        .aria_selected(chosen)
+                        .keys_on(chosen)
                         .aria_position_in_set(place + 1)
                         .aria_size_of_set(live.len())
                         .flex()
@@ -3589,6 +3603,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, a: &log_actions::SelectTo, _, cx| {
                 this.select_log_to(a.seq, cx);
+            }))
+            .on_action(cx.listener(|this, a: &log_actions::SelectField, _, cx| {
+                this.select_log_field(a.field, cx);
             }))
             .on_action(cx.listener(|this, _: &log_actions::ToggleFollow, _, cx| {
                 this.toggle_log_follow(cx);
@@ -4403,6 +4420,13 @@ impl Workspace {
         cx: &mut Context<'_, Self>,
     ) {
         let this = self;
+        // The announcer hears what failed to send, read against the rows
+        // held before the event, and a lost Tor connection (`announcer.rs`).
+        let failed = this.failed_sends(index, &event);
+        let state = match &event {
+            kyubi_matrix::account::actor::AccountEvent::State(state) => Some(*state),
+            _ => None,
+        };
         // A space browser's hierarchy belongs to the browser,
         // not to the account's mirror.
         let event = match event {
@@ -4536,6 +4560,10 @@ impl Workspace {
             if let Some((room, rows)) = heard {
                 this.heard_rows(index, room, &rows, cx);
             }
+        }
+        this.heard_failed(index, failed, cx);
+        if let Some(state) = state {
+            this.hear_tor(index, state, cx);
         }
         this.data_revision += 1;
         cx.notify();

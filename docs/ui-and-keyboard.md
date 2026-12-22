@@ -5181,7 +5181,25 @@ above, with the gaps listed below. The roles in use:
 
 The selected entry, row or setting is the focused panel's active
 descendant (`aria_active_descendant`), because `j` and `k` move the
-selection while focus stays on the panel. The checks are in
+selection while focus stays on the panel. Every list whose selection
+keys move takes it from `a11y::Pressable::keys_on` (2026-12-22, B341):
+the navigator, a timeline, a thread and the event panel, the thread
+list, the members, the log's records and fields, the accounts, the
+verification flows, the space browser and its leave question, the
+settings, and an open context menu. At most one element of a frame may
+claim it, and GPUI heeds the claim only inside the element that has the
+focus, so three kinds of list are spoken by a live region instead
+(`live_region::selection`: "name, 3 of 40", assertive, not drawn): those
+steered from a text field, which stand beside it (the command palette
+`kyubi.palette.selection`, the room picker
+`kyubi.room_picker.selection`, a new tab
+`kyubi.panel.new_tab.selection`, and the navigator while its filter has
+the keys, `kyubi.panel.navigator.selection`); a setting's open list of
+values, which is drawn over everything and is no part of the panel in
+the tree (`kyubi.panel.settings.choice`); and the pinned events, which
+`]` and `[` go through while the focus stays on the messages
+(`kyubi.panel.timeline.pinned.selection`). A new list with a selection
+takes one of the two. The checks are in
 [testing-and-automation.md](testing-and-automation.md#the-os-accessibility-channel).
 
 *Built (2026-12-13, M6 task 11B):* a timeline row's label reads "sender,
@@ -5190,12 +5208,13 @@ machine's zone as `YYYY-MM-DD HH:MM`, left out when it is outside what a
 calendar holds (the sender's server sets it). Reading the OS zone is
 display only, at the one site `clippy.toml` sanctions
 (`kyubi_ui::workspace::labels::row_head`). A room entry's label reads
-"name, 3 unread, 1 mentions, as account", or "name, nothing unread, as
-account", the core's `room_badge` (TH-6, TH-7) over the room list's own
-counts without threads, as the owner ruled on 2026-12-06. The snapshot
-(protocol 21) gives each row its `time` in milliseconds and each room
-entry `unread`, `count` and `mentions`; `kyubi-ctl view` shows the
-entry's `unread` and `mentions`. Protocol 24 (2026-12-16) adds each
+"name, 3 unread, 1 mention, as account" (a count of none is left out:
+"name, unread, as account", since 2026-12-22), or "name, nothing unread,
+as account", the core's `room_badge` (TH-6, TH-7) over the room list's
+own counts without threads, as the owner ruled on 2026-12-06. The
+snapshot (protocol 21) gives each row its `time` in milliseconds and
+each room entry `unread`, `count` and `mentions`; `kyubi-ctl view` shows
+the entry's `unread` and `mentions`. Protocol 24 (2026-12-16) adds each
 entry's `depth`, `space` and `open`, the navigator's `filter`, and a
 timeline's `members`, the model of its member sidebar while it is shown.
 The wording is pinned by unit tests and the data by view tests; no tier
@@ -5205,38 +5224,38 @@ Not built yet (TODO.md, Accessibility):
 
 - the `Splitter` dividers, whose Increment and Decrement need a named
   resize action for one divider;
-- the time in a module row's label, such as a poll's, whose label the
-  module builds;
-- reading the row and room-entry labels from the OS tree (the GUI tier);
 - masked inputs other than the recovery-key field: the verification
   panel's (2026-12-07) is masked and sets `with_value_exposed(false)`,
   and the contract test checks that a field labelled "Recovery key"
   publishes no value and writes no text runs; since 2026-12-13 the GUI
   tier opens it in a live window with text typed into it (not yet run).
   Login still takes its password as action arguments;
-- the live-region announcer's send-failure and Tor-loss events: the
-  element and its message announcements are built (2026-12-05), those
-  two events are not fed to it yet;
+- a source for the announcer's Tor-loss event: the window tells the
+  announcer of a loss (2026-12-22), and nothing reports a bridge down at
+  run time yet, because the app does not start the `kyubi-tor` helper;
 - a run of the GUI tier's contract checks with each view open that has
   selectable elements (built 2026-12-13): the thread panel, the thread
   list, the space browser and its leave question, the members view and
   the pinned-events list and the event panel `g p` opens from it.
 
-**Live regions.** Core GPUI has no live-region API, and `LiveRegion` is
-not in the pinned gpui-component: it exists only on gpui-kit's `main`
-branch, not in `gpui-component` 0.11.0 or `gpui-base` 0.11.0
-([Q66](open-questions.md#waiting-on-upstream)). There it writes
-AccessKit's `live` property from `write_a11y_info`. **Proposed:** until
-a pinned gpui-component release ships it, `kyubi-ui` carries its own
-element on the same two hooks, which `gpui-pre` 0.3.14 has: role
-`Status`, `live` polite or assertive, text written to both label and
-value. Vendoring gpui-kit's Apache-2.0 file with its notice and a
-recorded origin is equally acceptable under D21. Announcement policy:
+**Live regions.** GPUI has no live-region API (0.3.0;
+[Q66](open-questions.md#waiting-on-upstream)), so `kyubi-ui` carries its
+own element, `live_region::LiveRegion`, on GPUI's two hooks `a11y_role`
+and `write_a11y_info`: role `Status`, `live` polite or assertive, the
+text as both label and value. The platforms' adapters speak a live
+region only when its text changes, so an announcement in the same words
+as the one before it ends in a no-break space, turn about: "Message not
+sent" twice in a row was spoken once (B340, 2026-12-22). Announcement
+policy:
 
 - New messages are announced politely only for the focused panel's room,
   coalesced ("3 new messages from Alice"), at most once every 2 seconds.
 - Send failures and Tor connection loss for the focused panel's account
-  are assertive.
+  are assertive. A message is heard when it fails to send and not again
+  while it stays failed ([Q317](open-questions.md#for-the-user), AN-10),
+  a lost Tor connection once an outage
+  ([Q315](open-questions.md#for-the-user), AN-11); both are built on a
+  reading of an open question (2026-12-22).
 - Typing notices are not announced by default.
 
 Which events are announced, how they are coalesced and rate-limited, and
@@ -5317,22 +5336,16 @@ the test boundary in
   ([Q8](open-questions.md#settled-by-a-test-or-prototype)); a test that
   the snapshot of component bindings survives a reload
   ([Q60](open-questions.md#settled-by-a-test-or-prototype)).
-- **Accessibility.** The in-process accessibility contract test renders
-  each view and asserts, through `gpui-base` 0.11.0's
-  `test_support::snapshots(window)`, that every element reported with a
-  role has a label and an element path unique in the frame
-  ([testing-and-automation.md](testing-and-automation.md#4-gpui-view-tests)).
-  It has two limits (`src/test_support.rs`, read 2026-11-29).
-  `ElementSnapshot` records role, path, states, value, bounds, label,
-  description and placeholder but no `accessibility_id`, so the
+- **Accessibility.** The accessibility contract is held in process
+  (2026-12-22, `kyubi-ui`'s `workspace/contract_tests.rs`;
+  [testing-and-automation.md](testing-and-automation.md#4-gpui-view-tests)):
+  every view test's window has a screen reader connected, and every
+  frame it draws is judged by the tree GPUI made for the reader. The
+  dump of that tree holds no `accessibility_id`, so the
   `accessibility_id` scheme ([Accessibility](#accessibility)) is checked
-  only out of process. And `snapshots` lists only elements that called
-  `.test_support()`, so `kyubi-ui`'s helpers for role-bearing elements
-  always call it. Whether `test_support` fits kyubi's assertions under
-  `gpui-pre` is [Q75](open-questions.md#settled-by-a-test-or-prototype).
-  The out-of-process smoke test over the live OS tree is the second half
-  of the CI gate and catches what the helpers miss. Screen-reader
-  behaviour is tested outside the gate
+  only out of process. The out-of-process smoke test over the live OS
+  tree is the second half of the CI gate and catches what the helpers
+  miss. Screen-reader behaviour is tested outside the gate
   ([Q11](open-questions.md#settled-by-a-test-or-prototype)): NVDA in a
   local session, Orca in the `orca-linux` workflow (2026-12-14).
   *Built differently, 2026-12-03 (M6):* the contract test runs on the
@@ -5390,8 +5403,6 @@ Questions this document depends on, all held in
   detection.
 - [Q66](open-questions.md#waiting-on-upstream): `LiveRegion` in a pinned
   gpui-component.
-- [Q75](open-questions.md#settled-by-a-test-or-prototype): whether
-  gpui-base's `test_support` suits the accessibility contract test.
 - [Q108](open-questions.md#settled-by-a-test-or-prototype): one draft
   shared between two composers without losing IME state.
 - [Q109](open-questions.md#settled-by-a-test-or-prototype): whether an

@@ -30,6 +30,7 @@ use crate::a11y::{self, Pressable as _};
 use crate::accounts::Text;
 use crate::actions::ActivatePanel;
 use crate::assets::{Icon, MONO, icon};
+use crate::live_region;
 use crate::scroll::{Scrolled, list_scroll_bar, scrolled};
 use crate::theme::{RADIUS_CONTROL, RADIUS_OVERLAY, Tokens, scaled};
 
@@ -348,7 +349,8 @@ fn message(m: &Message, p: u64, t: &Tokens) -> AnyElement {
 
 /// The scope tabs.
 fn tabs(view: &EditorView, p: u64, t: &Tokens) -> AnyElement {
-    let tabs = view.targets.iter().map(|target| {
+    let count = view.targets.len();
+    let tabs = view.targets.iter().enumerate().map(|(at, target)| {
         let word = target.name.split(':').next().unwrap_or_default().to_owned();
         let scope = match word.as_str() {
             "application" => Some(TargetArg::Application),
@@ -362,6 +364,8 @@ fn tabs(view: &EditorView, p: u64, t: &Tokens) -> AnyElement {
             .role(Role::Tab)
             .aria_label(target.label.clone())
             .aria_selected(target.selected)
+            .aria_position_in_set(at + 1)
+            .aria_size_of_set(count)
             .when_some(scope, |d, scope| {
                 d.selectable(id, Some(p), Box::new(SetTarget { scope }))
             })
@@ -634,7 +638,11 @@ impl Drawing {
             .aria_selected(selected)
             .aria_position_in_set(i + 1)
             .aria_size_of_set(self.view.rows.len())
-            .when(selected, StatefulInteractiveElement::aria_active_descendant)
+            // An open list of values takes the keys.
+            .when(
+                selected && !matches!(self.mode, Mode::Choices(_)),
+                StatefulInteractiveElement::aria_active_descendant,
+            )
             .selectable(id, Some(p), self.select(row))
             .border_l_2()
             .border_color(if row.reset_in.is_some() {
@@ -890,6 +898,14 @@ impl Drawing {
                         }),
                 )
         });
+        // The focus is the editor's, and a list drawn over everything else
+        // is no part of it in the tree, so the choice is spoken.
+        let chosen = live_region::selection(
+            "kyubi.panel.settings.choice",
+            choices.get(at).map(|choice| choice.label.as_ref()),
+            at,
+            count,
+        );
         let size = window.viewport_size();
         let backdrop = div().w(size.width).h(size.height).occlude().on_mouse_down(
             MouseButton::Left,
@@ -917,7 +933,8 @@ impl Drawing {
             .border_1()
             .border_color(t.border)
             .bg(t.overlay)
-            .shadow_lg();
+            .shadow_lg()
+            .children(chosen);
         let menu = scrolled(format!("setting-choices-{p}-scroll"), frame, list).follow(Some(at));
         div()
             .absolute()
