@@ -3355,6 +3355,38 @@ Backfilled on 2026-12-19 (issue 2).
   lines, which made the lint apply; it was not run again after.
 - **Bug**: none.
 - **Follow-up**: the semicolon, in the next commit.
+
+### 2026-12-22, the format check of the copied text's spec, slip
+
+- **Check**: `just lint` (`verusfmt --check`), lint, in `check.yml` run
+  51018680928, job 157512858527.
+- **Change under test**: the frozen spec of component 86, copied text
+  (`kyubi-core::copied`), on its working branch.
+- **What failed**: the layout of one `ensures` clause, and of a comment
+  that is the first thing after `ensures` in two lemmas, which verusfmt
+  0.7.4 moves to the line's start.
+- **Cause**: verusfmt is not installed in the cloud container, so the
+  layout was written by hand.
+- **Bug**: none.
+- **Follow-up**: fixed in the commit that adds this entry. The two
+  comments moved into the lemmas' doc comments.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the format check of the copied text's proof, slip
+
+- **Check**: `just lint` (`verusfmt --check`), lint, in `check.yml` runs
+  51024793365 and 51026411365.
+- **Change under test**: the first two drafts of the proof of component
+  86, copied text (`kyubi-core::copied`), on its working branch.
+- **What failed**: the layout of five places in the first draft and of
+  three signatures in the second.
+- **Cause**: verusfmt is not installed in the cloud container, so the
+  layout was written by hand, as in the entry above. Verus's own failed
+  runs are in the verification ledger.
+- **Bug**: none.
+- **Follow-up**: fixed in the next draft each time, from the difference
+  the check prints; later drafts were formatted by verusfmt in an
+  `on-ci.yml` run.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, a preview test and two layouts of the image previews
@@ -3407,6 +3439,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none; the shipped code has the one upload.
 - **Follow-up**: the test sends through `attachments::upload` under both
   permits, in the commit that adds this entry.
+
+### 2026-12-22, clippy on the copied text's property test, slip
+
+- **Check**: `check.yml`, clippy, run 51040297284.
+- **Change under test**: selecting text in messages (D207), on its
+  working branch.
+- **What failed**: `string_slice` and `single_range_in_vec_init` in
+  `copied_tests.rs`.
+- **Cause**: the test was compiled and run in the cloud session, but
+  clippy had last run there before it was written.
+- **Bug**: none.
+- **Follow-up**: fixed in the commit that adds this entry.
 - **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-22, every click handler a hint target, slip
@@ -3452,6 +3496,22 @@ Backfilled on 2026-12-19 (issue 2).
 - **Bug**: none new; the open limit of B2's remainder.
 - **Follow-up**: none; the same commits went on to their landing.
 - **Model**: none; the test's code predates this change.
+
+### 2026-12-22, the palette's table against the select-text box, slip
+
+- **Check**: `an_action_not_offered_is_reached_otherwise`
+  (`workspace/palette_tests.rs`), in a cloud session, on the merge of
+  the command palette (D165) into the branch of D207.
+- **Change under test**: `message_text::Copy` named among the actions
+  the palette never offers.
+- **What failed**: "message_text::Copy: not bound in Standard".
+- **Cause**: its only key was a bare `y`, which the `standard` preset
+  leaves out. There the box could be read and closed by key, and copied
+  from with `ctrl-c` alone, which leaves it open.
+- **Bug**: none in the ledger; it never left the branch.
+- **Follow-up**: `enter` copies and closes too, in every preset; the
+  view test presses it.
+- **Model**: `claude-opus-5-6`, in Claude Code.
 
 ### 2026-12-21, `device_px::model_check::a_thumbnail_fits_its_bound`, wrong check
 
