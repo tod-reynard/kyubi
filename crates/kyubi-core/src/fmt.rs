@@ -5770,3 +5770,23 @@ impl fmt::Debug for crate::switcher::Place {
             .finish()
     }
 }
+
+impl fmt::Debug for crate::status_bar::Tone {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Fine => "Fine",
+            Self::Waiting => "Waiting",
+            Self::Trouble => "Trouble",
+        })
+    }
+}
+
+// The accounts the status bar draws (BA-6 to BA-8): places and a count.
+impl fmt::Debug for crate::status_bar::DrawnAccounts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DrawnAccounts")
+            .field("places", &self.places)
+            .field("more", &self.more)
+            .finish()
+    }
+}

@@ -44664,3 +44664,118 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   stretch up to the last start, with `spec_walked` for what is known of
   the masks. A list that is not rising takes a number of steps that
   grows with the square of its length, which no list of the shell's is.
+
+### 2026-12-22, The status bar, not verified
+
+- **Component and properties**:
+  [109. The status bar](verification.md#109-the-status-bar), a new
+  component, BA-1 to BA-9, in a new module, `kyubi-core::status_bar`
+  (`message_time`, `bar_drawn`, `state_tone`, `routes_said`,
+  `drawn_accounts`, `Tone`, `DrawnAccounts`, `MAX_DRAWN`), from
+  [D420](architecture.md#decision-records). Attempted: all nine,
+  specified and frozen with stub bodies. Not audited, not proved.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**: the specification, `claude-opus-5-6`, as the
+  verus-specifier, a subagent of the session that wrote D420 (Claude
+  Code harness, cloud container), at a reasoning-effort setting of 8. No
+  switch of model; no subagent was started. Prover: not yet.
+
+- **Size**: `status_bar.rs`: one constant, one enum, one struct, six
+  closed specification functions, three lemmas with empty bodies and
+  five exec functions, each a stub. Two `Debug` impls in `fmt.rs`.
+
+- **Effort**: one session. The Verus run on the frozen text is not in
+  yet.
+
+- **Exec bugs a failed proof exposed**: none. The bodies are not
+  written.
+
+- **Second statements**: BA-1 and BA-2: literal clauses of
+  `message_time` and `lemma_ba2_times_in_values`. BA-3: the four literal
+  cases of `bar_drawn`. BA-4: the literal clauses of `state_tone`. BA-5:
+  the literal clause of `routes_said` and `lemma_ba5_routes_in_values`.
+  BA-6 to BA-8: literal clauses of `drawn_accounts` and
+  `lemma_ba8_drawn_in_values`. BA-9: the signatures.
+
+- **Mutants**: planned for the independent mutation pass (D84); Verus
+  ran none. Misreadings, applied to the body and to the specification
+  function its contract names (for BA-3, to the contract's first clause)
+  together:
+  - (1) BA-1, a refusal has no limit either: the clause on a result or a
+    refusal that is not kept;
+  - (2) BA-1, `keep` keeps failures only: the clause on `keep`;
+  - (3) BA-2, 6 s are added to the 60 ms a character rather than the
+    least: the clause up to 100 characters;
+  - (4) BA-2, the limits the wrong way round, at most 6 s: the clause
+    from 334 characters;
+  - (5) BA-2, whole seconds: the clause from 100 to 333 characters;
+  - (6) BA-3, a hidden bar is hidden with its message: the case hidden
+    with a message;
+  - (7) BA-3, the bar is drawn only while it has a message: the case
+    shown without one;
+  - (8) BA-4, offline waits, since kyubi tries again by itself: the
+    clauses on `Waiting` and `Trouble`;
+  - (9) BA-4, a paused account is fine, since the user wanted it: the
+    clause on `Fine`;
+  - (10) BA-5, routes are said once two accounts go different ways: the
+    literal clause, and the examples of two on Tor and of one on a
+    proxy;
+  - (11) BA-5, a proxy is no other way: the literal clause;
+  - (12) BA-6, the count takes the sixth place, so five of seven are
+    drawn: the clause for more than six;
+  - (13) BA-7, those in trouble are drawn first: the clause on rising
+    places;
+  - (14) BA-8, the first six are drawn: the clause on one left out that
+    does not sync;
+  - (15) BA-8, one that waits counts as one that syncs: the same clause;
+  - (16) BA-8, one that waits counts as one in trouble: the clause on
+    one left out that is in trouble;
+  - (17) BA-8, the later of two alike: the last clause.
+
+  Slips, the body alone:
+  - (18) the product taken in `u32`, which overflows for a long message:
+    the overflow check;
+  - (19) the upper limit taken from 333 characters on, for 334: the
+    clause up to 333;
+  - (20) a loop over the policies that answers for the last one alone:
+    the literal clause of `routes_said`;
+  - (21) `more` as the number of accounts less six, which underflows for
+    fewer: the overflow check;
+  - (22) the pass over the accounts ends as soon as six are drawn that
+    sync, before one in trouble: the clause on one left out.
+
+- **Second check**: the row "The status bar" of
+  *Property tests in the shell*: not built. A `TODO.md` item, "The
+  status bar's independent test", for neither Verus role.
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none, and none is needed.
+
+- **Spec review**: checked by the specifier against D420 and
+  ui-and-keyboard.md; where the two differ or are silent the reading is
+  listed in section 109. A transcription of BA-6 to BA-8 in Python, not
+  kept, was run over all 29,524 lists of up to nine accounts of three
+  tones: `spec_places` meets the literal clauses for every one, and the
+  literal clauses allow no other answer. Misreadings 12 to 17 were each
+  refused by the literal clauses on some list of eight, and the examples
+  hold. The callers are the status bar of `kyubi-ui`, written in the
+  same change by the session that wrote D420, against these signatures.
+  Not on the high-stakes list: nothing here leaves the machine or shows
+  what is hidden. The verus-auditor (D89) has not read it.
+
+- **Upgrade breakage**: none yet.
+
+- **Left unverified**: the bodies and the lemmas, the verus-prover's;
+  what the shell does with the answers (section 109, *Not proved*).
+
+- **Notes**: until the proof lands the stubs answer no time limit, a bar
+  never drawn, every account fine, no routes and no account drawn, so a
+  build on the frozen spec draws no status bar.
