@@ -148,7 +148,8 @@ fn each_action_hands_the_host_its_request(cx: &mut TestAppContext) {
 
 /// On the navigator, whose key context is `Navigation Navigator`, only
 /// `spaces::OpenBrowser` is meant for the panel, so `kyubi-ui` installs
-/// that one alone there; on a browser every action is.
+/// that one alone there; on a browser every action is, the answers to a
+/// question only while the browser asks it.
 #[test]
 fn only_the_opening_action_is_meant_for_the_navigator() {
     let modules = Modules::freeze([&Spaces as &'static dyn kyubi_feature_api::FeatureModule]);
@@ -162,6 +163,28 @@ fn only_the_opening_action_is_meant_for_the_navigator() {
         .map(|a| a.name)
         .collect();
     assert_eq!(on_navigator, ["spaces::OpenBrowser"]);
-    assert!(modules.actions().iter().all(|a| a.meant_for(&browser)));
+    let answers: Vec<&str> = modules
+        .actions()
+        .iter()
+        .filter(|a| !a.meant_for(&browser))
+        .map(|a| a.name)
+        .collect();
+    assert_eq!(
+        answers,
+        [
+            "spaces::ConfirmJoin",
+            "spaces::CancelJoin",
+            "spaces::ClosePreview",
+            "spaces::ToggleLeaveRoom",
+            "spaces::ConfirmLeave",
+            "spaces::CancelLeave",
+            "spaces::NextEditor",
+            "spaces::ConfirmEdit",
+            "spaces::CancelEdit"
+        ]
+    );
+    let asking = KeyContext::parse("Navigation SpaceBrowser confirming previewing leaving editing")
+        .expect("a key context");
+    assert!(modules.actions().iter().all(|a| a.meant_for(&asking)));
     assert!(!modules.actions().iter().any(|a| a.meant_for(&timeline)));
 }
