@@ -2083,7 +2083,8 @@ new space, and an address, which is a room's, a space's or a user's, or
 a Matrix link. A new room is encrypted unless that is turned off; the
 dialog says that the name is not. An address goes the way of a link in a
 message (LA-8 to LA-10), and the button says whether it joins or starts
-a chat. Nothing is sent before the button is pressed. What was made or
+a chat. Nothing is joined or made before the button is pressed; an alias
+that a joined room claims is looked up first (B263). What was made or
 joined opens, if the dialog still has the keys, and the navigator shows
 it once the account lists it; otherwise the status line says that it is
 there. A failure is told in the dialog, which keeps what was typed.
@@ -2172,10 +2173,11 @@ never applied to another. A feature module's settings name it; an
 `Experimental` module's come last, under "Experimental"
 (`kyubi.panel.settings.<p>.heading.experimental`); a setting read when
 an account's client is built says that it takes effect at the account's
-next start, and `network.require_tor` and `network.direct.ipv4_only`,
-read when kyubi starts, that they take effect when kyubi is restarted.
-In an account's editor a module whose gate is closed for the account
-marks its settings "inactive here"
+next start; `network.direct.ipv4_only`, read when kyubi starts, that it
+takes effect when kyubi is restarted; and `network.require_tor`, which
+stops the accounts it rules out as soon as it is on, that turning it off
+waits for a restart. In an account's editor a module whose gate is
+closed for the account marks its settings "inactive here"
 ([features-and-mscs.md](features-and-mscs.md#settings-contributions)).
 
 | Keys | Action | Not in text |

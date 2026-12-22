@@ -43488,8 +43488,11 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
 - **Spec review**: the prover changed no specification function,
   `requires`, `ensures` or public signature, found no statement false or
   unprovable, and noticed no slip or misreading that the spec lets
-  through. No audit of the amended text is recorded, and no person has
-  reviewed it.
+  through. The verus-auditor (`claude-fable-5-2`) read the amended text
+  on 2026-12-22 before the proof: nothing wrong and nothing weak. It
+  asked about a step into `Error` with something kept, which waits for
+  the next step into `Syncing`; D320 accepts that in words. No person
+  has reviewed it.
 
 - **Upgrade breakage**: none.
 

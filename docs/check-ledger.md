@@ -3539,3 +3539,33 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: the test gives the parent event and checks first that a
   readable space table reaches the room.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, `notify::facts::a_thread_reply_of_any_type_is_put_to_the_thread_rules`, wrong check
+
+- **Check**: `kyubi-matrix`'s `it` tests in the cloud container.
+- **Change under test**: a flagged event's thread is read whatever the
+  event's type (B267).
+- **What failed**: the change's own new test, which waited for a sticker
+  to be reported.
+- **Cause**: Matrix's default push rules flag no `m.sticker`, so the SDK
+  hands the actor none and there is nothing to report.
+- **Bug**: none.
+- **Follow-up**: the mock-server test uses an event that does not
+  decrypt, which the default rules flag, and a unit test reads the
+  thread of each type.
+- **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, clippy on the send queue's actor part, slip
+
+- **Check**: `cargo clippy --workspace --all-targets --locked`, in the
+  cloud container.
+- **Change under test**: the account's actor switches its send queue on
+  again (D320).
+- **What failed**: the command loop borrowed the new state twice in one
+  `select!`; a property test's assertion was no valid format string; a
+  constant called a function that is not `const`; and a test sliced a
+  string by index.
+- **Cause**: slips of the change's author.
+- **Bug**: none.
+- **Follow-up**: fixed before the commit; clippy clean.
+- **Model**: `claude-opus-5-6`, in Claude Code.

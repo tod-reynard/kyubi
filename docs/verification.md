@@ -8629,15 +8629,18 @@ subscription, and no other event; that it keeps each returned record and
 drops the records of a notification the user dismissed or that expired;
 that two accounts report the same encryption state for one room; that
 the shell shows a `Merge` in place of the earlier notification and not
-beside it. For NT-10: that the actor passes events and states in the
-order they arrived; that matrix-sdk-ui sets `SettingUp`, `Recovering`
-and `Running` only after a response was taken in and its handlers ran
-(0.20.0, `room_list_service/mod.rs`, read 2026-12-05); and what a
-session receives after its first response. With sliding sync the room
-list grows over several responses, and an old event of a room that first
-arrives in a later one is flagged like a new event: NT-10 holds back the
-first response's events, not the whole backlog, and NT-16 holds back the
-rest by their timestamps. For NT-16: that the actor reads the wall clock
+beside it. On Linux GPUI 0.3.0 gives the notification server no ID to
+replace, so there the shell posts nothing for a `Merge`, and the first
+notification stays as it was (since 2026-12-22, bug B269). For NT-10:
+that the actor passes events and states in the order they arrived; that
+matrix-sdk-ui sets `SettingUp`, `Recovering` and `Running` only after a
+response was taken in and its handlers ran (0.20.0,
+`room_list_service/mod.rs`, read 2026-12-05); and what a session
+receives after its first response. With sliding sync the room list grows
+over several responses, and an old event of a room that first arrives in
+a later one is flagged like a new event: NT-10 holds back the first
+response's events, not the whole backlog, and NT-16 holds back the rest
+by their timestamps. For NT-16: that the actor reads the wall clock
 once, before the account's sync starts, and that the clock is right;
 that an event's `origin_server_ts` is when it was sent, which the
 sending server claims (D65 accepts this); that the actor passes the
@@ -9449,13 +9452,15 @@ confirmation showed; that the linkifier never makes a `file:` URL or UNC
 path clickable in the first place; what the browser or mail client then
 does. For LA-8 to LA-10: that the actor gives every room its client
 holds for the identifier, in the client's order, with the membership the
-client holds, and reads none from the server; that an alias found among
-the client's rooms still names that room; that the shell opens the room
-answered through the panel's own account; and that it joins or starts a
-chat only on `Join` or `Chat`, having passed `confirmed` only after the
-user agreed to that link. The UI asks, and the actor passes the
-command's `confirmed` (`account/links.rs`). For LA-11: that the shell
-passes `Known` only with the policy of the panel's own account.
+client holds; that an alias a joined room claims is asked of the
+account's homeserver, and only the room it names is given (since
+2026-12-22, bug B263; `kyubi-matrix`'s `tests/links.rs`), which trusts
+that homeserver's directory; that the shell opens the room answered
+through the panel's own account; and that it joins or starts a chat only
+on `Join` or `Chat`, having passed `confirmed` only after the user
+agreed to that link. The UI asks, and the actor passes the command's
+`confirmed` (`account/links.rs`). For LA-11: that the shell passes
+`Known` only with the policy of the panel's own account.
 
 #### Isolated slots
 
@@ -13745,7 +13750,9 @@ step succeeded; the answer is the next ticket or the end of the run.
 `Clone`: each of the shell's eight effect functions is to take it by
 value or by reference and act on its account alone. `last_device` and
 `recovery_set_up` are what `Recovery::is_last_device()` and the recovery
-state gave, `None` when the read failed.
+state gave, `None` when the read failed. Since 2026-12-22 recovery
+counts as set up only where key backup runs too (bug B264): without it
+recovery brings back the identity and no room key.
 
 - ST-1. ACL acceptance. `acl_acceptable` returns true exactly when a
   DACL is present, it is protected, and every entry is an allow entry
