@@ -20,7 +20,7 @@ use std::sync::Arc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 use kyubi_feature_api::widgets::{ButtonAction, Choice, WidgetKit};
 
@@ -96,8 +96,8 @@ impl WidgetKit for RowKit {
             .flex_col()
             .gap_1()
             .max_w(scaled(440.))
-            .px(px(12.))
-            .py(px(9.))
+            .px(scaled(12.))
+            .py(scaled(9.))
             .rounded(RADIUS_CONTROL)
             .border_1()
             .border_color(self.tokens.divider)
@@ -175,8 +175,8 @@ impl WidgetKit for RowKit {
             .role(gpui::Role::Button)
             .aria_label(label.clone())
             .flex_none()
-            .px(px(10.))
-            .py(px(3.))
+            .px(scaled(10.))
+            .py(scaled(3.))
             .rounded(RADIUS_CONTROL)
             .border_1()
             .border_color(tokens.divider)
@@ -210,7 +210,7 @@ impl WidgetKit for RowKit {
         let part = if part_ok(id) { id } else { "choice" };
         let mark = div()
             .flex_none()
-            .size(px(11.))
+            .size(scaled(11.))
             .rounded_full()
             .border_1()
             .border_color(if chosen { t.accent } else { t.border })
@@ -218,7 +218,7 @@ impl WidgetKit for RowKit {
                 d.flex()
                     .items_center()
                     .justify_center()
-                    .child(div().size(px(5.)).rounded_full().bg(t.accent))
+                    .child(div().size(scaled(5.)).rounded_full().bg(t.accent))
             });
         let hover = t.border;
         div()
@@ -263,9 +263,9 @@ impl WidgetKit for RowKit {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(8.))
-                    .px(px(9.))
-                    .py(px(5.))
+                    .gap(scaled(8.))
+                    .px(scaled(9.))
+                    .py(scaled(5.))
                     .child(mark)
                     .child(div().flex_1().min_w_0().child(text))
                     .children(detail.map(|detail| {

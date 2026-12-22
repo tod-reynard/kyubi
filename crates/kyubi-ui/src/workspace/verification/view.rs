@@ -16,7 +16,7 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action, AnyElement, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div,
 };
 use kyubi_core::key_verification::{self, FlowAction};
 use kyubi_core::layout::PanelId;
@@ -209,16 +209,16 @@ impl Workspace {
             .overflow_y_scroll()
             .child(
                 div()
-                    .max_w(px(MEASURE))
+                    .max_w(scaled(MEASURE))
                     .flex()
                     .flex_col()
-                    .gap(px(18.))
+                    .gap(scaled(18.))
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(px(8.))
+                            .gap(scaled(8.))
                             .text_color(t.text_muted)
                             .child(
                                 self.account_avatar(account, 20., Element::VerificationAvatar)
@@ -260,7 +260,7 @@ impl Workspace {
         div()
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(scaled(8.))
             .child(
                 div()
                     .id(SharedString::from(format!("verification-{p}-state")))
@@ -269,13 +269,13 @@ impl Workspace {
                     .accessibility_id(part(p, "state"))
                     .flex()
                     .flex_col()
-                    .gap(px(5.))
+                    .gap(scaled(5.))
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(px(8.))
+                            .gap(scaled(8.))
                             .text_size(scaled(16.))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(icon(which, 17.).text_color(colour))
@@ -289,7 +289,7 @@ impl Workspace {
                         .flex()
                         .flex_row()
                         .flex_wrap()
-                        .gap(px(8.))
+                        .gap(scaled(8.))
                         .when(!asked, |d| {
                             d.child(self.text_button(
                                 p,
@@ -317,13 +317,13 @@ impl Workspace {
                         .accessibility_id(part(p, "recovery_entry_dialog"))
                         .flex()
                         .flex_col()
-                        .gap(px(8.))
+                        .gap(scaled(8.))
                         .child(self.add_field("Recovery key", "RecoveryEntry", input))
                         .child(
                             div()
                                 .flex()
                                 .flex_row()
-                                .gap(px(8.))
+                                .gap(scaled(8.))
                                 .child(self.text_button(
                                     p,
                                     part(p, "submit_recovery_key"),
@@ -356,7 +356,7 @@ impl Workspace {
             .accessibility_id(part(p, "flows"))
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(scaled(8.))
             .children(state.flows.iter().enumerate().map(|(i, row)| {
                 let selected = state.selected == Some(row.key);
                 let select = actions::Select { flow: row.key.0 };
@@ -371,9 +371,9 @@ impl Workspace {
                     .selectable(part(p, &format!("flow.{k}")), Some(p), Box::new(select))
                     .flex()
                     .flex_col()
-                    .gap(px(10.))
-                    .px(px(12.))
-                    .py(px(10.))
+                    .gap(scaled(10.))
+                    .px(scaled(12.))
+                    .py(scaled(10.))
                     .rounded(RADIUS_CONTROL)
                     .border_1()
                     .border_color(if selected { t.link } else { t.divider })
@@ -400,7 +400,7 @@ impl Workspace {
             .flex()
             .flex_row()
             .flex_wrap()
-            .gap(px(14.))
+            .gap(scaled(14.))
             .children(row.emoji().iter().enumerate().map(|(i, e)| {
                 div()
                     .id(SharedString::from(format!(
@@ -412,7 +412,7 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap(px(3.))
+                    .gap(scaled(3.))
                     .child(div().text_size(scaled(28.)).child(e.symbol.clone()))
                     .child(
                         div()
@@ -434,7 +434,7 @@ impl Workspace {
             .flex()
             .flex_row()
             .flex_wrap()
-            .gap(px(8.))
+            .gap(scaled(8.))
             .children(offered.map(|(action, name)| {
                 self.text_button_for(
                     p,
@@ -459,7 +459,7 @@ impl Workspace {
         div()
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(scaled(8.))
             .child(
                 div()
                     .id(SharedString::from(format!("verification-{p}-recovery")))
@@ -498,9 +498,9 @@ impl Workspace {
             .accessibility_id(part(p, "recovery_key"))
             .flex()
             .flex_col()
-            .gap(px(10.))
-            .px(px(12.))
-            .py(px(10.))
+            .gap(scaled(10.))
+            .px(scaled(12.))
+            .py(scaled(10.))
             .rounded(RADIUS_CONTROL)
             .border_1()
             .border_color(t.border)
@@ -514,7 +514,7 @@ impl Workspace {
                 div()
                     .flex()
                     .flex_row()
-                    .gap(px(8.))
+                    .gap(scaled(8.))
                     .child(self.text_button(
                         p,
                         part(p, "copy_recovery_key"),
@@ -566,22 +566,22 @@ impl Workspace {
                 .aria_label(text)
                 .accessibility_id(format!("kyubi.panel.navigator.{p}.verify_banner"))
                 .flex_none()
-                .mx(px(8.))
-                .mt(px(8.))
-                .px(px(9.))
-                .py(px(8.))
+                .mx(scaled(8.))
+                .mt(scaled(8.))
+                .px(scaled(9.))
+                .py(scaled(8.))
                 .flex()
                 .flex_row()
                 .flex_wrap()
                 .items_center()
-                .gap(px(8.))
+                .gap(scaled(8.))
                 .rounded(RADIUS_CONTROL)
                 .border_1()
                 .border_color(t.warning.opacity(0.45))
                 .bg(t.warning.opacity(0.1))
                 .text_size(scaled(12.5))
                 .child(icon(Icon::ShieldWarning, 14.).text_color(t.warning))
-                .child(div().flex_1().min_w(px(90.)).child(text))
+                .child(div().flex_1().min_w(scaled(90.)).child(text))
                 .child(self.text_button(
                     p,
                     format!("kyubi.panel.navigator.{p}.verify"),

@@ -9,6 +9,7 @@
 //! saving the theme mode the palette offers.
 
 use gpui::{App, BorrowAppContext as _, Context, Window};
+use kyubi_core::appearance::{ZoomStep, zoom_after};
 use kyubi_core::layout::{
     Axis, Layout, NodeId, NodeView, Region, SidebarAnswer, SidebarEdit, Visibility,
 };
@@ -20,6 +21,7 @@ use kyubi_settings::write::{Edit as SettingsEdit, Target};
 use super::Workspace;
 use super::rich_rows::actions::{OpenLink, ToggleDetails, ToggleSpoilers};
 use super::status::StatusLine;
+use super::zoom::held_by;
 use crate::accounts::Text;
 use crate::actions::{self, RegionArg, Towards, appearance};
 use crate::logs::FilterReloadGlobal;
@@ -176,6 +178,10 @@ impl Workspace {
         };
 
         needs(self.browses_an_account(), &["navigator::OpenCreateJoin"]);
+        let zooms = |step| zoom_after(self.zoom.get(), step) != self.zoom.get();
+        needs(zooms(ZoomStep::In), &["app::ZoomIn"]);
+        needs(zooms(ZoomStep::Out), &["app::ZoomOut"]);
+        needs(zooms(ZoomStep::Reset), &["app::ResetZoom"]);
         needs(
             self.notifier.opens(None).is_some(),
             &["notifications::Open"],
@@ -311,6 +317,12 @@ impl Workspace {
         };
         if !cx.has_global::<SettingsGlobal>() {
             self.status = Some("Refused: no settings are loaded".into());
+            cx.notify();
+            return;
+        }
+        let settings = &cx.global::<SettingsGlobal>().0;
+        if let Some(holder) = held_by(settings, self.window_profile(), MODE_KEY) {
+            self.status = Some(format!("Refused: {holder} holds the theme").into());
             cx.notify();
             return;
         }

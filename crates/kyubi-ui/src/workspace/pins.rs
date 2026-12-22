@@ -46,6 +46,7 @@ use super::row_actions::Act;
 use super::{PanelKind, Workspace, move_in};
 use crate::a11y::Pressable as _;
 use crate::snapshot::{PinnedEntrySnap, PinnedSnap};
+use crate::theme::scaled;
 
 /// The ID of the module whose resolution enables the list and the actions.
 const MODULE: &str = "pins";
@@ -498,8 +499,8 @@ impl Workspace {
                 .accessibility_id(format!("kyubi.panel.timeline.{p}.pinned"))
                 .border_b_1()
                 .border_color(t.divider)
-                .px(gpui::px(14.))
-                .py(gpui::px(7.))
+                .px(scaled(14.))
+                .py(scaled(7.))
                 .flex()
                 .flex_col()
                 .child(div().text_color(t.text_muted).child(if count == 0 {

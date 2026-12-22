@@ -472,6 +472,7 @@ debug_variants!(crate::appearance::AppearanceMode {
 });
 debug_variants!(crate::appearance::OsAppearance { Light, Dark });
 debug_variants!(crate::appearance::ThemeMode { Light, Dark });
+debug_variants!(crate::appearance::ZoomStep { In, Out, Reset });
 debug_variants!(crate::dirs::BuildKind {
     Development,
     Release

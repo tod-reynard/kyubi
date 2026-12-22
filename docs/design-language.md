@@ -65,6 +65,12 @@ the bundled Twemoji or OpenMoji as `appearance.emoji` says
 ([D133](architecture.md#decision-records)). Panels are square with 1 px
 dividers; controls have a radius of 5, accounts' avatars 7, overlays 8.
 
+Every size above and below is at a zoom of 100 %: all but the one-pixel
+lines grow and shrink with the interface zoom
+([D170](architecture.md#decision-records)). A button's tooltip ends with
+its key as a small cap, the same cap the palette field and the start
+panel draw.
+
 ### Window
 
 - The **window bar** holds the monochrome nine-tails mark

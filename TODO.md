@@ -1464,6 +1464,14 @@ What M6 built is under Done. What is left of the rules in
       `crates/kyubi-matrix/tests/room_list.rs`; they fail on the stubs.
       What remains is to pass on the proved bodies.
 
+- [ ] A row's head in a very narrow timeline (B121,
+      [bug-ledger.md](docs/bug-ledger.md)). At about 150 text units a
+      sender's server name is drawn over the time. Outcome: the time
+      stays readable, and what gives way last is settled in
+      [design-language.md](docs/design-language.md#timeline). Done when
+      the row head's text geometry tests draw panels down to the
+      narrowest a split allows and no two texts overlap.
+
 - [ ] Layout contracts that a wrong body meets, for the verus-specifier
   ([audit batch L1](docs/audits/2026-12-16-core-specs/L1.md), L1-1 to
   L1-12, and [L2](docs/audits/2026-12-16-core-specs/L2.md), L2-1 to
@@ -10656,6 +10664,21 @@ switcher, log viewer, terminology) already have their `Q`-numbers.
       sized gets 16 lines. Automation protocol 35. Tested:
       `view_tests/log_view.rs`, `log_order_tests.rs`,
       `logs/holds_secret_tests.rs` and `logs.rs`.
+
+- [x] The interface zoom and keys in button tooltips
+      ([D170](docs/architecture.md#decision-records)). Done 2026-12-21:
+      `app::ZoomIn`, `ZoomOut` and `ResetZoom` on `secondary-+`,
+      `secondary--` and `secondary-0` in every preset step
+      `appearance.zoom` through the core's `zoom_after` (ZM-1 to ZM-6)
+      and write it to the profile; the views' sizes are in text units
+      (`theme::scaled`), which the zoom sets; pictures are resized for
+      the size they are drawn at (D143); `Workspace::key_tip` ends a
+      button's tooltip with its key. Tested: `workspace::zoom_tests`
+      (each preset's keys, the composer, the ends, a zoom the command
+      line holds, parts twice as large at 200 %, a tooltip's key, a key
+      bound later), `tests/core/interface_zoom.rs` (the property test
+      ZM-1 to ZM-5 asked for, which fails on the spec's stub), and
+      `keymap::tests`.
 
 - [x] A message's `details` collapsed until opened
       ([D139](docs/architecture.md#decision-records)). Done 2026-12-21:

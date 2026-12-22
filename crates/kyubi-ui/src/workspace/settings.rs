@@ -4,21 +4,25 @@
 //! The workspace's side of the settings editor (`settings_editor`, D150):
 //! each editor panel's state, its actions, its body and its view model.
 
+use std::rc::Rc;
+
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, IntoElement as _, ParentElement as _, Role,
-    Styled as _, Window, div, px,
+    Styled as _, Window, div,
 };
 use gpui_base::input::{InputAccessibility, InputEvent, InputState};
 use kyubi_core::layout::PanelId;
 use kyubi_settings::schema::FileFormat;
 
+use super::key_tip::Words;
 use super::{PanelKind, Workspace};
 use crate::accounts::Text;
 use crate::settings::SettingsGlobal;
 use crate::settings_editor::{
-    self, EditorAction, EditorState, EditorView, Mode, ModuleNotes, SearchField,
+    self, Asked, EditorAction, EditorState, EditorView, Mode, ModuleNotes,
 };
 use crate::snapshot::{ModelSnap, SettingRowSnap};
+use crate::theme::scaled;
 
 /// What the search field says while it is empty.
 const SEARCH: &str = "Search settings";
@@ -154,14 +158,16 @@ impl Workspace {
         });
         match self.editor_view(p, account, cx) {
             Ok((state, view)) => {
-                let search = SearchField {
-                    key: self.frame_keys.settings_search(p),
-                    focused: self.frame_keys.settings_searching(p),
+                let reset = Box::new(settings_editor::Reset);
+                let asked = Asked {
+                    search_key: self.frame_keys.settings_search(p),
+                    searching: self.frame_keys.settings_searching(p),
+                    reset_tip: Rc::new(self.key_tip(Words::say("Reset"), Some(p), reset)),
                 };
-                settings_editor::render(view, state, p, &name, search, t, cx)
+                settings_editor::render(view, state, p, &name, asked, t, cx)
             }
             Err(text) => div()
-                .p(px(16.))
+                .p(scaled(16.))
                 .text_color(t.text_muted)
                 .child(text)
                 .into_any_element(),

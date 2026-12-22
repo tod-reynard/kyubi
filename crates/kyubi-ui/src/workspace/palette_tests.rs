@@ -686,7 +686,8 @@ fn the_palette_is_as_tall_as_what_it_shows(cx: &mut TestAppContext) {
     assert!(shown.len() > 40, "{} entries", shown.len());
     let every = height(cx);
     assert!(every > px(12. * 28.) && every < px(14.5 * 28.), "{every:?}");
-    cx.simulate_input("zzz");
+    // Nothing in the catalogue has these letters in this order.
+    cx.simulate_input("qxq");
     let none = height(cx);
     assert!(none < px(4. * 28.), "{none:?}");
     cx.dispatch_action(actions::palette::Close);

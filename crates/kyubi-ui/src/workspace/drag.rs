@@ -20,7 +20,7 @@ use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Div, DragMoveEvent, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Render, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px, relative,
+    prelude::FluentBuilder as _, relative,
 };
 use kyubi_core::layout::{
     ContextKey, Dest, Direction, Dragged, DropAt, DropPlan, DropZone, NodeId, NodeView, PanelFacts,
@@ -62,16 +62,17 @@ struct Ghost {
 }
 
 impl Render for Ghost {
-    fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
         let t = &self.tokens;
+        let rem = window.rem_size();
         div()
-            .pl(self.offset.x + px(12.))
-            .pt(self.offset.y + px(10.))
+            .pl(self.offset.x + scaled(12.).to_pixels(rem))
+            .pt(self.offset.y + scaled(10.).to_pixels(rem))
             .child(
                 div()
-                    .px(px(10.))
-                    .py(px(4.))
-                    .max_w(px(240.))
+                    .px(scaled(10.))
+                    .py(scaled(4.))
+                    .max_w(scaled(240.))
                     .truncate()
                     .rounded(RADIUS_OVERLAY)
                     .border_1()
@@ -313,7 +314,7 @@ impl Workspace {
                 .absolute()
                 .top_0()
                 .bottom_0()
-                .w(px(2.5))
+                .w(scaled(2.5))
                 .bg(self.tokens.accent)
                 .map(|d| if after { d.right_0() } else { d.left_0() })
         });
@@ -364,7 +365,7 @@ impl Workspace {
             _ => rest,
         };
         rest.flex_1()
-            .min_w(px(GRIP))
+            .min_w(scaled(GRIP))
             .h_full()
             .when(here, |d| {
                 d.bg(t.accent.opacity(WASH))
@@ -442,8 +443,8 @@ impl Workspace {
             Shown::Edge(Direction::Right) => ("Split right", t.accent),
         };
         let pill = div()
-            .px(px(11.))
-            .py(px(4.))
+            .px(scaled(11.))
+            .py(scaled(4.))
             .rounded_full()
             .bg(colour)
             .text_color(t.on_accent)
@@ -462,9 +463,9 @@ impl Workspace {
             .border_color(colour)
             .bg(colour.opacity(WASH))
             .child(pill);
-        let half = div().absolute().p(px(4.));
+        let half = div().absolute().p(scaled(4.));
         let place = match shown {
-            Shown::Into => div().absolute().inset_0().p(px(6.)),
+            Shown::Into => div().absolute().inset_0().p(scaled(6.)),
             Shown::Edge(Direction::Up) => half.top_0().left_0().w_full().h(relative(0.5)),
             Shown::Edge(Direction::Down) => half.bottom_0().left_0().w_full().h(relative(0.5)),
             Shown::Edge(Direction::Left) => half.top_0().left_0().h_full().w(relative(0.5)),

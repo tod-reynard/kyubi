@@ -162,6 +162,21 @@ pub(crate) const ROWS: &[Row] = &[
     each(APP, ANYWHERE, "workspace::ToggleDock", toggle_docks),
     each(APP, ANYWHERE, "notifications::DoNotDisturb", do_not_disturb),
     each(APP, ANYWHERE, "appearance::SetMode", theme_modes),
+    found_by(
+        APP,
+        ANYWHERE,
+        "app::ZoomIn",
+        "Zoom in",
+        "larger bigger text size scale",
+    ),
+    found_by(
+        APP,
+        ANYWHERE,
+        "app::ZoomOut",
+        "Zoom out",
+        "smaller text size scale",
+    ),
+    one(APP, ANYWHERE, "app::ResetZoom", "Reset the zoom to 100 %"),
     one(
         GO,
         ANYWHERE,

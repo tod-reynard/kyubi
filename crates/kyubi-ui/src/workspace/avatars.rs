@@ -22,9 +22,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use gpui::{
-    Context, Div, FontWeight, Hsla, ParentElement as _, Pixels, Styled as _, div, px, relative,
-};
+use gpui::{Context, Div, FontWeight, Hsla, ParentElement as _, Rems, Styled as _, div, relative};
 use kyubi_matrix::account::actor::Command;
 use kyubi_matrix::account::avatars::{AvatarImage, AvatarKey, AvatarWant, Face};
 use kyubi_matrix::account::rows::RoomKey;
@@ -163,12 +161,12 @@ fn frame(shape: Shape, size: f32) -> Div {
 
 /// The radius of a `shape`'s corners at `size` design pixels: `None` for
 /// round.
-fn radius(shape: Shape, size: f32) -> Option<Pixels> {
+fn radius(shape: Shape, size: f32) -> Option<Rems> {
     match shape {
         Shape::Person => None,
-        Shape::Room if size < 20. => Some(px(3.)),
+        Shape::Room if size < 20. => Some(scaled(3.)),
         Shape::Room => Some(RADIUS_CONTROL),
-        Shape::Account if size < 24. => Some(px(4.)),
+        Shape::Account if size < 24. => Some(scaled(4.)),
         Shape::Account => Some(RADIUS_ACCOUNT),
     }
 }
