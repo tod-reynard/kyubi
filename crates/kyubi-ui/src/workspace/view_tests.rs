@@ -1864,6 +1864,9 @@ mod copies;
 /// (`view_tests/rich.rs`).
 mod rich;
 
+/// The previews of images in messages (`view_tests/previews.rs`, D190).
+mod previews;
+
 /// The source panel, and a fallback row's formatted text
 /// (`view_tests/source.rs`).
 mod source;

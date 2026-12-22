@@ -339,6 +339,7 @@ impl Kyubi {
                 | AccountEvent::SpaceChildren(_)
                 | AccountEvent::Profile(_)
                 | AccountEvent::Avatar { .. }
+                | AccountEvent::Preview { .. }
                 | AccountEvent::ServiceStatus { .. } => {}
                 AccountEvent::Focused(event) => self.focused.push(event),
                 AccountEvent::RoomSettings { room, values } => {

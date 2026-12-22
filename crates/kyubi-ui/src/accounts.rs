@@ -615,6 +615,7 @@ impl AccountModel {
 
             // And an avatar to the window's images (`workspace/avatars.rs`).
             | AccountEvent::Avatar { .. }
+            | AccountEvent::Preview { .. }
             // And why an account was not started to the status line.
             | AccountEvent::TorRequired
             // And a notification's facts to the window's notifier.

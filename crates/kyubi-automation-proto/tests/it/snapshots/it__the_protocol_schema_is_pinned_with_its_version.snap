@@ -3,7 +3,7 @@ source: crates/kyubi-automation-proto/tests/it/main.rs
 expression: schema
 ---
 {
-  "protocol_version": 36,
+  "protocol_version": 37,
   "discovery": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Discovery",
@@ -2332,6 +2332,14 @@ expression: schema
               "type": "string"
             },
             "default": []
+          },
+          "image": {
+            "description": "What stands for an image message's image (D190): `loading`,\n`shown`, `held` until `timeline::ShowImage` asks for it, `too_large`\nor `failed`; none for any other row. It is\n`kyubi.panel.timeline.<p>.row.<k>.image` (protocol 37).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
           }
         },
         "required": [

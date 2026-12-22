@@ -38,6 +38,7 @@ fn long_message(key: u64) -> kyubi_matrix::account::rows::TimelineRow {
         shield: kyubi_matrix::account::rows::Shield::None,
         html: None,
         caption_html: None,
+        image: None,
         utd: None,
     }));
     row

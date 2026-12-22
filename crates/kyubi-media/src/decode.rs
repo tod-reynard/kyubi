@@ -37,13 +37,31 @@ const MAX_SIDE: u32 = 16_384;
 /// The most memory a decoder may allocate, in bytes: `image`'s own default.
 const MAX_ALLOC: u64 = 512 * 1024 * 1024;
 
+/// The most memory the PNG decoder may take beside the pixels, in bytes: an
+/// ICC profile is stored compressed and unpacked before anything can ask its
+/// size, a thousand times larger than in the file at worst (B140). A printer's
+/// profile takes a few megabytes.
+const MAX_PNG_EXTRA: u64 = 16 * 1024 * 1024;
+
 /// What a decoder may take of the machine.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Bounds {
     /// The largest width or height, in pixels.
     pub side: u32,
-    /// The most memory it may allocate, in bytes.
+    /// The most memory the decoded pixels may take, in bytes, and what the
+    /// decoder may allocate where it can be told.
     pub alloc: u64,
+}
+
+impl Bounds {
+    /// The bounds as `image` takes them, with `alloc` bytes to allocate.
+    fn limits(self, alloc: u64) -> Limits {
+        let mut limits = Limits::default();
+        limits.max_image_width = Some(self.side);
+        limits.max_image_height = Some(self.side);
+        limits.max_alloc = Some(alloc);
+        limits
+    }
 }
 
 /// An image format kyubi decodes itself: the four raster formats of AT-1's
@@ -127,7 +145,12 @@ pub(crate) fn prepare_within(
     let cursor = Cursor::new(bytes);
     let decoded = match format {
         ImageFormat::Jpeg => decode(JpegDecoder::new(cursor), bounds),
-        ImageFormat::Png => decode(PngDecoder::new(cursor), bounds),
+        // The PNG decoder reads the chunks before the pixels as it is made,
+        // so it is told its limits then and not after (B140).
+        ImageFormat::Png => {
+            let limits = bounds.limits(bounds.alloc.min(MAX_PNG_EXTRA));
+            decode(PngDecoder::with_limits(cursor, limits), bounds)
+        }
         ImageFormat::Gif => decode(GifDecoder::new(cursor), bounds),
         ImageFormat::Webp => decode(WebPDecoder::new(cursor), bounds),
     }?;
@@ -193,13 +216,14 @@ fn decode<D: ImageDecoder>(
     bounds: Bounds,
 ) -> Result<Decoded, MediaError> {
     let mut decoder = decoder.map_err(|_decode| MediaError::Decode)?;
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(bounds.side);
-    limits.max_image_height = Some(bounds.side);
-    limits.max_alloc = Some(bounds.alloc);
     decoder
-        .set_limits(limits)
+        .set_limits(bounds.limits(bounds.alloc))
         .map_err(|_limits| MediaError::Decode)?;
+    // `DynamicImage::from_decoder` allocates the pixels without asking the
+    // limits (image 0.25.10, `io/free_functions.rs`; B140).
+    if decoder.total_bytes() > bounds.alloc {
+        return Err(MediaError::Decode);
+    }
     let icc = decoder.icc_profile().map_err(|_icc| MediaError::Decode)?;
     let exif = decoder
         .exif_metadata()

@@ -16,7 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The protocol version. The server rejects a client that is newer.
-pub const PROTOCOL_VERSION: u32 = 36;
+pub const PROTOCOL_VERSION: u32 = 37;
 
 /// The name of the discovery file's directory inside the isolated data root.
 pub const DISCOVERY_DIR: &str = "automation";
@@ -1304,6 +1304,12 @@ pub struct RichSnapshot {
     /// is `kyubi.panel.timeline.<p>.row.<k>.details.<n>`.
     #[serde(default)]
     pub details: Vec<String>,
+    /// What stands for an image message's image (D190): `loading`,
+    /// `shown`, `held` until `timeline::ShowImage` asks for it, `too_large`
+    /// or `failed`; none for any other row. It is
+    /// `kyubi.panel.timeline.<p>.row.<k>.image` (protocol 37).
+    #[serde(default)]
+    pub image: Option<String>,
 }
 
 /// A main-timeline row's place in a thread (features-and-mscs.md, Threads).

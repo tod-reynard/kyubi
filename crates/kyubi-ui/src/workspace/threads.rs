@@ -302,19 +302,22 @@ impl ThreadsUi {
         }
     }
 
-    /// Measures row `key` again in each thread panel of (`account`,
-    /// `room`) whose thread's mirror holds it: a fallback row's formatted
-    /// text, parsed off the UI thread, changes its height.
-    pub(super) fn remeasure_row(&self, account: usize, room: RoomKey, key: RowKey) {
+    /// Measures the rows `which` picks again in each thread panel of
+    /// (`account`, `room`): a fallback row's formatted text, parsed off the
+    /// UI thread, or an image's preview changes a row's height.
+    pub(super) fn remeasure_rows(
+        &self,
+        account: usize,
+        room: RoomKey,
+        which: &dyn Fn(&TimelineRow) -> bool,
+    ) {
         for shown in self.shown.values() {
             let (a, r, thread) = shown.thread;
             if (a, r) != (account, room) {
                 continue;
             }
-            if let Some(place) = self
-                .rows(account, room, thread)
-                .and_then(|rows| rows.iter().position(|row| row.key == key))
-            {
+            let rows = self.rows(account, room, thread).into_iter().flatten();
+            for (place, _) in rows.enumerate().filter(|(_, row)| which(row)) {
                 shown.list.remeasure_items(place..place + 1);
             }
         }

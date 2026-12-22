@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Kyubi contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! How many device pixels a picture covers, and how large a thumbnail is
-//! drawn (EX-1, floating-point pixel geometry; D143).
+//! How many device pixels a picture covers, and how large a thumbnail and
+//! an image's preview are drawn (EX-1, floating-point pixel geometry; D143,
+//! D190).
 //!
 //! Plain numbers only and no other crate, so that Kani builds it in
 //! `kyubi-media`, which includes this file under `cfg(kani)`: Kani cannot
@@ -68,10 +69,59 @@ pub(crate) fn thumbnail_size(width: u32, height: u32, most: f32) -> (f32, f32) {
     }
 }
 
+/// The size an image's preview is drawn at, in design pixels: as the sender
+/// `declared` it until the image is here, and then by its `actual`
+/// proportions where those differ from the declared ones by more than a
+/// fiftieth, so that a true declaration never moves the rows around it.
+/// It is never drawn larger than it says it is, nor than `most` on either
+/// side; without any size it is given a box of 4 to 3. Neither side is
+/// under a hundredth of the other, so a sliver can still be seen.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "only the proportions matter, and f32 keeps seven digits of them"
+)]
+pub(crate) fn preview_size(
+    declared: Option<(u32, u32)>,
+    actual: Option<(u32, u32)>,
+    most: f32,
+) -> (f32, f32) {
+    let sides = |(width, height): (u32, u32)| (width.max(1) as f32, height.max(1) as f32);
+    let (width, height) = match (declared.map(sides), actual.map(sides)) {
+        (None, None) => (most, most * 0.75),
+        (Some(size), None) | (None, Some(size)) => size,
+        (Some(said), Some(is)) => {
+            let ratio = (said.0 / said.1) / (is.0 / is.1);
+            if (0.98..=1.02).contains(&ratio) {
+                said
+            } else {
+                // The image's own proportions, as long as it was said to be.
+                let longer = said.0.max(said.1) / is.0.max(is.1);
+                (is.0 * longer, is.1 * longer)
+            }
+        }
+    };
+    let shrink = (most / width.max(height)).min(1.);
+    let (width, height) = (width * shrink, height * shrink);
+    (width.max(height / 100.), height.max(width / 100.))
+}
+
 /// Kani's bounded model checks (testing-and-automation.md §9).
 #[cfg(kani)]
 mod model_check {
-    use super::{device_span, thumbnail_size};
+    use super::{device_span, preview_size, thumbnail_size};
+
+    /// A preview's size never panics, and is always a positive size within
+    /// `most`, give or take the rounding of its last digits, whatever a
+    /// sender declares and whatever the image turns out to be. `most` is
+    /// the one the previews are drawn with.
+    #[kani::proof]
+    fn a_preview_fits_its_bound() {
+        let (declared, actual): (Option<(u32, u32)>, Option<(u32, u32)>) =
+            (kani::any(), kani::any());
+        let (w, h) = preview_size(declared, actual, 320.);
+        assert!(w > 0. && h > 0.);
+        assert!(w <= 320.01 && h <= 320.01);
+    }
 
     /// A span never panics, for every start, length and scale; a span of
     /// a finite length at a finite place on a finite scale, all within a
@@ -106,7 +156,26 @@ mod model_check {
 
 #[cfg(test)]
 mod tests {
-    use super::{device_span, thumbnail_size};
+    use super::{device_span, preview_size, thumbnail_size};
+
+    #[test]
+    fn a_preview_keeps_the_declared_box_only_where_it_is_true() {
+        let size = |declared, actual| preview_size(declared, actual, 320.);
+        assert_eq!(size(Some((4000, 3000)), None), (320., 240.));
+        // The homeserver's thumbnail rounds a side: the box stays.
+        assert_eq!(size(Some((4000, 2667)), Some((800, 533))).0, 320.);
+        assert_eq!(
+            size(Some((4000, 2667)), Some((800, 533))),
+            size(Some((4000, 2667)), None)
+        );
+        // A false declaration gives way to the image.
+        assert_eq!(size(Some((400, 400)), Some((800, 200))), (320., 80.));
+        // Nothing is drawn larger than it says it is.
+        assert_eq!(size(Some((40, 20)), Some((40, 20))), (40., 20.));
+        assert_eq!(size(None, Some((640, 320))), (320., 160.));
+        assert_eq!(size(None, None), (320., 240.));
+        assert_eq!(size(Some((100_000, 1)), None), (320., 3.2));
+    }
 
     #[test]
     fn a_span_counts_the_pixels_between_rounded_edges() {

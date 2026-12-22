@@ -136,6 +136,7 @@ fn snapshot(unredacted: bool, dialog: bool) -> Snapshot {
                         shortened: true,
                         spoilers: Some("masked".to_owned()),
                         details: vec!["closed".to_owned()],
+                        image: Some("held".to_owned()),
                     }),
                 },
                 RowSnapshot {
@@ -494,7 +495,7 @@ fn snapshot_as_aria_text_is_ascii_and_names_refs() {
     );
     assert!(
         aria.contains(
-            "- article \"msg:1\" [ref=msg:1] [from=user:2] [state=remote] [pinned] [shortened] [spoilers=masked] text=\"hello there\""
+            "- article \"msg:1\" [ref=msg:1] [from=user:2] [state=remote] [pinned] [shortened] [spoilers=masked] [image=held] text=\"hello there\""
         ),
         "{aria}"
     );

@@ -26,7 +26,7 @@ use kyubi_core::key_pool::{OwnDecryption, PoolResult, RowStanding, row_standing}
 use matrix_sdk::ruma::events::room::message::{MessageFormat, MessageType};
 use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::{
-    EventId, MxcUri, OwnedEventId, OwnedMxcUri, OwnedRoomId, OwnedUserId, RoomId, UserId,
+    EventId, MxcUri, OwnedEventId, OwnedMxcUri, OwnedRoomId, OwnedUserId, RoomId, UInt, UserId,
 };
 use matrix_sdk::{QueueWedgeError, RoomHero};
 use matrix_sdk_ui::room_list_service::RoomListItem;
@@ -40,6 +40,7 @@ use matrix_sdk_ui::timeline::{
 use super::avatars::{AvatarKey, Face, seed};
 use super::latest::{Latest, latest};
 use super::polls::PollRelations;
+use super::previews::{PreviewFiles, PreviewKey, unsent};
 use super::threads::{ThreadInfo, ThreadKey};
 use crate::key_pool::{PooledContent, item_own};
 use crate::storage::AcctId;
@@ -485,9 +486,27 @@ pub struct RowSource {
     /// row's `body` is then the caption in plain text, and `kyubi-ui`
     /// draws the caption from this as it draws `html` (D136).
     pub caption_html: Option<Arc<str>>,
+    /// The image of an image message (`m.image`), as its preview is asked
+    /// for and drawn (`previews.rs`).
+    pub image: Option<RowImage>,
     /// Why the account's own client could not decrypt it, for an
     /// undecryptable event; `None` for any other.
     pub utd: Option<Utd>,
+}
+
+/// An image message's image, by what the event declares of it. The sender
+/// sets it all, so it is a hint for the layout and a label, never trusted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowImage {
+    /// Which image, for asking for its preview.
+    pub preview: PreviewKey,
+    /// Its declared width and height in pixels, where both are given and
+    /// neither is zero.
+    pub size: Option<(u32, u32)>,
+    /// Its declared size in bytes.
+    pub bytes: Option<u64>,
+    /// Whether the message's body is a caption, and not the file's name.
+    pub captioned: bool,
 }
 
 /// Why an event could not be decrypted, as matrix-sdk-ui's `UtdCause`
@@ -806,6 +825,10 @@ struct KeysInner {
     user_ids: HashMap<UserKey, OwnedUserId>,
     avatars: HashMap<OwnedMxcUri, AvatarKey>,
     avatar_uris: HashMap<AvatarKey, OwnedMxcUri>,
+    /// By everything the event says of the files, as JSON: two events that
+    /// name one file with other keys or sizes are two previews.
+    previews: HashMap<String, PreviewKey>,
+    preview_files: HashMap<PreviewKey, Arc<PreviewFiles>>,
     /// The account's own user, whose reactions are marked.
     own: Option<OwnedUserId>,
     /// Per room: a timeline item's unique ID is unique within its
@@ -874,6 +897,24 @@ impl Keys {
     /// The avatar a key names, if it was made here.
     pub(crate) fn avatar_uri(&self, key: AvatarKey) -> Option<OwnedMxcUri> {
         self.inner.lock().unwrap().avatar_uris.get(&key).cloned()
+    }
+
+    /// The key of the preview made from `files`, made on first sight.
+    pub fn preview(&self, files: PreviewFiles) -> PreviewKey {
+        let named = files.name();
+        let mut inner = self.inner.lock().unwrap();
+        if let Some(key) = inner.previews.get(&named) {
+            return *key;
+        }
+        let key = PreviewKey(inner.fresh());
+        inner.previews.insert(named, key);
+        inner.preview_files.insert(key, Arc::new(files));
+        key
+    }
+
+    /// The files of the preview a key names, if it was made here.
+    pub(crate) fn preview_files(&self, key: PreviewKey) -> Option<Arc<PreviewFiles>> {
+        self.inner.lock().unwrap().preview_files.get(&key).cloned()
     }
 
     /// Names the account's own user.
@@ -1041,13 +1082,14 @@ fn json_text<T>(raw: &Raw<T>) -> Arc<str> {
 }
 
 /// An event's source, as the account's own client holds it.
-fn source(event: &EventTimelineItem) -> RowSource {
+fn source(keys: &Keys, event: &EventTimelineItem) -> RowSource {
     RowSource {
         original: event.original_json().map(json_text),
         latest_edit: event.latest_edit_json().map(json_text),
         encrypted: event.encryption_info().is_some(),
         html: html_body(event),
         caption_html: caption_html(event),
+        image: image(keys, event),
         shield: shield_of(event.get_shield(false)),
         utd: event.content().as_unable_to_decrypt().map(utd_of),
     }
@@ -1097,6 +1139,30 @@ fn caption_html(event: &EventTimelineItem) -> Option<Arc<str>> {
         _ => None,
     }?;
     (formatted.format == MessageFormat::Html).then(|| Arc::from(formatted.body.as_str()))
+}
+
+/// The image of an image message.
+fn image(keys: &Keys, event: &EventTimelineItem) -> Option<RowImage> {
+    let message = event.content().as_message()?;
+    let MessageType::Image(content) = message.msgtype() else {
+        return None;
+    };
+    let info = content.info.as_deref();
+    let side = |side: Option<UInt>| u32::try_from(u64::from(side?)).ok().filter(|s| *s > 0);
+    let bytes = info.and_then(|info| info.size).map(u64::from);
+    let thumbnail = info.and_then(|info| info.thumbnail_info.as_deref());
+    Some(RowImage {
+        preview: keys.preview(PreviewFiles {
+            image: content.source.clone(),
+            bytes,
+            thumbnail: info.and_then(|info| info.thumbnail_source.clone()),
+            thumbnail_bytes: thumbnail.and_then(|info| info.size).map(u64::from),
+            pending: event.is_local_echo() && unsent(&content.source),
+        }),
+        size: info.and_then(|info| side(info.width).zip(side(info.height))),
+        bytes,
+        captioned: content.caption().is_some(),
+    })
 }
 
 /// A shield code's name.
@@ -1200,7 +1266,7 @@ pub fn row(
     // held here.
     let source = pool
         .is_none()
-        .then(|| Arc::new(with_own_answer(source(event), own)));
+        .then(|| Arc::new(with_own_answer(source(keys, event), own)));
     let fallback = content
         .is_dispatched()
         .then(|| {

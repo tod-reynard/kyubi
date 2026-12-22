@@ -818,6 +818,9 @@ pub struct RichSnap {
     /// `open` or `closed` for each of the body's `details` blocks, in
     /// document order (D139).
     pub details: Vec<&'static str>,
+    /// What stands for an image message's image: `loading`, `shown`,
+    /// `held`, `too_large` or `failed`; none for any other row (D190).
+    pub image: Option<&'static str>,
 }
 
 /// A main-timeline row's place in a thread (features-and-mscs.md, Threads).

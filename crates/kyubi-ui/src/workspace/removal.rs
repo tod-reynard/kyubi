@@ -528,6 +528,7 @@ impl Workspace {
         self.forget_verification_account(index);
         self.forget_manager_account(index);
         self.avatars.forget_account(index);
+        self.previews.forget_account(index);
         self.source.forget_account(index);
         self.forget_focused_account(index);
         self.forget_closed_browsers(index);
