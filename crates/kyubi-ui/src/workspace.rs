@@ -114,6 +114,7 @@ mod navigator_view;
 mod new_tab;
 mod notifier;
 pub use notifier::end_if_over as end_dnd_if_over;
+mod people;
 mod pins;
 mod poll_dialog;
 #[cfg(test)]
@@ -130,6 +131,7 @@ mod rich_rows;
 mod room_picker;
 pub(crate) mod row_actions;
 mod row_notes;
+mod row_readers;
 mod select;
 #[cfg(test)]
 mod select_tests;
@@ -152,6 +154,7 @@ mod threads;
 mod timeline_list;
 mod timeline_view;
 mod trust_mark;
+mod typing;
 mod verification;
 pub use verification::{FlowSnap, VerificationSnap};
 #[cfg(test)]
@@ -995,6 +998,7 @@ impl Workspace {
             state: start.state,
             rooms: eyeball_im::Vector::new(),
             timelines: HashMap::new(),
+            typing: HashMap::new(),
             spaces: eyeball_im::Vector::new(),
             space_children: Vec::new(),
             own_profile: None,
@@ -2164,9 +2168,11 @@ impl Workspace {
                         .unsupported_events(account, room, &model.acct.to_string(), cx);
                 let resolutions = self.features.resolutions(account, Some(room));
                 let rows = model.timelines.get(&room).map_or_else(Vec::new, |rows| {
+                    let (places, _) = self.drawn_positions(account, room, &modules, setting);
                     rows.iter()
-                        .filter(|r| !matches!(r.content, RowContent::Virtual(_)))
-                        .map(|r| RowSnap {
+                        .enumerate()
+                        .filter(|(_, r)| !matches!(r.content, RowContent::Virtual(_)))
+                        .map(|(at, r)| RowSnap {
                             key: r.key.0,
                             sender: r.sender.map(|s| s.0),
                             own: r.own,
@@ -2201,6 +2207,7 @@ impl Workspace {
                             pool: r.pool.map(|pool| self.pool_snap(pool)),
                             thread: r.thread.as_ref().map(thread_rows::snap),
                             rich: Some(self.rich_snap(panel.raw(), (account, room), r, cx)),
+                            readers: row_readers::at_row(rows, &places, at).len(),
                             time: r.time,
                         })
                         .collect()
@@ -2216,6 +2223,7 @@ impl Workspace {
                     room: room.0,
                     room_name: model.room_name(room),
                     rows,
+                    typing: self.typists(account, room).len(),
                     draft_chars: draft,
                     selected: ui.and_then(|u| u.selected).map(|k| k.0),
                     selection_shown: self.selection_shown(panel.raw()),

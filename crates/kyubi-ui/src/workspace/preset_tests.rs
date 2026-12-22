@@ -63,6 +63,7 @@ pub(super) fn account_one() -> AccountModel {
         state: kyubi_matrix::account::actor::AccountState::Syncing,
         rooms: eyeball_im::Vector::new(),
         timelines: std::collections::HashMap::new(),
+        typing: std::collections::HashMap::new(),
         spaces: eyeball_im::Vector::new(),
         strip: eyeball_im::Vector::new(),
         tab_rooms: eyeball_im::Vector::new(),

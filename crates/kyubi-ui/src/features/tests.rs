@@ -1052,6 +1052,7 @@ fn note_row(content: &serde_json::Value) -> TimelineRow {
         edited: false,
         reply: None,
         reactions: Vec::new(),
+        readers: Vec::new(),
     }
 }
 

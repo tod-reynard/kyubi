@@ -516,6 +516,7 @@ impl Workspace {
         model.removed = true;
         model.rooms.clear();
         model.timelines.clear();
+        model.typing.clear();
         model.spaces.clear();
         model.strip.clear();
         model.tab_rooms.clear();
