@@ -3985,3 +3985,18 @@ Backfilled on 2026-12-19 (issue 2).
 - **Follow-up**: it waits for the count, for 5 s at most, as
   `a_fetch_ends_with_its_asker` did.
 - **Model**: `claude-opus-5-6`, in Claude Code.
+
+### 2026-12-22, the view tests on Windows, the window's buttons
+
+- **Check**: `kyubi-ui`'s tests in the landing's `test-ui` job on
+  Windows (CI run 51183706071).
+- **Change under test**: the accessibility contract.
+- **What failed**: "a button that nothing can press", for minimize,
+  maximize and close, in `a_failed_login_is_told_in_the_form`, the first
+  view test the job ran.
+- **Cause**: the bug the contract is for. It had run on Linux alone
+  before, where the window manager draws those buttons in a test.
+- **Bug**: B348 in [bug-ledger.md](bug-ledger.md).
+- **Follow-up**: fixed, and the tests were run on Windows before the
+  next landing.
+- **Model**: `claude-opus-5-6`, in Claude Code.

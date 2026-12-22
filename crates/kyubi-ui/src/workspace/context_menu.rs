@@ -955,7 +955,7 @@ impl ContextMenu {
             .id(SharedString::from(format!("menu-item-{}", item.id)))
             .role(Role::MenuItem)
             .aria_label(item.label)
-            .aria_selected(selected)
+            .keys_on(selected)
             .aria_position_in_set(ix + 1)
             .aria_size_of_set(self.items.len())
             .when_some(

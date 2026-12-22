@@ -2500,10 +2500,21 @@ document in brackets at the end of an entry is the one that raised it.
   4. Is anything said when the connection returns?
 
   *Built meanwhile, 2026-12-22, for the owner to change* (AN-11,
-  specified and not proved): (1) for a `tor` account, the change into
+  specified and proved): (1) for a `tor` account, the change into
   `WaitingForTor` once it has synced, also through `Offline` or `Error`,
   and once per outage; a pause, a stop, a lock, a sign-out or a new
   start in between makes it silent. (2) No. (3) Yes. (4) No.
+
+  The audit of that spec (2026-12-22) found it says this and nothing
+  else, and three consequences to weigh with it:
+  - "Has synced" is the state `Syncing`, which the actor enters when the
+    sync starts and not when a first answer arrives. A helper that comes
+    up and dies again before anything was fetched is heard, each time it
+    does so, at most five times in ten minutes (RS-3).
+  - A loss while another account's panel is focused is not said when the
+    focus comes to the account later, as a message's is not.
+  - A helper that keeps running while Tor itself loses its network is no
+    loss: the account shows `Offline`, and nothing is said.
 
   [TODO.md, the announcer item; verification.md §34]
 
@@ -2528,6 +2539,9 @@ document in brackets at the end of an entry is the one that raised it.
   failed that one batch carries as sending and then failed. Both are the
   specifier's readings of the announcement policy. Keep both, or say
   what the announcer should do instead.
+  *Built on both readings, 2026-12-22:* the window calls AN-10 as it is
+  frozen, since either corner can be changed after the fact and an
+  unheard failure helps nobody. Still open for the owner's word.
 
   [TODO.md, the failed-sends item; verification.md §34]
 
@@ -5438,7 +5452,13 @@ document in brackets at the end of an entry is the one that raised it.
   public GPUI APIs": elements registered with `.test_support()` expose
   their role, label, value, states, bounds and visibility to a test. It
   needs no test-only state in the app, so it suits kyubi's assertions.
-  Not yet used by a kyubi test.
+  Not yet used by a kyubi test. *Answered 2026-12-22:* it is not needed.
+  gpui 0.3.0's test window implements `a11y_init`, so a view test
+  connects a reader with `simulate_accessibility_activation` and reads
+  GPUI's own tree with `debug_a11y_tree_json`, for every element and
+  without a feature that `cargo deny` refuses. Built as `kyubi-ui`'s
+  `workspace/contract_tests.rs`
+  ([testing-and-automation.md §4](testing-and-automation.md#4-gpui-view-tests)).
 
 - **Q76. Revocation checks outside the proxy.** On Windows, and possibly
   macOS, the platform certificate verifier can fetch CRLs or OCSP

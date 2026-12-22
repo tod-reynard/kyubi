@@ -163,7 +163,7 @@ attempt, successful or not, is recorded in
 | 31 | Renderer choice and fallback row | `kyubi-core::renderer` | RN-1 to RN-15 | A row is looked up by the key its content's shape gives; an inactive module's renderer never draws, and a row no renderer draws goes to the generic fallback, where one row of its table applies and `timeline.unsupported_events` governs only the rows the design gives it ([D10](architecture.md#decision-records)); a formatted representation shows a spoiler in the clear only by its panel's reveal, a source panel shows a source only where one is held, and a row takes the spoiler toggle exactly when the text the toggle reads of it holds a spoiler (RN-12 to RN-15, specified and proved 2026-12-15) |
 | 32 | The composer's draft | `kyubi-core::composer` | SL-1 to SL-13 | A draft is a message, an escaped message or a slash command, exactly one of them, and a command's name and arguments are found at fixed offsets ([features-and-mscs.md](features-and-mscs.md#composer-slash-commands)); no edit cuts a mention, a mention an edit does not take keeps its text, and `escape` closes the menu, cancels the edit and the reply and leaves the composer in that order, within four presses; `enter` accepts the selected completion and every other press of `enter` or `secondary-enter` sends (SL-12 and SL-13, specified and proved 2026-12-12) ([ui-and-keyboard.md](ui-and-keyboard.md#the-composer)) |
 | 33 | The idle settle rule | `kyubi-core::settle` | IS-1 to IS-6 | `kyubi-ctl` takes the app as settled only when nothing was busy and neither revision moved between two observations at least the quiet period apart, and with a clock that never goes back whenever that holds ([D25](architecture.md#decision-records)) |
-| 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-11 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)); a new message is heard after the events the timeline shows, also ahead of the account's unsent or failed messages, and history never (AN-9, restated 2026-12-19 and not proved since); a send that fails is heard once, and a row failed already or never seen is not (AN-10, specified and proved 2026-12-14); a Tor connection is lost when a `tor` account that was syncing waits for Tor, once an outage (AN-11, specified 2026-12-22, not proved) |
+| 34 | Announcements | `kyubi-core::announce` | AN-1 to AN-11 | The live region announces new messages for the focused panel's room alone, as one announcement and at most once every two seconds; a failed send and a lost Tor connection of the focused panel's account are said at once, assertively; typing is never announced ([ui-and-keyboard.md](ui-and-keyboard.md#accessibility)); a new message is heard after the events the timeline shows, also ahead of the account's unsent or failed messages, and history never (AN-9, restated 2026-12-19 and not proved since); a send that fails is heard once, and a row failed already or never seen is not (AN-10, specified and proved 2026-12-14); a Tor connection is lost when a `tor` account that was syncing waits for Tor, once an outage (AN-11, specified and proved 2026-12-22) |
 | 35 | kyubi-ctl's decisions | `kyubi-core::ctl` | CT-1 to CT-14 | A `kyubi-ctl` call takes its data root from a flag before the environment and from the environment before the scan, uses the newest instance of a root (of `--pid`'s process when one is given), and uses a scanned root only when it is the one whose instance answered, never one of several; a `wait` condition holds exactly when the app's answer says so; a snapshot blocks exactly when a panel holds a dialog open; a panel's ref finds the panel of its number, and only when the view it names is that panel's; `fixture login` finds the account an earlier login recorded exactly when the snapshot lists one of that `acct-id` that is not removed, and takes a new login as made exactly when the account at the first new place syncs (CT-13 and CT-14, specified and proved on 2026-12-12; `fixture login` asks them since 2026-12-14) ([D25](architecture.md#decision-records), [D26](architecture.md#decision-records)) |
 | 36 | Timeline list | `kyubi-core::timeline_list` | TL-1 to TL-25 | After every diff of a timeline's rows the panel's list holds the rows eyeball-im leaves in the mirror, and only the rows the diff names are measured again; the selection rests only on a row KS-35 allows, moves to the nearest such row without wrapping, stays on its row wherever a batch moves it, and gives way to the nearest row that is left when its own is gone, never to a row that is new; a paging key moves it half a page or a page of the rows on screen that it may rest on, and stops at the ends (TL-15 to TL-17, specified and proved 2026-12-12); from no selection `j` and `k` select the oldest and the newest row on screen, and a loaded page steps the watch again (TL-18 and TL-19, D82, specified and proved 2026-12-12); older rows are asked for only near the start of the list, one request at a time, and never once the start of the timeline is reached ([ui-and-keyboard.md](ui-and-keyboard.md#the-timeline)); an event panel asks for newer rows only near the end of its list, one request at a time, and never once the end of the timeline is reached, and an event a panel holds is shown there and asked for again only when its timeline failed, any other event getting a number no panel holds (TL-20 to TL-25, specified and proved 2026-12-14) |
 | 37 | Theme contrast | `kyubi-core::theme` | BC-1 to BC-5 | A theme's findings are exactly the pairs the design names whose colours lack their contrast: each text token on each surface below 4.5:1, the focus ring, the border and the accent beside each surface below 3:1 (no account colour since [D140](architecture.md#decision-records)), by WCAG's ratio over the sanitizer's luminance table; each once, in one order, the 29 pairs of the design's table less those that pass ([ui-and-keyboard.md](ui-and-keyboard.md#theme-files-and-tokens)) |
@@ -18479,7 +18479,7 @@ pub struct SendRow { pub key: u64, pub origin: RowOrigin }
 pub fn newly_failed(held: &[SendRow], carried: &[SendRow]) -> (heard: Vec<usize>);
 
 // When an account lost its Tor connection (`announce::tor`, AN-11;
-// specified 2026-12-22, not proved).
+// specified and proved 2026-12-22).
 pub struct TorWatch { /* private */ }
 pub struct TorStepped { pub watch: TorWatch, pub lost: bool }
 impl TorWatch {
@@ -18640,11 +18640,11 @@ private, so no caller sets the time it last spoke.
   four more inputs" below), and by
   `lemma_an10_later_rows_change_nothing_earlier` and
   `lemma_an10_no_failure_no_announcement`.
-- AN-11. A lost Tor connection (added 2026-12-22, specified and not
-  proved). Which state changes of an account the shell steps the
-  announcer with as `Heard::TorLost` is `TorWatch::step`'s answer over
-  the account's network policy and the states its actor publishes, one
-  step for each, in order. A state is a loss exactly when the account is
+- AN-11. A lost Tor connection (added 2026-12-22 and proved the same
+  day). Which state changes of an account the shell steps the announcer
+  with as `Heard::TorLost` is `TorWatch::step`'s answer over the
+  account's network policy and the states its actor publishes, one step
+  for each, in order. A state is a loss exactly when the account is
   under the `tor` policy, the state is `WaitingForTor`, and the account
   counted as connected. It counts as connected from `Syncing` on,
   through any number of `Offline` and `Error`; every other state ends
@@ -19074,12 +19074,13 @@ focus of the step that hears it, as a message is: one of an account
 whose panel was not focused is not announced when the focus moves there
 later (AN-4).
 
-The planned caller is `kyubi-ui`'s `workspace/announcer.rs`, whose call
-is not written yet. Nothing reports a bridge down at run time either:
-the restore at application start is the one caller of `after_bridge`
-(`kyubi-matrix`'s `manager.rs`), and the app does not start the
-`kyubi-tor` helper, so until the helper's supervisor reports to the
-account's `StateCell` no loss can be heard in the running app.
+The caller is `kyubi-ui`'s `workspace/announcer.rs` (`hear_tor`, built
+2026-12-22), from the workspace's one drain of each account's events.
+Nothing reports a bridge down at run time yet: the restore at
+application start is the one caller of `after_bridge` (`kyubi-matrix`'s
+`manager.rs`), and the app does not start the `kyubi-tor` helper, so
+until the helper's supervisor reports to the account's `StateCell` no
+loss can be heard in the running app.
 
 **Not proved.** Everything about the element (`kyubi-ui`'s
 `workspace/announcer.rs`, built 2026-12-05): that it steps the announcer
@@ -19143,30 +19144,31 @@ written here before that day said a push at the back or an append, which
 the audit's P-2 found wrong); that the timeline keeps a removed event's
 unique ID when the same update adds it again, and gives a remote echo
 its local echo's; and that a row's kind, sender, `own` flag and send
-state are its event's. For AN-10 (no shell code calls `newly_failed`
-yet): that the shell asks once for each batch of each room timeline it
-mirrors, before it applies the batch, with every row it held of that
-timeline and every row the batch's diffs carry, in order, an append's
-and a reset's rows in the list's order; that a row's key and send state
-are its item's; that matrix-sdk-ui keeps an item's unique ID while its
-send state changes, adds a local echo as not yet sent and reports its
-failure as a later change of the same item, and brings an echo that
-failed in an earlier run as failed from the start (matrix-sdk-ui 0.20.0,
-`timeline/event_handler.rs` and `timeline/controller/mod.rs`, read
-2026-12-14 and not tested); that the shell steps the announcer once for
-each place heard, with the account the timeline belongs to; and that a
-send drawn in two timelines the shell mirrors, a room's and a thread's,
-is asked for in one. For AN-11 (no shell code calls it yet): that the
-shell keeps one watch for each account, begun with
-`TorWatch::unconnected` and begun again when the account's events come
-from a new channel or its place in the list goes to another account;
-that it steps the watch once with every `AccountEvent::State` of that
-account, in the order received, whether or not the state changed and
-whether or not a panel of the account is focused, with the policy the
-account was started under; that it steps the announcer with
-`Heard::TorLost` for that account exactly when a step says `lost`; and
-that the actor publishes every state it enters, in order (`StateCell`
-sends each under its lock on an unbounded channel, read 2026-12-22).
+state are its event's. For AN-10 (`announcer::failed_in`, built
+2026-12-22): that the shell asks once for each batch of each room
+timeline it mirrors, before it applies the batch, with every row it held
+of that timeline and every row the batch's diffs carry, in order, an
+append's and a reset's rows in the list's order; that a row's key and
+send state are its item's; that matrix-sdk-ui keeps an item's unique ID
+while its send state changes, adds a local echo as not yet sent and
+reports its failure as a later change of the same item, and brings an
+echo that failed in an earlier run as failed from the start
+(matrix-sdk-ui 0.20.0, `timeline/event_handler.rs` and
+`timeline/controller/mod.rs`, read 2026-12-14 and not tested); that the
+shell steps the announcer once for each place heard, with the account
+the timeline belongs to; and that a send drawn in two timelines the
+shell mirrors, a room's and a thread's, is asked for in one. For AN-11
+(`announcer::hear_tor`): that the shell keeps one watch for each
+account, begun with `TorWatch::unconnected` and begun again when the
+account's events come from a new channel or its place in the list goes
+to another account; that it steps the watch once with every
+`AccountEvent::State` of that account, in the order received, whether or
+not the state changed and whether or not a panel of the account is
+focused, with the policy the account was started under; that it steps
+the announcer with `Heard::TorLost` for that account exactly when a step
+says `lost`; and that the actor publishes every state it enters, in
+order (`StateCell` sends each under its lock on an unbounded channel,
+read 2026-12-22).
 
 **Effort.** Measured, not estimated: the ledger entry gives it.
 
@@ -26024,7 +26026,7 @@ island lands.
 | The idle settle rule | `kyubi-ctl` | Fixed runs of observations: one observation never settles; a revision bump and a busy observation restart the quiet period; a quiet period of zero still takes two observations that agree; a clock set back counts as no time |
 | The composer's draft (mentions and `escape`) | `kyubi-ui` | In `composer_tests`: every edit of up to two new bytes, as text and as a mention, on every mention list of every draft of up to six bytes, against a draft written as cells marked with their mention, where the rule is a splice of the cells; that no mention is cut and an edit around mentions is carried out as given; the design's cases; each fault, the first first; every composer state against the Composer table's order; and over every state a step can leave, that the fourth press of `escape` at the latest leaves the composer |
 | The composer's draft (`enter`) | `kyubi-ui` | In `composer_tests` (`sl12_`, 2026-12-13, by neither Verus role): both keys with no menu and with every menu of up to three entries and every selection, a place past the end included, against the Composer table's rows read from ui-and-keyboard.md: `secondary-enter` always sends and `enter` accepts each selected entry the menu holds. `enter` on a menu with no selected entry or with a place past its end waits on [Q271](open-questions.md#for-the-user) ([TODO.md](../TODO.md), "The composer's `enter`") |
-| Announcements | `kyubi-ui` | Random runs of steps on a clock that never goes back against a model that keeps the waiting senders as a list: what each step says, a wake time exactly while messages wait, polite announcements two seconds apart; the same run without its typing notices says the same; what waits is said at the wake time; the design's example, three messages from one sender. Not built for AN-10 (failed sends, 2026-12-14) and AN-11 (a lost Tor connection, 2026-12-22): their tests that do not come from the specification are open paragraphs of [TODO.md](../TODO.md)'s "Which timeline rows are newly failed sends", by neither Verus role. For AN-9, rewritten for its restatement (2026-12-19, P-2, `8d80c4c4a`): `an9_history_is_never_announced` applies random batches with eyeball-im's own `VectorDiff::apply` against a model from the design and matrix-sdk-ui's placement of a new event, not from the specification, with seven examples (an insert ahead of local echoes, the start row as an anchor, rows seen before, key moves, a sync repeating older events, a list that held no anchor), and `announcer.rs` tests the conversion end to end on real `TimelineRow`s, by neither Verus role |
+| Announcements | `kyubi-ui` | Random runs of steps on a clock that never goes back against a model that keeps the waiting senders as a list: what each step says, a wake time exactly while messages wait, polite announcements two seconds apart; the same run without its typing notices says the same; what waits is said at the wake time; the design's example, three messages from one sender. For AN-10 and AN-11 (built 2026-12-22, `announce_runs_tests.rs`, by an agent of neither Verus role that read the signatures alone): every short batch of rows against a walk that keeps each key's last state, every short run of account states under every policy against a search back from each wait for Tor, and the runs TODO.md named one by one. For AN-9, rewritten for its restatement (2026-12-19, P-2, `8d80c4c4a`): `an9_history_is_never_announced` applies random batches with eyeball-im's own `VectorDiff::apply` against a model from the design and matrix-sdk-ui's placement of a new event, not from the specification, with seven examples (an insert ahead of local echoes, the start row as an anchor, rows seen before, key moves, a sync repeating older events, a list that held no anchor), and `announcer.rs` tests the conversion end to end on real `TimelineRow`s, by neither Verus role |
 | kyubi-ctl's decisions | `kyubi-ctl` | In `tests/decisions.rs`, each against a rule written apart from its specification: every combination of the root flags and the three states of `KYUBI_DATA_ROOT`; every list of up to four discovery files of two processes and three start times, under no `--pid`, each process's and a third's; every list of up to five scanned roots; whole strings against parts and other case for `wait text` and `gone`; the focus cases over two panels and three views; account arguments with and without `acct:`; revisions at both ends of the range; every text of up to five bytes against every pattern of up to three by a search over the text's windows; the action list; and every list of up to three nodes of six roles, under a panel and not; for CT-12 (`ct12_`), every list of up to three panels of two numbers and three views against every ref, by the standard library's search, and its tie to `wait focus`. For CT-13 and CT-14 (`ct13_`, `ct14_`, 2026-12-13, by neither Verus role, [D77](architecture.md#decision-records)): every list of up to three accounts of two `acct-id`s and three states against the recorded id, the other id and no record, and against every count from 0 to 4, by the standard library's search, from testing-and-automation.md and the comparisons `fixture login` makes today |
 | Timeline list | `kyubi-matrix` | In `tests/timeline_list.rs`: every run of up to three `VectorDiff`s, places past the end included, on lists of up to three rows, where the core's call carried out on a plain list must leave what eyeball-im's own `apply` leaves in the mirror, and the core refuses exactly the diffs `apply` panics on; the design's table row by row; the selected row's place and every move on every list of up to five rows against a rule over the places the selection may rest on; the selection after a change, for every list of up to three rows over five keys against a rule written with the standard library's searches, and through eyeball-im's diffs for the cases the panel meets; and every run of up to five events of the back-pagination watch against a history of the run kept apart from the watch. Not written for the paging keys ([TODO.md](../TODO.md), "The timeline's paging keys"): every key on every list of up to six rows, every selection and every range of rows on screen, ranges that are empty or end past the list included, against a rule that walks the rows one press of `j` or `k` at a time, by an agent that has not read `spec_page_move`; it waits on [Q272](open-questions.md#for-the-user), on whose readings every expected value rests but two: an empty list, and a list with one row the selection may rest on, that row selected. Built for the second (`tl15_to_tl17_`, 2026-12-13, by neither Verus role): every list of up to six rows with one such row, under every key and every range of rows on screen or none, where the selection stays on that row. Not written for D82 ([TODO.md](../TODO.md), "The owner's answers to Q158 and Q170"): `j` and `k` from no selection for every list of up to six rows and every range of rows on screen against the owner's sentence, and runs of the watch in which each loaded answer is followed by a step and no failed one is, by an agent that has not read `spec_first_move` or `spec_steps_again`; the tests of 2026-12-07 pass no rows on screen and so still test the rule of that date. For TL-20 to TL-24 (the event panel's newer rows and its reopening; `tests/event_panel.rs`, 2026-12-15, by neither Verus role, D77), on what rests on no reading of [Q321](open-questions.md#for-the-user): one step of `NewerWatch` from each way it may stand over every list of up to 24 rows, every screen end and every selected place, and every run of up to five events against a history kept apart from the watch: at most one request out, none past the end, none unless the panel may show something near the end, and a fresh watch whose screen ends a few rows from the end asks (the agent that wrote them had seen the bodies of `spec_near_end`'s two parts and the proved watch, not `spec_newer_due`'s); `open_event` over every list of up to two panels and 100,000 seeded lists of three and four, every event asked for and fresh numbers held and free, against the wanted property with `find` and `any`, and runs of three openings of one event that count one request and another only after a failure. They fail on the frozen spec's stubs and pass on the proved bodies (a scratch crate on `kyubi-core` alone, at each commit). Not built until Q321 is answered: where "near the end" stops, an empty list, a request after a failure, a stale or unwaited answer, a replaced list's end, targets of two kinds or two link numbers as one event, a fresh number a panel holds, and two panels holding one event ([TODO.md](../TODO.md), "An event that is not loaded opens in a new panel") |
 | Theme contrast | `kyubi-ui` | In `contrast_tests`: the answer for both needs against WCAG 2.2's formula in floating point, over every pair of 270 colours and every pair of greys, a pair within a hundredth of a ratio left open; the usual examples at 4.5:1 and 3:1; the design's sentence written as a table, which a theme of one colour fails whole, in order, and a theme of black on white passes; and one foreground, one surface or the hint labels' background changed, which fails exactly the table's pairs for it. Since [D140](architecture.md#decision-records) the table has no account colours and its 29 pairs are run once, where they were run for 0, 1, 8 and 11 account colours; `kyubi-ui` reshapes the test in the same feature (D140) |
