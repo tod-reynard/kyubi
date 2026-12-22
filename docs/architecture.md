@@ -5605,7 +5605,8 @@ accepted that on 2026-12-22 for the days until 25 December alone.
   its features, then half of those, until the culprit is alone. Its
   landing fails as before and the others land. A batch of six with one
   culprit costs two or three failed runs, and a failed run ends at its
-  first failure.
+  first failure. If a feature of the batch is withdrawn, it takes the
+  blame, and the others may share a run again.
 - **Six at most**, since a larger batch fails more often and takes more
   runs to take apart. Six is a guess, to be changed by what the queue
   shows.

@@ -473,6 +473,25 @@ def test_batch_of_others() -> None:
                 status, len(batch), set(box.checked), box.remote("refs/heads/master"), box.git("rev-parse", "master")),
                 (0, 2, {tip}, tip, tip))
 
+    # One that was withdrawn after its batch failed takes the blame.
+    with sandbox() as box:
+        box.commit("mine", b="b\n")
+        for name in ("two", "three", "four"):
+            box.ask(name, **{name: "x\n"})
+        withdrawn = []
+
+        def culprit(files: list[str]) -> bool:
+            if "two" in files and not withdrawn:
+                withdrawn.append(1)
+                box.git("push", "-q", "origin", f":{land_together.REQUESTS}t3/two")
+            return "two" in files
+
+        box.bad = culprit
+        status, _ = box.land()
+        sizes = [len(box.git("rev-list", f"master@{{1}}..{sha}").split()) for sha in dict.fromkeys(box.checked)]
+        expect("a withdrawn culprit leaves the others in one run", (status, sizes, box.waiting()),
+               (0, [4, 3], ["t3/four", "t3/three"]))
+
     # A conflict that turns up after a batch failed takes the request back.
     with sandbox() as box:
         box.commit("mine", b="b\n")

@@ -270,7 +270,9 @@ def failures(env: dict[str, str], waiting: list[Request], known: dict[str, froze
     specs = {one(spec) for r in waiting for spec in r.specs}
     lots = [lot - specs for lot in known.values()]
     alone = {who for lot in lots if len(lot) == 1 for who in lot}
-    return [lot for lot in lots if lot & names and (len(lot) == 1 or not lot & alone)]
+    # What neither waits nor landed was taken back, most likely as the culprit.
+    there = names | on_master().keys()
+    return [lot for lot in lots if lot & names and lot <= there and (len(lot) == 1 or not lot & alone)]
 
 
 @dataclass(frozen=True)
