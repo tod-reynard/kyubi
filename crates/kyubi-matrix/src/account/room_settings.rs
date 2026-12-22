@@ -428,7 +428,7 @@ pub(crate) async fn privacy(
     let Some((account, lookups)) = route else {
         return PrivacyRead::Absent;
     };
-    let inputs = read_inputs(client, room, target).await;
+    let inputs = read_inputs_for(client, room, target).await;
     let value = lookups
         .ask(account, &inputs, &[key.to_owned()])
         .await
@@ -522,9 +522,15 @@ impl RoomInputs {
     }
 }
 
+/// Reads the inputs of a lookup for `room` itself, where no thread can be
+/// meant; see [`read_inputs_for`].
+pub(crate) async fn read_inputs(client: &Client, room: &Room) -> RoomInputs {
+    read_inputs_for(client, room, LookupFor::Room).await
+}
+
 /// Reads the inputs of a lookup for `room`, or for a thread of it, from the
 /// client's local state: nothing is sent.
-pub(crate) async fn read_inputs(client: &Client, room: &Room, target: LookupFor) -> RoomInputs {
+pub(crate) async fn read_inputs_for(client: &Client, room: &Room, target: LookupFor) -> RoomInputs {
     let facts = Facts {
         // An unreadable store reads as "not direct": a condition that does
         // not hold applies nothing.

@@ -23,9 +23,7 @@ use tracing::Instrument as _;
 
 use super::{AccountEvent, Actor};
 use crate::account::facts::{self, SendType, ServerFactsData};
-use crate::account::room_settings::{
-    self, LookupFor, RoomInputs, RoomSettingValues, RoomSettingsLookups,
-};
+use crate::account::room_settings::{self, RoomInputs, RoomSettingValues, RoomSettingsLookups};
 use crate::account::rows::RoomKey;
 use crate::account::services::{ServiceCtx, ServiceStart};
 use crate::log_events;
@@ -362,7 +360,7 @@ impl SettingsWatch {
         room: &matrix_sdk::Room,
         generation: u64,
     ) -> Option<(RoomSettingValues, RoomSettingValues)> {
-        let inputs = room_settings::read_inputs(&self.client, room, LookupFor::Room).await;
+        let inputs = room_settings::read_inputs(&self.client, room).await;
         let same_inputs = self.last.as_ref() == Some(&inputs);
         if !self.memo.lookup_due(same_inputs, generation) {
             return None;

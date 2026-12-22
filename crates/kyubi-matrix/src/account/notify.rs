@@ -69,7 +69,7 @@ use tokio::sync::mpsc;
 
 use super::actor::AccountEvent;
 use super::own_users::ProfileUsers;
-use super::room_settings::{self, LookupFor, RoomSettingsLookups};
+use super::room_settings::{self, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use super::threads;
 use crate::log_events;
@@ -661,7 +661,7 @@ async fn facts(watch: &Watch, notification: &Notification, room: &Room) -> Optio
     } else {
         RoomEncryption::NotEncrypted
     });
-    let inputs = room_settings::read_inputs(&watch.client, room, LookupFor::Room).await;
+    let inputs = room_settings::read_inputs(&watch.client, room).await;
     let answered = match &watch.lookups {
         Some(lookups) => {
             let keys: Vec<String> = KEYS.iter().map(|k| (*k).to_owned()).collect();

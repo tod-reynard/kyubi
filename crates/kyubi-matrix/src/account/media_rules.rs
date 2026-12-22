@@ -20,7 +20,7 @@ use matrix_sdk::{Client, Room};
 use serde_json::{Map, Value};
 
 use super::actor::membership;
-use super::room_settings::{self, LookupFor, RoomSettingsLookups};
+use super::room_settings::{self, RoomSettingsLookups};
 use super::rows::{Keys, RoomKey};
 use crate::storage::AcctId;
 
@@ -113,7 +113,7 @@ impl MediaGate {
         let (autoload, other_servers) = match &self.settings {
             None => (Read::Absent, Read::Absent),
             Some(lookups) => {
-                let inputs = room_settings::read_inputs(&self.client, room, LookupFor::Room).await;
+                let inputs = room_settings::read_inputs(&self.client, room).await;
                 reads(
                     lookups
                         .ask(&self.acct.to_string(), &inputs, &wanted())

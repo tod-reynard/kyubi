@@ -225,7 +225,7 @@ impl SendChecks {
                     .room_id(room)
                     .and_then(|id| client.get_room(&id))
                     .ok_or(SendError::MarkdownUnread)?;
-                let inputs = room_settings::read_inputs(client, &sdk_room, target).await;
+                let inputs = room_settings::read_inputs_for(client, &sdk_room, target).await;
                 lookups
                     .ask(&self.acct.to_string(), &inputs, &[MARKDOWN.to_owned()])
                     .await
@@ -252,7 +252,7 @@ impl SendChecks {
         let Some(lookups) = &self.lookups else {
             return ConfirmRead::Absent;
         };
-        let inputs = room_settings::read_inputs(client, room, target).await;
+        let inputs = room_settings::read_inputs_for(client, room, target).await;
         let value = lookups
             .ask(&self.acct.to_string(), &inputs, &[CONFIRM_SEND.to_owned()])
             .await
