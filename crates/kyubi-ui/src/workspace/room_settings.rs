@@ -25,7 +25,7 @@ const LOST: &str = "An account's room settings could not all be read, so the saf
 
 /// The accounts, by `acct-id`, whose sealed room settings could not be read
 /// in full.
-fn lost(cx: &gpui::App) -> BTreeSet<String> {
+pub(super) fn lost(cx: &gpui::App) -> BTreeSet<String> {
     let Some(settings) = cx.try_global::<SettingsGlobal>() else {
         return BTreeSet::new();
     };

@@ -531,18 +531,20 @@ says the module is active (`Modules::install_actions`), so the module
 itself never decides. The command palette lists a module's action only
 where its handler is available on the focused panel's path
 (`Window::is_action_available`, asked while the palette opens and focus
-is still on the panel), with its palette entry's title and description.
-An inactive module's actions therefore drop out of the palette and the
-which-key overlay without extra bookkeeping. Core actions are listed as
-before. The action's doc comment is its keymap schema documentation.
-Status: built (2026-12-03) for timeline panels, and (2026-12-04) for
-space browsers and the navigator, which take only the spaces module's
-actions meant for them (`ActionEntry::meant_for`, the entry's `when`
-predicate against the panel's key context). Since 2026-12-13 (M6 task
-12A) a space browser also takes another module's actions whose `when`
-predicate matches the browser's key context, through the browser's
-account and the module's account-level resolution; no module of this
-release names one. The palette and which-key overlay are designed in
+is still on the panel) and, since 2026-12-21, where its entry's `when`
+predicate matches the key context there (D165), with its palette entry's
+title and category. An inactive module's actions therefore drop out of
+the palette and the which-key overlay without extra bookkeeping. Core
+actions are listed as before. The action's doc comment is its keymap
+schema documentation. Status: built (2026-12-03) for timeline panels,
+and (2026-12-04) for space browsers and the navigator, which take only
+the spaces module's actions meant for them (`ActionEntry::meant_for`,
+the entry's `when` predicate against the panel's key context). Since
+2026-12-13 (M6 task 12A) a space browser also takes another module's
+actions whose `when` predicate matches the browser's key context,
+through the browser's account and the module's account-level resolution;
+no module of this release names one. The palette and which-key overlay
+are designed in
 [ui-and-keyboard.md](ui-and-keyboard.md).
 
 A handler cannot reach a view `kyubi-ui` hosts for its module, such as

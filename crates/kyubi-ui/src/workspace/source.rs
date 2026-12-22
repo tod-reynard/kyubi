@@ -45,8 +45,8 @@ use std::ops::Range;
 
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, Window,
-    div, point, px,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, point,
+    px,
 };
 use kyubi_core::layout::{AcctRef, ContextKey, OpenKind, PanelAccounts, PanelFacts, PanelRole};
 use kyubi_matrix::account::actor::{Command, SentEvent};
@@ -493,11 +493,11 @@ impl Workspace {
         .detach();
     }
 
-    /// `timeline::CopySource`: copies the focused source panel's source,
-    /// or on a timeline panel its selected row's, to the clipboard.
-    pub(super) fn copy_source(&mut self, cx: &mut Context<'_, Self>) {
+    /// The source `timeline::CopySource` copies: the focused source panel's,
+    /// or on a timeline panel its selected row's.
+    pub(super) fn source_to_copy(&self) -> Option<String> {
         let panel = self.layout.focused_panel();
-        let text = match self.panel_kind(panel) {
+        match self.panel_kind(panel) {
             PanelKind::Source(_, _, context) => self.shown_source(context).map(|source| {
                 let sent = self
                     .source
@@ -513,8 +513,13 @@ impl Workspace {
                 .and_then(|row| self.mirrored_row(account, room, row))
                 .and_then(|r| r.source.as_deref().map(source_text)),
             _ => None,
-        };
-        let Some(text) = text else {
+        }
+    }
+
+    /// `timeline::CopySource`: copies [`Self::source_to_copy`] to the
+    /// clipboard.
+    pub(super) fn copy_source(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(text) = self.source_to_copy() else {
             self.refuse("Refused: no source to copy", cx);
             return;
         };
@@ -655,10 +660,11 @@ impl Workspace {
                                         .text_sm()
                                         .when(!plain, |d| d.font_family(crate::assets::MONO))
                                         .when(plain, |d| d.text_color(t.text_muted))
-                                        .child(
-                                            StyledText::new(SharedString::from(section.text))
-                                                .with_highlights(highlights),
-                                        ),
+                                        .child(crate::emoji::styled(
+                                            SharedString::from(section.text),
+                                            highlights,
+                                            Vec::new(),
+                                        )),
                                 )
                         })),
                 )
