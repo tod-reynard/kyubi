@@ -76,7 +76,7 @@ found is answered under I or V, which would have come before it.
 | E. The change's own tests | the fixed cases written with a change, from its design | the outcome the design states | 2: B49, B110 | yes, with every change |
 | L. Planted data | a session whose accounts, drafts, room names, refusal texts and module texts hold planted identifiers and text, in sessions that are and are not fixture sessions, under random endpoint requests, actions and failures | no reply, log line or record handed to the OS carries a planted byte except where the design lets it out (a reveal permit for its kind) | 2: B58, B81 | no |
 | D. Data-root states | random data roots (accounts stored under the keyring's or the fixture store's key, a harness file absent, damaged or naming other homeservers) started with each flag and build kind | the design's start rules: the endpoint starts only when every stored account is on the allowlist, and a start the rules refuse changes nothing in the root | 1: B65 | no |
-| Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 5: B56, B71, B111, B116, B120 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
+| Z. Paint order | every frame a view test or the workspace walk draws | nothing is painted over an element except by its own descendants and by overlays (tooltip, menu, dialog, toast, palette); a child that overhangs its parent, such as a badge on an avatar's edge, is not painted over by the parent's border or background; an overlay stays inside the window | 6: B56, B71, B111, B116, B120, B216 | yes, since 2026-12-19: `kyubi-ui`'s `paint::checks`, after every step of the workspace walk and callable from any view test; quads only, text and icons unchecked (`TODO.md`, "A random walk of the workspace"); overlays inside the window: the palette alone, by its own test |
 | G. Text geometry | rows of random texts (display names, user IDs, times, marks) of random lengths in faces of different sizes, drawn at random panel widths, scale factors and text sizes | texts drawn on one line have their baselines painted on one device pixel row, read from the shaped lines GPUI paints and compared exactly, never within a rounding tolerance; a text is cut only where its whole width does not fit the space its layout rule gives it, and what gives way first does; every text of a line lies within the line's box; a gap between two texts is the same whatever their lengths | 5: B82, B83, B85, B86, B121 | in part, since 2026-12-20: two `kyubi-ui` view tests over a timeline row's head (`timeline_look.rs`); not yet over other rows or the workspace walk's frames (`TODO.md`, "Text geometry over every drawn row") |
 | U. Hostile text | identifiers, names and room texts holding every class of character a homeserver may send: controls (a line feed, a tab, NUL, DEL, C1), bidirectional and format characters, combining marks, look-alikes, through every drawn text, tooltip and label | a drawn text or tooltip holds no control or bidirectional character from its input, and has exactly the lines its design gives it; each character the design escapes is escaped wherever it is drawn | 4: B88, B244, B245, B269 | in part, since 2026-12-21: `id_draw`'s tooltip tests feed a line feed, NUL, DEL and a C1 control; not over every drawn text |
 | M. Image sampling | every frame a view test or the workspace walk draws, at random element sizes, text sizes and scale factors (1, 1.25, 1.5, 2), with images of random sizes and with thin lines and transparent edges | each raster image is painted from a texture of the device pixels its bounds cover, give or take one: GPUI samples once per pixel without mipmaps, so a larger texture aliases; and a transparent edge is no darker than the colours beside it | 1: B92 | in part, since 2026-12-21: `kyubi-media`'s `sized` tests (an even tone from thin lines, no dark fringe) and `kyubi-ui`'s `picture` tests (a picture is made at the size asked); nothing reads the sizes a frame paints (`TODO.md`, "Image sampling over every drawn frame") |
@@ -4259,6 +4259,26 @@ found is answered under I or V, which would have come before it.
   `view_tests::spaces::the_offer_names_the_editor_and_the_picker_adds_through_it`,
   whose picker is given the space among the account's rooms.
 - **Fixed by**: this entry's commit: the picker leaves the space out.
+
+### B216. 2026-12-22, a message's buttons cover its shield and its time
+
+- **Found by**: the owner, using the app.
+- **Where**: `kyubi-ui`'s `workspace/timeline_view.rs`, unverified
+  shell.
+- **What goes wrong**: the buttons that a message shows under the
+  pointer (D206) stood at its right edge, over its notes and its time
+  (D138), and took the pointer from them. So the reason of a red shield,
+  which only its tooltip gives by mouse, could hardly be read.
+- **Since**: the buttons under the pointer (2026-12-22, D206); a
+  selected message's before them.
+- **Would have caught it first**: the paint order check
+  ([Z](#checks-the-entries-call-for)), had it held for these buttons
+  too: it lets an overlay stand over anything, and they are marked as
+  one.
+- **Regression test**: `kyubi-ui`'s
+  `mouse_tests::a_messages_buttons_leave_its_marks_alone`.
+- **Fixed by**: this entry's commit: the buttons stand before the marks,
+  which they neither cover nor take the pointer from.
 
 ### B340. 2026-12-22, the same announcement twice is spoken once
 
