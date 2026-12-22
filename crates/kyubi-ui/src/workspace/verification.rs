@@ -966,6 +966,9 @@ impl Workspace {
         let Some(account) = self.focused_verification() else {
             return;
         };
+        if self.copy_withheld("Recovery key", cx) {
+            return;
+        }
         let clipboard = secret_clipboard::current(cx);
         let Some(model) = self.accounts.get(account) else {
             return;
@@ -1007,7 +1010,7 @@ impl Workspace {
             }
             Err(e) => {
                 state.clipboard = Some(match e {
-                    ClipboardError::Unsupported => "refused",
+                    ClipboardError::Unsupported | ClipboardError::Withheld => "refused",
                     ClipboardError::Os => "failed",
                 });
                 self.status = Some(StatusLine::failed(format!("Not copied: {e}")));

@@ -1160,6 +1160,9 @@ impl Workspace {
     /// go through the secret clipboard, marked, or are refused; redacted
     /// they are a plain copy (D155).
     pub(super) fn copy_log(&mut self, redacted: bool, cx: &mut Context<'_, Self>) {
+        if self.copy_withheld("Log records", cx) {
+            return;
+        }
         let Some(panel) = self.focused_log(cx) else {
             return;
         };

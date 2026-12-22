@@ -734,13 +734,11 @@ impl Workspace {
     }
 
     /// The homeservers of the accounts in this window, as they were
-    /// entered, for the automation endpoint's fixture-session check.
+    /// entered, for the automation endpoint's fixture-session check. An
+    /// account removed since the window opened counts too, since the log
+    /// still holds its records.
     pub fn account_homeservers(&self) -> Vec<String> {
-        self.accounts
-            .iter()
-            .filter(|a| !a.removed)
-            .map(|a| a.homeserver.clone())
-            .collect()
+        self.accounts.iter().map(|a| a.homeserver.clone()).collect()
     }
 
     /// The idle signal's inputs: how many operations the UI waits on are in
@@ -3067,6 +3065,21 @@ impl Render for Workspace {
             }))
             .on_modifiers_changed(cx.listener(|this, _: &gpui::ModifiersChangedEvent, _, _| {
                 this.held_keys.borrow_mut().forget();
+            }))
+            // A text field copies past `crate::clipboard`, so what is
+            // withheld stops here (D156). With no focus an action misses
+            // this element and reaches gpui-base's `Root`, which copies the
+            // window's text selection: text made selectable needs a check
+            // of its own there.
+            .capture_action(cx.listener(|this, _: &gpui_base::input::Copy, _, cx| {
+                if this.copy_withheld("Text", cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &gpui_base::input::Cut, _, cx| {
+                if this.copy_withheld("Text", cx) {
+                    cx.stop_propagation();
+                }
             }))
             .role(Role::Application)
             .aria_label("Kyubi")
