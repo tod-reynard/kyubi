@@ -77,6 +77,8 @@ PanelSnap {
             attachment: None,
             invite: None,
             failed_invites: [],
+            invitation: None,
+            leaving: None,
             members: None,
         },
     ),

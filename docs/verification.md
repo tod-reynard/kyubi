@@ -140,7 +140,7 @@ attempt, successful or not, is recorded in
 | 11 | Timing schedule | `kyubi-core::timing` | TM-1 to TM-10 | Every delay stays within its bounds and is fixed by its seed, and an explicit multi-account action never puts two accounts in the same instant ([D11](architecture.md#decision-records)) |
 | 12 | Appearance resolution | `kyubi-core::appearance` | AP-1 to AP-2 | The theme mode follows the setting, and the OS when the setting is `system` |
 | 13 | Network decisions | `kyubi-core::egress` (the route, redirect hops, link actions, isolated slots, ICE servers, previews and media), `kyubi-core::network` (policies, URLs, helper restart) | EG-1 to EG-27, LA-1 to LA-11, NP-1 to NP-9, RS-1 to RS-9 | A `tor` or `tor-external` account is never routed directly and never uses UDP; a third party is reached only when its setting is on and the user asked; no route without an `EgressPermit`; no redirect hop from `https` to `http` outside `.onion`, none to another host on an isolated slot, and at most ten in a chain; an isolated slot serves one account and one host; a calls module keeps only relays over TLS or TCP; no URL preview is requested in an encrypted room, and media outside a joined room loads only on a click under the default; a link never reaches the browser from a Tor account; only accepted URLs and policies; the Tor helper is started, restarted and sent its leases by a fixed rule ([D6](architecture.md#decision-records), [D16](architecture.md#decision-records)) |
-| 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-24 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the Rooms tab, the tab of direct messages and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it, and a room no space holds is on exactly one of the two pinned tabs ([D176](architecture.md#decision-records); specified 2026-12-21, proved 2026-12-22); a space the account has not joined, such as an invitation to one, is listed as a room is (RL-24, [D280](architecture.md#decision-records); specified 2026-12-22, not proved yet); a tab whose space is gone gives way to the Rooms tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)); an add also makes the space the child room's canonical parent only when the user asked for it and the account may send `m.space.parent` there, under a `SpaceAddPermit` that names it ([D81](architecture.md#decision-records)) |
+| 14 | Room list | `kyubi-core::room_list` | RL-7, RL-8, RL-10 to RL-24 (RL-2, RL-4, RL-5 and RL-9 superseded by D38; RL-1, RL-3 and RL-6 wait for the all-accounts view) | The navigator's tabs are the Rooms tab, the tab of direct messages and then the account's spaces; a tab lists exactly the rooms the account has not left that belong under it, and a room no space holds is on exactly one of the two pinned tabs ([D176](architecture.md#decision-records); specified 2026-12-21, proved 2026-12-22); a space the account has not joined, such as an invitation to one, is listed as a room is (RL-24, [D280](architecture.md#decision-records); specified and proved 2026-12-22); a tab whose space is gone gives way to the Rooms tab, and not while the list of spaces is only being replaced, through which the tab strip keeps the tabs it draws; a space's children are edited only through an account whose power level allows it, with a `SpaceEditPermit` ([D38](architecture.md#decision-records), [D59](architecture.md#decision-records)); an add also makes the space the child room's canonical parent only when the user asked for it and the account may send `m.space.parent` there, under a `SpaceAddPermit` that names it ([D81](architecture.md#decision-records)) |
 | 15 | Keyboard tools | `kyubi-core::keys` | KT-1 to KT-22 | Which-key shows exactly the pending bindings; hint labels are distinct, prefix-free and one per target; palette ranking shows exactly the matches, in a deterministic order; the keymap's conflict checker reports exactly the clashes, overrides, ambiguities, bindings reachable in text and bindings no view handles that the matcher's answers show, each with the severity of the design's table; a keystroke is reported as reserved by the operating system exactly when a table of each system's chords holds it (KT-20 to KT-22, a proposed table, specified and proved 2026-12-12) |
 | 16 | Rich-text sanitizer | `kyubi-core::rich_text` | HS-1 to HS-9 | No sanitized output holds a construct outside the allowlist; nesting and size are bounded; text inside a spoiler stays inside one |
 | 17 | Attachment decisions | `kyubi-core::attachment` | AT-1 to AT-29 and AT-32 (AT-22 superseded by AT-32) | Outbound names come only from a fixed set and never from the original name; generated text is a fixed-language constant plus user fields; nothing is uploaded without an `AttachmentPermit`, issued only for a clean or explicitly confirmed inventory; an item kyubi cannot clean is asked about or refused, never sent silently with what its parse found; a stripped image keeps only the parts on its format's keep list and nothing after its end; the one EXIF block kyubi writes holds the orientation alone; the name a save dialog offers for an inbound file takes its extension from the sniffed type and is never one the shell interprets; a re-encoded image has no side above `privacy.attachments.max_dimension` unless original quality is asked for, its short edge is the nearest whole pixel (AT-20, AT-21 and AT-23, specified and proved on 2026-12-12), and it is written as lossless WebP exactly when a pixel of it is transparent and as JPEG otherwise (AT-32, specified and proved on 2026-12-13); `kyubi-media` does not ask them yet; a JPEG's JFIF header without a thumbnail is the one benign part, and the findings among an image's parts are those a strip leaves out but for the first benign one (AT-24 and AT-25, specified on 2026-12-12 for [D80](architecture.md#decision-records) and proved on 2026-12-13, not yet asked by `kyubi-media`); the saved name also holds no separator, colon, control character or bidirectional control, is no reserved device name and has at most 255 bytes (AT-26 to AT-29, specified on 2026-12-13 for D80 and proved the same day; nothing calls `saved_name` yet) |
@@ -184,7 +184,7 @@ attempt, successful or not, is recorded in
 | 82 | Image previews | `kyubi-core::egress` | PI-1 to PI-9 | The preview of an image that is not encrypted is always the homeserver's thumbnail; an encrypted image's is the sender's thumbnail only when that is encrypted too, and otherwise the image itself; either waits for a click when it is declared larger than 8 MiB, the thumbnail coming first on that click unless the image is known to have 8 MiB or fewer; no file declared larger than 64 MiB is fetched, and a file of undeclared or falsely declared size is downloaded whole and refused before it is kept or decoded when it is over its limit; a click never takes a fetch away, is never asked for twice, and is not asked for where it could only be refused; an upload still being sent is read from the account's own store, with no request. The two limits are proposed values ([Q355](open-questions.md#for-the-user)). Whether anything loads without a click stays with component 13's `media_loads`; specified, audited twice and frozen 2026-12-21, proved 2026-12-22; the rule for a sender's thumbnail over 8 MiB changed and frozen again 2026-12-22, not proved yet |
 | 78 | Row readers | `kyubi-core::readers` | RD-2 to RD-7 | The readers of a row stand at exactly one drawn row, the nearest at or before it; at a row every reader but the sender is listed once, the newest first and those without a time last; up to three are avatars, and of more the first two are ([D185](architecture.md#decision-records)); specified and proved 2026-12-21 |
 | 86 | Copied text | `kyubi-core::copied` | PC-1 to PC-9 | A copy of a stretch of a block's text is made of pieces that hold each of its offsets once and in order; a text piece holds no offset a mask hides, whatever the masks are, and a masked piece no other; where no two masks overlap there is one masked piece for each spoiler taken in, whole or in part; every piece ends at an end of the stretch or of a mask ([D207](architecture.md#decision-records)); specified and proved 2026-12-22 |
-| 95 | Joining and leaving a room | `kyubi-core::membership` | JL-1 to JL-7 | An account joins only by accepting an invitation it has, and leaves only by declining one, leaving a room it has joined or withdrawing its request to join; a joined room is never left before the user has confirmed it, and nothing else asks; a leave takes a permit that names the one room and the way; the SDK's own leave, which also leaves the earlier versions a room names, is used only for a room known to name none; a window offers exactly the asks that are not refused; the question before a leave warns of how the account could come back, of a room left empty and of one left with no manager ([D280](architecture.md#decision-records), [D281](architecture.md#decision-records)); specified 2026-12-22 and revised after its audit, not proved yet |
+| 95 | Joining and leaving a room | `kyubi-core::membership` | JL-1 to JL-7 | An account joins only by accepting an invitation it has, and leaves only by declining one, leaving a room it has joined or withdrawing its request to join; a joined room is never left before the user has confirmed it, and nothing else asks; a leave takes a permit that names the one room and the way; the SDK's own leave, which also leaves the earlier versions a room names, is used only for a room known to name none; a window offers exactly the asks that are not refused; the question before a leave warns of how the account could come back, of a room left empty and of one left with no manager ([D280](architecture.md#decision-records), [D281](architecture.md#decision-records)); specified 2026-12-22, revised after its audit and proved the same day |
 
 Components 8 to 39 are decisions that
 [D15](architecture.md#decision-records) moves into the core
@@ -10093,10 +10093,10 @@ RL-21, RL-22) are untouched. "The pinned tabs" below are the
 
 **Status (2026-12-22).** [D280](architecture.md#decision-records) lists
 invitations to spaces too. RL-24 is new: `room_facts` gives a space the
-account has not joined as a room. Specified by the verus-specifier
-(ledger entry "Joining and leaving a room, and a space not joined on the
-tabs") and not proved yet: `room_facts` still passes `is_space` on and
-fails RL-24's two clauses. No other statement or proof changed.
+account has not joined as a room. Specified by the verus-specifier and
+proved the same day by the verus-prover (ledger entries "Joining and
+leaving a room, and a space not joined on the tabs"). No other statement
+or proof changed.
 
 **Purpose.** The navigator browses one account at a time. Which tabs it
 shows for the browsed account, which rooms a tab lists, and which tab it
@@ -10501,10 +10501,9 @@ For RL-24 these readings were made on 2026-12-22:
 
 **What a caller must give** for RL-24: the account's own membership of
 the room, `Room::state()`. `kyubi-ui`'s `navigator.rs` (`listed_facts`)
-passes `Joined` for every row of the list, which was harmless while only
-"left" was read from it. With RL-24 it must pass the row's membership,
-or the mark on a pinned tab and the tab a reveal names would miss the
-invitations to spaces that the actor's filter lists.
+passes the row's membership, since the same change; without it the mark
+on a pinned tab and the tab a reveal names would miss the invitations to
+spaces that the actor's filter lists.
 
 **What a caller must give** for RL-23: `direct` read from `m.direct`,
 which is `!room.direct_targets().is_empty()` in matrix-sdk 0.20.1
@@ -23845,11 +23844,11 @@ back ([D280](architecture.md#decision-records)), and the SDK's own leave
 may leave other rooms too ([D281](architecture.md#decision-records)). So
 what an account may ask about its membership of a room, and what each
 ask leads to, is the core's: `kyubi-core::membership`, specified on
-2026-12-22 by the verus-specifier (ledger entry "Joining and leaving a
-room, and a space not joined on the tabs"), revised the same day after
-its audit, and not proved yet. The account's actor in `kyubi-matrix`
-will call `step`, and `kyubi-ui` `offers` and `leave_notice`, in the
-same change.
+2026-12-22 by the verus-specifier, revised the same day after its audit,
+and proved the same day by the verus-prover (ledger entries "Joining and
+leaving a room, and a space not joined on the tabs"). The account's
+actor in `kyubi-matrix` calls `step` and `leave_notice`, and `kyubi-ui`
+calls `offers`, since the same change.
 
 *Sketch (as frozen):*
 
@@ -23913,15 +23912,19 @@ matrix-sdk-base, read in their source at 0.20.1 on 2026-12-22:
   sends itself (`ThisRoomOnly`) does none of these: the room stays as it
   is until the next sync, is not forgotten, and stays in `m.direct`.
 - That the next sync brings the new membership after the actor's own
-  request is an assumption, not read in a source. It is to be tested end
-  to end against the test homeserver, which has not been done yet.
+  request is an assumption, not read in a source. `kyubi-e2e`'s
+  `a_named_predecessor_is_never_left` tests it end to end against the
+  test homeserver.
 - `rule` is `Room::join_rule()`, variant by variant, and `Other` when it
   is `None` or a rule ruma does not know.
 - `members` is read from the room's whole list (`Room::members`, which
   fetches it; `members_no_sync` may lack some), without the account: the
-  joined ones, and of those the ones whose
-  `suggested_role_for_power_level` is `Administrator` or `Creator`, as
-  the members view names them. It is `None` when that fails.
+  joined ones, and of those the ones who own it: a creator, or an
+  `Administrator` by `suggested_role_for_power_level`, who in a room
+  version that gives its creators unlimited power also needs a power
+  level of 150. That is how matrix-sdk-ui 0.20.1 finds the last owner of
+  a space's rooms (`spaces/leave.rs`), so the two questions agree about
+  a room. It is `None` when the list could not be read.
 - `confirmed` is `true` only when the user agreed to this ask, for this
   account and this room.
 
@@ -24005,9 +24008,10 @@ the permit included, and those of `leave_notice` exactly one notice.
 - `FromAnotherRoom` does not say whether the account is in one of the
   rooms the rule lists. A room that is restricted and takes knocks is
   `ByAsking`, which holds for an account in none of them.
-- D280's "owner" is an administrator or a creator. People who are only
-  invited do not count as left in the room. A room the account is alone
-  in is emptied and nothing more, whatever the account may do there.
+- D280's "owner" is an administrator or a creator, as the shell supplies
+  them. People who are only invited do not count as left in the room. A
+  room the account is alone in is emptied and nothing more, whatever the
+  account may do there.
 - Members that could not be read bring no warning about them. The
   question is still asked (JL-3), and says how the account could come
   back.

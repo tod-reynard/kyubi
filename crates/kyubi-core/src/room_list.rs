@@ -629,12 +629,10 @@ pub fn room_facts(room: u64, membership: Membership, is_space: bool, direct: boo
         facts.left == spec_has_left(membership),
         facts.left <==> membership is Left || membership is Banned,
 {
-    // `is_space` is a stub (D71): the verus-prover writes it. It is passed on
-    // unchanged, which RL-24 refuses for a space the account has not joined.
     RoomFacts {
         room,
         left: matches!(membership, Membership::Left | Membership::Banned),
-        is_space,
+        is_space: is_space && matches!(membership, Membership::Joined),
         direct,
     }
 }
