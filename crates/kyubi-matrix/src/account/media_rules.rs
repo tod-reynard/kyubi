@@ -11,13 +11,13 @@ use kyubi_core::egress::{MediaItem, MediaKind, media_loads, own_media_server};
 use kyubi_core::notify::Read;
 use kyubi_core::room_list::Membership;
 use kyubi_core::settings::{
-    Autoload, InviteAvatars, JoinRule, MediaPreviews, homeserver_invite_avatars,
+    Autoload, InviteAvatars, JoinRule, MediaPreviews, RawSetting, homeserver_invite_avatars,
     homeserver_previews,
 };
 use matrix_sdk::ruma::MxcUri;
 use matrix_sdk::ruma::events::{GlobalAccountDataEventType, RoomAccountDataEventType};
 use matrix_sdk::{Client, Room};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::actor::membership;
 use super::room_settings::{self, RoomSettingsLookups};
@@ -129,16 +129,16 @@ impl MediaGate {
             autoload,
             other_servers,
             previews: homeserver_previews(
-                field(here.as_ref(), "media_previews"),
-                field(here_unstable.as_ref(), "media_previews"),
-                field(global.as_ref(), "media_previews"),
-                field(global_unstable.as_ref(), "media_previews"),
+                here.field("media_previews"),
+                here_unstable.field("media_previews"),
+                global.field("media_previews"),
+                global_unstable.field("media_previews"),
             ),
             invite_avatars: homeserver_invite_avatars(
-                field(here.as_ref(), "invite_avatars"),
-                field(here_unstable.as_ref(), "invite_avatars"),
-                field(global.as_ref(), "invite_avatars"),
-                field(global_unstable.as_ref(), "invite_avatars"),
+                here.field("invite_avatars"),
+                here_unstable.field("invite_avatars"),
+                global.field("invite_avatars"),
+                global_unstable.field("invite_avatars"),
             ),
             join_rule: room_settings::join_rule(room.join_rule().as_ref()),
             membership: Some(membership(room.state())),
@@ -161,10 +161,10 @@ impl MediaGate {
             autoload,
             other_servers,
             previews: homeserver_previews(
-                None,
-                None,
-                field(global.as_ref(), "media_previews"),
-                field(global_unstable.as_ref(), "media_previews"),
+                RawSetting::Unset,
+                RawSetting::Unset,
+                global.field("media_previews"),
+                global_unstable.field("media_previews"),
             ),
             invite_avatars: InviteAvatars::On,
             join_rule: JoinRule::Invite,
@@ -172,17 +172,19 @@ impl MediaGate {
         }
     }
 
-    /// The contents of the account's own media setting on the homeserver,
-    /// under its two names, from the store.
-    async fn global_config(&self) -> (Option<Value>, Option<Value>) {
+    /// What the account's own media setting on the homeserver holds, under
+    /// its two names, from the store.
+    async fn global_config(&self) -> (PreviewConfig, PreviewConfig) {
         let account = self.client.account();
-        let read = async |name: &str| {
-            let content = account
-                .account_data_raw(GlobalAccountDataEventType::from(name))
-                .await
-                .ok()
-                .flatten()?;
-            content.deserialize_as_unchecked::<Value>().ok()
+        let read = async |name: &str| match account
+            .account_data_raw(GlobalAccountDataEventType::from(name))
+            .await
+        {
+            Ok(None) => PreviewConfig::Absent,
+            Ok(Some(content)) => {
+                PreviewConfig::of(content.deserialize_as_unchecked::<Value>().ok())
+            }
+            Err(_) => PreviewConfig::Unread,
         };
         let [name, unstable] = PREVIEW_CONFIG;
         (read(name).await, read(unstable).await)
@@ -194,14 +196,51 @@ fn wanted() -> [String; 2] {
     [AUTOLOAD.to_owned(), AUTOLOAD_OTHER_SERVERS.to_owned()]
 }
 
-/// The content of a room's media setting under `name`, from the store.
-async fn room_config(room: &Room, name: &str) -> Option<Value> {
-    let event = room
+/// What reading one `m.media_preview_config` event gave. The three are kept
+/// apart for the core (SR-19): only an event that is not there passes to the
+/// next one.
+enum PreviewConfig {
+    /// There is no such event.
+    Absent,
+    /// The store did not answer, or the content is no JSON object.
+    Unread,
+    /// The event's content.
+    Content(Map<String, Value>),
+}
+
+impl PreviewConfig {
+    /// An event that is there, with its content where that parsed.
+    fn of(content: Option<Value>) -> Self {
+        match content {
+            Some(Value::Object(content)) => Self::Content(content),
+            _ => Self::Unread,
+        }
+    }
+
+    /// What the event sets the property `name` to.
+    fn field(&self, name: &str) -> RawSetting<'_> {
+        match self {
+            Self::Absent => RawSetting::Unset,
+            Self::Unread => RawSetting::Unread,
+            Self::Content(content) => match content.get(name) {
+                None => RawSetting::Unset,
+                Some(Value::String(text)) => RawSetting::Text(text),
+                Some(_) => RawSetting::NotText,
+            },
+        }
+    }
+}
+
+/// What a room's media setting under `name` holds, from the store.
+async fn room_config(room: &Room, name: &str) -> PreviewConfig {
+    match room
         .account_data(RoomAccountDataEventType::from(name))
         .await
-        .ok()
-        .flatten()?;
-    event.get_field::<Value>("content").ok().flatten()
+    {
+        Ok(None) => PreviewConfig::Absent,
+        Ok(Some(event)) => PreviewConfig::of(event.get_field::<Value>("content").ok().flatten()),
+        Err(_) => PreviewConfig::Unread,
+    }
 }
 
 /// What a lookup's answer read. A lookup that gave none is as one that gave
@@ -233,11 +272,6 @@ fn copied<T: Copy>(read: &Read<T>) -> Read<T> {
     }
 }
 
-/// A content's string field.
-fn field<'a>(content: Option<&'a Value>, name: &str) -> Option<&'a str> {
-    content?.get(name)?.as_str()
-}
-
 /// The server name of an `mxc://` URI, as bytes; empty for a URI that names
 /// none.
 fn item_server(uri: &MxcUri) -> &[u8] {
@@ -248,11 +282,13 @@ fn item_server(uri: &MxcUri) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use kyubi_core::notify::Read;
-    use kyubi_core::settings::Autoload;
+    use kyubi_core::settings::{
+        Autoload, InviteAvatars, MediaPreviews, homeserver_invite_avatars, homeserver_previews,
+    };
     use matrix_sdk::ruma::{MxcUri, mxc_uri};
-    use serde_json::json;
+    use serde_json::{Value, json};
 
-    use super::{item_server, reads};
+    use super::{PreviewConfig, item_server, reads};
 
     #[test]
     fn a_lookup_that_answers_nothing_reads_as_failed() {
@@ -265,6 +301,70 @@ mod tests {
             reads(Some(vec![Some(json!("sometimes")), Some(json!("yes"))])),
             (Read::Failed, Read::Failed)
         ));
+    }
+
+    /// Bug B61, by the rule of the Matrix specification: an event's property
+    /// that is there and is no recognised text is `off`, for the room and
+    /// for the account; only one that is not there passes to the next event,
+    /// and to `on` after the last. An event that could not be read is `off`
+    /// (Q630).
+    #[test]
+    fn a_media_setting_that_is_not_text_is_off_and_not_unset() {
+        use MediaPreviews::{Off, On, Private};
+        let set = |value: Value| PreviewConfig::of(Some(json!({ "media_previews": value })));
+        let previews = |room: &PreviewConfig, global: &PreviewConfig| {
+            homeserver_previews(
+                room.field("media_previews"),
+                PreviewConfig::Absent.field("media_previews"),
+                global.field("media_previews"),
+                PreviewConfig::Absent.field("media_previews"),
+            )
+        };
+        let absent = PreviewConfig::Absent;
+        let empty = PreviewConfig::of(Some(json!({})));
+        for value in [
+            json!(false),
+            json!(null),
+            json!(1),
+            json!(["on"]),
+            json!("ON"),
+        ] {
+            for (room, global) in [
+                (set(value.clone()), set(json!("on"))),
+                (absent_again(), set(value.clone())),
+            ] {
+                assert!(matches!(previews(&room, &global), Off), "{value}");
+            }
+        }
+        assert!(matches!(previews(&absent, &absent), On));
+        assert!(matches!(previews(&empty, &set(json!("private"))), Private));
+        assert!(matches!(
+            previews(&set(json!("on")), &set(json!("off"))),
+            On
+        ));
+        for unread in [
+            PreviewConfig::Unread,
+            PreviewConfig::of(None),
+            PreviewConfig::of(Some(json!("on"))),
+        ] {
+            assert!(matches!(previews(&unread, &set(json!("on"))), Off));
+            assert!(matches!(previews(&absent, &unread), Off));
+        }
+        let invites = PreviewConfig::of(Some(json!({ "invite_avatars": 0 })));
+        assert!(matches!(
+            homeserver_invite_avatars(
+                absent.field("invite_avatars"),
+                absent.field("invite_avatars"),
+                invites.field("invite_avatars"),
+                absent.field("invite_avatars"),
+            ),
+            InviteAvatars::Off
+        ));
+    }
+
+    /// An event that is not there; the type is not `Clone`.
+    fn absent_again() -> PreviewConfig {
+        PreviewConfig::Absent
     }
 
     #[test]

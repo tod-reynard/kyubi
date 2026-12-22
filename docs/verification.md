@@ -4249,13 +4249,15 @@ test; that the space graph `kyubi-matrix` observed matches the
 homeserver's; that `kyubi-matrix` passes, for each of the four events of
 SR-19, `Unset` only for an event or a property that is not there,
 `NotText` for every value that is not text, and `Unread` for every read
-that failed and every content that is no JSON object; that a pin in a
-file is what the user meant; file watching; which layers, keys and
-`extends` names could not be read, and that each gets its stand-in
-(SR-23, SR-24); display in the settings editor; reading the Tails and
-Whonix markers; the account-data I/O, AEAD encryption and key storage of
-settings sync (EX-3); and that the format adapter's re-read is compared
-with SR-20's answer.
+that failed and every content that is no JSON object; that matrix-sdk
+stores every such event, which 0.20.1 does not where a property is
+neither text nor `null` (bug B270); that a pin in a file is what the
+user meant; file watching; which layers, keys and `extends` names could
+not be read, and that each gets its stand-in (SR-23, SR-24); display in
+the settings editor; reading the Tails and Whonix markers; the
+account-data I/O, AEAD encryption and key storage of settings sync
+(EX-3); and that the format adapter's re-read is compared with SR-20's
+answer.
 
 **Effort.** 650 to 1,050 exec lines; 2,500 to 4,800 proof lines; 5 to 7
 weeks. SR-2, SR-9, SR-11 and SR-12 are relational (two runs compared)

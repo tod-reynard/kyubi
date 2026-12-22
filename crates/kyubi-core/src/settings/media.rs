@@ -173,6 +173,27 @@ pub enum Autoload {
     All,
 }
 
+/// What the first of the four events that sets the property gave.
+fn pick_set<'a>(
+    room_stable: RawSetting<'a>,
+    room_unstable: RawSetting<'a>,
+    global_stable: RawSetting<'a>,
+    global_unstable: RawSetting<'a>,
+) -> (raw: RawSetting<'a>)
+    ensures
+        raw@ == first_present(room_stable@, room_unstable@, global_stable@, global_unstable@),
+{
+    if !matches!(room_stable, RawSetting::Unset) {
+        room_stable
+    } else if !matches!(room_unstable, RawSetting::Unset) {
+        room_unstable
+    } else if !matches!(global_stable, RawSetting::Unset) {
+        global_stable
+    } else {
+        global_unstable
+    }
+}
+
 /// SR-19. Resolves `privacy.media.homeserver_previews` from what the four
 /// events gave for `media_previews`: the room event's value, else the global
 /// event's, else `on`; the stable event type before the unstable one; and
@@ -200,8 +221,17 @@ pub fn homeserver_previews(
         room_stable is Unset && room_unstable is Unset && global_stable is Unset
             && global_unstable is Unset ==> previews is On,
 {
-    // A stub (D77): the code and its proof are the verus-prover's.
-    MediaPreviews::Off
+    match pick_set(room_stable, room_unstable, global_stable, global_unstable) {
+        RawSetting::Unset => MediaPreviews::On,
+        RawSetting::Text(text) => if str_eq(text, "on") {
+            MediaPreviews::On
+        } else if str_eq(text, "private") {
+            MediaPreviews::Private
+        } else {
+            MediaPreviews::Off
+        },
+        RawSetting::NotText | RawSetting::Unread => MediaPreviews::Off,
+    }
 }
 
 /// SR-19. Resolves `privacy.media.homeserver_invite_avatars` from what the
@@ -229,8 +259,15 @@ pub fn homeserver_invite_avatars(
         room_stable is Unset && room_unstable is Unset && global_stable is Unset
             && global_unstable is Unset ==> avatars is On,
 {
-    // A stub (D77): the code and its proof are the verus-prover's.
-    InviteAvatars::Off
+    match pick_set(room_stable, room_unstable, global_stable, global_unstable) {
+        RawSetting::Unset => InviteAvatars::On,
+        RawSetting::Text(text) => if str_eq(text, "on") {
+            InviteAvatars::On
+        } else {
+            InviteAvatars::Off
+        },
+        RawSetting::NotText | RawSetting::Unread => InviteAvatars::Off,
+    }
 }
 
 /// SR-19. The autoload value kyubi uses for a room: the locally resolved

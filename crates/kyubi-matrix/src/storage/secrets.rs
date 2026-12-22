@@ -140,6 +140,10 @@ pub enum StoreError {
 /// ([testing-and-automation.md](../../../docs/testing-and-automation.md#gating-dev-builds-only)).
 /// Which one is used is not this crate's choice; the caller passes it in.
 pub trait SecretStore: Send + Sync {
+    /// Which of the core's stores this is: what a missing state key says
+    /// about a registry turns on it (ST-18).
+    fn kind(&self) -> kyubi_core::storage::SecretStore;
+
     /// The entry's value, or `None` when there is no such entry.
     ///
     /// # Errors
@@ -225,6 +229,10 @@ impl OsKeyring {
 }
 
 impl SecretStore for OsKeyring {
+    fn kind(&self) -> kyubi_core::storage::SecretStore {
+        kyubi_core::storage::SecretStore::OsKeyring
+    }
+
     fn get(&self, name: SecretName) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
         match self.entry(name)?.get_secret() {
             Ok(secret) => Ok(Some(Zeroizing::new(secret))),
@@ -302,10 +310,22 @@ impl FileStore {
     ///
     /// When the directory cannot be created.
     pub fn new(dir: &Path) -> Result<Self, StoreError> {
-        std::fs::create_dir_all(dir).map_err(|e| StoreError::File("created", e))?;
-        Ok(Self {
+        let store = Self::at(dir);
+        store.create_dir()?;
+        Ok(store)
+    }
+
+    /// A store whose entries live in `dir`, which the first entry written
+    /// creates: opening it changes nothing on the disk (ST-18).
+    #[must_use]
+    pub fn at(dir: &Path) -> Self {
+        Self {
             dir: dir.to_owned(),
-        })
+        }
+    }
+
+    fn create_dir(&self) -> Result<(), StoreError> {
+        std::fs::create_dir_all(&self.dir).map_err(|e| StoreError::File("created", e))
     }
 
     fn path(&self, name: SecretName) -> PathBuf {
@@ -317,6 +337,10 @@ impl FileStore {
 
 #[cfg(debug_assertions)]
 impl SecretStore for FileStore {
+    fn kind(&self) -> kyubi_core::storage::SecretStore {
+        kyubi_core::storage::SecretStore::FixtureFile
+    }
+
     fn get(&self, name: SecretName) -> Result<Option<Zeroizing<Vec<u8>>>, StoreError> {
         match std::fs::read(self.path(name)) {
             Ok(bytes) => Ok(Some(Zeroizing::new(bytes))),
@@ -326,6 +350,7 @@ impl SecretStore for FileStore {
     }
 
     fn set(&self, name: SecretName, value: &[u8]) -> Result<(), StoreError> {
+        self.create_dir()?;
         super::sealed::write_atomically(&self.path(name), value)
             .map_err(|e| StoreError::File("written", e))
     }

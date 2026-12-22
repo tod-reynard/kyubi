@@ -514,8 +514,7 @@ impl SharedEvent {
             r == (self == other),
             r <==> self.room == other.room && self.id == other.id,
     {
-        // A stub (D77): the code is the verus-prover's.
-        false
+        self.room == other.room && self.id == other.id
     }
 }
 
@@ -1879,6 +1878,8 @@ pub proof fn lemma_nt4_one_event_has_one_room_and_one_id(first: AcctRef, second:
             ) is Show
         }),
 {
+    reveal_with_fuel(spec_named, 2);
+    reveal_with_fuel(spec_merged_level, 2);
 }
 
 /// NT-7. Account label and images: each account's label appears exactly

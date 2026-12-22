@@ -43188,6 +43188,70 @@ The toolchain facts it found are the answers to Q13, Q51, Q55 and Q56 in
   until the shell's callers change with the proof. One reading is for
   the owner, [Q630](open-questions.md#for-the-user).
 
+### 2026-12-22, Five specifications that hid live bugs, verified
+
+- **Component and properties**: as in the entry above, against the spec
+  frozen in `84d05496` and corrected after its audit in `4aea8eb7`:
+  SR-19, NT-4, NT-15, NT-25, AG-1, AG-8, ST-8 and ST-18. Not proved:
+  none.
+
+- **Kind**: core (`kyubi-core`).
+
+- **Versions**: Verus `0.2026.11.22.1ce6a59`,
+  `vstd = "=0.0.0-2026-11-22-0344"`, Rust 1.100.0.
+
+- **Model and effort**:
+  - Specification: as in the entry above.
+  - Proof: `claude-opus-5-6`, as the verus-prover, a subagent of the
+    session that wrote the specification (Claude Code harness); its
+    effort setting is not known to that session. A usage limit ended it
+    after the proof had passed and before it had reported; the session
+    that started it checked its files, ran the gate again and wrote this
+    entry. No escalation to the specifier.
+
+- **Size**: the bodies are the earlier ones adapted. New proof: three
+  private lemmas in `dirs.rs`, `network.rs` and `notify/report.rs` each
+  carry one step the other modules cannot see or an induction
+  (`lemma_listed_on_two`, `lemma_on_harness`,
+  `lemma_only_shown_names_are_read`), and a fourth
+  `lemma_a_labelled_name_is_shown`. The lemmas in values take the
+  longest bodies, since each spelling of a homeserver is compared byte
+  by byte.
+
+- **Effort**: about 30 minutes, with a scripted trim that took each hint
+  out in turn. The gate,
+  `cargo verus verify -p kyubi-core --fwd-verus-args-to roots -- --no-cheating`:
+  5,524 verified, 0 errors. `scripts/verus-api-check.py`: 482 files, no
+  finding.
+
+- **Exec bugs a failed proof exposed**: none.
+
+- **Second statements**: as in the entry above; all proved.
+
+- **Mutants**: planned, not run by the prover (D84).
+
+- **Second check**: missing. The tests of the shell's change are
+  examples by the specifier's session (`TODO.md`, "Second checks for the
+  five repaired specifications of 2026-12-22").
+
+- **Human help**: none.
+
+- **Unsupported features met**: none.
+
+- **Trusted assumptions added**: none.
+
+- **Spec review**: as in the entry above. The prover changed no
+  specification function, `requires`, `ensures` or public signature.
+
+- **Upgrade breakage**: none.
+
+- **Left unverified**: the shell's conversions, in the *Not proved*
+  paragraphs of the four sections.
+
+- **Notes**: `on_harness` is closed in `network.rs`, so the gate's proof
+  in `dirs.rs` reads it through `lemma_on_harness`, visible in the crate
+  only.
+
 ### 2026-12-22, Settings resolver (what could not be read), not verified
 
 - **Component and properties**:

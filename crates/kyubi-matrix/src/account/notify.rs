@@ -49,8 +49,8 @@ use std::sync::{Arc, Mutex};
 use futures_util::{Stream, StreamExt as _};
 use kyubi_core::notify::{
     AsRead, ContentLevel, FlaggedAs, ListState, NotifyReads, NotifySession, NotifySettings, Passed,
-    Read as SettingRead, RoomEncryption, ThreadReply, counts_as_encrypted, muted_as_read,
-    settings_as_read, thread_rules_apply,
+    Read as SettingRead, RoomEncryption, SharedEvent, ThreadReply, counts_as_encrypted,
+    muted_as_read, settings_as_read, thread_rules_apply,
 };
 use kyubi_core::thread_rules::ThreadNotify;
 use matrix_sdk::deserialized_responses::RawAnySyncOrStrippedTimelineEvent;
@@ -59,7 +59,7 @@ use matrix_sdk::ruma::events::{
     AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
 };
 use matrix_sdk::ruma::push::Action;
-use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedUserId, UserId};
+use matrix_sdk::ruma::{EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use matrix_sdk::sync::Notification;
 use matrix_sdk::{Client, Room};
 use matrix_sdk_ui::room_list_service::State;
@@ -86,7 +86,7 @@ const KEYS: [&str; 7] = [
     "notifications.muted",
 ];
 
-/// One number for each event and each user, the same for every local
+/// One number for each event ID, each room ID and each user, the same for every local
 /// account of one profile and never shared across profiles, as NT-3 and
 /// NT-4 compare them across accounts. It also holds the users of the
 /// profile's local accounts. Its contents are never logged: `Debug` prints
@@ -97,6 +97,7 @@ pub struct ProfileIds(Arc<Mutex<IdsInner>>);
 #[derive(Default)]
 struct IdsInner {
     events: HashMap<OwnedEventId, u64>,
+    rooms: HashMap<OwnedRoomId, u64>,
     users: HashMap<OwnedUserId, u64>,
     own: BTreeSet<u64>,
     next: u64,
@@ -117,6 +118,7 @@ impl std::fmt::Debug for ProfileIds {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         f.debug_struct("ProfileIds")
             .field("events", &inner.events.len())
+            .field("rooms", &inner.rooms.len())
             .field("users", &inner.users.len())
             .finish_non_exhaustive()
     }
@@ -129,16 +131,27 @@ impl ProfileIds {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// The profile's number for an event.
+    /// The profile's name for the event `event` of `room`: its room's number
+    /// and its own. An event ID alone does not name an event, since a server
+    /// can send one ID in two rooms (NT-4).
     #[must_use]
-    pub fn event(&self, event: &EventId) -> u64 {
+    pub fn event(&self, room: &RoomId, event: &EventId) -> SharedEvent {
         let mut inner = self.inner();
-        if let Some(id) = inner.events.get(event) {
-            return *id;
-        }
-        let id = inner.fresh();
-        inner.events.insert(event.to_owned(), id);
-        id
+        let room = if let Some(id) = inner.rooms.get(room) {
+            *id
+        } else {
+            let id = inner.fresh();
+            inner.rooms.insert(room.to_owned(), id);
+            id
+        };
+        let id = if let Some(id) = inner.events.get(event) {
+            *id
+        } else {
+            let id = inner.fresh();
+            inner.events.insert(event.to_owned(), id);
+            id
+        };
+        SharedEvent { room, id }
     }
 
     /// The profile's number for a user.
@@ -192,7 +205,7 @@ pub struct NotifyFacts {
     /// The event's room, in the account's interner.
     pub room: RoomKey,
     /// The event, in the profile's interner.
-    pub event: u64,
+    pub event: SharedEvent,
     /// The sender, in the profile's interner.
     pub sender: u64,
     /// Whether the room is encrypted; a room whose state is not known
@@ -688,7 +701,7 @@ async fn facts(watch: &Watch, notification: &Notification, room: &Room) -> Optio
     };
     Some(NotifyFacts {
         room: key,
-        event: watch.ids.event(&read.event),
+        event: watch.ids.event(room.room_id(), &read.event),
         sender: watch.ids.user(&read.sender),
         encrypted,
         push_notify: notification.actions.iter().any(Action::should_notify),
