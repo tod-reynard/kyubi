@@ -103,6 +103,7 @@ mod forward_tests;
 mod gate;
 mod restart;
 mod session;
+mod space_lists;
 mod state;
 
 use gate::GateInputs;
@@ -110,6 +111,7 @@ pub use gate::{FactsTimer, SERVER_FACTS_PERIOD};
 pub use kyubi_core::sync_restart::RestartBounds;
 use restart::{Restart, SyncSignal};
 use session::SessionTask;
+use space_lists::SpaceLists;
 pub use state::{AccountState, StateCell, Stepped, state_name};
 
 /// A command from the UI.
@@ -591,16 +593,23 @@ pub enum Command {
         /// Answered with the report.
         done: oneshot::Sender<EditorLocal>,
     },
+    /// What this account knows of a room it may add to a space, for making
+    /// that space the room's canonical parent (RL-21), from local state
+    /// alone.
+    SpaceParentEditor {
+        /// The room.
+        child: SpaceRef,
+        /// Answered with the report.
+        done: oneshot::Sender<EditorLocal>,
+    },
     /// Add a child to a space, or remove one, through this account, under
-    /// the core's permit (RL-15), taken by value.
+    /// the core's permit (RL-15, RL-22), taken by value.
     EditSpaceChild {
-        /// The core's permit, for this account.
-        permit: kyubi_core::room_list::SpaceEditPermit,
         /// The space.
         space: SpaceRef,
         /// The child.
         child: SpaceRef,
-        /// Add or remove.
+        /// Add or remove, with the core's permit for this account.
         edit: SpaceEdit,
         /// Answered when made, or with why not.
         done: oneshot::Sender<Result<(), SpaceEditError>>,
@@ -1305,12 +1314,13 @@ pub async fn start_prepared(
     let mut tasks: Vec<JoinHandle<()>> = Vec::new();
     // Sync state. A return to running after an error or going offline asks
     // the actor to read the server facts again (features-and-mscs.md, When
-    // the gate is re-evaluated). Each report then goes to the command loop,
+    // the gate is re-evaluated), and one after going offline to ask again
+    // for the polls whose back-fill failed (PL-26). Each report then goes to the command loop,
     // which asks the core whether and when the service starts again (D107,
     // `restart`).
     let mut states = sync.state();
     let sync_state = state.clone();
-    let (recovered, recovered_rx) = mpsc::unbounded_channel();
+    let (recovered, recovered_rx) = mpsc::unbounded_channel::<Stepped>();
     let (signals, signals_rx) = mpsc::unbounded_channel();
     let sync_recovered = recovered.clone();
     let sync_signals = signals.clone();
@@ -1321,8 +1331,8 @@ pub async fn start_prepared(
                 // the facts again, are the core's (AS-5, GT-13).
                 let report = state::report_of(&reported);
                 let stepped = sync_state.sync_reported(report);
-                if stepped.refresh_facts {
-                    let _asked = sync_recovered.send(());
+                if stepped.refresh_facts || stepped.returned {
+                    let _asked = sync_recovered.send(stepped);
                 }
                 if !stepped.heard || sync_signals.send(SyncSignal::Report(report)).is_err() {
                     break;
@@ -1343,8 +1353,8 @@ pub async fn start_prepared(
                 let list = notify::list_state(&reported);
                 if kyubi_core::sync_restart::responded(list) {
                     let stepped = list_state_cell.responded();
-                    if stepped.refresh_facts {
-                        let _asked = recovered.send(());
+                    if stepped.refresh_facts || stepped.returned {
+                        let _asked = recovered.send(stepped);
                     }
                     if !stepped.heard {
                         break;
@@ -1566,7 +1576,7 @@ pub async fn start_prepared(
         tasks.extend(key_pool::spawn(&seat, seat_tasks, acct, &client, &keys));
         seat
     });
-    let polls = Polls::new(client.clone(), keys.clone());
+    let polls = Polls::new(client.clone(), keys.clone(), state.clone());
     let threads = Threads::new(
         client.clone(),
         keys.clone(),
@@ -1774,10 +1784,10 @@ async fn browse_tabs(
     let (stream, controller) = list.entries_with_dynamic_adapters(WHOLE_LIST);
     let mut stream = std::pin::pin!(stream);
     let (initial, filter_stream) = spaces.subscribe_to_space_filters().await;
-    let mut filters = initial;
+    let mut lists = SpaceLists::new(initial);
     let mut filter_stream = std::pin::pin!(filter_stream);
     let mut tab = Tab::Outside;
-    controller.set_filter(tab_filter(tab, &filters, &keys));
+    controller.set_filter(tab_filter(tab, lists.whole(), &keys));
     // A space's child events order its rooms (D175). The SDK's filters hold
     // a space's rooms by room ID and do not change with that order, so the
     // events are followed themselves. Only the last one waits here, which
@@ -1806,14 +1816,14 @@ async fn browse_tabs(
             choice = choices.recv() => {
                 let Some(choice) = choice else { break };
                 tab = choice;
-                controller.set_filter(tab_filter(tab, &filters, &keys));
+                controller.set_filter(tab_filter(tab, lists.whole(), &keys));
             }
             changed = filter_stream.next() => {
                 let Some(changed) = changed else { break };
-                for diff in changed {
-                    diff.apply(&mut filters);
+                if !lists.take(changed) {
+                    continue;
                 }
-                controller.set_filter(tab_filter(tab, &filters, &keys));
+                controller.set_filter(tab_filter(tab, lists.whole(), &keys));
                 children = space_children(&client, &spaces, &keys).await;
                 if events.send(AccountEvent::SpaceChildren(children.clone())).is_err() {
                     break;
@@ -1892,8 +1902,13 @@ async fn serve(mut actor: Actor) {
                 }
                 continue;
             }
-            Some(()) = actor.gate.recovered.recv() => {
-                actor.refresh_server_facts().await;
+            Some(stepped) = actor.gate.recovered.recv() => {
+                if stepped.returned {
+                    actor.polls.returned();
+                }
+                if stepped.refresh_facts {
+                    actor.refresh_server_facts().await;
+                }
                 continue;
             }
             Some(()) = actor.list_loaded.recv() => {
@@ -2312,17 +2327,17 @@ async fn serve(mut actor: Actor) {
             Command::SpaceEditor { space, done } => {
                 let _answered = done.send(space_edits::editor(&actor.client, &space).await);
             }
+            Command::SpaceParentEditor { child, done } => {
+                let _answered = done.send(space_edits::parent_editor(&actor.client, &child).await);
+            }
             Command::EditSpaceChild {
-                permit,
                 space,
                 child,
                 edit,
                 done,
             } => {
                 let _busy = actor.busy.raise();
-                let result =
-                    space_edits::edit(&actor.client, &actor.spaces, permit, &space, &child, edit)
-                        .await;
+                let result = space_edits::edit(&actor.client, &space, &child, edit).await;
                 let _answered = done.send(result);
             }
             Command::Polls(command) => {

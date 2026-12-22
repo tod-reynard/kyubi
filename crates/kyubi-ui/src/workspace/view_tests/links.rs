@@ -54,7 +54,7 @@ impl AccountHandle for Quiet {
 
 /// A settings store over an empty user file, with `network.require_tor`
 /// as `require_tor`, and the test's account registered under `policy`.
-fn settings(
+pub(super) fn settings(
     cx: &mut TestAppContext,
     name: &str,
     acct: AcctId,

@@ -82,6 +82,7 @@ mod drag_tests;
 #[cfg(test)]
 mod drift_tests;
 mod focused;
+mod focused_row;
 #[cfg(test)]
 mod golden_tests;
 #[cfg(test)]
@@ -2404,7 +2405,7 @@ impl Workspace {
             PanelKind::Settings(account) => self.settings_model(panel.raw(), account, cx),
             PanelKind::SpaceBrowser(context) => self.browser_model(context),
             PanelKind::Thread(..) | PanelKind::ThreadList(..) => self.thread_model(panel, cx),
-            PanelKind::Event(_, _, focus) => self.focused_model(focus),
+            PanelKind::Event(_, _, focus) => self.focused_model(panel.raw(), focus, cx),
             PanelKind::Members(..) => self.members_model(panel, cx),
             PanelKind::Verification(_) => {
                 self.verification_model(panel).map(ModelSnap::Verification)
@@ -2655,8 +2656,10 @@ impl Workspace {
                 PanelKind::Thread(..) if self.thread_send_confirming(panel.raw()) => {
                     "ThreadPanel send_confirming"
                 }
+                PanelKind::Thread(..) if self.link_asking(panel.raw()) => "ThreadPanel link_asking",
                 PanelKind::Thread(..) => "ThreadPanel",
                 PanelKind::ThreadList(..) => "Navigation ThreadList",
+                PanelKind::Event(..) if self.link_asking(panel.raw()) => "EventPanel link_asking",
                 PanelKind::Event(..) => "EventPanel",
                 PanelKind::Members(..) if self.member_chat_asking(panel.raw()) => {
                     "Navigation Members chat_asking"

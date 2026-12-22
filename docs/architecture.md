@@ -4438,9 +4438,9 @@ captions included.
   way. Thread panels and the event panel draw a message's rich text read
   only: its links are drawn but take no click, and its spoilers stay
   masked, since `timeline::OpenLink` and `timeline::ToggleSpoilers` act
-  on a timeline panel (**proposed**; making them act there is a
-  [TODO.md](../TODO.md) item). The pinned list and reply previews stay
-  one line of plain text.
+  on a timeline panel (**proposed**; superseded by D382 on 2026-12-22:
+  they act there too). The pinned list and reply previews stay one line
+  of plain text.
 
 Reason: the owner's request. The white-space rule is the one every
 browser applies, so a message reads as its sender's client showed it;
@@ -4592,8 +4592,9 @@ log or answer showed in full.
 - **Other panels.** Thread panels and the event panel, which draw rich
   text read only (D136), draw every `details` open with its chevron
   down, so nothing in them is out of reach while they take no click
-  (**proposed**). Copying a row, its label and its snapshot text keep
-  the whole text, closed blocks included.
+  (**proposed**; superseded by D382 on 2026-12-22: they start closed
+  there too and take the click). Copying a row, its label and its
+  snapshot text keep the whole text, closed blocks included.
 - **Where the rule lives.** Whether a row takes the toggle is decided in
   the shell, as `timeline::ToggleSpoilers`' is: its message's parsed
   body holds a `details`. Both choices belong in `kyubi-core` beside
@@ -6396,3 +6397,61 @@ nothing the first does not.
 It can be reversed: PN-3 goes back to the first entry, whose
 specification and proof are in the history, and no stored data or
 setting depends on the choice.
+
+### D381. The readings of Q285, Q286 and Q320 hold (accepted)
+
+Three questions held calls of the core that were proved and not wired:
+the parent of a room added to a space
+([Q285](open-questions.md#for-the-user)), a poll's back-fill when sync
+returns ([Q286](open-questions.md#for-the-user)) and the move to an
+unread thread that waits for the thread list
+([Q320](open-questions.md#for-the-user)). On 2026-12-22, under the
+owner's go-ahead of that day for choices that can be reversed, the
+specifier's readings are kept as the questions list them, and the shell
+calls the core on them. One detail of the first differs from how
+verification.md §14 had the shell ask:
+
+- **An add asks twice.** The window asks `space_add_permit` for the
+  account shown, with what the accounts reported when the dialog opened
+  and when the room was picked. The account's actor, before it sends
+  anything, asks again with its own reports as they are then. A level
+  that dropped in between sends neither event, and the user is told
+  which of the two the account may no longer send. A removal asks
+  `space_edit_permit` again in the same way.
+- **A pick is asked about once.** What an account's actor says of a room
+  counts for the pick that asked; an answer that comes after the user
+  went on is dropped.
+- **A room added again** to a space that lists it keeps the order and
+  the suggestion the space gives it. The core does not decide this: the
+  shell copies two fields of the event it replaces.
+
+Reason: each reading is the careful one of its question (nothing is sent
+that was not asked for, one wait for each return, at most one move for a
+press), and the proofs stood unused. Any of them can be changed later by
+a change of the specification, and none is stored.
+
+### D382. Links, spoilers and details act wherever a message is drawn (accepted)
+
+Replaces two proposed points: D136's that thread panels and the event
+panel draw rich text read only, and D139's that they draw every
+`details` open. Chosen on 2026-12-22 under the owner's go-ahead of that
+day.
+
+- **The same in three panels.** In a timeline panel, a thread panel and
+  an event panel a click on a link, a masked spoiler or a summary, and
+  `o`, `g h` and `g d` on the selected message, do the same. The actions
+  keep their names, `timeline::OpenLink`, `timeline::ToggleSpoilers` and
+  `timeline::ToggleDetails`.
+- **Each panel for itself.** What is revealed or open, and the link's
+  question, belong to the panel. The question is decided by the network
+  policy of the panel's own account, and the core is asked again when
+  the user confirms.
+- **`details` start closed** in all three.
+- **Forgotten with the rows.** When a thread or an event is loaded
+  again, its rows may be numbered anew, so what the panel had revealed
+  is masked.
+- The pinned list and reply previews stay one line of plain text.
+
+Reason: a message that reads one way in the room and another in its
+thread is a surprise, and a spoiler in a thread could not be read at
+all.
